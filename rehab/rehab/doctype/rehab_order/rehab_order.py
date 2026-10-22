@@ -66,3 +66,6 @@ class RehabOrder(Document):
     def before_rename(self, old, new, merge=False):
         frappe.throw("康复医嘱编号用于签章与追溯，不允许重命名或合并。")
 
+    def rename(self, *args, **kwargs):
+        frappe.throw("康复医嘱不允许重命名或合并。", frappe.PermissionError)
+

@@ -21,3 +21,6 @@ class RehabOrderEvent(Document):
     def before_rename(self, old, new, merge=False):
         frappe.throw("流程记录不可重命名或合并。", frappe.PermissionError)
 
+    def rename(self, *args, **kwargs):
+        frappe.throw("流程记录不可重命名或合并。", frappe.PermissionError)
+
