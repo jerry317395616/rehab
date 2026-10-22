@@ -1,0 +1,88 @@
+import frappe
+from frappe.utils import now_datetime
+from rehab.permissions import is_manager
+from rehab.state import content_digest, trusted_transition
+
+
+def locked_order(name, permission="read"):
+    doc = frappe.get_doc("Rehab Order", name, for_update=True)
+    doc.check_permission(permission)
+    return doc
+
+
+def _event(doc, action, previous, comment=""):
+    event = frappe.get_doc({
+        "doctype": "Rehab Order Event", "rehab_order": doc.name,
+        "action": action, "from_status": previous, "to_status": doc.status,
+        "actor": frappe.session.user, "event_time": now_datetime(),
+        "comment": comment, "order_digest": doc.order_digest,
+    })
+    event.insert(ignore_permissions=True)
+
+
+def _save_transition(doc, action, previous, comment=""):
+    with trusted_transition():
+        doc.save(ignore_permissions=True)
+        _event(doc, action, previous, comment)
+    # The request commits both order and event atomically; never commit here.
+    frappe.publish_realtime("rehab_order_changed", {"name": doc.name}, user=doc.requested_by, after_commit=True)
+    if doc.clinical_reviewer != doc.requested_by:
+        frappe.publish_realtime("rehab_order_changed", {"name": doc.name}, user=doc.clinical_reviewer, after_commit=True)
+    return {"name": doc.name, "status": doc.status}
+
+
+def submit_order(name):
+    doc = locked_order(name, "write")
+    if doc.status != "Draft":
+        frappe.throw("只能提交草稿状态的康复医嘱。")
+    if not is_manager() and doc.requested_by != frappe.session.user:
+        frappe.throw("只有开立人或康复管理员可以提交医嘱。", frappe.PermissionError)
+    doc.status = "Pending Review"
+    doc.submitted_at = now_datetime()
+    doc.order_digest = content_digest(doc)
+    return _save_transition(doc, "Submitted", "Draft")
+
+
+def review_order(name, decision, comment=""):
+    doc = locked_order(name, "write")
+    if doc.status != "Pending Review":
+        frappe.throw("只能确认待临床签收的医嘱。")
+    if frappe.session.user != doc.clinical_reviewer:
+        frappe.throw("只有医嘱指定的临床医生可以确认或退回。", frappe.PermissionError)
+    if frappe.session.user != "Administrator" and "Rehab Clinical Reviewer" not in frappe.get_roles():
+        frappe.throw("当前账号没有临床签收权限。", frappe.PermissionError)
+    if decision not in ("accept", "reject"):
+        frappe.throw("无效的临床确认操作。")
+    comment = (comment or "").strip()
+    if len(comment) > 2000:
+        frappe.throw("确认意见不能超过 2000 个字符。")
+    if decision == "reject" and not comment:
+        frappe.throw("退回医嘱必须填写原因。")
+    if doc.order_digest != content_digest(doc):
+        frappe.throw("医嘱内容与提交版本不一致，请联系管理员检查。")
+    doc.status = "Awaiting Signature" if decision == "accept" else "Rejected"
+    doc.reviewed_by = frappe.session.user
+    doc.reviewed_at = now_datetime()
+    doc.review_comment = comment
+    return _save_transition(doc, "Accepted" if decision == "accept" else "Rejected", "Pending Review", comment)
+
+
+def cancel_order(name, reason):
+    doc = locked_order(name, "read")
+    if not is_manager() and doc.requested_by != frappe.session.user:
+        frappe.throw("只有开立人或康复管理员可以撤销医嘱。", frappe.PermissionError)
+    if doc.status in ("Rejected", "Cancelled"):
+        frappe.throw("该医嘱已关闭。")
+    reason = (reason or "").strip()
+    if not reason or len(reason) > 2000:
+        frappe.throw("请填写 1 至 2000 个字符的撤销原因。")
+    if frappe.get_all("Therapy Session", filters={"rehab_order": name, "docstatus": ["!=", 2]},
+                      fields=["name"], for_update=True, limit_page_length=1):
+        frappe.throw("已有治疗记录，须先处理关联记录；当前阶段不支持执行后撤销医嘱。")
+    if frappe.get_all("Sales Invoice Item", filters={"rehab_order": name, "docstatus": ["!=", 2]},
+                      fields=["name"], for_update=True, limit_page_length=1):
+        frappe.throw("已有收费记录，须先处理关联记录后再撤销医嘱。")
+    previous = doc.status
+    doc.status = "Cancelled"
+    return _save_transition(doc, "Cancelled", previous, reason)
+

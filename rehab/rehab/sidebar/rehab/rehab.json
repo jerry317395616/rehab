@@ -1,0 +1,18 @@
+{
+ "doctype": "Sidebar",
+ "name": "Rehab",
+ "title": "Rehab",
+ "module": "Rehab",
+ "app": "rehab",
+ "standard": 1,
+ "header_icon": "heart-pulse",
+ "items": [
+  {"type": "Link", "label": "康复工作台", "link_type": "Page", "link_to": "rehab-workbench", "icon": "house", "is_default_module": 1},
+  {"type": "Link", "label": "康复医嘱", "link_type": "DocType", "link_to": "Rehab Order", "icon": "clipboard-list", "is_default_module": 1},
+  {"type": "Link", "label": "患者档案", "link_type": "DocType", "link_to": "Patient", "icon": "users"},
+  {"type": "Link", "label": "治疗计划", "link_type": "DocType", "link_to": "Therapy Plan", "icon": "calendar"},
+  {"type": "Link", "label": "治疗记录", "link_type": "DocType", "link_to": "Therapy Session", "icon": "activity"},
+  {"type": "Link", "label": "医嘱事件", "link_type": "DocType", "link_to": "Rehab Order Event", "icon": "history", "is_default_module": 1},
+  {"type": "Link", "label": "康复设置", "link_type": "DocType", "link_to": "Rehab Settings", "icon": "settings", "is_default_module": 1}
+ ]
+}

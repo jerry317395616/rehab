@@ -1,0 +1,109 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Order Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "rehab_order",
+  "action",
+  "from_status",
+  "to_status",
+  "actor",
+  "event_time",
+  "comment",
+  "order_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "options": "Rehab Order",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "from_status",
+   "label": "原状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "to_status",
+   "label": "新状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "comment",
+   "label": "说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "order_digest",
+   "label": "医嘱内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "autoname": "hash",
+ "naming_rule": "Random",
+ "track_seen": 0
+}

@@ -1,0 +1,10 @@
+{
+ "doctype": "Dock",
+ "name": "rehab",
+ "app": "rehab",
+ "standard": 1,
+ "user": "",
+ "items": [
+  {"link_type": "Sidebar", "link_to": "Rehab", "title": "康复业务", "icon": "heart-pulse", "added": 0, "hidden": 0}
+ ]
+}

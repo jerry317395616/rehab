@@ -1,0 +1,100 @@
+"""Idempotent installation of Rehab's roles and narrow Healthcare extensions.
+
+No user is assigned a role, no clinical data is created, and no existing workspace
+or site setting is replaced. Navigation is shipped as Frappe 17 Sidebar/Dock JSON.
+"""
+
+import frappe
+from frappe import _
+
+
+REHAB_ROLES = (
+    "Rehab Manager",
+    "Rehab Physician",
+    "Rehab Clinical Reviewer",
+    "Rehab Therapist",
+    "Rehab Auditor",
+)
+
+READABLE_MASTERS = ("Patient", "Medical Department", "Therapy Type", "Company")
+
+
+def before_install():
+    """Create role targets before the app's DocType permissions are synchronized."""
+    ensure_roles()
+
+
+def after_install():
+    setup()
+
+
+def after_migrate():
+    setup()
+
+
+def setup():
+    ensure_roles()
+    ensure_order_links()
+    ensure_master_permissions()
+
+
+def ensure_roles():
+    for role in REHAB_ROLES:
+        if not frappe.db.exists("Role", role):
+            frappe.get_doc(
+                {"doctype": "Role", "role_name": role, "desk_access": 1}
+            ).insert(ignore_permissions=True)
+
+
+def ensure_order_links():
+    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+    custom_fields = {}
+    for doctype, insert_after in (
+        ("Therapy Session", "patient"),
+        ("Therapy Plan", "patient"),
+        ("Sales Invoice Item", "item_code"),
+    ):
+        # Fail visibly on an incompatible field instead of changing another app's
+        # field type or silently disabling the authorization guard.
+        existing = frappe.get_meta(doctype).get_field("rehab_order")
+        if existing:
+            if existing.fieldtype != "Link" or existing.options != "Rehab Order":
+                frappe.throw(
+                    _("{0}.rehab_order must be a Link to Rehab Order.").format(doctype),
+                    title=_("Rehab installation conflict"),
+                )
+            continue
+        custom_fields[doctype] = [
+            {
+                "fieldname": "rehab_order",
+                "label": "康复医嘱",
+                "fieldtype": "Link",
+                "options": "Rehab Order",
+                "insert_after": insert_after,
+                "no_copy": 1,
+                "search_index": 1,
+                "description": "治疗执行及康复收费前，服务端验证临床确认与 CA 电子签章。",
+            }
+        ]
+    if custom_fields:
+        create_custom_fields(custom_fields, update=False)
+
+
+def ensure_master_permissions():
+    from frappe.permissions import add_permission
+
+    for doctype in READABLE_MASTERS:
+        # add_permission copies the standard rules before adding a Custom
+        # DocPerm; never reset permissions or replace existing site rules.
+        existing_roles = {
+            permission.role
+            for permission in frappe.get_meta(doctype).permissions
+            if int(permission.permlevel or 0) == 0
+        }
+        for role in REHAB_ROLES:
+            # Respect even an existing owner-only/customized role rule. Site
+            # administrators, not app migrations, decide changes to that rule.
+            if role not in existing_roles:
+                add_permission(doctype, role, permlevel=0, ptype="read")
+        frappe.clear_cache(doctype=doctype)

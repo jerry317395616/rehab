@@ -1,0 +1,59 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Settings",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "require_clinical_signature",
+  "ca_status",
+  "his_status",
+  "phase_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "require_clinical_signature",
+   "label": "治疗及计费须完成临床签章验证",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "default": "1"
+  },
+  {
+   "fieldname": "ca_status",
+   "label": "CA 接口状态",
+   "fieldtype": "Select",
+   "options": "Not Configured",
+   "default": "Not Configured",
+   "read_only": 1
+  },
+  {
+   "fieldname": "his_status",
+   "label": "HIS 接口状态",
+   "fieldtype": "Select",
+   "options": "Not Configured",
+   "default": "Not Configured",
+   "read_only": 1
+  },
+  {
+   "fieldname": "phase_note",
+   "label": "当前阶段",
+   "fieldtype": "HTML",
+   "options": "<p>已提供医嘱录入、临床确认和执行计费控制。HIS 与 CA 厂商尚未确定；正式验签接通前不会放行治疗或计费。</p>"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "issingle": 1
+}

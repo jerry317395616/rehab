@@ -1,0 +1,319 @@
+/* Copyright (c) 2026. See license.txt for license details. */
+
+(() => {
+	const status_labels = {
+		Draft: "草稿",
+		"Pending Review": "待临床确认",
+		"Awaiting Signature": "待 CA 签章",
+		Authorized: "已授权",
+		Rejected: "已退回",
+		Cancelled: "已取消",
+	};
+	const status_tones = {
+		Draft: "neutral",
+		"Pending Review": "blue",
+		"Awaiting Signature": "amber",
+		Authorized: "green",
+		Rejected: "red",
+		Cancelled: "neutral",
+	};
+	const metrics = [
+		{ key: "draft", status: "Draft", label: "待完善草稿", hint: "补全诊疗信息并提交", tone: "neutral" },
+		{ key: "pending_review", status: "Pending Review", label: "待临床确认", hint: "由指定临床医生审核", tone: "blue" },
+		{ key: "awaiting_signature", status: "Awaiting Signature", label: "待 CA 签章", hint: "签章验证后方可授权", tone: "amber" },
+		{ key: "authorized", status: "Authorized", label: "已授权医嘱", hint: "治疗与计费仍受服务端校验", tone: "green" },
+	];
+	const node = (tag, class_name, text) => {
+		const element = document.createElement(tag);
+		if (class_name) element.className = class_name;
+		if (text !== undefined) element.textContent = text;
+		return element;
+	};
+	const button = (label, class_name, handler) => {
+		const element = node("button", class_name, label);
+		element.type = "button";
+		element.addEventListener("click", handler);
+		return element;
+	};
+	const open_orders = (status) => {
+		frappe.set_route("List", "Rehab Order", status ? { status } : {});
+	};
+
+	class RehabWorkbench {
+		constructor(wrapper) {
+			this.wrapper = wrapper;
+			this.page = frappe.ui.make_app_page({
+				parent: wrapper,
+				title: "康复工作台",
+				single_column: true,
+			});
+			this.last_loaded = 0;
+			this.data = null;
+			this.active_status = "";
+			this.query = "";
+			this.visible = false;
+			this.page.set_secondary_action("刷新", () => this.refresh(true), "refresh");
+			this.root = node("div", "rehab-workbench");
+			this.page.body.append(this.root);
+			this.build();
+			frappe.require("/assets/rehab/css/rehab.css");
+			$(wrapper).on("hide", () => this.hide());
+			document.addEventListener("visibilitychange", () => {
+				if (!document.hidden && this.visible) this.refresh();
+			});
+			frappe.realtime?.on("rehab_order_changed", () => {
+				if (this.visible) this.refresh(true);
+			});
+		}
+
+		build() {
+			const hero = node("section", "rehab-hero");
+			const hero_copy = node("div", "rehab-hero-copy");
+			hero_copy.append(node("p", "rehab-eyebrow", "中医康复 · 医嘱协同"));
+			hero_copy.append(node("h2", "", "让每次治疗都有明确的授权"));
+			hero_copy.append(node("p", "rehab-lead", "从医嘱起草、临床确认到签章授权，在同一处跟进诊疗准备。"));
+			const phase = node("div", "rehab-phase");
+			phase.append(node("span", "rehab-phase-label", "当前交付范围"));
+			phase.append(node("strong", "", "一期 · 医嘱授权"));
+			phase.append(node("span", "rehab-phase-note", "HIS / CA 接口预留"));
+			hero.append(hero_copy, phase);
+			this.root.append(hero);
+
+			this.load_notice = node("div", "rehab-load-notice", "正在读取工作台数据…");
+			this.load_notice.setAttribute("role", "status");
+			this.load_notice.setAttribute("aria-live", "polite");
+			this.root.append(this.load_notice);
+			this.stats = node("section", "rehab-stats");
+			this.stats.setAttribute("aria-label", "医嘱状态统计");
+			this.metric_values = {};
+			for (const metric of metrics) {
+				const card = button("", `rehab-stat rehab-tone-${metric.tone}`, () => open_orders(metric.status));
+				card.setAttribute("aria-label", `${metric.label}，查看医嘱列表`);
+				card.append(node("span", "rehab-stat-label", metric.label));
+				const value = node("strong", "rehab-stat-value", "—");
+				card.append(value, node("span", "rehab-stat-hint", metric.hint));
+				this.metric_values[metric.key] = value;
+				this.stats.append(card);
+			}
+			this.root.append(this.stats);
+
+			const layout = node("div", "rehab-layout");
+			const orders = node("section", "rehab-panel rehab-orders");
+			const header = node("div", "rehab-panel-head");
+			const title = node("div");
+			title.append(node("h3", "", "最近更新的医嘱"));
+			this.rows_hint = node("p", "rehab-muted", "显示当前账号有权查看的医嘱");
+			title.append(this.rows_hint);
+			header.append(title, button("全部医嘱 ↗", "rehab-text-button", () => open_orders()));
+			orders.append(header);
+			const filters = node("div", "rehab-filters");
+			const search_label = node("label", "rehab-search");
+			search_label.append(node("span", "rehab-sr-only", "搜索最近医嘱"));
+			this.search = node("input", "form-control");
+			this.search.type = "search";
+			this.search.placeholder = "搜索当前列表：患者、医嘱或项目";
+			this.search.autocomplete = "off";
+			this.search.addEventListener("input", () => {
+				this.query = this.search.value.trim().toLocaleLowerCase();
+				this.render_orders();
+			});
+			search_label.append(this.search);
+			const status_label = node("label", "rehab-filter-label");
+			status_label.append(node("span", "rehab-sr-only", "筛选最近医嘱状态"));
+			this.status_filter = node("select", "form-control");
+			for (const [value, label] of [["", "全部状态"], ...Object.entries(status_labels)]) {
+				const option = node("option", "", label);
+				option.value = value;
+				this.status_filter.append(option);
+			}
+			this.status_filter.addEventListener("change", () => {
+				this.active_status = this.status_filter.value;
+				this.render_orders();
+			});
+			status_label.append(this.status_filter);
+			filters.append(search_label, status_label);
+			orders.append(filters);
+			this.order_content = node("div", "rehab-order-content");
+			orders.append(this.order_content);
+			const footer = node("div", "rehab-panel-foot");
+			footer.append(node("span", "", "统计与列表按账号权限展示"));
+			this.updated = node("span", "", "等待首次更新");
+			footer.append(this.updated);
+			orders.append(footer);
+
+			const aside = node("aside", "rehab-aside");
+			const pathway = node("section", "rehab-panel rehab-pathway");
+			pathway.append(node("h3", "", "医嘱授权流程"));
+			const steps = node("ol", "rehab-steps");
+			const step_details = [
+				["起草医嘱", "选择患者、治疗项目与指定临床审核人。"],
+				["临床确认", "指定医生确认内容；提交后临床内容锁定。"],
+				["CA 签章验证", "接入真实签章服务后，验证身份与医嘱内容。"],
+				["授权治疗与计费", "授权有效且患者、项目等信息一致时方可继续。"],
+			];
+			step_details.forEach(([label, detail], index) => {
+				const step = node("li", index === 2 ? "rehab-step-pending" : "");
+				step.append(node("span", "rehab-step-number", String(index + 1)));
+				const copy = node("div");
+				copy.append(node("strong", "", label), node("p", "", detail));
+				step.append(copy);
+				steps.append(step);
+			});
+			pathway.append(steps);
+			this.integrations = node("section", "rehab-panel rehab-integrations");
+			this.integrations.append(node("h3", "", "院内系统接入"));
+			this.integration_content = node("div");
+			this.integrations.append(this.integration_content);
+			aside.append(pathway, this.integrations);
+			layout.append(orders, aside);
+			this.root.append(layout);
+		}
+
+		show() {
+			this.visible = true;
+			this.refresh(true);
+			if (!this.timer) {
+				this.timer = window.setInterval(() => {
+					if (!document.hidden) this.refresh();
+				}, 60000);
+			}
+		}
+
+		hide() {
+			this.visible = false;
+			window.clearInterval(this.timer);
+			this.timer = null;
+		}
+
+		async refresh(force = false) {
+			if (this.loading || (!force && Date.now() - this.last_loaded < 30000)) return;
+			this.loading = true;
+			this.root.setAttribute("aria-busy", "true");
+			this.load_notice.hidden = false;
+			this.load_notice.classList.remove("rehab-load-error");
+			this.load_notice.textContent = this.data ? "正在更新医嘱状态…" : "正在读取工作台数据…";
+			try {
+				const response = await frappe.call({ method: "rehab.api.get_dashboard", type: "GET" });
+				const data = response.message;
+				if (!data || !data.counts || !Array.isArray(data.orders)) throw new Error("Invalid dashboard response");
+				this.data = data;
+				this.last_loaded = Date.now();
+				this.render();
+				this.load_notice.hidden = true;
+			} catch (_error) {
+				this.load_notice.classList.add("rehab-load-error");
+				this.load_notice.textContent = this.data
+					? "更新失败，当前显示上次读取的数据。请点击刷新重试。"
+					: "暂时无法读取工作台。请检查网络和访问权限后，点击刷新重试。";
+				if (!this.data) this.render_empty("暂时无法加载医嘱", "连接恢复后点击右上角刷新。", false);
+			} finally {
+				this.loading = false;
+				this.root.setAttribute("aria-busy", "false");
+			}
+		}
+
+		render() {
+			for (const metric of metrics) {
+				const count = Number(this.data.counts[metric.key]);
+				this.metric_values[metric.key].textContent = Number.isFinite(count) ? count.toLocaleString() : "—";
+			}
+			if (this.data.capabilities?.can_create) {
+				this.page.set_primary_action("新建康复医嘱", () => frappe.new_doc("Rehab Order"), "add");
+			} else {
+				this.page.clear_primary_action();
+			}
+			this.updated.textContent = `更新于 ${new Date(this.last_loaded).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
+			this.render_orders();
+			this.render_integrations();
+		}
+
+		render_orders() {
+			if (!this.data) return;
+			const orders = this.data.orders.filter((order) => {
+				const status_matches = !this.active_status || order.status === this.active_status;
+				const text = [order.name, order.patient, order.patient_name, order.therapy_type].filter(Boolean).join(" ").toLocaleLowerCase();
+				return status_matches && (!this.query || text.includes(this.query));
+			});
+			this.rows_hint.textContent = `最近 ${this.data.orders.length} 条可见医嘱 · 当前显示 ${orders.length} 条`;
+			this.order_content.replaceChildren();
+			if (!orders.length) {
+				const filtered = Boolean(this.query || this.active_status);
+				const can_create = Boolean(this.data.capabilities?.can_create);
+				this.render_empty(
+					filtered ? "当前列表中没有匹配的医嘱" : can_create ? "开始第一份康复医嘱" : "暂无可见康复医嘱",
+					filtered ? "调整搜索或状态筛选，也可前往全部医嘱查询历史记录。" : can_create ? "创建后，医嘱会依次进入临床确认和签章验证流程。这里仅显示你有权查看的真实记录。" : "这里显示当前账号有权查看的真实记录。医嘱创建并分配相应权限后，将出现在此处。",
+					!filtered
+				);
+				return;
+			}
+			const table = node("table", "rehab-table");
+			const thead = node("thead");
+			const header = node("tr");
+			for (const label of ["患者 / 医嘱", "治疗项目", "状态", "临床审核人", "最近更新"]) {
+				const th = node("th", "", label);
+				th.scope = "col";
+				header.append(th);
+			}
+			thead.append(header);
+			const tbody = node("tbody");
+			for (const order of orders) {
+				const row = node("tr");
+				const identity = node("td", "rehab-order-identity");
+				identity.dataset.label = "患者 / 医嘱";
+				const link = node("a", "rehab-order-link", order.patient_name || order.patient || "未填写患者");
+				link.href = frappe.utils.get_form_link("Rehab Order", order.name);
+				identity.append(link, node("span", "rehab-order-number", order.name));
+				const therapy = node("td", "", order.therapy_type || "未填写治疗项目");
+				therapy.dataset.label = "治疗项目";
+				const state = node("td");
+				state.dataset.label = "状态";
+				state.append(node("span", `rehab-status rehab-tone-${status_tones[order.status] || "neutral"}`, status_labels[order.status] || order.status || "未知状态"));
+				const reviewer = node("td", "rehab-reviewer", order.clinical_reviewer || "未指定");
+				reviewer.dataset.label = "临床审核人";
+				const modified = node("td", "rehab-modified", order.modified ? frappe.datetime.str_to_user(order.modified) : "—");
+				modified.dataset.label = "最近更新";
+				row.append(identity, therapy, state, reviewer, modified);
+				tbody.append(row);
+			}
+			table.append(thead, tbody);
+			this.order_content.append(table);
+		}
+
+		render_empty(title, detail, allow_create) {
+			this.order_content.replaceChildren();
+			const empty = node("div", "rehab-empty");
+			empty.append(node("span", "rehab-empty-mark", "+"), node("h4", "", title), node("p", "", detail));
+			if (allow_create && this.data?.capabilities?.can_create) {
+				empty.append(button("新建康复医嘱", "btn btn-default btn-sm", () => frappe.new_doc("Rehab Order")));
+			} else if (this.data && (this.query || this.active_status)) {
+				empty.append(button("清除筛选", "btn btn-default btn-sm", () => {
+					this.query = "";
+					this.active_status = "";
+					this.search.value = "";
+					this.status_filter.value = "";
+					this.render_orders();
+				}));
+			}
+			this.order_content.append(empty);
+		}
+
+		render_integrations() {
+			this.integration_content.replaceChildren();
+			for (const [key, label] of [["his", "HIS 院内系统"], ["ca", "CA 电子签章"]]) {
+				const status = this.data.integrations?.[key]?.status;
+				const row = node("div", "rehab-integration-row");
+				row.append(node("span", "", label));
+				row.append(node("span", "rehab-status rehab-tone-amber", status === "not_configured" ? "待厂商接入" : "接入状态待核验"));
+				this.integration_content.append(row);
+			}
+			this.integration_content.append(node("p", "rehab-integration-note", "院内厂商尚未确定，当前预留接口。真实 CA 验证接通前，未验证医嘱不能用于治疗或计费。"));
+		}
+	}
+
+	frappe.pages["rehab-workbench"].on_page_load = (wrapper) => {
+		wrapper.rehab_workbench = new RehabWorkbench(wrapper);
+	};
+	frappe.pages["rehab-workbench"].on_page_show = (wrapper) => {
+		wrapper.rehab_workbench?.show();
+	};
+})();

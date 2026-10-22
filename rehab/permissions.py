@@ -1,0 +1,74 @@
+import frappe
+
+ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab Therapist", "Rehab Auditor"}
+
+
+def validate_share(doc, method=None):
+    if doc.get("share_doctype") in ("Rehab Order", "Rehab Order Event"):
+        frappe.throw("康复医嘱及流程记录仅按业务角色和指定人员授权，不支持额外分享。", frappe.PermissionError)
+
+
+def is_manager(user=None):
+    user = user or frappe.session.user
+    return user == "Administrator" or "Rehab Manager" in frappe.get_roles(user)
+
+
+def has_app_permission():
+    return frappe.session.user != "Guest" and (
+        is_manager() or bool(ROLES.intersection(frappe.get_roles()))
+    )
+
+
+def _access_condition(user, table):
+    if is_manager(user):
+        return ""
+    roles = set(frappe.get_roles(user))
+    if not ROLES.intersection(roles):
+        return "1=0"
+    if "Rehab Auditor" in roles:
+        return ""
+    escaped = frappe.db.escape(user)
+    return f"({table}.requested_by={escaped} or {table}.clinical_reviewer={escaped} or {table}.assigned_therapist={escaped})"
+
+
+def order_query(user=None):
+    return _access_condition(user or frappe.session.user, "`tabRehab Order`")
+
+
+def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
+    user = user or frappe.session.user
+    action = ptype or permission_type or "read"
+    if user == "Guest":
+        return False
+    if is_manager(user):
+        return True  # controller hooks may only deny; base role/User Permission checks still apply
+    roles = set(frappe.get_roles(user))
+    if not ROLES.intersection(roles):
+        return False
+    if action == "create":
+        return "Rehab Physician" in roles
+    if action in ("write", "delete", "cancel", "submit"):
+        return user in (doc.requested_by, doc.clinical_reviewer)
+    if "Rehab Auditor" in roles or user in (
+        doc.requested_by, doc.clinical_reviewer, doc.assigned_therapist
+    ):
+        return True
+    return False
+
+
+def event_query(user=None):
+    # Parent get_list applies both this app's access policy and Frappe User Permissions.
+    query = frappe.get_list("Rehab Order", fields=["name"], limit_page_length=0,
+                            user=user or frappe.session.user, run=False)
+    return "`tabRehab Order Event`.`rehab_order` in (" + query.get_sql() + ")"
+
+
+def event_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
+    action = ptype or permission_type or "read"
+    if action not in ("read", "select", "print", "report"):
+        return False
+    if not doc.rehab_order:
+        return False
+    parent = frappe.get_doc("Rehab Order", doc.rehab_order)
+    return bool(frappe.has_permission("Rehab Order", "read", doc=parent, user=user))
+

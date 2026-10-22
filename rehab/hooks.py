@@ -1,0 +1,43 @@
+app_name = "rehab"
+app_title = "康复管理"
+app_publisher = "Rehabilitation Project"
+app_description = "康复医嘱、临床签收与执行计费控制"
+app_email = ""
+app_license = "Unlicensed"
+app_home = "/desk/rehab-workbench"
+required_apps = ["frappe", "erpnext", "healthcare"]
+
+add_to_apps_screen = [{
+    "name": app_name,
+    "title": app_title,
+    "logo": "/assets/rehab/images/rehab.svg",
+    "route": app_home,
+    "has_permission": "rehab.permissions.has_app_permission",
+}]
+
+before_install = "rehab.install.before_install"
+after_install = "rehab.install.after_install"
+after_migrate = "rehab.install.after_migrate"
+
+permission_query_conditions = {
+    "Rehab Order": "rehab.permissions.order_query",
+    "Rehab Order Event": "rehab.permissions.event_query",
+}
+has_permission = {
+    "Rehab Order": "rehab.permissions.order_permission",
+    "Rehab Order Event": "rehab.permissions.event_permission",
+}
+
+doc_events = {
+    "DocShare": {"validate": "rehab.permissions.validate_share"},
+    "Therapy Session": {
+        "before_insert": "rehab.guards.validate_therapy_session",
+        "validate": "rehab.guards.validate_therapy_session",
+        "before_submit": "rehab.guards.validate_therapy_session",
+    },
+    "Sales Invoice": {
+        "validate": "rehab.guards.validate_sales_invoice",
+        "before_submit": "rehab.guards.validate_sales_invoice",
+    },
+}
+

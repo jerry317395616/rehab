@@ -1,0 +1,284 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Order",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "patient",
+  "patient_name",
+  "company",
+  "care_setting",
+  "clinical_department",
+  "clinical_reviewer",
+  "assigned_therapist",
+  "treatment_section",
+  "therapy_type",
+  "sessions_planned",
+  "start_date",
+  "end_date",
+  "frequency",
+  "clinical_notes",
+  "workflow_section",
+  "status",
+  "requested_by",
+  "submitted_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_comment",
+  "signature_verified",
+  "signature_provider",
+  "signature_reference",
+  "signed_by",
+  "signed_at",
+  "order_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "options": "Patient",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient_name",
+   "label": "患者姓名",
+   "fieldtype": "Data",
+   "fetch_from": "patient.patient_name",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "care_setting",
+   "label": "就诊场景",
+   "fieldtype": "Select",
+   "options": "Outpatient\nInpatient\nBedside",
+   "default": "Outpatient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "clinical_department",
+   "label": "收治临床科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "clinical_reviewer",
+   "label": "指定临床签收医生",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "assigned_therapist",
+   "label": "指定治疗师",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "treatment_section",
+   "label": "治疗内容",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "sessions_planned",
+   "label": "计划治疗次数",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "default": "1"
+  },
+  {
+   "fieldname": "start_date",
+   "label": "开始日期",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "default": "Today"
+  },
+  {
+   "fieldname": "end_date",
+   "label": "结束日期",
+   "fieldtype": "Date"
+  },
+  {
+   "fieldname": "frequency",
+   "label": "频次说明",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "clinical_notes",
+   "label": "医嘱内容与注意事项",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "workflow_section",
+   "label": "临床签收与签章",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "status",
+   "label": "医嘱状态",
+   "fieldtype": "Select",
+   "options": "Draft\nPending Review\nAwaiting Signature\nAuthorized\nRejected\nCancelled",
+   "default": "Draft",
+   "read_only": 1,
+   "no_copy": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "label": "开立人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "提交时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "临床确认人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "临床确认时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "review_comment",
+   "label": "临床确认意见",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "signature_verified",
+   "label": "CA 签章已验证",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "no_copy": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "signature_provider",
+   "label": "签章服务商",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "signature_reference",
+   "label": "签章证据编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "signed_by",
+   "label": "签署人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "signed_at",
+   "label": "签署时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "order_digest",
+   "label": "签署内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "autoname": "format:RHB-ORD-{YYYY}-{#####}",
+ "title_field": "patient_name",
+ "search_fields": "patient,patient_name,therapy_type",
+ "naming_rule": "Expression"
+}

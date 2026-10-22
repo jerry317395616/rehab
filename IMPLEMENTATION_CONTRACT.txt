@@ -1,0 +1,68 @@
+Rehab application phase 1 shared implementation contract
+
+App root: D:/frappe/rehab. Python package: rehab. Frappe module: Rehab.
+Only this app is edited. Current site rehab.myyr.top; existing apps are frappe,
+erpnext, healthcare, ione_core, hrms. Do not change child site or upstream apps.
+
+Root owns package scaffold, hooks.py, api.py, workflow.py, eligibility.py,
+permissions.py, schema generator and all DocType JSON/controllers except frontend JS.
+
+Order DocType: Rehab Order (ordinary document, not submittable).
+Fields: patient(Link Patient), patient_name(fetched), company(Link Company),
+care_setting(Outpatient/Inpatient/Bedside), clinical_department(Link Medical Department),
+therapy_type(Link Therapy Type), sessions_planned(Int), start_date(Date), end_date(Date),
+frequency(Data), clinical_notes(Small Text), clinical_reviewer(Link User),
+assigned_therapist(Link User), requested_by(Link User, server owned),
+status(Draft/Pending Review/Awaiting Signature/Authorized/Rejected/Cancelled),
+submitted_at, reviewed_by, reviewed_at, review_comment, order_digest,
+signature_provider, signature_reference, signed_by, signed_at,
+signature_verified(Check). All status/review/signature fields server controlled.
+Clinical content is immutable after leaving Draft. Reject/cancel require a reason.
+CA has no provider yet; no mock signing or manual Verified switch in production.
+Roles: Rehab Manager, Rehab Physician, Rehab Clinical Reviewer, Rehab Therapist,
+Rehab Auditor. Administrator bypasses access only, never signature prerequisites.
+
+Root API (all check permissions):
+rehab.api.get_dashboard() -> {counts:{draft,pending_review,awaiting_signature,authorized},
+orders:[{name,patient,patient_name,therapy_type,status,clinical_reviewer,modified}],
+integrations:{his:{status:'not_configured'},ca:{status:'not_configured'}},
+capabilities:{can_create,can_manage},phase:'Foundation and order authorization'}
+rehab.api.submit_order(name) -> {name,status}
+rehab.api.review_order(name,decision,comment='') decision='accept'|'reject' -> {name,status}
+rehab.api.cancel_order(name,reason) -> {name,status}
+rehab.api.request_signature(name) -> throws actionable NotConfigured error for now.
+rehab.api.get_order_events(name) -> safe event rows under parent permission.
+
+Eligibility helper root implements:
+rehab.eligibility.assert_authorized_order(order_name,patient=None,therapy_type=None,
+ company=None,lock=False) -> fetched Rehab Order, or raises Frappe ValidationError.
+Verifies status Authorized, clinical approval, CA evidence and digest validity.
+Guards must never accept unvalidated user supplied signature/status values.
+
+Setup agent owns rehab/install.py, optional schema-independent navigation files,
+docs/requirements.csv and docs/IMPLEMENTATION.md. Ensure idempotent setup; no demo data.
+Custom fields used by guard agent: Therapy Session.rehab_order;
+Therapy Plan.rehab_order; Sales Invoice Item.rehab_order (all Link Rehab Order).
+Permissions added only to custom Rehab roles, with healthcare Patient/Medical
+Department/Therapy Type and linked Company readable as needed; no Patient guest access.
+Install must preserve existing default workspace, brand, all business records.
+
+UI agent owns rehab/rehab/page/rehab_workbench/*, rehab/public/css/rehab.css,
+rehab/rehab/doctype/rehab_order/rehab_order.js. Route /desk/rehab-workbench.
+Use built-in Frappe UI (no large frontend build); Chinese user-facing copy.
+Use textContent/escape_html for user data. No remote fonts/CDNs or patient demo data.
+Role actions must reflect Draft/Pending Review/Awaiting Signature etc.; backend
+remains authoritative. Show honest HIS/CA pending integration state.
+
+Guard agent owns rehab/guards.py, tests/test_guards.py. Hook Therapy Session
+before_insert/validate/before_submit -> require authorized order and matching patient,
+company, therapy_type. Therapy Plan can be prepared before approval (no execution).
+Sales Invoice validate/before_submit -> guard any Therapy Session/Plan/Type references
+and any line Item mapped to a Therapy Type / Therapy Plan Template (including no
+reference or no patient attempted bypass); require authorized order, matching patient,
+company and therapy; block ambiguous references rather than silently allowing.
+Non-therapy invoices remain unaffected. Return/refund handling must validate original
+submitted authorized service and must not provide an execution bypass.
+Root merges hooks. Document limitations honestly. Pure tests can use small Frappe
+fakes; real integration tests will run in an isolated server test site, no demo records
+in rehab production. No use of bench test flags on production.
