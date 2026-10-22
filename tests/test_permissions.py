@@ -1,0 +1,170 @@
+"""Pure checks of Rehab's narrowing policy; Frappe still applies base roles.
+
+This intentionally does not pretend to test Frappe's role/User Permission or
+DocShare machinery. Those boundaries require real-site integration tests.
+"""
+
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+
+class Record(dict):
+    __getattr__ = dict.get
+
+
+class PermissionDenied(Exception):
+    pass
+
+
+class PermissionPolicyTests(unittest.TestCase):
+    def setUp(self):
+        fake = types.ModuleType("frappe")
+        fake.session = types.SimpleNamespace(user="doctor")
+        self.roles = {
+            "doctor": ["Rehab Physician"],
+            "reviewer": ["Rehab Clinical Reviewer"],
+            "therapist": ["Rehab Therapist"],
+            "auditor": ["Rehab Auditor"],
+            "manager": ["Rehab Manager"],
+            "unrelated": ["Rehab Therapist"],
+            "outsider": ["System Manager"],
+            "Guest": ["Guest"],
+        }
+        fake.get_roles = lambda user=None: self.roles.get(user or fake.session.user, [])
+        fake.PermissionError = PermissionDenied
+        def throw(message, exception):
+            raise exception(message)
+        fake.throw = throw
+        fake.db = types.SimpleNamespace(escape=lambda value: "'" + value.replace("'", "''") + "'")
+        self.list_calls = []
+        self.parent_query = "select `name` from `tabRehab Order` where role_and_user_permissions"
+
+        def get_list(doctype, **kwargs):
+            self.list_calls.append((doctype, kwargs))
+            return types.SimpleNamespace(get_sql=lambda: self.parent_query)
+
+        fake.get_list = get_list
+        self.parent_checks = []
+        self.parent_allowed = True
+
+        def has_permission(doctype, action, **kwargs):
+            self.parent_checks.append((doctype, action, kwargs))
+            return self.parent_allowed
+
+        fake.has_permission = has_permission
+        self.order = Record(
+            name="ORDER", requested_by="doctor", clinical_reviewer="reviewer", assigned_therapist="therapist"
+        )
+        fake.get_doc = lambda doctype, name: self.order
+        self.frappe = fake
+        path = Path(__file__).parents[1] / "rehab" / "permissions.py"
+        spec = importlib.util.spec_from_file_location("_rehab_permissions_under_test", path)
+        self.permissions = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {"frappe": fake}):
+            spec.loader.exec_module(self.permissions)
+
+    def test_guest_and_unrelated_system_manager_cannot_enter_app(self):
+        for user in ("Guest", "outsider"):
+            with self.subTest(user=user):
+                self.frappe.session.user = user
+                self.assertFalse(self.permissions.has_app_permission())
+
+    def test_all_rehab_roles_and_administrator_can_enter_app(self):
+        for user in ("doctor", "reviewer", "therapist", "auditor", "manager", "Administrator"):
+            with self.subTest(user=user):
+                self.frappe.session.user = user
+                self.assertTrue(self.permissions.has_app_permission())
+
+    def test_explicit_user_is_respected_for_manager_policy(self):
+        self.frappe.session.user = "Administrator"
+        self.assertFalse(self.permissions.is_manager("doctor"))
+        self.assertTrue(self.permissions.is_manager("manager"))
+
+    def test_guest_and_unrelated_user_are_denied_document_actions(self):
+        for user in ("Guest", "outsider", "unrelated"):
+            for action in ("read", "write", "select", "print", "delete"):
+                with self.subTest(user=user, action=action):
+                    self.assertIs(self.permissions.order_permission(self.order, ptype=action, user=user), False)
+
+    def test_assigned_people_can_read_but_only_author_and_reviewer_can_write(self):
+        for user in ("doctor", "reviewer", "therapist"):
+            with self.subTest(user=user):
+                self.assertIs(self.permissions.order_permission(self.order, ptype="read", user=user), True)
+                self.assertEqual(self.permissions.order_permission(self.order, ptype="write", user=user), user != "therapist")
+
+    def test_auditor_can_read_but_not_mutate(self):
+        for action in ("read", "select", "print", "report"):
+            self.assertIs(self.permissions.order_permission(self.order, ptype=action, user="auditor"), True)
+        for action in ("create", "write", "delete", "cancel", "submit"):
+            self.assertIs(self.permissions.order_permission(self.order, ptype=action, user="auditor"), False)
+
+    def test_only_physician_or_manager_policy_allows_creation(self):
+        for user in ("doctor", "manager", "Administrator"):
+            self.assertIs(self.permissions.order_permission(self.order, ptype="create", user=user), True)
+        for user in ("reviewer", "therapist", "auditor"):
+            self.assertIs(self.permissions.order_permission(self.order, ptype="create", user=user), False)
+
+    def test_manager_hook_returns_true_not_none_for_frappe17(self):
+        for user in ("manager", "Administrator"):
+            self.assertIs(self.permissions.order_permission(self.order, ptype="read", user=user), True)
+
+    def test_permission_type_alias_uses_same_write_restriction(self):
+        self.assertFalse(self.permissions.order_permission(self.order, permission_type="write", user="therapist"))
+        self.assertTrue(self.permissions.order_permission(self.order, permission_type="read", user="therapist"))
+
+    def test_queries_deny_outsiders_and_include_only_three_assignment_links(self):
+        self.assertEqual(self.permissions.order_query("outsider"), "1=0")
+        condition = self.permissions.order_query("doctor")
+        for field in ("requested_by", "clinical_reviewer", "assigned_therapist"):
+            self.assertIn("`tabRehab Order`." + field + "='doctor'", condition)
+        self.assertNotIn("owner", condition)
+
+    def test_query_escapes_explicit_user(self):
+        self.roles["o'hare"] = ["Rehab Physician"]
+        condition = self.permissions.order_query("o'hare")
+        self.assertIn("'o''hare'", condition)
+        self.assertNotIn("='o'hare'", condition)
+
+    def test_manager_and_auditor_have_no_additional_row_restriction(self):
+        for user in ("manager", "Administrator", "auditor"):
+            self.assertEqual(self.permissions.order_query(user), "")
+
+    def test_event_query_uses_parent_permission_filtered_list_with_same_user(self):
+        result = self.permissions.event_query("therapist")
+        self.assertEqual(self.list_calls, [("Rehab Order", {"fields": ["name"], "limit_page_length": 0, "user": "therapist", "run": False})])
+        self.assertEqual(result, "`tabRehab Order Event`.`rehab_order` in (" + self.parent_query + ")")
+
+    def test_event_query_uses_current_user_when_none_is_passed(self):
+        self.permissions.event_query()
+        self.assertEqual(self.list_calls[0][1]["user"], "doctor")
+
+    def test_sharing_cannot_override_the_clinical_access_policy(self):
+        for doctype in ("Rehab Order", "Rehab Order Event"):
+            with self.subTest(doctype=doctype), self.assertRaises(PermissionDenied):
+                self.permissions.validate_share(Record(share_doctype=doctype))
+
+    def test_unrelated_sharing_is_unaffected(self):
+        self.permissions.validate_share(Record(share_doctype="Sales Invoice"))
+
+    def test_event_read_requires_parent_read_permission_and_explicit_user(self):
+        event = Record(rehab_order="ORDER")
+        self.assertTrue(self.permissions.event_permission(event, ptype="read", user="therapist"))
+        self.assertEqual(self.parent_checks, [("Rehab Order", "read", {"doc": self.order, "user": "therapist"})])
+        self.parent_allowed = False
+        self.assertFalse(self.permissions.event_permission(event, ptype="read", user="unrelated"))
+
+    def test_event_mutation_is_denied_even_for_manager(self):
+        for action in ("create", "write", "delete", "submit", "cancel", "share", "export"):
+            self.assertFalse(self.permissions.event_permission(Record(rehab_order="ORDER"), ptype=action, user="Administrator"))
+        self.assertEqual(self.parent_checks, [])
+
+    def test_orphan_event_is_not_readable(self):
+        self.assertFalse(self.permissions.event_permission(Record(), ptype="read", user="manager"))
+
+
+if __name__ == "__main__":
+    unittest.main()

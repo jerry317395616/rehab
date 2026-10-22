@@ -33,6 +33,8 @@ def is_trusted_transition():
 
 def content_digest(order):
     data = {key: str(order.get(key) or "") for key in CONTENT_FIELDS}
+    data["order_name"] = str(order.get("name") or "")
+    data["schema_version"] = "rehab-order-v1"
     return hashlib.sha256(
         json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

@@ -15,3 +15,9 @@ class RehabOrderEvent(Document):
     def on_trash(self):
         frappe.throw("流程记录不可删除。", frappe.PermissionError)
 
+    def before_discard(self):
+        frappe.throw("流程记录不可丢弃。", frappe.PermissionError)
+
+    def before_rename(self, old, new, merge=False):
+        frappe.throw("流程记录不可重命名或合并。", frappe.PermissionError)
+

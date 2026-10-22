@@ -133,7 +133,10 @@ def validate_therapy_session(doc, method=None):
         filters["name"] = ["!=", doc.get("name")]
     # FOR UPDATE is a current read even under REPEATABLE READ. A plain COUNT
     # could retain a snapshot created before waiting for the order row lock.
-    reserved = frappe.get_all("Therapy Session", filters=filters, fields=["name"], for_update=True)
+    reserved = frappe.qb.get_query(
+        "Therapy Session", filters=filters, fields=["name"],
+        for_update=True, ignore_permissions=True,
+    ).run(as_dict=True)
     if len(reserved) >= maximum:
         _fail("该康复医嘱的治疗次数已用完（包括已保存的待执行记录）。")
     if doc.get("start_date"):

@@ -31,6 +31,7 @@ class FakeFrappe(types.ModuleType):
         self._ = lambda message: message
         self.records = {}
         self.db = self
+        self.qb = types.SimpleNamespace(get_query=self.get_query)
         self.authorization_calls = []
         self.events = []
         self.ca_configured = True
@@ -64,6 +65,13 @@ class FakeFrappe(types.ModuleType):
         return [Doc({field: record.get(field) for field in fields})
                 for (dt, _), record in self.records.items()
                 if dt == doctype and self.matches(record, filters)]
+
+    def get_query(self, doctype, *, filters, fields, for_update, ignore_permissions):
+        if not for_update or not ignore_permissions:
+            raise AssertionError("Capacity must lock all matching sessions regardless of user visibility")
+        return types.SimpleNamespace(
+            run=lambda as_dict: self.get_all(doctype, filters, fields, for_update=for_update)
+        )
 
     def count(self, doctype, filters):
         self.events.append("count")

@@ -76,11 +76,11 @@ def cancel_order(name, reason):
     reason = (reason or "").strip()
     if not reason or len(reason) > 2000:
         frappe.throw("请填写 1 至 2000 个字符的撤销原因。")
-    if frappe.get_all("Therapy Session", filters={"rehab_order": name, "docstatus": ["!=", 2]},
-                      fields=["name"], for_update=True, limit_page_length=1):
+    if frappe.qb.get_query("Therapy Session", filters={"rehab_order": name, "docstatus": ["!=", 2]},
+                           fields=["name"], for_update=True, limit=1, ignore_permissions=True).run(as_dict=True):
         frappe.throw("已有治疗记录，须先处理关联记录；当前阶段不支持执行后撤销医嘱。")
-    if frappe.get_all("Sales Invoice Item", filters={"rehab_order": name, "docstatus": ["!=", 2]},
-                      fields=["name"], for_update=True, limit_page_length=1):
+    if frappe.qb.get_query("Sales Invoice Item", filters={"rehab_order": name, "docstatus": ["!=", 2]},
+                           fields=["name"], for_update=True, limit=1, ignore_permissions=True).run(as_dict=True):
         frappe.throw("已有收费记录，须先处理关联记录后再撤销医嘱。")
     previous = doc.status
     doc.status = "Cancelled"

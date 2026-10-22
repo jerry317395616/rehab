@@ -12,6 +12,8 @@ class RehabOrder(Document):
         self.requested_by = frappe.session.user
 
     def validate(self):
+        if self.docstatus != 0:
+            frappe.throw("康复医嘱必须使用专属流程操作，不能直接提交或作废文档。")
         old = self.get_doc_before_save()
         if self.is_new():
             if self.status not in (None, "", "Draft"):
@@ -57,4 +59,10 @@ class RehabOrder(Document):
 
     def on_trash(self):
         frappe.throw("康复医嘱保留审计记录，请使用撤销操作。")
+
+    def before_discard(self):
+        frappe.throw("康复医嘱不能直接丢弃，请使用需要填写原因的撤销操作。")
+
+    def before_rename(self, old, new, merge=False):
+        frappe.throw("康复医嘱编号用于签章与追溯，不允许重命名或合并。")
 
