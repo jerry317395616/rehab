@@ -16,7 +16,8 @@ def get_dashboard():
     counts = {}
     for key, status in (("draft", "Draft"), ("pending_review", "Pending Review"),
                         ("awaiting_signature", "Awaiting Signature"), ("authorized", "Authorized")):
-        rows = frappe.get_list("Rehab Order", filters={"status": status}, fields=["count(name) as total"])
+        rows = frappe.get_list("Rehab Order", filters={"status": status},
+                               fields=[{"COUNT": "name", "as": "total"}], order_by=None)
         counts[key] = int(rows[0].total) if rows else 0
     orders = frappe.get_list("Rehab Order", fields=[
         "name", "patient", "patient_name", "therapy_type", "status", "clinical_reviewer", "modified"
