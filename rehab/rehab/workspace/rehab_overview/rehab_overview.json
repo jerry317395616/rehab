@@ -1,0 +1,305 @@
+{
+ "charts": [
+  {
+   "chart_name": "Therapy Sessions",
+   "label": "治疗记录趋势"
+  }
+ ],
+ "content": "[{\"id\":\"jzerjL-IqP\",\"type\":\"chart\",\"data\":{\"chart_name\":\"治疗记录趋势\",\"col\":12}},{\"id\":\"7mcT8wrpDg\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"3KFdO2Fwp0\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"待完成治疗计划\",\"col\":3}},{\"id\":\"bc-Hqr8YSW\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"计划治疗次数\",\"col\":3}},{\"id\":\"AV5F0PlKNK\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"待完成治疗次数\",\"col\":3}},{\"id\":\"owXdMv-dlZ\",\"type\":\"number_card\",\"data\":{\"number_card_name\":\"待计费治疗记录\",\"col\":3}},{\"id\":\"ZtNMHNX_E8\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">常用入口</span>\",\"col\":12}},{\"id\":\"EZ6eAZVBPM\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"治疗计划\",\"col\":4}},{\"id\":\"4g-2RZu19w\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"治疗记录\",\"col\":4}},{\"id\":\"QJcnnt2c6L\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"患者病历\",\"col\":4}},{\"id\":\"76SwnKC50J\",\"type\":\"spacer\",\"data\":{\"col\":12}},{\"id\":\"SR5KichDPs\",\"type\":\"card\",\"data\":{\"card_name\":\"康复诊疗\",\"col\":4}},{\"id\":\"-B3qGByo9Y\",\"type\":\"card\",\"data\":{\"card_name\":\"计划与评估\",\"col\":4}},{\"id\":\"RxrCMhEmlE\",\"type\":\"card\",\"data\":{\"card_name\":\"诊疗医嘱\",\"col\":4}},{\"id\":\"2sWoIZyToD\",\"type\":\"card\",\"data\":{\"card_name\":\"收费与收款\",\"col\":4}},{\"id\":\"kl5pZe9Jgl\",\"type\":\"card\",\"data\":{\"card_name\":\"患者与人员\",\"col\":4}},{\"id\":\"sk0KOg_FCX\",\"type\":\"card\",\"data\":{\"card_name\":\"疗效与病历\",\"col\":4}}]",
+ "custom_blocks": [],
+ "docstatus": 0,
+ "doctype": "Workspace",
+ "for_user": "",
+ "hide_custom": 0,
+ "icon": "hand-heart",
+ "indicator_color": "green",
+ "is_hidden": 0,
+ "label": "康复业务总览",
+ "link_type": "DocType",
+ "links": [
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "诊疗医嘱",
+   "link_count": 2,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "服务医嘱",
+   "link_count": 0,
+   "link_to": "Service Request",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "用药医嘱",
+   "link_count": 0,
+   "link_to": "Medication Request",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "患者与人员",
+   "link_count": 3,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "患者档案",
+   "link_count": 0,
+   "link_to": "Patient",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "医务人员",
+   "link_count": 0,
+   "link_to": "Healthcare Practitioner",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "医务人员排班",
+   "link_count": 0,
+   "link_to": "Practitioner Schedule",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "疗效与病历",
+   "link_count": 2,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "患者康复进展",
+   "link_count": 0,
+   "link_to": "patient-progress",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "患者病历",
+   "link_count": 0,
+   "link_to": "patient_history",
+   "link_type": "Page",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "康复诊疗",
+   "link_count": 5,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "治疗记录",
+   "link_count": 0,
+   "link_to": "Therapy Session",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "治疗计划",
+   "link_count": 0,
+   "link_to": "Therapy Plan",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "诊疗记录",
+   "link_count": 0,
+   "link_to": "Patient Encounter",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "生命体征",
+   "link_count": 0,
+   "link_to": "Vital Signs",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "临床记录",
+   "link_count": 0,
+   "link_to": "Clinical Note",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "计划与评估",
+   "link_count": 2,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "治疗计划",
+   "link_count": 0,
+   "link_to": "Therapy Plan",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "患者评估",
+   "link_count": 0,
+   "link_to": "Patient Assessment",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "收费与收款",
+   "link_count": 2,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "销售发票",
+   "link_count": 0,
+   "link_to": "Sales Invoice",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "收付款单",
+   "link_count": 0,
+   "link_to": "Payment Entry",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "module": "Rehab",
+ "name": "Rehab Overview",
+ "number_cards": [
+  {
+   "label": "待完成治疗次数",
+   "number_card_name": "Pending Sessions"
+  },
+  {
+   "label": "待完成治疗计划",
+   "number_card_name": "Total Therapy Plans"
+  },
+  {
+   "label": "计划治疗次数",
+   "number_card_name": "Planned Sessions"
+  },
+  {
+   "label": "待计费治疗记录",
+   "number_card_name": "Total Sessions to Bill"
+  }
+ ],
+ "public": 1,
+ "quick_lists": [],
+ "roles": [
+  {
+   "role": "Rehab Manager"
+  },
+  {
+   "role": "Rehab Physician"
+  },
+  {
+   "role": "Rehab Clinical Reviewer"
+  },
+  {
+   "role": "Rehab Therapist"
+  },
+  {
+   "role": "Rehab Auditor"
+  }
+ ],
+ "sequence_id": 1,
+ "shortcuts": [
+  {
+   "color": "Blue",
+   "doc_view": "List",
+   "format": "{} Pending",
+   "label": "治疗计划",
+   "link_to": "Therapy Plan",
+   "stats_filter": "[[\"Therapy Plan\",\"status\",\"in\",[\"Not Started\",\"In Progress\",null]]]",
+   "type": "DocType"
+  },
+  {
+   "color": "Orange",
+   "doc_view": "List",
+   "format": "{} Draft",
+   "label": "治疗记录",
+   "link_to": "Therapy Session",
+   "stats_filter": "[[\"Therapy Session\",\"docstatus\",\"=\",\"0\"]]",
+   "type": "DocType"
+  },
+  {
+   "color": "Grey",
+   "doc_view": "List",
+   "label": "患者病历",
+   "link_to": "patient_history",
+   "type": "Page"
+  }
+ ],
+ "title": "康复业务总览",
+ "type": "Workspace",
+ "standard": 1
+}

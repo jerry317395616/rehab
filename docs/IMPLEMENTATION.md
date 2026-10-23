@@ -16,6 +16,12 @@
 
 ## 应用边界与安装
 
+0.2.0 将原生康复功能整合到独立 Rehab 侧栏，并增加“康复业务总览”工作区。
+范围覆盖原生 Rehabilitation 工作区的所有唯一业务目标，以及治疗项目、疗程模板、动作库、
+评估模板与参数、护理清单、预约资源和计划/完成次数报表。子表由其所属单据管理，不另造独立列表。
+工作区复用原生图表与数字卡，业务单据继续归原应用；所有原生权限及用户权限继续生效，
+不因新增入口而授予读写权限。患者病历和进展页面可在康复侧栏中打开，共享单据也保留康复上下文。
+
 - 定制代码放在 `rehab`；不直接修改 Healthcare、ERPNext、HRMS、I-ONE 或 Frappe 源码。
 - `before_install` 只创建缺失的五个角色：Rehab Manager、Rehab Physician、Rehab Clinical Reviewer、Rehab Therapist、Rehab Auditor。不自动向用户分配角色。
 - `after_install` 和 `after_migrate` 为 Therapy Session、Therapy Plan、Sales Invoice Item 增加 `rehab_order`（Link → Rehab Order）。已有同名兼容字段保留；发现不兼容字段时安装失败，要求排查冲突。
