@@ -19,6 +19,11 @@ before_install = "rehab.install.before_install"
 after_install = "rehab.install.after_install"
 after_migrate = "rehab.install.after_migrate"
 
+override_whitelisted_methods = {
+    "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
+        "rehab.compat.patient_progress.get_therapy_sessions_distribution_data",
+}
+
 permission_query_conditions = {
     "Rehab Order": "rehab.permissions.order_query",
     "Rehab Order Event": "rehab.permissions.event_query",
