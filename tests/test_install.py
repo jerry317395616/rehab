@@ -18,6 +18,11 @@ class InstallationTests(unittest.TestCase):
         }
         self.role_inserts = []
         self.permission_calls = []
+        self.permission_updates = []
+        self.permissions_by_name = {}
+        self.rights = ("read", "select", "write", "create", "delete", "submit", "cancel",
+                       "amend", "print", "email", "report", "import", "export", "share",
+                       "custom_approve")
         self.field_batches = []
         fake = types.ModuleType("frappe")
         fake._ = lambda value: value
@@ -28,11 +33,15 @@ class InstallationTests(unittest.TestCase):
         fake.throw = lambda message, **kwargs: self.throw(message)
         permissions = types.ModuleType("frappe.permissions")
         permissions.add_permission = self.add_permission
+        permissions.get_rights = lambda doctype: self.rights
+        custom_docperm = types.ModuleType("frappe.core.doctype.custom_docperm.custom_docperm")
+        custom_docperm.update_custom_docperm = self.update_custom_docperm
         custom_field = types.ModuleType("frappe.custom.doctype.custom_field.custom_field")
         custom_field.create_custom_fields = self.create_custom_fields
         self.module_patch = patch.dict(sys.modules, {
             "frappe": fake,
             "frappe.permissions": permissions,
+            "frappe.core.doctype.custom_docperm.custom_docperm": custom_docperm,
             "frappe.custom.doctype.custom_field.custom_field": custom_field,
         })
         self.module_patch.start()
@@ -68,9 +77,20 @@ class InstallationTests(unittest.TestCase):
     def add_permission(self, doctype, role, permlevel, ptype):
         self.assertEqual((permlevel, ptype), (0, "read"))
         self.permission_calls.append((doctype, role, permlevel, ptype))
-        self.permissions[doctype].append(
-            types.SimpleNamespace(role=role, permlevel=permlevel, read=1)
-        )
+        name = "new-rule-" + str(len(self.permission_calls))
+        # Real Frappe 17's Custom DocPerm default is export=1. Also model a
+        # future/custom capability default to ensure read-only stays explicit.
+        row = types.SimpleNamespace(name=name, role=role, permlevel=permlevel,
+                                    read=1, select=0, export=1, custom_approve=1, mask=1)
+        self.permissions[doctype].append(row)
+        self.permissions_by_name[name] = row
+        return name
+
+    def update_custom_docperm(self, name, values):
+        self.assertIn(name, self.permissions_by_name, "Only a newly returned permission row may be narrowed")
+        self.permission_updates.append((name, dict(values)))
+        for field, value in values.items():
+            setattr(self.permissions_by_name[name], field, value)
 
     def create_custom_fields(self, values, update):
         self.assertFalse(update, "Existing site customizations must not be overwritten")
@@ -87,16 +107,16 @@ class InstallationTests(unittest.TestCase):
 
     def test_install_and_migrate_are_idempotent(self):
         self.installer.after_install()
-        first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches))
+        first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates))
         self.installer.after_migrate()
-        self.assertEqual(first, (6, 30, 1))
-        self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches)))
+        self.assertEqual(first, (6, 30, 1, 30))
+        self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates)))
         self.assertEqual(len(self.fields), 3)
 
     def test_existing_role_and_existing_permissions_are_preserved(self):
         self.roles["Rehab Manager"] = {"desk_access": 0, "disabled": 1}
         owner_rule = types.SimpleNamespace(
-            role="Rehab Therapist", permlevel=0, if_owner=1, read=1
+            role="Rehab Therapist", permlevel=0, if_owner=1, read=1, export=1, write=1
         )
         self.permissions["Patient"].append(owner_rule)
         original = list(self.permissions["Patient"])
@@ -104,6 +124,7 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(self.roles["Rehab Manager"], {"desk_access": 0, "disabled": 1})
         self.assertEqual(self.permissions["Patient"][:2], original)
         self.assertNotIn(("Patient", "Rehab Therapist", 0, "read"), self.permission_calls)
+        self.assertEqual((owner_rule.export, owner_rule.write, owner_rule.if_owner), (1, 1, 1))
 
     def test_permissions_use_frappe_copying_api_without_reset(self):
         self.installer.ensure_master_permissions()
@@ -111,8 +132,27 @@ class InstallationTests(unittest.TestCase):
         for rules in self.permissions.values():
             self.assertEqual(rules[0].role, "Existing Clinician")
             self.assertEqual(rules[0].write, 1)
-        # No direct database writes, reset_perms or broad rights exist on this
-        # fake: such calls would fail instead of bypassing the preserving API.
+        self.assertEqual(len(self.permission_updates), 30)
+        # Only the freshly returned permission rows may be narrowed through
+        # Frappe's update helper; existing/copied rules must remain intact.
+
+    def test_frappe_export_default_and_other_new_capabilities_are_removed(self):
+        self.installer.ensure_master_permissions()
+        for row in self.permissions_by_name.values():
+            self.assertEqual((row.read, row.select), (1, 0))
+            for right in (*self.rights, "mask"):
+                if right not in ("read", "select"):
+                    self.assertEqual(getattr(row, right), 0, right)
+        for _, values in self.permission_updates:
+            self.assertNotIn("read", values)
+            self.assertNotIn("select", values)
+
+    def test_add_permission_none_return_never_updates_an_existing_rule(self):
+        # Simulate another migration creating the rule after the metadata read:
+        # Frappe returns None, and the installer must not identify/reset it by role.
+        with patch("frappe.permissions.add_permission", return_value=None):
+            self.installer.ensure_master_permissions()
+        self.assertEqual(self.permission_updates, [])
 
     def test_compatible_existing_field_is_not_rewritten(self):
         original = types.SimpleNamespace(fieldtype="Link", options="Rehab Order", label="Local label")

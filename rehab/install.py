@@ -83,7 +83,8 @@ def ensure_order_links():
 
 
 def ensure_master_permissions():
-    from frappe.permissions import add_permission
+    from frappe.core.doctype.custom_docperm.custom_docperm import update_custom_docperm
+    from frappe.permissions import add_permission, get_rights
 
     for doctype in READABLE_MASTERS:
         # add_permission copies the standard rules before adding a Custom
@@ -97,5 +98,16 @@ def ensure_master_permissions():
             # Respect even an existing owner-only/customized role rule. Site
             # administrators, not app migrations, decide changes to that rule.
             if role not in existing_roles:
-                add_permission(doctype, role, permlevel=0, ptype="read")
+                created_name = add_permission(doctype, role, permlevel=0, ptype="read")
+                if created_name:
+                    # Frappe 17 defaults Custom DocPerm.export to 1 even when
+                    # add_permission is called with ptype="read". Narrow only
+                    # the exact newly returned row, including custom rights.
+                    # A None return means the rule already exists: leave it alone.
+                    forbidden = {
+                        right: 0 for right in get_rights(doctype)
+                        if right not in ("read", "select")
+                    }
+                    forbidden["mask"] = 0
+                    update_custom_docperm(created_name, forbidden)
         frappe.clear_cache(doctype=doctype)
