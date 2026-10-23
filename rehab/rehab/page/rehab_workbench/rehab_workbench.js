@@ -69,20 +69,27 @@
 		build() {
 			const hero = node("section", "rehab-hero");
 			const hero_copy = node("div", "rehab-hero-copy");
-			hero_copy.append(node("p", "rehab-eyebrow", "中医康复 · 医嘱协同"));
-			hero_copy.append(node("h2", "", "让每次治疗都有明确的授权"));
-			hero_copy.append(node("p", "rehab-lead", "从医嘱起草、临床确认到签章授权，在同一处跟进诊疗准备。"));
+			hero_copy.append(node("p", "rehab-eyebrow", "中医康复 · 诊疗协同"));
+			hero_copy.append(node("h2", "", "衔接患者评估与治疗准备"));
+			hero_copy.append(node("p", "rehab-lead", "查看患者档案、办理评估任务，跟进医嘱确认与授权。"));
 			const phase = node("div", "rehab-phase");
-			phase.append(node("span", "rehab-phase-label", "当前交付范围"));
-			phase.append(node("strong", "", "一期 · 医嘱授权"));
-			phase.append(node("span", "rehab-phase-note", "HIS / CA 接口预留"));
+			phase.append(node("span", "rehab-phase-label", "诊疗协同"));
+			phase.append(node("strong", "", "患者 · 评估 · 医嘱"));
+			phase.append(node("span", "rehab-phase-note", "按权限查看与办理"));
 			hero.append(hero_copy, phase);
 			this.root.append(hero);
+			const shortcuts = node("nav", "rehab-clinical-shortcuts");
+			shortcuts.setAttribute("aria-label", "临床工作入口");
+			shortcuts.append(button("患者中心 →", "btn btn-default", () => frappe.set_route("rehab-patients")),
+				button("评估工作台 →", "btn btn-primary", () => frappe.set_route("rehab-assessments")));
+			this.root.append(shortcuts);
 
 			this.load_notice = node("div", "rehab-load-notice", "正在读取工作台数据…");
 			this.load_notice.setAttribute("role", "status");
 			this.load_notice.setAttribute("aria-live", "polite");
 			this.root.append(this.load_notice);
+			this.activity = node("section", "rehab-activity");
+			this.root.append(this.activity);
 			this.stats = node("section", "rehab-stats");
 			this.stats.setAttribute("aria-label", "医嘱状态统计");
 			this.metric_values = {};
@@ -225,6 +232,62 @@
 			this.updated.textContent = `更新于 ${new Date(this.last_loaded).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
 			this.render_orders();
 			this.render_integrations();
+			this.render_activity();
+		}
+
+		render_activity() {
+			this.activity.replaceChildren();
+			const activity = this.data.activity;
+			if (!activity) return;
+			const cards = node("div", "rehab-stats");
+			for (const [key, label] of [["completed_assessments_today", "今日评估归档"],
+				["therapy_sessions_today", "今日治疗完成"], ["pending_assessments", "待办评估"],
+				["overdue_assessments", "评估逾期"]]) {
+				const card = node("div", "rehab-stat");
+				const value = activity.counts[key];
+				card.append(node("span", "rehab-stat-label", label),
+					node("strong", "rehab-stat-value", value === null ? "—" : String(value)),
+					node("span", "rehab-stat-hint", value === null ? "当前账号无此数据权限" : `统计日期 ${activity.date}`));
+				cards.append(card);
+			}
+			this.activity.append(cards);
+			const layout = node("div", "rehab-activity-layout");
+			const trendPanel = node("section", "rehab-panel rehab-activity-panel");
+			trendPanel.append(node("h3", "", "近 7 天业务走势"), node("p", "rehab-muted", "评估按归档日、治疗按已提交记录的治疗日统计；仅显示有权查看的数据。"));
+			const chart = node("div", "rehab-trend-bars");
+			const values = activity.trend.flatMap(day => [day.assessments, day.therapy_sessions]).filter(value => value !== null);
+			const maximum = Math.max(1, ...values);
+			for (const day of activity.trend) {
+				const column = node("div", "rehab-trend-day");
+				column.setAttribute("aria-label", `${day.date}，评估 ${day.assessments ?? "无权限"}，治疗 ${day.therapy_sessions ?? "无权限"}`);
+				const bars = node("div", "rehab-trend-pair");
+				for (const [key, tone, label] of [["assessments", "assessment", "评估"], ["therapy_sessions", "therapy", "治疗"]]) {
+					if (day[key] === null) continue;
+					const bar = node("div", `rehab-trend-bar rehab-trend-${tone}`);
+					bar.style.height = `${Math.max(1, day[key] / maximum * 100)}%`;
+					bar.title = `${day.date} ${label}：${day[key]}`;
+					bar.append(node("span", "", String(day[key])));
+					bars.append(bar);
+				}
+				column.append(bars, node("span", "rehab-trend-date", day.date.slice(5)));
+				chart.append(column);
+			}
+			trendPanel.append(chart, node("p", "rehab-trend-legend", "● 绿色：评估归档　● 蓝色：治疗完成"));
+			const ranking = node("section", "rehab-panel rehab-activity-panel");
+			ranking.append(node("h3", "", "近 7 天评估工作量"), node("p", "rehab-muted", "按执行人归档份数统计，最多显示 10 人。"));
+			if (!activity.availability.assessments) ranking.append(node("p", "rehab-muted", "当前账号无评估任务数据权限。"));
+			else if (!activity.ranking.length) ranking.append(node("p", "rehab-muted", "近 7 天暂无可见的已归档评估。"));
+			else {
+				const list = node("ol", "rehab-workload-list");
+				for (const row of activity.ranking) {
+					const item = node("li");
+					item.append(node("span", "", row.assigned_to), node("strong", "", `${row.completed} 份`));
+					list.append(item);
+				}
+				ranking.append(list);
+			}
+			layout.append(trendPanel, ranking);
+			this.activity.append(layout);
 		}
 
 		render_orders() {

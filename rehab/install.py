@@ -14,9 +14,10 @@ REHAB_ROLES = (
     "Rehab Clinical Reviewer",
     "Rehab Therapist",
     "Rehab Auditor",
+    "Rehab Nurse",
 )
 
-READABLE_MASTERS = ("Patient", "Medical Department", "Therapy Type", "Company")
+READABLE_MASTERS = ("Patient", "Medical Department", "Therapy Type", "Company", "Patient Assessment Template")
 
 
 def before_install():

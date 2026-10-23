@@ -1,0 +1,60 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assessment Score",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "istable": 1,
+ "field_order": [
+  "parameter",
+  "description",
+  "minimum_score",
+  "maximum_score",
+  "answered",
+  "score"
+ ],
+ "fields": [
+  {
+   "fieldname": "parameter",
+   "label": "评估项目",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "description",
+   "label": "项目说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "minimum_score",
+   "label": "最低分",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "maximum_score",
+   "label": "最高分",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "answered",
+   "label": "已答",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "score",
+   "label": "评分",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": []
+}

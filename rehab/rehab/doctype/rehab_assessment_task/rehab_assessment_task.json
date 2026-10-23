@@ -1,0 +1,360 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assessment Task",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "is_submittable": 1,
+ "field_order": [
+  "patient",
+  "patient_name",
+  "company",
+  "department",
+  "care_setting",
+  "assessment_template",
+  "stage",
+  "due_date",
+  "assigned_to",
+  "assigned_role",
+  "assigned_by",
+  "remarks",
+  "status",
+  "snapshot_section",
+  "template_name_snapshot",
+  "template_description",
+  "score_algorithm",
+  "scale_min",
+  "scale_max",
+  "template_digest",
+  "responses",
+  "total_score",
+  "conclusion",
+  "recommendations",
+  "submitted_by",
+  "submitted_at",
+  "signature_status",
+  "signature_verified",
+  "cancel_reason",
+  "cancelled_by",
+  "cancelled_at",
+  "request_key",
+  "request_payload_digest",
+  "assignment_index",
+  "assignment_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "options": "Patient",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient_name",
+   "label": "患者姓名",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "care_setting",
+   "label": "就诊场景",
+   "fieldtype": "Select",
+   "options": "Outpatient\nInpatient\nBedside",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "assessment_template",
+   "label": "评估量表",
+   "fieldtype": "Link",
+   "options": "Patient Assessment Template",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "stage",
+   "label": "评估阶段",
+   "fieldtype": "Select",
+   "options": "Initial\nInterim\nFinal",
+   "reqd": 1,
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "due_date",
+   "label": "到期日期",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "指定执行人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "assigned_role",
+   "label": "执行角色",
+   "fieldtype": "Select",
+   "options": "Rehab Physician\nRehab Therapist\nRehab Nurse",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "assigned_by",
+   "label": "派工人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "remarks",
+   "label": "派工备注",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "options": "Assigned\nIn Progress\nCompleted\nCancelled",
+   "default": "Assigned",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "snapshot_section",
+   "label": "派工时量表版本",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "template_name_snapshot",
+   "label": "量表名称快照",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "template_description",
+   "label": "量表说明快照",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "score_algorithm",
+   "label": "计分规则版本",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scale_min",
+   "label": "单项最低分",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scale_max",
+   "label": "单项最高分",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "template_digest",
+   "label": "量表快照摘要",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "responses",
+   "label": "评估评分",
+   "fieldtype": "Table",
+   "options": "Rehab Assessment Score",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "total_score",
+   "label": "总分（未答项不计）",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "conclusion",
+   "label": "评估结论",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "recommendations",
+   "label": "评估建议",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "submitted_by",
+   "label": "提交确认人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "提交时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "signature_status",
+   "label": "CA 签章状态",
+   "fieldtype": "Select",
+   "options": "Not Connected",
+   "default": "Not Connected",
+   "read_only": 1,
+   "description": "尚未接入 CA。提交确认记录不等同于 CA 电子签章。"
+  },
+  {
+   "fieldname": "signature_verified",
+   "label": "CA 签章已验证",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancel_reason",
+   "label": "取消原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_by",
+   "label": "取消操作人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_at",
+   "label": "取消时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "派工请求摘要",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "派工内容摘要",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "assignment_index",
+   "label": "批次任务序号",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "assignment_key",
+   "label": "幂等任务键",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1,
+   "unique": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1,
+   "write": 1,
+   "submit": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1,
+   "write": 1,
+   "submit": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1,
+   "write": 1,
+   "submit": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "autoname": "format:RHB-ASMT-{YYYY}-{#####}",
+ "naming_rule": "Expression",
+ "title_field": "patient_name",
+ "search_fields": "patient,patient_name,assessment_template"
+}

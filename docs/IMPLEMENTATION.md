@@ -1,6 +1,6 @@
 # 康复应用开发与交付说明
 
-本应用名称为 `rehab`，在现有 Frappe、ERPNext、Marley Healthcare 基础上承载本项目定制代码。当前阶段为“应用基础与医嘱授权”，不是招标项目全部功能的交付版本。
+本应用名称为 `rehab`，在现有 Frappe、ERPNext、Marley Healthcare 基础上承载本项目定制代码。当前 0.3.0 覆盖患者评估闭环与医嘱授权，完整招标交付仍包含下列未完成内容。
 
 需求依据为用户提供的《中医康复管理系统.docx》。[requirements.csv](requirements.csv) 逐条记录功能表中的 20 类、58 条要求，保留原文、重点标识、阶段、验收条件和外部依赖。“部分实现”表示仅有本阶段基础，仍不能填写投标响应为全部满足；“待开发”表示尚未完成该条业务实现。硬件、一般性能与安全、实施和服务条款不包含在这 58 条功能子项中，仍属于项目交付范围。
 
@@ -12,7 +12,18 @@
 
 用户已经确认 HIS 和 CA 厂商尚未确定，先预留接口。本阶段不生成假签章，不开放手工“已验证”开关，不自动调用外部医院或签章服务，不发送患者资料给未配置的 AI 服务。实际签章验真、身份与证书校验、回调认证、重放防护、HIS 收费回执等仍需在厂商和接口契约确定后开发、联调与验收。
 
-目前工作台呈现医嘱状态和任务入口；近 7 天治疗趋势、人员绩效排名、护士工作台、排程、床旁评估和患者移动端仍在后续阶段。完整疗程次数占用、治疗撤销、收费冲正、院区和科室隔离也需要按验收场景继续完善。
+工作台现可按权限展示当日评估归档、当日已提交治疗记录、待办/逾期评估、近 7 天趋势与评估人员工作量。评估归档按 submitted_at 日期、治疗按已提交记录 start_date 统计；草稿不计完成量。评估份数不是医院完整绩效核算。排程、护理核对、患者移动端、治疗撤销、收费冲正与院区/科室完整隔离仍需后续开发和验收。
+
+## 患者与评估工作流（0.3.0）
+
+- `/desk/rehab/rehab-patients` 提供患者搜索、场景/科室/医嘱状态筛选与四板块详情；每种原生数据来源独立检查读权限。场景和科室匹配可见医嘱或评估任务，医嘱状态匹配可见医嘱；列表标签为最近可见医嘱状态。
+- `/desk/rehab/rehab-assessments` 支持按患者/状态/阶段筛选、批量选择量表并指定医师/治疗师/护士、派工备注、初中末期、到期日期和草稿保存。
+- `Rehab Assessment Task` 同时保存任务和扩展评估结果，`Rehab Assessment Score` 保存评分快照子表。派工时从有权限的原生 `Patient Assessment Template` 复制参数顺序、名称、说明、整数分值范围及算法版本，并计算摘要；后续模板修改不改变原任务。
+- 服务端区分未答和合法零分，拒绝越界、非整数、重复/缺失项目和伪造快照。提交须全部完成且填写结论，由指定执行人确认，结果冻结并保留提交人和时间。评估提交不放行医嘱、治疗或收费。
+- `Rehab Assessment Phrase` 由管理者维护快捷结论/建议文字，可按量表关联；不自动创建未经确认的临床内容或量表。可比较同一患者、同量表、同快照版本的已提交记录；不同版本分组展示。
+- 派工请求具有幂等键；相同请求重试复用结果，内容不一致则拒绝。数据库事务与患者锁避免重复活动任务。保存、提交和取消核对 modified，冲突时保留服务器记录；取消未完成任务必须填写理由。
+- 创建者、指定执行人、经理及审计人员按角色查看，同时遵守患者/公司 User Permission 与原生查询范围。仅指定执行人填写/提交。禁止额外分享、直接文档 API 创建、直接修改子表、删除、重命名和已提交修改；取消不会消除原任务追溯。
+- “提交归档”为本系统冻结保存，界面保留未接通 CA 的签名状态，不代表医院最终病历归档或多方电子签章。支持 PC/手机布局；真实 CA、手写设备、医院量表内容和计分临床确认仍待对接。
 
 ## 应用边界与安装
 
@@ -27,9 +38,9 @@ Frappe 17 兼容代码在 `rehab.compat`：患者进展分布接口使用字典�
 原生前端在当前分支标为 `REDESIGN-TODO` 的图表不会因增加菜单而自动完成重建。
 
 - 定制代码放在 `rehab`；不直接修改 Healthcare、ERPNext、HRMS、I-ONE 或 Frappe 源码。
-- `before_install` 只创建缺失的五个角色：Rehab Manager、Rehab Physician、Rehab Clinical Reviewer、Rehab Therapist、Rehab Auditor。不自动向用户分配角色。
+- `before_install` / `before_migrate` 只创建缺失的六个角色：Rehab Manager、Rehab Physician、Rehab Clinical Reviewer、Rehab Therapist、Rehab Auditor、Rehab Nurse。不自动向用户分配角色。
 - `after_install` 和 `after_migrate` 为 Therapy Session、Therapy Plan、Sales Invoice Item 增加 `rehab_order`（Link → Rehab Order）。已有同名兼容字段保留；发现不兼容字段时安装失败，要求排查冲突。
-- 为上述五个角色增加 Patient、Medical Department、Therapy Type、Company 的只读默认权限。保留既有权限规则，包括已有的所有者限定；不授予写入、删除、导出、打印权限，不忽略 User Permission。角色本身不等于科室数据隔离，实施时必须按实际医院组织配置用户权限并验证。
+- 为上述六个角色增加 Patient、Medical Department、Therapy Type、Company、Patient Assessment Template 的只读默认权限。保留既有权限规则，包括已有的所有者限定；不向这些原生主数据授予写入、删除、导出、打印权限，不忽略 User Permission。原生 Patient Assessment 仍按原有 Healthcare 权限访问。角色本身不等于科室数据隔离，实施时必须按实际医院组织配置用户权限并验证。
 - 本应用使用 Frappe 17 `Sidebar` / `Dock` 文件配置自己的导航，不写入已移除的 `Workspace.app` 字段，不改变现有品牌、管理员默认工作区和其他应用导航。
 - 不创建演示患者、员工、医嘱、治疗或发票，不修改已有业务记录。原应用账户和业务资料继续使用。
 

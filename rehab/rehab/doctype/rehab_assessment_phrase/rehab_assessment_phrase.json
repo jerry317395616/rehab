@@ -1,0 +1,90 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assessment Phrase",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "autoname": "format:RHB-PHRASE-{#####}",
+ "naming_rule": "Expression",
+ "title_field": "title",
+ "field_order": [
+  "title",
+  "enabled",
+  "kind",
+  "assessment_template",
+  "content"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "话术标题",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "话术类型",
+   "fieldtype": "Select",
+   "options": "Conclusion\nRecommendation",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "assessment_template",
+   "label": "适用量表（留空为通用）",
+   "fieldtype": "Link",
+   "options": "Patient Assessment Template"
+  },
+  {
+   "fieldname": "content",
+   "label": "话术内容",
+   "fieldtype": "Small Text",
+   "reqd": 1,
+   "description": "由医院管理者配置，经执行人核对后引用；不自动生成临床结论或治疗建议。"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

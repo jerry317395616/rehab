@@ -14,7 +14,7 @@ class InstallationTests(unittest.TestCase):
         self.fields = {}
         self.permissions = {
             name: [types.SimpleNamespace(role="Existing Clinician", permlevel=0, read=1, write=1)]
-            for name in ("Patient", "Medical Department", "Therapy Type", "Company")
+            for name in ("Patient", "Medical Department", "Therapy Type", "Company", "Patient Assessment Template")
         }
         self.role_inserts = []
         self.permission_calls = []
@@ -89,7 +89,7 @@ class InstallationTests(unittest.TestCase):
         self.installer.after_install()
         first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches))
         self.installer.after_migrate()
-        self.assertEqual(first, (5, 20, 1))
+        self.assertEqual(first, (6, 30, 1))
         self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches)))
         self.assertEqual(len(self.fields), 3)
 
@@ -107,7 +107,7 @@ class InstallationTests(unittest.TestCase):
 
     def test_permissions_use_frappe_copying_api_without_reset(self):
         self.installer.ensure_master_permissions()
-        self.assertEqual(len(self.permission_calls), 20)
+        self.assertEqual(len(self.permission_calls), 30)
         for rules in self.permissions.values():
             self.assertEqual(rules[0].role, "Existing Clinician")
             self.assertEqual(rules[0].write, 1)

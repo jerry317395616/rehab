@@ -12,6 +12,7 @@ def _require_access():
 @frappe.whitelist()
 def get_dashboard():
     _require_access()
+    from rehab.clinical_api import get_activity_summary
     # get_list enforces both role/doc visibility and User Permissions.
     counts = {}
     for key, status in (("draft", "Draft"), ("pending_review", "Pending Review"),
@@ -25,7 +26,8 @@ def get_dashboard():
     return {
         "counts": counts, "orders": orders, "integrations": integration_status(),
         "capabilities": {"can_create": frappe.has_permission("Rehab Order", "create"), "can_manage": is_manager()},
-        "phase": "Foundation and order authorization",
+        "activity": get_activity_summary(),
+        "phase": "Patient overview, assessment workflow and order authorization",
     }
 
 

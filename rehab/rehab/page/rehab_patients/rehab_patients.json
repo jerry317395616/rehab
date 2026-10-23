@@ -1,0 +1,16 @@
+{
+ "doctype": "Page",
+ "name": "rehab-patients",
+ "page_name": "rehab-patients",
+ "title": "康复患者中心",
+ "module": "Rehab",
+ "standard": "Yes",
+ "roles": [
+  {"role": "Rehab Manager"},
+  {"role": "Rehab Physician"},
+  {"role": "Rehab Clinical Reviewer"},
+  {"role": "Rehab Therapist"},
+  {"role": "Rehab Auditor"},
+  {"role": "Rehab Nurse"}
+ ]
+}

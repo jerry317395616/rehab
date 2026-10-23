@@ -1,11 +1,11 @@
 import frappe
 
-ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab Therapist", "Rehab Auditor"}
+ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab Therapist", "Rehab Auditor", "Rehab Nurse"}
 
 
 def validate_share(doc, method=None):
-    if doc.get("share_doctype") in ("Rehab Order", "Rehab Order Event"):
-        frappe.throw("康复医嘱及流程记录仅按业务角色和指定人员授权，不支持额外分享。", frappe.PermissionError)
+    if doc.get("share_doctype") in ("Rehab Order", "Rehab Order Event", "Rehab Assessment Task"):
+        frappe.throw("康复医嘱、评估及流程记录仅按业务角色和指定人员授权，不支持额外分享。", frappe.PermissionError)
 
 
 def is_manager(user=None):

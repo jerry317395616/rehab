@@ -16,6 +16,7 @@ add_to_apps_screen = [{
 }]
 
 before_install = "rehab.install.before_install"
+before_migrate = "rehab.install.ensure_roles"
 after_install = "rehab.install.after_install"
 after_migrate = "rehab.install.after_migrate"
 extend_bootinfo = "rehab.navigation.add_report_defaults"
@@ -26,10 +27,12 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    "Rehab Assessment Task": "rehab.assessment_api.task_query",
     "Rehab Order": "rehab.permissions.order_query",
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    "Rehab Assessment Task": "rehab.assessment_api.task_permission",
     "Rehab Order": "rehab.permissions.order_permission",
     "Rehab Order Event": "rehab.permissions.event_permission",
 }
