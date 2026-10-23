@@ -18,6 +18,7 @@ add_to_apps_screen = [{
 before_install = "rehab.install.before_install"
 after_install = "rehab.install.after_install"
 after_migrate = "rehab.install.after_migrate"
+extend_bootinfo = "rehab.navigation.add_report_defaults"
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
