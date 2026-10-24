@@ -45,10 +45,13 @@ def get_order_options(rehab_order):
     options=get_planning_options(rehab_order)
     teams=frappe.get_list('Rehab Therapy Team',filters={'company':doc.company,'department':doc.clinical_department,'enabled':1},fields=['name','team_name'],order_by='team_name',limit_page_length=500)
     remaining=doc.sessions_planned-frappe.db.count('Rehab Treatment Task',{'rehab_order':doc.name,'status':['in',['Scheduled','Accepted','Completed']]})
+    from rehab.prescription_policy import rules
+    prescription=rules(doc)
     return {**options,'risk_digest':risk_digest(doc),'remaining':max(0,remaining),'teams':teams,
-        'default_duration':frappe.db.get_value('Therapy Type',doc.therapy_type,'default_duration'),
+        'prescription':prescription,
+        'default_duration':(prescription['duration_min'] if prescription['duration_min']==prescription['duration_max'] else None) if prescription else frappe.db.get_value('Therapy Type',doc.therapy_type,'default_duration'),
         'warnings':(['此医嘱尚未完成真实 CA 授权；可以预排，不能接单、治疗或计费。'] if doc.status!='Authorized' else [])+
-            ['医嘱频次：'+str(doc.frequency or '未填写')+'。本次次数与周期须按原医嘱核对，不自动解释为新的治疗处方。']}
+            ['医嘱频次：'+str(doc.frequency or '未填写')+'。本次运营申请不能放宽已签署的结构化规则。' if prescription else '历史医嘱不自动推定结构化剂量；新增治疗和收费前须重新开立结构化医嘱并完成临床确认和签章。']}
 
 
 def public(doc):
@@ -118,6 +121,8 @@ def validate_plan(assignments,requests,policy,orders,lock=False):
     if set(by_order)!={r['rehab_order'] for r in requests}:frappe.throw('方案没有完整覆盖原申请。')
     for source in requests:
         rows=sorted(by_order[source['rehab_order']],key=lambda r:r['ordinal'])
+        from rehab.prescription_policy import assert_plan
+        assert_plan(orders[source['rehab_order']],rows,lock)
         if len(rows)!=source['count'] or len({r['job'] for r in rows})!=len(rows):frappe.throw('方案次数与原申请不一致。')
         days={}
         for row in rows:

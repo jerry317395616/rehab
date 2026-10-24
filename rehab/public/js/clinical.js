@@ -130,5 +130,10 @@
 		}
 		return patient;
 	};
-	window.rehab_clinical = { el, button, field, linkField, notice, errorMessage, api, label, badge, open, link, table, pairs, panel, patientContext };
+	const prescriptionText = value => {
+		if(!value)return '历史医嘱未包含结构化规则；新增治疗和收费前须重新开立结构化医嘱并完成临床确认和签章。';
+		const findings={Clear:'未见风险',Precaution:'需注意',Contraindicated:'存在禁忌',Unknown:'尚未核实'};
+		return `已签署治疗规则：每次 ${value.duration_min}–${value.duration_max} 分钟；${value.period_kind==='Rolling'?'滚动':'固定日历'} ${value.period_days} 天最多 ${value.period_limit} 次；上次结束后间隔至少 ${value.gap_minutes} 分钟；${value.equipment==='Required'?'必须使用设备':'设备非必需'}。\n临床核对：${value.risk.assessed_at}。\n${value.risk.checks.map(r=>`${r.label}：${findings[r.result]}；${r.finding || '未记录额外发现'}`).join('\n')}\n注意及处置方案：${value.risk.precautions || '—'}`;
+	};
+	window.rehab_clinical = { el, button, field, linkField, notice, errorMessage, api, label, badge, open, link, table, pairs, panel, patientContext,prescriptionText };
 })();

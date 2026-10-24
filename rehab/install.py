@@ -49,6 +49,7 @@ def ensure_equipment_indexes():
     for doctype, fields, name in (
         ("Asset Maintenance Log", ["asset_name", "docstatus", "due_date"], "rehab_equipment_due"),
         ("Asset Repair", ["asset", "docstatus", "repair_status"], "rehab_equipment_repair"),
+        ('Sales Invoice Item',['reference_dt','reference_dn','docstatus'],'rehab_actual_charge'),
     ):
         if frappe.db.table_exists(doctype):
             frappe.db.add_index(doctype, fields, name)
@@ -66,33 +67,35 @@ def ensure_order_links():
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
     custom_fields = {}
-    for doctype, insert_after in (
-        ("Therapy Session", "patient"),
-        ("Therapy Plan", "patient"),
-        ("Sales Invoice Item", "item_code"),
+    for doctype, insert_after,fieldname,target,label in (
+        ("Therapy Session", "patient",'rehab_order','Rehab Order','康复医嘱'),
+        ("Therapy Plan", "patient",'rehab_order','Rehab Order','康复医嘱'),
+        ("Sales Invoice Item", "item_code",'rehab_order','Rehab Order','康复医嘱'),
+        ('Therapy Session','rehab_order','rehab_treatment_task','Rehab Treatment Task','康复治疗任务'),
     ):
         # Fail visibly on an incompatible field instead of changing another app's
         # field type or silently disabling the authorization guard.
-        existing = frappe.get_meta(doctype).get_field("rehab_order")
+        existing = frappe.get_meta(doctype).get_field(fieldname)
         if existing:
-            if existing.fieldtype != "Link" or existing.options != "Rehab Order":
+            if existing.fieldtype != "Link" or existing.options != target:
                 frappe.throw(
-                    _("{0}.rehab_order must be a Link to Rehab Order.").format(doctype),
+                    _("{0}.{1} must be a Link to {2}.").format(doctype,fieldname,target),
                     title=_("Rehab installation conflict"),
                 )
             continue
-        custom_fields[doctype] = [
+        custom_fields.setdefault(doctype,[]).append(
             {
-                "fieldname": "rehab_order",
-                "label": "康复医嘱",
+                "fieldname": fieldname,
+                "label": label,
                 "fieldtype": "Link",
-                "options": "Rehab Order",
+                "options": target,
                 "insert_after": insert_after,
                 "no_copy": 1,
                 "search_index": 1,
+                **({'read_only':1} if fieldname=='rehab_treatment_task' else {}),
                 "description": "治疗执行及康复收费前，服务端验证临床确认与 CA 电子签章。",
             }
-        ]
+        )
     if custom_fields:
         create_custom_fields(custom_fields, update=False)
 

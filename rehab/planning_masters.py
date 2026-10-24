@@ -65,6 +65,8 @@ def booking_labels(order,therapist,room,team,start,end,lock=True):
 
 
 def assert_task_planning(task,start=None,end=None,lock=True):
+    from rehab.prescription_policy import assert_task
+    assert_task(task,start,end,lock)
     from rehab.native_calendar import assert_no_appointments
     assert_no_appointments(task.patient,task.assigned_to,get_datetime(start or task.starts_at),get_datetime(end or task.ends_at),lock)
     order=frappe._dict(company=task.company,clinical_department=task.department)

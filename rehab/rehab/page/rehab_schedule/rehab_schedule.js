@@ -88,6 +88,7 @@
 				const panel = C.panel("治疗任务详情", `${task.patient_name} · ${task.therapy_type} · ${states[task.status]}`);
 				panel.body.append(C.pairs([["任务编号", task.name], ["患者", task.patient], ["治疗师", task.assigned_to], ["开始", task.starts_at], ["结束", task.ends_at], ["场地", task.room_label || task.room], ["设备", task.equipment_label || task.equipment], ["已提交治疗记录", task.therapy_session], ["关闭原因", task.close_reason]]));
 				panel.body.append(C.notice(`医嘱注意事项：${task.clinical_notes_snapshot || "—"}`));
+				panel.body.append(C.notice(C.prescriptionText(task.prescription)));
 				if (task.notes) panel.body.append(C.el("p", "rc-frozen", `排程备注：${task.notes}`));
 				const buttons = C.el("div", "rc-actions");
 				buttons.append(C.button("中医专项记录", () => frappe.set_route("rehab-care", task.name)), C.button("康复护理", () => frappe.set_route("rehab-nursing", task.name)));
@@ -155,9 +156,10 @@
 					const confirm = C.field("已核对医嘱注意事项、患者风险与执行资源", { type: "checkbox" });
 					const grid = C.el("div", "rc-filter-grid"); grid.append(team.wrap, therapist.wrap, room.wrap, equipment.wrap, start.wrap, end.wrap);
 					options.append(C.notice(`${data.order.patient_name} · ${data.order.therapy_type} · ${C.label(data.order.status)}\n注意事项：${data.order.clinical_notes}\n时区：${data.timezone}`), grid, notes.wrap, confirm.wrap);
+					options.append(C.notice(C.prescriptionText(data.prescription)));
 					values = { selected_order, team, therapist, room, equipment, start, end, notes, confirm };
 					if (!task) {
-						const duration = C.field("建议治疗时长（分钟）", { type: "number", value: 30 });
+						const duration = C.field("建议治疗时长（分钟）", { type: "number", value: data.prescription ? (data.prescription.duration_min===data.prescription.duration_max ? data.prescription.duration_min : '') : 30 });
 						const suggested = C.el("div", "rc-actions");
 						options.append(duration.wrap, C.button("查找可用时段", async () => {
 							const context = values; if (!context) return;

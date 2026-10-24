@@ -35,7 +35,7 @@ def solve(payload):
     if ortools.__version__ != '9.15.6755':raise ValueError('Unpinned solver runtime')
     if not isinstance(payload, dict) or payload.get('schema') != 'rehab-solver-v1':
         raise ValueError('Invalid model protocol')
-    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs'))
+    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs','prescriptions'))
     horizon = number(payload.get('horizon'), 'horizon', 5, 31 * 1440)
     grid = number(payload.get('grid'), 'grid', 1, 60)
     seconds = number(payload.get('seconds', 10), 'seconds', 1, 15)
@@ -117,6 +117,11 @@ def solve(payload):
             model.add(following[1] >= previous[1] + previous[3] + following[6])
             model.add(following[2] >= previous[2] + following[5])
         model.add_cumulative([row[7] for row in values], [1] * len(values), values[0][4])
+    if __package__:
+        from .solver_prescriptions import add_constraints
+    else:
+        from solver_prescriptions import add_constraints
+    add_constraints(model,payload.get('prescriptions'),order_jobs,horizon,alias,number,fields)
     utilizations = []
     for key, data in staff.items():
         load = model.new_int_var(0, data['capacity'], key + '_load')

@@ -10,9 +10,12 @@ CONTENT_FIELDS_V1 = (
     "sessions_planned", "start_date", "end_date", "frequency", "clinical_notes",
     "clinical_reviewer", "assigned_therapist", "requested_by",
 )
-CONTENT_FIELDS = CONTENT_FIELDS_V1 + ("order_term", "inpatient_record")
-CURRENT_CONTENT_SCHEMA = "rehab-order-v2"
+CONTENT_FIELDS_V2 = CONTENT_FIELDS_V1 + ("order_term", "inpatient_record")
+CONTENT_FIELDS = CONTENT_FIELDS_V2 + ('prescription_json',)
+PREVIOUS_CONTENT_SCHEMA = 'rehab-order-v2'
+CURRENT_CONTENT_SCHEMA = "rehab-order-v3"
 LEGACY_CONTENT_SCHEMA = "rehab-order-v1"
+CONTENT_SCHEMAS=(LEGACY_CONTENT_SCHEMA,PREVIOUS_CONTENT_SCHEMA,CURRENT_CONTENT_SCHEMA)
 PROTECTED_FIELDS = (
     "status", "requested_by", "submitted_at", "reviewed_by", "reviewed_at",
     "review_comment", "order_digest", "signature_provider", "signature_reference",
@@ -36,9 +39,9 @@ def is_trusted_transition():
 
 def content_digest(order):
     schema = order.get("content_schema") or LEGACY_CONTENT_SCHEMA
-    if schema not in (LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+    if schema not in CONTENT_SCHEMAS:
         raise ValueError("医嘱签署内容版本无效。")
-    fields = CONTENT_FIELDS if schema == CURRENT_CONTENT_SCHEMA else CONTENT_FIELDS_V1
+    fields = {LEGACY_CONTENT_SCHEMA:CONTENT_FIELDS_V1,PREVIOUS_CONTENT_SCHEMA:CONTENT_FIELDS_V2,CURRENT_CONTENT_SCHEMA:CONTENT_FIELDS}[schema]
     data = {key: str(order.get(key) or "") for key in fields}
     data["order_name"] = str(order.get("name") or "")
     data["schema_version"] = schema
@@ -49,12 +52,22 @@ def content_digest(order):
 
 def authorization_error(order):
     schema = order.get("content_schema") or LEGACY_CONTENT_SCHEMA
-    if schema not in (LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+    if schema not in CONTENT_SCHEMAS:
         return "医嘱签署内容版本无效，不能执行治疗或计费。"
     if schema == LEGACY_CONTENT_SCHEMA and (order.get("order_term") or order.get("inpatient_record")):
         return "历史签署版本不包含医嘱期限或住院关联，不能补写后继续使用。"
-    if schema == CURRENT_CONTENT_SCHEMA and order.get("order_term") not in (None,"","Long Term","Temporary"):
+    if schema != CURRENT_CONTENT_SCHEMA and order.get('prescription_json'):
+        return '历史签署版本不包含结构化治疗规则，不能补写后继续使用。'
+    if schema in (PREVIOUS_CONTENT_SCHEMA,CURRENT_CONTENT_SCHEMA) and order.get("order_term") not in (None,"","Long Term","Temporary"):
         return "医嘱期限分类无效，不能执行治疗或计费。"
+    if schema==CURRENT_CONTENT_SCHEMA:
+        from rehab.prescription_rules import canonical,normalize,safety_error
+        try:
+            value=normalize(order.get('prescription_json'))
+            if canonical(value)!=order.get('prescription_json'):return '结构化医嘱的冻结内容不是有效规范版本。'
+            error=safety_error(value)
+            if error:return error
+        except ValueError as error:return str(error)
     if order.get("status") != "Authorized":
         return "康复医嘱尚未完成临床确认及有效签章，不能执行治疗或计费。"
     if not order.get("reviewed_by") or order.get("reviewed_by") != order.get("clinical_reviewer"):

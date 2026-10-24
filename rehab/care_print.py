@@ -7,7 +7,7 @@ from rehab.care_catalog import rule
 from rehab.eligibility import order_readiness
 from rehab.inpatient_context import current_admission
 from rehab.nursing_rules import order_names
-from rehab.state import CURRENT_CONTENT_SCHEMA
+from rehab.state import CURRENT_CONTENT_SCHEMA,PREVIOUS_CONTENT_SCHEMA
 
 
 def admission_for(order,for_print=True):
@@ -21,7 +21,7 @@ def printable_order(name):
     order=_order(name);order.check_permission("print")
     fields=("patient","patient_name","company","care_setting","order_term","inpatient_record","therapy_type",
         "clinical_department","frequency","start_date","end_date","clinical_notes","sessions_planned","requested_by",
-        "clinical_reviewer","reviewed_by","reviewed_at","status","content_schema")
+        "clinical_reviewer","reviewed_by","reviewed_at","status","content_schema","prescription_json")
     values={key:order.get(key) for key in fields}
     order.apply_fieldlevel_read_permissions()
     if any(order.get(key)!=value for key,value in values.items()):
@@ -57,7 +57,7 @@ def get_long_term_sheet(orders):
     require_access();names=rule(order_names,orders);rows=[];identity=None;first=None
     for name in names:
         order=printable_order(name)
-        if order.get("content_schema")!=CURRENT_CONTENT_SCHEMA or order.get("order_term")!="Long Term":
+        if order.get("content_schema") not in (PREVIOUS_CONTENT_SCHEMA,CURRENT_CONTENT_SCHEMA) or order.get("order_term")!="Long Term":
             frappe.throw("仅可选择开立人明确分类且纳入签署内容的长期医嘱；历史未分类医嘱不可自动归类。")
         key=(order.patient,order.company,order.get("inpatient_record") or "")
         if identity and identity!=key:frappe.throw("同一张长期医嘱单须属于同一患者、机构和同一次住院。")
@@ -65,6 +65,8 @@ def get_long_term_sheet(orders):
         rows.append({**{key:order.get(key) for key in ("name","therapy_type","clinical_department","sessions_planned","frequency",
             "start_date","end_date","clinical_notes","requested_by","submitted_at","clinical_reviewer","reviewed_by","reviewed_at","status")},
             "readiness":order_readiness(order)})
+        from rehab.prescription_rules import normalize
+        rows[-1]['prescription']=rule(normalize,order.prescription_json) if order.get('prescription_json') else None
     return {"patient":first.patient,"patient_name":first.patient_name,"company":first.company,
         "admission_context":admission_for(first),"orders":rows,"generated_at":str(now_datetime()),"timezone":get_system_timezone(),
         "all_effective":all(row['readiness']['effective'] for row in rows),

@@ -112,7 +112,7 @@ class InstallationTests(unittest.TestCase):
         self.installer.after_migrate()
         self.assertEqual(first, (7, 30, 1, 30))
         self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates)))
-        self.assertEqual(len(self.fields), 3)
+        self.assertEqual(len(self.fields), 4)
 
     def test_existing_role_and_existing_permissions_are_preserved(self):
         self.roles["Rehab Manager"] = {"desk_access": 0, "disabled": 1}
@@ -172,8 +172,8 @@ class InstallationTests(unittest.TestCase):
 
     def test_new_fields_do_not_skip_user_permissions_or_copy_authorization(self):
         self.installer.ensure_order_links()
-        for field in self.fields.values():
-            self.assertEqual(field.options, "Rehab Order")
+        for key,field in self.fields.items():
+            self.assertEqual(field.options, "Rehab Treatment Task" if key[1]=='rehab_treatment_task' else "Rehab Order")
             self.assertEqual(field.no_copy, 1)
             self.assertFalse(getattr(field, "ignore_user_permissions", False))
 

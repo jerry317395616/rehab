@@ -1,7 +1,7 @@
 import frappe
 from frappe.model.document import Document
 from frappe.utils import cint, getdate
-from rehab.state import CONTENT_FIELDS, CURRENT_CONTENT_SCHEMA, LEGACY_CONTENT_SCHEMA, PROTECTED_FIELDS, STATES, is_trusted_transition
+from rehab.state import CONTENT_FIELDS, CONTENT_SCHEMAS, CURRENT_CONTENT_SCHEMA, PROTECTED_FIELDS, STATES, is_trusted_transition
 from rehab.permissions import is_manager
 
 
@@ -38,8 +38,21 @@ class RehabOrder(Document):
             # Only unsigned drafts can move to the new payload. Migrations never
             # backfill these fields or change historical signed digests.
             self.content_schema = CURRENT_CONTENT_SCHEMA
-        if self.get("content_schema") not in (None, "", LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+        if old and old.status=='Draft' and old.get('prescription_json') and self.get('prescription_json')==old.get('prescription_json') and any(self.get(key)!=old.get(key) for key in ('patient','company','therapy_type')):
+            frappe.throw('更换患者、机构或治疗项目后须重新核对结构化规则与临床风险。')
+        if self.get("content_schema") not in (None, "", *CONTENT_SCHEMAS):
             frappe.throw("医嘱签署内容版本无效。")
+        if self.content_schema==CURRENT_CONTENT_SCHEMA and self.get('prescription_json') and (self.is_new() or (old and old.status=='Draft')):
+            from rehab.prescription_rules import canonical,safety_error,normalize
+            try:
+                value=normalize(self.prescription_json)
+                from frappe.utils import now_datetime
+                error=safety_error(value,now_datetime())
+                if error and value['risk']['disposition']!='Do Not Treat':frappe.throw(error)
+                from frappe.utils import get_datetime
+                if get_datetime(value['risk']['assessed_at'])>now_datetime():frappe.throw('风险核对时间不能晚于当前时间。')
+                self.prescription_json=canonical(value)
+            except ValueError as error:frappe.throw(str(error))
         if self.get("order_term") not in (None, "", "Long Term", "Temporary"):
             frappe.throw("医嘱期限分类无效。")
         if self.get("inpatient_record") and (self.is_new() or (old and old.status == "Draft")):

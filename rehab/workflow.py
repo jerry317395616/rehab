@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime
 from rehab.permissions import is_manager
-from rehab.state import CURRENT_CONTENT_SCHEMA, LEGACY_CONTENT_SCHEMA, content_digest, trusted_transition
+from rehab.state import CURRENT_CONTENT_SCHEMA, CONTENT_SCHEMAS, content_digest, trusted_transition
 
 
 def locked_order(name, permission="read"):
@@ -37,9 +37,15 @@ def submit_order(name):
         frappe.throw("只能提交草稿状态的康复医嘱。")
     if not is_manager() and doc.requested_by != frappe.session.user:
         frappe.throw("只有开立人或康复管理员可以提交医嘱。", frappe.PermissionError)
-    if doc.get("content_schema") not in (None, "", LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+    if doc.get("content_schema") not in (None, "", *CONTENT_SCHEMAS):
         frappe.throw("医嘱签署内容版本无效，请联系管理员检查。")
     doc.content_schema = CURRENT_CONTENT_SCHEMA
+    from rehab.prescription_rules import canonical,normalize,safety_error
+    try:
+        value=normalize(doc.get('prescription_json'));error=safety_error(value,now_datetime())
+        if error:frappe.throw(error)
+        doc.prescription_json=canonical(value)
+    except ValueError as error:frappe.throw(str(error))
     doc.status = "Pending Review"
     doc.submitted_at = now_datetime()
     doc.order_digest = content_digest(doc)
@@ -63,6 +69,11 @@ def review_order(name, decision, comment=""):
         frappe.throw("退回医嘱必须填写原因。")
     if doc.order_digest != content_digest(doc):
         frappe.throw("医嘱内容与提交版本不一致，请联系管理员检查。")
+    if decision=='accept' and doc.get('content_schema')==CURRENT_CONTENT_SCHEMA:
+        from rehab.prescription_rules import normalize,safety_error
+        try:error=safety_error(normalize(doc.prescription_json),now_datetime())
+        except ValueError as failure:frappe.throw(str(failure))
+        if error:frappe.throw(error)
     doc.status = "Awaiting Signature" if decision == "accept" else "Rejected"
     doc.reviewed_by = frappe.session.user
     doc.reviewed_at = now_datetime()

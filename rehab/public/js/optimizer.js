@@ -80,7 +80,8 @@
         row.therapist = C.field('候选治疗师', { options: [{ value: '', label: '自动匹配有资质班次的人员' }, ...v.therapists.map(r => ({ value: r.name, label: r.full_name || r.name }))] });
         row.rooms = this.multiple('候选场地池（可多选）', v.resources.filter(r => r.resource_type === 'Room').map(r => ({ value: r.name, label: r.resource_name })));
         row.devices = this.multiple('候选设备池（可多选）', v.resources.filter(r => r.resource_type === 'Equipment').map(r => ({ value: r.name, label: r.resource_name })));
-        row.need = C.field('本次需要设备', { type: 'checkbox' }); row.ack = C.field('已核对本医嘱注意事项及频次', { type: 'checkbox' });
+        row.need = C.field('本次需要设备', { type: 'checkbox' });row.need.input.checked=v.prescription?.equipment==='Required'; row.ack = C.field('已核对本医嘱注意事项及频次', { type: 'checkbox' });
+        if(v.prescription)row.info.append(C.notice(C.prescriptionText(v.prescription)));
         const controls = C.el('div', 'rc-toolbar'); [row.count, row.duration, row.priority, row.daily, row.gapDays, row.gapMinutes, row.mode, row.team, row.therapist, row.rooms, row.devices].forEach(f => controls.append(f.wrap));
         row.info.append(controls, row.need.wrap, row.ack.wrap); row.team.wrap.hidden = true;
         row.mode.input.addEventListener('change', () => { row.team.wrap.hidden = row.mode.input.value !== 'Team'; if (row.mode.input.value === 'Individual') row.team.input.value = ''; });

@@ -23,6 +23,9 @@
   "end_date",
   "frequency",
   "clinical_notes",
+  "prescription_section",
+  "prescription_summary",
+  "prescription_json",
   "workflow_section",
   "status",
   "requested_by",
@@ -155,6 +158,25 @@
    "label": "医嘱内容与注意事项",
    "fieldtype": "Small Text",
    "reqd": 1
+  },
+  {
+   "fieldname": "prescription_section",
+   "fieldtype": "Section Break",
+   "label": "结构化治疗规则与临床风险"
+  },
+  {
+   "fieldname": "prescription_summary",
+   "fieldtype": "HTML",
+   "label": "结构化医嘱摘要"
+  },
+  {
+   "fieldname": "prescription_json",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "签署的结构化治疗规则",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "workflow_section",

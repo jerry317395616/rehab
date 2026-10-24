@@ -203,6 +203,10 @@
           cell.colSpan = 8;
           notes.append(cell);
           body.append(notes);
+          if(order.prescription){
+            const p=order.prescription,extra=el(doc,'tr'),cell=el(doc,'td',`结构化规则：单次 ${p.duration_min}–${p.duration_max} 分钟；${p.period_kind==='Rolling'?'任意滚动':'以开始日期起算固定'} ${p.period_days} 天最多 ${p.period_limit} 次；上次结束后间隔至少 ${p.gap_minutes} 分钟；${p.equipment==='Required'?'必须使用设备':'设备非必需'}。\n临床风险核对：${p.risk.assessed_at}；${({Clear:'未发现已知风险',Precautions:'有注意事项','Do Not Treat':'暂不治疗'})[p.risk.disposition]}。\n${p.risk.checks.map(r=>`${r.label}：${({Clear:'未见风险',Precaution:'需注意',Contraindicated:'存在禁忌',Unknown:'尚未核实'})[r.result]}；${r.finding || '—'}`).join('\n')}\n注意及处置方案：${p.risk.precautions || '—'}`);
+            cell.colSpan=8;extra.append(cell);body.append(extra);
+          }
         }
         table.append(body);
         doc.body.append(table, el(doc, "p", data.notice));

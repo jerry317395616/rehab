@@ -13,7 +13,7 @@ from rehab.scheduling_api import _order
 
 
 def risk_digest(order):
-    return digest({key:str(order.get(key) or '') for key in ('name','modified','patient','company','clinical_department','therapy_type','status','frequency','clinical_notes','start_date','end_date','sessions_planned')})
+    return digest({key:str(order.get(key) or '') for key in ('name','modified','patient','company','clinical_department','therapy_type','status','frequency','clinical_notes','start_date','end_date','sessions_planned','content_schema','order_digest','prescription_json')})
 
 
 def listed(doctype,filters,fields,maximum=2000):
@@ -73,12 +73,18 @@ class InputBuilder:
         self.requests=requests;self.policy=policy;self.anchor=get_datetime(policy['starts_on'])
         self.end=get_datetime(policy['ends_on'])+timedelta(days=1);self.now=now_datetime();self.clock=time.monotonic()
         self.orders={r['rehab_order']:_order(r['rehab_order'],planning=True) for r in requests}
+        from rehab.prescription_policy import Ledger
+        self.prescriptions={name:Ledger(order) for name,order in self.orders.items()}
         companies={order.company for order in self.orders.values()}
         if len(companies)!=1:frappe.throw('同一批排程须属于同一机构。')
         self.company=next(iter(companies));departments={o.clinical_department for o in self.orders.values()}
         self.versions=[]
         for row in requests:
             order=self.orders[row['rehab_order']]
+            clinical=self.prescriptions[order.name].rules
+            if clinical:
+                if not clinical['duration_min']<=row['duration']<=clinical['duration_max']:frappe.throw('请求时长不符合医嘱签署范围。')
+                if clinical['equipment']=='Required' and not row['need_equipment']:frappe.throw('此医嘱已签署必须使用设备，不能省略设备需求。')
             if risk_digest(order)!=row['risk_digest']:frappe.throw('医嘱内容或状态已变化，请重新读取并逐项核对注意事项。')
             count=frappe.db.count('Rehab Treatment Task',{'rehab_order':order.name,'status':['in',['Scheduled','Accepted','Completed']]})
             if count+row['count']>order.sessions_planned:frappe.throw('请求次数超过所选医嘱尚可安排的次数。')
@@ -118,8 +124,10 @@ class InputBuilder:
         if order and (shift.department!=order.clinical_department or shift.therapy_type!=order.therapy_type):return result
         day=max(self.anchor.date(),left.date())
         while day<=min(self.end.date(),right.date()):
-            if day.weekday() in self.policy['weekdays'] and (not order or (day>=getdate(order.start_date) and (not order.end_date or day<=getdate(order.end_date)))):
+            clinical=self.prescriptions[order.name].rules if order else None
+            if day.weekday() in self.policy['weekdays'] and (not clinical or day.weekday() in clinical['weekdays']) and (not order or (day>=getdate(order.start_date) and (not order.end_date or day<=getdate(order.end_date)))):
                 a=max(left,datetime.combine(day,minute(self.policy['daily_start'])),self.anchor)
+                if clinical:a=max(a,get_datetime(clinical['risk']['assessed_at']))
                 b=min(right,datetime.combine(day,minute(self.policy['daily_end'])),self.end)
                 if b>a:result.append((a,b))
             day+=timedelta(days=1)
@@ -187,6 +195,8 @@ class InputBuilder:
             if capacity:staff[self.actor_alias[user]]={'capacity':capacity,'baseline':min(capacity,(busy+999999)//1000000)}
         payload={'schema':'rehab-solver-v1','horizon':int((self.end-self.anchor).total_seconds()/60),'grid':self.policy['grid'],
             'seconds':self.policy['seconds'],'time_weight':self.policy['time_weight'],'load_weight':self.policy['load_weight'],'staff':staff,'jobs':[]}
+        from rehab.prescription_policy import solver_constraints
+        payload['prescriptions']={self.order_alias[name]:solver_constraints(self.orders[name],ledger,self.anchor,self.end) for name,ledger in self.prescriptions.items() if ledger.rules}
         mapping={};jobs={};variant_count=0
         for row in self.requests:
             order=self.orders[row['rehab_order']];options=self.alternatives(row,order)

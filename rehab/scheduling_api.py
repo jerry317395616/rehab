@@ -110,6 +110,10 @@ def _public(doc):
     for key in ("room", "equipment"):
         result[key + "_label"] = frappe.db.get_value("Rehab Resource", doc.get(key), "resource_name") if doc.get(key) else None
     result['current_admission']=_admission_context(doc.rehab_order)
+    from rehab.inpatient_context import readable_document
+    order=readable_document('Rehab Order',doc.rehab_order)
+    from rehab.prescription_policy import rules
+    result['prescription']=rules(order) if order else None
     return result
 
 
@@ -171,7 +175,7 @@ def _resource(name, kind, order, lock=False):
     return doc
 
 
-def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None):
+def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None):
     start, end = _rule(interval, starts_at, ends_at)
     if start < now_datetime().replace(second=0, microsecond=0):
         frappe.throw("不能安排过去的治疗时段。")
@@ -189,7 +193,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         from rehab.equipment_availability import assert_available
         assert_available(frappe.get_doc("Rehab Resource", equipment), start, end, lock)
     shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
-        "and department=%s and therapy_type=%s and enabled=1 and starts_at<=%s and ends_at>=%s limit 1"
+        "and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1"
         + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))
     if not shifts:
         frappe.throw("执行人在该时段没有覆盖此机构、科室和治疗项目的已核验班次。")
@@ -215,6 +219,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         frappe.throw("患者或治疗师在所选时段已有原生治疗记录，请核对后调整。")
     from rehab.native_calendar import assert_no_appointments
     assert_no_appointments(order.patient,assignee,start,end,lock)
+    from rehab.prescription_policy import assert_slot
+    assert_slot(order,start,end,equipment,exclude if dose_exclude is None else dose_exclude,lock)
     return start, end
 
 
@@ -301,10 +307,12 @@ def get_planning_options(rehab_order):
     resources = frappe.get_list("Rehab Resource", filters={"company": order.company,
         "department": order.clinical_department, "enabled": 1}, fields=["name", "resource_name", "resource_type"], limit_page_length=500)
     teams=frappe.get_list("Rehab Therapy Team",filters={"company":order.company,"department":order.clinical_department,"enabled":1},fields=["name","team_name"],order_by="team_name",limit_page_length=501)
+    from rehab.prescription_policy import rules
+    prescription=rules(order)
     if len(teams)>500:frappe.throw("治疗组过多，请先限定机构和科室权限。")
     return {"order": {field: order.get(field) for field in ("name", "patient", "patient_name", "company", "clinical_department",
         "therapy_type", "start_date", "end_date", "sessions_planned", "clinical_notes", "status")},
-        "therapists": users, "resources": resources, "teams":teams, "timezone": frappe.utils.get_system_timezone()}
+        "therapists": users, "resources": resources, "teams":teams, "prescription":prescription,"timezone": frappe.utils.get_system_timezone()}
 
 
 def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged):
@@ -402,6 +410,9 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
     if action not in ("accept", "not_completed", "cancel", "complete"):
         frappe.throw("无效的治疗任务操作。")
     doc, order = _locked_task(name, expected_modified)
+    if action in ('not_completed','cancel'):
+        from rehab.prescription_policy import assert_unrecorded
+        assert_unrecorded(doc)
     own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in frappe.get_roles()
     target = _rule(transition, doc.status, action, assignee=own, manager=_planner())
     reason = _rule(validate_note, reason or "", "操作原因", required=action in ("not_completed", "cancel"), maximum=2000)
@@ -432,6 +443,8 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
         session.check_permission("read")
         if session.docstatus != 1 or any(session.get(key) != doc.get(key) for key in ("rehab_order", "patient", "company", "therapy_type")):
             frappe.throw("治疗记录须已提交，并与任务的医嘱、患者、机构和项目一致。")
+        if order.get('content_schema')=='rehab-order-v3' and session.get('rehab_treatment_task')!=doc.name:
+            frappe.throw('结构化医嘱的治疗记录须冻结绑定当前接单任务。')
         practitioner_user = frappe.db.get_value("Healthcare Practitioner", session.practitioner, "user_id") if session.practitioner else None
         if practitioner_user != doc.assigned_to:
             frappe.throw("治疗记录的医务人员账号必须与任务执行人一致。")
@@ -464,6 +477,8 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     if not _planner():
         _deny()
     doc, order = _locked_task(name, expected_modified)
+    from rehab.prescription_policy import assert_unrecorded
+    assert_unrecorded(doc)
     from rehab.care_api import assert_task_change_allowed
     assert_task_change_allowed(doc,"reschedule")
     _rule(transition, doc.status, "reschedule", manager=True)
@@ -515,9 +530,11 @@ def transfer(name, expected_modified, assigned_to, mode="single", reason="", the
         if not task_permission(doc, "read"):
             _deny()
         from rehab.care_api import assert_task_change_allowed
+        from rehab.prescription_policy import assert_unrecorded
+        assert_unrecorded(doc)
         assert_task_change_allowed(doc,"transfer")
         team=doc.get('therapy_team') if therapy_team is None else (therapy_team or None)
-        _slot(order, assigned_to, doc.starts_at, doc.ends_at, doc.room, doc.equipment, exclude=names,therapy_team=team)
+        _slot(order, assigned_to, doc.starts_at, doc.ends_at, doc.room, doc.equipment, exclude=names,therapy_team=team,dose_exclude=doc.name)
     result = []
     for doc in docs:
         before = _snapshot(doc)

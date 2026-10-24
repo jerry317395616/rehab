@@ -1,5 +1,5 @@
 import unittest
-from rehab.state import authorization_error, content_digest, is_trusted_transition, trusted_transition, CONTENT_FIELDS_V1, CURRENT_CONTENT_SCHEMA
+from rehab.state import authorization_error, content_digest, is_trusted_transition, trusted_transition, CONTENT_FIELDS_V1,CONTENT_FIELDS_V2, CURRENT_CONTENT_SCHEMA,PREVIOUS_CONTENT_SCHEMA
 
 
 class AuthorizationPolicyTests(unittest.TestCase):
@@ -12,7 +12,7 @@ class AuthorizationPolicyTests(unittest.TestCase):
         self.assertEqual(content_digest(value),expected)
 
     def test_v2_includes_duration_class_and_admission_in_signed_content(self):
-        value=self.evidence();value.update(content_schema=CURRENT_CONTENT_SCHEMA,order_term="Long Term",inpatient_record="TEST-ADMISSION")
+        value=self.evidence();value.update(content_schema=PREVIOUS_CONTENT_SCHEMA,order_term="Long Term",inpatient_record="TEST-ADMISSION")
         value['order_digest']=content_digest(value)
         self.assertIsNone(authorization_error(value))
         for field in ('order_term','inpatient_record','content_schema'):
@@ -28,6 +28,16 @@ class AuthorizationPolicyTests(unittest.TestCase):
         value=self.evidence();value['content_schema']='future-unknown'
         self.assertIsNotNone(authorization_error(value))
         with self.assertRaises(ValueError):content_digest(value)
+
+    def test_v2_digest_remains_byte_compatible_without_structured_backfill(self):
+        import hashlib,json
+        value=self.evidence();value.update(content_schema=PREVIOUS_CONTENT_SCHEMA,order_term='Temporary')
+        original={key:str(value.get(key) or '') for key in CONTENT_FIELDS_V2}
+        original.update(order_name=str(value.get('name') or ''),schema_version=PREVIOUS_CONTENT_SCHEMA)
+        expected=hashlib.sha256(json.dumps(original,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        self.assertEqual(content_digest(value),expected)
+        value['order_digest']=expected;self.assertIsNone(authorization_error(value))
+        value['prescription_json']='{}';self.assertIsNotNone(authorization_error(value))
 
     def evidence(self):
         # Synthetic inputs only: no such signing provider exists in production.

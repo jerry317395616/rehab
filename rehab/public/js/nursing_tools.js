@@ -273,7 +273,7 @@
               check.setAttribute("aria-label", "选择医嘱 " + r.name);
               check.disabled =
                 r.order_term !== "Long Term" ||
-                r.content_schema !== "rehab-order-v2";
+                !['rehab-order-v2','rehab-order-v3'].includes(r.content_schema);
               check.addEventListener("change", () => {
                 check.checked
                   ? this.selected.add(r.name)
