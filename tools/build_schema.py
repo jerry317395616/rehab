@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "rehab/rehab/doctype"
-ROLES = ["Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab Therapist", "Rehab Auditor"]
+ROLES = ["Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab Therapist", "Rehab Auditor", "Rehab Nurse"]
 
 
 def f(name, label, kind="Data", **kw):
@@ -24,15 +24,19 @@ def save(name, fields, permissions, **kwargs):
 fields = [
     f("patient", "患者", "Link", options="Patient", reqd=1, in_list_view=1, search_index=1),
     f("patient_name", "患者姓名", fetch_from="patient.patient_name", read_only=1, in_list_view=1),
-    f("company", "所属机构", "Link", options="Company", reqd=1, in_standard_filter=1),
+    f("company", "所属机构", "Link", options="Company", reqd=1, in_standard_filter=1, search_index=1),
     f("care_setting", "就诊场景", "Select", options="Outpatient\nInpatient\nBedside", default="Outpatient", reqd=1),
     f("clinical_department", "收治临床科室", "Link", options="Medical Department", reqd=1, in_standard_filter=1),
     f("clinical_reviewer", "指定临床签收医生", "Link", options="User", reqd=1, in_standard_filter=1),
     f("assigned_therapist", "指定治疗师", "Link", options="User"),
     f("treatment_section", "治疗内容", "Section Break"),
+    f("order_term", "医嘱期限", "Select", options="\nLong Term\nTemporary", in_standard_filter=1,
+      description="由开立人明确选择长期或临时。未分类及历史签署医嘱不会自动归为长期。"),
+    f("inpatient_record", "关联住院记录", "Link", options="Inpatient Record",
+      depends_on="eval:doc.care_setting != 'Outpatient'", description="关联后随医嘱内容一起冻结；须与患者、机构一致。"),
     f("therapy_type", "治疗项目", "Link", options="Therapy Type", reqd=1, in_list_view=1),
     f("sessions_planned", "计划治疗次数", "Int", reqd=1, default="1"),
-    f("start_date", "开始日期", "Date", reqd=1, default="Today"),
+    f("start_date", "开始日期", "Date", reqd=1, default="Today", search_index=1),
     f("end_date", "结束日期", "Date"),
     f("frequency", "频次说明", reqd=1),
     f("clinical_notes", "医嘱内容与注意事项", "Small Text", reqd=1),
@@ -49,6 +53,7 @@ fields = [
     f("signed_by", "签署人", "Link", options="User", read_only=1, no_copy=1),
     f("signed_at", "签署时间", "Datetime", read_only=1, no_copy=1),
     f("order_digest", "签署内容摘要", read_only=1, no_copy=1),
+    f("content_schema", "签署内容版本", read_only=1, no_copy=1, hidden=1),
 ]
 permissions = []
 for role in ROLES:
@@ -69,7 +74,7 @@ event_fields = [
     f("comment", "说明", "Small Text", read_only=1),
     f("order_digest", "医嘱内容摘要", read_only=1),
 ]
-save("Rehab Order Event", event_fields, [dict(role=r, read=1, select=1) for r in ROLES], autoname="hash", naming_rule="Random", track_seen=0)
+save("Rehab Order Event", event_fields, [dict(role=r, read=1, select=1) for r in ROLES if r != "Rehab Nurse"], autoname="hash", naming_rule="Random", track_seen=0)
 save("Rehab Settings", [
     f("require_clinical_signature", "治疗及计费须完成临床签章验证", "Check", read_only=1, default="1"),
     f("ca_status", "CA 接口状态", "Select", options="Not Configured", default="Not Configured", read_only=1),

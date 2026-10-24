@@ -15,7 +15,7 @@ def write(name, fields, *, master=False, child=False, **extra):
     slug = name.lower().replace(" ", "_"); path = ROOT / slug; path.mkdir(exist_ok=True)
     (path/"__init__.py").touch()
     for row in fields:
-        if row["fieldname"] in ("company", "patient", "therapy_type", "treatment_task", "nursing_task", "assigned_to", "status", "completed_at"):
+        if row["fieldname"] in ("company", "patient", "therapy_type", "treatment_task", "nursing_task", "assigned_to", "status", "completed_at", "due_at", "completed_by"):
             row["search_index"] = 1
     permissions = [] if child else [{"role": role, "read": 1, "select": 1,
         **({"create": 1, "write": 1} if master and role == "Rehab Manager" else {})} for role in ROLES]

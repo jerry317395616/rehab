@@ -9,7 +9,14 @@ def integration_status():
 def require_signature_provider():
     # An authentic adapter and its evidence validation will be implemented after
     # the hospital selects its CA provider. Database flags alone cannot enable it.
-    frappe.throw("CA 验签服务尚未接入，系统不会放行任何康复治疗或计费。")
+    error = signature_provider_error()
+    if error:
+        frappe.throw(error)
+
+
+def signature_provider_error():
+    """A read-only status boundary shared by execution and printed previews."""
+    return "CA 验签服务尚未接入，系统不会放行任何康复治疗或计费。"
 
 
 def request_ca_signature(order):

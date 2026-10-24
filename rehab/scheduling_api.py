@@ -494,6 +494,13 @@ def validate_native_reservations(doc, method=None):
     _lock_people(doc.patient, [account] if account else [])
     start = get_datetime(str(doc.start_date) + " " + str(doc.start_time))
     end = start + timedelta(minutes=doc.duration)
+    if doc.get("rehab_order"):
+        from rehab.eligibility import execution_time_error
+        order=frappe.get_doc("Rehab Order",doc.rehab_order)
+        error=execution_time_error(order,start)
+        if error:frappe.throw(error)
+        if doc.docstatus==1 and end>now_datetime():
+            frappe.throw("实际治疗尚未结束，不能提前提交治疗完成记录。")
     rows = frappe.db.sql(f"select name, rehab_order, patient, assigned_to, status, starts_at, ends_at from `tab{TASK}` "
         "where status in ('Scheduled','Accepted','Completed') and starts_at < %s and ends_at > %s "
         "and (patient=%s or assigned_to=%s) for update", (end, start, doc.patient, account or ""), as_dict=True)

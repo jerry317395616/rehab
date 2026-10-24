@@ -5,15 +5,18 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 
 STATES = ("Draft", "Pending Review", "Awaiting Signature", "Authorized", "Rejected", "Cancelled")
-CONTENT_FIELDS = (
+CONTENT_FIELDS_V1 = (
     "patient", "company", "care_setting", "clinical_department", "therapy_type",
     "sessions_planned", "start_date", "end_date", "frequency", "clinical_notes",
     "clinical_reviewer", "assigned_therapist", "requested_by",
 )
+CONTENT_FIELDS = CONTENT_FIELDS_V1 + ("order_term", "inpatient_record")
+CURRENT_CONTENT_SCHEMA = "rehab-order-v2"
+LEGACY_CONTENT_SCHEMA = "rehab-order-v1"
 PROTECTED_FIELDS = (
     "status", "requested_by", "submitted_at", "reviewed_by", "reviewed_at",
     "review_comment", "order_digest", "signature_provider", "signature_reference",
-    "signed_by", "signed_at", "signature_verified",
+    "signed_by", "signed_at", "signature_verified", "content_schema",
 )
 _trusted_transition = ContextVar("rehab_trusted_transition", default=False)
 
@@ -32,15 +35,26 @@ def is_trusted_transition():
 
 
 def content_digest(order):
-    data = {key: str(order.get(key) or "") for key in CONTENT_FIELDS}
+    schema = order.get("content_schema") or LEGACY_CONTENT_SCHEMA
+    if schema not in (LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+        raise ValueError("医嘱签署内容版本无效。")
+    fields = CONTENT_FIELDS if schema == CURRENT_CONTENT_SCHEMA else CONTENT_FIELDS_V1
+    data = {key: str(order.get(key) or "") for key in fields}
     data["order_name"] = str(order.get("name") or "")
-    data["schema_version"] = "rehab-order-v1"
+    data["schema_version"] = schema
     return hashlib.sha256(
         json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
 def authorization_error(order):
+    schema = order.get("content_schema") or LEGACY_CONTENT_SCHEMA
+    if schema not in (LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+        return "医嘱签署内容版本无效，不能执行治疗或计费。"
+    if schema == LEGACY_CONTENT_SCHEMA and (order.get("order_term") or order.get("inpatient_record")):
+        return "历史签署版本不包含医嘱期限或住院关联，不能补写后继续使用。"
+    if schema == CURRENT_CONTENT_SCHEMA and order.get("order_term") not in (None,"","Long Term","Temporary"):
+        return "医嘱期限分类无效，不能执行治疗或计费。"
     if order.get("status") != "Authorized":
         return "康复医嘱尚未完成临床确认及有效签章，不能执行治疗或计费。"
     if not order.get("reviewed_by") or order.get("reviewed_by") != order.get("clinical_reviewer"):

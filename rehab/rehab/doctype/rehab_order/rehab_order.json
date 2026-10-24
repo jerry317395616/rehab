@@ -15,6 +15,8 @@
   "clinical_reviewer",
   "assigned_therapist",
   "treatment_section",
+  "order_term",
+  "inpatient_record",
   "therapy_type",
   "sessions_planned",
   "start_date",
@@ -33,7 +35,8 @@
   "signature_reference",
   "signed_by",
   "signed_at",
-  "order_digest"
+  "order_digest",
+  "content_schema"
  ],
  "fields": [
   {
@@ -59,7 +62,8 @@
    "fieldtype": "Link",
    "options": "Company",
    "reqd": 1,
-   "in_standard_filter": 1
+   "in_standard_filter": 1,
+   "search_index": 1
   },
   {
    "fieldname": "care_setting",
@@ -97,6 +101,22 @@
    "fieldtype": "Section Break"
   },
   {
+   "fieldname": "order_term",
+   "label": "医嘱期限",
+   "fieldtype": "Select",
+   "options": "\nLong Term\nTemporary",
+   "in_standard_filter": 1,
+   "description": "由开立人明确选择长期或临时。未分类及历史签署医嘱不会自动归为长期。"
+  },
+  {
+   "fieldname": "inpatient_record",
+   "label": "关联住院记录",
+   "fieldtype": "Link",
+   "options": "Inpatient Record",
+   "depends_on": "eval:doc.care_setting != 'Outpatient'",
+   "description": "关联后随医嘱内容一起冻结；须与患者、机构一致。"
+  },
+  {
    "fieldname": "therapy_type",
    "label": "治疗项目",
    "fieldtype": "Link",
@@ -116,7 +136,8 @@
    "label": "开始日期",
    "fieldtype": "Date",
    "reqd": 1,
-   "default": "Today"
+   "default": "Today",
+   "search_index": 1
   },
   {
    "fieldname": "end_date",
@@ -231,6 +252,14 @@
    "fieldtype": "Data",
    "read_only": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "content_schema",
+   "label": "签署内容版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
   }
  ],
  "permissions": [

@@ -160,10 +160,16 @@ def _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_
     adverse_notes=sanitize_html(rule(validate_note,adverse_notes or "","不良事件经过与处置",required=submit and adverse_event=="Yes",maximum=4000))
     start=rule(get_datetime,actual_start) if actual_start else None
     end=rule(get_datetime,actual_end) if actual_end else None
+    if any(value is not None and value.tzinfo is not None for value in (start,end)):
+        frappe.throw("请使用站点本地时间填写实际执行起止，不包含时区偏移。")
     if submit and (not start or not end):frappe.throw("提交前请填写实际开始和结束时间。")
     if start and (start<get_datetime(parent.starts_at) or start>get_datetime(parent.ends_at)):frappe.throw("实际开始时间须在排定时段内。")
     if end and (end>get_datetime(parent.ends_at) or end<get_datetime(parent.starts_at) or end>now_datetime()):frappe.throw("实际结束时间须在排定时段内，且不能晚于当前时间。")
     if start and end and end<=start:frappe.throw("实际结束时间须晚于开始时间。")
+    if start:
+        from rehab.eligibility import execution_time_error
+        error=execution_time_error(order,start)
+        if error:frappe.throw(error)
     doc.answers_json=json.dumps(normalized,ensure_ascii=False,sort_keys=True)
     doc.point_snapshots=json.dumps(_point_snapshots(schema,normalized,doc.company),ensure_ascii=False,sort_keys=True)
     doc.outcome=outcome;doc.adverse_event=adverse_event or None;doc.adverse_notes=adverse_notes

@@ -4,7 +4,7 @@
 	const clinical_fields = [
 		"patient", "company", "care_setting", "clinical_department", "therapy_type",
 		"sessions_planned", "start_date", "end_date", "frequency", "clinical_notes",
-		"clinical_reviewer", "assigned_therapist",
+		"clinical_reviewer", "assigned_therapist", "order_term", "inpatient_record",
 	];
 	const has_role = (role) => frappe.user.has_role(role);
 	const is_administrator = () => frappe.session.user === "Administrator";
@@ -129,6 +129,12 @@
 	}
 
 	frappe.ui.form.on("Rehab Order", {
+		setup(frm) {
+			frm.set_query("inpatient_record", () => ({filters:{patient:frm.doc.patient,company:frm.doc.company,status:["in",["Admitted","Discharge Scheduled"]]}}));
+		},
+		patient(frm) { if ((frm.doc.status || "Draft") === "Draft" && frm.doc.inpatient_record) frm.set_value("inpatient_record", null); },
+		company(frm) { if ((frm.doc.status || "Draft") === "Draft" && frm.doc.inpatient_record) frm.set_value("inpatient_record", null); },
+		care_setting(frm) { if ((frm.doc.status || "Draft") === "Draft" && frm.doc.care_setting === "Outpatient" && frm.doc.inpatient_record) frm.set_value("inpatient_record", null); },
 		refresh(frm) {
 			const status = frm.doc.status || "Draft";
 			for (const field of clinical_fields) {
@@ -139,6 +145,13 @@
 			frm.add_custom_button("康复工作台", () => frappe.set_route("rehab-workbench"));
 			if (frm.is_new()) return;
 			frm.add_custom_button("流程记录", () => show_events(frm));
+			frm.add_custom_button("护理医嘱查询", () => { frappe.route_options = {rehab_order:frm.doc.name}; frappe.set_route("rehab-nursing"); });
+			if (frm.doc.order_term === "Long Term" && frm.doc.content_schema === "rehab-order-v2") {
+				frappe.require("/assets/rehab/js/nursing_print.js").then(() => {
+					if (frm.doc.order_term !== "Long Term" || frm.doc.content_schema !== "rehab-order-v2") return;
+					frm.add_custom_button("打印长期医嘱", () => { if(saved(frm)) window.rehab_nursing_print.openSheet([frm.doc.name]); });
+				});
+			}
 
 			const owns_order = frm.doc.requested_by === frappe.session.user;
 			const can_submit = is_manager() || (owns_order && has_role("Rehab Physician"));

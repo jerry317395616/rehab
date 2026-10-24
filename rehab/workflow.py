@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime
 from rehab.permissions import is_manager
-from rehab.state import content_digest, trusted_transition
+from rehab.state import CURRENT_CONTENT_SCHEMA, LEGACY_CONTENT_SCHEMA, content_digest, trusted_transition
 
 
 def locked_order(name, permission="read"):
@@ -37,6 +37,9 @@ def submit_order(name):
         frappe.throw("只能提交草稿状态的康复医嘱。")
     if not is_manager() and doc.requested_by != frappe.session.user:
         frappe.throw("只有开立人或康复管理员可以提交医嘱。", frappe.PermissionError)
+    if doc.get("content_schema") not in (None, "", LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+        frappe.throw("医嘱签署内容版本无效，请联系管理员检查。")
+    doc.content_schema = CURRENT_CONTENT_SCHEMA
     doc.status = "Pending Review"
     doc.submitted_at = now_datetime()
     doc.order_digest = content_digest(doc)

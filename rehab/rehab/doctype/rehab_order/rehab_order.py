@@ -1,7 +1,7 @@
 import frappe
 from frappe.model.document import Document
 from frappe.utils import cint, getdate
-from rehab.state import CONTENT_FIELDS, PROTECTED_FIELDS, STATES, is_trusted_transition
+from rehab.state import CONTENT_FIELDS, CURRENT_CONTENT_SCHEMA, LEGACY_CONTENT_SCHEMA, PROTECTED_FIELDS, STATES, is_trusted_transition
 from rehab.permissions import is_manager
 
 
@@ -29,9 +29,30 @@ class RehabOrder(Document):
             if old.status == "Draft" and not is_manager() and old.requested_by != frappe.session.user:
                 frappe.throw("只有开立人或康复管理员可以修改草稿内容。", frappe.PermissionError)
         if old and old.status != "Draft":
+            if self.get("content_schema") != old.get("content_schema"):
+                frappe.throw("已提交医嘱的签署版本不能改写。")
             for field in CONTENT_FIELDS:
                 if str(self.get(field) or "") != str(old.get(field) or ""):
                     frappe.throw("已提交医嘱的临床内容不可修改，请撤销后重新开立。")
+        if self.is_new() or (old and old.status == "Draft"):
+            # Only unsigned drafts can move to the new payload. Migrations never
+            # backfill these fields or change historical signed digests.
+            self.content_schema = CURRENT_CONTENT_SCHEMA
+        if self.get("content_schema") not in (None, "", LEGACY_CONTENT_SCHEMA, CURRENT_CONTENT_SCHEMA):
+            frappe.throw("医嘱签署内容版本无效。")
+        if self.get("order_term") not in (None, "", "Long Term", "Temporary"):
+            frappe.throw("医嘱期限分类无效。")
+        if self.get("inpatient_record") and (self.is_new() or (old and old.status == "Draft")):
+            if self.care_setting not in ("Inpatient", "Bedside"):
+                frappe.throw("门诊医嘱不能关联住院记录。")
+            admission = frappe.get_doc("Inpatient Record", self.inpatient_record)
+            admission.check_permission("read")
+            if admission.patient != self.patient or admission.company != self.company or admission.docstatus == 2:
+                frappe.throw("住院关联须与医嘱患者和机构一致，且未作废。")
+            if admission.status not in ("Admitted", "Discharge Scheduled"):
+                frappe.throw("新开立的住院医嘱须关联当前在院记录。")
+            if frappe.db.get_value("Patient", self.patient, "inpatient_record") != admission.name:
+                frappe.throw("住院记录不是该患者当前在院记录，请核对后重新选择。")
         if self.status not in STATES:
             frappe.throw("无效的医嘱状态。")
         if self.patient:

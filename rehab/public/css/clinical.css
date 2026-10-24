@@ -89,3 +89,4 @@
 .rehab-clinical .rc-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .rehab-clinical .rc-field input[type="checkbox"] { width: 18px; height: 18px; }
 .rc-care .rc-table { min-width:600px; }
+.rc-order-results .rc-table { min-width:1100px; }

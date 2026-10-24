@@ -130,7 +130,15 @@
         await this.context(task);
         if (record) await this.openRecord(record);
       }
-      if (this.nursing) await this.loadNursing();
+      if (this.nursing) {
+        await this.loadNursing();
+        const order = frappe.route_options?.rehab_order;
+        if (order) {
+          delete frappe.route_options.rehab_order;
+          this.nursingTools.orderKeyword.input.value = order;
+          await this.nursingTools.loadOrders();
+        }
+      }
     }
     async context(name) {
       if (!name) return;
@@ -614,6 +622,7 @@
         this.pageNumber = 1;
         this.loadNursing();
       });
+      this.nursingTools = new window.RehabNursingTools(this, filters);
       this.nurseList = C.el("div");
       this.nursePager = C.el("div", "rc-pager");
       this.nurseDetail = C.el("div", "rc-stack");
@@ -629,6 +638,7 @@
           date: this.day.input.value,
           status: this.nurseState.input.value,
           page: this.pageNumber,
+          ...this.nursingTools.taskArgs(),
         });
         if (seq !== this.nurseSeq) return;
         this.nurseList.replaceChildren(
@@ -692,6 +702,7 @@
           C.notice("核对依据为当前康复医嘱。HIS 自动核对尚未接通。"),
           C.button("查看医嘱", () => C.open("Rehab Order", t.rehab_order)),
           C.button("读取治疗详情", () => this.context(t.treatment_task)),
+          C.button("打印治疗条码", () => window.rehab_nursing_print.openTask(t.treatment_task)),
         );
         if (data.capabilities.can_verify) {
           const values = ["患者身份", "治疗项目", "医嘱频次"].map((label, i) =>
@@ -794,93 +805,7 @@
       }
     }
     stats() {
-      const C = this.C,
-        p = C.panel(
-          "护理工作量",
-          "按实际完成日期统计，排除仅核对、草稿及未完成任务。",
-        ),
-        filters = C.el("div", "rc-toolbar"),
-        start = C.field("统计开始日期", {
-          type: "date",
-          value: frappe.datetime.get_today().slice(0, 8) + "01",
-        }),
-        end = C.field("统计结束日期", {
-          type: "date",
-          value: frappe.datetime.get_today(),
-        }),
-        period = C.field("统计周期", {
-          value: "day",
-          options: [
-            { value: "day", label: "日" },
-            { value: "week", label: "周" },
-            { value: "month", label: "月" },
-            { value: "year", label: "年" },
-          ],
-        }),
-        dims = C.field("统计维度", {
-          value: '["staff","project"]',
-          options: [
-            { value: '["staff","project"]', label: "执行人及项目" },
-            { value: '["department","project"]', label: "科室及项目" },
-            { value: '["company","care_setting"]', label: "机构及诊疗场景" },
-          ],
-        }),
-        result = C.el("div");
-      filters.append(start.wrap, end.wrap, period.wrap, dims.wrap);
-      const args = () => ({
-        start_date: start.input.value,
-        end_date: end.input.value,
-        period: period.input.value,
-        dimensions: dims.input.value,
-      });
-      p.body.append(
-        filters,
-        C.button("统计护理工作量", async () => {
-          try {
-            const data = await C.api("rehab.nursing_api.get_workload", args());
-            result.replaceChildren(
-              C.notice(`${data.basis} 合计 ${data.total_completed} 次。`),
-              C.table(
-                ["周期", ...data.dimensions.map((k) => D[k]), "完成次数"],
-                data.rows,
-                (r) => [r.period, ...data.fields.map((k) => r[k]), r.completed],
-              ),
-            );
-          } catch (error) {
-            result.replaceChildren(C.notice(C.errorMessage(error), true));
-          }
-        }),
-        C.button("导出护理统计 CSV", async () => {
-          try {
-            const response = await fetch(
-              "/api/method/rehab.nursing_api.export_workload",
-              {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  "X-Frappe-CSRF-Token": frappe.csrf_token,
-                },
-                body: JSON.stringify(args()),
-              },
-            );
-            if (!response.ok) {
-              const error = await response.json();
-              throw error;
-            }
-            const blob = await response.blob(),
-              url = URL.createObjectURL(blob),
-              a = C.el("a");
-            a.href = url;
-            a.download = "康复护理工作量.csv";
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          } catch (error) {
-            result.replaceChildren(C.notice(C.errorMessage(error), true));
-          }
-        }),
-        result,
-      );
-      this.root.append(p.root);
+      this.nursingTools.build();
     }
     async blueprints() {
       const C = this.C;
@@ -943,81 +868,7 @@
       }
     }
     async print(task) {
-      const win = window.open("", "_blank");
-      if (!win) {
-        this.message.replaceChildren(
-          this.C.notice("浏览器拦截了打印窗口，请允许本站弹出窗口。", true),
-        );
-        return;
-      }
-      const C = this.C;
-      try {
-        const data = await C.api("rehab.care_print.get_label", {
-          treatment_task: task,
-        });
-        const hidden = C.el("div");
-        const barcode = frappe.ui.form.make_control({
-          parent: hidden,
-          render_input: true,
-          df: {
-            fieldtype: "Barcode",
-            fieldname: "task_barcode",
-            options: JSON.stringify({
-              format: "CODE128",
-              height: 65,
-              displayValue: true,
-            }),
-          },
-        });
-        // Frappe's Barcode control keeps its SVG area detached in the v17
-        // layout. Generate through its renderer and use that SVG directly.
-        barcode.get_barcode_html(data.code);
-        const doc = win.document;
-        doc.title = "康复治疗任务标签";
-        const style = doc.createElement("style");
-        style.textContent =
-          "body{font:15px sans-serif;padding:24px}dl{display:grid;grid-template-columns:120px 1fr;gap:10px}dt{font-weight:bold}dd{margin:0}svg{max-width:100%;height:auto}@media print{button{display:none}body{padding:8px}}";
-        doc.head.append(style);
-        const title = doc.createElement("h2");
-        title.textContent = "康复治疗任务标签";
-        doc.body.append(title);
-        const pairs = doc.createElement("dl");
-        for (const [label, value] of [
-          ["患者", `${data.patient_name} / ${data.patient}`],
-          ["项目", data.therapy_type],
-          ["医嘱", data.order],
-          ["医嘱频次", data.frequency],
-          [
-            "医嘱有效期",
-            `${data.order_start} 至 ${data.order_end || "未指定"}`,
-          ],
-          ["治疗时间", `${data.starts_at} 至 ${data.ends_at}`],
-          ["状态", S[data.status]],
-          ["注意事项", data.clinical_notes],
-        ]) {
-          const key = doc.createElement("dt"),
-            v = doc.createElement("dd");
-          key.textContent = label;
-          v.textContent = value || "—";
-          pairs.append(key, v);
-        }
-        doc.body.append(pairs);
-        const svg = barcode.barcode_area?.find("svg")[0];
-        if (!svg || svg.getAttribute("data-barcode-value") !== data.code)
-          throw new Error("任务条码未能生成，请重试。");
-        doc.body.append(doc.importNode(svg, true));
-        const text = doc.createElement("p");
-        text.textContent =
-          "请核对患者身份、医嘱和执行状态；本标签用于任务检索。";
-        doc.body.append(text);
-        const button = doc.createElement("button");
-        button.textContent = "打印";
-        button.onclick = () => win.print();
-        doc.body.append(button);
-        win.focus();
-      } catch (error) {
-        win.document.body.textContent = C.errorMessage(error);
-      }
+      return window.rehab_nursing_print.openTask(task);
     }
   }
   window.RehabCare = RehabCare;
