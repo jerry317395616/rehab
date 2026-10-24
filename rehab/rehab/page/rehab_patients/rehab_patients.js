@@ -150,6 +150,7 @@
 			orders.body.append(this.records("康复医嘱", data.sections.orders, (row) => ({ title: row.therapy_type || row.name, status: row.status, meta: [row.name, row.start_date, row.care_setting && C.label(row.care_setting), row.clinical_department, row.sessions_planned != null ? `计划 ${row.sessions_planned} 次` : ""] })));
 			orders.body.append(this.records("治疗计划", data.sections.plans, (row) => ({ title: row.name, status: row.status, meta: [row.start_date, row.practitioner_name, `已完成 ${row.total_sessions_completed ?? "—"} / ${row.total_sessions ?? "—"} 次`] })));
 			const evaluations = C.panel("03 · 评估与治疗执行", "区分康复评估任务、原生评估及实际治疗记录");
+			evaluations.head.append(C.button("治疗排程", () => { frappe.route_options = { patient: patient.name }; frappe.set_route("rehab-schedule"); }));
 			evaluations.head.append(C.button("评估工作台", () => {
 				frappe.route_options = { patient: patient.name };
 				frappe.set_route("rehab-assessments");

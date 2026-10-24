@@ -27,11 +27,15 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    "Rehab Treatment Task": "rehab.scheduling_api.task_query",
+    "Rehab Treatment Event": "rehab.scheduling_api.event_query",
     "Rehab Assessment Task": "rehab.assessment_api.task_query",
     "Rehab Order": "rehab.permissions.order_query",
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    "Rehab Treatment Task": "rehab.scheduling_api.task_permission",
+    "Rehab Treatment Event": "rehab.scheduling_api.event_permission",
     "Rehab Assessment Task": "rehab.assessment_api.task_permission",
     "Rehab Order": "rehab.permissions.order_permission",
     "Rehab Order Event": "rehab.permissions.event_permission",
@@ -40,9 +44,13 @@ has_permission = {
 doc_events = {
     "DocShare": {"validate": "rehab.permissions.validate_share"},
     "Therapy Session": {
-        "before_insert": "rehab.guards.validate_therapy_session",
-        "validate": "rehab.guards.validate_therapy_session",
-        "before_submit": "rehab.guards.validate_therapy_session",
+        "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations"],
+        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations"],
+        "before_cancel": "rehab.scheduling_api.protect_completed_session",
+        "before_update_after_submit": "rehab.scheduling_api.protect_completed_session",
+        "on_trash": "rehab.scheduling_api.protect_completed_session",
+        "before_rename": "rehab.scheduling_api.protect_completed_session",
+        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations"],
     },
     "Sales Invoice": {
         "validate": "rehab.guards.validate_sales_invoice",

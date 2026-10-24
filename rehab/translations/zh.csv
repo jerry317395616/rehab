@@ -15,4 +15,8 @@
 "Outpatient","门诊"
 "Inpatient","住院"
 "Bedside","床旁"
+"Rehab Resource","康复排程资源"
+"Rehab Staff Shift","治疗师资质班次"
+"Rehab Treatment Task","康复治疗任务"
+"Rehab Treatment Event","康复治疗事件"
 

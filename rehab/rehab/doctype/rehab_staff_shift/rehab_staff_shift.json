@@ -1,0 +1,123 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Staff Shift",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "therapist",
+  "company",
+  "department",
+  "therapy_type",
+  "starts_at",
+  "ends_at",
+  "credential_reference",
+  "verified_by",
+  "enabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "therapist",
+   "label": "治疗师账号",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "所属科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "已核验适用项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "starts_at",
+   "label": "班次开始",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "ends_at",
+   "label": "班次结束",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "credential_reference",
+   "label": "资质核验依据",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "verified_by",
+   "label": "核验人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

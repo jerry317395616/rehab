@@ -73,6 +73,8 @@ def cancel_order(name, reason):
         frappe.throw("只有开立人或康复管理员可以撤销医嘱。", frappe.PermissionError)
     if doc.status in ("Rejected", "Cancelled"):
         frappe.throw("该医嘱已关闭。")
+    if frappe.db.exists("Rehab Treatment Task", {"rehab_order": name, "status": ["in", ["Scheduled", "Accepted"]]}):
+        frappe.throw("该医嘱仍有未关闭治疗任务，请先取消或处理任务后再撤销医嘱。")
     reason = (reason or "").strip()
     if not reason or len(reason) > 2000:
         frappe.throw("请填写 1 至 2000 个字符的撤销原因。")

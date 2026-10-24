@@ -1,0 +1,44 @@
+"""Master edits serialize with planning; existing active reservations are retained."""
+import frappe
+from frappe.utils import get_datetime
+from rehab.assessment_api import _visible_link
+from rehab.permissions import is_manager
+from rehab.scheduling_rules import interval
+
+
+def validate_master(doc):
+    if not is_manager():
+        frappe.throw("仅康复管理者可维护排程资源和资质班次。", frappe.PermissionError)
+    for doctype, name in (("Company", doc.company), ("Medical Department", doc.department)):
+        if not _visible_link(doctype, name):
+            frappe.throw("无权使用所选机构或科室。", frappe.PermissionError)
+    if doc.doctype == "Rehab Resource":
+        if not doc.is_new():
+            frappe.db.sql("select name from `tabRehab Resource` where name=%s for update", (doc.name,))
+            if frappe.db.sql("select name from `tabRehab Treatment Task` where status in ('Scheduled','Accepted') "
+                             "and (room=%s or equipment=%s) limit 1 for update", (doc.name, doc.name)):
+                frappe.throw("该资源仍有未关闭治疗任务，请先处理任务后再修改。")
+    else:
+        old = doc.get_doc_before_save()
+        for user in sorted({doc.therapist, old.therapist if old else doc.therapist}):
+            frappe.db.sql("select name from tabUser where name=%s for update", (user,))
+        enabled = frappe.db.get_value("User", doc.therapist, ["enabled", "user_type"], as_dict=True)
+        if not enabled or not enabled.enabled or enabled.user_type != "System User" or "Rehab Therapist" not in frappe.get_roles(doc.therapist):
+            frappe.throw("班次人员须为已启用的康复治疗师系统账号。")
+        if not _visible_link("Therapy Type", doc.therapy_type) or not _visible_link("Company", doc.company, doc.therapist):
+            frappe.throw("治疗师或当前账号没有对应基础资料权限。", frappe.PermissionError)
+        try:
+            interval(doc.starts_at, doc.ends_at)
+        except ValueError as error:
+            frappe.throw(str(error))
+        if not (doc.credential_reference or "").strip():
+            frappe.throw("请填写由医院核验的资质依据。")
+        if old and frappe.db.sql("select name from `tabRehab Treatment Task` where assigned_to=%s "
+            "and status in ('Scheduled','Accepted') and starts_at < %s and ends_at > %s limit 1 for update",
+            (old.therapist, get_datetime(old.ends_at), get_datetime(old.starts_at))):
+            frappe.throw("原班次仍有未关闭治疗任务，请先处理任务后再修改。")
+        doc.verified_by = frappe.session.user
+
+
+def prevent_delete():
+    frappe.throw("排程基础资料须保留追溯，请停用，不能删除或重命名。", frappe.PermissionError)

@@ -4,7 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
-    if doc.get("share_doctype") in ("Rehab Order", "Rehab Order Event", "Rehab Assessment Task"):
+    if doc.get("share_doctype") in ("Rehab Order", "Rehab Order Event", "Rehab Assessment Task",
+                                   "Rehab Treatment Task", "Rehab Treatment Event", "Rehab Staff Shift", "Rehab Resource"):
         frappe.throw("康复医嘱、评估及流程记录仅按业务角色和指定人员授权，不支持额外分享。", frappe.PermissionError)
 
 
@@ -28,7 +29,11 @@ def _access_condition(user, table):
     if "Rehab Auditor" in roles:
         return ""
     escaped = frappe.db.escape(user)
-    return f"({table}.requested_by={escaped} or {table}.clinical_reviewer={escaped} or {table}.assigned_therapist={escaped})"
+    task_access = ""
+    if "Rehab Therapist" in roles:
+        task_access = (f" or exists (select 1 from `tabRehab Treatment Task` rt "
+                       f"where rt.rehab_order={table}.name and rt.assigned_to={escaped})")
+    return f"({table}.requested_by={escaped} or {table}.clinical_reviewer={escaped} or {table}.assigned_therapist={escaped}{task_access})"
 
 
 def order_query(user=None):
@@ -53,6 +58,8 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
         doc.requested_by, doc.clinical_reviewer, doc.assigned_therapist
     ):
         return True
+    if "Rehab Therapist" in roles and action in ("read", "select", "print", "report"):
+        return bool(frappe.db.exists("Rehab Treatment Task", {"rehab_order": doc.name, "assigned_to": user}))
     return False
 
 

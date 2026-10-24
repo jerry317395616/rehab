@@ -39,7 +39,7 @@ class PermissionPolicyTests(unittest.TestCase):
         def throw(message, exception):
             raise exception(message)
         fake.throw = throw
-        fake.db = types.SimpleNamespace(escape=lambda value: "'" + value.replace("'", "''") + "'")
+        fake.db = types.SimpleNamespace(escape=lambda value: "'" + value.replace("'", "''") + "'", exists=lambda *args, **kwargs: False)
         self.list_calls = []
         self.parent_query = "select `name` from `tabRehab Order` where role_and_user_permissions"
 
@@ -128,6 +128,12 @@ class PermissionPolicyTests(unittest.TestCase):
         condition = self.permissions.order_query("o'hare")
         self.assertIn("'o''hare'", condition)
         self.assertNotIn("='o'hare'", condition)
+
+    def test_transferred_therapist_can_read_but_not_write_order(self):
+        self.frappe.db.exists = lambda doctype, filters: doctype == "Rehab Treatment Task" and filters["assigned_to"] == "unrelated"
+        self.assertTrue(self.permissions.order_permission(self.order, ptype="read", user="unrelated"))
+        self.assertFalse(self.permissions.order_permission(self.order, ptype="write", user="unrelated"))
+        self.assertIn("rt.assigned_to='unrelated'", self.permissions.order_query("unrelated"))
 
     def test_manager_and_auditor_have_no_additional_row_restriction(self):
         for user in ("manager", "Administrator", "auditor"):

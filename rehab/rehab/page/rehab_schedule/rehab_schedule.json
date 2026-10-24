@@ -1,0 +1,6 @@
+{
+ "doctype": "Page", "name": "rehab-schedule", "page_name": "rehab-schedule",
+ "title": "治疗排程", "module": "Rehab", "standard": "Yes", "system_page": 0,
+ "roles": [{"role": "Rehab Manager"}, {"role": "Rehab Physician"}, {"role": "Rehab Therapist"},
+           {"role": "Rehab Nurse"}, {"role": "Rehab Clinical Reviewer"}, {"role": "Rehab Auditor"}]
+}

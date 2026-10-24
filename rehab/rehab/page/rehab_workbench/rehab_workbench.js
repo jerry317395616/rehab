@@ -81,7 +81,8 @@
 			const shortcuts = node("nav", "rehab-clinical-shortcuts");
 			shortcuts.setAttribute("aria-label", "临床工作入口");
 			shortcuts.append(button("患者中心 →", "btn btn-default", () => frappe.set_route("rehab-patients")),
-				button("评估工作台 →", "btn btn-primary", () => frappe.set_route("rehab-assessments")));
+				button("评估工作台 →", "btn btn-primary", () => frappe.set_route("rehab-assessments")),
+				button("治疗排程 →", "btn btn-default", () => frappe.set_route("rehab-schedule")));
 			this.root.append(shortcuts);
 
 			this.load_notice = node("div", "rehab-load-notice", "正在读取工作台数据…");

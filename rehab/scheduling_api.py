@@ -1,0 +1,470 @@
+"""Controlled treatment planning. Planning never supplies clinical authorization."""
+import json
+import re
+from datetime import datetime, timedelta
+
+import frappe
+from frappe.utils import get_datetime, getdate, now_datetime
+
+from rehab.assessment_api import _check_links, _query_for, _visible_link
+from rehab.assessment_rules import digest, integer, validate_note
+from rehab.eligibility import assert_authorized_order
+from rehab.permissions import ROLES, is_manager
+from rehab.scheduling_rules import ACTIVE, CLOSED, candidates, interval, scheduling_operation, transition
+
+TASK = "Rehab Treatment Task"
+EVENT = "Rehab Treatment Event"
+FIELDS = ("name", "rehab_order", "patient", "patient_name", "company", "department", "therapy_type",
+    "assigned_to", "scheduled_by", "starts_at", "ends_at", "room", "equipment", "status", "modified")
+DETAIL = (*FIELDS, "notes", "clinical_notes_snapshot", "risk_acknowledged_by", "risk_acknowledged_at",
+    "accepted_by", "accepted_at", "therapy_session", "closed_by", "closed_at", "close_reason")
+
+
+def _deny(message="您没有该治疗排程的操作权限。"):
+    frappe.throw(message, frappe.PermissionError)
+
+
+def _access():
+    if frappe.session.user == "Guest" or not (is_manager() or ROLES.intersection(frappe.get_roles())):
+        _deny()
+
+
+def _planner():
+    return is_manager() or "Rehab Physician" in frappe.get_roles()
+
+
+def _rule(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except ValueError as error:
+        frappe.throw(str(error))
+
+
+def task_query(user=None):
+    user = user or frappe.session.user
+    if user == "Guest" or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
+        return "1=0"
+    try:
+        result = [f"`tab{TASK}`.patient in ({_query_for('Patient', user)})",
+                  f"`tab{TASK}`.company in ({_query_for('Company', user)})"]
+    except frappe.PermissionError:
+        return "1=0"
+    if not is_manager(user) and "Rehab Auditor" not in frappe.get_roles(user):
+        actor = frappe.db.escape(user)
+        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor})")
+    return " and ".join(result)
+
+
+def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
+    user = user or frappe.session.user
+    if (ptype or permission_type or "read") not in ("read", "select", "report", "print") or user == "Guest":
+        return False
+    if not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
+        return False
+    if not _visible_link("Patient", doc.patient, user) or not _visible_link("Company", doc.company, user):
+        return False
+    return is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by)
+
+
+def event_query(user=None):
+    return f"`tab{EVENT}`.treatment_task in ({_query_for(TASK, user or frappe.session.user)})"
+
+
+def event_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
+    if (ptype or permission_type or "read") not in ("read", "select", "report", "print"):
+        return False
+    return task_permission(frappe.get_doc(TASK, doc.treatment_task), "read", user=user)
+
+
+def _read(name):
+    _access()
+    if not isinstance(name, str) or not name or len(name) > 140:
+        frappe.throw("治疗任务编号无效。")
+    doc = frappe.get_doc(TASK, name)
+    doc.check_permission("read")
+    if not task_permission(doc, "read"):
+        _deny()
+    return doc
+
+
+def _order(name, lock=False, planning=False):
+    if not isinstance(name, str) or not name or len(name) > 140:
+        frappe.throw("康复医嘱编号无效。")
+    doc = frappe.get_doc("Rehab Order", name, for_update=lock)
+    doc.check_permission("read")
+    _check_links(doc.patient, doc.company)
+    if planning and doc.status not in ("Pending Review", "Awaiting Signature", "Authorized"):
+        frappe.throw("只能为已提交且未关闭的康复医嘱安排治疗。")
+    return doc
+
+
+def _public(doc):
+    doc.apply_fieldlevel_read_permissions()
+    value = doc.as_dict()
+    result = {key: value[key] for key in DETAIL if key in value}
+    for key in ("room", "equipment"):
+        result[key + "_label"] = frappe.db.get_value("Rehab Resource", doc.get(key), "resource_name") if doc.get(key) else None
+    return result
+
+
+def _snapshot(doc):
+    return {key: str(doc.get(key) or "") for key in ("assigned_to", "starts_at", "ends_at", "room", "equipment", "status", "therapy_session")}
+
+
+def _save(doc, action, before=None, reason=""):
+    with scheduling_operation(action):
+        if doc.is_new():
+            doc.insert(ignore_permissions=True)
+        else:
+            doc.save(ignore_permissions=True)
+        frappe.get_doc({"doctype": EVENT, "treatment_task": doc.name, "action": action,
+            "actor": frappe.session.user, "event_time": now_datetime(),
+            "from_status": (before or {}).get("status", ""), "to_status": doc.status,
+            "reason": reason, "before_snapshot": json.dumps(before or {}, ensure_ascii=False),
+            "after_snapshot": json.dumps(_snapshot(doc), ensure_ascii=False)}).insert(ignore_permissions=True)
+    return _public(doc)
+
+
+def _lock_people(patient, people):
+    frappe.db.sql("select name from tabPatient where name=%s for update", (patient,))
+    for user in sorted(set(people)):
+        frappe.db.sql("select name from tabUser where name=%s for update", (user,))
+
+
+def _therapist(user, order):
+    if not isinstance(user, str) or not user or len(user) > 140:
+        frappe.throw("治疗师账号无效。")
+    value = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
+    if not value or not value.enabled or value.user_type != "System User" or "Rehab Therapist" not in frappe.get_roles(user):
+        frappe.throw("执行人须为已启用且具有康复治疗师角色的系统账号。")
+    _check_links(order.patient, order.company, user)
+
+
+def _resource(name, kind, order, lock=False):
+    if not name:
+        if kind == "Room":
+            frappe.throw("请选择治疗场地。")
+        return
+    if not isinstance(name, str) or len(name) > 140:
+        frappe.throw("资源编号无效。")
+    doc = frappe.get_doc("Rehab Resource", name, for_update=lock)
+    doc.check_permission("read")
+    if not doc.enabled or doc.resource_type != kind or doc.company != order.company or doc.department != order.clinical_department:
+        frappe.throw("场地或设备须启用，并属于医嘱对应的机构和科室。")
+
+
+def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True):
+    start, end = _rule(interval, starts_at, ends_at)
+    if start < now_datetime().replace(second=0, microsecond=0):
+        frappe.throw("不能安排过去的治疗时段。")
+    if getdate(start) < getdate(order.start_date) or (order.end_date and getdate(end) > getdate(order.end_date)):
+        frappe.throw("治疗时段必须在医嘱有效日期范围内。")
+    _therapist(assignee, order)
+    for name, kind in sorted(((room, "Room"), (equipment, "Equipment")), key=lambda pair: pair[0] or ""):
+        _resource(name, kind, order, lock=lock)
+    shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
+        "and department=%s and therapy_type=%s and enabled=1 and starts_at<=%s and ends_at>=%s limit 1"
+        + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))
+    if not shifts:
+        frappe.throw("执行人在该时段没有覆盖此机构、科室和治疗项目的已核验班次。")
+    # Resource conflicts deliberately ignore record visibility. Return no patient/task identifiers.
+    conditions, values = ["patient=%s", "assigned_to=%s", "room=%s"], [order.patient, assignee, room]
+    if equipment:
+        conditions.append("equipment=%s"); values.append(equipment)
+    query = f"select name from `tab{TASK}` where status in ('Scheduled','Accepted','Completed') "
+    query += "and starts_at < %s and ends_at > %s and (" + " or ".join(conditions) + ")"
+    params = [end, start, *values]
+    if exclude:
+        excluded = [exclude] if isinstance(exclude, str) else exclude
+        query += " and name not in (" + ",".join(["%s"] * len(excluded)) + ")"
+        params.extend(excluded)
+    if frappe.db.sql(query + (" for update" if lock else ""), params):
+        frappe.throw("所选时段的患者、治疗师、场地或设备已有占用，请调整排程。")
+    # Native treatment records occupy both the patient and practitioner account.
+    if frappe.db.sql("select name from `tabTherapy Session` where (patient=%s or practitioner in "
+        "(select name from `tabHealthcare Practitioner` where user_id=%s)) and docstatus!=2 "
+        "and timestamp(start_date,start_time)<%s and timestampadd(MINUTE,duration,timestamp(start_date,start_time))>%s limit 1"
+        + (" for update" if lock else ""),
+        (order.patient, assignee, end, start)):
+        frappe.throw("患者或治疗师在所选时段已有原生治疗记录，请核对后调整。")
+    return start, end
+
+
+@frappe.whitelist()
+def get_board(date=None, patient=None, status=None, group_by="assigned_to", page=1):
+    _access()
+    page = _rule(integer, page, "页码")
+    if page < 1 or group_by not in ("assigned_to", "room", "equipment", "therapy_type"):
+        frappe.throw("分页或分组参数无效。")
+    filters = {}
+    if date:
+        try:
+            day = getdate(date)
+        except (ValueError, TypeError):
+            frappe.throw("查询日期无效。")
+        filters["starts_at"] = ["between", [str(day) + " 00:00:00", str(day) + " 23:59:59"]]
+    if patient:
+        _check_links(patient)
+        filters["patient"] = patient
+    if status:
+        if status not in (*ACTIVE, *CLOSED):
+            frappe.throw("任务状态无效。")
+        filters["status"] = status
+    rows = frappe.get_list(TASK, filters=filters, fields=list(FIELDS), order_by="starts_at asc, name asc",
+                           limit_start=(page - 1) * 30, limit_page_length=30)
+    for row in rows:
+        for key in ("room", "equipment"):
+            row[key + "_label"] = frappe.db.get_value("Rehab Resource", row.get(key), "resource_name") if row.get(key) else None
+    counts = frappe.get_list(TASK, filters=filters, fields=[{"COUNT": "name", "as": "total"}], order_by=None)
+    total = int(counts[0].total) if counts else 0
+    # Group totals cover all matching visible records, rather than only the current page.
+    groups = frappe.get_list(TASK, filters=filters, fields=[group_by,
+        {"COUNT": "name", "as": "total"}], group_by=group_by, order_by=group_by, limit_page_length=0)
+    return {"tasks": rows, "groups": groups, "group_by": group_by, "total": total,
+            "page": page, "has_more": page * 30 < total, "can_plan": _planner(), "can_manage_resources": is_manager()}
+
+
+@frappe.whitelist()
+def get_task(name):
+    doc = _read(name)
+    own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in frappe.get_roles()
+    active = doc.status in ACTIVE
+    return {"task": _public(doc), "events": frappe.get_list(EVENT, filters={"treatment_task": doc.name},
+        fields=["action", "actor", "event_time", "from_status", "to_status", "reason", "before_snapshot", "after_snapshot"],
+        order_by="creation asc, name asc", limit_page_length=100), "capabilities": {
+        "can_accept": own and doc.status == "Scheduled", "can_complete": own and doc.status == "Accepted",
+        "can_not_complete": own and active, "can_reschedule": active and _planner(),
+        "can_cancel": active and _planner(), "can_transfer": active and (own or _planner())}}
+
+
+@frappe.whitelist()
+def get_planning_options(rehab_order):
+    _access()
+    order = _order(rehab_order, planning=True)
+    if not _planner():
+        _deny()
+    users = []
+    for row in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, fields=["name", "full_name"], limit_page_length=5000):
+        if "Rehab Therapist" in frappe.get_roles(row.name) and _visible_link("Patient", order.patient, row.name) and _visible_link("Company", order.company, row.name):
+            users.append(row)
+    resources = frappe.get_list("Rehab Resource", filters={"company": order.company,
+        "department": order.clinical_department, "enabled": 1}, fields=["name", "resource_name", "resource_type"], limit_page_length=500)
+    return {"order": {field: order.get(field) for field in ("name", "patient", "patient_name", "company", "clinical_department",
+        "therapy_type", "start_date", "end_date", "sessions_planned", "clinical_notes", "status")},
+        "therapists": users, "resources": resources, "timezone": frappe.utils.get_system_timezone()}
+
+
+def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged):
+    if risk_acknowledged not in (1, True, "1"):
+        frappe.throw("请先阅读并确认医嘱注意事项和排程风险。")
+    start, end = _rule(interval, starts_at, ends_at)
+    notes = _rule(validate_note, notes or "", "排程备注", maximum=2000)
+    return {"rehab_order": rehab_order, "assigned_to": assigned_to, "starts_at": str(start), "ends_at": str(end),
+            "room": room, "equipment": equipment or None, "notes": notes}
+
+
+@frappe.whitelist(methods=["POST"])
+def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None):
+    _access()
+    if not _planner():
+        _deny()
+    payload = _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged)
+    if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", request_id):
+        frappe.throw("请提供有效的排程请求编号。")
+    order = _order(rehab_order, lock=True, planning=True)
+    _lock_people(order.patient, [assigned_to])
+    request_key = digest({"actor": frappe.session.user, "request_id": request_id})
+    existing_rows = frappe.db.sql(f"select name, request_payload_digest from `tab{TASK}` where request_key=%s for update", (request_key,), as_dict=True)
+    existing = existing_rows[0] if existing_rows else None
+    if existing:
+        if existing.request_payload_digest != digest(payload):
+            frappe.throw("请求编号已用于不同内容，请重新打开排程窗口。")
+        return {"task": _public(_read(existing.name)), "reused": True}
+    count = len(frappe.db.sql(f"select name from `tab{TASK}` where rehab_order=%s and status in ('Scheduled','Accepted','Completed') for update", (order.name,)))
+    if count >= order.sessions_planned:
+        frappe.throw("有效排程和已完成任务数量已达到医嘱计划次数。")
+    _slot(order, assigned_to, payload["starts_at"], payload["ends_at"], room, equipment)
+    doc = frappe.get_doc({"doctype": TASK, **payload, "patient": order.patient,
+        "patient_name": order.patient_name, "company": order.company, "department": order.clinical_department,
+        "therapy_type": order.therapy_type, "scheduled_by": frappe.session.user, "status": "Scheduled",
+        "clinical_notes_snapshot": order.clinical_notes, "risk_acknowledged_by": frappe.session.user,
+        "risk_acknowledged_at": now_datetime(), "request_key": request_key, "request_payload_digest": digest(payload)})
+    return {"task": _save(doc, "schedule"), "reused": False}
+
+
+@frappe.whitelist()
+def suggest_slots(rehab_order, assigned_to, starts_at, ends_at, duration, room, equipment=None):
+    _access()
+    if not _planner():
+        _deny()
+    order = _order(rehab_order, planning=True)
+    _therapist(assigned_to, order)
+    _resource(room, "Room", order)
+    _resource(equipment, "Equipment", order)
+    duration = _rule(integer, duration, "治疗时长")
+    start, end = _rule(interval, starts_at, ends_at)
+    shifts = frappe.get_all("Rehab Staff Shift", filters={"therapist": assigned_to, "company": order.company,
+        "department": order.clinical_department, "therapy_type": order.therapy_type, "enabled": 1},
+        fields=["starts_at", "ends_at"], limit_page_length=0)
+    slots = []
+    for left, right in _rule(lambda: list(candidates(start, end, duration))):
+        if left < now_datetime().replace(second=0, microsecond=0) or getdate(left) < getdate(order.start_date) or (order.end_date and getdate(right) > getdate(order.end_date)):
+            continue
+        if not any(get_datetime(s.starts_at) <= left and get_datetime(s.ends_at) >= right for s in shifts):
+            continue
+        # Use the same authoritative checks; message logs are restored so rejected candidate slots are not user errors.
+        messages = list(frappe.local.message_log or [])
+        try:
+            _slot(order, assigned_to, left, right, room, equipment, lock=False)
+        except frappe.ValidationError:
+            continue
+        finally:
+            frappe.local.message_log = messages
+        slots.append({"starts_at": str(left), "ends_at": str(right)})
+        if len(slots) == 8:
+            break
+    return {"slots": slots, "reservation_created": False, "step_minutes": 15}
+
+
+def _locked_task(name, expected_modified):
+    original = _read(name)
+    order = _order(original.rehab_order, lock=True)
+    _lock_people(order.patient, [original.assigned_to])
+    doc = frappe.get_doc(TASK, name, for_update=True)
+    if not expected_modified or str(get_datetime(expected_modified)) != str(get_datetime(doc.modified)):
+        frappe.throw("任务已被其他人员修改，请刷新后重新操作。", frappe.TimestampMismatchError)
+    return doc, order
+
+
+@frappe.whitelist(methods=["POST"])
+def change_task(name, action, expected_modified, reason="", therapy_session=None):
+    _access()
+    if action not in ("accept", "not_completed", "cancel", "complete"):
+        frappe.throw("无效的治疗任务操作。")
+    doc, order = _locked_task(name, expected_modified)
+    own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in frappe.get_roles()
+    target = _rule(transition, doc.status, action, assignee=own, manager=_planner())
+    reason = _rule(validate_note, reason or "", "操作原因", required=action in ("not_completed", "cancel"), maximum=2000)
+    before = _snapshot(doc)
+    if action in ("accept", "complete"):
+        assert_authorized_order(order.name, patient=doc.patient, therapy_type=doc.therapy_type, company=doc.company)
+    if action == "accept":
+        _therapist(doc.assigned_to, order)
+        doc.accepted_by, doc.accepted_at = frappe.session.user, now_datetime()
+    elif action == "complete":
+        if get_datetime(doc.ends_at) > now_datetime():
+            frappe.throw("计划治疗时段尚未结束，不能提前完成。")
+        if not therapy_session:
+            frappe.throw("请关联已提交的原生治疗记录。")
+        session = frappe.get_doc("Therapy Session", therapy_session, for_update=True)
+        session.check_permission("read")
+        if session.docstatus != 1 or any(session.get(key) != doc.get(key) for key in ("rehab_order", "patient", "company", "therapy_type")):
+            frappe.throw("治疗记录须已提交，并与任务的医嘱、患者、机构和项目一致。")
+        practitioner_user = frappe.db.get_value("Healthcare Practitioner", session.practitioner, "user_id") if session.practitioner else None
+        if practitioner_user != doc.assigned_to:
+            frappe.throw("治疗记录的医务人员账号必须与任务执行人一致。")
+        if not session.duration or session.duration <= 0:
+            frappe.throw("完成任务需要有效的实际治疗时长。")
+        session_start = get_datetime(str(session.start_date) + " " + str(session.start_time))
+        session_end = session_start + timedelta(minutes=session.duration)
+        if session_start < get_datetime(doc.starts_at) or session_end > get_datetime(doc.ends_at):
+            frappe.throw("治疗记录的时间须在任务排定时段内。")
+        doc.therapy_session = session.name
+    if action in ("complete", "not_completed", "cancel"):
+        doc.closed_by, doc.closed_at, doc.close_reason = frappe.session.user, now_datetime(), reason
+    doc.status = target
+    return {"task": _save(doc, action, before, reason), "billing_created": False}
+
+
+@frappe.whitelist(methods=["POST"])
+def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None, reason="", risk_acknowledged=0):
+    _access()
+    if not _planner():
+        _deny()
+    doc, order = _locked_task(name, expected_modified)
+    _rule(transition, doc.status, "reschedule", manager=True)
+    _planning_payload(order.name, doc.assigned_to, starts_at, ends_at, room, equipment, "", risk_acknowledged)
+    reason = _rule(validate_note, reason, "改期原因", required=True, maximum=2000)
+    start, end = _slot(order, doc.assigned_to, starts_at, ends_at, room, equipment, exclude=doc.name)
+    before = _snapshot(doc)
+    doc.update(dict(starts_at=start, ends_at=end, room=room, equipment=equipment or None,
+               status="Scheduled", accepted_by=None, accepted_at=None,
+               risk_acknowledged_by=frappe.session.user, risk_acknowledged_at=now_datetime()))
+    return {"task": _save(doc, "reschedule", before, reason)}
+
+
+@frappe.whitelist(methods=["POST"])
+def transfer(name, expected_modified, assigned_to, mode="single", reason=""):
+    _access()
+    original = _read(name)
+    if not (_planner() or original.assigned_to == frappe.session.user):
+        _deny()
+    if mode not in ("single", "remaining") or (mode == "remaining" and not _planner()):
+        _deny("医嘱后续任务整体转派仅允许排程人员操作。")
+    reason = _rule(validate_note, reason, "转派原因", required=True, maximum=2000)
+    order = _order(original.rehab_order, lock=True, planning=True)
+    names = [original.name]
+    if mode == "remaining":
+        names = frappe.get_all(TASK, filters={"rehab_order": order.name, "assigned_to": original.assigned_to,
+            "status": ["in", ACTIVE], "starts_at": [">=", original.starts_at]}, pluck="name", limit_page_length=0)
+    if len(names) > 100:
+        frappe.throw("后续任务超过 100 项，请分批转派。")
+    _lock_people(order.patient, [original.assigned_to, assigned_to])
+    target = frappe.get_doc(TASK, name, for_update=True)
+    if not expected_modified or str(get_datetime(target.modified)) != str(get_datetime(expected_modified)):
+        frappe.throw("任务已变化，请刷新后重试。", frappe.TimestampMismatchError)
+    if target.status not in ACTIVE or assigned_to == target.assigned_to:
+        frappe.throw("请选择不同的执行人，且只能转派未关闭任务。")
+    docs = [frappe.get_doc(TASK, item, for_update=True) for item in sorted(names)]
+    # Prevalidate the entire batch before saving any task. Existing time intervals are unchanged.
+    for doc in docs:
+        if not task_permission(doc, "read"):
+            _deny()
+        _slot(order, assigned_to, doc.starts_at, doc.ends_at, doc.room, doc.equipment, exclude=names)
+    result = []
+    for doc in docs:
+        before = _snapshot(doc)
+        doc.update(dict(assigned_to=assigned_to, status="Scheduled", accepted_at=None, accepted_by=None))
+        result.append(_save(doc, "transfer", before, reason))
+    # "remaining" is scoped to already scheduled tasks, not an unsigned mutation of the medical order.
+    return {"tasks": result, "scope": "existing_remaining_tasks" if mode == "remaining" else "single"}
+
+
+@frappe.whitelist()
+def get_transfer_options(name):
+    doc = _read(name)
+    if not (_planner() or doc.assigned_to == frappe.session.user) or doc.status not in ACTIVE:
+        _deny()
+    people = []
+    for row in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, fields=["name", "full_name"], limit_page_length=5000):
+        if (row.name != doc.assigned_to and "Rehab Therapist" in frappe.get_roles(row.name)
+            and _visible_link("Patient", doc.patient, row.name) and _visible_link("Company", doc.company, row.name)):
+            people.append(row)
+    return {"therapists": people}
+
+
+def protect_completed_session(doc, method=None, *args, **kwargs):
+    """Prevent an archived task from referring to a cancelled or rewritten treatment."""
+    if doc.is_new():
+        return
+    if frappe.db.exists(TASK, {"therapy_session": doc.name, "status": "Completed"}):
+        frappe.throw("该治疗记录已关联已完成康复任务。当前版本尚不支持执行后冲正，请先联系康复管理员。")
+
+
+def validate_native_reservations(doc, method=None):
+    """Native writes serialize with task planning and must respect existing reservations."""
+    if not doc.patient or not doc.start_date or doc.start_time in (None, "") or not doc.duration:
+        return  # Native required-field validation remains authoritative.
+    account = frappe.db.get_value("Healthcare Practitioner", doc.practitioner, "user_id") if doc.practitioner else None
+    _lock_people(doc.patient, [account] if account else [])
+    start = get_datetime(str(doc.start_date) + " " + str(doc.start_time))
+    end = start + timedelta(minutes=doc.duration)
+    rows = frappe.db.sql(f"select name, rehab_order, patient, assigned_to, status, starts_at, ends_at from `tab{TASK}` "
+        "where status in ('Scheduled','Accepted','Completed') and starts_at < %s and ends_at > %s "
+        "and (patient=%s or assigned_to=%s) for update", (end, start, doc.patient, account or ""), as_dict=True)
+    for row in rows:
+        matches = (row.status == "Accepted" and row.rehab_order == doc.get("rehab_order")
+            and row.patient == doc.patient and row.assigned_to == account
+            and get_datetime(row.starts_at) <= start and get_datetime(row.ends_at) >= end)
+        if not matches:
+            frappe.throw("患者或治疗师在该时段已有康复排程。请先接单，并使用对应任务的医嘱、人员和时段登记治疗。")
