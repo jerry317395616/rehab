@@ -102,7 +102,7 @@ class InstallationTests(unittest.TestCase):
 
     def test_before_install_creates_roles_only(self):
         self.installer.before_install()
-        self.assertEqual(set(self.roles), set(self.installer.REHAB_ROLES))
+        self.assertEqual(set(self.roles), set(self.installer.REHAB_ROLES)|{self.installer.DISPLAY_ROLE})
         self.assertEqual(self.fields, {})
         self.assertEqual(self.permission_calls, [])
 
@@ -110,7 +110,7 @@ class InstallationTests(unittest.TestCase):
         self.installer.after_install()
         first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates))
         self.installer.after_migrate()
-        self.assertEqual(first, (6, 30, 1, 30))
+        self.assertEqual(first, (7, 30, 1, 30))
         self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates)))
         self.assertEqual(len(self.fields), 3)
 

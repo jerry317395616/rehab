@@ -1,0 +1,28 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Display Area",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "area"
+ ],
+ "fields": [
+  {
+   "fieldname": "area",
+   "label": "允许展示区域",
+   "fieldtype": "Link",
+   "options": "Rehab Treatment Area",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

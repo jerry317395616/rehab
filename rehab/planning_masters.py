@@ -1,0 +1,107 @@
+"""Team/area edits preserve the company and existing active assignments."""
+import frappe
+from frappe.model.document import Document
+from frappe.utils import getdate,get_datetime
+from rehab.assessment_api import _visible_link,_query_for
+from rehab.permissions import ROLES,is_manager
+from rehab.planning_rules import normalize_members,member_at
+
+
+def deny(message):frappe.throw(message,frappe.PermissionError)
+
+
+def query(user=None):
+    user=user or frappe.session.user
+    if user=='Guest' or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):return '1=0'
+    try:return 'company in ('+_query_for('Company',user)+') and department in ('+_query_for('Medical Department',user)+')'
+    except frappe.PermissionError:return '1=0'
+
+
+def permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
+    user=user or frappe.session.user;action=ptype or permission_type or 'read'
+    if user=='Guest' or action not in ('read','select','write','create'):return False
+    if action in ('write','create') and not is_manager(user):return False
+    return bool((is_manager(user) or ROLES.intersection(frappe.get_roles(user))) and _visible_link('Company',doc.company,user) and _visible_link('Medical Department',doc.department,user))
+
+
+def current(doctype,name,lock=False):
+    if not isinstance(name,str) or not name or len(name)>140:frappe.throw('治疗组或区域编号无效。')
+    if lock:
+        names=frappe.db.sql(f'select name from `tab{doctype}` where name=%s for update nowait',(name,))
+        if not names:frappe.throw('治疗组或区域不存在。')
+    doc=frappe.get_doc(doctype,name,for_update=lock);doc.check_permission('read')
+    if not permission(doc,'read'):deny('无权读取所选治疗组或区域。')
+    return doc
+
+
+def check_team(name,therapist,order,start,end,lock=False):
+    if not name:return None
+    doc=current('Rehab Therapy Team',name,lock)
+    if not doc.enabled or doc.company!=order.company or doc.department!=order.clinical_department:
+        frappe.throw('治疗组须启用，且属于医嘱对应的机构和科室。')
+    try:members=normalize_members([row.as_dict() for row in doc.members])
+    except ValueError as error:frappe.throw(str(error))
+    value=member_at(members,therapist,getdate(start))
+    if not value or not member_at(members,therapist,getdate(end)):
+        frappe.throw('指定治疗师在此治疗日期不属于所选治疗组。')
+    return {'name':doc.name,'label':doc.team_name,'public_alias':value['public_alias']}
+
+
+def check_area(resource,order,lock=False):
+    if not resource.get('area'):return None
+    doc=current('Rehab Treatment Area',resource.area,lock)
+    if not doc.enabled or doc.company!=order.company or doc.department!=order.clinical_department:
+        frappe.throw('治疗区域须启用，且属于医嘱对应的机构和科室。')
+    return doc
+
+
+def booking_labels(order,therapist,room,team,start,end,lock=True):
+    place=frappe.get_doc('Rehab Resource',room)
+    area=check_area(place,order,lock)
+    group=check_team(team,therapist,order,start,end,lock)
+    return {'area':area.name if area else None,'area_label':area.area_name if area else None,
+        'therapy_team':group['name'] if group else None,'team_label':group['label'] if group else None,
+        'team_member_alias':group['public_alias'] if group else None}
+
+
+def assert_task_planning(task,start=None,end=None,lock=True):
+    from rehab.native_calendar import assert_no_appointments
+    assert_no_appointments(task.patient,task.assigned_to,get_datetime(start or task.starts_at),get_datetime(end or task.ends_at),lock)
+    order=frappe._dict(company=task.company,clinical_department=task.department)
+    if task.get('therapy_team'):
+        check_team(task.therapy_team,task.assigned_to,order,start or task.starts_at,end or task.ends_at,lock)
+    if task.get('area'):
+        place=frappe.get_doc('Rehab Resource',task.room,for_update=lock)
+        if place.get('area')!=task.area:frappe.throw('场地归属区域与排程快照不一致，请核对。')
+        check_area(place,order,lock)
+
+
+class PlanningMaster(Document):
+    def validate(self):
+        if not is_manager():deny('仅康复管理者可维护治疗组和区域。')
+        for dt,key in (('Company','company'),('Medical Department','department')):
+            if not _visible_link(dt,self.get(key)):deny('没有所选机构或科室的读取权限。')
+        if self.docstatus:deny('治疗组和区域通过启用状态管理，不能直接作废。')
+        old=self.get_doc_before_save()
+        if old and (old.company!=self.company or old.department!=self.department):
+            frappe.throw('已有治疗组和区域的机构、科室不能改写，请新建配置保留历史。')
+        members=[]
+        if self.doctype=='Rehab Therapy Team':
+            try:members=normalize_members([row.as_dict() for row in self.members])
+            except ValueError as error:frappe.throw(str(error))
+            for row in members:
+                staff=frappe.db.get_value('User',row['therapist'],['enabled','user_type'],as_dict=True)
+                if not staff or not staff.enabled or staff.user_type!='System User' or 'Rehab Therapist' not in frappe.get_roles(row['therapist']):
+                    frappe.throw('组内成员须为已启用、具有康复治疗师角色的系统账号。')
+                if not _visible_link('Company',self.company,row['therapist']):deny('组内成员没有所选机构权限。')
+        if old:
+            field='therapy_team' if self.doctype=='Rehab Therapy Team' else 'area'
+            tasks=frappe.db.sql(f"select assigned_to,starts_at,ends_at from `tabRehab Treatment Task` where {field}=%s and status in ('Scheduled','Accepted') order by name for update nowait",(self.name,),as_dict=True)
+            if tasks and not self.enabled:frappe.throw('仍有未关闭治疗任务使用此配置，请先调整任务再停用。')
+            for task in tasks:
+                if self.doctype=='Rehab Therapy Team' and not member_at(members,task.assigned_to,getdate(task.starts_at)):
+                    frappe.throw('成员调整会使已有未关闭任务脱离治疗组，请先转派或处理对应任务。')
+
+    def on_trash(self,*args,**kwargs):deny('治疗组和区域须保留追溯，请停用，不能删除或重命名。')
+    before_rename=on_trash
+    before_discard=on_trash

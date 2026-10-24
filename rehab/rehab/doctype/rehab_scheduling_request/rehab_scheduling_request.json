@@ -1,0 +1,76 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Scheduling Request",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "rehab_order",
+  "patient",
+  "requested_count",
+  "duration",
+  "order_modified",
+  "order_digest",
+  "risk_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "options": "Rehab Order",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "options": "Patient",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_count",
+   "label": "请求次数",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "duration",
+   "label": "治疗时长分钟",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "order_modified",
+   "label": "原医嘱版本",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "order_digest",
+   "label": "原医嘱内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "risk_digest",
+   "label": "注意事项核对摘要",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "istable": 1,
+ "editable_grid": 1
+}

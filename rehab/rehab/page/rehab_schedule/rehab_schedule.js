@@ -23,9 +23,10 @@
 			this.date = C.field("治疗日期", { type: "date", value: frappe.datetime.get_today() });
 			this.patient = C.linkField("患者", "Patient");
 			this.status = C.field("任务状态", { options: [{ value: "", label: "全部状态" }, ...Object.entries(states).map(([value, label]) => ({ value, label }))] });
-			this.group = C.field("分组方式", { value: "assigned_to", options: [{ value: "assigned_to", label: "治疗师" }, { value: "room", label: "治疗场地" }, { value: "equipment", label: "治疗设备" }, { value: "therapy_type", label: "治疗项目" }] });
+			this.company = C.linkField("机构", "Company"); this.department = C.linkField("科室", "Medical Department"); this.area = C.linkField("治疗区域", "Rehab Treatment Area");
+			this.group = C.field("分组方式", { value: "assigned_to", options: [{ value: "assigned_to", label: "治疗师" }, { value: "therapy_team", label: "治疗组" }, { value: "area", label: "区域" }, { value: "room", label: "治疗场地" }, { value: "equipment", label: "治疗设备" }, { value: "therapy_type", label: "治疗项目" }] });
 			this.search = C.button("查询", () => { this.page_number = 1; this.load(); }, true);
-			filters.append(this.date.wrap, this.patient.wrap, this.status.wrap, this.group.wrap, this.search);
+			filters.append(this.date.wrap, this.company.wrap, this.department.wrap, this.area.wrap, this.patient.wrap, this.status.wrap, this.group.wrap, this.search);
 			filters.addEventListener("submit", (event) => { event.preventDefault(); this.page_number = 1; this.load(); });
 			this.root.append(filters);
 			this.notice = C.el("div"); this.tools = C.el("div", "rc-actions"); this.groups = C.el("div", "rc-schedule-groups");
@@ -49,16 +50,22 @@
 			this.search.disabled = true;
 			this.notice.replaceChildren(C.notice("正在读取治疗任务…"));
 			try {
-				const data = await C.api("rehab.scheduling_api.get_board", { date: this.date.input.value, patient: this.patient.get(), status: this.status.input.value, group_by: this.group.input.value, page: this.page_number });
+				const data = await C.api("rehab.scheduling_api.get_board", { date: this.date.input.value, company:this.company.get(), department:this.department.get(), area:this.area.get(), patient: this.patient.get(), status: this.status.input.value, group_by: this.group.input.value, page: this.page_number });
 				if (request !== this.sequence) return;
 				this.notice.replaceChildren(); this.tools.replaceChildren(); this.list.replaceChildren(); this.groups.replaceChildren();
-				if (data.can_plan) this.tools.append(C.button("新增治疗排程", () => this.plan(), true));
+				if (data.can_plan) this.tools.append(C.button("新增治疗排程", () => this.plan(), true), C.button("多医嘱联合排程", () => frappe.set_route("rehab-optimizer")));
+				this.tools.append(C.button("区域运营大屏", () => frappe.set_route("rehab-resource-board")));
 				if (data.can_manage_resources) this.tools.append(C.button("维护场地与设备", () => frappe.set_route("List", "Rehab Resource")), C.button("维护资质与班次", () => frappe.set_route("List", "Rehab Staff Shift")));
-				for (const group of data.groups) this.groups.append(C.el("span", "rc-badge", `${group.label || group[data.group_by] || "未指定"} · ${group.total} 项`));
+				for (const group of data.groups) {
+					const card=C.el('div','rc-group-progress'),label=`${group.label || group[data.group_by] || "未指定"} · ${group.total} 项 · 已完成 ${group.completed}/${group.planned}（${group.completion_percent}%）`;
+					const bar=C.el('progress');bar.max=100;bar.value=group.completion_percent;bar.setAttribute('aria-label',label);
+					card.append(C.el('span','',label),bar);this.groups.append(card);
+				}
 				for (const task of data.tasks) {
 					const card = C.panel(task.patient_name || task.patient, `${task.therapy_type} · ${task.rehab_order}`);
 					card.head.append(C.el("span", "rc-badge", states[task.status]));
-					card.body.append(C.pairs([["治疗时间", `${task.starts_at} 至 ${String(task.ends_at).slice(11, 16)}`], ["治疗师", task.assigned_to], ["场地", task.room_label || task.room], ["设备", task.equipment_label || task.equipment]]), C.button("查看任务", () => frappe.set_route("rehab-schedule", task.name)));
+					card.body.append(C.pairs([["治疗时间", `${task.starts_at} 至 ${String(task.ends_at).slice(11, 16)}`], ["治疗师", task.assigned_to], ["接单人员", task.accepted_by || '尚未接单'], ["治疗组", task.team_label], ["区域", task.area_label], ["当前床位", task.current_admission?.bed_name || task.current_admission?.message], ["场地", task.room_label || task.room], ["设备", task.equipment_label || task.equipment]]), C.button("查看任务", () => frappe.set_route("rehab-schedule", task.name)));
+					if(task.current_admission)card.body.append(C.el('p','rc-muted','床位为当前原生住院信息，非历史治疗快照。'));
 					this.list.append(card.root);
 				}
 				if (!data.tasks.length) this.list.append(C.notice("当前条件下没有可见治疗任务。可先维护资源及班次，再为已提交医嘱安排治疗。"));
@@ -136,6 +143,7 @@
 					const data = await C.api("rehab.scheduling_api.get_planning_options", { rehab_order: selected_order });
 					if (current !== sequence || order.get() !== selected_order) return;
 					const choices = (items, label) => [{ value: "", label: "请选择" }, ...items.map((item) => ({ value: item.name, label: label(item) }))];
+					const team = C.field("治疗组（可选）", {value:task?.therapy_team || "",options:choices(data.teams || [], item=>item.team_name)});
 					const therapist = C.field("执行治疗师", { value: task?.assigned_to || "", options: choices(data.therapists, (item) => `${item.full_name} · ${item.name}`) });
 					if (task) therapist.input.disabled = true;
 					const room = C.field("治疗场地", { value: task?.room || "", options: choices(data.resources.filter((item) => item.resource_type === "Room"), (item) => item.resource_name) });
@@ -145,9 +153,9 @@
 					const end = C.field("结束时间／建议搜索截止", { type: "datetime-local", value: localInput(task?.ends_at || `${day} 09:30`) });
 					const notes = C.field(task ? "改期原因" : "排程备注", { type: "textarea" });
 					const confirm = C.field("已核对医嘱注意事项、患者风险与执行资源", { type: "checkbox" });
-					const grid = C.el("div", "rc-filter-grid"); grid.append(therapist.wrap, room.wrap, equipment.wrap, start.wrap, end.wrap);
+					const grid = C.el("div", "rc-filter-grid"); grid.append(team.wrap, therapist.wrap, room.wrap, equipment.wrap, start.wrap, end.wrap);
 					options.append(C.notice(`${data.order.patient_name} · ${data.order.therapy_type} · ${C.label(data.order.status)}\n注意事项：${data.order.clinical_notes}\n时区：${data.timezone}`), grid, notes.wrap, confirm.wrap);
-					values = { selected_order, therapist, room, equipment, start, end, notes, confirm };
+					values = { selected_order, team, therapist, room, equipment, start, end, notes, confirm };
 					if (!task) {
 						const duration = C.field("建议治疗时长（分钟）", { type: "number", value: 30 });
 						const suggested = C.el("div", "rc-actions");
@@ -155,7 +163,7 @@
 							const context = values; if (!context) return;
 							suggested.replaceChildren(C.notice("正在匹配可用时段…"));
 							try {
-								const result = await C.api("rehab.scheduling_api.suggest_slots", { rehab_order: context.selected_order, assigned_to: therapist.input.value, starts_at: start.input.value, ends_at: end.input.value, duration: duration.input.value, room: room.input.value, equipment: equipment.input.value });
+								const result = await C.api("rehab.scheduling_api.suggest_slots", { rehab_order: context.selected_order, assigned_to: therapist.input.value, therapy_team:team.input.value, starts_at: start.input.value, ends_at: end.input.value, duration: duration.input.value, room: room.input.value, equipment: equipment.input.value });
 								if (values !== context) return;
 								suggested.replaceChildren(C.notice(result.slots.length ? "点击时段回填；保存时将再次检查占用。" : "当前范围无可用时段，请检查班次、资源或扩大时间范围。"));
 								for (const slot of result.slots) suggested.append(C.button(`${slot.starts_at}～${slot.ends_at.slice(11, 16)}`, () => { start.input.value = localInput(slot.starts_at); end.input.value = localInput(slot.ends_at); }));
@@ -171,7 +179,7 @@
 				await this.write(dialog, notice, task ? "reschedule" : "schedule", {
 					...(task ? { name: task.name, expected_modified: task.modified, reason: v.notes.input.value } : { rehab_order: v.selected_order, assigned_to: v.therapist.input.value, request_id, notes: v.notes.input.value }),
 					starts_at: v.start.input.value, ends_at: v.end.input.value, room: v.room.input.value,
-					equipment: v.equipment.input.value, risk_acknowledged: v.confirm.input.checked ? 1 : 0,
+					equipment: v.equipment.input.value, therapy_team:v.team.input.value, risk_acknowledged: v.confirm.input.checked ? 1 : 0,
 				});
 			});
 			if (task) order.ready.then(() => load());
@@ -194,8 +202,10 @@
 			const user = C.field("新的治疗师账号", { options: [{ value: "", label: "请选择" }, ...options.therapists.map((item) => ({ value: item.name, label: `${item.full_name} · ${item.name}` }))] });
 			const mode = C.field("转派范围", { value: "single", options: [{ value: "single", label: "仅本次任务" }, ...(this.task_data.capabilities.can_reschedule ? [{ value: "remaining", label: "本医嘱该人员后续已排定任务" }] : [])] });
 			const reason = C.field("转派原因", { type: "textarea" });
+			const team=options.can_change_team ? C.field("调整治疗组",{value:"__keep",options:[{value:"__keep",label:"保留各任务原治疗组"},{value:"",label:"改为个人派工"},...(options.teams || []).map(item=>({value:item.name,label:item.team_name}))]}) : null;
 			body.append(C.notice("新治疗师须具备对应项目班次，且时间无冲突。转派后需重新接单；后续任务转派不修改医嘱。"), user.wrap, mode.wrap, reason.wrap);
-			dialog.set_primary_action("确认转派", () => this.write(dialog, notice, "transfer", { name: task.name, expected_modified: task.modified, assigned_to: user.input.value, mode: mode.input.value, reason: reason.input.value }));
+			if(team)body.append(team.wrap);
+			dialog.set_primary_action("确认转派", () => this.write(dialog, notice, "transfer", { name: task.name, expected_modified: task.modified, assigned_to: user.input.value, mode: mode.input.value, reason: reason.input.value, ...(team && team.input.value!=="__keep" ? {therapy_team:team.input.value}:{}) }));
 		}
 	}
 	frappe.pages["rehab-schedule"].on_page_load = (wrapper) => {

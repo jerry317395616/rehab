@@ -1,0 +1,208 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Scheduling Run",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "company",
+  "operator",
+  "status",
+  "plan_kind",
+  "requests",
+  "starts_on",
+  "ends_on",
+  "policy_json",
+  "request_payload_digest",
+  "request_key",
+  "input_snapshot",
+  "result_json",
+  "content_digest",
+  "created_at",
+  "applied_by",
+  "applied_at",
+  "task_names",
+  "close_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "operator",
+   "label": "排程人员",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "方案状态",
+   "fieldtype": "Select",
+   "options": "Ready\nInfeasible\nUnsolved\nApplied\nCancelled",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "plan_kind",
+   "label": "方案方式",
+   "fieldtype": "Select",
+   "options": "Optimized\nManual adjusted",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "requests",
+   "label": "申请医嘱",
+   "fieldtype": "Table",
+   "options": "Rehab Scheduling Request",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "starts_on",
+   "label": "计划开始日期",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "ends_on",
+   "label": "计划结束日期",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy_json",
+   "label": "排程规则",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "请求内容摘要",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求键",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "input_snapshot",
+   "label": "内部计算输入",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "result_json",
+   "label": "排程方案与原始证明",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "方案内容摘要",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "created_at",
+   "label": "生成时间",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_by",
+   "label": "保存排程人员",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "applied_at",
+   "label": "保存排程时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "task_names",
+   "label": "已创建任务",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "close_reason",
+   "label": "取消或调整说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

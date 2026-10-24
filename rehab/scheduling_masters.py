@@ -15,6 +15,13 @@ def validate_master(doc):
         if not _visible_link(doctype, name):
             frappe.throw("无权使用所选机构或科室。", frappe.PermissionError)
     if doc.doctype == "Rehab Resource":
+        if doc.get('portable') and doc.resource_type!='Equipment':
+            frappe.throw('仅设备资源可设置跨区域移动。')
+        if doc.get('area'):
+            from rehab.planning_masters import current
+            area=current('Rehab Treatment Area',doc.area,True)
+            if not area.enabled or area.company!=doc.company or area.department!=doc.department:
+                frappe.throw('资源归属区域须启用并属于同一机构、科室。')
         old = doc.get_doc_before_save()
         from rehab.equipment_rules import operation
         if (doc.get("asset") or "") != ((old.get("asset") if old else None) or "") and operation.get() != "bind":

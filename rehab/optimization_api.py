@@ -1,0 +1,244 @@
+"""Scoped preview, manual adjustment and atomic application of whole plans."""
+import copy,json,re
+from datetime import datetime,timedelta
+import frappe
+from frappe.utils import get_datetime,getdate,now_datetime
+from rehab.assessment_api import _visible_link
+from rehab.assessment_rules import digest,integer,validate_note
+from rehab.care_catalog import require_access,rule,check_version
+from rehab.optimization_rules import requests as normalize_requests,policy as normalize_policy,decode
+from rehab.optimization_input import InputBuilder,risk_digest
+from rehab.optimization_models import optimization_operation,run_digest
+from rehab.optimization_permissions import RUN,permission
+from rehab.optimizer_runtime import run_solver
+from rehab.permissions import is_manager
+from rehab.scheduling_api import _planner,_order,_slot,_lock_people,schedule
+from rehab.scheduling_writes import controlled_write
+from rehab.planning_masters import booking_labels
+
+
+def planner():
+    require_access()
+    if not _planner():frappe.throw('当前角色只能查看排程方案。',frappe.PermissionError)
+
+
+def read_run(name,lock=False):
+    require_access()
+    if not isinstance(name,str) or not name or len(name)>140:frappe.throw('排程方案编号无效。')
+    doc=frappe.get_doc(RUN,name,for_update=lock);doc.check_permission('read')
+    if not permission(doc,'read'):frappe.throw('没有本方案全部医嘱及患者的读取权限。',frappe.PermissionError)
+    if run_digest(doc)!=doc.content_digest:frappe.throw('排程方案原始数据摘要不一致。')
+    return doc
+
+
+def save(doc,action):
+    doc.content_digest=run_digest(doc)
+    with optimization_operation(action):
+        if doc.is_new():doc.insert(ignore_permissions=True)
+        else:doc.save(ignore_permissions=True)
+
+
+@frappe.whitelist()
+def get_order_options(rehab_order):
+    planner();doc=_order(rehab_order,planning=True)
+    from rehab.scheduling_api import get_planning_options
+    options=get_planning_options(rehab_order)
+    teams=frappe.get_list('Rehab Therapy Team',filters={'company':doc.company,'department':doc.clinical_department,'enabled':1},fields=['name','team_name'],order_by='team_name',limit_page_length=500)
+    remaining=doc.sessions_planned-frappe.db.count('Rehab Treatment Task',{'rehab_order':doc.name,'status':['in',['Scheduled','Accepted','Completed']]})
+    return {**options,'risk_digest':risk_digest(doc),'remaining':max(0,remaining),'teams':teams,
+        'default_duration':frappe.db.get_value('Therapy Type',doc.therapy_type,'default_duration'),
+        'warnings':(['此医嘱尚未完成真实 CA 授权；可以预排，不能接单、治疗或计费。'] if doc.status!='Authorized' else [])+
+            ['医嘱频次：'+str(doc.frequency or '未填写')+'。本次次数与周期须按原医嘱核对，不自动解释为新的治疗处方。']}
+
+
+def public(doc):
+    data=json.loads(doc.result_json);policy=json.loads(doc.policy_json)
+    assignments=[]
+    for row in data.get('assignments',[]):
+        order=_order(row['rehab_order'])
+        person=frappe.get_doc('Patient',order.patient);person.check_permission('read');person.apply_fieldlevel_read_permissions()
+        value={key:row.get(key) for key in ('job','rehab_order','patient','assigned_to','room','equipment','therapy_team','starts_at','ends_at','area','area_label','team_label','team_member_alias')}
+        value['patient_name']=person.get('patient_name') or order.patient
+        value['therapy_type']=order.therapy_type
+        value['room_label']=frappe.db.get_value('Rehab Resource',row['room'],'resource_name')
+        value['equipment_label']=frappe.db.get_value('Rehab Resource',row['equipment'],'resource_name') if row.get('equipment') else None
+        assignments.append(value)
+    solver=data.get('solver',{})
+    return {'run':{key:doc.get(key) for key in ('name','company','operator','status','plan_kind','starts_on','ends_on','created_at','modified','applied_by','applied_at','close_reason')},
+        'policy':policy,'assignments':assignments,'diagnostics':data.get('diagnostics',[]),'solver':solver,
+        'current_plan_optimal':doc.plan_kind=='Optimized' and bool(solver.get('optimal')),
+        'tasks':json.loads(doc.task_names or '[]'),'history':data.get('manual_history',[]),
+        'can_edit':_planner() and doc.status=='Ready' and (is_manager() or doc.operator==frappe.session.user),
+        'timezone':frappe.utils.get_system_timezone(),
+        'basis':'方案仅覆盖本次申请、日期、候选资源和已登记约束。保存前不占用资源，实际接单与执行仍须通过医嘱、临床及 CA 校验。'}
+
+
+def decode_assignments(result,payload,mapping):
+    if result['status'] not in ('OPTIMAL','FEASIBLE'):return []
+    expected={job['id']:job for job in payload['jobs']};seen=set();answer=[];anchor=get_datetime(mapping['anchor'])
+    for value in result['assignments']:
+        key=value.get('job');vid=value.get('variant');start=value.get('start');end=value.get('end')
+        if key not in expected or key in seen or isinstance(start,bool) or not isinstance(start,int) or not isinstance(end,int):
+            frappe.throw('排程服务返回的任务标识或时间无效。')
+        seen.add(key);job=expected[key];variant=next((v for v in job['variants'] if v['id']==vid),None)
+        if not variant or start%payload['grid'] or end!=start+job['duration'] or not any(a<=start<=b for a,b in variant['starts']):
+            frappe.throw('排程服务返回了候选范围以外的安排。')
+        source=mapping['variants'][vid];parent=mapping['jobs'][key]
+        answer.append({'job':key,'rehab_order':parent['rehab_order'],'patient':parent['patient'],'ordinal':parent['ordinal'],
+            'assigned_to':source['therapist'],'room':source['room'],'equipment':source.get('equipment'),'therapy_team':source.get('therapy_team'),
+            'starts_at':str(anchor+timedelta(minutes=start)),'ends_at':str(anchor+timedelta(minutes=end))})
+    if set(expected)!=seen:frappe.throw('排程服务未返回完整方案。')
+    return answer
+
+
+def validate_plan(assignments,requests,policy,orders,lock=False):
+    by_order={};previous=[]
+    for row in assignments:
+        if row['rehab_order'] not in orders:frappe.throw('方案包含原申请之外的医嘱。')
+        order=orders[row['rehab_order']]
+        if row['patient']!=order.patient:frappe.throw('方案患者与医嘱不一致。')
+        start,end=_slot(order,row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),lock=lock,therapy_team=row.get('therapy_team'))
+        source=next(r for r in requests if r['rehab_order']==order.name)
+        if (end-start).total_seconds()!=source['duration']*60:frappe.throw('方案时长不能改变原排程申请。')
+        if getdate(start)<getdate(policy['starts_on']) or getdate(end)>getdate(policy['ends_on']) or start.weekday() not in policy['weekdays']:
+            frappe.throw('手动调整须位于本方案日期及星期范围内；更换规则请重新计算。')
+        from rehab.optimization_rules import minute
+        if start.second or start.microsecond or end.second or end.microsecond:
+            frappe.throw('排程时间须精确到分钟。')
+        if start<datetime.combine(start.date(),minute(policy['daily_start'])) or end>datetime.combine(start.date(),minute(policy['daily_end'])):
+            frappe.throw('手动调整须位于本方案每日时间窗口内。')
+        for old in previous:
+            other_start,other_end=get_datetime(old['starts_at']),get_datetime(old['ends_at'])
+            if start<other_end and end>other_start and any(row.get(key) and row.get(key)==old.get(key) for key in ('patient','assigned_to','room','equipment')):
+                frappe.throw('方案内部存在患者、人员、场地或设备重叠，请调整。')
+        previous.append(row);by_order.setdefault(order.name,[]).append(row)
+        row.update(booking_labels(order,row['assigned_to'],row['room'],row.get('therapy_team'),start,end,lock))
+    if set(by_order)!={r['rehab_order'] for r in requests}:frappe.throw('方案没有完整覆盖原申请。')
+    for source in requests:
+        rows=sorted(by_order[source['rehab_order']],key=lambda r:r['ordinal'])
+        if len(rows)!=source['count'] or len({r['job'] for r in rows})!=len(rows):frappe.throw('方案次数与原申请不一致。')
+        days={}
+        for row in rows:
+            day=getdate(row['starts_at']);days[day]=days.get(day,0)+1
+        if any(n>source['daily_limit'] for n in days.values()):frappe.throw('方案超过本次申请的每日次数上限。')
+        for a,b in zip(rows,rows[1:]):
+            if get_datetime(b['starts_at'])<get_datetime(a['ends_at'])+timedelta(minutes=source['gap_minutes']) or (getdate(b['starts_at'])-getdate(a['starts_at'])).days<source['gap_days']:
+                frappe.throw('同一医嘱的顺序或间隔不符合本次申请。')
+
+
+@frappe.whitelist(methods=['POST'])
+@controlled_write
+def preview(requests,policy,request_id):
+    planner();rows=rule(normalize_requests,requests);p=rule(normalize_policy,policy,getdate(now_datetime()))
+    if not isinstance(request_id,str) or not re.fullmatch('[A-Za-z0-9_-]{8,128}',request_id):frappe.throw('排程请求编号无效。')
+    key=digest({'actor':frappe.session.user,'request_id':request_id});fingerprint=digest({'requests':rows,'policy':p})
+    old=frappe.db.get_value(RUN,{'request_key':key},'name')
+    if old:
+        doc=read_run(old)
+        if doc.request_payload_digest!=fingerprint:frappe.throw('请求编号已用于其他内容，请重新计算。')
+        return {**public(doc),'reused':True}
+    builder=InputBuilder(rows,p);payload,mapping=builder.build();result=run_solver(payload)
+    assignments=decode_assignments(result,payload,mapping)
+    if assignments:validate_plan(assignments,rows,p,builder.orders)
+    snapshot={'schema':'rehab-planning-input-v1','requests':rows,'model':payload,'mapping':mapping}
+    output={'solver':result,'assignments':assignments,'original_assignments':copy.deepcopy(assignments),'diagnostics':mapping['diagnostics'],'manual_history':[]}
+    status='Ready' if assignments else ('Infeasible' if result['status']=='INFEASIBLE' else 'Unsolved')
+    doc=frappe.get_doc(dict(doctype=RUN,company=builder.company,operator=frappe.session.user,status=status,plan_kind='Optimized',requests=builder.versions,
+        starts_on=p['starts_on'],ends_on=p['ends_on'],policy_json=json.dumps(p,ensure_ascii=False,sort_keys=True),request_payload_digest=fingerprint,request_key=key,
+        input_snapshot=json.dumps(snapshot,ensure_ascii=False,sort_keys=True),result_json=json.dumps(output,ensure_ascii=False,sort_keys=True),created_at=now_datetime(),task_names='[]'))
+    try:save(doc,'preview')
+    except frappe.DuplicateEntryError:
+        frappe.db.rollback();name=frappe.db.get_value(RUN,{'request_key':key},'name')
+        if not name:raise
+        doc=read_run(name)
+        if doc.request_payload_digest!=fingerprint:frappe.throw('并发排程请求内容不同，请刷新后重新计算。')
+        return {**public(doc),'reused':True}
+    return {**public(doc),'reused':False}
+
+
+@frappe.whitelist()
+def get_run(name):return public(read_run(name))
+
+
+@frappe.whitelist()
+def get_runs(page=1,status=None):
+    require_access();page=rule(integer,page,'页码')
+    if page<1 or (status and status not in ('Ready','Infeasible','Unsolved','Applied','Cancelled')):frappe.throw('方案查询条件无效。')
+    rows=frappe.get_list(RUN,filters={'status':status} if status else {},fields=['name','company','operator','status','plan_kind','starts_on','ends_on','created_at'],
+        order_by='creation desc,name',limit_start=(page-1)*20,limit_page_length=21)
+    return {'runs':rows[:20],'has_more':len(rows)>20,'page':page,'can_plan':_planner(),'today':str(getdate(now_datetime())),'timezone':frappe.utils.get_system_timezone()}
+
+
+def writable(doc):
+    planner()
+    if doc.status!='Ready' or (not is_manager() and doc.operator!=frappe.session.user):frappe.throw('当前方案不能继续修改或保存。',frappe.PermissionError)
+
+
+def original_orders(doc,lock=False):
+    result={}
+    for row in sorted(doc.requests,key=lambda r:r.rehab_order):
+        order=_order(row.rehab_order,lock=lock)
+        if risk_digest(order)!=row.risk_digest or str(get_datetime(order.modified))!=str(get_datetime(row.order_modified)):
+            frappe.throw('方案依据的医嘱已变化，请保留原方案并重新计算。')
+        if order.status not in ('Pending Review','Awaiting Signature','Authorized'):frappe.throw('方案中的医嘱已关闭，不能保存排程。')
+        result[order.name]=order
+    return result
+
+
+@frappe.whitelist(methods=['POST'])
+@controlled_write
+def adjust_run(name,expected_modified,changes,reason):
+    doc=read_run(name,True);writable(doc);check_version(doc,expected_modified);orders=original_orders(doc)
+    changes=rule(decode,changes,list)
+    if not 1<=len(changes)<=100:frappe.throw('每次可调整 1 至 100 项安排。')
+    reason=rule(validate_note,reason,'人工调整原因',required=True,maximum=2000)
+    output=json.loads(doc.result_json);values={row['job']:row for row in output['assignments']};seen=set();history=[]
+    for change in changes:
+        if not isinstance(change,dict) or set(change)-{'job','assigned_to','room','equipment','therapy_team','starts_at','ends_at'}:frappe.throw('调整字段无效。')
+        key=change.get('job')
+        if key not in values or key in seen:frappe.throw('调整任务无效或重复。')
+        seen.add(key);old=copy.deepcopy(values[key]);values[key].update({k:v for k,v in change.items() if k!='job'})
+        history.append({'job':key,'before':old,'after':copy.deepcopy(values[key])})
+    snapshot=json.loads(doc.input_snapshot);validate_plan(list(values.values()),snapshot['requests'],json.loads(doc.policy_json),orders)
+    output['assignments']=list(values.values());output['manual_history'].append({'actor':frappe.session.user,'at':str(now_datetime()),'reason':reason,'changes':history})
+    doc.plan_kind='Manual adjusted';doc.close_reason=reason;doc.result_json=json.dumps(output,ensure_ascii=False,sort_keys=True);save(doc,'adjust')
+    return public(doc)
+
+
+@frappe.whitelist(methods=['POST'])
+@controlled_write
+def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
+    planner();original=read_run(name)
+    # Global order/people/resource locking precedes the run row, matching the
+    # existing scheduler; no task is committed until the entire batch passes.
+    orders={row.rehab_order:_order(row.rehab_order,lock=True) for row in sorted(original.requests,key=lambda r:r.rehab_order)}
+    doc=read_run(name,True)
+    if doc.status=='Applied':return {**public(doc),'reused':True}
+    writable(doc);check_version(doc,expected_modified)
+    if risk_acknowledged not in (1,True,'1'):frappe.throw('保存前须再次确认全部医嘱注意事项、人员、时段和资源。')
+    orders=original_orders(doc,True);snapshot=json.loads(doc.input_snapshot);output=json.loads(doc.result_json)
+    if doc.plan_kind=='Optimized' and output['solver']['status']=='FEASIBLE' and accept_feasible not in (1,True,'1'):
+        frappe.throw('本方案可行但尚未证明最优，请明确确认接受后再保存。')
+    assignments=output['assignments']
+    for patient in sorted({o.patient for o in orders.values()}):
+        frappe.db.sql('select name from tabPatient where name=%s for update',(patient,))
+    for user in sorted({r['assigned_to'] for r in assignments}):
+        frappe.db.sql('select name from tabUser where name=%s for update',(user,))
+    for resource in sorted({r[key] for r in assignments for key in ('room','equipment') if r.get(key)}):
+        frappe.db.sql('select name from `tabRehab Resource` where name=%s for update',(resource,))
+    validate_plan(assignments,snapshot['requests'],json.loads(doc.policy_json),orders,True)
+    names=[]
+    for row in assignments:
+        result=schedule(row['rehab_order'],row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),
+            notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'))
+        names.append(result['task']['name'])
+    doc.status='Applied';doc.applied_by=frappe.session.user;doc.applied_at=now_datetime();doc.task_names=json.dumps(names)
+    save(doc,'apply');return {**public(doc),'reused':False}
+
+
+@frappe.whitelist(methods=['POST'])
+@controlled_write
+def cancel_run(name,expected_modified,reason):
+    doc=read_run(name,True);planner();check_version(doc,expected_modified)
+    if doc.status in ('Applied','Cancelled') or (not is_manager() and doc.operator!=frappe.session.user):frappe.throw('此方案不能取消。',frappe.PermissionError)
+    doc.status='Cancelled';doc.close_reason=rule(validate_note,reason,'取消方案原因',required=True,maximum=2000);save(doc,'cancel');return public(doc)

@@ -45,8 +45,10 @@ def lock_native_resources(doc, method=None):
                       + ") order by name for update", tuple(sorted(assets)))
 
 
-def plan_due(plan, lock=False, at=None):
-    passed = rows(INSPECTION, "*", "inspection_plan=%s and result='Passed' and performed_at<=%s", (plan.name, at or now_datetime()), lock,
+def plan_due(plan, lock=False, at=None, snapshot=None):
+    query=snapshot.query if snapshot else rows
+    if snapshot and lock:raise ValueError('A planning snapshot cannot authorize equipment writes')
+    passed = query(INSPECTION, "*", "inspection_plan=%s and result='Passed' and performed_at<=%s", (plan.name, at or now_datetime()), lock,
                   "performed_at desc,name desc")
     if passed and record_digest(passed[0]) != passed[0].content_digest:
         frappe.throw("合格巡检记录摘要不一致，设备须核对后使用。")
@@ -58,7 +60,9 @@ def hold_end(hold):
     return min(ends) if ends else None
 
 
-def availability(resource, start, end, lock=False):
+def availability(resource, start, end, lock=False, snapshot=None):
+    if snapshot and lock:raise ValueError('A planning snapshot cannot authorize equipment writes')
+    query=snapshot.query if snapshot else rows
     start, end = get_datetime(start), get_datetime(end)
     if end <= start:
         frappe.throw("设备检查时段无效。")
@@ -67,17 +71,17 @@ def availability(resource, start, end, lock=False):
         reasons.append("设备资源已停用")
     if resource.resource_type != "Equipment":
         frappe.throw("所选资源不是治疗设备。")
-    holds = rows(HOLD, "name,status,starts_at,until_at,released_at", "resource=%s and status!='Cancelled'", (resource.name,), lock)
+    holds = query(HOLD, "name,status,starts_at,until_at,released_at", "resource=%s and status!='Cancelled'", (resource.name,), lock)
     if any(overlaps(start, end, get_datetime(h.starts_at), hold_end(h)) for h in holds):
         reasons.append("所选时段存在设备故障、巡检异常或计划停用")
-    plans = rows(PLAN, "name,first_due,interval_days,schema_json,schema_digest", "resource=%s and created_at<%s and (status='Active' or retired_at>%s)", (resource.name, end, start), lock)
+    plans = query(PLAN, "name,first_due,interval_days,schema_json,schema_digest", "resource=%s and created_at<%s and (status='Active' or retired_at>%s)", (resource.name, end, start), lock)
     if any(digest(json.loads(p.schema_json)) != p.schema_digest for p in plans):
         frappe.throw("巡检计划版本摘要不一致，设备须核对后使用。")
-    if any(end > datetime.combine(plan_due(p, lock, start), datetime.min.time()) for p in plans):
+    if any(end > datetime.combine(plan_due(p, lock, start, snapshot), datetime.min.time()) for p in plans):
         reasons.append("所选时段有尚未完成的到期巡检，须先完成合格巡检")
     asset_name = resource.get("asset")
     if asset_name:
-        assets = rows("Asset", "name,company,docstatus,status,available_for_use_date,disposal_date", "name=%s", (asset_name,), lock)
+        assets = query("Asset", "name,company,docstatus,status,available_for_use_date,disposal_date", "name=%s", (asset_name,), lock)
         if not assets or assets[0].docstatus != 1 or assets[0].company != resource.company:
             reasons.append("关联资产未有效提交或机构不一致")
         else:
@@ -90,12 +94,12 @@ def availability(resource, start, end, lock=False):
             # actual treatment. Dated repair/maintenance/hold windows below can.
             if end > now_datetime() and asset.status not in ("Submitted", "Partially Depreciated", "Fully Depreciated"):
                 reasons.append("关联资产当前不处于可用状态")
-        repairs = rows("Asset Repair", "failure_date,completion_date,repair_status", "asset=%s and docstatus<2 and repair_status in ('Pending','Completed')", (asset_name,), lock)
+        repairs = query("Asset Repair", "failure_date,completion_date,repair_status", "asset=%s and docstatus<2 and repair_status in ('Pending','Completed')", (asset_name,), lock)
         for repair in repairs:
             finish = get_datetime(repair.completion_date) if repair.repair_status == "Completed" and repair.completion_date else None
             if not repair.failure_date or overlaps(start, end, get_datetime(repair.failure_date), finish):
                 reasons.append("所选时段存在未修复的原生资产维修故障"); break
-        logs = rows("Asset Maintenance Log", "due_date,completion_date,maintenance_status,docstatus", "asset_name=%s and docstatus<2 and maintenance_status!='Cancelled'", (asset_name,), lock)
+        logs = query("Asset Maintenance Log", "due_date,completion_date,maintenance_status,docstatus", "asset_name=%s and docstatus<2 and maintenance_status!='Cancelled'", (asset_name,), lock)
         for log in logs:
             if not log.due_date:
                 reasons.append("关联维保或校准记录缺少到期日期，须核对"); break
@@ -117,6 +121,8 @@ def assert_available(resource, start, end, lock=True):
 
 
 def assert_task_equipment(task, start=None, end=None, lock=True):
+    from rehab.planning_masters import assert_task_planning
+    assert_task_planning(task,start,end,lock)
     if not task.equipment:
         return
     resource = frappe.get_doc("Rehab Resource", task.equipment, for_update=lock)

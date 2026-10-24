@@ -7,7 +7,9 @@ def validate_share(doc, method=None):
     if doc.get("share_doctype") in ("Rehab Order", "Rehab Order Event", "Rehab Assessment Task",
                                    "Rehab Treatment Task", "Rehab Treatment Event", "Rehab Staff Shift", "Rehab Resource",
                                    "Rehab Clinical Record", "Rehab Nursing Task", "Rehab Nursing Event", "Rehab Clinical Template",
-                                   "Rehab TCM Category", "Rehab Acupoint","Rehab Care Course","Rehab Course Evaluation","Rehab Course Event","Rehab Course Node"):
+                                   "Rehab TCM Category", "Rehab Acupoint","Rehab Care Course","Rehab Course Evaluation","Rehab Course Event","Rehab Course Node",
+                                   'Rehab Equipment Plan','Rehab Equipment Inspection','Rehab Equipment Hold','Rehab Equipment Event',
+                                   'Rehab Therapy Team','Rehab Treatment Area','Rehab Display Scope','Rehab Scheduling Run'):
         frappe.throw("康复医嘱、评估及流程记录仅按业务角色和指定人员授权，不支持额外分享。", frappe.PermissionError)
 
 
@@ -18,7 +20,7 @@ def is_manager(user=None):
 
 def has_app_permission():
     return frappe.session.user != "Guest" and (
-        is_manager() or bool(ROLES.intersection(frappe.get_roles()))
+        is_manager() or bool((ROLES | {'Rehab Operations Display'}).intersection(frappe.get_roles()))
     )
 
 

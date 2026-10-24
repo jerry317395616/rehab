@@ -1,0 +1,28 @@
+.rb-board { display: grid; gap: 18px; background: #f3f7f8; padding: 20px; color: #123332; }
+.rb-header { display: flex; justify-content: space-between; gap: 20px; align-items: center; }
+.rb-header h2 { margin: 0; font-size: 25px; font-weight: 700; }
+.rb-eyebrow { color: #407570; font-size: 13px; letter-spacing: 1px; margin: 0 0 7px; }
+.rb-clock, .rb-foot { color: #58716e; font-size: 13px; }
+.rb-content { display: grid; gap: 18px; }
+.rb-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.rb-metric { display: grid; gap: 8px; padding: 18px; border: 1px solid #d9e5e3; border-radius: 12px; background: white; }
+.rb-metric span { color: #58716e; font-size: 14px; }
+.rb-metric strong { font-size: 34px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.rb-good strong { color: #147f69; } .rb-caution strong, .rb-high { color: #b96515; }
+.rb-area-grid, .rb-person-grid, .rb-device-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 14px; }
+.rb-area-card, .rb-person-card, .rb-device-card { border: 1px solid #d9e5e3; border-radius: 10px; background: #fff; padding: 17px; min-width: 0; overflow-wrap: anywhere; }
+.rb-board h4 { font-size: 16px; margin: 0 0 12px; font-weight: 650; }
+.rb-board progress { width: 100%; height: 10px; accent-color: #258878; border-radius: 10px; }
+.rb-progress { display: grid; gap: 6px; margin-top: 10px; }
+.rb-progress span { font-size: 13px; color: #58716e; }
+.rb-person-card > strong { font-size: 29px; font-variant-numeric: tabular-nums; }
+.rb-person-card p { margin: 8px 0; font-size: 13px; }
+.rb-device-ready { border-top: 4px solid #278976; }
+.rb-device-blocked { border-top: 4px solid #c06d4a; background: #fff8f4; }
+.rb-device-blocked > strong { color: #a34d2e; }
+.rb-device-card p { font-size: 13px; margin: 8px 0; }
+.rb-board .rc-table { min-width: 560px; }
+.rb-board:fullscreen { overflow-y: auto; width: 100vw; height: 100vh; padding: 32px; }
+.rb-board:fullscreen .rb-header h2 { font-size: 34px; }
+.rb-board:fullscreen .rb-metric strong { font-size: 46px; }
+@media (max-width: 700px) { .rb-board { padding: 12px; } .rb-header { align-items: flex-start; flex-direction: column; gap: 10px; } .rb-header h2 { font-size: 23px; } .rb-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rb-metric { padding: 14px; } }

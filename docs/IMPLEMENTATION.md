@@ -93,7 +93,7 @@ Frappe 17 兼容代码在 `rehab.compat`：患者进展分布接口使用字典�
 原生前端在当前分支标为 `REDESIGN-TODO` 的图表不会因增加菜单而自动完成重建。
 
 - 定制代码放在 `rehab`；不直接修改 Healthcare、ERPNext、HRMS、I-ONE 或 Frappe 源码。
-- `before_install` / `before_migrate` 只创建缺失的六个角色：Rehab Manager、Rehab Physician、Rehab Clinical Reviewer、Rehab Therapist、Rehab Auditor、Rehab Nurse。不自动向用户分配角色。
+- `before_install` / `before_migrate` 只创建缺失的六个业务角色：Rehab Manager、Rehab Physician、Rehab Clinical Reviewer、Rehab Therapist、Rehab Auditor、Rehab Nurse，以及独立的 Rehab Operations Display 大屏角色。不自动向用户分配角色；大屏角色不获得下述原生资料权限。
 - `after_install` 和 `after_migrate` 为 Therapy Session、Therapy Plan、Sales Invoice Item 增加 `rehab_order`（Link → Rehab Order）。已有同名兼容字段保留；发现不兼容字段时安装失败，要求排查冲突。
 - 为上述六个角色增加 Patient、Medical Department、Therapy Type、Company、Patient Assessment Template 的只读默认权限。保留既有权限规则，包括已有的所有者限定；不向这些原生主数据授予写入、删除、导出、打印权限，不忽略 User Permission。原生 Patient Assessment 仍按原有 Healthcare 权限访问。角色本身不等于科室数据隔离，实施时必须按实际医院组织配置用户权限并验证。
 - 本应用使用 Frappe 17 `Sidebar` / `Dock` 文件配置自己的导航，不写入已移除的 `Workspace.app` 字段，不改变现有品牌、管理员默认工作区和其他应用导航。

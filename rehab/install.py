@@ -16,6 +16,7 @@ REHAB_ROLES = (
     "Rehab Auditor",
     "Rehab Nurse",
 )
+DISPLAY_ROLE = 'Rehab Operations Display'
 
 READABLE_MASTERS = ("Patient", "Medical Department", "Therapy Type", "Company", "Patient Assessment Template")
 
@@ -54,7 +55,7 @@ def ensure_equipment_indexes():
 
 
 def ensure_roles():
-    for role in REHAB_ROLES:
+    for role in (*REHAB_ROLES, DISPLAY_ROLE):
         if not frappe.db.exists("Role", role):
             frappe.get_doc(
                 {"doctype": "Role", "role_name": role, "desk_access": 1}

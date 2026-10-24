@@ -23,6 +23,11 @@
   "room",
   "equipment",
   "equipment_asset",
+  "area",
+  "area_label",
+  "therapy_team",
+  "team_label",
+  "team_member_alias",
   "status",
   "clinical_notes_snapshot",
   "risk_acknowledged_by",
@@ -147,6 +152,40 @@
    "options": "Asset",
    "hidden": 1,
    "permlevel": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "area",
+   "label": "排程归属区域",
+   "fieldtype": "Link",
+   "options": "Rehab Treatment Area",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "area_label",
+   "label": "排程时区域名称",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "therapy_team",
+   "label": "治疗组",
+   "fieldtype": "Link",
+   "options": "Rehab Therapy Team",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "team_label",
+   "label": "排程时治疗组名称",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "team_member_alias",
+   "label": "排程时组内人员代号",
+   "fieldtype": "Data",
    "read_only": 1
   },
   {

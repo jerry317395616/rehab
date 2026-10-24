@@ -11,9 +11,12 @@
  "sort_order": "DESC",
  "field_order": [
   "resource_name",
+  "display_label",
   "resource_type",
   "company",
   "department",
+  "area",
+  "portable",
   "enabled",
   "asset",
   "notes"
@@ -25,6 +28,11 @@
    "fieldtype": "Data",
    "reqd": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "display_label",
+   "label": "大屏资源代号",
+   "fieldtype": "Data"
   },
   {
    "fieldname": "resource_type",
@@ -47,6 +55,18 @@
    "fieldtype": "Link",
    "options": "Medical Department",
    "reqd": 1
+  },
+  {
+   "fieldname": "area",
+   "label": "排程归属区域",
+   "fieldtype": "Link",
+   "options": "Rehab Treatment Area"
+  },
+  {
+   "fieldname": "portable",
+   "label": "允许跨区域使用的移动设备",
+   "fieldtype": "Check",
+   "default": "0"
   },
   {
    "fieldname": "enabled",

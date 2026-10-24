@@ -86,6 +86,8 @@
 /* Treatment planning uses the same clinical controls on desktop and mobile. */
 .rehab-clinical .rc-schedule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 16px; }
 .rehab-clinical .rc-schedule-groups { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.rehab-clinical .rc-group-progress { display: grid; gap: 8px; flex: 1 1 240px; padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--card-bg); font-size: 12px; }
+.rehab-clinical .rc-group-progress progress { width: 100%; height: 8px; accent-color: #217a68; }
 .rehab-clinical .rc-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .rehab-clinical .rc-field input[type="checkbox"] { width: 18px; height: 18px; }
 .rc-care .rc-table { min-width:600px; }

@@ -1,0 +1,102 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Display Scope",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "scope_title",
+  "display_user",
+  "company",
+  "enabled",
+  "areas",
+  "granted_by",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "scope_title",
+   "label": "展示授权名称",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "display_user",
+   "label": "专用大屏账号",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "areas",
+   "label": "授权区域",
+   "fieldtype": "Table",
+   "options": "Rehab Display Area",
+   "reqd": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "granted_by",
+   "label": "授权依据账号",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "notes",
+   "label": "展示用途与授权说明",
+   "fieldtype": "Small Text",
+   "reqd": 1,
+   "permlevel": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "permlevel": 1,
+   "read": 1
+  }
+ ]
+}

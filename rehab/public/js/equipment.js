@@ -68,7 +68,7 @@
       this.body.append(p.root);
       const a = C.panel("原生资产与生命周期", d.native_basis);
       if (d.asset) {
-        a.body.append(C.pairs([["资产", d.asset.asset_name || d.asset.name], ["资产状态", assetStates[d.asset.status] || d.asset.status], ["入库日期", d.asset.purchase_date], ["可用日期", d.asset.available_for_use_date], ["处置日期", d.asset.disposal_date], ["存放地点", d.asset.location], ["供应商", d.asset.supplier]]), C.button("打开原生资产", () => C.open("Asset", d.asset.name)));
+        a.body.append(C.pairs([["资产", d.asset.asset_name || d.asset.name], ["资产状态", assetStates[d.asset.status] || d.asset.status], ["购置日期", d.asset.purchase_date], ["可用日期", d.asset.available_for_use_date], ["处置日期", d.asset.disposal_date], ["存放地点", d.asset.location], ["供应商", d.asset.supplier]]), C.button("打开原生资产", () => C.open("Asset", d.asset.name)));
         for (const [key, dt, title] of [["purchase_receipt", "Purchase Receipt", "采购入库单"], ["purchase_invoice", "Purchase Invoice", "采购发票"]]) if (d.asset[key]) a.body.append(C.button(title, () => C.open(dt, d.asset[key])));
         for (const [key, dt, title, cols, render] of [
           ["repairs", "Asset Repair", "维修记录", ["记录", "故障时间", "完成时间", "状态"], row => [C.link(row.name, "Asset Repair", row.name), row.failure_date, row.completion_date, label(row.repair_status)]],
