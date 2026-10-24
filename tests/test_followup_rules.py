@@ -1,0 +1,105 @@
+import copy
+from datetime import date, datetime
+import unittest
+from rehab.followup_rules import (normalize, expand, revision_nodes, record, canonical, day, timestamp, followup_operation, operation)
+
+
+def rules(mode='Combined'):
+    return dict(schema='rehab-followup-v1', mode=mode, interval_days=7 if mode != 'Nodes' else None, repeat_count=3 if mode != 'Nodes' else None,
+                nodes=[] if mode == 'Fixed' else [dict(key='n01', offset_days=7, label='指定节点'), dict(key='n02', offset_days=10, label='补充节点')],
+                questions=[dict(key='q01', label='明确的是/否回答', kind='YesNo', required=True, choices=[]),
+                           dict(key='q02', label='可选文字', kind='Text', required=False, choices=[]),
+                           dict(key='q03', label='选择结果', kind='Choice', required=True, choices=['第一项', '第二项'])])
+
+
+def values(**changes):
+    result = dict(performed_at='2026-10-25 10:00:00', method='Telephone', outcome='Completed', respondent='Patient', relationship='', identity_confirmed=True,
+                  answers={'q01': False, 'q03': '第二项'}, summary='实际记录', needs_action='No', action_plan='', early_reason='')
+    result.update(changes)
+    return result
+
+
+class FollowupRulesTests(unittest.TestCase):
+    def test_combined_same_day_retains_keys_and_does_not_double_contact(self):
+        rows = expand(normalize(rules()), '2026-01-27')
+        self.assertEqual([r['due_on'] for r in rows], ['2026-01-27', '2026-02-03', '2026-02-06', '2026-02-10'])
+        self.assertEqual(rows[1]['keys'], ['f002', 'n01'])
+        self.assertIn('指定节点', rows[1]['label'])
+
+    def test_fixed_starts_at_the_explicit_start_day_including_leap_month(self):
+        value = rules('Fixed'); value.update(interval_days=1, repeat_count=3)
+        self.assertEqual([r['due_on'] for r in expand(normalize(value), '2028-02-28')], ['2028-02-28', '2028-02-29', '2028-03-01'])
+
+    def test_node_only_does_not_invent_fixed_parameters(self):
+        value = rules('Nodes')
+        self.assertEqual(len(expand(normalize(value))), 2)
+        value['interval_days'] = 7
+        with self.assertRaises(ValueError): normalize(value)
+
+    def test_schedule_rejects_bool_fraction_and_excessive_horizon(self):
+        for change in ({'interval_days': True}, {'repeat_count': 2.5}, {'interval_days': 3660, 'repeat_count': 3}):
+            with self.subTest(change=change), self.assertRaises(ValueError): normalize(rules() | change)
+
+    def test_unknown_fields_and_duplicate_node_identity_fail(self):
+        with self.assertRaises(ValueError): normalize(rules() | {'automatic_message': True})
+        value = rules(); value['nodes'].append(copy.deepcopy(value['nodes'][0]))
+        with self.assertRaises(ValueError): normalize(value)
+
+    def test_question_choices_and_keys_are_versioned_and_strict(self):
+        value = rules(); value['questions'][2]['choices'] = ['相同', '相同']
+        with self.assertRaises(ValueError): normalize(value)
+        value = rules(); value['questions'][1]['key'] = 'q01'
+        with self.assertRaises(ValueError): normalize(value)
+
+    def test_revisions_skip_successful_original_keys_even_when_dates_change(self):
+        value = normalize(rules('Fixed')); value['interval_days'] = 9
+        rows = revision_nodes(value, '2026-02-01', ['f001', 'f002'])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['keys'], ['f003'])
+
+    def test_new_key_cannot_piggyback_on_a_completed_same_day_node(self):
+        with self.assertRaises(ValueError): revision_nodes(normalize(rules()), '2026-02-01', ['f002'])
+
+    def test_negative_boolean_is_an_answer_and_blank_is_not(self):
+        schema = normalize(rules())['questions']
+        self.assertIs(record(values(), schema, complete=True)['answers']['q01'], False)
+        with self.assertRaises(ValueError): record(values(answers={'q03': '第二项'}), schema, complete=True)
+
+    def test_failed_contact_cannot_create_patient_answers_or_clinical_findings(self):
+        schema = normalize(rules())['questions']
+        unsuccessful = values(outcome='NoAnswer', identity_confirmed=False, respondent='NotReached', needs_action='NotAssessed', answers={})
+        self.assertEqual(record(unsuccessful, schema, complete=True)['outcome'], 'NoAnswer')
+        with self.assertRaises(ValueError): record(unsuccessful | {'answers': {'q01': False}}, schema, complete=True)
+        with self.assertRaises(ValueError): record(unsuccessful | {'identity_confirmed': True}, schema, complete=True)
+
+    def test_success_requires_verified_identity_and_explicit_disposition(self):
+        schema = normalize(rules())['questions']
+        for change in ({'identity_confirmed': False}, {'needs_action': 'NotAssessed'}, {'needs_action': 'Yes', 'action_plan': ''}, {'respondent': 'Guardian', 'relationship': ''}):
+            with self.subTest(change=change), self.assertRaises(ValueError): record(values(**change), schema, complete=True)
+
+    def test_empty_draft_never_fabricates_actual_time_or_negative_answers(self):
+        value = values(performed_at=None, method=None, outcome=None, respondent=None, identity_confirmed=None, answers={}, summary='', needs_action=None)
+        result = record(value, normalize(rules())['questions'])
+        self.assertIsNone(result['performed_at']); self.assertIsNone(result['answers']['q01'])
+        with self.assertRaises(ValueError): record(value, normalize(rules())['questions'], complete=True)
+
+    def test_invalid_date_or_offset_timezone_does_not_silently_shift_days(self):
+        for value in ('2026-02-29', '25/10/2026', datetime(2026, 10, 25)):
+            with self.assertRaises(ValueError): day(value)
+        with self.assertRaises(ValueError): timestamp('2026-10-25T10:00:00+08:00')
+        self.assertEqual(day(date(2026, 10, 25)), date(2026, 10, 25))
+
+    def test_context_does_not_leak_after_failure(self):
+        self.assertIsNone(operation())
+        with self.assertRaises(RuntimeError):
+            with followup_operation('record_submit'):
+                self.assertEqual(operation(), 'record_submit'); raise RuntimeError()
+        self.assertIsNone(operation())
+
+    def test_canonical_round_trip_preserves_schedule_and_answers(self):
+        value = normalize(rules()); self.assertEqual(normalize(canonical(value)), value)
+        with self.assertRaises(ValueError): record(values(answers={'q01': 'false', 'q03': '第二项'}), value['questions'], complete=True)
+
+
+if __name__ == '__main__':
+    unittest.main()

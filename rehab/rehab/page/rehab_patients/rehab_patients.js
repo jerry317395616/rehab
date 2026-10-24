@@ -135,6 +135,7 @@
 			const profile = C.panel("01 · 患者档案", `${patient.patient_name || patient.name} · ${patient.name}`);
 			const actions = C.el("div", "rc-actions");
 			actions.append(C.button("打开档案", () => C.open("Patient", patient.name)));
+			actions.append(C.button("康复随访", () => { frappe.route_options = {patient:patient.name}; frappe.set_route('rehab-followups'); }));
 			if (data.capabilities.can_create_order) actions.append(C.button("新建医嘱", () => frappe.new_doc("Rehab Order", { patient: patient.name })));
 			if (data.capabilities.can_assign_assessment) actions.append(C.button("安排评估", () => {
 				frappe.route_options = { patient: patient.name, assign_assessment: 1 };
@@ -164,6 +165,7 @@
 			notes.body.append(this.records("中医与康复护理执行记录", data.sections.clinical_records, (row) => ({ title: row.therapy_type, status: row.status, meta: [row.kind === "TCM" ? "中医治疗" : "康复护理", row.actual_end, row.recorded_by], action: () => frappe.set_route("rehab-care", row.treatment_task, row.name) })));
 			notes.body.append(this.records("康复护理核对与执行", data.sections.rehab_nursing, (row) => ({ title: row.therapy_type, status: row.status, meta: [row.due_at, row.assigned_to, row.completed_at], action: () => frappe.set_route("rehab-nursing", row.treatment_task) })));
 			notes.body.append(this.records("疗程与关键节点评估", data.sections.care_courses, (row) => ({ title: row.therapy_type, status: row.status, meta: [`本疗程 ${row.session_count} 次`, `建档前已完成 ${row.baseline_completed_count} 次`, row.activated_at, row.closed_at], action: () => frappe.set_route("rehab-courses", row.rehab_order) })));
+			notes.body.append(this.records("出院康复随访", data.sections.followups, row => ({title:row.title, status:row.status, meta:[row.followup_type,row.starts_on,`规则版本 ${row.revision}`,row.closed_at], action:()=>frappe.set_route('rehab-followups','plan',row.name)})));
 			this.detail.append(orders.root, evaluations.root, notes.root);
 		}
 

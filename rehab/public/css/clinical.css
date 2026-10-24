@@ -86,6 +86,9 @@
 .rc-phrases { display:flex; flex-wrap:wrap; gap:7px; margin:10px 0; }
 .rc-phrases button { font-size:11px; padding:5px 8px; border:1px solid var(--rc-border); border-radius:6px; background:var(--rc-soft); color:var(--rc-accent); }
 .rc-dirty { color:#8e651f; font-size:11px; }
+.rc-followups input[type="checkbox"] { width:16px; height:16px; min-height:16px; accent-color:var(--rc-accent,#217a68); }
+.rc-followups h4 { margin-top:18px; }
+.rc-followups .rc-record strong,.rc-followups p { overflow-wrap:anywhere; white-space:pre-line; }
 .rc-frozen { border-left:3px solid var(--rc-accent); padding-left:12px; font-size:12px; line-height:1.8; white-space:pre-wrap; overflow-wrap:anywhere; }
 [data-theme=dark] .rehab-clinical { --rc-ink:#dae9e1; --rc-muted:#a5b8ae; --rc-border:#3b4d42; --rc-bg:#202c25; --rc-soft:#293b2f; --rc-accent:#9bceb1; }
 [data-theme=dark] .rc-hero { background:#283d31; }

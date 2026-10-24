@@ -1,0 +1,114 @@
+"""Native episode/field scope remains mandatory even on copied follow-up facts."""
+import frappe
+from rehab.assessment_api import _query_for, _visible_link
+from rehab.permissions import ROLES, is_manager
+
+PLAN = 'Rehab Followup Plan'
+TASK = 'Rehab Followup Task'
+TEMPLATE = 'Rehab Followup Template'
+NATIVE_FIELDS = {'patient', 'patient_name', 'company', 'medical_department', 'admitted_datetime', 'discharge_datetime', 'status'}
+
+
+def source_fields_allowed(user=None):
+    user = user or frappe.session.user
+    if user == 'Guest' or not (user == 'Administrator' or ROLES.intersection(frappe.get_roles(user))):
+        return False
+    if not frappe.has_permission('Inpatient Record', 'read', user=user):
+        return False
+    if user == 'Administrator':
+        return True
+    from frappe.model import get_permitted_fields
+    return NATIVE_FIELDS.issubset(set(get_permitted_fields('Inpatient Record', user=user, permission_type='read')))
+
+
+def broad(user):
+    return is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user)
+
+
+def _source(doctype, user):
+    if not source_fields_allowed(user):
+        return '1=0'
+    t = f'`tab{doctype}`'
+    try:
+        return ' and '.join(f'{t}.{field} in ({_query_for(native, user)})' for field, native in
+                            (('patient', 'Patient'), ('company', 'Company'), ('inpatient_record', 'Inpatient Record')))
+    except frappe.PermissionError:
+        return '1=0'
+
+
+def plan_query(user=None):
+    user = user or frappe.session.user
+    scope = _source(PLAN, user)
+    if not broad(user):
+        actor = frappe.db.escape(user)
+        scope += f" and (`tab{PLAN}`.created_by={actor} or exists (select 1 from `tab{TASK}` ft where ft.followup_plan=`tab{PLAN}`.name and ft.assigned_to={actor}))"
+    return scope
+
+
+def task_query(user=None):
+    user = user or frappe.session.user
+    try:
+        scope = f'`tab{TASK}`.followup_plan in ({_query_for(PLAN, user)})'
+    except frappe.PermissionError:
+        return '1=0'
+    if not broad(user):
+        actor = frappe.db.escape(user)
+        scope += f' and (`tab{TASK}`.assigned_to={actor} or exists (select 1 from `tab{PLAN}` fp where fp.name=`tab{TASK}`.followup_plan and fp.created_by={actor}))'
+    return scope
+
+
+def template_query(user=None):
+    user = user or frappe.session.user
+    if user == 'Guest' or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
+        return '1=0'
+    try:
+        clause = f'`tab{TEMPLATE}`.company in ({_query_for("Company", user)})'
+    except frappe.PermissionError:
+        return '1=0'
+    if not is_manager(user) and 'Rehab Clinical Reviewer' not in frappe.get_roles(user) and 'Rehab Auditor' not in frappe.get_roles(user):
+        clause += f" and (`tab{TEMPLATE}`.status!='Draft' or `tab{TEMPLATE}`.created_by={frappe.db.escape(user)})"
+    return clause
+
+
+def _child_query(doctype, user=None, task=False):
+    user = user or frappe.session.user
+    try:
+        clause = f'`tab{doctype}`.followup_plan in ({_query_for(PLAN, user)})'
+        if task:
+            clause += f' and (`tab{doctype}`.followup_task is null or `tab{doctype}`.followup_task="" or `tab{doctype}`.followup_task in ({_query_for(TASK, user)}))'
+        return clause
+    except frappe.PermissionError:
+        return '1=0'
+
+
+def revision_query(user=None):
+    return _child_query('Rehab Followup Revision', user)
+
+
+def record_query(user=None):
+    return _child_query('Rehab Followup Record', user, task=True)
+
+
+def event_query(user=None):
+    return _child_query('Rehab Followup Event', user, task=True)
+
+
+def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
+    user = user or frappe.session.user
+    if (ptype or permission_type or 'read') not in ('read', 'select', 'report', 'print') or user == 'Guest':
+        return False
+    if doc.doctype == TEMPLATE:
+        return bool((is_manager(user) or ROLES.intersection(frappe.get_roles(user))) and _visible_link('Company', doc.company, user) and
+                    (doc.status != 'Draft' or broad(user) or 'Rehab Clinical Reviewer' in frappe.get_roles(user) or doc.created_by == user))
+    if doc.doctype == PLAN:
+        if not source_fields_allowed(user) or not all(_visible_link(dt, doc.get(key), user) for dt, key in
+                                                     (('Patient', 'patient'), ('Company', 'company'), ('Inpatient Record', 'inpatient_record'))):
+            return False
+        return bool(broad(user) or doc.created_by == user or frappe.db.exists(TASK, {'followup_plan': doc.name, 'assigned_to': user}))
+    if not _visible_link(PLAN, doc.get('followup_plan'), user):
+        return False
+    if doc.doctype == TASK:
+        return bool(broad(user) or doc.assigned_to == user or frappe.db.get_value(PLAN, doc.followup_plan, 'created_by') == user)
+    if doc.doctype in ('Rehab Followup Record', 'Rehab Followup Event') and doc.get('followup_task'):
+        return _visible_link(TASK, doc.followup_task, user)
+    return doc.doctype in ('Rehab Followup Revision', 'Rehab Followup Event')

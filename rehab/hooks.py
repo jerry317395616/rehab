@@ -23,6 +23,7 @@ extend_bootinfo = "rehab.navigation.add_report_defaults"
 
 doctype_js = {name: "public/js/care_forms.js" for name in (
     "Rehab Clinical Template", "Rehab Acupoint", "Rehab Clinical Record", "Rehab Nursing Task","Rehab Care Course","Rehab Course Evaluation")}
+doctype_js.update({'Rehab Followup '+name:'public/js/followup_forms.js' for name in ('Plan','Task','Record','Template','Revision','Event')})
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
@@ -30,6 +31,8 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{'Rehab Followup '+name:'rehab.followup_permissions.'+method for name,method in (
+        ('Plan','plan_query'),('Task','task_query'),('Template','template_query'),('Record','record_query'),('Revision','revision_query'),('Event','event_query'))},
     **{name:'rehab.display_scope.native_query' for name in ('Patient','Company','Asset','Therapy Session','Patient Appointment','Clinical Note','Inpatient Record','Healthcare Service Unit')},
     'Rehab Scheduling Run':'rehab.optimization_permissions.query',
     'Rehab Display Scope':'rehab.display_scope.query',
@@ -48,6 +51,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{'Rehab Followup '+name:'rehab.followup_permissions.permission' for name in ('Plan','Task','Template','Record','Revision','Event')},
     **{name:'rehab.display_scope.native_permission' for name in ('Patient','Company','Asset','Therapy Session','Patient Appointment','Clinical Note','Inpatient Record','Healthcare Service Unit')},
     'Rehab Scheduling Run':'rehab.optimization_permissions.permission',
     'Rehab Display Scope':'rehab.display_scope.permission',

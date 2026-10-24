@@ -18,6 +18,7 @@
   {"label": "疗程与节点评估", "type": "Link", "link_type": "Page", "link_to": "rehab-courses", "child": 0, "is_default_module": 1},
   {"label": "康复护理工作台", "type": "Link", "link_type": "Page", "link_to": "rehab-nursing", "child": 0, "is_default_module": 1},
   {"label": "设备与巡检", "type": "Link", "link_type": "Page", "link_to": "rehab-equipment", "child": 0, "is_default_module": 1},
+  {"label": "康复随访", "type": "Link", "link_type": "Page", "link_to": "rehab-followups", "child": 0, "is_default_module": 1},
   {"type": "Link", "label": "康复医嘱", "link_type": "DocType", "link_to": "Rehab Order", "icon": "clipboard-list", "is_default_module": 1},
 
   {"type": "Section Break", "label": "患者与接诊", "collapsible": 1, "indent": 1, "keep_closed": 0},
@@ -27,6 +28,8 @@
   {"type": "Link", "label": "临床记录", "link_type": "DocType", "link_to": "Clinical Note", "child": 1},
   {"type": "Link", "label": "患者病历", "link_type": "Page", "link_to": "patient_history", "child": 1},
   {"type": "Link", "label": "医疗记录", "link_type": "DocType", "link_to": "Patient Medical Record", "child": 1},
+  {"type": "Link", "label": "随访计划档案", "link_type": "DocType", "link_to": "Rehab Followup Plan", "child": 1},
+  {"type": "Link", "label": "实际随访记录", "link_type": "DocType", "link_to": "Rehab Followup Record", "child": 1},
 
   {"type": "Section Break", "label": "治疗与评估", "collapsible": 1, "indent": 1, "keep_closed": 0},
   {"type": "Link", "label": "服务申请", "link_type": "DocType", "link_to": "Service Request", "child": 1},
@@ -67,6 +70,7 @@
 
   {"type": "Section Break", "label": "量表与护理配置", "collapsible": 1, "indent": 1, "keep_closed": 1},
   {"type": "Link", "label": "临床专项表单", "link_type": "DocType", "link_to": "Rehab Clinical Template", "child": 1},
+  {"type": "Link", "label": "随访规则与内容模板", "link_type": "DocType", "link_to": "Rehab Followup Template", "child": 1},
   {"type": "Link", "label": "中医技术分类", "link_type": "DocType", "link_to": "Rehab TCM Category", "child": 1},
   {"type": "Link", "label": "经络与穴位字典", "link_type": "DocType", "link_to": "Rehab Acupoint", "child": 1},
   {"type": "Link", "label": "专项执行记录", "link_type": "DocType", "link_to": "Rehab Clinical Record", "child": 1},

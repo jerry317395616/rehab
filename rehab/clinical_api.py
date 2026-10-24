@@ -20,6 +20,7 @@ SOURCES = {
     "clinical_records": ("Rehab Clinical Record", ["treatment_task", "kind", "therapy_type", "status", "recorded_by", "actual_end"]),
     "rehab_nursing": ("Rehab Nursing Task", ["treatment_task", "therapy_type", "status", "assigned_to", "due_at", "completed_at"]),
     "care_courses": ("Rehab Care Course", ["rehab_order", "therapy_type", "status", "session_count", "baseline_completed_count", "activated_at", "closed_at"]),
+    "followups": ("Rehab Followup Plan", ["title", "status", "followup_type", "starts_on", "revision", "closed_at"]),
 }
 
 

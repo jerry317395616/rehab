@@ -1,0 +1,222 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Followup Record",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "followup_plan",
+  "followup_task",
+  "patient",
+  "company",
+  "recorded_by",
+  "status",
+  "performed_at",
+  "outcome",
+  "task_snapshot",
+  "record_json",
+  "draft_key",
+  "request_key",
+  "request_payload_digest",
+  "submitted_at",
+  "content_digest",
+  "submit_request_key",
+  "discard_reason",
+  "discarded_by",
+  "discarded_at",
+  "signature_status"
+ ],
+ "fields": [
+  {
+   "fieldname": "followup_plan",
+   "label": "随访计划",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Followup Plan",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "followup_task",
+   "label": "随访任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Followup Task",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recorded_by",
+   "label": "实际记录人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nSubmitted\nDiscarded",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "performed_at",
+   "label": "实际联系时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "outcome",
+   "label": "联系结果",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "\nCompleted\nNoAnswer\nDeclined\nUnable",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "task_snapshot",
+   "label": "执行节点快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "record_json",
+   "label": "随访回答及结论",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "draft_key",
+   "label": "未归档草稿唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "建立请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "建立请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "系统归档时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "归档摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "submit_request_key",
+   "label": "归档请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "discard_reason",
+   "label": "草稿弃用原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "discarded_by",
+   "label": "弃用操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "discarded_at",
+   "label": "弃用时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "signature_status",
+   "label": "签章状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

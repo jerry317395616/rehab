@@ -1,0 +1,238 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Followup Task",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "followup_plan",
+  "patient",
+  "patient_name",
+  "company",
+  "department",
+  "inpatient_record",
+  "admitted_at",
+  "discharged_at",
+  "revision",
+  "node_keys",
+  "node_label",
+  "original_due_on",
+  "due_on",
+  "assigned_to",
+  "assigned_role",
+  "status",
+  "task_snapshot",
+  "snapshot_digest",
+  "task_key",
+  "completed_record",
+  "closed_reason",
+  "closed_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "followup_plan",
+   "label": "随访计划",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Followup Plan",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient_name",
+   "label": "患者姓名",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "出院科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department"
+  },
+  {
+   "fieldname": "inpatient_record",
+   "label": "原生住院记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Inpatient Record",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "admitted_at",
+   "label": "原生入院时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "discharged_at",
+   "label": "原生出院时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "生成规则版本",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "node_keys",
+   "label": "原始节点标识",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "node_label",
+   "label": "随访节点",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "original_due_on",
+   "label": "原计划日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "due_on",
+   "label": "当前随访日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "随访执行人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "assigned_role",
+   "label": "执行角色",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Pending\nCompleted\nNot Completed\nSuperseded\nCancelled",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "task_snapshot",
+   "label": "节点及问题快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "snapshot_digest",
+   "label": "快照摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "task_key",
+   "label": "节点唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "completed_record",
+   "label": "完成随访记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Followup Record"
+  },
+  {
+   "fieldname": "closed_reason",
+   "label": "关闭或替代原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_at",
+   "label": "关闭时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}
