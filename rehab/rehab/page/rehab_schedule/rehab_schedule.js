@@ -54,7 +54,7 @@
 				this.notice.replaceChildren(); this.tools.replaceChildren(); this.list.replaceChildren(); this.groups.replaceChildren();
 				if (data.can_plan) this.tools.append(C.button("新增治疗排程", () => this.plan(), true));
 				if (data.can_manage_resources) this.tools.append(C.button("维护场地与设备", () => frappe.set_route("List", "Rehab Resource")), C.button("维护资质与班次", () => frappe.set_route("List", "Rehab Staff Shift")));
-				for (const group of data.groups) this.groups.append(C.el("span", "rc-badge", `${group[data.group_by] || "未指定"} · ${group.total} 项`));
+				for (const group of data.groups) this.groups.append(C.el("span", "rc-badge", `${group.label || group[data.group_by] || "未指定"} · ${group.total} 项`));
 				for (const task of data.tasks) {
 					const card = C.panel(task.patient_name || task.patient, `${task.therapy_type} · ${task.rehab_order}`);
 					card.head.append(C.el("span", "rc-badge", states[task.status]));

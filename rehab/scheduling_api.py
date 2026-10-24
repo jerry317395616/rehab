@@ -221,6 +221,14 @@ def get_board(date=None, patient=None, status=None, group_by="assigned_to", page
     # Group totals cover all matching visible records, rather than only the current page.
     groups = frappe.get_list(TASK, filters=filters, fields=[group_by,
         {"COUNT": "name", "as": "total"}], group_by=group_by, order_by=group_by, limit_page_length=0)
+    for group in groups:
+        value = group.get(group_by)
+        if group_by in ("room", "equipment") and value:
+            group["label"] = frappe.db.get_value("Rehab Resource", value, "resource_name") or value
+        elif group_by == "assigned_to" and value:
+            group["label"] = frappe.db.get_value("User", value, "full_name") or value
+        else:
+            group["label"] = value or "未指定"
     return {"tasks": rows, "groups": groups, "group_by": group_by, "total": total,
             "page": page, "has_more": page * 30 < total, "can_plan": _planner(), "can_manage_resources": is_manager()}
 
