@@ -41,7 +41,9 @@
         if (seq !== this.seq) return; this.data = data; this.options = options; this.selected = selected;
         this.content.replaceChildren();
         const p = C.panel(`${data.order.patient_name || data.order.patient} · ${data.order.therapy_type}`, `${data.order.name} · ${C.label(data.order.status)} · 计划 ${data.order.sessions_planned} 次`);
-        p.body.append(C.pairs([["患者", data.order.patient], ["机构", data.order.company]]), C.button("查看医嘱", () => C.open("Rehab Order", data.order.name)));
+        p.body.append(C.pairs([["患者", data.order.patient], ["机构", data.order.company]]), C.button("查看医嘱", () => C.open("Rehab Order", data.order.name)),
+          C.button("全部疗程记录", () => frappe.set_route("List", "Rehab Care Course", { rehab_order: data.order.name })));
+        if (data.courses.length === 50) p.body.append(C.notice("此页显示最近 50 个疗程，较早记录可通过全部疗程记录分页查询。"));
         this.content.append(p.root);
         if (options.can_plan && options.is_tcm_project && ["Pending Review", "Awaiting Signature", "Authorized"].includes(data.order.status) && !data.courses.some(r => ["Draft", "Active"].includes(r.course.status)) && options.remaining_sessions > 0)
           p.body.append(C.button("建立疗程草稿", () => this.plan(), true));
@@ -155,6 +157,8 @@
     async events(course) { return this.perform(async () => {
       const C = this.C, data = await C.api("rehab.course_api.get_events", { care_course: course }), box = C.panel("疗程流程留痕");
       const actions = { course_create: "建立疗程", course_draft: "保存节点草稿", course_activate: "临床审核启用", course_hold: "开始本次执行", course_release: "释放执行位置", course_complete: "完成疗程", course_terminate: "终止疗程", evaluation_create: "建立节点评估", evaluation_save: "保存评估草稿", evaluation_submit: "确认节点评估", evaluation_cancel: "取消评估草稿" };
+      box.body.append(C.button("全部流程留痕", () => frappe.set_route("List", "Rehab Course Event", { care_course: course })));
+      if (data.events.length === 500) box.body.append(C.notice("此页显示前 500 项留痕，后续记录可通过全部流程留痕分页查询。"));
       box.body.append(C.table(["操作", "人员", "时间", "说明", "节点评估"], data.events.map(r => [actions[r.action] || "疗程操作", r.actor, r.event_time, r.reason, r.evaluation]), row => row)); this.editor.replaceChildren(box.root); box.root.scrollIntoView({ block: "start" });
     }); }
   }
