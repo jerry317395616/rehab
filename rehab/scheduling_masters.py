@@ -7,6 +7,8 @@ from rehab.scheduling_rules import interval
 
 
 def validate_master(doc):
+    if doc.docstatus:
+        frappe.throw("排程资源和班次只能通过启用状态管理，不能直接作废。", frappe.PermissionError)
     if not is_manager():
         frappe.throw("仅康复管理者可维护排程资源和资质班次。", frappe.PermissionError)
     for doctype, name in (("Company", doc.company), ("Medical Department", doc.department)):

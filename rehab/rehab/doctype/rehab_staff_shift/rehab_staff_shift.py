@@ -14,3 +14,6 @@ class RehabStaffShift(Document):
 
     def rename(self, *args, **kwargs):
         prevent_delete()
+
+    def before_discard(self):
+        prevent_delete()

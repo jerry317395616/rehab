@@ -5,7 +5,7 @@ from rehab.scheduling_rules import operation
 
 class RehabTreatmentEvent(Document):
     def validate(self):
-        if not self.is_new() or not operation() or self.actor != frappe.session.user:
+        if self.docstatus or not self.is_new() or not operation() or self.actor != frappe.session.user:
             frappe.throw("治疗事件只能由排程服务追加，不能改写。", frappe.PermissionError)
 
     def on_trash(self):
@@ -15,4 +15,7 @@ class RehabTreatmentEvent(Document):
         self.on_trash()
 
     def rename(self, *args, **kwargs):
+        self.on_trash()
+
+    def before_discard(self):
         self.on_trash()
