@@ -1,0 +1,266 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Care Course",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "autoname": "hash",
+ "allow_rename": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 0,
+ "field_order": [
+  "rehab_order",
+  "patient",
+  "patient_name",
+  "company",
+  "department",
+  "therapy_type",
+  "care_setting",
+  "status",
+  "created_by",
+  "baseline_completed_count",
+  "session_count",
+  "continuation_reason",
+  "clinical_reference",
+  "nodes",
+  "order_digest",
+  "policy_snapshot",
+  "policy_digest",
+  "activated_by",
+  "activated_at",
+  "review_note",
+  "current_task",
+  "closed_by",
+  "closed_at",
+  "close_reason",
+  "request_key",
+  "request_payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Order",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient_name",
+   "label": "患者姓名",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department"
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Therapy Type",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "care_setting",
+   "label": "诊疗场景",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nActive\nCompleted\nTerminated",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "建立人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "baseline_completed_count",
+   "label": "建档前已完成次数",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "session_count",
+   "label": "本疗程计划次数",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "continuation_reason",
+   "label": "接续疗程说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "clinical_reference",
+   "label": "疗程节点设置依据",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "nodes",
+   "label": "关键疗程节点",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "options": "Rehab Course Node",
+   "reqd": 1
+  },
+  {
+   "fieldname": "order_digest",
+   "label": "原医嘱摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "policy_snapshot",
+   "label": "已审核节点策略",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "policy_digest",
+   "label": "节点策略摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "activated_by",
+   "label": "临床审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "activated_at",
+   "label": "启用时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "审核说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "current_task",
+   "label": "尚未闭合执行",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Treatment Task",
+   "search_index": 1
+  },
+  {
+   "fieldname": "closed_by",
+   "label": "关闭人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "closed_at",
+   "label": "关闭时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "close_reason",
+   "label": "疗程总结或终止原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "建立请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "建立请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "title_field": "patient_name",
+ "search_fields": "patient_name,rehab_order,therapy_type"
+}

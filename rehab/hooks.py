@@ -22,7 +22,7 @@ after_migrate = "rehab.install.after_migrate"
 extend_bootinfo = "rehab.navigation.add_report_defaults"
 
 doctype_js = {name: "public/js/care_forms.js" for name in (
-    "Rehab Clinical Template", "Rehab Acupoint", "Rehab Clinical Record", "Rehab Nursing Task")}
+    "Rehab Clinical Template", "Rehab Acupoint", "Rehab Clinical Record", "Rehab Nursing Task","Rehab Care Course","Rehab Course Evaluation")}
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
@@ -30,6 +30,9 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    "Rehab Care Course":"rehab.course_api.course_query",
+    "Rehab Course Evaluation":"rehab.course_api.evaluation_query",
+    "Rehab Course Event":"rehab.course_api.event_query",
     "Rehab Clinical Record": "rehab.care_api.record_query",
     "Rehab Nursing Task": "rehab.nursing_api.task_query",
     "Rehab Nursing Event": "rehab.nursing_api.event_query",
@@ -40,6 +43,9 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    "Rehab Care Course":"rehab.course_api.course_permission",
+    "Rehab Course Evaluation":"rehab.course_api.child_permission",
+    "Rehab Course Event":"rehab.course_api.child_permission",
     "Rehab Clinical Record": "rehab.care_api.record_permission",
     "Rehab Nursing Task": "rehab.nursing_api.task_permission",
     "Rehab Nursing Event": "rehab.nursing_api.event_permission",

@@ -367,6 +367,10 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
     from rehab.care_api import assert_task_change_allowed
     assert_task_change_allowed(doc,action)
     if action == "accept":
+        from rehab.care_catalog import requires_tcm_record
+        if requires_tcm_record(doc.company,doc.therapy_type):
+            from rehab.course_api import assert_task_gate
+            assert_task_gate(doc)
         _therapist(doc.assigned_to, order)
         doc.accepted_by, doc.accepted_at = frappe.session.user, now_datetime()
     elif action == "complete":
@@ -394,6 +398,9 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
         doc.closed_by, doc.closed_at, doc.close_reason = frappe.session.user, now_datetime(), reason
     doc.status = target
     saved=_save(doc, action, before, reason)
+    if action in ('complete','not_completed','cancel'):
+        from rehab.course_api import release_task
+        release_task(doc)
     if action in ("cancel","not_completed"):
         from rehab.nursing_api import close_with_treatment
         close_with_treatment(doc,"关联治疗任务已关闭："+reason)

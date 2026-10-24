@@ -1,5 +1,6 @@
 """Clinical execution forms with immutable snapshots and existing order authorization."""
 import json
+from datetime import timedelta
 import frappe
 from frappe.utils import get_datetime, now_datetime, sanitize_html
 from rehab.assessment_api import _query_for, _visible_link
@@ -12,6 +13,7 @@ from rehab.scheduling_writes import controlled_write
 
 RECORD="Rehab Clinical Record"
 FIELDS=("name","treatment_task","nursing_task","rehab_order","patient","patient_name","company","department","care_setting",
+    "care_course","course_session_index","record_schema",
     "therapy_type","kind","template","recorded_by","status","actual_start","actual_end","outcome","adverse_event","adverse_notes",
     "submitted_at","signature_status","cancel_reason","cancelled_by","cancelled_at","modified")
 
@@ -100,7 +102,7 @@ def get_task_context(treatment_task):
     records=frappe.get_list(RECORD,filters={"treatment_task":parent.name},fields=list(FIELDS),order_by="creation desc",limit_page_length=100)
     nursing=frappe.get_list("Rehab Nursing Task",filters={"treatment_task":parent.name},
         fields=["name","assigned_to","status","requires_execution","due_at"],order_by="creation desc",limit_page_length=100)
-    return {"task":{key:parent.get(key) for key in ("name","patient","patient_name","company","therapy_type","status","assigned_to")},
+    return {"task":{key:parent.get(key) for key in ("name","patient","patient_name","company","therapy_type","status","assigned_to","rehab_order")},
         "forms":forms,"records":records,"nursing_tasks":nursing,"his_connected":False,"ca_connected":False}
 
 
@@ -123,12 +125,18 @@ def create_record(treatment_task,nursing_task=None):
     schema=json.loads(template.schema_json)
     if digest(schema)!=template.schema_digest:frappe.throw("临床表单版本校验失败。")
     answers=rule(normalize_answers,schema,{})
+    course=None
+    if not nursing:
+        from rehab.course_api import assert_task_gate
+        course=assert_task_gate(parent,reserve=True)
     doc=frappe.get_doc({"doctype":RECORD,"treatment_task":parent.name,"nursing_task":nursing.name if nursing else None,
         "rehab_order":order.name,"patient":parent.patient,"patient_name":parent.patient_name,"company":parent.company,
         "department":parent.department,"care_setting":order.care_setting,"therapy_type":parent.therapy_type,
         "kind":kind,"template":template.name,"recorded_by":frappe.session.user,"status":"Draft",
         "schema_snapshot":template.schema_json,"template_digest":template.schema_digest,
-        "answers_json":json.dumps(answers,ensure_ascii=False,sort_keys=True),"point_snapshots":"{}","signature_status":"Not Connected"})
+        "answers_json":json.dumps(answers,ensure_ascii=False,sort_keys=True),"point_snapshots":"{}","signature_status":"Not Connected",
+        "record_schema":"clinical-record-v2","care_course":course['course'] if course else None,
+        "course_session_index":course['session_index'] if course else None})
     with care_operation("record_create"):doc.insert(ignore_permissions=True)
     return {**result(doc),"reused":False}
 
@@ -170,6 +178,9 @@ def _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_
         from rehab.eligibility import execution_time_error
         error=execution_time_error(order,start)
         if error:frappe.throw(error)
+    if doc.get('record_schema'):
+        from rehab.course_api import assert_task_gate
+        assert_task_gate(parent,actual_start=start,record=doc if doc.kind=='TCM' else None)
     doc.answers_json=json.dumps(normalized,ensure_ascii=False,sort_keys=True)
     doc.point_snapshots=json.dumps(_point_snapshots(schema,normalized,doc.company),ensure_ascii=False,sort_keys=True)
     doc.outcome=outcome;doc.adverse_event=adverse_event or None;doc.adverse_notes=adverse_notes
@@ -209,6 +220,8 @@ def cancel_record(name,expected_modified,reason):
     reason=rule(validate_note,reason,"取消草稿原因",required=True,maximum=2000)
     with care_operation("record_cancel"):
         doc.status="Cancelled";doc.cancel_reason=reason;doc.cancelled_by=frappe.session.user;doc.cancelled_at=now_datetime();doc.save(ignore_permissions=True)
+    from rehab.course_api import release_cancelled_record
+    release_cancelled_record(doc)
     return result(doc)
 
 
@@ -227,10 +240,13 @@ def assert_clinical_completion(task):
     if requires_tcm_record(task.company,task.therapy_type):
         rows=frappe.db.sql(f"select name from `tab{RECORD}` where treatment_task=%s and kind='TCM' and status='Submitted' and docstatus=1 limit 1 for update",(task.name,),as_dict=True)
         if not rows:frappe.throw("中医治疗任务须先提交专项治疗记录与疗效结论。")
-        record=frappe.get_doc(RECORD,rows[0].name)
+        record=frappe.get_doc(RECORD,rows[0].name,for_update=True)
         if frappe.db.get_value("Rehab Clinical Template",record.template,"status")=="Withdrawn":
             frappe.throw("执行记录对应表单已撤回，请由临床审核人员处理后再完成任务。")
         if record.content_digest!=record_digest(record):frappe.throw("归档执行记录摘要校验失败。")
+        from rehab.course_api import assert_task_gate
+        assert_task_gate(task,actual_start=record.actual_start,record=record)
+        return record
 
 
 def validate_native_clinical_form(doc,method=None):
@@ -241,4 +257,10 @@ def validate_native_clinical_form(doc,method=None):
     rows=frappe.get_all("Rehab Treatment Task",filters={"rehab_order":doc.get("rehab_order"),"patient":doc.patient,
         "company":doc.company,"therapy_type":doc.therapy_type,"status":"Accepted","starts_at":["<=",start],"ends_at":[">",start]},pluck="name",limit_page_length=2)
     if len(rows)!=1:frappe.throw("中医治疗须从已接单的康复排程任务进入，并先完成专项执行记录。")
-    task=frappe.get_doc("Rehab Treatment Task",rows[0]);assert_clinical_completion(task)
+    task=frappe.get_doc("Rehab Treatment Task",rows[0]);record=assert_clinical_completion(task)
+    if record and record.get('record_schema'):
+        end=start+timedelta(minutes=float(doc.duration or 0))
+        if start!=get_datetime(record.actual_start) or end!=get_datetime(record.actual_end):
+            frappe.throw('原生治疗记录的实际起止须与本次已归档专项执行记录一致。')
+        from rehab.course_api import assert_task_gate
+        assert_task_gate(task,actual_start=start,record=record)

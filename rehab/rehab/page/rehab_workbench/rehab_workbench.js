@@ -84,6 +84,7 @@
 				button("评估工作台 →", "btn btn-primary", () => frappe.set_route("rehab-assessments")),
 				button("治疗排程 →", "btn btn-default", () => frappe.set_route("rehab-schedule")),
 				button("中医治疗记录 →", "btn btn-default", () => frappe.set_route("rehab-care")),
+				button("疗程与节点评估 →", "btn btn-default", () => frappe.set_route("rehab-courses")),
 				button("康复护理 →", "btn btn-default", () => frappe.set_route("rehab-nursing")));
 			this.root.append(shortcuts);
 

@@ -15,7 +15,7 @@ def write(name, fields, *, master=False, child=False, **extra):
     slug = name.lower().replace(" ", "_"); path = ROOT / slug; path.mkdir(exist_ok=True)
     (path/"__init__.py").touch()
     for row in fields:
-        if row["fieldname"] in ("company", "patient", "therapy_type", "treatment_task", "nursing_task", "assigned_to", "status", "completed_at", "due_at", "completed_by"):
+        if row["fieldname"] in ("company", "patient", "therapy_type", "treatment_task", "nursing_task", "assigned_to", "status", "completed_at", "due_at", "completed_by","care_course"):
             row["search_index"] = 1
     permissions = [] if child else [{"role": role, "read": 1, "select": 1,
         **({"create": 1, "write": 1} if master and role == "Rehab Manager" else {})} for role in ROLES]
@@ -58,6 +58,8 @@ write("Rehab Clinical Template", [field("template_title","表单名称",reqd=1,i
     field("review_note","临床审核说明","Small Text",read_only=1)],master=True,title_field="template_title",search_fields="template_title,therapy_type")
 
 fields = [field("treatment_task","治疗任务","Link","Rehab Treatment Task",reqd=1),
+    field("care_course","康复疗程","Link","Rehab Care Course"),field("course_session_index","疗程内执行序号","Int"),
+    field("record_schema","执行记录内容版本",hidden=1),
     field("nursing_task","护理任务","Link","Rehab Nursing Task"),field("kind","记录类型","Select","TCM\nNursing",reqd=1,in_list_view=1),
     field("rehab_order","康复医嘱","Link","Rehab Order",reqd=1),field("patient","患者","Link","Patient",reqd=1),
     field("patient_name","患者姓名",in_list_view=1),field("company","所属机构","Link","Company",reqd=1),

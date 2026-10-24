@@ -68,6 +68,7 @@
 		Authorized: "已授权", Rejected: "已退回", Open: "进行中", Closed: "已关闭",
 		Physician: "医师", Therapist: "治疗师", Nurse: "护士", Sum: "总和", Average: "平均值",
 		Verified: "核对一致", Mismatch: "核对不符", Submitted: "已归档",
+		Active: "进行中", Terminated: "已终止",
 	};
 	const label = (value) => labels[value] || value || "—";
 	const badge = (value) => el("span", `rc-badge ${["Completed", "Authorized"].includes(value) ? "rc-badge-green" : value === "Cancelled" ? "rc-badge-muted" : ""}`, label(value));

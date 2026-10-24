@@ -114,4 +114,16 @@
         );
     },
   });
+  for (const doctype of ["Rehab Care Course", "Rehab Course Evaluation"]) {
+    frappe.ui.form.on(doctype, {
+      refresh(frm) {
+        if (frm.is_new()) return;
+        frm.add_custom_button("打开疗程工作台", async () => {
+          const order = doctype === "Rehab Care Course" ? frm.doc.rehab_order
+            : (await frappe.db.get_value("Rehab Care Course", frm.doc.care_course, "rehab_order")).message?.rehab_order;
+          if (order) frappe.set_route("rehab-courses", order);
+        });
+      },
+    });
+  }
 })();

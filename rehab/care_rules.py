@@ -123,6 +123,10 @@ def parse_object(value, label="记录内容"):
 
 
 def record_digest(record):
+    schema=record.get('record_schema')
+    if schema not in (None,'','clinical-record-v2'):raise ValueError('执行记录内容版本无效。')
+    if not schema and (record.get('care_course') or record.get('course_session_index')):
+        raise ValueError('旧执行记录不包含疗程关联，不能补写后继续使用原摘要。')
     values = {key: record.get(key) for key in (
         "treatment_task", "nursing_task", "patient", "company", "therapy_type", "kind", "template",
         "template_digest", "schema_snapshot", "answers_json", "point_snapshots", "outcome", "adverse_event",
@@ -130,6 +134,9 @@ def record_digest(record):
     for key in ("actual_start", "actual_end"):
         values[key] = str(values[key] or "")
     values["nursing_task"] = values["nursing_task"] or None
+    if schema:
+        values.update(record_schema=schema,care_course=record.get('care_course') or None,
+            course_session_index=int(record.get('course_session_index') or 0))
     return digest(values)
 
 

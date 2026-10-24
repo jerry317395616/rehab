@@ -13,6 +13,7 @@
   {"label": "评估工作台", "type": "Link", "link_type": "Page", "link_to": "rehab-assessments", "child": 0, "is_default_module": 1},
   {"label": "治疗排程", "type": "Link", "link_type": "Page", "link_to": "rehab-schedule", "child": 0, "is_default_module": 1},
   {"label": "中医治疗记录", "type": "Link", "link_type": "Page", "link_to": "rehab-care", "child": 0, "is_default_module": 1},
+  {"label": "疗程与节点评估", "type": "Link", "link_type": "Page", "link_to": "rehab-courses", "child": 0, "is_default_module": 1},
   {"label": "康复护理工作台", "type": "Link", "link_type": "Page", "link_to": "rehab-nursing", "child": 0, "is_default_module": 1},
   {"type": "Link", "label": "康复医嘱", "link_type": "DocType", "link_to": "Rehab Order", "icon": "clipboard-list", "is_default_module": 1},
 

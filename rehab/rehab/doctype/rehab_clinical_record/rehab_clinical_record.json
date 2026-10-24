@@ -12,6 +12,9 @@
  "istable": 0,
  "field_order": [
   "treatment_task",
+  "care_course",
+  "course_session_index",
+  "record_schema",
   "nursing_task",
   "kind",
   "rehab_order",
@@ -49,6 +52,27 @@
    "reqd": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "care_course",
+   "label": "康复疗程",
+   "fieldtype": "Link",
+   "options": "Rehab Care Course",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "course_session_index",
+   "label": "疗程内执行序号",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "record_schema",
+   "label": "执行记录内容版本",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
   },
   {
    "fieldname": "nursing_task",

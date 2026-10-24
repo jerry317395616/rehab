@@ -145,6 +145,7 @@
 			frm.add_custom_button("康复工作台", () => frappe.set_route("rehab-workbench"));
 			if (frm.is_new()) return;
 			frm.add_custom_button("流程记录", () => show_events(frm));
+			frm.add_custom_button("疗程与节点评估", () => frappe.set_route("rehab-courses", frm.doc.name));
 			frm.add_custom_button("护理医嘱查询", () => { frappe.route_options = {rehab_order:frm.doc.name}; frappe.set_route("rehab-nursing"); });
 			if (frm.doc.order_term === "Long Term" && frm.doc.content_schema === "rehab-order-v2") {
 				frappe.require("/assets/rehab/js/nursing_print.js").then(() => {

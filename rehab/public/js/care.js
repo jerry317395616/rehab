@@ -170,6 +170,7 @@
             frappe.set_route("rehab-schedule", t.name),
           ),
           C.button("打印治疗任务标签", () => this.print(t.name)),
+          C.button("疗程与节点评估", () => frappe.set_route("rehab-courses", t.rehab_order)),
         );
         if (
           frappe.user.has_role("Rehab Manager") ||

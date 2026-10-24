@@ -1,0 +1,228 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Course Evaluation",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "autoname": "hash",
+ "allow_rename": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 0,
+ "field_order": [
+  "care_course",
+  "node_key",
+  "patient",
+  "company",
+  "recorded_by",
+  "status",
+  "observed_at",
+  "node_snapshot",
+  "observations_json",
+  "assessment_task",
+  "assessment_snapshot",
+  "clinical_summary",
+  "adverse_event",
+  "adverse_notes",
+  "submitted_at",
+  "signature_status",
+  "content_digest",
+  "record_key",
+  "cancel_reason",
+  "cancelled_by",
+  "cancelled_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "care_course",
+   "label": "康复疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Care Course",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "node_key",
+   "label": "节点编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recorded_by",
+   "label": "评估记录人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nSubmitted\nCancelled",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "observed_at",
+   "label": "实际观察时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "node_snapshot",
+   "label": "节点策略快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "observations_json",
+   "label": "生命体征与疼痛数据",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "assessment_task",
+   "label": "已归档量表评估",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Assessment Task"
+  },
+  {
+   "fieldname": "assessment_snapshot",
+   "label": "量表评估来源快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "clinical_summary",
+   "label": "节点评估与疗效结论",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adverse_event",
+   "label": "发现不良事件",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "\nNo\nYes"
+  },
+  {
+   "fieldname": "adverse_notes",
+   "label": "不良事件经过与处置",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "确认归档时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "signature_status",
+   "label": "多方签章状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "归档内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "record_key",
+   "label": "节点活动唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "cancel_reason",
+   "label": "取消草稿原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_by",
+   "label": "取消人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "cancelled_at",
+   "label": "取消时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "is_submittable": 1,
+ "search_fields": "care_course,patient,node_key"
+}

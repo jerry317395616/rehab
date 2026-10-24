@@ -163,6 +163,7 @@
 			notes.body.append(this.records("护理任务", data.sections.nursing_tasks, (row) => ({ title: row.title || row.name, status: row.status, meta: [row.date, row.user] })));
 			notes.body.append(this.records("中医与康复护理执行记录", data.sections.clinical_records, (row) => ({ title: row.therapy_type, status: row.status, meta: [row.kind === "TCM" ? "中医治疗" : "康复护理", row.actual_end, row.recorded_by], action: () => frappe.set_route("rehab-care", row.treatment_task, row.name) })));
 			notes.body.append(this.records("康复护理核对与执行", data.sections.rehab_nursing, (row) => ({ title: row.therapy_type, status: row.status, meta: [row.due_at, row.assigned_to, row.completed_at], action: () => frappe.set_route("rehab-nursing", row.treatment_task) })));
+			notes.body.append(this.records("疗程与关键节点评估", data.sections.care_courses, (row) => ({ title: row.therapy_type, status: row.status, meta: [`本疗程 ${row.session_count} 次`, `建档前已完成 ${row.baseline_completed_count} 次`, row.activated_at, row.closed_at], action: () => frappe.set_route("rehab-courses", row.rehab_order) })));
 			this.detail.append(orders.root, evaluations.root, notes.root);
 		}
 

@@ -1,0 +1,95 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Course Node",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "autoname": "hash",
+ "allow_rename": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 1,
+ "field_order": [
+  "node_key",
+  "node_label",
+  "stage",
+  "session_number",
+  "assigned_to",
+  "assigned_role",
+  "required_vitals",
+  "require_pain",
+  "assessment_template"
+ ],
+ "fields": [
+  {
+   "fieldname": "node_key",
+   "label": "节点编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "node_label",
+   "label": "节点名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "stage",
+   "label": "评估阶段",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Initial\nInterim\nFinal",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "session_number",
+   "label": "本疗程序号",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "指定评估人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "assigned_role",
+   "label": "指定角色",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "required_vitals",
+   "label": "必填生命体征",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "require_pain",
+   "label": "必须明确疼痛评估",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assessment_template",
+   "label": "必需量表",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient Assessment Template"
+  }
+ ],
+ "permissions": []
+}
