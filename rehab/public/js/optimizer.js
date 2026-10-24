@@ -7,7 +7,7 @@
     constructor(wrapper) {
       this.C = window.rehab_clinical; this.seq = 0; this.busy = false; this.rows = [];
       this.page = frappe.ui.make_app_page({ parent: wrapper, title: '智能排程方案', single_column: true });
-      const C = this.C; this.root = C.el('div', 'rehab-clinical rc-stack'); this.page.body.append(this.root);
+      const C = this.C; this.root = C.el('div', 'rehab-clinical rc-stack rc-optimizer'); this.page.body.append(this.root);
       const hero = C.panel('先预览，再保存完整排程', '联合匹配人员资质、治疗组、班次、患者时段与场地设备；可人工调整，保存时再次核对全部安排。');
       hero.body.append(C.notice('运营排程规则不改变医嘱内容。次数、时长和周期须按原医嘱核对；真实临床授权未完成时仍不能接单、治疗或计费。'));
       this.toolbar = C.el('div', 'rc-actions'); this.message = C.el('div'); this.formRoot = C.el('div', 'rc-stack'); this.content = C.el('div', 'rc-stack');
@@ -113,7 +113,8 @@
       const p = C.panel(`${states[d.status]} · ${d.name}`, proof);
       p.body.append(C.notice(v.basis), C.pairs([['机构', d.company], ['日期', `${d.starts_on} 至 ${d.ends_on}`], ['时区', v.timezone], ['求解用时', `${v.solver.seconds || 0} 秒`], ['最优性差距', v.solver.gap === undefined ? '—' : `${(v.solver.gap * 100).toFixed(2)}%（原始方案）`], ['保存时间', d.applied_at]]));
       for (const row of v.diagnostics) p.body.append(C.notice(`${row.rehab_order}：${row.reason}`, true));
-      p.body.append(C.table(['患者 / 项目', '时段', '人员 / 治疗组', '场地 / 设备', '操作'], v.assignments, row => [`${row.patient_name} · ${row.therapy_type}`, `${row.starts_at} 至 ${String(row.ends_at).slice(11, 16)}`, `${row.assigned_to} / ${row.team_label || '未分组'}`, `${row.room_label || row.room} / ${row.equipment_label || '不需要设备'}`, v.can_edit ? C.button('手动调整', () => this.adjust(row)) : '—']));
+      const table=C.table(['患者 / 项目', '时段', '人员 / 治疗组', '场地 / 设备', '操作'], v.assignments, row => [`${row.patient_name}\n${row.therapy_type}`, `${String(row.starts_at).slice(0,10)}\n${String(row.starts_at).slice(11,16)} 至 ${String(row.ends_at).slice(11,16)}`, `${row.assigned_to_label || row.assigned_to}\n${row.team_label || '未分组'}`, `${row.room_label || row.room}\n${row.equipment_label || '不需要设备'}`, v.can_edit ? C.button('手动调整', () => this.adjust(row)) : '—']);
+      table.classList.add('rc-optimizer-assignments');p.body.append(table);
       if (v.can_edit) {
         const ack = C.field('已核对全部医嘱、次数、人员、时段及资源，确认一次性保存', { type: 'checkbox' }), feasible = C.field('接受尚未证明最优的可行方案', { type: 'checkbox' });
         p.body.append(ack.wrap); if (v.solver.status === 'FEASIBLE' && d.plan_kind === 'Optimized') p.body.append(feasible.wrap);

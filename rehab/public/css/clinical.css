@@ -63,6 +63,15 @@
 .rc-table th:first-child,.rc-table td:first-child { padding-left:20px; }
 .rc-table th:last-child,.rc-table td:last-child { padding-right:20px; }
 .rc-table tr:last-child td { border-bottom:0; }
+.rc-optimizer-assignments .rc-table { min-width: 960px; table-layout: fixed; }
+.rc-optimizer-assignments td { overflow-wrap: anywhere; white-space: pre-line; }
+.rc-optimizer-assignments th:nth-child(1) { width: 25%; }
+.rc-optimizer-assignments th:nth-child(2) { width: 18%; }
+.rc-optimizer-assignments th:nth-child(3) { width: 23%; }
+.rc-optimizer-assignments th:nth-child(4) { width: 24%; }
+.rc-optimizer-assignments th:nth-child(5) { width: 10%; }
+.rc-optimizer-assignments .btn { white-space: nowrap; }
+.rc-optimizer input.form-control[type="checkbox"] { width: 16px; height: 16px; min-height: 16px; accent-color: var(--rc-accent); }
 .rc-score-input { width:105px; }
 .rc-score-help { max-width:360px; white-space:pre-line; }
 .rc-score-total { display:flex; align-items:baseline; gap:12px; padding:17px 20px; margin:16px 0; background:var(--rc-soft); border-radius:8px; }

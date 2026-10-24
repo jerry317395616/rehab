@@ -53,6 +53,7 @@ def get_order_options(rehab_order):
 
 def public(doc):
     data=json.loads(doc.result_json);policy=json.loads(doc.policy_json)
+    people={name:frappe.db.get_value('User',name,'full_name') or name for name in {r['assigned_to'] for r in data.get('assignments',[])}}
     assignments=[]
     for row in data.get('assignments',[]):
         order=_order(row['rehab_order'])
@@ -60,6 +61,7 @@ def public(doc):
         value={key:row.get(key) for key in ('job','rehab_order','patient','assigned_to','room','equipment','therapy_team','starts_at','ends_at','area','area_label','team_label','team_member_alias')}
         value['patient_name']=person.get('patient_name') or order.patient
         value['therapy_type']=order.therapy_type
+        value['assigned_to_label']=people[row['assigned_to']]
         value['room_label']=frappe.db.get_value('Rehab Resource',row['room'],'resource_name')
         value['equipment_label']=frappe.db.get_value('Rehab Resource',row['equipment'],'resource_name') if row.get('equipment') else None
         assignments.append(value)
