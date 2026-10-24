@@ -52,7 +52,9 @@ def task_query(user=None):
         return "1=0"
     if not is_manager(user) and "Rehab Auditor" not in frappe.get_roles(user):
         actor = frappe.db.escape(user)
-        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor})")
+        delegated = (f" or exists (select 1 from `tabRehab Nursing Task` nt where nt.treatment_task=`tab{TASK}`.name and nt.assigned_to={actor})"
+                     if "Rehab Nurse" in frappe.get_roles(user) else "")
+        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated})")
     return " and ".join(result)
 
 
@@ -64,7 +66,8 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return False
     if not _visible_link("Patient", doc.patient, user) or not _visible_link("Company", doc.company, user):
         return False
-    return is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by)
+    return (is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by)
+        or ("Rehab Nurse" in frappe.get_roles(user) and bool(frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}))))
 
 
 def event_query(user=None):
@@ -359,10 +362,16 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
     before = _snapshot(doc)
     if action in ("accept", "complete"):
         assert_authorized_order(order.name, patient=doc.patient, therapy_type=doc.therapy_type, company=doc.company)
+        from rehab.nursing_api import assert_ready
+        assert_ready(doc.name,completing=action=="complete")
+    from rehab.care_api import assert_task_change_allowed
+    assert_task_change_allowed(doc,action)
     if action == "accept":
         _therapist(doc.assigned_to, order)
         doc.accepted_by, doc.accepted_at = frappe.session.user, now_datetime()
     elif action == "complete":
+        from rehab.care_api import assert_clinical_completion
+        assert_clinical_completion(doc)
         if get_datetime(doc.ends_at) > now_datetime():
             frappe.throw("计划治疗时段尚未结束，不能提前完成。")
         if not therapy_session:
@@ -384,7 +393,11 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
     if action in ("complete", "not_completed", "cancel"):
         doc.closed_by, doc.closed_at, doc.close_reason = frappe.session.user, now_datetime(), reason
     doc.status = target
-    return {"task": _save(doc, action, before, reason), "billing_created": False}
+    saved=_save(doc, action, before, reason)
+    if action in ("cancel","not_completed"):
+        from rehab.nursing_api import close_with_treatment
+        close_with_treatment(doc,"关联治疗任务已关闭："+reason)
+    return {"task": saved, "billing_created": False}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -394,6 +407,8 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     if not _planner():
         _deny()
     doc, order = _locked_task(name, expected_modified)
+    from rehab.care_api import assert_task_change_allowed
+    assert_task_change_allowed(doc,"reschedule")
     _rule(transition, doc.status, "reschedule", manager=True)
     _planning_payload(order.name, doc.assigned_to, starts_at, ends_at, room, equipment, "", risk_acknowledged)
     reason = _rule(validate_note, reason, "改期原因", required=True, maximum=2000)
@@ -402,7 +417,10 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     doc.update(dict(starts_at=start, ends_at=end, room=room, equipment=equipment or None,
                status="Scheduled", accepted_by=None, accepted_at=None,
                risk_acknowledged_by=frappe.session.user, risk_acknowledged_at=now_datetime()))
-    return {"task": _save(doc, "reschedule", before, reason)}
+    saved=_save(doc,"reschedule",before,reason)
+    from rehab.nursing_api import reset_after_replanning
+    reset_after_replanning(doc,"治疗排程已调整，须重新核对："+reason)
+    return {"task":saved}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -433,12 +451,16 @@ def transfer(name, expected_modified, assigned_to, mode="single", reason=""):
     for doc in docs:
         if not task_permission(doc, "read"):
             _deny()
+        from rehab.care_api import assert_task_change_allowed
+        assert_task_change_allowed(doc,"transfer")
         _slot(order, assigned_to, doc.starts_at, doc.ends_at, doc.room, doc.equipment, exclude=names)
     result = []
     for doc in docs:
         before = _snapshot(doc)
         doc.update(dict(assigned_to=assigned_to, status="Scheduled", accepted_at=None, accepted_by=None))
         result.append(_save(doc, "transfer", before, reason))
+        from rehab.nursing_api import reset_after_replanning
+        reset_after_replanning(doc,"治疗任务已转派，须重新核对："+reason)
     # "remaining" is scoped to already scheduled tasks, not an unsigned mutation of the medical order.
     return {"tasks": result, "scope": "existing_remaining_tasks" if mode == "remaining" else "single"}
 

@@ -1,0 +1,123 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Nursing Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 0,
+ "field_order": [
+  "nursing_task",
+  "action",
+  "actor",
+  "event_time",
+  "from_status",
+  "to_status",
+  "reason",
+  "before_snapshot",
+  "after_snapshot"
+ ],
+ "fields": [
+  {
+   "fieldname": "nursing_task",
+   "label": "护理任务",
+   "fieldtype": "Link",
+   "options": "Rehab Nursing Task",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "操作时间",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "from_status",
+   "label": "原状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "to_status",
+   "label": "新状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_snapshot",
+   "label": "核对前快照",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "after_snapshot",
+   "label": "核对后快照",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

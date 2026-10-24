@@ -83,6 +83,7 @@
 				panel.body.append(C.notice(`医嘱注意事项：${task.clinical_notes_snapshot || "—"}`));
 				if (task.notes) panel.body.append(C.el("p", "rc-frozen", `排程备注：${task.notes}`));
 				const buttons = C.el("div", "rc-actions");
+				buttons.append(C.button("中医专项记录", () => frappe.set_route("rehab-care", task.name)), C.button("康复护理", () => frappe.set_route("rehab-nursing", task.name)));
 				if (caps.can_accept) buttons.append(C.button("接单", () => this.action("accept"), true));
 				if (caps.can_complete) buttons.append(C.button("关联治疗记录并完成", () => this.action("complete"), true));
 				if (caps.can_not_complete) buttons.append(C.button("登记未完成", () => this.action("not_completed")));

@@ -1,0 +1,290 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Clinical Record",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 0,
+ "field_order": [
+  "treatment_task",
+  "nursing_task",
+  "kind",
+  "rehab_order",
+  "patient",
+  "patient_name",
+  "company",
+  "department",
+  "care_setting",
+  "therapy_type",
+  "template",
+  "recorded_by",
+  "status",
+  "schema_snapshot",
+  "template_digest",
+  "answers_json",
+  "point_snapshots",
+  "actual_start",
+  "actual_end",
+  "outcome",
+  "adverse_event",
+  "adverse_notes",
+  "submitted_at",
+  "content_digest",
+  "signature_status",
+  "cancel_reason",
+  "cancelled_by",
+  "cancelled_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "treatment_task",
+   "label": "治疗任务",
+   "fieldtype": "Link",
+   "options": "Rehab Treatment Task",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "nursing_task",
+   "label": "护理任务",
+   "fieldtype": "Link",
+   "options": "Rehab Nursing Task",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "记录类型",
+   "fieldtype": "Select",
+   "options": "TCM\nNursing",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "options": "Rehab Order",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "options": "Patient",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient_name",
+   "label": "患者姓名",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "care_setting",
+   "label": "诊疗场景",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "template",
+   "label": "已核验表单",
+   "fieldtype": "Link",
+   "options": "Rehab Clinical Template",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "recorded_by",
+   "label": "执行记录人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "记录状态",
+   "fieldtype": "Select",
+   "options": "Draft\nSubmitted\nCancelled",
+   "default": "Draft",
+   "in_list_view": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "schema_snapshot",
+   "label": "表单版本快照",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "template_digest",
+   "label": "模板摘要",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "answers_json",
+   "label": "专项记录数据",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "point_snapshots",
+   "label": "选穴快照",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "actual_start",
+   "label": "实际开始",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "actual_end",
+   "label": "实际结束",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome",
+   "label": "本次疗效与执行结论",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adverse_event",
+   "label": "发生不良事件",
+   "fieldtype": "Select",
+   "options": "\nNo\nYes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "adverse_notes",
+   "label": "不良事件经过与处置",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "提交时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "归档内容摘要",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "signature_status",
+   "label": "记录多方签章状态",
+   "fieldtype": "Data",
+   "default": "Not Connected",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancel_reason",
+   "label": "取消原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_by",
+   "label": "取消人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancelled_at",
+   "label": "取消时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "is_submittable": 1,
+ "title_field": "patient_name",
+ "search_fields": "patient_name,therapy_type,rehab_order"
+}

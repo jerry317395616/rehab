@@ -12,6 +12,8 @@
   {"label": "患者中心", "type": "Link", "link_type": "Page", "link_to": "rehab-patients", "child": 0, "is_default_module": 1},
   {"label": "评估工作台", "type": "Link", "link_type": "Page", "link_to": "rehab-assessments", "child": 0, "is_default_module": 1},
   {"label": "治疗排程", "type": "Link", "link_type": "Page", "link_to": "rehab-schedule", "child": 0, "is_default_module": 1},
+  {"label": "中医治疗记录", "type": "Link", "link_type": "Page", "link_to": "rehab-care", "child": 0, "is_default_module": 1},
+  {"label": "康复护理工作台", "type": "Link", "link_type": "Page", "link_to": "rehab-nursing", "child": 0, "is_default_module": 1},
   {"type": "Link", "label": "康复医嘱", "link_type": "DocType", "link_to": "Rehab Order", "icon": "clipboard-list", "is_default_module": 1},
 
   {"type": "Section Break", "label": "患者与接诊", "collapsible": 1, "indent": 1, "keep_closed": 0},
@@ -57,6 +59,11 @@
   {"type": "Link", "label": "身体部位", "link_type": "DocType", "link_to": "Body Part", "child": 1},
 
   {"type": "Section Break", "label": "量表与护理配置", "collapsible": 1, "indent": 1, "keep_closed": 1},
+  {"type": "Link", "label": "临床专项表单", "link_type": "DocType", "link_to": "Rehab Clinical Template", "child": 1},
+  {"type": "Link", "label": "中医技术分类", "link_type": "DocType", "link_to": "Rehab TCM Category", "child": 1},
+  {"type": "Link", "label": "经络与穴位字典", "link_type": "DocType", "link_to": "Rehab Acupoint", "child": 1},
+  {"type": "Link", "label": "专项执行记录", "link_type": "DocType", "link_to": "Rehab Clinical Record", "child": 1},
+  {"type": "Link", "label": "康复护理任务", "link_type": "DocType", "link_to": "Rehab Nursing Task", "child": 1},
   {"label": "评估快捷话术", "type": "Link", "link_type": "DocType", "link_to": "Rehab Assessment Phrase", "child": 1, "is_default_module": 1},
   {"type": "Link", "label": "评估量表模板", "link_type": "DocType", "link_to": "Patient Assessment Template", "child": 1},
   {"type": "Link", "label": "评估参数", "link_type": "DocType", "link_to": "Patient Assessment Parameter", "child": 1},

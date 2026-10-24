@@ -17,6 +17,8 @@ SOURCES = {
     "therapy_sessions": ("Therapy Session", ["therapy_type", "start_date", "start_time", "practitioner", "docstatus"]),
     "clinical_notes": ("Clinical Note", ["posting_date", "clinical_note_type", "practitioner"]),
     "nursing_tasks": ("Nursing Task", ["title", "status", "date", "user"]),
+    "clinical_records": ("Rehab Clinical Record", ["treatment_task", "kind", "therapy_type", "status", "recorded_by", "actual_end"]),
+    "rehab_nursing": ("Rehab Nursing Task", ["treatment_task", "therapy_type", "status", "assigned_to", "due_at", "completed_at"]),
 }
 
 

@@ -21,12 +21,18 @@ after_install = "rehab.install.after_install"
 after_migrate = "rehab.install.after_migrate"
 extend_bootinfo = "rehab.navigation.add_report_defaults"
 
+doctype_js = {name: "public/js/care_forms.js" for name in (
+    "Rehab Clinical Template", "Rehab Acupoint", "Rehab Clinical Record", "Rehab Nursing Task")}
+
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
         "rehab.compat.patient_progress.get_therapy_sessions_distribution_data",
 }
 
 permission_query_conditions = {
+    "Rehab Clinical Record": "rehab.care_api.record_query",
+    "Rehab Nursing Task": "rehab.nursing_api.task_query",
+    "Rehab Nursing Event": "rehab.nursing_api.event_query",
     "Rehab Treatment Task": "rehab.scheduling_api.task_query",
     "Rehab Treatment Event": "rehab.scheduling_api.event_query",
     "Rehab Assessment Task": "rehab.assessment_api.task_query",
@@ -34,6 +40,9 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    "Rehab Clinical Record": "rehab.care_api.record_permission",
+    "Rehab Nursing Task": "rehab.nursing_api.task_permission",
+    "Rehab Nursing Event": "rehab.nursing_api.event_permission",
     "Rehab Treatment Task": "rehab.scheduling_api.task_permission",
     "Rehab Treatment Event": "rehab.scheduling_api.event_permission",
     "Rehab Assessment Task": "rehab.assessment_api.task_permission",
@@ -44,13 +53,13 @@ has_permission = {
 doc_events = {
     "DocShare": {"validate": "rehab.permissions.validate_share"},
     "Therapy Session": {
-        "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations"],
-        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations"],
+        "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],
+        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],
         "before_cancel": "rehab.scheduling_api.protect_completed_session",
         "before_update_after_submit": "rehab.scheduling_api.protect_completed_session",
         "on_trash": "rehab.scheduling_api.protect_completed_session",
         "before_rename": "rehab.scheduling_api.protect_completed_session",
-        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations"],
+        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],
     },
     "Sales Invoice": {
         "validate": "rehab.guards.validate_sales_invoice",

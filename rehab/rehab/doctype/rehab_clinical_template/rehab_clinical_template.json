@@ -1,0 +1,194 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Clinical Template",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 0,
+ "field_order": [
+  "template_title",
+  "company",
+  "kind",
+  "therapy_type",
+  "category",
+  "form_fields",
+  "clinical_reference",
+  "family_key",
+  "revision",
+  "version_key",
+  "previous_template",
+  "status",
+  "schema_json",
+  "schema_digest",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "template_title",
+   "label": "表单名称",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "业务类型",
+   "fieldtype": "Select",
+   "options": "TCM\nNursing",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "category",
+   "label": "中医分类",
+   "fieldtype": "Link",
+   "options": "Rehab TCM Category"
+  },
+  {
+   "fieldname": "form_fields",
+   "label": "专项记录字段",
+   "fieldtype": "Table",
+   "options": "Rehab Clinical Field",
+   "reqd": 1
+  },
+  {
+   "fieldname": "clinical_reference",
+   "label": "院内临床规范或表单依据",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "family_key",
+   "label": "版本族",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "版本号",
+   "fieldtype": "Int",
+   "default": "1",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本唯一键",
+   "fieldtype": "Data",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_template",
+   "label": "上一版本",
+   "fieldtype": "Link",
+   "options": "Rehab Clinical Template",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "options": "Draft\nPublished\nSuperseded\nWithdrawn",
+   "default": "Draft",
+   "read_only": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "schema_json",
+   "label": "已核验表单结构",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "schema_digest",
+   "label": "版本摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "临床审核人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "临床审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "临床审核说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "title_field": "template_title",
+ "search_fields": "template_title,therapy_type"
+}

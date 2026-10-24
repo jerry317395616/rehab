@@ -1,0 +1,80 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Clinical Field",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 1,
+ "field_order": [
+  "field_key",
+  "field_label",
+  "value_type",
+  "is_required",
+  "unit",
+  "use_bounds",
+  "minimum_value",
+  "maximum_value",
+  "choices"
+ ],
+ "fields": [
+  {
+   "fieldname": "field_key",
+   "label": "字段编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "field_label",
+   "label": "记录项目",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "value_type",
+   "label": "录入类型",
+   "fieldtype": "Select",
+   "options": "Text\nNumber\nChoice\nCheck\nAcupoints",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "is_required",
+   "label": "必填",
+   "fieldtype": "Check",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "unit",
+   "label": "单位",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "use_bounds",
+   "label": "校验数值范围",
+   "fieldtype": "Check"
+  },
+  {
+   "fieldname": "minimum_value",
+   "label": "最小值",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "maximum_value",
+   "label": "最大值",
+   "fieldtype": "Float"
+  },
+  {
+   "fieldname": "choices",
+   "label": "选项，每行一个",
+   "fieldtype": "Small Text"
+  }
+ ],
+ "permissions": []
+}

@@ -5,7 +5,9 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 def validate_share(doc, method=None):
     if doc.get("share_doctype") in ("Rehab Order", "Rehab Order Event", "Rehab Assessment Task",
-                                   "Rehab Treatment Task", "Rehab Treatment Event", "Rehab Staff Shift", "Rehab Resource"):
+                                   "Rehab Treatment Task", "Rehab Treatment Event", "Rehab Staff Shift", "Rehab Resource",
+                                   "Rehab Clinical Record", "Rehab Nursing Task", "Rehab Nursing Event", "Rehab Clinical Template",
+                                   "Rehab TCM Category", "Rehab Acupoint"):
         frappe.throw("康复医嘱、评估及流程记录仅按业务角色和指定人员授权，不支持额外分享。", frappe.PermissionError)
 
 
@@ -33,6 +35,9 @@ def _access_condition(user, table):
     if "Rehab Therapist" in roles:
         task_access = (f" or exists (select 1 from `tabRehab Treatment Task` rt "
                        f"where rt.rehab_order={table}.name and rt.assigned_to={escaped})")
+    if "Rehab Nurse" in roles:
+        task_access += (f" or exists (select 1 from `tabRehab Nursing Task` nt "
+                        f"where nt.rehab_order={table}.name and nt.assigned_to={escaped})")
     return f"({table}.requested_by={escaped} or {table}.clinical_reviewer={escaped} or {table}.assigned_therapist={escaped}{task_access})"
 
 
@@ -59,7 +64,9 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
     ):
         return True
     if "Rehab Therapist" in roles and action in ("read", "select", "print", "report"):
-        return bool(frappe.db.exists("Rehab Treatment Task", {"rehab_order": doc.name, "assigned_to": user}))
+        if frappe.db.exists("Rehab Treatment Task", {"rehab_order": doc.name, "assigned_to": user}):return True
+    if "Rehab Nurse" in roles and action in ("read", "select", "print", "report"):
+        return bool(frappe.db.exists("Rehab Nursing Task", {"rehab_order": doc.name, "assigned_to": user}))
     return False
 
 

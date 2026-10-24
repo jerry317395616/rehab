@@ -1,0 +1,159 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Acupoint",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "istable": 0,
+ "field_order": [
+  "entry_name",
+  "entry_kind",
+  "standard_code",
+  "company",
+  "entry_key",
+  "meridian",
+  "aliases",
+  "pinyin",
+  "source_reference",
+  "source_version",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "enabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "entry_name",
+   "label": "词条名称",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "entry_kind",
+   "label": "词条类型",
+   "fieldtype": "Select",
+   "options": "Meridian\nBody\nEar",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "standard_code",
+   "label": "标准或扩展编码",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "entry_key",
+   "label": "词条唯一键",
+   "fieldtype": "Data",
+   "unique": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "meridian",
+   "label": "所属经络",
+   "fieldtype": "Link",
+   "options": "Rehab Acupoint"
+  },
+  {
+   "fieldname": "aliases",
+   "label": "别名",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "pinyin",
+   "label": "拼音检索",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "source_reference",
+   "label": "字典来源与授权依据",
+   "fieldtype": "Small Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_version",
+   "label": "来源版本",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "核验人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "核验时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "最近核验说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "核验后启用",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "title_field": "entry_name",
+ "search_fields": "entry_name,standard_code,pinyin"
+}
