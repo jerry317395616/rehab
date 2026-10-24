@@ -379,6 +379,9 @@
       const choices = C.el("div", "rc-actions");
       for (const [key, label] of Object.entries(dimensions)) {
         const f = C.field("按" + label + "统计", { type: "checkbox" });
+        f.wrap.classList.add("rc-report-choice");
+        f.input.classList.remove("form-control");
+        f.wrap.prepend(f.input);
         f.input.checked = ["staff", "project"].includes(key);
         this.dims[key] = f;
         choices.append(f.wrap);
