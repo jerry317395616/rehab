@@ -116,6 +116,9 @@ def create_record(treatment_task,nursing_task=None):
     require_access();parent,nursing,order=_parents(treatment_task,nursing_task,lock=True)
     _execution_access(parent,nursing,order)
     kind="Nursing" if nursing else "TCM"
+    if not nursing:
+        from rehab.equipment_availability import assert_task_equipment
+        assert_task_equipment(parent)
     predicate="nursing_task=%s" if nursing else "treatment_task=%s and kind='TCM'"
     existing=frappe.db.sql(f"select name from `tab{RECORD}` where "+predicate+" and status in ('Draft','Submitted') limit 1 for update",
         (nursing.name if nursing else parent.name,),as_dict=True)
@@ -174,6 +177,9 @@ def _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_
     if start and (start<get_datetime(parent.starts_at) or start>get_datetime(parent.ends_at)):frappe.throw("实际开始时间须在排定时段内。")
     if end and (end>get_datetime(parent.ends_at) or end<get_datetime(parent.starts_at) or end>now_datetime()):frappe.throw("实际结束时间须在排定时段内，且不能晚于当前时间。")
     if start and end and end<=start:frappe.throw("实际结束时间须晚于开始时间。")
+    if not nursing:
+        from rehab.equipment_availability import assert_task_equipment
+        assert_task_equipment(parent,start,end)
     if start:
         from rehab.eligibility import execution_time_error
         error=execution_time_error(order,start)

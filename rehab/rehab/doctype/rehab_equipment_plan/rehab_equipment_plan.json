@@ -1,0 +1,176 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Equipment Plan",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "resource",
+  "company",
+  "plan_title",
+  "status",
+  "first_due",
+  "interval_days",
+  "assigned_to",
+  "schema_json",
+  "schema_digest",
+  "reference",
+  "created_by",
+  "created_at",
+  "retired_by",
+  "retired_at",
+  "retirement_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "resource",
+   "label": "康复设备",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Resource",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "plan_title",
+   "label": "巡检计划名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Active\nRetired",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "first_due",
+   "label": "首次应检日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "interval_days",
+   "label": "巡检间隔天数",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "巡检责任人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "schema_json",
+   "label": "巡检清单版本",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "schema_digest",
+   "label": "清单摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference",
+   "label": "巡检规范依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "制定人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_at",
+   "label": "制定时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "retired_by",
+   "label": "停用人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "retired_at",
+   "label": "停用时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retirement_reason",
+   "label": "停用原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

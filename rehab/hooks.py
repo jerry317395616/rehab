@@ -30,6 +30,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name: "rehab.equipment_api.query" for name in ("Rehab Equipment Plan", "Rehab Equipment Inspection", "Rehab Equipment Hold", "Rehab Equipment Event")},
     "Rehab Care Course":"rehab.course_api.course_query",
     "Rehab Course Evaluation":"rehab.course_api.evaluation_query",
     "Rehab Course Event":"rehab.course_api.event_query",
@@ -43,6 +44,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name: "rehab.equipment_api.permission" for name in ("Rehab Equipment Plan", "Rehab Equipment Inspection", "Rehab Equipment Hold", "Rehab Equipment Event")},
     "Rehab Care Course":"rehab.course_api.course_permission",
     "Rehab Course Evaluation":"rehab.course_api.child_permission",
     "Rehab Course Event":"rehab.course_api.child_permission",
@@ -57,6 +59,9 @@ has_permission = {
 }
 
 doc_events = {
+    **{name: {event: "rehab.equipment_availability.lock_native_resources" for event in
+        ("before_validate", "before_submit", "before_cancel", "before_update_after_submit", "on_trash", "before_rename", "before_discard")}
+        for name in ("Asset", "Asset Repair", "Asset Maintenance", "Asset Maintenance Log", "Asset Movement")},
     "DocShare": {"validate": "rehab.permissions.validate_share"},
     "Therapy Session": {
         "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],

@@ -15,6 +15,12 @@ def validate_master(doc):
         if not _visible_link(doctype, name):
             frappe.throw("无权使用所选机构或科室。", frappe.PermissionError)
     if doc.doctype == "Rehab Resource":
+        old = doc.get_doc_before_save()
+        from rehab.equipment_rules import operation
+        if (doc.get("asset") or "") != ((old.get("asset") if old else None) or "") and operation.get() != "bind":
+            frappe.throw("原生资产关联须从设备管理工作台设置，不能直接改写。", frappe.PermissionError)
+        if doc.get("asset") and doc.resource_type != "Equipment":
+            frappe.throw("仅治疗设备可关联原生资产。")
         if not doc.is_new():
             frappe.db.sql("select name from `tabRehab Resource` where name=%s for update", (doc.name,))
             if frappe.db.sql("select name from `tabRehab Treatment Task` where status in ('Scheduled','Accepted') "

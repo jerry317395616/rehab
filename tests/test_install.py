@@ -26,7 +26,8 @@ class InstallationTests(unittest.TestCase):
         self.field_batches = []
         fake = types.ModuleType("frappe")
         fake._ = lambda value: value
-        fake.db = types.SimpleNamespace(exists=lambda doctype, name: name in self.roles)
+        fake.db = types.SimpleNamespace(exists=lambda doctype, name: name in self.roles,
+                                        table_exists=lambda doctype: False)
         fake.get_doc = self.get_doc
         fake.get_meta = self.get_meta
         fake.clear_cache = lambda **kwargs: None

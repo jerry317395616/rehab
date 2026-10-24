@@ -22,6 +22,7 @@
   "ends_at",
   "room",
   "equipment",
+  "equipment_asset",
   "status",
   "clinical_notes_snapshot",
   "risk_acknowledged_by",
@@ -138,6 +139,15 @@
    "options": "Rehab Resource",
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "equipment_asset",
+   "label": "排程时关联资产",
+   "fieldtype": "Link",
+   "options": "Asset",
+   "hidden": 1,
+   "permlevel": 1,
+   "read_only": 1
   },
   {
    "fieldname": "status",

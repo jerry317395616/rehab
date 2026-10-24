@@ -37,6 +37,20 @@ def setup():
     ensure_roles()
     ensure_order_links()
     ensure_master_permissions()
+    ensure_equipment_indexes()
+
+
+def ensure_equipment_indexes():
+    # In particular, native Maintenance Log.asset_name is Read Only rather
+    # than Link. Without an asset-prefix index, an RR current-read scan can
+    # lock unrelated devices' maintenance rows. Native fields/data/perms stay
+    # unchanged; add_index is idempotent by index name.
+    for doctype, fields, name in (
+        ("Asset Maintenance Log", ["asset_name", "docstatus", "due_date"], "rehab_equipment_due"),
+        ("Asset Repair", ["asset", "docstatus", "repair_status"], "rehab_equipment_repair"),
+    ):
+        if frappe.db.table_exists(doctype):
+            frappe.db.add_index(doctype, fields, name)
 
 
 def ensure_roles():

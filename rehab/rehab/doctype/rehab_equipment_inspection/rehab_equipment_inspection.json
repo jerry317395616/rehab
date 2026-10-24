@@ -1,0 +1,165 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Equipment Inspection",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "resource",
+  "company",
+  "inspection_plan",
+  "performed_at",
+  "performed_by",
+  "schema_snapshot",
+  "schema_digest",
+  "answers_json",
+  "result",
+  "notes",
+  "content_digest",
+  "request_key",
+  "request_payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "resource",
+   "label": "康复设备",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Resource",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "inspection_plan",
+   "label": "巡检计划",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Equipment Plan",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "performed_at",
+   "label": "实际巡检时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "performed_by",
+   "label": "巡检人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "schema_snapshot",
+   "label": "巡检清单快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "schema_digest",
+   "label": "清单摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "answers_json",
+   "label": "逐项检查结果",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "result",
+   "label": "巡检结论",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Passed\nFailed",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "notes",
+   "label": "巡检说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "记录摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "巡检请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "巡检请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

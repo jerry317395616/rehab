@@ -15,6 +15,7 @@
   {"label": "中医治疗记录", "type": "Link", "link_type": "Page", "link_to": "rehab-care", "child": 0, "is_default_module": 1},
   {"label": "疗程与节点评估", "type": "Link", "link_type": "Page", "link_to": "rehab-courses", "child": 0, "is_default_module": 1},
   {"label": "康复护理工作台", "type": "Link", "link_type": "Page", "link_to": "rehab-nursing", "child": 0, "is_default_module": 1},
+  {"label": "设备与巡检", "type": "Link", "link_type": "Page", "link_to": "rehab-equipment", "child": 0, "is_default_module": 1},
   {"type": "Link", "label": "康复医嘱", "link_type": "DocType", "link_to": "Rehab Order", "icon": "clipboard-list", "is_default_module": 1},
 
   {"type": "Section Break", "label": "患者与接诊", "collapsible": 1, "indent": 1, "keep_closed": 0},

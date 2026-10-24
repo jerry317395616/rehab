@@ -166,6 +166,9 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     _therapist(assignee, order)
     for name, kind in sorted(((room, "Room"), (equipment, "Equipment")), key=lambda pair: pair[0] or ""):
         _resource(name, kind, order, lock=lock)
+    if equipment:
+        from rehab.equipment_availability import assert_available
+        assert_available(frappe.get_doc("Rehab Resource", equipment), start, end, lock)
     shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
         "and department=%s and therapy_type=%s and enabled=1 and starts_at<=%s and ends_at>=%s limit 1"
         + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))
@@ -298,6 +301,7 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
         frappe.throw("有效排程和已完成任务数量已达到医嘱计划次数。")
     _slot(order, assigned_to, payload["starts_at"], payload["ends_at"], room, equipment)
     doc = frappe.get_doc({"doctype": TASK, **payload, "patient": order.patient,
+        "equipment_asset": frappe.db.get_value("Rehab Resource", equipment, "asset") if equipment else None,
         "patient_name": order.patient_name, "company": order.company, "department": order.clinical_department,
         "therapy_type": order.therapy_type, "scheduled_by": frappe.session.user, "status": "Scheduled",
         "clinical_notes_snapshot": order.clinical_notes, "risk_acknowledged_by": frappe.session.user,
@@ -367,6 +371,8 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
     from rehab.care_api import assert_task_change_allowed
     assert_task_change_allowed(doc,action)
     if action == "accept":
+        from rehab.equipment_availability import assert_task_equipment
+        assert_task_equipment(doc)
         from rehab.care_catalog import requires_tcm_record
         if requires_tcm_record(doc.company,doc.therapy_type):
             from rehab.course_api import assert_task_gate
@@ -393,6 +399,8 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
         session_end = session_start + timedelta(minutes=session.duration)
         if session_start < get_datetime(doc.starts_at) or session_end > get_datetime(doc.ends_at):
             frappe.throw("治疗记录的时间须在任务排定时段内。")
+        from rehab.equipment_availability import assert_task_equipment
+        assert_task_equipment(doc, session_start, session_end)
         doc.therapy_session = session.name
     if action in ("complete", "not_completed", "cancel"):
         doc.closed_by, doc.closed_at, doc.close_reason = frappe.session.user, now_datetime(), reason
@@ -422,6 +430,7 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     start, end = _slot(order, doc.assigned_to, starts_at, ends_at, room, equipment, exclude=doc.name)
     before = _snapshot(doc)
     doc.update(dict(starts_at=start, ends_at=end, room=room, equipment=equipment or None,
+               equipment_asset=frappe.db.get_value("Rehab Resource", equipment, "asset") if equipment else None,
                status="Scheduled", accepted_by=None, accepted_at=None,
                risk_acknowledged_by=frappe.session.user, risk_acknowledged_at=now_datetime()))
     saved=_save(doc,"reschedule",before,reason)
@@ -517,3 +526,5 @@ def validate_native_reservations(doc, method=None):
             and get_datetime(row.starts_at) <= start and get_datetime(row.ends_at) >= end)
         if not matches:
             frappe.throw("患者或治疗师在该时段已有康复排程。请先接单，并使用对应任务的医嘱、人员和时段登记治疗。")
+        from rehab.equipment_availability import assert_task_equipment
+        assert_task_equipment(frappe.get_doc(TASK, row.name), start, end)

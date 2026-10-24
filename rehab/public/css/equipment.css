@@ -1,0 +1,6 @@
+/* Keep device names and statuses readable inside the mobile scroll area. */
+.rehab-equipment .rc-table { min-width: 640px; }
+.rehab-equipment .rc-table th,
+.rehab-equipment .rc-table td { min-width: 88px; }
+.rehab-equipment .rc-table th { white-space: nowrap; }
+.rehab-equipment .rc-panel-body > .btn { margin-inline-end: 6px; margin-block-end: 6px; }

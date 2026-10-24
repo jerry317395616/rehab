@@ -36,6 +36,7 @@ write("Rehab Resource", [
     field("company", "所属机构", "Link", "Company", reqd=1),
     field("department", "所属科室", "Link", "Medical Department", reqd=1),
     field("enabled", "启用", "Check", default="1"),
+    field("asset", "关联原生资产", "Link", "Asset", read_only=1, hidden=1, permlevel=1, unique=1),
     field("notes", "资源说明", "Small Text"),
 ], master=True, title_field="resource_name", search_fields="resource_name,resource_type")
 
@@ -64,6 +65,7 @@ fields = [
     field("ends_at", "治疗结束", "Datetime", reqd=1),
     field("room", "治疗场地", "Link", "Rehab Resource", reqd=1),
     field("equipment", "治疗设备", "Link", "Rehab Resource"),
+    field("equipment_asset", "排程时关联资产", "Link", "Asset", hidden=1, permlevel=1),
     field("status", "任务状态", "Select", "Scheduled\nAccepted\nCompleted\nNot Completed\nCancelled", default="Scheduled", in_list_view=1),
     field("clinical_notes_snapshot", "医嘱注意事项快照", "Small Text"),
     field("risk_acknowledged_by", "排程风险核对人", "Link", "User"),

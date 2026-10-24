@@ -15,6 +15,7 @@
   "company",
   "department",
   "enabled",
+  "asset",
   "notes"
  ],
  "fields": [
@@ -52,6 +53,16 @@
    "label": "启用",
    "fieldtype": "Check",
    "default": "1"
+  },
+  {
+   "fieldname": "asset",
+   "label": "关联原生资产",
+   "fieldtype": "Link",
+   "options": "Asset",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1,
+   "unique": 1
   },
   {
    "fieldname": "notes",

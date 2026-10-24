@@ -1,0 +1,167 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Equipment Hold",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "resource",
+  "company",
+  "hold_type",
+  "status",
+  "starts_at",
+  "until_at",
+  "reason",
+  "reported_by",
+  "reported_at",
+  "inspection",
+  "released_by",
+  "released_at",
+  "resolution",
+  "resolution_reference"
+ ],
+ "fields": [
+  {
+   "fieldname": "resource",
+   "label": "康复设备",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Resource",
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "hold_type",
+   "label": "停用类型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Fault\nInspection\nMaintenance\nAdministrative",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Open\nReleased\nCancelled",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "starts_at",
+   "label": "停用开始",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "until_at",
+   "label": "计划停用结束",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "停用原因",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reported_by",
+   "label": "登记人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reported_at",
+   "label": "登记时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "inspection",
+   "label": "关联不合格巡检",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Equipment Inspection",
+   "unique": 1
+  },
+  {
+   "fieldname": "released_by",
+   "label": "关闭人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "released_at",
+   "label": "关闭时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution",
+   "label": "处理或取消说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_reference",
+   "label": "修复复核依据",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}
