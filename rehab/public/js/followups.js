@@ -137,10 +137,10 @@
       },'我已核实允许按记录的联系依据执行随访'),true));
       if(data.capabilities.can_manage&&['Draft','Active'].includes(d.status)){
         if(d.status==='Draft'||data.capabilities.can_confirm)p.body.append(C.button('修改随访计划',()=>this.perform(()=>this.planEditor(data))));
-        if(d.status==='Active'&&data.capabilities.can_confirm)p.body.append(C.button('确认随访闭环',()=>this.reason('随访总结','确认闭环',async reason=>{await C.api('rehab.followup_api.close_plan',{name,expected_modified:d.modified,action:'close',reason});await this.plan(name);}))); 
-        p.body.append(C.button('终止此随访计划',()=>this.reason('记录终止原因','终止计划',async reason=>{await C.api('rehab.followup_api.close_plan',{name,expected_modified:d.modified,action:'terminate',reason});await this.plan(name);}))); 
+        if(d.status==='Active'&&data.capabilities.can_confirm)p.body.append(C.button('确认随访闭环',()=>this.reason('随访总结','确认闭环',async reason=>{await C.api('rehab.followup_api.close_plan',{name,expected_modified:d.modified,action:'close',reason});await this.plan(name);})));
+        p.body.append(C.button('终止此随访计划',()=>this.reason('记录终止原因','终止计划',async reason=>{await C.api('rehab.followup_api.close_plan',{name,expected_modified:d.modified,action:'terminate',reason});await this.plan(name);})));
       }
-      if(data.capabilities.can_stop_contact&&['Draft','Active'].includes(d.status))p.body.append(C.button('记录停止联系',()=>this.reason('停止联系依据及原因','停止后续联系',async reason=>{await C.api('rehab.followup_api.close_plan',{name,expected_modified:d.modified,action:'withdraw',reason});await this.plan(name);}))); 
+      if(data.capabilities.can_stop_contact&&['Draft','Active'].includes(d.status))p.body.append(C.button('记录停止联系',()=>this.reason('停止联系依据及原因','停止后续联系',async reason=>{await C.api('rehab.followup_api.close_plan',{name,expected_modified:d.modified,action:'withdraw',reason});await this.plan(name);})));
       this.body.append(p.root);
       const tasks=C.panel('随访节点','已完成记录原样保留；计划修改只为未成功节点生成新版本。');
       for(const task of data.tasks){const row=C.el('div','rc-record');row.append(C.el('strong','',`${task.node_label} · ${label(task.status)}`),C.pairs([['原计划日期',task.original_due_on],['当前日期',task.due_on],['指定执行人',task.assigned_to],['原因',task.closed_reason]]),C.button('查看随访任务',()=>this.route('task',task.name)));tasks.body.append(row);}
