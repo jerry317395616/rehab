@@ -4,6 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
+    if doc.get('share_doctype') in ('Rehab Screening Census','Rehab Quality Report','Rehab Quality Event','Rehab Quality Source Check'):
+        frappe.throw('统计快照与质控资料遵守原始范围权限，不支持额外分享。',frappe.PermissionError)
     if (doc.get('share_doctype') or '').startswith('Rehab Screening '):
         frappe.throw('筛查及分派记录须遵守原始临床来源权限，不支持额外分享。',frappe.PermissionError)
     if (doc.get('share_doctype') or '').startswith('Rehab Protocol'):

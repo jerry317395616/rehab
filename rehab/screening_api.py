@@ -213,13 +213,16 @@ def recipient_ready(doc,source):
         frappe.throw('指定收件人已停用或不能读取本次临床来源，请先由管理者修订规则收件人。')
 
 
-def projection(company,department,offset,limit,at,rules,unavailable):
+def projection(company,department,offset,limit,at,rules,unavailable,admissions=None,include_refs=False):
     # Base scope deliberately has no age/vital predicates, so missing evidence is visible.
     base=dict(age_min=None,age_max=None,vitals=[])
     scope=admission_scope(base)
     conditions="si.company=%s and si.docstatus!=2 and si.status in ('Admitted','Discharge Scheduled') and si.name in ("+scope+")"
     values=[company]
     if department:conditions+=' and si.medical_department=%s';values.append(department)
+    if admissions is not None:
+        if not admissions:return [],False
+        conditions+=' and si.name in %s';values.append(tuple(admissions))
     rows=frappe.db.sql('select si.name from `tabInpatient Record` si where '+conditions+' order by si.name limit %s offset %s',values+[limit,offset],as_dict=True)
     results=[]
     for row in rows:
@@ -237,6 +240,9 @@ def projection(company,department,offset,limit,at,rules,unavailable):
         state=('Matched' if matched else 'Unknown' if unavailable or any(m['state']=='Unknown' for m in matches) else 'NotMatched' if matches else 'Unconfigured')
         results.append(dict(admission=row.name,patient=source['patient'],patient_name=source['patient_name'],department=source['department'],
                             state=state,matches=matches,unavailable_rules=unavailable))
+        if include_refs:
+            results[-1]['source_refs']=dict(admission=dict(name=row.name,patient=source['patient'],company=source['company']),
+                vitals=[dict(name=s['vital']['name'],patient=source['patient'],company=source['company'],inpatient_record=row.name) for s in sources.values() if s.get('vital')])
     return results,len(rows)==limit
 
 

@@ -1,0 +1,38 @@
+import json
+import frappe
+from frappe.model.document import Document
+from frappe.utils import sanitize_html
+from rehab.assessment_rules import digest
+from rehab.followup_models import same
+from rehab.screening_rules import operation,canonical
+from rehab.quality_rules import REPORT,EVENT,CHECK,normalize,calculate
+
+
+class QualityDocument(Document):
+    def guard(self):
+        if self.docstatus or operation()!='quality':frappe.throw('请通过质控工作台操作，原始口径及审核记录须保留。',frappe.PermissionError)
+    before_insert=guard
+    before_validate=guard
+    def validate(self):
+        self.guard();old=self.get_doc_before_save()
+        if self.doctype==REPORT:
+            if not all(self.get(k) for k in ('content_json','content_digest','definition_json','definition_digest','result_json')):frappe.throw('质控原始量、定义、结果和摘要必须完整。')
+            definition=json.loads(self.definition_json);value=normalize(self.content_json,definition)
+            if canonical(value)!=self.content_json or digest(value)!=self.content_digest:frappe.throw('质控原始数据摘要不一致。')
+            if digest(json.loads(self.definition_json))!=self.definition_digest:frappe.throw('质控定义摘要不一致。')
+            if digest(json.loads(self.result_json))!=digest(calculate(value,definition)):frappe.throw('质控结果与原始量不一致。')
+            # Frappe sanitizes Data after custom validation. Derive the same
+            # searchable title before save, retaining original text only in
+            # the frozen JSON and rendering it with textContent in our UI.
+            if self.title!=sanitize_html(value['title']) or any(str(self.get(k) or '')!=str(value[v] or '') for k,v in (('period_start','start'),('period_end','end'),('catalog_version','catalog_version'))):frappe.throw('质控检索字段不一致。')
+            if old:
+                same(self,old,{'title','period_start','period_end','content_json','content_digest','result_json','last_edited_by','status','reviewer','reviewed_by','reviewed_at','review_note','active_key'})
+                if old.status not in ('Draft','In Review','Approved'):frappe.throw('质控归档状态不可改写。')
+                if old.status!='Draft' and self.content_digest!=old.content_digest:frappe.throw('提交审核后的数据不能改写。')
+            elif self.status!='Draft' or self.created_by!=frappe.session.user:frappe.throw('质控填报须从本人草稿建立。')
+            if self.status=='Approved' and (not self.reviewed_at or not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.review_note):frappe.throw('质控须经独立人员审核。')
+        elif old:frappe.throw('质控事件和来源比对只能追加。',frappe.PermissionError)
+    def on_trash(self,*args,**kwargs):frappe.throw('质控依据与审核记录须保留，不能删除或重命名。',frappe.PermissionError)
+    before_rename=on_trash
+    before_cancel=on_trash
+    before_discard=on_trash

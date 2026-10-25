@@ -28,6 +28,7 @@ doctype_js.update({name: 'public/js/alert_forms.js' for name in ('Rehab Alert Ru
 doctype_js.update({name: 'public/js/knowledge_forms.js' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')})
 doctype_js.update({name: 'public/js/protocol_forms.js' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')})
 doctype_js.update({name: 'public/js/screening_forms.js' for name in ('Rehab Screening Rule', 'Rehab Screening Case', 'Rehab Screening Event', 'Rehab Screening Batch')})
+doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Screening Census','Rehab Quality Report','Rehab Quality Event','Rehab Quality Source Check')})
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
@@ -35,6 +36,10 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    'Rehab Screening Census':'rehab.census_permissions.query',
+    'Rehab Quality Report':'rehab.quality_permissions.query',
+    'Rehab Quality Event':'rehab.quality_permissions.event_query',
+    'Rehab Quality Source Check':'rehab.quality_permissions.check_query',
     **{'Rehab Screening '+name:'rehab.screening_permissions.'+method for name,method in (('Rule','rule_query'),('Case','case_query'),('Event','event_query'),('Batch','batch_query'))},
     'Rehab Protocol': 'rehab.protocol_permissions.query',
     'Rehab Protocol Use': 'rehab.protocol_permissions.use_query',
@@ -66,6 +71,8 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    'Rehab Screening Census':'rehab.census_permissions.permission',
+    **{'Rehab Quality '+name:'rehab.quality_permissions.permission' for name in ('Report','Event','Source Check')},
     **{'Rehab Screening '+name:'rehab.screening_permissions.permission' for name in ('Rule','Case','Event','Batch')},
     **{name: 'rehab.protocol_permissions.permission' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')},
     'File':'rehab.knowledge_permissions.file_permission',
