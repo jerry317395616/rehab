@@ -7,7 +7,9 @@
     ...(options ? {options:options.map(([value,label])=>({value,label}))} : {})});
   const call = (name, args = {}) => C.api(`rehab.alert_api.${name}`, args);
   const labels = {Draft:'草稿', Enabled:'已启用', Disabled:'已停用', Open:'待确认', Acknowledged:'已确认待处理', Resolved:'已处理',
-    'Source Cleared':'来源条件已消退', Normal:'普通', Urgent:'紧急', Self:'本人', Assignee:'当前任务执行人', Selected:'指定人员'};
+    'Source Cleared':'来源条件已消退', Normal:'普通', Urgent:'紧急', Self:'本人', Assignee:'当前任务执行人', Selected:'指定人员',
+    detect:'建立预警', acknowledge:'确认收到', resolve:'登记处理结果', clear:'条件不再匹配', Assigned:'待执行', 'In Progress':'评估中',
+    Scheduled:'已排程', Accepted:'已接单', Pending:'待执行', Admitted:'已入院', Submitted:'已归档'};
   const label = value => labels[value] || value || '—';
 
   class RehabAlerts {
@@ -118,7 +120,7 @@
     alertView(data) {
       this.body.replaceChildren();const a=data.alert; const box=panel(this.scene(a.kind),'预警依据是明确状态和配置阈值。处理预警不修改来源业务记录，也不证明临床问题已经解决。');
       box.body.append(pairs([['状态',label(a.status)],['优先级',label(a.priority)],['患者编号',a.patient],['机构',a.company],['接收人',a.recipient],['检测时间',a.detected_at],
-        ['触发时来源状态',data.facts.status],['触发时日期/时间',data.facts.source_time],['已处理说明',a.resolution_note]]));
+        ['触发时来源状态',label(data.facts.status)],['触发时日期/时间',data.facts.source_time],['已处理说明',a.resolution_note]]));
       box.body.append(button('查看来源单据',()=>frappe.set_route('Form',a.source_doctype,a.source_name)));
       if(data.can_acknowledge || data.can_resolve) {
         const note=field('处理说明','textarea','');box.body.append(note.wrap);
