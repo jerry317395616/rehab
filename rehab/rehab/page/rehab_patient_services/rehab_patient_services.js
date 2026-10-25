@@ -1,2 +1,9 @@
-frappe.pages['rehab-patient-services'].on_page_load=function(wrapper){frappe.require(['/assets/rehab/css/clinical.css','/assets/rehab/js/clinical.js','/assets/rehab/js/patient_access.js'],()=>{wrapper.rehab_patient_access=new window.RehabPatientAccess(wrapper);wrapper.rehab_patient_access.show();});};
-frappe.pages['rehab-patient-services'].on_page_show=function(wrapper){wrapper.rehab_patient_access?.show();};
+frappe.pages['rehab-patient-services'].on_page_load = wrapper => {
+  wrapper.rehab_patient_access_ready = frappe.require(['/assets/rehab/css/clinical.css', '/assets/rehab/js/clinical.js'])
+    .then(() => frappe.require('/assets/rehab/js/patient_access.js'))
+    .then(() => { wrapper.rehab_patient_access = new window.RehabPatientAccess(wrapper); });
+};
+frappe.pages['rehab-patient-services'].on_page_show = async wrapper => {
+  await wrapper.rehab_patient_access_ready;
+  await wrapper.rehab_patient_access.show();
+};
