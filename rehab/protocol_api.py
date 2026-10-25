@@ -12,11 +12,17 @@ from rehab.knowledge_permissions import staff, reviewer
 from rehab.knowledge_rules import confirmation
 from rehab.permissions import is_manager
 from rehab.protocol_rules import PROTOCOL, USE, EVENT, KINDS, STATES, normalize, canonical, text, selection, matches, protocol_operation, operation
-from rehab.protocol_permissions import permission
+from rehab.protocol_permissions import permission, fields_allowed, ORDER_FIELDS, ASSIGNMENT_FIELDS, SOURCE_FIELDS
 from rehab.scheduling_writes import controlled_write
 
 FIELDS = ('name', 'title', 'kind', 'company', 'family', 'version', 'status', 'category', 'impairment', 'review_due_on',
           'created_by', 'last_edited_by', 'reviewer', 'reviewed_by', 'reviewed_at', 'review_note', 'content_digest', 'modified')
+
+
+def require_fields(doctype, fields):
+    # A retained copy must never bypass later field-level restrictions on its source.
+    if not fields_allowed(doctype, fields):
+        deny('当前账号不能读取原单据的全部来源字段，不能展开或建立该批次快照。')
 
 
 def deny(message='当前账号没有方案或医嘱分派权限。'):
@@ -283,6 +289,7 @@ def change_protocol(name, expected_modified, action, reason, assigned_reviewer=N
 
 
 def source_result(name, patient=None, company=None, lock=False):
+    require_fields('Rehab Assessment Task', SOURCE_FIELDS)
     doc = _read_task(name, lock=lock); value = _public_task(doc)
     required = ('name', 'patient', 'company', 'assessment_template', 'template_digest', 'total_score', 'status', 'docstatus', 'submitted_at', 'responses')
     if any(k not in value for k in required) or value['status'] != 'Completed' or value['docstatus'] != 1:
@@ -343,6 +350,9 @@ def prepare_use(doc, payload, lock=False):
     reason = checked(text, payload['reason'], '本次适用依据', 2000)
     value = checked(normalize, doc.content_json); validate_links(value, check_rule=False)
     selected = checked(selection, value, payload['selected'])
+    for kind, dt, fields in (('Treatment', 'Rehab Order', ORDER_FIELDS), ('Assessment', 'Rehab Assessment Task', ASSIGNMENT_FIELDS)):
+        if any(item['kind'] == kind for item in selected):
+            require_fields(dt, fields)
     source = source_result(payload['source_assessment'], patient, doc.company, lock) if payload['source_assessment'] else None
     if doc.kind == 'Recommendation' and (not source or not matches(value, source, value['category'], value['impairment'])):
         frappe.throw('当前评估结果不匹配本方案，或方案推荐已关闭。')
@@ -447,6 +457,7 @@ def apply_protocol(name, expected_modified, payload, request_id):
                 generated['orders'].append(order.name)
         receipt.status = 'Applied'; receipt.result_json = canonical(generated); save(receipt, 'apply')
         event(doc, 'applied', '分派留痕：' + receipt.name)
+        outcome = get_use(receipt.name)
     except Exception:
         try:
             frappe.db.rollback(save_point='rehab_protocol_apply')
@@ -455,7 +466,7 @@ def apply_protocol(name, expected_modified, payload, request_id):
             # a deadlock. Preserve the original retryable error in that case.
             frappe.db.rollback()
         raise
-    return {**get_use(receipt.name), 'reused': False}
+    return {**outcome, 'reused': False}
 
 
 @frappe.whitelist()
@@ -464,7 +475,11 @@ def get_use(name):
     if doc.status != 'Applied':
         frappe.throw('此分派尚未完整保存。')
     values = json.loads(doc.result_json)
+    if doc.source_assessment:
+        source_result(doc.source_assessment, doc.patient, doc.company)
     for dt, names in (('Rehab Order', values['orders']), ('Rehab Assessment Task', values['assessments'])):
+        if names:
+            require_fields(dt, ORDER_FIELDS if dt == 'Rehab Order' else ASSIGNMENT_FIELDS)
         if any(not _visible_link(dt, name) for name in names):
             deny('您当前不能读取本批次的全部源单据。')
     return dict(use=dict(name=doc.name, protocol=doc.protocol, patient=doc.patient, company=doc.company, source_assessment=doc.source_assessment,
