@@ -23,7 +23,8 @@
     host.append(box);
   }
   async function edit(frm){
-    const old=payload(frm);const field=(name,label,type='Int',extra={})=>({fieldname:name,label,fieldtype:type,reqd:1,...extra});
+    const old=payload(frm);let preset=null;try{preset=JSON.parse(frm.doc.protocol_defaults_json||'null');}catch(_){}
+    const field=(name,label,type='Int',extra={})=>({fieldname:name,label,fieldtype:type,reqd:1,...extra});
     const dialog=new frappe.ui.Dialog({title:'结构化治疗规则与临床风险核对',size:'extra-large',fields:[
       {fieldtype:'HTML',fieldname:'notice'},field('duration_min','单次最短时长（分钟）'),field('duration_max','单次最长时长（分钟）'),
       field('period_kind','频次周期口径','Select',{options:choices(['Calendar','Rolling'])}),field('period_days','频次周期（天）'),field('period_limit','每周期最多次数'),field('gap_minutes','上次结束后最少间隔（分钟）'),
@@ -47,9 +48,9 @@
     const notice=el('p','固定周期以医嘱开始日期为起点；滚动窗口跨午夜连续计数。此处填写上限与约束，不会从频次说明推算剂量，也不会自动生成临床风险结论。禁忌或未核实事项须选择暂不治疗。');
     dialog.fields_dict.notice.$wrapper[0].append(notice);
     const weekdays=dialog.fields_dict.weekdays.$wrapper[0];weekdays.append(el('p','允许治疗的星期（必须明确选择）'));
-    const checkboxes=days.map((text,i)=>{const label=el('label'),input=el('input');input.type='checkbox';input.checked=old?.weekdays?.includes(i) || false;input.setAttribute('aria-label','允许'+text);label.style.cssText='display:inline-flex;gap:6px;margin:0 14px 10px 0';label.append(input,document.createTextNode(text));weekdays.append(label);return input;});
-    if(old)await dialog.set_values({...Object.fromEntries(['duration_min','duration_max','period_kind','period_days','period_limit','gap_minutes','equipment'].map(key=>[key,old[key]])),
-      assessed_at:old.risk.assessed_at,disposition:old.risk.disposition,precautions:old.risk.precautions,acknowledged:0});dialog.show();
+    const checkboxes=days.map((text,i)=>{const label=el('label'),input=el('input');input.type='checkbox';input.checked=(old?.weekdays??preset?.weekdays??[]).includes(i);input.setAttribute('aria-label','允许'+text);label.style.cssText='display:inline-flex;gap:6px;margin:0 14px 10px 0';label.append(input,document.createTextNode(text));weekdays.append(label);return input;});
+    if(old||preset)await dialog.set_values({...Object.fromEntries(['duration_min','duration_max','period_kind','period_days','period_limit','gap_minutes','equipment'].map(key=>[key,(old??preset)[key]??null])),
+      assessed_at:old?.risk?.assessed_at||'',disposition:old?.risk?.disposition||'',precautions:old?.risk?.precautions||'',acknowledged:0});dialog.show();
   }
   window.rehab_prescription={render,edit};
 })();

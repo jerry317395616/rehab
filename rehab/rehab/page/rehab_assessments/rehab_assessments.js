@@ -364,6 +364,7 @@
 			if (data.capabilities.can_edit) actions.append(C.button("保存草稿", () => this.save(false)));
 			if (data.capabilities.can_submit) actions.append(C.button("提交并归档", () => this.confirmSubmit(), true));
 			if (data.capabilities.can_cancel) actions.append(C.button("取消任务", () => this.cancel()));
+			if (task.status === "Completed") actions.append(C.button("按评估结果推荐治疗方案", () => frappe.set_route("rehab-protocols", "recommend", task.name)));
 			this.dirty_label = C.el("span", "rc-dirty");
 			actions.append(this.dirty_label);
 			conclusion.body.append(actions);

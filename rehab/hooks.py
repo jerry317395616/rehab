@@ -26,6 +26,7 @@ doctype_js = {name: "public/js/care_forms.js" for name in (
 doctype_js.update({'Rehab Followup '+name:'public/js/followup_forms.js' for name in ('Plan','Task','Record','Template','Revision','Event')})
 doctype_js.update({name: 'public/js/alert_forms.js' for name in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event')})
 doctype_js.update({name: 'public/js/knowledge_forms.js' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')})
+doctype_js.update({name: 'public/js/protocol_forms.js' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')})
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
@@ -33,6 +34,9 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    'Rehab Protocol': 'rehab.protocol_permissions.query',
+    'Rehab Protocol Use': 'rehab.protocol_permissions.use_query',
+    'Rehab Protocol Event': 'rehab.protocol_permissions.event_query',
     'File':'rehab.knowledge_permissions.file_query',
     'Rehab Knowledge Article':'rehab.knowledge_permissions.article_query',
     'Rehab Knowledge Media':'rehab.knowledge_permissions.media_query',
@@ -60,6 +64,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name: 'rehab.protocol_permissions.permission' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')},
     'File':'rehab.knowledge_permissions.file_permission',
     **{name:'rehab.knowledge_permissions.permission' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')},
     **{name: 'rehab.alert_permissions.permission' for name in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event')},
@@ -85,6 +90,7 @@ has_permission = {
 scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick']}}
 
 doc_events = {
+    'Rehab Order': {'validate': 'rehab.protocol_api.validate_order_provenance'},
     'File':{event:'rehab.knowledge_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
     'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment'},
     **{name: {event: "rehab.equipment_availability.lock_native_resources" for event in

@@ -1,0 +1,152 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Protocol Use",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "protocol",
+  "patient",
+  "company",
+  "source_assessment",
+  "actor",
+  "status",
+  "content_digest",
+  "input_json",
+  "result_json",
+  "request_key",
+  "request_payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "protocol",
+   "label": "方案版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Protocol",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_assessment",
+   "label": "来源评估",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Assessment Task"
+  },
+  {
+   "fieldname": "actor",
+   "label": "分派人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Building\nApplied",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "采用方案摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "input_json",
+   "label": "已确认内容与来源快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "result_json",
+   "label": "实际生成单据",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "分派请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "分派请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

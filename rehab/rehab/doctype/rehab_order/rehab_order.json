@@ -39,7 +39,10 @@
   "signed_by",
   "signed_at",
   "order_digest",
-  "content_schema"
+  "content_schema",
+  "protocol_use",
+  "protocol_item_key",
+  "protocol_defaults_json"
  ],
  "fields": [
   {
@@ -280,6 +283,31 @@
    "label": "签署内容版本",
    "fieldtype": "Data",
    "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "protocol_use",
+   "label": "方案与组套来源",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Protocol Use",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "protocol_item_key",
+   "label": "来源项目标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "protocol_defaults_json",
+   "label": "已审核方案默认约束",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
    "no_copy": 1,
    "hidden": 1
   }
