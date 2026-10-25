@@ -12,7 +12,9 @@ USER_FIELDS = frozenset({
     "submitted_by", "owner", "user", "therapist", "prepared_by", "updated_by", "changed_by",
     "activated_by", "checked_by", "closed_by",
 })
-JSON_FIELDS = frozenset({"before_json", "after_json", "policy_json", "schema_snapshot"})
+JSON_FIELDS = frozenset({
+    "before_json", "after_json", "before_snapshot", "after_snapshot", "policy_json", "schema_snapshot",
+})
 
 
 def referenced_users(value):
