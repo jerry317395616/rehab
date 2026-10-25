@@ -1,0 +1,159 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Visit Code",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "access",
+  "patient",
+  "company",
+  "treatment_task",
+  "issued_by",
+  "issued_at",
+  "expires_at",
+  "nonce",
+  "token_hash",
+  "identity_reference",
+  "status",
+  "active_key",
+  "source_json",
+  "source_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "access",
+   "label": "本人服务授权",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Access",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "treatment_task",
+   "label": "当天治疗安排",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Treatment Task",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "issued_by",
+   "label": "现场签发人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "issued_at",
+   "label": "签发时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "label": "失效时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "nonce",
+   "label": "签发随机源",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "token_hash",
+   "label": "就诊码摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "identity_reference",
+   "label": "实际现场核对依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Issued\nRedeemed\nCancelled\nExpired",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "有效就诊码键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "冻结来源",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "原始请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

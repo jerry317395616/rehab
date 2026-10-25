@@ -43,6 +43,11 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    'Rehab Visit Code':'rehab.patient_service_permissions.code_query',
+    'Rehab Visit Checkin':'rehab.patient_service_permissions.checkin_query',
+    'Rehab Feedback Form':'rehab.patient_service_permissions.form_query',
+    'Rehab Feedback Response':'rehab.patient_service_permissions.response_query',
+    'Rehab Patient Service Event':'rehab.patient_service_permissions.event_query',
     'Rehab Patient Access':'rehab.patient_portal_permissions.access_query',
     'Rehab Patient Access Event':'rehab.patient_portal_permissions.event_query',
     'Rehab Patient Message':'rehab.patient_portal_permissions.message_query',
@@ -87,6 +92,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.patient_service_permissions.permission' for name in ('Rehab Visit Code','Rehab Visit Checkin','Rehab Feedback Form','Rehab Feedback Response','Rehab Patient Service Event')},
     **{name:'rehab.patient_portal_permissions.permission' for name in ('Rehab Patient Access','Rehab Patient Access Event','Rehab Patient Message','Rehab Patient Contact Change')},
     **{name:'rehab.quality_data_permissions.permission' for name in ('Rehab Quality Resource Ledger','Rehab Quality Dataset','Rehab Quality Data Event')},
     'Rehab Quality Case':'rehab.quality_case_permissions.permission',

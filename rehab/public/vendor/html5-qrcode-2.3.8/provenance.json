@@ -1,0 +1,11 @@
+{
+  "name": "html5-qrcode",
+  "version": "2.3.8",
+  "license": "Apache-2.0",
+  "source": "Existing Frappe dependency: apps/frappe/node_modules/html5-qrcode",
+  "repository": "https://github.com/mebjas/html5-qrcode",
+  "unmodified_files": {
+    "html5-qrcode.min.js": "660b12437b1d747e3e68b8be0685c08cb728140110ad213f167b14b66f8b1d8e",
+    "LICENSE": "306bc450da41244fefb92fec6fba30f27afb9d9b0eaa72b96372c23e2338c612"
+  }
+}

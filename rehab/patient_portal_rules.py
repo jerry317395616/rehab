@@ -19,6 +19,8 @@ PATIENT_METHODS=frozenset('rehab.patient_portal_api.'+m for m in (
  'get_contact_changes','request_contact_change','cancel_contact_change'))
 PUBLIC_METHODS=frozenset(('login','logout','web_logout','frappe.core.doctype.user.user.update_password',
  'rehab.knowledge_api.public_catalog','rehab.knowledge_api.public_article_detail','rehab.knowledge_api.media'))
+PATIENT_METHODS |= frozenset('rehab.patient_visit_api.'+m for m in ('preview_code','confirm_checkin','get_my_checkins'))
+PATIENT_METHODS |= frozenset('rehab.patient_feedback_api.'+m for m in ('get_patient_forms','preview_feedback','submit_feedback','get_my_feedback','get_owned_feedback_handles','withdraw_feedback'))
 
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
 def digest(value):return hashlib.sha256(canonical(value).encode()).hexdigest()
