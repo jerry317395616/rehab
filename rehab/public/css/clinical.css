@@ -109,3 +109,8 @@
 .rc-order-results .rc-table { min-width:1100px; }
 .rehab-clinical .rc-report-choice { flex-direction:row; align-items:center; cursor:pointer; gap:7px; }
 .rehab-clinical .rc-report-choice input[type="checkbox"] { appearance:auto; width:18px; height:18px; min-height:18px; padding:0; margin:0; flex:0 0 18px; background-image:none; accent-color:var(--rc-accent); }
+.rc-insurance .rc-source-picker { flex:1 1 240px; padding-bottom:12px; }
+.rc-insurance .rc-source-picker > div:last-child { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.rc-insurance .rc-record { padding:16px 0; border-bottom:1px solid var(--rc-border); overflow-wrap:anywhere; }
+.rc-insurance .rc-record > .rc-field { max-width:720px; }
+.rc-insurance .rc-record p,.rc-insurance .rc-pairs dd { white-space:pre-wrap; overflow-wrap:anywhere; }

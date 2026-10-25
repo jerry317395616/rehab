@@ -4,6 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
+    if doc.get('share_doctype') in ('Rehab Insurance Policy','Rehab Insurance Credential','Rehab Insurance Event'):
+        frappe.throw('医保版本及核验依据仅通过受控入口按当前机构和原生来源权限访问，不能额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Visit Code','Rehab Visit Checkin','Rehab Feedback Form','Rehab Feedback Response','Rehab Patient Service Event'):
         frappe.throw('本人签到与评价仅按当前服务来源和机构权限访问，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Patient Access','Rehab Patient Access Event','Rehab Patient Message','Rehab Patient Contact Change'):

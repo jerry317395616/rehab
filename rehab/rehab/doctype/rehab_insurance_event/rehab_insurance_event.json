@@ -1,0 +1,85 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "reference_doctype",
+  "reference_name",
+  "company",
+  "actor",
+  "event_time",
+  "action",
+  "detail",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "reference_doctype",
+   "label": "原始记录类型",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "label": "原始记录",
+   "fieldtype": "Dynamic Link",
+   "read_only": 1,
+   "options": "reference_doctype",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "实际操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "detail",
+   "label": "实际依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "操作版本摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}
