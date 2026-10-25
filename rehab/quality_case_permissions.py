@@ -1,0 +1,29 @@
+import frappe
+from rehab.assessment_api import _query_for
+from rehab.quality_permissions import reader
+from rehab.quality_case_rules import CASE,EVENT
+from rehab.quality_case_sources import allowed,assessment_allowed
+
+def query(user=None):
+    user=user or frappe.session.user;t=f'`tab{CASE}`'
+    if not reader(user) or not allowed(user):return '1=0'
+    try:
+        q=[f'{t}.company in ({_query_for("Company",user)})',f'{t}.patient in ({_query_for("Patient",user)})',f'{t}.department in ({_query_for("Medical Department",user)})',
+           f"{t}.inpatient_record in (select ip.name from `tabInpatient Record` ip where ip.patient={t}.patient and ip.company={t}.company and ip.name in ({_query_for('Inpatient Record',user)}) and (coalesce(ip.medical_department,'')='' or ip.medical_department in ({_query_for('Medical Department',user)})))"]
+        if assessment_allowed(user):
+            q.append(f"JSON_LENGTH({t}.refs_json,'$.assessments')=(select count(*) from JSON_TABLE({t}.refs_json,'$.assessments[*]' COLUMNS (n varchar(140) PATH '$.name',p varchar(140) PATH '$.patient',c varchar(140) PATH '$.company',d varchar(140) PATH '$.department')) refs inner join `tabRehab Assessment Task` a on a.name=refs.n collate utf8mb4_unicode_ci and a.patient=refs.p collate utf8mb4_unicode_ci and a.company=refs.c collate utf8mb4_unicode_ci and coalesce(a.department,'')=coalesce(refs.d,'') collate utf8mb4_unicode_ci where a.name in ({_query_for('Rehab Assessment Task',user)}) and (coalesce(a.department,'')='' or a.department in ({_query_for('Medical Department',user)})))")
+        else:q.append(f"JSON_LENGTH({t}.refs_json,'$.assessments')=0")
+        return ' and '.join(q)
+    except frappe.PermissionError:return '1=0'
+
+def event_query(user=None):
+    try:return f'`tab{EVENT}`.quality_case in ({_query_for(CASE,user or frappe.session.user)})'
+    except frappe.PermissionError:return '1=0'
+
+def permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
+    user=user or frappe.session.user
+    if (permission_type or ptype or 'read') not in ('read','select') or not reader(user):return False
+    if doc.doctype==EVENT:
+        from rehab.assessment_api import _visible_link
+        return _visible_link(CASE,doc.quality_case,user)
+    return bool(frappe.db.sql(f'select name from `tab{CASE}` where name=%s and ({query(user)})',(doc.name,)))

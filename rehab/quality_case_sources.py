@@ -1,0 +1,59 @@
+"""Real admission identity and complete, archived scale versions; no temporal guessing."""
+import frappe
+from frappe.utils import get_datetime,now_datetime
+from rehab.assessment_api import _visible_link
+from rehab.assessment_rules import snapshot_from_task,score_responses,digest
+from rehab.protocol_permissions import fields_allowed,SOURCE_FIELDS
+
+IP_FIELDS={'patient','company','medical_department','admitted_datetime','discharge_datetime','diagnosis','status'}
+ASSESSMENT_FIELDS=SOURCE_FIELDS|{'stage','department','care_setting','submitted_by'}
+
+def allowed(user=None):
+    return fields_allowed('Inpatient Record',IP_FIELDS,user) and fields_allowed('Patient',{'patient_name'},user) and (user=='Administrator' or (user or frappe.session.user)=='Administrator' or not frappe.get_meta('Patient Encounter Diagnosis').get_field('diagnosis').permlevel)
+
+def assessment_allowed(user=None):
+    user=user or frappe.session.user
+    if not fields_allowed('Rehab Assessment Task',ASSESSMENT_FIELDS,user):return False
+    if user=='Administrator':return True
+    levels=set(frappe.get_meta('Rehab Assessment Task').get_permlevel_access(permission_type='read',user=user))
+    return all(frappe.get_meta('Rehab Assessment Score').get_field(k).permlevel in levels for k in ('parameter','answered','score','minimum_score','maximum_score','description'))
+
+def episode(name):
+    if not allowed() or not _visible_link('Inpatient Record',name):frappe.throw('缺少住院来源或其字段的当前读取权限。',frappe.PermissionError)
+    doc=frappe.get_doc('Inpatient Record',name)
+    if doc.docstatus==2 or not doc.admitted_datetime or doc.status not in ('Admitted','Discharge Scheduled','Discharged'):frappe.throw('仅支持已实际入院且未作废的住院记录。')
+    for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','medical_department')):
+        if doc.get(key) and not _visible_link(dt,doc.get(key)):frappe.throw('病例来源超出当前患者、机构或科室权限。',frappe.PermissionError)
+    if not doc.medical_department:frappe.throw('住院记录缺少明确科室，不能建立病例证据。')
+    return dict(name=doc.name,patient=doc.patient,company=doc.company,department=doc.medical_department,patient_name=frappe.db.get_value('Patient',doc.patient,'patient_name'),
+        admitted_at=str(doc.admitted_datetime),discharged_at=str(doc.discharge_datetime or ''),status=doc.status,diagnoses=sorted({r.diagnosis for r in doc.get('diagnosis',[]) if r.diagnosis}))
+
+def capture(ip,content):
+    current=episode(ip);start=get_datetime(current['admitted_at']);end=get_datetime(current['discharged_at']) if current['discharged_at'] else now_datetime()
+    if start>now_datetime() or end<start or current['discharged_at'] and end>now_datetime():frappe.throw('实际入出院时间无效。')
+    def within(value):
+        if value and not start<=get_datetime(value)<=min(end,now_datetime()):frappe.throw('病例证据发生时间须位于本次实际住院区间内，且不能在未来。')
+    # Stability/surgery can precede a transfer admission; never replace those
+    # real clocks with admission time merely to improve a reported rate.
+    for row in content['times'].values():
+        if row['at'] and get_datetime(row['at'])>min(end,now_datetime()):frappe.throw('病情稳定、专科处置或手术时间不能晚于本次住院及当前时间。')
+    within(content['first_intervention']['at']);sources={};refs=[]
+    for row in content['bindings']:
+        name=row['task'];within(row['observed_at'])
+        if name in sources:continue
+        if not assessment_allowed() or not _visible_link('Rehab Assessment Task',name):frappe.throw('无法读取所绑定的归档评估来源及全部评分字段。',frappe.PermissionError)
+        doc=frappe.get_doc('Rehab Assessment Task',name)
+        if doc.patient!=current['patient'] or doc.company!=current['company'] or doc.care_setting not in ('Inpatient','Bedside'):frappe.throw('归档评估患者、机构或场景与本次住院不符。')
+        if doc.department and not _visible_link('Medical Department',doc.department):frappe.throw('缺少评估发生科室的当前读取权限。',frappe.PermissionError)
+        if doc.docstatus!=1 or doc.status!='Completed' or not doc.submitted_at or get_datetime(row['observed_at'])>get_datetime(doc.submitted_at):frappe.throw('须绑定已冻结归档的实际评估，发生时间不能晚于归档时间。')
+        snapshot=snapshot_from_task(doc);responses=[dict(idx=r.idx,answered=r.answered,score=r.score if r.answered else None) for r in doc.responses]
+        try:_,score=score_responses(snapshot,responses,complete=True)
+        except ValueError as error:frappe.throw(str(error))
+        if digest(snapshot)!=doc.template_digest or score!=doc.total_score:frappe.throw('归档量表版本或评分摘要无效。')
+        sources[name]=dict(name=name,patient=doc.patient,company=doc.company,department=doc.department,stage=doc.stage,template=doc.template_name_snapshot,
+            template_digest=doc.template_digest,score=score,submitted_at=str(doc.submitted_at),content_digest=digest([snapshot,responses,doc.conclusion,doc.recommendations,str(doc.submitted_at)]))
+        refs.append(dict(name=name,patient=doc.patient,company=doc.company,department=doc.department or ''))
+    # Validate every purpose's occurrence time, including multiple uses of one task.
+    for row in content['bindings']:
+        if get_datetime(row['observed_at'])>get_datetime(sources[row['task']]['submitted_at']):frappe.throw('实际评估时间不能晚于该评估归档时间。')
+    return dict(admission=current,assessments=sources),dict(assessments=sorted(refs,key=lambda r:r['name']))

@@ -1,0 +1,1 @@
+for(const dt of ['Rehab Quality Case','Rehab Quality Case Event'])frappe.ui.form.on(dt,{refresh(frm){frm.disable_save();frm.add_custom_button('打开质控病例证据',()=>frappe.set_route('rehab-quality-cases','case',dt==='Rehab Quality Case'?frm.doc.name:frm.doc.quality_case));}});

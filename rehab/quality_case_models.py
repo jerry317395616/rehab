@@ -1,0 +1,35 @@
+import json
+import frappe
+from frappe.model.document import Document
+from rehab.followup_models import same
+from rehab.assessment_rules import digest
+from rehab.screening_rules import operation,canonical
+from rehab.quality_case_rules import CASE,EVENT,normalize,result
+
+class QualityCaseDocument(Document):
+    def guard(self):
+        if self.docstatus or operation()!='quality-case':frappe.throw('请通过质控病例工作台操作，不能改写来源和审核记录。',frappe.PermissionError)
+    before_insert=guard
+    before_validate=guard
+    def validate(self):
+        self.guard();old=self.get_doc_before_save()
+        if self.doctype==EVENT:
+            if old:frappe.throw('病例证据事件只能追加。',frappe.PermissionError)
+            return
+        if not all(self.get(k) for k in ('content_json','source_json','refs_json','content_digest','source_digest','result_json')):frappe.throw('病例证据与来源快照必须完整。')
+        c=normalize(self.content_json);s=json.loads(self.source_json);r=result(c,s['assessments'])
+        refs=dict(assessments=sorted([dict(name=a['name'],patient=a['patient'],company=a['company'],department=a['department'] or '') for a in s['assessments'].values()],key=lambda r:r['name']))
+        if digest(json.loads(self.refs_json))!=digest(refs):frappe.throw('评估来源索引不一致。')
+        if digest(c)!=self.content_digest or digest(s)!=self.source_digest or canonical(r)!=self.result_json:frappe.throw('病例证据、归档来源或计算结果不一致。')
+        if any(self.get(k)!=s['admission'][v] for k,v in (('patient','patient'),('company','company'),('department','department'),('inpatient_record','name'))):frappe.throw('病例住院身份与来源不一致。')
+        if old:
+            same(self,old,{'content_json','content_digest','source_json','source_digest','refs_json','result_json','last_edited_by','status','reviewer','reviewed_by','reviewed_at','review_note','active_key'}|({'department'} if old.status=='Draft' else set()))
+            if old.status not in ('Draft','In Review','Verified'):frappe.throw('已归档病例版本不可改写。')
+            if old.status!='Draft' and (self.content_digest!=old.content_digest or self.source_digest!=old.source_digest):frappe.throw('提交后不能改写病例事实与依据。')
+        elif self.status!='Draft' or self.created_by!=frappe.session.user:frappe.throw('病例证据须从本人草稿建立。')
+        if self.status=='Verified' and (not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.reviewed_at or not self.review_note):frappe.throw('病例须经独立临床审核。')
+        if (self.active_key or None)!=(digest([self.company,self.inpatient_record]) if self.status=='Verified' else None):frappe.throw('病例有效版本键不一致。')
+    def on_trash(self,*args,**kwargs):frappe.throw('病例证据及事件须保留，请使用撤回或修订。',frappe.PermissionError)
+    before_rename=on_trash
+    before_cancel=on_trash
+    before_discard=on_trash

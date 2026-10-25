@@ -1,0 +1,224 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Case",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "inpatient_record",
+  "patient",
+  "company",
+  "department",
+  "status",
+  "created_by",
+  "last_edited_by",
+  "content_json",
+  "content_digest",
+  "source_json",
+  "source_digest",
+  "refs_json",
+  "result_json",
+  "reviewer",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "correction_of",
+  "active_key",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "inpatient_record",
+   "label": "住院记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Inpatient Record",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "病例科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "核对状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nIn Review\nVerified\nSuperseded\nWithdrawn",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "抽取人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "last_edited_by",
+   "label": "最近编辑人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "临床声明及实际发生时间",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "临床证据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "实际住院及归档量表快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原始来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "refs_json",
+   "label": "受保护来源索引",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "result_json",
+   "label": "三态病例结果",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定独立审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "实际审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "审核说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "correction_of",
+   "label": "修订原版",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Quality Case"
+  },
+  {
+   "fieldname": "active_key",
+   "label": "每次住院唯一有效版",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}
