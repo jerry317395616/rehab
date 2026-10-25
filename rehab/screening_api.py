@@ -34,6 +34,10 @@ def can_assign():
     return staff() and (is_manager() or 'Rehab Physician' in frappe.get_roles())
 
 
+def can_screen():
+    return staff() and (is_manager() or bool({'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles())))
+
+
 def save(doc, action):
     with screening_operation(action):
         doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
@@ -97,12 +101,12 @@ def rule_result(doc):
 def get_options(company=None):
     access()
     users=[]
-    if company:
-        if not _visible_link('Company',company):frappe.throw('无权读取机构。',frappe.PermissionError)
+    if company and not _visible_link('Company',company):frappe.throw('无权读取机构。',frappe.PermissionError)
+    if company and can_write():
         for user in frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],limit_page_length=5000):
             if staff(user.name) and _visible_link('Company',company,user.name):
                 user['can_review']=reviewer(user.name);users.append(user)
-    return dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),users=users,can_write=can_write(),can_review=reviewer(),can_assign=can_assign())
+    return dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),users=users,can_write=can_write(),can_review=reviewer(),can_assign=can_assign(),can_screen=can_screen())
 
 
 @frappe.whitelist()
@@ -266,7 +270,9 @@ def export_ledger(company,department=None):
 @frappe.whitelist(methods=['POST'])
 @atomic
 def screen_admission(admission,rule):
-    access();doc=read(RULE,rule,True)
+    access()
+    if not can_screen():frappe.throw('仅康复医护或管理者可以手动建立筛查通知；审计账号仅可读取。',frappe.PermissionError)
+    doc=read(RULE,rule,True)
     if not active(doc):frappe.throw('规则尚未发布、已撤回或需要复审。')
     current=inspect(admission,doc)
     if not current['source']['current'] or current['match']['state']!='Matched':frappe.throw('当前患者未满足本规则，不能建立匹配通知。')
