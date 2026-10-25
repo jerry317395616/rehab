@@ -18,6 +18,12 @@ class QualityDocument(Document):
         if self.doctype==REPORT:
             if not all(self.get(k) for k in ('content_json','content_digest','definition_json','definition_digest','result_json')):frappe.throw('质控原始量、定义、结果和摘要必须完整。')
             definition=json.loads(self.definition_json);value=normalize(self.content_json,definition)
+            if self.source_dataset:
+                from rehab.quality_data_rules import DATASET,report_content
+                raw=frappe.db.get_value(DATASET,self.source_dataset,['data_json','data_digest'],as_dict=True)
+                if not raw:frappe.throw('报表取数数据集不存在。')
+                data=json.loads(raw.data_json)
+                if canonical(value)!=canonical(report_content(data,self.source_dataset,raw.data_digest)) or digest(definition)!=digest(data['definition']):frappe.throw('来源绑定报表的原始量、定义或统计口径不能手工覆盖。')
             if canonical(value)!=self.content_json or digest(value)!=self.content_digest:frappe.throw('质控原始数据摘要不一致。')
             if digest(json.loads(self.definition_json))!=self.definition_digest:frappe.throw('质控定义摘要不一致。')
             if digest(json.loads(self.result_json))!=digest(calculate(value,definition)):frappe.throw('质控结果与原始量不一致。')

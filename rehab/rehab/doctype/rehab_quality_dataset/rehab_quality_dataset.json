@@ -1,0 +1,225 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Dataset",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "company",
+  "department",
+  "period_start",
+  "period_end",
+  "mode",
+  "actor",
+  "status",
+  "review_status",
+  "resource_ledger",
+  "coverage_reference",
+  "requested_at",
+  "finished_at",
+  "refs_json",
+  "data_json",
+  "data_digest",
+  "error_note",
+  "reviewer",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "采集科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department",
+   "search_index": 1
+  },
+  {
+   "fieldname": "period_start",
+   "label": "开始日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "period_end",
+   "label": "结束日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "mode",
+   "label": "队列口径",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Admissions\nDischarges",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "请求人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "采集状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Queued\nCompleted\nFailed",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "review_status",
+   "label": "完整性核验状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nIn Review\nApproved\nReturned\nWithdrawn",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "resource_ledger",
+   "label": "同期资源版",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Quality Resource Ledger",
+   "search_index": 1
+  },
+  {
+   "fieldname": "coverage_reference",
+   "label": "全院台账覆盖核对依据",
+   "fieldtype": "Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "requested_at",
+   "label": "请求时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "finished_at",
+   "label": "采集完成时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "refs_json",
+   "label": "受保护来源索引",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "data_json",
+   "label": "冻结病例及31项原始量",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "data_digest",
+   "label": "冻结摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "error_note",
+   "label": "未完成说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定独立核验人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "实际核验人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "核验时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "核验说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

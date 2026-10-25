@@ -17,6 +17,7 @@
   "period_end",
   "catalog_version",
   "status",
+  "source_dataset",
   "content_json",
   "content_digest",
   "definition_json",
@@ -203,6 +204,15 @@
    "fieldtype": "Data",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "source_dataset",
+   "label": "冻结取数来源",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Quality Dataset",
+   "no_copy": 1,
+   "search_index": 1
   }
  ],
  "permissions": [

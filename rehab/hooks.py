@@ -30,6 +30,7 @@ doctype_js.update({name: 'public/js/protocol_forms.js' for name in ('Rehab Proto
 doctype_js.update({name: 'public/js/screening_forms.js' for name in ('Rehab Screening Rule', 'Rehab Screening Case', 'Rehab Screening Event', 'Rehab Screening Batch')})
 doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Screening Census','Rehab Quality Report','Rehab Quality Event','Rehab Quality Source Check')})
 doctype_js.update({name:'public/js/quality_case_forms.js' for name in ('Rehab Quality Case','Rehab Quality Case Event')})
+doctype_js.update({name:'public/js/quality_data_forms.js' for name in ('Rehab Quality Resource Ledger','Rehab Quality Dataset','Rehab Quality Data Event')})
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
@@ -37,6 +38,9 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    'Rehab Quality Resource Ledger':'rehab.quality_data_permissions.resource_query',
+    'Rehab Quality Dataset':'rehab.quality_data_permissions.dataset_query',
+    'Rehab Quality Data Event':'rehab.quality_data_permissions.event_query',
     'Rehab Quality Case':'rehab.quality_case_permissions.query',
     'Rehab Quality Case Event':'rehab.quality_case_permissions.event_query',
     'Rehab Screening Census':'rehab.census_permissions.query',
@@ -74,6 +78,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.quality_data_permissions.permission' for name in ('Rehab Quality Resource Ledger','Rehab Quality Dataset','Rehab Quality Data Event')},
     'Rehab Quality Case':'rehab.quality_case_permissions.permission',
     'Rehab Quality Case Event':'rehab.quality_case_permissions.permission',
     'Rehab Screening Census':'rehab.census_permissions.permission',

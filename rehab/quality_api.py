@@ -16,7 +16,7 @@ from rehab.quality_catalog import VERSION,VARIABLES,METRICS,PDF_URL,PDF_SHA,SOUR
 from rehab.quality_rules import REPORT,EVENT,CHECK,normalize,calculate,frozen_definition
 from rehab.quality_permissions import reader,writer,scope,permission
 
-FIELDS=['name','title','company','department','period_start','period_end','catalog_version','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','correction_of','modified']
+FIELDS=['name','title','company','department','period_start','period_end','catalog_version','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','correction_of','source_dataset','modified']
 
 
 def access():
@@ -43,12 +43,19 @@ def event(doc,action,reason):
 
 
 def result(doc):
+    author=doc.status=='Draft' and writer() and (doc.created_by==frappe.session.user or is_manager())
+    source_state='Manual'
+    if doc.source_dataset:
+        from rehab.quality_data_api import check_dataset,read as read_data
+        from rehab.quality_data_rules import DATASET
+        origin=read_data(DATASET,doc.source_dataset)
+        source_state=check_dataset(doc.source_dataset)['state'] if origin.review_status=='Approved' else 'Source not approved'
     return dict(report={k:doc.get(k) for k in FIELDS},content=json.loads(doc.content_json),definition=json.loads(doc.definition_json),metrics=json.loads(doc.result_json),
-        can_edit=doc.status=='Draft' and writer() and (doc.created_by==frappe.session.user or 'Rehab Manager' in frappe.get_roles() or frappe.session.user=='Administrator'),
+        can_edit=author and not doc.source_dataset,can_submit=author,
         can_review=doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
         can_withdraw=doc.status=='Approved' and writer() and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),
         can_recall=doc.status=='In Review' and writer() and (is_manager() or doc.created_by==frappe.session.user),
-        can_copy=writer() and doc.status in ('Approved','Superseded','Withdrawn'),data_mode='Hospital verified aggregates',regulatory_connection='Not Configured')
+        can_copy=writer() and not doc.source_dataset and doc.status in ('Approved','Superseded','Withdrawn'),data_mode='Frozen native cohort and verified resources' if doc.source_dataset else 'Hospital verified aggregates',source_state=source_state,regulatory_connection='Not Configured')
 
 
 @frappe.whitelist()
@@ -95,6 +102,7 @@ def create_report(company,department,content,request_id,correction_of=None):
         if prior.request_digest!=payload:frappe.throw('此请求编号已用于其他填报内容。')
         return get_report(prior.name)
     if correction_of:
+        if original.source_dataset:frappe.throw('来源绑定报表须通过新的核验数据集建立修订，不能转为手填原始量。')
         if original.company!=company or (original.department or '')!=(department or '') or original.status not in ('Approved','Withdrawn','Superseded'):frappe.throw('修订必须引用同范围的已归档报表。')
         before=json.loads(original.content_json)
         if any(before[k]!=value[k] for k in ('start','end','scope','basis','catalog_version')):frappe.throw('修订不能改变期间和统计口径；新期间须新建填报。')
@@ -119,12 +127,18 @@ def update_report(name,expected_modified,content):
 @atomic
 def change_report(name,expected_modified,action,reason,assigned_reviewer=None,data_confirmed=False,version_confirmed=False):
     actor_lock();doc=read(REPORT,name,True);version(doc,expected_modified);reason=checked(text,reason,'审核说明',2000);caps=result(doc)
-    if action=='submit' and caps['can_edit']:
-        if assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not scope(doc.company,doc.department,assigned_reviewer):frappe.throw('须指定独立且可读取该范围的临床审核人。')
+    if action=='submit' and caps['can_submit']:
+        if doc.source_dataset:
+            from rehab.quality_data_api import require_ready
+            require_ready(doc.source_dataset)
+        if assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not scope(doc.company,doc.department,assigned_reviewer) or not _visible_link(REPORT,name,assigned_reviewer):frappe.throw('须指定独立且可读取该范围及全部来源的临床审核人。')
         if any(m['state']=='Missing' for m in json.loads(doc.result_json)):frappe.throw('原始量尚不完整，不能提交标准22指标报表。')
         doc.status='In Review';doc.reviewer=assigned_reviewer
     elif action in ('approve','return') and caps['can_review']:
         if action=='approve':
+            if doc.source_dataset:
+                from rehab.quality_data_api import require_ready
+                require_ready(doc.source_dataset)
             if not checked(confirmation,data_confirmed,'原始来源完整性') or not checked(confirmation,version_confirmed,'定义适用性'):frappe.throw('须确认数据范围、来源核验及所用定义在该期间适用。')
             value=json.loads(doc.content_json);identity=digest([doc.company,doc.department or '',value['start'],value['end'],value['scope'],value['basis'],value['catalog_version']])
             frappe.db.sql('select name from tabCompany where name=%s for update nowait',(doc.company,))
@@ -150,6 +164,9 @@ def get_history(name):
 def export_report(name):
     doc=read(REPORT,name)
     if doc.status!='Approved':frappe.throw('仅当前审核版可以导出正式院内核验文件。')
+    if doc.source_dataset:
+        from rehab.quality_data_api import require_ready
+        require_ready(doc.source_dataset)
     data=json.loads(doc.content_json);result_rows=json.loads(doc.result_json);output=io.StringIO(newline='');writer_csv=csv.writer(output)
     writer_csv.writerow(['机构','科室','开始日期','结束日期','统计范围','统计口径','定义版本','代码','指标','分子','分母','结果','单位','状态','分子来源','分母来源','填报人','审核人','审核时间','监管连接'])
     for m in result_rows:
@@ -174,7 +191,8 @@ def get_trend(company,metric,department=None,from_date=None,to_date=None):
     rows=[]
     for row in reports:
         doc=read(REPORT,row.name);content=json.loads(doc.content_json);value=next(x for x in json.loads(doc.result_json) if x['code']==metric)
-        rows.append(dict(name=doc.name,start=content['start'],end=content['end'],scope=content['scope'],basis=content['basis'],version=doc.catalog_version,**value))
+        state=result(doc)['source_state'] if doc.source_dataset else 'Manual'
+        rows.append(dict(name=doc.name,start=content['start'],end=content['end'],scope=content['scope'],basis=content['basis'],version=doc.catalog_version,source_state=state,**value))
     return dict(rows=rows,note='逐份审核版展示；期间或人群可能交叉，不合并分子分母、不平均百分比。')
 
 
