@@ -1,0 +1,26 @@
+.rc-knowledge .rc-panel { margin-top:16px; }
+.rc-knowledge .rc-panel-body { display:flex; flex-direction:column; gap:14px; }
+.rk-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.rk-block { border:1px solid var(--rc-border,#dce6e0); border-radius:8px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+.rk-block-head { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px; }
+.rk-block-head strong { font-size:13px; }
+.rk-document { max-width:850px; line-height:1.9; overflow-wrap:anywhere; }
+.rk-document h3 { margin:24px 0 12px!important; font-size:18px; line-height:1.6; }
+.rk-document p { margin:12px 0!important; white-space:pre-wrap; }
+.rk-document li { margin:7px 0; }
+.rk-summary { padding:16px; background:#f2f7f4; border-left:3px solid #367a65; }
+.rk-media { margin:18px 0; }
+.rk-media img,.rk-media video { display:block; max-width:100%; max-height:560px; border-radius:8px; }
+.rk-media figcaption { margin-top:8px; color:#657b72; font-size:12px; white-space:pre-wrap; }
+.rk-reference-note { font-size:12px; color:#687e75; }
+.rk-education { max-width:1020px; margin:0 auto; padding:32px 20px 60px; color:#203f39; }
+.rk-education h1 { font-size:28px; line-height:1.5; }
+.rk-education .rk-toolbar { display:flex; gap:12px; flex-wrap:wrap; margin:24px 0; }
+.rk-education .rk-toolbar input { min-width:0; flex:1 1 200px; padding:10px 12px; border:1px solid #dce6e0; border-radius:6px; }
+.rk-education button { border:1px solid #a8c7ba; background:#f4f8f5; color:#245b4a; border-radius:6px; padding:8px 14px; }
+.rk-cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.rk-card { padding:20px; border:1px solid #dce6e0; border-radius:10px; }
+.rk-card h2 { font-size:18px; margin-bottom:14px; }
+.rk-public-status { color:#657b72; line-height:1.8; margin:14px 0; }
+.rk-education [role=alert] { padding:16px; background:#fff0ee; color:#8f3830; border-radius:8px; }
+@media(max-width:700px) { .rk-form-grid,.rk-cards { grid-template-columns:1fr; } .rk-education { padding:22px 14px 45px; } }

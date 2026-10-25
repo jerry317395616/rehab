@@ -1,0 +1,36 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Knowledge Media Link",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "media",
+  "sha256"
+ ],
+ "fields": [
+  {
+   "fieldname": "media",
+   "label": "素材",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Knowledge Media",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "sha256",
+   "label": "素材摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [],
+ "istable": 1
+}

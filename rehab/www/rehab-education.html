@@ -1,0 +1,14 @@
+{% extends "templates/web.html" %}
+{% block title %}康复健康宣教{% endblock %}
+{% block style %}<link rel="stylesheet" href="/assets/rehab/css/knowledge.css?v={{ knowledge_asset_version }}">{% endblock %}
+{% block page_content %}
+<main class="rk-education" aria-label="康复健康宣教">
+  <h1>康复健康宣教</h1>
+  <p class="rk-public-status">查阅经过临床审核的训练、护理与预防知识。个人训练项目及强度请按医护人员制定的计划执行。</p>
+  <div id="rehab-education-content" aria-live="polite">正在读取宣教资料…</div>
+</main>
+{% endblock %}
+{% block script %}
+<script src="/assets/rehab/js/knowledge_view.js?v={{ knowledge_asset_version }}"></script>
+<script src="/assets/rehab/js/education.js?v={{ knowledge_asset_version }}"></script>
+{% endblock %}

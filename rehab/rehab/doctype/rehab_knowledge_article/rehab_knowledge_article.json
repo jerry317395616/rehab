@@ -1,0 +1,298 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Knowledge Article",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "title",
+  "company",
+  "family",
+  "version",
+  "version_key",
+  "status",
+  "audience",
+  "category",
+  "impairment",
+  "public_access",
+  "review_due_on",
+  "content_json",
+  "content_digest",
+  "search_text",
+  "media",
+  "created_by",
+  "last_edited_by",
+  "last_edited_at",
+  "reviewer",
+  "submitted_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "published_at",
+  "withdrawn_by",
+  "withdrawn_at",
+  "withdraw_reason",
+  "active_key",
+  "request_key",
+  "request_payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "知识标题",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "知识系列",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nIn Review\nPublished\nSuperseded\nWithdrawn\nDiscarded",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "audience",
+   "label": "用途",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Professional\nEducation",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "category",
+   "label": "分类",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "impairment",
+   "label": "功能障碍分类",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "public_access",
+   "label": "允许患者公开页展示",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_due_on",
+   "label": "复审日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "完整内容及权属说明",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "search_text",
+   "label": "检索正文",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "media",
+   "label": "内容使用的素材",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "options": "Rehab Knowledge Media Link",
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "本版作者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "last_edited_by",
+   "label": "最近编辑人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "last_edited_at",
+   "label": "最近编辑时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定临床审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "送审时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "审核意见",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "published_at",
+   "label": "发布时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdrawn_by",
+   "label": "撤回或弃用人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "withdrawn_at",
+   "label": "撤回或弃用时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "withdraw_reason",
+   "label": "撤回或弃用原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "当前发布版本键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "建立请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "建立请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

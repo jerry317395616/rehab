@@ -1,0 +1,232 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Knowledge Media",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "title",
+  "company",
+  "family",
+  "created_by",
+  "status",
+  "rights_basis",
+  "rights_note",
+  "contains_patient_information",
+  "consent_reference",
+  "file",
+  "storage_key",
+  "sha256",
+  "original_sha256",
+  "byte_size",
+  "mime_type",
+  "extension",
+  "media_kind",
+  "width",
+  "height",
+  "duration",
+  "request_key",
+  "request_payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "素材名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "所属知识系列",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "上传人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Uploading\nReady",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "rights_basis",
+   "label": "权属",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Original\nPermission",
+   "reqd": 1
+  },
+  {
+   "fieldname": "rights_note",
+   "label": "权属及使用依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "contains_patient_information",
+   "label": "含可识别患者资料",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "No\nYes",
+   "reqd": 1
+  },
+  {
+   "fieldname": "consent_reference",
+   "label": "患者资料使用授权依据",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "file",
+   "label": "原生私有文件登记",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "File",
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "storage_key",
+   "label": "私有字节存储键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "sha256",
+   "label": "字节摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "original_sha256",
+   "label": "上传原始字节摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "byte_size",
+   "label": "实际字节数",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mime_type",
+   "label": "媒体类型",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "extension",
+   "label": "扩展名",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "media_kind",
+   "label": "素材用途",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Image\nVideo\nDocument"
+  },
+  {
+   "fieldname": "width",
+   "label": "宽度",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "height",
+   "label": "高度",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duration",
+   "label": "视频秒数",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "上传请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "上传请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}
