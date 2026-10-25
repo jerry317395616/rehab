@@ -5,6 +5,7 @@ app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
 app_home = "/desk/rehab-home"
+after_request = ["rehab.staff_display.after_request"]
 required_apps = ["frappe", "erpnext", "healthcare"]
 
 add_to_apps_screen = [{

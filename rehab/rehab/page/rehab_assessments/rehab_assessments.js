@@ -123,7 +123,7 @@
 					row.setAttribute("aria-pressed", String(this.selected_task === task.name));
 					const title = C.el("div", "rc-row-title");
 					title.append(C.el("span", "", task.patient_name || task.patient), C.badge(task.status));
-					row.append(title, C.el("div", "rc-row-meta", `${task.assessment_template} · ${C.label(task.stage)}`), C.el("div", "rc-row-meta", `到期 ${task.due_date} · ${task.assigned_to}`));
+					row.append(title, C.el("div", "rc-row-meta", `${task.assessment_template} · ${C.label(task.stage)}`), C.el("div", "rc-row-meta", `到期 ${task.due_date} · ${C.userName(task.assigned_to)}`));
 					this.list.append(row);
 				}
 				if (!data.tasks.length) this.list.append(C.el("div", "rc-empty", "当前筛选条件下暂无可见评估任务。"));
@@ -245,7 +245,7 @@
 					assignee.input.replaceChildren();
 					const empty = C.el("option", "", "请选择执行人"); empty.value = ""; assignee.input.append(empty);
 					for (const person of data.assignees.filter((person) => person.role === role.input.value)) {
-						const option = C.el("option", "", `${person.full_name || person.name} · ${person.name}`);
+						const option = C.el("option", "", person.full_name || C.userName(person.name));
 						option.value = person.name;
 						assignee.input.append(option);
 					}
@@ -321,7 +321,7 @@
 			info.head.append(C.badge(task.status));
 			info.body.append(C.pairs([
 				["评估阶段", C.label(task.stage)], ["到期日期", task.due_date], ["诊疗场景", C.label(task.care_setting)],
-				["机构 / 科室", [task.company, task.department].filter(Boolean).join(" / ")], ["执行人", task.assigned_to], ["派工人", task.assigned_by],
+				["机构 / 科室", [task.company, task.department].filter(Boolean).join(" / ")], ["执行人", C.userName(task.assigned_to)], ["派工人", C.userName(task.assigned_by)],
 				["派工备注", task.remarks], ["量表版本", task.template_digest.slice(0, 12)], ["归档时间", task.submitted_at],
 			]));
 			info.body.append(C.notice(task.status === "Completed" ? "此评估已在系统内归档并冻结。CA 电子签章尚未接入，此记录不表示已经完成 CA 签名。" : "提交后完成系统内归档并冻结评分。CA 电子签章尚未接入。"));

@@ -64,7 +64,7 @@
 				for (const task of data.tasks) {
 					const card = C.panel(task.patient_name || task.patient, `${task.therapy_type} · ${task.rehab_order}`);
 					card.head.append(C.el("span", "rc-badge", states[task.status]));
-					card.body.append(C.pairs([["治疗时间", `${task.starts_at} 至 ${String(task.ends_at).slice(11, 16)}`], ["治疗师", task.assigned_to], ["接单人员", task.accepted_by || '尚未接单'], ["治疗组", task.team_label], ["区域", task.area_label], ["当前床位", task.current_admission?.bed_name || task.current_admission?.message], ["场地", task.room_label || task.room], ["设备", task.equipment_label || task.equipment]]), C.button("查看任务", () => frappe.set_route("rehab-schedule", task.name)));
+					card.body.append(C.pairs([["治疗时间", `${task.starts_at} 至 ${String(task.ends_at).slice(11, 16)}`], ["治疗师", C.userName(task.assigned_to)], ["接单人员", C.userName(task.accepted_by, '尚未接单')], ["治疗组", task.team_label], ["区域", task.area_label], ["当前床位", task.current_admission?.bed_name || task.current_admission?.message], ["场地", task.room_label || task.room], ["设备", task.equipment_label || task.equipment]]), C.button("查看任务", () => frappe.set_route("rehab-schedule", task.name)));
 					if(task.current_admission)card.body.append(C.el('p','rc-muted','床位为当前原生住院信息，非历史治疗快照。'));
 					this.list.append(card.root);
 				}
@@ -86,7 +86,7 @@
 				this.task_data = data; this.detail.replaceChildren();
 				const task = data.task, caps = data.capabilities;
 				const panel = C.panel("治疗任务详情", `${task.patient_name} · ${task.therapy_type} · ${states[task.status]}`);
-				panel.body.append(C.pairs([["任务编号", task.name], ["患者", task.patient], ["治疗师", task.assigned_to], ["开始", task.starts_at], ["结束", task.ends_at], ["场地", task.room_label || task.room], ["设备", task.equipment_label || task.equipment], ["已提交治疗记录", task.therapy_session], ["关闭原因", task.close_reason]]));
+				panel.body.append(C.pairs([["任务编号", task.name], ["患者", task.patient], ["治疗师", C.userName(task.assigned_to)], ["开始", task.starts_at], ["结束", task.ends_at], ["场地", task.room_label || task.room], ["设备", task.equipment_label || task.equipment], ["已提交治疗记录", task.therapy_session], ["关闭原因", task.close_reason]]));
 				panel.body.append(C.notice(`医嘱注意事项：${task.clinical_notes_snapshot || "—"}`));
 				panel.body.append(C.notice(C.prescriptionText(task.prescription)));
 				if (task.notes) panel.body.append(C.el("p", "rc-frozen", `排程备注：${task.notes}`));
@@ -107,7 +107,7 @@
 		eventChange(event) {
 			try {
 				const before = JSON.parse(event.before_snapshot || "{}"), after = JSON.parse(event.after_snapshot || "{}");
-				return ["assigned_to", "starts_at", "ends_at", "room", "equipment"].filter((key) => before[key] !== after[key]).map((key) => `${before[key] || "—"} → ${after[key] || "—"}`).join("；");
+				return ["assigned_to", "starts_at", "ends_at", "room", "equipment"].filter((key) => before[key] !== after[key]).map((key) => `${key === "assigned_to" ? C.userName(before[key]) : before[key] || "—"} → ${key === "assigned_to" ? C.userName(after[key]) : after[key] || "—"}`).join("；");
 			} catch (_) { return "—"; }
 		}
 		modal(title) {
@@ -145,7 +145,7 @@
 					if (current !== sequence || order.get() !== selected_order) return;
 					const choices = (items, label) => [{ value: "", label: "请选择" }, ...items.map((item) => ({ value: item.name, label: label(item) }))];
 					const team = C.field("治疗组（可选）", {value:task?.therapy_team || "",options:choices(data.teams || [], item=>item.team_name)});
-					const therapist = C.field("执行治疗师", { value: task?.assigned_to || "", options: choices(data.therapists, (item) => `${item.full_name} · ${item.name}`) });
+					const therapist = C.field("执行治疗师", { value: task?.assigned_to || "", options: choices(data.therapists, (item) => item.full_name || C.userName(item.name)) });
 					if (task) therapist.input.disabled = true;
 					const room = C.field("治疗场地", { value: task?.room || "", options: choices(data.resources.filter((item) => item.resource_type === "Room"), (item) => item.resource_name) });
 					const equipment = C.field("治疗设备（可选）", { value: task?.equipment || "", options: choices(data.resources.filter((item) => item.resource_type === "Equipment"), (item) => item.resource_name) });
@@ -201,7 +201,7 @@
 			let options;
 			try { options = await C.api("rehab.scheduling_api.get_transfer_options", { name: task.name }); }
 			catch (error) { notice.replaceChildren(C.notice(C.errorMessage(error), true)); return; }
-			const user = C.field("新的治疗师账号", { options: [{ value: "", label: "请选择" }, ...options.therapists.map((item) => ({ value: item.name, label: `${item.full_name} · ${item.name}` }))] });
+			const user = C.field("新的治疗师", { options: [{ value: "", label: "请选择" }, ...options.therapists.map((item) => ({ value: item.name, label: item.full_name || C.userName(item.name) }))] });
 			const mode = C.field("转派范围", { value: "single", options: [{ value: "single", label: "仅本次任务" }, ...(this.task_data.capabilities.can_reschedule ? [{ value: "remaining", label: "本医嘱该人员后续已排定任务" }] : [])] });
 			const reason = C.field("转派原因", { type: "textarea" });
 			const team=options.can_change_team ? C.field("调整治疗组",{value:"__keep",options:[{value:"__keep",label:"保留各任务原治疗组"},{value:"",label:"改为个人派工"},...(options.teams || []).map(item=>({value:item.name,label:item.team_name}))]}) : null;

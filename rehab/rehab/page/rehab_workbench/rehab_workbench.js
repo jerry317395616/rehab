@@ -210,8 +210,8 @@
 			this.load_notice.classList.remove("rehab-load-error");
 			this.load_notice.textContent = this.data ? "正在更新医嘱状态…" : "正在读取工作台数据…";
 			try {
-				const response = await frappe.call({ method: "rehab.api.get_dashboard", type: "GET" });
-				const data = response.message;
+				await frappe.require("/assets/rehab/js/clinical.js");
+				const data = await window.rehab_clinical.api("rehab.api.get_dashboard");
 				if (!data || !data.counts || !Array.isArray(data.orders)) throw new Error("Invalid dashboard response");
 				this.data = data;
 				this.last_loaded = Date.now();
@@ -291,7 +291,7 @@
 				const list = node("ol", "rehab-workload-list");
 				for (const row of activity.ranking) {
 					const item = node("li");
-					item.append(node("span", "", row.assigned_to), node("strong", "", `${row.completed} 份`));
+					item.append(node("span", "", window.rehab_clinical.userName(row.assigned_to)), node("strong", "", `${row.completed} 份`));
 					list.append(item);
 				}
 				ranking.append(list);
@@ -341,7 +341,7 @@
 				const state = node("td");
 				state.dataset.label = "状态";
 				state.append(node("span", `rehab-status rehab-tone-${status_tones[order.status] || "neutral"}`, status_labels[order.status] || order.status || "未知状态"));
-				const reviewer = node("td", "rehab-reviewer", order.clinical_reviewer || "未指定");
+				const reviewer = node("td", "rehab-reviewer", window.rehab_clinical.userName(order.clinical_reviewer, "未指定"));
 				reviewer.dataset.label = "临床审核人";
 				const modified = node("td", "rehab-modified", order.modified ? frappe.datetime.str_to_user(order.modified) : "—");
 				modified.dataset.label = "最近更新";

@@ -161,7 +161,7 @@
           C.pairs([
             ["患者", t.patient],
             ["机构", t.company],
-            ["治疗师", t.assigned_to],
+            ["治疗师", C.userName(t.assigned_to)],
           ]),
         );
         const buttons = C.el("div", "rc-actions");
@@ -208,7 +208,7 @@
               r.name,
               K[r.kind],
               S[r.status],
-              r.recorded_by,
+              C.userName(r.recorded_by),
               C.button("查看记录", () => this.openRecord(r.name)),
             ],
           ),
@@ -219,7 +219,7 @@
             data.nursing_tasks,
             (r) => [
               r.name,
-              r.assigned_to,
+              C.userName(r.assigned_to),
               S[r.status],
               C.button("护理详情", () => this.openNursing(r.name)),
             ],
@@ -268,7 +268,7 @@
       this.recordRoot.replaceChildren(p.root);
       p.body.append(
         C.notice(
-          `${data.schema.template_title} · 表单 ${r.template} · 记录人 ${r.recorded_by}`,
+          `${data.schema.template_title} · 表单 ${r.template} · 记录人 ${C.userName(r.recorded_by)}`,
         ),
       );
       const grid = C.el("div", "rc-filter-grid");
@@ -552,7 +552,7 @@
                 "",
                 ...data.nurses.map((r) => ({
                   value: r.name,
-                  label: `${r.full_name} · ${r.name}`,
+                  label: `${r.full_name || C.userName(r.name)}`,
                 })),
               ],
             },
@@ -650,7 +650,7 @@
               r.patient_name,
               r.therapy_type,
               r.due_at,
-              r.assigned_to,
+              C.userName(r.assigned_to),
               S[r.status],
               C.button("护理核对与执行", () => this.openNursing(r.name)),
             ],
@@ -692,7 +692,7 @@
           C.pairs([
             ["护理任务", t.name],
             ["治疗任务", t.treatment_task],
-            ["指定护士", t.assigned_to],
+            ["指定护士", C.userName(t.assigned_to)],
             ["计划时间", t.due_at],
             ["实际完成时间", t.completed_at],
             ["核对说明", t.check_note],
@@ -794,7 +794,7 @@
             data.events,
             (e) => [
               E[e.action] || e.action,
-              e.actor,
+              C.userName(e.actor),
               e.event_time,
               `${S[e.from_status] || "创建"} → ${S[e.to_status]}`,
               e.reason,

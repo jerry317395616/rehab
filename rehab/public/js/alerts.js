@@ -60,7 +60,7 @@
     ruleList(data) {
       this.body.replaceChildren(); const box=panel('可配置预警规则','规则默认是草稿；启用后按规则责任人的当前数据权限扫描，并再次检查接收人的权限。');
       if(data.can_create) box.body.append(button('新增规则',()=>this.ruleEditor()));
-      box.body.append(table(['规则','场景','版本','状态','责任人','最近扫描','操作'],data.rules,r=>[r.title,this.scene(r.kind),r.version,label(r.status),r.created_by,r.last_scan_at,button('查看规则',()=>this.go('rule',r.name))]));
+      box.body.append(table(['规则','场景','版本','状态','责任人','最近扫描','操作'],data.rules,r=>[r.title,this.scene(r.kind),r.version,label(r.status),C.userName(r.created_by),r.last_scan_at,button('查看规则',()=>this.go('rule',r.name))]));
       if(data.has_more) box.body.append(notice('仅显示最近 100 个版本；更早版本可从规则档案查看。'));
       if(!data.rules.length) box.body.append(notice('尚未配置预警规则。'));
       box.body.append(notice(this.options.wechat.status)); this.body.append(box.root);
@@ -68,8 +68,8 @@
     ruleView(data) {
       this.body.replaceChildren(); const r=data.rule, p=data.policy;
       const box=panel(r.title, '启用后的规则版本被冻结。调整阈值或接收人时建立新版本，历史预警保留触发时的规则。');
-      box.body.append(pairs([['机构',r.company],['场景',this.scene(r.kind)],['版本',r.version],['状态',label(r.status)],['责任人',r.created_by],['阈值',p.threshold],
-        ['回查天数',p.lookback_days],['科室',p.department || '该机构内本人有权查看的科室'],['接收方式',label(p.recipient_mode)],['指定人员',p.recipients.join('、')],
+      box.body.append(pairs([['机构',r.company],['场景',this.scene(r.kind)],['版本',r.version],['状态',label(r.status)],['责任人',C.userName(r.created_by)],['阈值',p.threshold],
+        ['回查天数',p.lookback_days],['科室',p.department || '该机构内本人有权查看的科室'],['接收方式',label(p.recipient_mode)],['指定人员',p.recipients.map(C.userName).join('、')],
         ['最近扫描',r.last_scan_at],['本批检查数',r.last_scan_count],['扫描问题',r.last_scan_error],['仍需续扫',r.scan_cursor || r.reconcile_cursor ? '是' : '否']]));
       if(data.can_manage) {
         box.body.append(button('复制为新版本',()=>this.ruleEditor(data)));
@@ -99,8 +99,8 @@
       const lookback=field('回查范围（天，1–366）','number',p.lookback_days);lookback.input.min=1;lookback.input.max=366;lookback.input.step=1;
       const mode=field('接收方式','select',p.recipient_mode,[['Self','本人'],['Assignee','当前任务执行人'],['Selected','指定人员']]);
       const priority=field('优先级','select',p.priority,[['Normal','普通'],['Urgent','紧急']]);
-      const chosen=new Set(p.recipients);const user=field('选择接收人','select','',[['','请选择'],...this.options.users.map(u=>[u.name,`${u.full_name || u.name}（${u.name}）`])]);
-      const chips=el('div','rc-actions');const draw=()=>{chips.replaceChildren();for(const name of chosen) chips.append(button(`${name} ×`,()=>{chosen.delete(name);draw();}));};draw();
+      const chosen=new Set(p.recipients);const user=field('选择接收人','select','',[['','请选择'],...this.options.users.map(u=>[u.name,u.full_name || C.userName(u.name)])]);
+      const chips=el('div','rc-actions');const draw=()=>{chips.replaceChildren();for(const name of chosen) chips.append(button(`${C.userName(name)} ×`,()=>{chosen.delete(name);draw();}));};draw();
       user.input.addEventListener('change',()=>{if(user.input.value){chosen.add(user.input.value);draw();user.input.value='';}});
       const picks=el('div');picks.append(user.wrap,chips); const updateMode=()=>{picks.hidden=mode.input.value!=='Selected';};updateMode();mode.input.addEventListener('change',updateMode);
       const values=()=>({kind:kind.input.value,threshold:threshold.input.value===''?null:Number(threshold.input.value),lookback_days:lookback.input.value===''?null:Number(lookback.input.value),department:department.get(),recipient_mode:mode.input.value,recipients:mode.input.value==='Selected'?[...chosen]:[],priority:priority.input.value});
@@ -109,7 +109,7 @@
       box.body.append(button('预览一批（不保存）',()=>this.perform(async()=>{
         await ready;const result=await call('preview',{company:company.get(),rules:values()});
         preview.replaceChildren(notice(`检查 ${result.checked} 个来源，匹配 ${result.hits.length} 个。${result.more_candidates_possible?'候选来源可能还有更多。':''}本次未创建预警。`),
-          table(['来源','患者编号','可接收人员'],result.hits,r=>[r.source_name,r.patient,r.recipients.join('、') || '无人同时具备所需权限']));
+          table(['来源','患者编号','可接收人员'],result.hits,r=>[r.source_name,r.patient,r.recipients.map(C.userName).join('、') || '无人同时具备所需权限']));
       })));
       const request=crypto.randomUUID().replaceAll('-','');
       box.body.append(button('保存草稿',()=>this.perform(async()=>{
@@ -119,7 +119,7 @@
     }
     alertView(data) {
       this.body.replaceChildren();const a=data.alert; const box=panel(this.scene(a.kind),'预警依据是明确状态和配置阈值。处理预警不修改来源业务记录，也不证明临床问题已经解决。');
-      box.body.append(pairs([['状态',label(a.status)],['优先级',label(a.priority)],['患者编号',a.patient],['机构',a.company],['接收人',a.recipient],['检测时间',a.detected_at],
+      box.body.append(pairs([['状态',label(a.status)],['优先级',label(a.priority)],['患者编号',a.patient],['机构',a.company],['接收人',C.userName(a.recipient)],['检测时间',a.detected_at],
         ['触发时来源状态',label(data.facts.status)],['触发时日期/时间',data.facts.source_time],['已处理说明',a.resolution_note]]));
       box.body.append(button('查看来源单据',()=>frappe.set_route('Form',a.source_doctype,a.source_name)));
       if(data.can_acknowledge || data.can_resolve) {
@@ -128,7 +128,7 @@
           const result=await call('handle_alert',{name:a.name,expected_modified:a.modified,action,note:note.input.value});this.alertView(result);
         })));
       }
-      box.body.append(table(['操作','人员','时间','说明'],data.history,r=>[label(r.action),r.actor,r.event_time,r.note]));this.body.append(box.root);
+      box.body.append(table(['操作','人员','时间','说明'],data.history,r=>[label(r.action),C.userName(r.actor),r.event_time,r.note]));this.body.append(box.root);
     }
   }
   window.RehabAlerts=RehabAlerts;

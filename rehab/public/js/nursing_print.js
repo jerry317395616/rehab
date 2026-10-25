@@ -68,6 +68,8 @@
         silent: true,
       });
       if (result.exc || !result.message) throw new Error("无法生成打印预览。");
+      await frappe.require("/assets/rehab/js/clinical.js");
+      window.rehab_clinical.registerUserNames(result._rehab_user_names);
       await render(win, result.message);
     } catch (error) {
       win.document.body.textContent =
@@ -188,8 +190,8 @@
             `${order.frequency || "—"}\n计划 ${order.sessions_planned} 次`,
             order.start_date,
             order.end_date || "未指定",
-            `${order.requested_by}\n${order.submitted_at || "尚未提交"}`,
-            `${order.reviewed_by || "尚未确认"}\n${order.reviewed_at || ""}`,
+            `${window.rehab_clinical.userName(order.requested_by)}\n${order.submitted_at || "尚未提交"}`,
+            `${window.rehab_clinical.userName(order.reviewed_by, "尚未确认")}\n${order.reviewed_at || ""}`,
             `${statuses[order.status] || order.status}\n${order.readiness.reason}`,
           ])
             row.append(el(doc, "td", value));

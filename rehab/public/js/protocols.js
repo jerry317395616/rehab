@@ -41,7 +41,7 @@
     }
     detail(data){
       const p=data.protocol,c=data.content;this.body.replaceChildren();const box=panel(p.title,label(p.kind));
-      box.body.append(pairs([['机构',p.company],['状态',label(p.status)],['版本',p.version],['类型',p.category],['功能障碍',p.impairment],['复审日期',p.review_due_on],['组合方式',label(c.combination)],['医嘱业务类型',label(c.business_type)],['作者',p.created_by],['最近编辑人',p.last_edited_by],['指定审核人',p.reviewer],['审核意见',p.review_note]]),el('p','',c.description),el('p','',c.reference));
+      box.body.append(pairs([['机构',p.company],['状态',label(p.status)],['版本',p.version],['类型',p.category],['功能障碍',p.impairment],['复审日期',p.review_due_on],['组合方式',label(c.combination)],['医嘱业务类型',label(c.business_type)],['作者',C.userName(p.created_by)],['最近编辑人',C.userName(p.last_edited_by)],['指定审核人',C.userName(p.reviewer)],['审核意见',p.review_note]]),el('p','',c.description),el('p','',c.reference));
       if(c.rule)box.body.append(pairs([['推荐量表',c.rule.template],['量表版本',c.rule.template_digest],['匹配总分',`${c.rule.minimum} 至 ${c.rule.maximum}（含边界）`],['启用推荐',c.recommend_enabled?'是':'否'],['默认推荐',c.recommend_default?'是':'否']]));
       box.body.append(pairs([['允许评估分派',c.assessment_dispatch?'是':'否'],['允许治疗草稿',c.treatment_dispatch?'是':'否']]));
       box.body.append(table(['项目','业务','量表或治疗项目','默认次数或阶段','默认选择'],c.items,r=>[r.title,label(r.kind),r.template||r.therapy_type,r.kind==='Assessment'?label(r.stage):(r.sessions_planned??'未设置'),r.default_selected?'是':'否']));
@@ -56,7 +56,7 @@
         if(data.can_review){const clinical=check('已核对临床适用范围及全部默认值'),rights=check('已核对内容依据与使用权属');box.body.append(clinical.wrap,rights.wrap,button('审核发布方案',()=>run('publish',{clinical_confirmed:clinical.input.checked,rights_confirmed:rights.input.checked}),true),button('退回方案',()=>run('return')));}
         if(p.status==='Published'&&data.can_remove)box.body.append(button('撤回方案',()=>run('withdraw')),button('从可用库删除方案',()=>run('delete')));
       }
-      box.body.append(button('查看方案历史',()=>this.perform(async()=>{const v=await call('get_history',{name:p.name});this.body.append(table(['操作','人员','时间','说明'],v.events,r=>[r.action,r.actor,r.event_time,r.reason]));})));
+      box.body.append(button('查看方案历史',()=>this.perform(async()=>{const v=await call('get_history',{name:p.name});this.body.append(table(['操作','人员','时间','说明'],v.events,r=>[r.action,C.userName(r.actor),r.event_time,r.reason]));})));
       this.body.append(box.root);
     }
     editor(data,kind='Recommendation',copy=false){

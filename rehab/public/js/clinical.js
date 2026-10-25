@@ -1,6 +1,18 @@
 /* Copyright (c) 2026. See license.txt for license details. */
 (() => {
 	if (window.rehab_clinical) return;
+	const userNames = new Map();
+	const userName = (value, empty = "—") => {
+		if (!value) return empty;
+		const name = userNames.get(value) || frappe.boot?.user_info?.[value]?.fullname;
+		if (name && name !== value) return name;
+		if (value === "Administrator") return "系统管理员";
+		if (value === "Guest") return "访客";
+		return name && !name.includes("@") ? name : "未设置姓名";
+	};
+	const registerUserNames = (names = {}) => {
+		Object.entries(names).forEach(([id, name]) => userNames.set(id, name));
+	};
 	const el = (tag, className = "", text) => {
 		const result = document.createElement(tag);
 		result.className = className;
@@ -59,6 +71,7 @@
 	const api = async (method, args = {}) => {
 		const response = await frappe.call({ method, args, type: "POST", silent: true });
 		if (response.exc || response.message === undefined) throw new Error("服务器返回无效结果，请刷新后重试。");
+		registerUserNames(response._rehab_user_names);
 		return response.message;
 	};
 	const labels = {
@@ -135,5 +148,5 @@
 		const findings={Clear:'未见风险',Precaution:'需注意',Contraindicated:'存在禁忌',Unknown:'尚未核实'};
 		return `已签署治疗规则：每次 ${value.duration_min}–${value.duration_max} 分钟；${value.period_kind==='Rolling'?'滚动':'固定日历'} ${value.period_days} 天最多 ${value.period_limit} 次；上次结束后间隔至少 ${value.gap_minutes} 分钟；${value.equipment==='Required'?'必须使用设备':'设备非必需'}。\n临床核对：${value.risk.assessed_at}。\n${value.risk.checks.map(r=>`${r.label}：${findings[r.result]}；${r.finding || '未记录额外发现'}`).join('\n')}\n注意及处置方案：${value.risk.precautions || '—'}`;
 	};
-	window.rehab_clinical = { el, button, field, linkField, notice, errorMessage, api, label, badge, open, link, table, pairs, panel, patientContext,prescriptionText };
+	window.rehab_clinical = { el, button, field, linkField, notice, errorMessage, api, label, badge, open, link, table, pairs, panel, patientContext,prescriptionText,userName,registerUserNames };
 })();

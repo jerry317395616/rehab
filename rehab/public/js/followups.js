@@ -143,7 +143,7 @@
       if(data.capabilities.can_stop_contact&&['Draft','Active'].includes(d.status))p.body.append(C.button('记录停止联系',()=>this.reason('停止联系依据及原因','停止后续联系',async reason=>{await C.api('rehab.followup_api.close_plan',{name,expected_modified:d.modified,action:'withdraw',reason});await this.plan(name);})));
       this.body.append(p.root);
       const tasks=C.panel('随访节点','已完成记录原样保留；计划修改只为未成功节点生成新版本。');
-      for(const task of data.tasks){const row=C.el('div','rc-record');row.append(C.el('strong','',`${task.node_label} · ${label(task.status)}`),C.pairs([['原计划日期',task.original_due_on],['当前日期',task.due_on],['指定执行人',task.assigned_to],['原因',task.closed_reason]]),C.button('查看随访任务',()=>this.route('task',task.name)));tasks.body.append(row);}
+      for(const task of data.tasks){const row=C.el('div','rc-record');row.append(C.el('strong','',`${task.node_label} · ${label(task.status)}`),C.pairs([['原计划日期',task.original_due_on],['当前日期',task.due_on],['指定执行人',C.userName(task.assigned_to)],['原因',task.closed_reason]]),C.button('查看随访任务',()=>this.route('task',task.name)));tasks.body.append(row);}
       if(!data.tasks.length)tasks.body.append(C.notice(d.status==='Draft'?'计划尚未启用，不生成执行任务。':'没有当前可见节点。'));
       this.body.append(tasks.root);this.historyControls(name);
     }
@@ -157,8 +157,8 @@
       const load=(kind,page=1)=>this.perform(async()=>{const data=await this.view('rehab.followup_api.get_history',{name,kind,page});results.replaceChildren();
         for(const row of data.rows){const item=C.el('div','rc-record');
           if(kind==='records')item.append(C.el('p','',`${row.performed_at || '未填实际时间'} · ${label(row.outcome)} · ${label(row.status)}`),C.button('查看本次联系',()=>this.route('record',row.name)));
-          else if(kind==='revisions'){const value=JSON.parse(row.policy_json);item.append(C.el('strong','',`规则版本 ${row.revision}`),C.el('p','',`${row.changed_at} · ${row.changed_by} · ${row.reason}`),C.el('p','',`${label(value.rules.mode)}；起始日 ${value.starts_on}；${value.rules.questions.length} 项问题。`));}
-          else item.append(C.el('p','',`${row.event_time || row.due_on} · ${label(row.action || row.status)} · ${row.actor || row.assigned_to || ''}`),C.el('p','',row.reason || row.closed_reason || row.node_label || ''));
+          else if(kind==='revisions'){const value=JSON.parse(row.policy_json);item.append(C.el('strong','',`规则版本 ${row.revision}`),C.el('p','',`${row.changed_at} · ${C.userName(row.changed_by)} · ${row.reason}`),C.el('p','',`${label(value.rules.mode)}；起始日 ${value.starts_on}；${value.rules.questions.length} 项问题。`));}
+          else item.append(C.el('p','',`${row.event_time || row.due_on} · ${label(row.action || row.status)} · ${C.userName(row.actor || row.assigned_to, '')}`),C.el('p','',row.reason || row.closed_reason || row.node_label || ''));
           results.append(item);
         }this.pager(results,data,page=>load(kind,page));
       });for(const [kind,title]of Object.entries({records:'联系记录',revisions:'计划版本',tasks:'全部任务版本',events:'操作留痕'}))buttons.append(C.button(title,()=>load(kind)));
@@ -209,7 +209,7 @@
     }
     async task(name) {
       const C=this.C,data=await this.view('rehab.followup_api.get_task',{name}),d=data.task,p=C.panel(d.node_label,`${data.current_patient_name} · ${label(d.status)}`);this.body.replaceChildren(p.root);
-      p.body.append(C.pairs([['原计划／当前日期',`${d.original_due_on} / ${d.due_on}`],['随访执行人',d.assigned_to],['联系依据',data.plan.contact_basis],['当前原生联系方式',Object.values(data.contact).join(' · ') || '无获准读取的联系方式'],['已记录原因',d.closed_reason]]),C.button('返回随访计划',()=>this.route('plan',d.followup_plan)));
+      p.body.append(C.pairs([['原计划／当前日期',`${d.original_due_on} / ${d.due_on}`],['随访执行人',C.userName(d.assigned_to)],['联系依据',data.plan.contact_basis],['当前原生联系方式',Object.values(data.contact).join(' · ') || '无获准读取的联系方式'],['已记录原因',d.closed_reason]]),C.button('返回随访计划',()=>this.route('plan',d.followup_plan)));
       if(data.source_error)p.body.append(C.notice(data.source_error,true));
       const actions=C.el('div','rc-actions');p.body.append(actions);
       if(d.status==='Pending'&&(data.capabilities.can_record||data.capabilities.can_manage)){
@@ -242,7 +242,7 @@
     }
     async record(name) {
       const C=this.C,data=await this.view('rehab.followup_api.get_record',{name}),d=data.record,v=data.values,p=C.panel('实际随访联系记录',`${label(d.status)} · ${label(v.outcome)}`);this.body.replaceChildren(p.root);
-      p.body.append(C.pairs([['实际时间',v.performed_at],['记录人',d.recorded_by],['联系方式',label(v.method)],['联系对象',label(v.respondent)],['身份核对',v.identity_confirmed===true?'已核实':v.identity_confirmed===false?'未核实':'未填写'],['结论或未完成原因',v.summary],['后续处置',`${label(v.needs_action)} ${v.action_plan}`],['提前原因',v.early_reason],['系统归档时间',d.submitted_at],['弃用原因',d.discard_reason]]));
+      p.body.append(C.pairs([['实际时间',v.performed_at],['记录人',C.userName(d.recorded_by)],['联系方式',label(v.method)],['联系对象',label(v.respondent)],['身份核对',v.identity_confirmed===true?'已核实':v.identity_confirmed===false?'未核实':'未填写'],['结论或未完成原因',v.summary],['后续处置',`${label(v.needs_action)} ${v.action_plan}`],['提前原因',v.early_reason],['系统归档时间',d.submitted_at],['弃用原因',d.discard_reason]]));
       for(const question of data.snapshot.questions){const value=v.answers[question.key];p.body.append(C.el('p','',`${question.label}：${typeof value==='boolean'?(value?'是':'否'):value ?? '未回答'}`));}
       p.body.append(C.notice('记录为系统内冻结保存。多方 CA 签章尚未接通。'),C.button('返回随访任务',()=>this.route('task',d.followup_task)));
     }

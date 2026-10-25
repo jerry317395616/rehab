@@ -65,7 +65,7 @@
       for (const node of value.nodes) {
         const state = value.node_states[node.node_key], card = C.panel(node.node_label, `${stages[node.stage]} · ${node.stage === "Final" ? "第 " + node.session_number + " 次治疗后" : "第 " + node.session_number + " 次治疗前"}`);
         const req = node.required_vitals.map(k => this.options.vitals.find(v => v.key === k)?.label || k);
-        card.body.append(C.pairs([["指定评估人", `${node.assigned_to} · ${roles[node.assigned_role]}`], ["必填生命体征", req.join("、") || "按实际情况采集"], ["疼痛评估", node.require_pain ? "必须明确记录" : "按实际情况采集"], ["必需量表", node.assessment_template || "未指定"], ["节点状态", state.complete ? "已归档" : state.ready ? "已到达，待完成" : "等待治疗进度"]]));
+        card.body.append(C.pairs([["指定评估人", `${C.userName(node.assigned_to)} · ${roles[node.assigned_role]}`], ["必填生命体征", req.join("、") || "按实际情况采集"], ["疼痛评估", node.require_pain ? "必须明确记录" : "按实际情况采集"], ["必需量表", node.assessment_template || "未指定"], ["节点状态", state.complete ? "已归档" : state.ready ? "已到达，待完成" : "等待治疗进度"]]));
         for (const item of value.evaluations.filter(e => e.node_key === node.node_key)) card.body.append(C.button(`${states[item.status]} · ${item.name}`, () => this.openEvaluation(item.name)));
         if (state.can_evaluate && state.ready) card.body.append(C.button("填写节点评估", () => this.perform(async () => {
           const result = await C.api("rehab.course_api.create_evaluation", { care_course: d.name, node_key: node.node_key }); await this.renderEvaluation(result);
@@ -86,7 +86,7 @@
         const number = C.field("节点治疗序号", { type: "number", value: node.stage === "Final" ? options.remaining_sessions : node.session_number });
         number.input.min = node.stage === "Initial" ? "1" : "2"; number.input.max = String(options.remaining_sessions); number.input.step = "1";
         if (node.stage !== "Interim") number.input.readOnly = true;
-        const actor = C.field("节点评估人及角色", { value: JSON.stringify([node.assigned_to, node.assigned_role]), options: [{ value: "", label: "请选择" }, ...options.assignees.map(r => ({ value: JSON.stringify([r.name, r.role]), label: `${r.full_name} · ${roles[r.role]} · ${r.name}` }))] });
+        const actor = C.field("节点评估人及角色", { value: JSON.stringify([node.assigned_to, node.assigned_role]), options: [{ value: "", label: "请选择" }, ...options.assignees.map(r => ({ value: JSON.stringify([r.name, r.role]), label: `${r.full_name || C.userName(r.name)} · ${roles[r.role]}` }))] });
         const template = C.field("节点必需量表（可选）", { value: node.assessment_template || "", options: [{ value: "", label: "不指定量表" }, ...options.templates.map(r => r.name)] });
         grid.append(label.wrap, number.wrap, actor.wrap, template.wrap); p.body.append(C.notice(`${stages[node.stage]}：${node.stage === "Final" ? "最后一次治疗完成后评估" : "继续相应次序治疗前评估"}`), grid);
         const choices = C.el("div", "rc-actions"), required = {};
@@ -117,7 +117,7 @@
     }
     async openEvaluation(name) { return this.perform(async () => this.renderEvaluation(await this.C.api("rehab.course_api.get_evaluation", { name }))); }
     async renderEvaluation(result) {
-      const C = this.C, d = result.evaluation, node = result.node, editable = result.can_edit, box = C.panel(`${node.node_label} · ${states[d.status]}`, `${d.name} · ${d.recorded_by}`), grid = C.el("div", "rc-form-grid");
+      const C = this.C, d = result.evaluation, node = result.node, editable = result.can_edit, box = C.panel(`${node.node_label} · ${states[d.status]}`, `${d.name} · ${C.userName(d.recorded_by)}`), grid = C.el("div", "rc-form-grid");
       this.editor.replaceChildren(box.root);
       box.body.append(C.notice(`观察时间按站点时区 ${this.options.timezone} 填写。空值不代表零或正常；其他疼痛方法和无法评估须说明，不自动换算。`));
       const observed = C.field("节点实际观察时间", { type: "datetime-local", value: local(d.observed_at) }); observed.input.step = "1"; grid.append(observed.wrap);
@@ -159,7 +159,7 @@
       const actions = { course_create: "建立疗程", course_draft: "保存节点草稿", course_activate: "临床审核启用", course_hold: "开始本次执行", course_release: "释放执行位置", course_complete: "完成疗程", course_terminate: "终止疗程", evaluation_create: "建立节点评估", evaluation_save: "保存评估草稿", evaluation_submit: "确认节点评估", evaluation_cancel: "取消评估草稿" };
       box.body.append(C.button("全部流程留痕", () => frappe.set_route("List", "Rehab Course Event", { care_course: course })));
       if (data.events.length === 500) box.body.append(C.notice("此页显示前 500 项留痕，后续记录可通过全部流程留痕分页查询。"));
-      box.body.append(C.table(["操作", "人员", "时间", "说明", "节点评估"], data.events.map(r => [actions[r.action] || "疗程操作", r.actor, r.event_time, r.reason, r.evaluation]), row => row)); this.editor.replaceChildren(box.root); box.root.scrollIntoView({ block: "start" });
+      box.body.append(C.table(["操作", "人员", "时间", "说明", "节点评估"], data.events.map(r => [actions[r.action] || "疗程操作", C.userName(r.actor), r.event_time, r.reason, r.evaluation]), row => row)); this.editor.replaceChildren(box.root); box.root.scrollIntoView({ block: "start" });
     }); }
   }
   window.RehabCourses = RehabCourses;

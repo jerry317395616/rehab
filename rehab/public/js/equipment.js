@@ -83,7 +83,7 @@
       const plans = C.panel("巡检计划", "到期未完成合格巡检将阻止相关时段排程和执行。清单版本及检查结果留档。");
       if (d.can_manage) plans.body.append(C.button("新增巡检计划", () => this.plan(), true));
       for (const plan of d.plans) {
-        const item = C.panel(`${plan.plan_title} · ${label(plan.status)}`, `责任人 ${plan.assigned_to} · 每 ${plan.interval_days} 天 · 下次应检 ${plan.next_due}`);
+        const item = C.panel(`${plan.plan_title} · ${label(plan.status)}`, `责任人 ${C.userName(plan.assigned_to)} · 每 ${plan.interval_days} 天 · 下次应检 ${plan.next_due}`);
         item.body.append(C.pairs([["规范依据", plan.reference]]));
         if (plan.can_inspect) item.body.append(C.button("登记巡检", () => this.inspect(plan), true));
         if (d.can_manage && plan.status === "Active") item.body.append(C.button("停用计划", () => this.reasonDialog("停用巡检计划", async value => this.perform(name, async () => { await C.api("rehab.equipment_api.retire_plan", { name: plan.name, expected_modified: plan.modified, reason: value.reason }); await this.load(name); }), false)));
@@ -98,7 +98,7 @@
       holds.body.append(C.button("全部停用记录", () => frappe.set_route("List", "Rehab Equipment Hold", { resource: name })));
       this.body.append(holds.root);
       const records = C.panel("巡检记录", "展示最近 30 条，完整记录可分页查询。");
-      records.body.append(C.table(["实际巡检时间", "巡检人", "结果", "查看"], d.inspections, row => [row.performed_at, row.performed_by, label(row.result), C.button("逐项结果", () => this.viewInspection(row.name))]), C.button("全部巡检记录", () => frappe.set_route("List", "Rehab Equipment Inspection", { resource: name })));
+      records.body.append(C.table(["实际巡检时间", "巡检人", "结果", "查看"], d.inspections, row => [row.performed_at, C.userName(row.performed_by), label(row.result), C.button("逐项结果", () => this.viewInspection(row.name))]), C.button("全部巡检记录", () => frappe.set_route("List", "Rehab Equipment Inspection", { resource: name })));
       this.body.append(records.root);
       const report = C.panel("设备使用统计", "按预约占用及实际完成分别统计，遵守治疗任务与原生治疗记录权限。");
       const start = C.field("统计开始", { type: "datetime-local", value: `${frappe.datetime.get_today().slice(0, 7)}-01T00:00` }), end = C.field("统计结束（不含）", { type: "datetime-local", value: local(frappe.datetime.now_datetime()) });
@@ -153,7 +153,7 @@
       const C = this.C, name = this.data.resource.name;
       await this.perform(name, async () => {
         const v = await C.api("rehab.equipment_api.get_inspection", { name: id });
-        const p = C.panel(`${label(v.result)} · ${v.performed_at}`, `巡检人 ${v.performed_by} · ${v.name}`), schema = JSON.parse(v.schema_snapshot), answers = JSON.parse(v.answers_json);
+        const p = C.panel(`${label(v.result)} · ${v.performed_at}`, `巡检人 ${C.userName(v.performed_by)} · ${v.name}`), schema = JSON.parse(v.schema_snapshot), answers = JSON.parse(v.answers_json);
         p.body.append(C.table(["巡检项目", "结果", "说明"], schema, row => [row.label, { Pass: "合格", Fail: "不合格", NA: "不适用" }[answers[row.key].result], answers[row.key].note]), C.pairs([["补充说明", v.notes]]), C.button("收起", () => this.editor.replaceChildren())); this.editor.replaceChildren(p.root); p.root.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     }

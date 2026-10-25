@@ -114,7 +114,7 @@
       const p = C.panel(`${states[d.status]} · ${d.name}`, proof);
       p.body.append(C.notice(v.basis), C.pairs([['机构', d.company], ['日期', `${d.starts_on} 至 ${d.ends_on}`], ['时区', v.timezone], ['求解用时', `${v.solver.seconds || 0} 秒`], ['最优性差距', v.solver.gap === undefined ? '—' : `${(v.solver.gap * 100).toFixed(2)}%（原始方案）`], ['保存时间', d.applied_at]]));
       for (const row of v.diagnostics) p.body.append(C.notice(`${row.rehab_order}：${row.reason}`, true));
-      const table=C.table(['患者 / 项目', '时段', '人员 / 治疗组', '场地 / 设备', '操作'], v.assignments, row => [`${row.patient_name}\n${row.therapy_type}`, `${String(row.starts_at).slice(0,10)}\n${String(row.starts_at).slice(11,16)} 至 ${String(row.ends_at).slice(11,16)}`, `${row.assigned_to_label || row.assigned_to}\n${row.team_label || '未分组'}`, `${row.room_label || row.room}\n${row.equipment_label || '不需要设备'}`, v.can_edit ? C.button('手动调整', () => this.adjust(row)) : '—']);
+      const table=C.table(['患者 / 项目', '时段', '人员 / 治疗组', '场地 / 设备', '操作'], v.assignments, row => [`${row.patient_name}\n${row.therapy_type}`, `${String(row.starts_at).slice(0,10)}\n${String(row.starts_at).slice(11,16)} 至 ${String(row.ends_at).slice(11,16)}`, `${row.assigned_to_label || C.userName(row.assigned_to)}\n${row.team_label || '未分组'}`, `${row.room_label || row.room}\n${row.equipment_label || '不需要设备'}`, v.can_edit ? C.button('手动调整', () => this.adjust(row)) : '—']);
       table.classList.add('rc-optimizer-assignments');p.body.append(table);
       if (v.can_edit) {
         const ack = C.field('已核对全部医嘱、次数、人员、时段及资源，确认一次性保存', { type: 'checkbox' }), feasible = C.field('接受尚未证明最优的可行方案', { type: 'checkbox' });
@@ -124,7 +124,7 @@
       if (this.options.can_plan && !['Applied', 'Cancelled'].includes(d.status)) p.body.append(C.button('取消此方案', () => this.cancel()));
       if (v.tasks.length) p.body.append(C.notice('本方案已保存，以上保留保存时安排；后续改期、转派和执行以当前治疗任务为准。'), C.button('查看已创建治疗任务', () => frappe.set_route('List', 'Rehab Treatment Task', { name: ['in', v.tasks] })));
       this.content.append(p.root);
-      if (v.history.length) { const h = C.panel('人工调整留痕', '保留原始算法结果及每次人工调整原因。'); h.body.append(C.table(['时间', '调整人', '原因', '调整项数'], v.history, row => [row.at, row.actor, row.reason, row.changes.length])); this.content.append(h.root); }
+      if (v.history.length) { const h = C.panel('人工调整留痕', '保留原始算法结果及每次人工调整原因。'); h.body.append(C.table(['时间', '调整人', '原因', '调整项数'], v.history, row => [row.at, C.userName(row.actor), row.reason, row.changes.length])); this.content.append(h.root); }
     }
     async adjust(row) {
       const C = this.C, d = this.data.run;

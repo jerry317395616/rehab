@@ -51,7 +51,7 @@
     detail(data){
       this.body.replaceChildren();const a=data.article,c=data.content,box=panel(a.title,'知识资料按版本审核。用于个人诊疗时，仍须结合当前评估、医嘱和临床判断。');
       box.body.append(pairs([['用途',label(a.audience)],['机构',a.company],['版本',a.version],['状态',label(a.status)],['分类',a.category],['功能障碍',a.impairment],
-        ['作者',a.created_by],['最近编辑人',a.last_edited_by],['指定审核人',a.reviewer],['审核时间',a.reviewed_at],['复审日期',a.review_due_on],['允许患者公开页展示',a.public_access?'是':'否']]));
+        ['作者',C.userName(a.created_by)],['最近编辑人',C.userName(a.last_edited_by)],['指定审核人',C.userName(a.reviewer)],['审核时间',a.reviewed_at],['复审日期',a.review_due_on],['允许患者公开页展示',a.public_access?'是':'否']]));
       if(data.review_overdue)box.body.append(notice('已到复审期限：公开宣教页已停止展示，请建立新版本并完成复审。',true));
       if(a.status==='Superseded'||a.status==='Withdrawn'||a.status==='Discarded')box.body.append(notice('此版本用于历史追溯，请查阅当前有效发布版本。'));
       const actions=el('div','rc-actions');if(data.can_edit)actions.append(button('编辑草稿',()=>this.go('edit',a.name)));
@@ -71,7 +71,7 @@
       }
       box.body.append(el('h4','','操作记录'),this.events(data.history),button('查看全部操作历史',()=>{this.historyPage=1;this.go('history',a.name);}));this.body.append(box.root);
     }
-    events(rows){return table(['操作','人员','时间','说明'],rows,r=>[label(r.action),r.actor,r.event_time,r.reason]);}
+    events(rows){return table(['操作','人员','时间','说明'],rows,r=>[label(r.action),C.userName(r.actor),r.event_time,r.reason]);}
     history(name,data){this.body.replaceChildren();const box=panel('知识操作历史','逐页查看建立、编辑、素材、审核、发布和撤回记录。');box.body.append(button('返回知识资料',()=>this.go('article',name)),this.events(data.events));
       const nav=el('div','rc-actions');if(data.page>1)nav.append(button('较新记录',()=>{this.historyPage--;this.show();}));if(data.has_more)nav.append(button('较早记录',()=>{this.historyPage++;this.show();}));box.body.append(nav);this.body.append(box.root);}
     editor(data=null,copy=false,materials=[]){
