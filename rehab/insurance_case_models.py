@@ -5,6 +5,7 @@ from frappe.model.document import Document
 from rehab.screening_rules import operation
 from rehab.followup_models import same
 from rehab.insurance_case_rules import SCOPE,CASE,normalize_scope,normalize_case,episode_key,canonical,digest
+from rehab.insurance_coverage_rules import mutation_fields
 
 
 class ApplicabilityDocument(Document):
@@ -28,10 +29,9 @@ class ApplicabilityDocument(Document):
         if not old:
             if self.status!='Draft' or self.created_by!=frappe.session.user or self.last_edited_by!=frappe.session.user or self.reviewed_at:frappe.throw('须从实际登记的未审核草稿开始。')
         else:
-            mutable={'status','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','withdraw_reason'}
-            if old.status=='Draft':mutable|=fields-{'company','patient','episode_type','episode'}|{'content_json','content_digest','source_json','source_digest','last_edited_by'}
+            try:mutable=mutation_fields(old.status,self.status,accepted,(fields-{'company','patient','episode_type','episode'})|{'content_json','content_digest','source_json','source_digest','last_edited_by'})
+            except ValueError as e:frappe.throw(str(e))
             same(self,old,mutable)
-            if self.status not in {'Draft':{'Draft','Pending Review'},'Pending Review':{accepted,'Rejected','Withdrawn'},accepted:{'Withdrawn'}}.get(old.status,set()):frappe.throw('医保适用记录状态转换无效。')
         if self.status=='Pending Review' and (not self.reviewer or self.reviewer in (self.created_by,self.last_edited_by) or not self.submitted_at):frappe.throw('须指定另一名独立审核人。')
         if self.status in (accepted,'Rejected'):
             if not old or old.status!='Pending Review' or self.reviewed_by!=self.reviewer or self.reviewed_by!=frappe.session.user or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.review_note or not self.reviewed_at:frappe.throw('须由指定独立审核人记录本次实际依据。')

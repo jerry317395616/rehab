@@ -146,8 +146,8 @@ def case_sources(value,user=None,active=False,service_on=None):
         snapshot['plan']=plan
     if active:
         if p['docstatus']!='1' or payor['disabled']=='1':frappe.throw('须使用已提交的有效保单及启用的原生支付方。')
-        # Native policy.date is merely a registration date, not a verified
-        # benefit start. The hospital explicitly attests this case's interval.
+        # Native policy.date is not declared as a verified benefit start.
+        # The hospital explicitly attests this case's benefit interval.
         if not p['policy_expiry_date'] or day(value['valid_to'])>day(p['policy_expiry_date']):frappe.throw('分类期间超出原生保单有效期或有效期不明确。')
         if contract['docstatus']!='1' or contract['is_active']!='1' or not contract['start_date'] or not contract['end_date'] or day(value['valid_from'])<day(contract['start_date']) or day(value['valid_to'])>day(contract['end_date']):frappe.throw('须核对已提交、启用且覆盖本次期间的原生支付方合同。')
         directory(bindings[0],value['company'],service_on or value['valid_from'],user)

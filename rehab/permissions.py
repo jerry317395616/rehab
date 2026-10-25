@@ -4,6 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
+    if doc.get('share_doctype')=='Rehab Insurance Coverage Link':
+        frappe.throw('项目保障关联仅通过受控入口按当前原生来源权限访问，不能额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Insurance Scope','Rehab Insurance Case'):
         frappe.throw('医保适用分类仅通过受控入口按当前原生就诊及机构权限访问，不能额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Insurance Policy','Rehab Insurance Credential','Rehab Insurance Event'):

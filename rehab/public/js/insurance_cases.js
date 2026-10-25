@@ -19,9 +19,10 @@
         const bar=el('div','rc-actions');this.companyPicker=this.nativePicker('资费核对机构','Company',this.company||'',v=>this.company=v);this.patientPicker=this.patientField('本次患者',this.patient||'',()=>this.companyPicker.get(),v=>this.patient=v);
         bar.append(this.companyPicker.wrap,this.patientPicker.wrap,button('患者本次资费分类',()=>this.go()),button('机构适用配置',()=>this.go('scopes')),button('医保目录与规则',()=>frappe.set_route('rehab-insurance')));
         if(options.can_create)bar.append(button('新建机构适用版本',()=>this.go('new-scope')),button('登记本次资费分类',()=>this.go('new-case')));
-        this.root.prepend(bar,notice('此入口记录院方核对的适用范围及资费分类。项目保障、实时诊疗核验和医保联网审批尚未启用。'));
+        this.root.prepend(bar,notice('此入口记录院方核对的适用范围、资费分类和项目保障关联。原生余额供核对，实时诊疗核验、额度占用和医保联网审批尚未启用。'));
         const [,view,name]=frappe.get_route();
-        if(view==='new-scope'||view==='new-case'){if(!options.can_create)throw Error('当前岗位不能登记配置草稿。');this.editor(view==='new-scope'?'scope':'case');}
+        if(['coverage','coverage-record','new-coverage'].includes(view)){if(!this.coverage)this.coverage=new window.RehabInsuranceCoverage(this);await this.coverage.show(view,name,seq);}
+        else if(view==='new-scope'||view==='new-case'){if(!options.can_create)throw Error('当前岗位不能登记配置草稿。');this.editor(view==='new-scope'?'scope':'case');}
         else if(view==='scope'||view==='case')await this.detail(view,name,seq);
         else await this.list(view==='scopes'?'scope':'case',seq);
       }catch(e){if(this.current(seq))this.message.replaceChildren(notice(errorMessage(e),true));}
@@ -46,6 +47,7 @@
       if(kind==='scope'){box.body.append(pairs([['实际机构核对依据',c.source_reference],['院方复核截止',c.review_due_on]]),table(['原生支付方','实际统筹地区','目录系列记录'],c.bindings,r=>[r.payor,r.jurisdiction,r.policy_anchor]));if(!c.bindings.length)box.body.append(notice('本版没有医保目录映射，医保分类无法通过核对；自费分类仍须独立核对实际来源。'));}
       else box.body.append(pairs([['患者',c.patient],['原生就诊类型',label(c.episode_type)],['原生就诊记录',c.episode],['机构适用配置',c.scope],['院方资费分类',label(c.mode)],['实际统筹地区',c.jurisdiction],['原生患者保单',c.insurance_policy],['原生支付方合同',c.contract],['本次分类及期间依据',c.reference]]),notice('资费分类核对不代表项目保障已获批准；本记录不授权治疗或生成费用。'));
       if(kind==='case'){const day=field('待核对的实际服务日期',{type:'date'}),preview=el('div');box.body.append(day.wrap,button('核对服务日期适用版本',()=>this.perform(async()=>{const r=await api('preview_applicability',{company:c.company,patient:c.patient,episode_type:c.episode_type,episode:c.episode,service_on:day.input.value});if(!this.current(seq))return;preview.replaceChildren(pairs([['本服务日资费分类',label(r.mode)],['实际分类版本',r.case_name+' / '+r.case_version],['实际适用目录版本',r.policy_name?r.policy_name+' / '+r.policy_version:'自费分类无医保目录判定']]),notice('本次仅核对资费分类及目录版本，未进行诊疗或医保项目合规判定。'));})),preview);}
+      if(kind==='case')box.body.append(button('本次项目保障关联',()=>this.go('coverage',d.name)));
       if(data.can_edit)box.body.append(button('修改未提交草稿',()=>this.editor(kind,data)));
       if(this.options.can_create)box.body.append(button('以本版建立新的分类版本',()=>this.editor(kind,data,true)));
       if(data.can_submit){const who=field('指定资费独立审核人账号'),yes=ack('已实际核对原生来源、资费分类及适用期间');box.body.append(who.wrap,yes.wrap,button('申请独立核对',()=>this.perform(async()=>{await api('submit_'+kind,{name:d.name,expected_modified:d.modified,reviewer:who.input.value,confirmed:yes.input.checked});this.go(kind,d.name);}),true));}

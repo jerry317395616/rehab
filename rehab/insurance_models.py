@@ -6,6 +6,7 @@ from rehab.screening_rules import operation
 from rehab.followup_models import same
 from rehab.insurance_rules import POLICY,CREDENTIAL,EVENT,canonical,digest,normalize_policy,normalize_credential
 from rehab.insurance_case_rules import SCOPE,CASE
+from rehab.insurance_coverage_rules import LINK,mutation_fields
 
 
 class InsuranceDocument(Document):
@@ -17,7 +18,7 @@ class InsuranceDocument(Document):
     def validate(self):
         self.guard();old=self.get_doc_before_save()
         if self.doctype==EVENT:
-            if old or self.actor!=frappe.session.user or self.reference_doctype not in (POLICY,CREDENTIAL,SCOPE,CASE):frappe.throw('医保事件只能按实际操作追加。')
+            if old or self.actor!=frappe.session.user or self.reference_doctype not in (POLICY,CREDENTIAL,SCOPE,CASE,LINK):frappe.throw('医保事件只能按实际操作追加。')
             parent=frappe.get_doc(self.reference_doctype,self.reference_name)
             if self.company!=parent.company or self.content_digest!=parent.content_digest:frappe.throw('医保事件与原始机构或版本不一致。')
             return
@@ -32,11 +33,9 @@ class InsuranceDocument(Document):
         if not old:
             if self.status!='Draft' or self.created_by!=frappe.session.user or self.last_edited_by!=frappe.session.user or self.reviewed_at:frappe.throw('须从未审核的实际登记草稿建立。')
         else:
-            mutable={'status','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','withdraw_reason'}
-            if old.status=='Draft':mutable|={'content_json','content_digest','source_json','source_digest','title','valid_from','valid_to','review_due_on','verification_reference','last_edited_by'}
+            try:mutable=mutation_fields(old.status,self.status,accepted,{'content_json','content_digest','source_json','source_digest','title','valid_from','valid_to','review_due_on','verification_reference','last_edited_by'})
+            except ValueError as e:frappe.throw(str(e))
             same(self,old,mutable)
-            allowed={'Draft':{'Draft','Pending Review'},'Pending Review':{accepted,'Rejected','Withdrawn'},accepted:{'Withdrawn'}}
-            if self.status not in allowed.get(old.status,set()):frappe.throw('医保配置状态转换无效。')
         if self.status=='Pending Review':
             if not self.reviewer or self.reviewer in (self.created_by,self.last_edited_by) or not self.submitted_at:frappe.throw('须指定与登记人和最近修改人不同的独立审核人。')
         if self.status in (accepted,'Rejected'):

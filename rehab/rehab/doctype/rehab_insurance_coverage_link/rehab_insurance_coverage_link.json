@@ -1,0 +1,254 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Coverage Link",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "company",
+  "status",
+  "created_by",
+  "last_edited_by",
+  "reviewer",
+  "submitted_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "withdraw_reason",
+  "content_json",
+  "content_digest",
+  "source_json",
+  "source_digest",
+  "request_key",
+  "request_digest",
+  "patient",
+  "insurance_case",
+  "therapy_type",
+  "coverage",
+  "billing_uom",
+  "currency",
+  "valid_from",
+  "valid_to",
+  "reference",
+  "family",
+  "version",
+  "version_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nPending Review\nVerified\nRejected\nWithdrawn",
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "登记人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "last_edited_by",
+   "label": "最近修改人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定独立审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "提交审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "实际审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "实际审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "实际审核或拒绝依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "withdraw_reason",
+   "label": "停用依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "冻结配置",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "配置摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "原生来源快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "原始请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "insurance_case",
+   "label": "已核对资费分类",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Insurance Case",
+   "reqd": 1
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "原生治疗项目",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Therapy Type",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "coverage",
+   "label": "原生患者保障单",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient Insurance Coverage",
+   "reqd": 1
+  },
+  {
+   "fieldname": "billing_uom",
+   "label": "原生计量单位",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "fieldname": "currency",
+   "label": "保障价目表币种",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Currency",
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "关联适用开始",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_to",
+   "label": "关联适用结束",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference",
+   "label": "就诊项目、计量与币种核对依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "项目关联系列",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "系列版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}
