@@ -55,6 +55,17 @@ def get_link(name):return result(read(name))
 
 
 @frappe.whitelist(methods=['POST'])
+def get_ledger(name,page_number=1):
+    d=read(name);p=checked(page,page_number);value=checked(normalize_link,d.content_json)
+    source,_,_=collect(value)
+    if not source['price_list']:frappe.throw('原生保障单缺少实际价目表及币种来源，不能按声明币种完成收费对账。')
+    from rehab.insurance_ledger_sources import read_pool
+    report,rows=read_pool(value)
+    return dict(ledger=report,rows=rows[(p-1)*20:p*20],page=p,has_more=len(rows)>p*20,association_status=d.status,association_source_current=digest(source)==d.source_digest,
+        billing_uom=value['billing_uom'],currency=value['currency'])
+
+
+@frappe.whitelist(methods=['POST'])
 def get_links(insurance_case,page_number=1):
     p=checked(page,page_number);c=read_case(CASE,insurance_case)
     headers=HEADERS-{'reference'}

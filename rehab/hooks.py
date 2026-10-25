@@ -150,9 +150,13 @@ doc_events = {
         "before_rename": "rehab.scheduling_api.protect_completed_session",
         "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],
     },
+    "Journal Entry": {"before_validate":"rehab.billing_returns.classify_native_insurance_credit"},
     "Sales Invoice": {
-        "validate": "rehab.guards.validate_sales_invoice",
-        "before_submit": "rehab.guards.validate_sales_invoice",
+        "before_validate": "rehab.billing_returns.normalize_original_insurance",
+        "validate": ["rehab.guards.validate_sales_invoice","rehab.billing_returns.calculate_return_totals"],
+        "before_submit": ["rehab.guards.validate_sales_invoice","rehab.billing_returns.prepare_native_return"],
+        "on_submit": "rehab.billing_returns.refresh_native_return_markers",
+        "on_cancel": "rehab.billing_returns.refresh_native_return_markers",
     },
 }
 
