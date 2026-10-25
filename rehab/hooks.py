@@ -27,6 +27,7 @@ doctype_js.update({'Rehab Followup '+name:'public/js/followup_forms.js' for name
 doctype_js.update({name: 'public/js/alert_forms.js' for name in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event')})
 doctype_js.update({name: 'public/js/knowledge_forms.js' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')})
 doctype_js.update({name: 'public/js/protocol_forms.js' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')})
+doctype_js.update({name: 'public/js/screening_forms.js' for name in ('Rehab Screening Rule', 'Rehab Screening Case', 'Rehab Screening Event', 'Rehab Screening Batch')})
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
@@ -34,6 +35,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{'Rehab Screening '+name:'rehab.screening_permissions.'+method for name,method in (('Rule','rule_query'),('Case','case_query'),('Event','event_query'),('Batch','batch_query'))},
     'Rehab Protocol': 'rehab.protocol_permissions.query',
     'Rehab Protocol Use': 'rehab.protocol_permissions.use_query',
     'Rehab Protocol Event': 'rehab.protocol_permissions.event_query',
@@ -64,6 +66,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{'Rehab Screening '+name:'rehab.screening_permissions.permission' for name in ('Rule','Case','Event','Batch')},
     **{name: 'rehab.protocol_permissions.permission' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')},
     'File':'rehab.knowledge_permissions.file_permission',
     **{name:'rehab.knowledge_permissions.permission' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')},
@@ -87,7 +90,7 @@ has_permission = {
     "Rehab Order Event": "rehab.permissions.event_permission",
 }
 
-scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick']}}
+scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick']}}
 
 doc_events = {
     'Rehab Order': {'validate': 'rehab.protocol_api.validate_order_provenance'},

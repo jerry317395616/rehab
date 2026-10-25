@@ -1,0 +1,176 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Screening Case",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "rule",
+  "patient",
+  "company",
+  "inpatient_record",
+  "recipient",
+  "status",
+  "source_digest",
+  "source_vital",
+  "case_key",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "review_digest",
+  "batch"
+ ],
+ "fields": [
+  {
+   "fieldname": "rule",
+   "label": "规则版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Screening Rule",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "inpatient_record",
+   "label": "来源住院号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Inpatient Record",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient",
+   "label": "站内收件人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "复核状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "New\nConfirmed\nDismissed\nAssigned",
+   "reqd": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "首次匹配依据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "source_vital",
+   "label": "首次来源体征",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Vital Signs",
+   "hidden": 1
+  },
+  {
+   "fieldname": "case_key",
+   "label": "规则住院唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "复核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "复核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "复核意见",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_digest",
+   "label": "复核依据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "batch",
+   "label": "评估分派批次",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Screening Batch"
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

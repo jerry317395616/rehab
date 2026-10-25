@@ -1,0 +1,403 @@
+"""Reviewed early rehabilitation screening, inbox, and atomic assessment dispatch."""
+import csv
+import io
+import json
+import uuid
+from functools import wraps
+from datetime import datetime
+import frappe
+from frappe.exceptions import QueryTimeoutError, QueryDeadlockError
+from frappe.utils import now_datetime, today
+from rehab.assessment_rules import digest
+from rehab.assessment_api import _visible_link, assign_assessments, _read_task, _public_task
+from rehab.knowledge_permissions import staff, reviewer
+from rehab.permissions import is_manager
+from rehab.protocol_api import checked, actor_lock, request_key, version
+from rehab.protocol_permissions import fields_allowed, ASSIGNMENT_FIELDS
+from rehab.screening_rules import RULE, CASE, EVENT, BATCH, normalize, canonical, text, evaluate, screening_operation
+from rehab.screening_sources import facts, allowed, admission_scope
+from rehab.screening_permissions import permission
+
+RFIELDS = ['name','title','company','family','version','status','recipient','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','modified']
+CFIELDS = ['name','rule','patient','company','inpatient_record','recipient','status','source_digest','source_vital','reviewed_by','reviewed_at','review_note','review_digest','batch','modified','creation']
+
+
+def access():
+    if not staff():frappe.throw('当前账号不能访问康复筛查。',frappe.PermissionError)
+
+
+def can_write():
+    return staff() and (is_manager() or reviewer())
+
+
+def can_assign():
+    return staff() and (is_manager() or 'Rehab Physician' in frappe.get_roles())
+
+
+def save(doc, action):
+    with screening_operation(action):
+        doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
+    return doc
+
+
+def atomic(fn):
+    """Also roll back partial changes when an internal server caller catches errors."""
+    @wraps(fn)
+    def run(*args,**kwargs):
+        point='rehab_screen_'+uuid.uuid4().hex[:16];frappe.db.savepoint(point)
+        try:return fn(*args,**kwargs)
+        except Exception as error:
+            try:frappe.db.rollback(save_point=point)
+            except Exception:frappe.db.rollback()
+            if isinstance(error,(QueryTimeoutError,QueryDeadlockError)):
+                frappe.throw('当前记录正被其他操作处理，本次操作已回滚，请刷新后重试。')
+            raise
+    return run
+
+
+def read(dt, name, lock=False):
+    access();name=checked(text,name,'编号')
+    if lock:frappe.db.sql(f'select name from `tab{dt}` where name=%s for update nowait',(name,))
+    doc=frappe.get_doc(dt,name,for_update=lock);doc.check_permission('read')
+    if not permission(doc,'read'):frappe.throw('无权读取筛查记录及原始依据。',frappe.PermissionError)
+    projected={RULE:set(RFIELDS)|{'content_json'},CASE:set(CFIELDS),EVENT:{'actor','action','reason','event_time','source_digest'}}.get(dt)
+    if projected and not fields_allowed(dt,projected-{'name','modified','creation'}):frappe.throw('当前账号不能读取筛查工作台需要的全部记录字段。',frappe.PermissionError)
+    return doc
+
+
+def event(rule,action,reason,case=None,source_digest=None,source=None):
+    save(frappe.get_doc(dict(doctype=EVENT,rule=rule.name,screening_case=case.name if case else None,actor=frappe.session.user,
+        action=action,reason=reason,event_time=now_datetime(),source_digest=digest(source) if source else source_digest or rule.content_digest,
+        source_json=canonical(source) if source else None,source_vital=(source.get('vital') or {}).get('name') if source else None)),'event')
+
+
+def active(rule, at=None):
+    return rule.status=='Published' and json.loads(rule.content_json)['review_due_on'] >= str((at or now_datetime()).date())
+
+
+def validate_content(content,company):
+    value=checked(normalize,content)
+    if not _visible_link('Company',company):frappe.throw('无权读取机构。',frappe.PermissionError)
+    for name in value['diagnoses']:
+        if not _visible_link('Diagnosis',name):frappe.throw('无权读取所选诊断，请先核对诊断字典权限。',frappe.PermissionError)
+    recipient=value['recipient']
+    if not staff(recipient) or not _visible_link('Company',company,recipient) or not allowed(value,recipient) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles(recipient)):
+        frappe.throw('收件人须为已启用、可读本机构及所需原始字段的康复医护系统账号。')
+    return value
+
+
+def rule_result(doc):
+    return dict(rule={k:doc.get(k) for k in RFIELDS},content=json.loads(doc.content_json),
+                can_edit=doc.status=='Draft' and can_write() and (is_manager() or doc.created_by==frappe.session.user),
+                can_review=doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
+                can_withdraw=doc.status=='Published' and can_write(),can_copy=can_write(),active=active(doc))
+
+
+@frappe.whitelist()
+def get_options(company=None):
+    access()
+    users=[]
+    if company:
+        if not _visible_link('Company',company):frappe.throw('无权读取机构。',frappe.PermissionError)
+        for user in frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],limit_page_length=5000):
+            if staff(user.name) and _visible_link('Company',company,user.name):
+                user['can_review']=reviewer(user.name);users.append(user)
+    return dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),users=users,can_write=can_write(),can_review=reviewer(),can_assign=can_assign())
+
+
+@frappe.whitelist()
+def get_rules(company=None,status=None,page=1):
+    access();page=checked(int,page)
+    if not 1<=page<=10000:frappe.throw('页码无效。')
+    filters={}
+    if company:filters['company']=company
+    if status:
+        if status not in ('Draft','In Review','Published','Superseded','Withdrawn'):frappe.throw('规则状态无效。')
+        filters['status']=status
+    rows=frappe.get_list(RULE,filters=filters,fields=RFIELDS,order_by='modified desc,name desc',limit_start=(page-1)*20,limit_page_length=21)
+    return dict(rules=rows[:20],page=page,has_more=len(rows)>20)
+
+
+@frappe.whitelist()
+def get_rule(name):return rule_result(read(RULE,name))
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def create_rule(company,content,request_id,copy_from=None):
+    access()
+    if not can_write():frappe.throw('仅康复管理者或临床审核医师可以维护规则。',frappe.PermissionError)
+    actor_lock();value=validate_content(content,company);key=request_key('screening-rule',request_id)
+    payload=digest([company,value,copy_from]);old=frappe.db.get_value(RULE,{'request_key':key},['name','request_digest'],as_dict=True)
+    if old:
+        if old.request_digest!=payload:frappe.throw('请求编号已用于其他规则。')
+        return get_rule(old.name)
+    family=uuid.uuid4().hex;revision=1
+    if copy_from:
+        source=read(RULE,copy_from,True)
+        if source.company!=company:frappe.throw('规则版本不能跨机构。')
+        frappe.db.sql(f'select name from `tab{RULE}` where family=%s and version=1 for update nowait',(source.family,))
+        family=source.family
+        revision=1+max(frappe.db.sql(f'select version from `tab{RULE}` where family=%s for update',(family,)),default=(0,))[0]
+    doc=save(frappe.get_doc(dict(doctype=RULE,title=value['title'],company=company,family=family,version=revision,version_key=digest([company,family,revision]),
+        status='Draft',recipient=value['recipient'],content_json=canonical(value),content_digest=digest(value),created_by=frappe.session.user,last_edited_by=frappe.session.user,
+        request_key=key,request_digest=payload)),'create')
+    event(doc,'Created','建立独立规则草稿。');return rule_result(doc)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def update_rule(name,expected_modified,content):
+    actor_lock();doc=read(RULE,name,True);version(doc,expected_modified)
+    if not rule_result(doc)['can_edit']:frappe.throw('当前规则不可编辑。',frappe.PermissionError)
+    value=validate_content(content,doc.company);doc.update(dict(title=value['title'],recipient=value['recipient'],content_json=canonical(value),content_digest=digest(value),last_edited_by=frappe.session.user))
+    save(doc,'edit');event(doc,'Edited','修改草稿，未发布。');return rule_result(doc)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def change_rule(name,expected_modified,action,reason,assigned_reviewer=None,confirmed=False):
+    from rehab.knowledge_rules import confirmation
+    actor_lock();doc=read(RULE,name,True);version(doc,expected_modified);reason=checked(text,reason,'审核说明',2000)
+    frappe.db.sql(f'select name from `tab{RULE}` where family=%s and version=1 for update nowait',(doc.family,))
+    caps=rule_result(doc)
+    if action=='submit' and caps['can_edit']:
+        if assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not _visible_link('Company',doc.company,assigned_reviewer):frappe.throw('须指定不同于作者和编辑人的临床审核人。')
+        doc.status='In Review';doc.reviewer=assigned_reviewer
+    elif action in ('publish','return') and caps['can_review']:
+        if action=='publish':
+            if not checked(confirmation,confirmed,'临床审核确认'):frappe.throw('须明确确认规则、适用人群和建议已完成院内临床核对。')
+            value=validate_content(doc.content_json,doc.company)
+            if value['review_due_on']<today():frappe.throw('规则复审日期已过。')
+            # Company current-read lock serializes competing publications of the family.
+            frappe.db.sql('select name from tabCompany where name=%s for update nowait',(doc.company,))
+            for row in frappe.db.sql(f'select name from `tab{RULE}` where family=%s and status=%s for update',(doc.family,'Published'),as_dict=True):
+                prior=frappe.get_doc(RULE,row.name,for_update=True);prior.status='Superseded';prior.active_key=None;save(prior,'transition');event(prior,'Superseded','同系列新版本发布。')
+            doc.status='Published';doc.active_key=digest([doc.company,doc.family]);doc.reviewed_by=frappe.session.user;doc.reviewed_at=now_datetime()
+        else:doc.status='Draft';doc.reviewer=None
+    elif action=='withdraw' and caps['can_withdraw']:
+        doc.status='Withdrawn';doc.active_key=None
+    else:frappe.throw('当前账号或状态不允许此规则操作。',frappe.PermissionError)
+    doc.review_note=reason;save(doc,'transition');event(doc,action,reason);return rule_result(doc)
+
+
+def rules_for(company):
+    rows=frappe.get_list(RULE,filters={'company':company,'status':'Published'},fields=['name'],limit_page_length=101)
+    if len(rows)>100:frappe.throw('当前机构启用规则超过 100 条，请缩小规则配置后重试。')
+    visible=[];unavailable=0
+    for row in rows:
+        doc=read(RULE,row.name)
+        if active(doc):
+            if allowed(json.loads(doc.content_json)):visible.append(doc)
+            else:unavailable+=1
+    return visible,unavailable
+
+
+def inspect(admission,doc,at=None,source=None):
+    content=json.loads(doc.content_json);source=source if source is not None else facts(admission,content)
+    if source['company']!=doc.company:frappe.throw('住院机构与筛查规则机构不一致。')
+    match=checked(evaluate,content,source,at or now_datetime())
+    if not source['current']:match.update(state='Closed',missing=['当前患者住院关联或状态已变更'])
+    return dict(source=source,source_digest=digest(source),match=match,active=active(doc,at))
+
+
+def recipient_ready(doc,source):
+    user=doc.recipient;value=json.loads(doc.content_json)
+    links=[('Inpatient Record',source['admission']),('Patient',source['patient']),('Company',source['company']),('Medical Department',source['department'])]
+    if source['vital']:links.append(('Vital Signs',source['vital']['name']))
+    if not staff(user) or not allowed(value,user) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles(user)) or any(name and not _visible_link(dt,name,user) for dt,name in links):
+        frappe.throw('指定收件人已停用或不能读取本次临床来源，请先由管理者修订规则收件人。')
+
+
+def projection(company,department,offset,limit,at,rules,unavailable):
+    # Base scope deliberately has no age/vital predicates, so missing evidence is visible.
+    base=dict(age_min=None,age_max=None,vitals=[])
+    scope=admission_scope(base)
+    conditions="si.company=%s and si.docstatus!=2 and si.status in ('Admitted','Discharge Scheduled') and si.name in ("+scope+")"
+    values=[company]
+    if department:conditions+=' and si.medical_department=%s';values.append(department)
+    rows=frappe.db.sql('select si.name from `tabInpatient Record` si where '+conditions+' order by si.name limit %s offset %s',values+[limit,offset],as_dict=True)
+    results=[]
+    for row in rows:
+        source=facts(row.name,base)
+        if not source['current']:continue
+        matches=[];sources={(False,()):source}
+        for rule in rules:
+            value=json.loads(rule.content_json)
+            key=(value['age_min'] is not None or value['age_max'] is not None,tuple(r['field'] for r in value['vitals']))
+            if key not in sources:sources[key]=facts(row.name,value)
+            checked_source=inspect(row.name,rule,at,source=sources[key])
+            matches.append(dict(rule=rule.name,title=rule.title,version=rule.version,source_digest=checked_source['source_digest'],
+                                risk=json.loads(rule.content_json)['risk'],region=json.loads(rule.content_json)['region'],disease_group=json.loads(rule.content_json)['disease_group'],**checked_source['match']))
+        matched=[m for m in matches if m['state']=='Matched']
+        state=('Matched' if matched else 'Unknown' if unavailable or any(m['state']=='Unknown' for m in matches) else 'NotMatched' if matches else 'Unconfigured')
+        results.append(dict(admission=row.name,patient=source['patient'],patient_name=source['patient_name'],department=source['department'],
+                            state=state,matches=matches,unavailable_rules=unavailable))
+    return results,len(rows)==limit
+
+
+def filters(company,department):
+    access()
+    if not _visible_link('Company',company) or (department and not _visible_link('Medical Department',department)):frappe.throw('无权读取所选机构或科室。',frappe.PermissionError)
+
+
+@frappe.whitelist()
+def get_radar(company,department=None,page=1):
+    filters(company,department);page=checked(int,page)
+    if not 1<=page<=10000:frappe.throw('页码无效。')
+    rules,unavailable=rules_for(company);at=now_datetime();rows,more=projection(company,department,(page-1)*30,30,at,rules,unavailable)
+    return dict(rows=rows,page=page,has_more=more,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页的可见在院患者；未匹配不代表低风险。',can_assign=can_assign())
+
+
+@frappe.whitelist(methods=['POST'])
+def export_ledger(company,department=None):
+    filters(company,department)
+    if not all(frappe.has_permission(dt,'export') for dt in ('Patient','Inpatient Record')):frappe.throw('导出台账需要患者和住院记录的原生导出权限。',frappe.PermissionError)
+    rules,unavailable=rules_for(company);at=now_datetime();rows,more=projection(company,department,0,1001,at,rules,unavailable)
+    if more or len(rows)>1000:frappe.throw('导出超过 1000 名患者，请按科室缩小范围。')
+    data=io.StringIO(newline='');writer=csv.writer(data);writer.writerow(['筛查时间','患者编号','患者姓名','住院号','科室','筛查状态','规则','规则版本','风险','部位','病种组','规则判断','待核对项'])
+    for row in rows:
+        for match in row['matches'] or [{}]:
+            values=[str(at),row['patient'],row['patient_name'],row['admission'],row['department'],row['state'],match.get('title',''),match.get('version',''),match.get('risk',''),match.get('region',''),match.get('disease_group',''),match.get('state',''),';'.join(match.get('missing',[]))]
+            writer.writerow(["'"+str(v) if str(v).lstrip().startswith(('=','+','-','@','\t','\r')) else str(v) for v in values])
+    return dict(filename='康复筛查台账-'+str(at.date())+'.csv',content='\ufeff'+data.getvalue(),patients=len(rows),as_of=str(at),unavailable_rules=unavailable)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def screen_admission(admission,rule):
+    access();doc=read(RULE,rule,True)
+    if not active(doc):frappe.throw('规则尚未发布、已撤回或需要复审。')
+    current=inspect(admission,doc)
+    if not current['source']['current'] or current['match']['state']!='Matched':frappe.throw('当前患者未满足本规则，不能建立匹配通知。')
+    recipient_ready(doc,current['source'])
+    key=digest([doc.name,admission]);old=frappe.db.get_value(CASE,{'case_key':key},'name')
+    if old:return get_case(old)
+    source=current['source'];case=save(frappe.get_doc(dict(doctype=CASE,rule=doc.name,patient=source['patient'],company=source['company'],
+        inpatient_record=admission,recipient=doc.recipient,status='New',source_digest=current['source_digest'],source_vital=(source.get('vital') or {}).get('name'),case_key=key)),'screen')
+    event(doc,'Matched','来源匹配，已进入指定医护的站内筛查收件箱。',case,current['source_digest'],current['source']);return case_result(case)
+
+
+def case_result(case):
+    doc=read(RULE,case.rule);current=inspect(case.inpatient_record,doc)
+    return dict(case={k:case.get(k) for k in CFIELDS},rule={k:doc.get(k) for k in RFIELDS},content=json.loads(doc.content_json),current=current,
+                review_stale=case.review_digest!=current['source_digest'],can_review=reviewer() and case.status!='Assigned',
+                can_assign=can_assign() and case.status=='Confirmed' and case.review_digest==current['source_digest'] and current['active'] and current['match']['state']=='Matched')
+
+
+@frappe.whitelist()
+def get_case(name):return case_result(read(CASE,name))
+
+
+@frappe.whitelist()
+def get_inbox(company=None,status=None,mine=1,page=1):
+    access();page=checked(int,page)
+    if not 1<=page<=10000:frappe.throw('页码无效。')
+    fs={}
+    if company:fs['company']=company
+    if str(mine) in ('1','true','True'):fs['recipient']=frappe.session.user
+    if status:
+        if status not in ('New','Confirmed','Dismissed','Assigned'):frappe.throw('筛查状态无效。')
+        fs['status']=status
+    rows=frappe.get_list(CASE,filters=fs,fields=CFIELDS,order_by='creation desc,name desc',limit_start=(page-1)*20,limit_page_length=21)
+    return dict(cases=rows[:20],page=page,has_more=len(rows)>20)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def review_case(name,expected_modified,source_digest,decision,reason):
+    actor_lock();case=read(CASE,name,True);version(case,expected_modified)
+    if not reviewer() or case.status=='Assigned' or decision not in ('confirm','dismiss'):frappe.throw('仅临床审核医师可复核尚未分派的筛查记录。',frappe.PermissionError)
+    current=case_result(case)['current']
+    if current['source_digest']!=source_digest:frappe.throw('临床来源已变化，请刷新后重新复核。',frappe.TimestampMismatchError)
+    if decision=='confirm' and (not current['active'] or current['match']['state']!='Matched'):frappe.throw('已关闭住院、已失效规则或不再匹配的病例不能确认介入。')
+    case.status='Confirmed' if decision=='confirm' else 'Dismissed';case.reviewed_by=frappe.session.user;case.reviewed_at=now_datetime();case.review_note=checked(text,reason,'复核意见',2000);case.review_digest=source_digest
+    save(case,'review');event(read(RULE,case.rule),decision,case.review_note,case,source_digest,current['source']);return case_result(case)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def assign_batch(cases,assignments,stage,due_date,remarks,request_id):
+    access()
+    if not can_assign():frappe.throw('仅康复管理者或医生可以分派评估。',frappe.PermissionError)
+    if isinstance(cases,str):cases=checked(json.loads,cases)
+    if not isinstance(cases,list) or not 1<=len(cases)<=20 or any(not isinstance(x,dict) or set(x)!={'name','modified','source_digest'} for x in cases):frappe.throw('每批须选择 1 至 20 份筛查记录并核对版本。')
+    if len({x['name'] for x in cases})!=len(cases):frappe.throw('筛查记录不能重复。')
+    if isinstance(assignments,str):assignments=checked(json.loads,assignments)
+    actor_lock();key=request_key('screening-batch',request_id);payload=digest([cases,assignments,stage,due_date,remarks])
+    old=frappe.db.sql(f'select name,request_digest from `tab{BATCH}` where request_key=%s for update',(key,),as_dict=True)
+    if old:
+        if old[0].request_digest!=payload:frappe.throw('请求编号已用于不同分派内容。')
+        return get_batch(old[0].name)
+    prepared=[];patients=set()
+    for row in sorted(cases,key=lambda x:x['name']):
+        case=read(CASE,row['name'],True);version(case,row['modified']);read(RULE,case.rule,True);data=case_result(case)
+        if not data['can_assign'] or data['current']['source_digest']!=row['source_digest']:frappe.throw('筛查未复核、临床来源已变化或已分派，请刷新核对。')
+        if case.patient in patients:frappe.throw('同一批次每位患者只能选择一份筛查记录，避免重复派工。')
+        patients.add(case.patient);prepared.append((case,data))
+    batch=save(frappe.get_doc(dict(doctype=BATCH,actor=frappe.session.user,status='Building',cases_json=canonical(sorted(x['name'] for x in cases)),tasks_json='[]',request_key=key,request_digest=payload)),'batch')
+    tasks=[]
+    for case,data in prepared:
+        source=data['current']['source']
+        result=assign_assessments(patient=case.patient,company=case.company,care_setting='Inpatient',department=source['department'],stage=stage,due_date=due_date,
+            assignments=assignments,remarks=remarks,request_id=digest([key,case.name]))
+        tasks.extend(t['name'] for t in result['tasks']);case.status='Assigned';case.batch=batch.name;save(case,'assign')
+        event(read(RULE,case.rule),'AssessmentAssigned','根据已复核筛查分派实际评估任务；未生成治疗或费用。',case,data['current']['source_digest'],data['current']['source'])
+    batch.status='Applied';batch.tasks_json=canonical(tasks);save(batch,'batch')
+    return get_batch(batch.name)
+
+
+@frappe.whitelist()
+def get_batch(name):
+    doc=read(BATCH,name)
+    return dict(name=doc.name,actor=doc.actor,cases=json.loads(doc.cases_json),tasks=[_public_task(_read_task(n)) for n in json.loads(doc.tasks_json)])
+
+
+@frappe.whitelist()
+def get_events(rule=None,screening_case=None):
+    access()
+    if screening_case:doc=read(CASE,screening_case);rule=doc.rule
+    read(RULE,rule);fs={'rule':rule}
+    if screening_case:fs['screening_case']=screening_case
+    if not fields_allowed(EVENT,{'actor','action','reason','event_time','source_digest'}):frappe.throw('无权读取事件字段。',frappe.PermissionError)
+    rows=frappe.get_list(EVENT,filters=fs,fields=['name','actor','action','reason','event_time','source_digest'],order_by='creation desc',limit_page_length=100)
+    for row in rows:row['has_snapshot']=bool(frappe.db.get_value(EVENT,row.name,'source_json'))
+    return rows
+
+
+@frappe.whitelist()
+def get_event(name):
+    doc=read(EVENT,name)
+    if not doc.source_json:frappe.throw('本事件没有冻结临床输入；历史摘要不能还原为输入快照。')
+    source=json.loads(doc.source_json)
+    if digest(source)!=doc.source_digest:frappe.throw('冻结输入摘要校验不一致。')
+    return dict(name=doc.name,actor=doc.actor,event_time=doc.event_time,action=doc.action,source_digest=doc.source_digest,source=source)
+
+
+def tick():
+    """Bounded internal inbox scan; no email, WeChat, clinical writes or grants."""
+    original=frappe.session.user
+    cursor_key='rehab_screening_rule_cursor_v1';cursor=frappe.cache.get_value(cursor_key) or ''
+    query=f"select sr.name,sr.recipient from `tab{RULE}` sr inner join tabUser su on su.name=sr.recipient and su.enabled=1 and su.user_type='System User' where sr.status='Published' and JSON_EXTRACT(sr.content_json,'$.automatic')=true and JSON_UNQUOTE(JSON_EXTRACT(sr.content_json,'$.review_due_on'))>=%s and sr.name>%s order by sr.name limit 10"
+    rows=frappe.db.sql(query,(today(),cursor),as_dict=True)
+    if not rows and cursor:rows=frappe.db.sql(query,(today(),''),as_dict=True)
+    for row in rows:
+        try:
+            frappe.set_user(row.recipient)
+            doc=read(RULE,row.name,True);value=json.loads(doc.content_json)
+            if not active(doc) or not value['automatic']:continue
+            scope=admission_scope(value)
+            candidates=frappe.db.sql("select name from `tabInpatient Record` where name in ("+scope+") and company=%s and status in ('Admitted','Discharge Scheduled') and docstatus!=2 and name>%s order by name limit 30",(doc.company,doc.scan_cursor or ''),as_dict=True)
+            for candidate in candidates:
+                current=inspect(candidate.name,doc)
+                if current['source']['current'] and current['match']['state']=='Matched':screen_admission(candidate.name,doc.name)
+            doc.scan_cursor=candidates[-1].name if len(candidates)==30 else ''
+            save(doc,'transition');frappe.db.commit()
+        except Exception as error:
+            frappe.db.rollback()
+            # SDK exceptions and clinical values never enter diagnostics.
+            frappe.log_error(title='Rehab screening scan failed',message=type(error).__name__)
+        finally:
+            frappe.db.rollback();frappe.set_user(original)
+            # A revoked recipient/source must not permanently starve later rules.
+            frappe.cache.set_value(cursor_key,row.name,expires_in_sec=86400)

@@ -89,7 +89,8 @@
 				button("康复随访 →", "btn btn-default", () => frappe.set_route("rehab-followups")),
 				button("预警中心 →", "btn btn-default", () => frappe.set_route("rehab-alerts")),
 				button("康复知识库 →", "btn btn-default", () => frappe.set_route("rehab-knowledge")),
-				button("方案推荐与合并医嘱 →", "btn btn-default", () => frappe.set_route("rehab-protocols")));
+				button("方案推荐与合并医嘱 →", "btn btn-default", () => frappe.set_route("rehab-protocols")),
+				button("早期康复筛查 →", "btn btn-default", () => frappe.set_route("rehab-screening")));
 			this.root.append(shortcuts);
 
 			this.load_notice = node("div", "rehab-load-notice", "正在读取工作台数据…");
