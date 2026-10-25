@@ -130,7 +130,7 @@
     }
     async plan(name) {
       const C=this.C,data=await this.view('rehab.followup_api.get_plan',{name});this.data=data;this.body.replaceChildren();const d=data.plan,s=data.progress,p=C.panel(d.title,`${d.patient_name} · ${d.inpatient_record}`);
-      p.body.append(C.pairs([['状态',label(d.status)],['随访类型',d.followup_type],['当前规则版本',d.revision],['入院时间',d.admitted_at],['实际出院',d.discharged_at],['起始日期',d.starts_on],['联系依据',d.contact_basis],['临床确认',`${d.activated_by || '未确认'} ${d.activated_at || ''}`],['完成／待随访／未完成／取消',`${s.Completed} / ${s.Pending} / ${s['Not Completed']} / ${s.Cancelled}`]]));
+      p.body.append(C.pairs([['状态',label(d.status)],['随访类型',d.followup_type],['当前规则版本',d.revision],['入院时间',d.admitted_at],['实际出院',d.discharged_at],['起始日期',d.starts_on],['联系依据',d.contact_basis],['临床确认',`${C.userName(d.activated_by, '未确认')} ${d.activated_at || ''}`],['完成／待随访／未完成／取消',`${s.Completed} / ${s.Pending} / ${s['Not Completed']} / ${s.Cancelled}`]]));
       if(!data.source_valid)p.body.append(C.notice(data.source_error,true));
       if(d.status==='Draft'&&data.capabilities.can_confirm)p.body.append(C.button('确认并启用随访计划',()=>this.reason('临床确认并启用','确认并启用',async(reason,box)=>{
         const checked=box.querySelector('input[type="checkbox"]')?.checked;await C.api('rehab.followup_api.activate_plan',{name,expected_modified:d.modified,confirmation:reason,contact_confirmed:checked?1:0});await this.plan(name);

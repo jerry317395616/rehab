@@ -509,7 +509,7 @@
             (r) => [
               r.period,
               ...data.fields.map((k) =>
-                k === "care_setting" ? C.label(r[k]) : r[k],
+                k === "care_setting" ? C.label(r[k]) : k === "completed_by" ? C.userName(r[k]) : r[k],
               ),
               r.completed,
             ],

@@ -52,7 +52,7 @@
       const box=panel('站内预警', '确认表示已经看到提醒；处理说明须另行填写。此处操作不会完成评估、治疗或随访任务。');
       const status=field('状态','select',this.status || '', [['','全部'],['Open','待确认'],['Acknowledged','已确认待处理'],['Resolved','已处理'],['Source Cleared','来源条件已消退']]);
       status.input.addEventListener('change',()=>{this.status=status.input.value;this.pageNumber=1;this.show();}); box.body.append(status.wrap);
-      box.body.append(table(['场景','优先级','来源单据','接收人','状态','检测时间','操作'],data.alerts,r=>[this.scene(r.kind),label(r.priority),r.source_name,r.recipient,label(r.status),r.detected_at,button('查看',()=>this.go('alert',r.name))]));
+      box.body.append(table(['场景','优先级','来源单据','接收人','状态','检测时间','操作'],data.alerts,r=>[this.scene(r.kind),label(r.priority),r.source_name,C.userName(r.recipient),label(r.status),r.detected_at,button('查看',()=>this.go('alert',r.name))]));
       if(!data.alerts.length) box.body.append(notice('当前权限和筛选范围内没有预警。'));
       const nav=el('div','rc-actions'); if(data.page>1) nav.append(button('上一页',()=>{this.pageNumber--;this.show();}));
       if(data.has_more) nav.append(button('下一页',()=>{this.pageNumber++;this.show();})); box.body.append(nav);this.body.append(box.root);

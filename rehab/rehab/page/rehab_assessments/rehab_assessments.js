@@ -472,7 +472,7 @@
 				for (const group of data.groups) {
 					const section = C.el("section", "rc-section");
 					section.append(C.el("h4", "", `版本 ${group.template_digest.slice(0, 12)}${group.template_digest === task.template_digest ? " · 当前版本" : ""}`));
-					section.append(C.table(["阶段", "归档时间", "总分", "评估人"], group.records, (record) => [C.label(record.stage), record.submitted_at, record.total_score, record.submitted_by]));
+					section.append(C.table(["阶段", "归档时间", "总分", "评估人"], group.records, (record) => [C.label(record.stage), record.submitted_at, record.total_score, C.userName(record.submitted_by)]));
 					section.append(C.table(["评分项目", ...group.records.map((record) => `${C.label(record.stage)} · ${String(record.submitted_at).slice(0, 10)}`)], group.parameters, (parameter) => [parameter.parameter, ...group.records.map((record) => {
 						const response = record.responses.find((response) => response.idx === parameter.idx);
 						return response?.answered ? response.score : "—";

@@ -100,7 +100,7 @@
 				if (caps.can_cancel) buttons.append(C.button("取消任务", () => this.action("cancel")));
 				panel.body.append(buttons); this.detail.append(panel.root);
 				const history = C.panel("操作留痕", "转派和改期保留操作前后信息。后续转派仅针对已排定任务，不改写已签署医嘱。" );
-				history.body.append(C.table(["操作", "人员", "时间", "状态", "原因", "变更"], data.events, (event) => [actions[event.action] || event.action, event.actor, event.event_time, `${states[event.from_status] || "创建"} → ${states[event.to_status]}`, event.reason, this.eventChange(event)]));
+				history.body.append(C.table(["操作", "人员", "时间", "状态", "原因", "变更"], data.events, (event) => [actions[event.action] || event.action, C.userName(event.actor), event.event_time, `${states[event.from_status] || "创建"} → ${states[event.to_status]}`, event.reason, this.eventChange(event)]));
 				this.detail.append(history.root);
 			} catch (error) { if (request === this.detail_sequence) this.detail.replaceChildren(C.notice(C.errorMessage(error), true)); }
 		}

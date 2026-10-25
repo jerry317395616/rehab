@@ -131,7 +131,7 @@
         preview.append(button('确认创建本批任务与医嘱草稿',()=>this.perform(async()=>{if(JSON.stringify(payload())!==fingerprint)throw Error('分派内容已更改，请重新预览。');const result=await call('apply_protocol',{name:p.name,expected_modified:p.modified,payload:raw,request_id:requestId});this.go('use',result.use.name);}),true));
       })),preview);
     }
-    receipt(data){this.body.replaceChildren();const box=panel('分派已完整保存','每份医嘱保留独立临床流程；治疗草稿尚未构成可执行或可计费的授权。');box.body.append(pairs([['分派编号',data.use.name],['患者',data.use.patient],['机构',data.use.company],['方案版本',data.use.protocol],['原始评估',data.use.source_assessment],['实际分派人',data.use.actor],['分派时间',data.use.creation]]));for(const [key,dt,title]of [['assessments','Rehab Assessment Task','评估任务'],['orders','Rehab Order','治疗医嘱草稿']])for(const name of data.result[key])box.body.append(button(title+' '+name,()=>frappe.set_route('Form',dt,name)));this.body.append(box.root);}
+    receipt(data){this.body.replaceChildren();const box=panel('分派已完整保存','每份医嘱保留独立临床流程；治疗草稿尚未构成可执行或可计费的授权。');box.body.append(pairs([['分派编号',data.use.name],['患者',data.use.patient],['机构',data.use.company],['方案版本',data.use.protocol],['原始评估',data.use.source_assessment],['实际分派人',C.userName(data.use.actor)],['分派时间',data.use.creation]]));for(const [key,dt,title]of [['assessments','Rehab Assessment Task','评估任务'],['orders','Rehab Order','治疗医嘱草稿']])for(const name of data.result[key])box.body.append(button(title+' '+name,()=>frappe.set_route('Form',dt,name)));this.body.append(box.root);}
   }
   window.RehabProtocols=RehabProtocols;
 })();

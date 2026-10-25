@@ -53,7 +53,7 @@
     }
     renderCourse(value) {
       const C = this.C, d = value.course, p = C.panel(`${states[d.status]} · ${d.name}`, `本疗程 ${value.progress.completed} / ${d.session_count} 次已闭合治疗；建档前已完成 ${d.baseline_completed_count} 次`);
-      p.body.append(C.pairs([["临床审核人", d.activated_by], ["启用时间", d.activated_at], ["接续说明", d.continuation_reason], ["节点设置依据", d.clinical_reference], ["尚未闭合执行", d.current_task], ["疗程总结或终止原因", d.close_reason]]));
+      p.body.append(C.pairs([["临床审核人", C.userName(d.activated_by)], ["启用时间", d.activated_at], ["接续说明", d.continuation_reason], ["节点设置依据", d.clinical_reference], ["尚未闭合执行", d.current_task], ["疗程总结或终止原因", d.close_reason]]));
       const actions = C.el("div", "rc-actions");
       if (value.capabilities.can_edit) actions.append(C.button("编辑疗程节点", () => this.plan(value)));
       if (value.capabilities.can_activate) actions.append(C.button("审核并启用疗程", () => this.reason(value, "activate_course", "疗程审核说明", "确认节点位置、执行人、必填观察项及依据后启用；启用后节点不可改写。"), true));
