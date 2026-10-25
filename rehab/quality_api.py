@@ -126,7 +126,7 @@ def change_report(name,expected_modified,action,reason,assigned_reviewer=None,da
     elif action in ('approve','return') and caps['can_review']:
         if action=='approve':
             if not checked(confirmation,data_confirmed,'原始来源完整性') or not checked(confirmation,version_confirmed,'定义适用性'):frappe.throw('须确认数据范围、来源核验及所用定义在该期间适用。')
-            value=json.loads(doc.content_json);identity=digest([doc.company,doc.department,value['start'],value['end'],value['scope'],value['basis'],value['catalog_version']])
+            value=json.loads(doc.content_json);identity=digest([doc.company,doc.department or '',value['start'],value['end'],value['scope'],value['basis'],value['catalog_version']])
             frappe.db.sql('select name from tabCompany where name=%s for update nowait',(doc.company,))
             current=frappe.db.sql(f'select name from `tab{REPORT}` where active_key=%s for update',(identity,),as_dict=True)
             if current:
