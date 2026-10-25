@@ -5,6 +5,7 @@ from frappe.model.document import Document
 from rehab.screening_rules import operation
 from rehab.followup_models import same
 from rehab.insurance_rules import POLICY,CREDENTIAL,EVENT,canonical,digest,normalize_policy,normalize_credential
+from rehab.insurance_case_rules import SCOPE,CASE
 
 
 class InsuranceDocument(Document):
@@ -16,7 +17,7 @@ class InsuranceDocument(Document):
     def validate(self):
         self.guard();old=self.get_doc_before_save()
         if self.doctype==EVENT:
-            if old or self.actor!=frappe.session.user or self.reference_doctype not in (POLICY,CREDENTIAL):frappe.throw('医保事件只能按实际操作追加。')
+            if old or self.actor!=frappe.session.user or self.reference_doctype not in (POLICY,CREDENTIAL,SCOPE,CASE):frappe.throw('医保事件只能按实际操作追加。')
             parent=frappe.get_doc(self.reference_doctype,self.reference_name)
             if self.company!=parent.company or self.content_digest!=parent.content_digest:frappe.throw('医保事件与原始机构或版本不一致。')
             return

@@ -232,8 +232,8 @@ def review(dt,name,expected_modified,decision,reason,confirmed):
         if (dt==CREDENTIAL and str(doc.valid_to)<today()) or (dt==POLICY and str(doc.review_due_on)<today()):frappe.throw('资质有效期或政策复核日期已经过期。')
         if dt==POLICY:
             frappe.db.sql(f'select name from `tab{POLICY}` where family=%s and version=1 for update nowait',(doc.family,))
-            others=frappe.get_all(POLICY,filters={'family':doc.family,'status':['in',['Published','Withdrawn']]},fields=['version','valid_from'],limit_page_length=0)
-            if any(int(x.version)>=doc.version or str(x.valid_from)>str(doc.valid_from) for x in others):frappe.throw('已有更新已审核版本，或生效日期早于原系列版本；须重新核对版本衔接。')
+            others=frappe.get_all(POLICY,filters={'family':doc.family,'status':['in',['Published','Withdrawn']]},fields=['version','valid_from','status','reviewed_at'],limit_page_length=0)
+            if any((x.status!='Withdrawn' or x.reviewed_at) and (int(x.version)>=doc.version or str(x.valid_from)>str(doc.valid_from)) for x in others):frappe.throw('已有更新已审核版本，或生效日期早于原系列版本；须重新核对版本衔接。')
     doc.update(dict(status=('Published' if dt==POLICY else 'Verified') if decision=='approve' else 'Rejected',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason))
     save(doc);log(doc,'Review '+decision,reason);return result(doc)
 
