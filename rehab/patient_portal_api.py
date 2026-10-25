@@ -15,8 +15,13 @@ from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canoni
 from rehab.patient_portal_permissions import portal_account,clinician,native_scope,permission
 
 AFIELDS=['name','patient','company','portal_user','care_contact','expires_on','status','granted_by','granted_at','identity_reference','consent_json','consent_digest','consented_at','revoked_by','revoked_at','revoke_reason','modified']
+CFIELDS={'name','patient','company','access','requested_by','requested_at','status','content_json','content_digest','patient_modified','reviewed_by','reviewed_at','review_note','modified'}
 
 def deny(message='没有此患者服务资料的当前访问权限。'):frappe.throw(message,frappe.PermissionError)
+def grant_projection_allowed(fields):
+    if frappe.session.user=='Administrator':return True
+    levels=set(frappe.get_meta(MESSAGE).get_permlevel_access(permission_type='read',user=frappe.session.user))
+    return all(frappe.get_meta(ACCESS).get_field(k).permlevel in levels for k in fields)
 def save(doc):
     with screening_operation('patient-portal'):doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
     return doc
@@ -27,7 +32,8 @@ def read(dt,name,lock=False):
     name=checked(text,name,'编号')
     if lock:frappe.db.sql(f'select name from `tab{dt}` where name=%s for update nowait',(name,))
     doc=frappe.get_doc(dt,name,for_update=lock);doc.check_permission('read')
-    if not permission(doc,'read') or not fields_allowed(dt,set(AFIELDS) if dt==ACCESS else {'patient','company','access'}):deny()
+    required=set(AFIELDS) if dt==ACCESS else CFIELDS if dt==CHANGE else {'patient','company','access'}
+    if not permission(doc,'read') or not fields_allowed(dt,required):deny()
     return doc
 
 @contextmanager
@@ -66,15 +72,19 @@ def patient_access(grant,person):
 
 @frappe.whitelist(methods=['POST'])
 @rate_limit(limit=120,seconds=60,user_based=True,ip_based=False)
-def get_portal():
+def get_portal(page_number=1):
     if not portal_account():deny('请使用医院已核对的患者本人账号。')
-    out=[]
-    for name in frappe.get_all(ACCESS,filters={'portal_user':frappe.session.user,'status':['in',['Pending Consent','Active']]},pluck='name',limit_page_length=100):
+    p=checked(page,page_number);out=[];unavailable=[]
+    rows=frappe.get_all(ACCESS,filters={'portal_user':frappe.session.user,'status':['in',['Pending Consent','Active']]},pluck='name',order_by='creation desc,name desc',limit_start=(p-1)*100,limit_page_length=101)
+    for name in rows[:100]:
         g=frappe.get_doc(ACCESS,name)
         try:person=live(g,False)
-        except frappe.PermissionError:continue
+        except frappe.PermissionError:
+            # Only ownership of this opaque consent record is disclosed. A stale
+            # binding must expose no copied patient, company, clinician or source.
+            unavailable.append(dict(name=name,can_revoke=True));continue
         out.append(patient_access(g,person))
-    return dict(accesses=out,timezone=get_system_timezone(),server_now=str(now_datetime()),authentication='Current authenticated patient account; hospital verified native Patient.user_id')
+    return dict(accesses=out,unavailable_accesses=unavailable,page=p,has_more=len(rows)>100,timezone=get_system_timezone(),server_now=str(now_datetime()),authentication='Current authenticated patient account; hospital verified native Patient.user_id')
 
 @frappe.whitelist(methods=['POST'])
 @atomic
@@ -113,6 +123,7 @@ def get_options(patient=None,company=None):
 def get_team_inbox(company=None,page_number=1):
     from rehab.patient_portal_permissions import base_query
     if not staff() or not (clinician() or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if not grant_projection_allowed({'patient','company','status','expires_on','care_contact'}):deny('没有授权目录字段的当前读取权限。')
     p=checked(page,page_number);q=base_query(dt=ACCESS);params=[]
     if not is_manager() and 'Rehab Auditor' not in frappe.get_roles():q+=' and care_contact=%s';params.append(frappe.session.user)
     if company:q+=' and company=%s';params.append(checked(text,company,'机构'))
@@ -172,10 +183,18 @@ def get_messages(name,page_number=1):
         row.pop('body_digest',None)
     return dict(messages=rows[:30],page=p,has_more=len(rows)>30,external_notifications_sent=False)
 
-def staff_message_grant(name):
+def lock_grant(name):
+    name=checked(text,name,'授权编号')
+    frappe.db.sql(f'select name from `tab{ACCESS}` where name=%s for update nowait',(name,))
+    return frappe.get_doc(ACCESS,name,for_update=True)
+
+def staff_message_grant(name,lock=False):
     if not staff() or not (clinician() or 'Rehab Auditor' in frappe.get_roles()):deny()
-    grant=frappe.get_doc(ACCESS,checked(text,name,'授权编号'))
+    grant=lock_grant(name) if lock else frappe.get_doc(ACCESS,checked(text,name,'授权编号'))
     if not native_scope(grant.patient,grant.company) or (not is_manager() and 'Rehab Auditor' not in frappe.get_roles() and grant.care_contact!=frappe.session.user):deny()
+    # Clinicians receive a narrow inbox projection without general grant-document
+    # access; these source field levels still apply to their delegated copies.
+    if not grant_projection_allowed({'patient','company','care_contact','portal_user','status','expires_on'}):deny()
     return grant
 
 @frappe.whitelist(methods=['POST'])
@@ -202,14 +221,19 @@ def append_message(grant,direction,recipient,body,request_id):
 def reply_message(name,body,request_id):
     actor_lock()
     if not clinician():deny()
-    grant=staff_message_grant(name);live(grant,True,True)
+    grant=staff_message_grant(name,True);live(grant,True,True)
+    if not fields_allowed(MESSAGE,{'body','sender','recipient','sent_at','direction'}):deny()
     return append_message(grant,'Staff',grant.portal_user,body,request_id)
 
 @frappe.whitelist()
 def get_team_messages(name,page_number=1):
     grant=staff_message_grant(name);p=checked(page,page_number)
     rows=frappe.get_list(MESSAGE,filters={'access':grant.name},fields=['name','direction','sender','recipient','body','sent_at'],order_by='creation desc,name desc',limit_start=(p-1)*30,limit_page_length=31)
-    return dict(messages=rows[:30],page=p,has_more=len(rows)>30,access=name,patient=grant.patient,company=grant.company,can_reply=clinician() and grant.status=='Active' and getdate(grant.expires_on)>=getdate(today()))
+    can_reply=False
+    if clinician():
+        try:live(grant,True);can_reply=True
+        except frappe.PermissionError:pass
+    return dict(messages=rows[:30],page=p,has_more=len(rows)>30,access=name,patient=grant.patient,company=grant.company,can_reply=can_reply)
 
 @frappe.whitelist(methods=['POST'])
 @atomic
@@ -245,16 +269,24 @@ def cancel_contact_change(name):
 def get_team_contact_changes(company=None,page_number=1):
     if not (clinician() or (staff() and 'Rehab Auditor' in frappe.get_roles())):deny()
     p=checked(page,page_number);rows=frappe.get_list(CHANGE,filters={'company':company} if company else {},fields=['name','access','patient','company','status','content_json','requested_at','modified'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
-    return dict(changes=rows[:20],page=p,has_more=len(rows)>20)
+    from frappe.model import get_permitted_fields
+    can_resolve=clinician();write_fields=set(get_permitted_fields('Patient',user=frappe.session.user,permission_type='write'))
+    for row in rows[:20]:
+        row['can_apply']=False
+        if can_resolve and {'mobile','phone'}.issubset(write_fields) and frappe.has_permission('Patient','write',doc=frappe.get_doc('Patient',row.patient)):
+            try:live(frappe.get_doc(ACCESS,row.access),True);row['can_apply']=True
+            except frappe.PermissionError:pass
+    return dict(changes=rows[:20],page=p,has_more=len(rows)>20,can_resolve=can_resolve)
 
 @frappe.whitelist(methods=['POST'])
 @atomic
 def resolve_contact_change(name,expected_modified,action,reason,confirmed=False):
     actor_lock()
     if not clinician():deny()
+    initial=read(CHANGE,name);grant=lock_grant(initial.access)
     doc=read(CHANGE,name,True);version(doc,expected_modified)
     if doc.status!='Submitted' or action not in ('apply','reject'):frappe.throw('申请状态或处理动作无效。')
-    reason=checked(text,reason,'核对处理依据',1000);grant=frappe.get_doc(ACCESS,doc.access)
+    reason=checked(text,reason,'核对处理依据',1000)
     if action=='apply':
         checked(consent,confirmed);person=live(grant,True,True);person.check_permission('write')
         from frappe.model import get_permitted_fields
