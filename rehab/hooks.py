@@ -5,7 +5,11 @@ app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
 app_home = "/desk/rehab-home"
-after_request = ["rehab.staff_display.after_request"]
+after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache"]
+before_request = ["rehab.patient_portal_guard.guard"]
+auth_hooks = ["rehab.patient_portal_guard.guard"]
+role_home_page = {"Rehab Patient Portal":"/rehab-patient"}
+get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
 
 add_to_apps_screen = [{
@@ -39,6 +43,10 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    'Rehab Patient Access':'rehab.patient_portal_permissions.access_query',
+    'Rehab Patient Access Event':'rehab.patient_portal_permissions.event_query',
+    'Rehab Patient Message':'rehab.patient_portal_permissions.message_query',
+    'Rehab Patient Contact Change':'rehab.patient_portal_permissions.contact_query',
     'Rehab Quality Resource Ledger':'rehab.quality_data_permissions.resource_query',
     'Rehab Quality Dataset':'rehab.quality_data_permissions.dataset_query',
     'Rehab Quality Data Event':'rehab.quality_data_permissions.event_query',
@@ -79,6 +87,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.patient_portal_permissions.permission' for name in ('Rehab Patient Access','Rehab Patient Access Event','Rehab Patient Message','Rehab Patient Contact Change')},
     **{name:'rehab.quality_data_permissions.permission' for name in ('Rehab Quality Resource Ledger','Rehab Quality Dataset','Rehab Quality Data Event')},
     'Rehab Quality Case':'rehab.quality_case_permissions.permission',
     'Rehab Quality Case Event':'rehab.quality_case_permissions.permission',
@@ -111,6 +120,8 @@ has_permission = {
 scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick']}}
 
 doc_events = {
+    'User':{'validate':'rehab.patient_portal_guard.validate_user'},
+    'Patient':{'validate':'rehab.patient_portal_guard.validate_patient'},
     'Rehab Order': {'validate': 'rehab.protocol_api.validate_order_provenance'},
     'File':{event:'rehab.knowledge_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
     'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment'},

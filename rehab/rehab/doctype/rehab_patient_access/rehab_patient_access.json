@@ -1,0 +1,179 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Patient Access",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "patient",
+  "company",
+  "portal_user",
+  "care_contact",
+  "expires_on",
+  "status",
+  "granted_by",
+  "granted_at",
+  "identity_reference",
+  "consent_json",
+  "consent_digest",
+  "consented_at",
+  "revoked_by",
+  "revoked_at",
+  "revoke_reason",
+  "active_key",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "portal_user",
+   "label": "患者本人门户账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "care_contact",
+   "label": "指定康复团队联系人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "访问有效期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "授权状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Pending Consent\nActive\nRevoked",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "granted_by",
+   "label": "身份核对及授权人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "granted_at",
+   "label": "授权登记时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "identity_reference",
+   "label": "本人身份核对记录依据",
+   "fieldtype": "Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "consent_json",
+   "label": "患者同意文本固定版",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "consent_digest",
+   "label": "同意文本摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "consented_at",
+   "label": "本人同意时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoked_by",
+   "label": "撤回人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "revoked_at",
+   "label": "撤回时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoke_reason",
+   "label": "撤回说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "机构内账号有效授权键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

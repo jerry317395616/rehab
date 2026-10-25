@@ -1,0 +1,59 @@
+"""Patient portal contracts; no patient identity is inferred from a supplied ID."""
+from datetime import date
+import hashlib,json,re
+
+ROLE='Rehab Patient Portal'
+ACCESS='Rehab Patient Access'
+EVENT='Rehab Patient Access Event'
+MESSAGE='Rehab Patient Message'
+CHANGE='Rehab Patient Contact Change'
+DOCTYPES=(ACCESS,EVENT,MESSAGE,CHANGE)
+POLICY={
+ 'version':'rehab-patient-consent-v1',
+ 'title':'康复患者服务授权',
+ 'text':'本人确认医院已核对当前账号与本人患者档案的关联，同意在本授权机构内通过康复患者服务查看本人的计划、待办、治疗进度、评估和历史记录，并向指定康复团队留言、提出联系方式变更申请。医院工作人员按现有临床权限处理；留言不自动执行治疗、开药或收费。授权不包括家属代办或其他患者。本人可以随时撤回本入口的访问授权；撤回不删除依法留存的原始诊疗记录和既有沟通、申请及授权日志。',
+ 'scopes':['own_plans','own_tasks','own_progress','own_history','own_contact','care_team_messages'],
+}
+PATIENT_METHODS=frozenset('rehab.patient_portal_api.'+m for m in (
+ 'get_portal','accept_consent','revoke_access','get_dashboard','get_timeline','get_messages','send_message',
+ 'get_contact_changes','request_contact_change','cancel_contact_change'))
+PUBLIC_METHODS=frozenset(('login','logout','web_logout','frappe.core.doctype.user.user.update_password',
+ 'rehab.knowledge_api.public_catalog','rehab.knowledge_api.public_article_detail','rehab.knowledge_api.media'))
+
+def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
+def digest(value):return hashlib.sha256(canonical(value).encode()).hexdigest()
+def text(value,label,maximum=140,blank=False):
+    if not isinstance(value,str) or len(value)>maximum or '\x00' in value or (not blank and not value.strip()):raise ValueError(label+'无效。')
+    return value.strip()
+def consent(value):
+    if type(value) is not bool or value is not True:raise ValueError('须由患者本人明确勾选同意。')
+    return True
+def expiry(value,today):
+    try:d=date.fromisoformat(value);now=date.fromisoformat(str(today))
+    except (ValueError,TypeError):raise ValueError('授权有效期须为明确日期。') from None
+    if d<now or (d-now).days>366:raise ValueError('授权有效期须为今天起366天内的日期。')
+    return d.isoformat()
+def phone(value,label):
+    value=text(value,label,30,True)
+    if value and (not re.fullmatch(r'[+()0-9 -]{3,30}',value) or len(re.sub(r'\D','',value))<3):raise ValueError(label+'格式无效。')
+    return value
+def contact_change(value):
+    if isinstance(value,str):value=json.loads(value)
+    if not isinstance(value,dict) or set(value)!={'mobile','phone','reason'}:raise ValueError('仅支持患者档案的手机、电话及变更说明。')
+    return dict(mobile=phone(value['mobile'],'手机'),phone=phone(value['phone'],'电话'),reason=text(value['reason'],'变更说明',1000))
+def page(value):
+    if type(value) is bool:raise ValueError('页码无效。')
+    try:n=int(value)
+    except (ValueError,TypeError):raise ValueError('页码无效。') from None
+    if str(n)!=str(value) or not 1<=n<=10000:raise ValueError('页码无效。')
+    return n
+def allowed_request(path,cmd=''):
+    """Used after session AND API-token authentication; deny generic document APIs."""
+    if not isinstance(path,str) or not isinstance(cmd,str):return False
+    method_path=re.fullmatch(r'/api/(?:v[12]/)?method/([^/]+)/?',path)
+    if path.startswith('/api/') and not method_path:return False
+    routed=method_path[1] if method_path else ''
+    if cmd and routed and cmd!=routed:return False
+    method=cmd or routed
+    if method:return method in PATIENT_METHODS|PUBLIC_METHODS
+    return path in ('/','/login','/logout','/update-password','/rehab-patient','/rehab-education') or path.startswith(('/assets/','/files/'))

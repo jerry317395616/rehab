@@ -1,0 +1,39 @@
+"""Dedicated patient sessions never inherit general clinical API capabilities."""
+import frappe
+from rehab.patient_portal_rules import ROLE,allowed_request
+
+def home_page(user):
+    if user not in ('Guest','Administrator') and ROLE in frappe.get_roles(user):return '/rehab-patient'
+    # Preserve an existing application's homepage hook for every other identity.
+    own='rehab.patient_portal_guard.home_page'
+    hooks=frappe.get_hooks('get_website_user_home_page') or []
+    previous=[h for h in hooks if h!=own]
+    return frappe.get_attr(previous[-1])(user) if previous else None
+
+def guard():
+    if frappe.session.user in ('Guest','Administrator'):return
+    enrolled=ROLE in frappe.get_roles()
+    if not enrolled and frappe.db.table_exists('Rehab Patient Access'):
+        enrolled=bool(frappe.db.exists('Rehab Patient Access',{'portal_user':frappe.session.user}))
+    if not enrolled:return
+    request=getattr(frappe.local,'request',None)
+    if request and not allowed_request(request.path,(getattr(frappe.local,'form_dict',None) or {}).get('cmd') or ''):
+        frappe.throw('患者服务账号仅可使用本人的康复患者服务及登录安全功能。',frappe.PermissionError)
+
+def validate_user(doc,method=None):
+    roles={r.role for r in doc.get('roles',[])}
+    if ROLE in roles:
+        if doc.user_type!='Website User' or roles-{ROLE,'All','Guest','Patient'}:
+            frappe.throw('康复患者门户须使用独立的Website User账号，不可混用医护、系统或其他业务角色。')
+        if frappe.db.count('Patient',{'user_id':doc.name})>1:frappe.throw('同一患者门户账号不可关联多个患者档案。')
+
+def validate_patient(doc,method=None):
+    if not doc.user_id or doc.user_id=='Administrator' or ROLE not in frappe.get_roles(doc.user_id):return
+    frappe.db.sql('select name from tabUser where name=%s for update nowait',(doc.user_id,))
+    if frappe.db.exists('Patient',{'user_id':doc.user_id,'name':['!=',doc.name or '']}):frappe.throw('专用患者门户账号只能关联唯一的本人档案。')
+
+def no_cache(response,request):
+    if request.path=='/rehab-patient' or 'rehab.patient_portal_api.' in request.path or str((getattr(frappe.local,'form_dict',None) or {}).get('cmd') or '').startswith('rehab.patient_portal_api.'):
+        response.headers['Cache-Control']='private, no-store'
+        response.headers['Pragma']='no-cache'
+        response.headers.add('Vary','Cookie, Authorization')

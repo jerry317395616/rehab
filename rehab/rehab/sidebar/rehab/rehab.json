@@ -26,6 +26,7 @@
   {"label": "统计与质控", "type": "Link", "link_type": "Page", "link_to": "rehab-analysis", "child": 0, "is_default_module": 1},
   {"label": "质控病例证据", "type": "Link", "link_type": "Page", "link_to": "rehab-quality-cases", "child": 0, "is_default_module": 1},
   {"label": "质控取数与资源", "type": "Link", "link_type": "Page", "link_to": "rehab-quality-data", "child": 0, "is_default_module": 1},
+  {"label": "患者服务与授权", "type": "Link", "link_type": "Page", "link_to": "rehab-patient-access", "child": 0, "is_default_module": 1},
   {"type": "Link", "label": "康复医嘱", "link_type": "DocType", "link_to": "Rehab Order", "icon": "clipboard-list", "is_default_module": 1},
 
   {"type": "Section Break", "label": "患者与接诊", "collapsible": 1, "indent": 1, "keep_closed": 0},

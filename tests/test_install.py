@@ -27,6 +27,7 @@ class InstallationTests(unittest.TestCase):
         fake = types.ModuleType("frappe")
         fake._ = lambda value: value
         fake.db = types.SimpleNamespace(exists=lambda doctype, name: name in self.roles,
+                                        get_value=lambda doctype,name,field: self.roles.get(name,{}).get(field),
                                         table_exists=lambda doctype: False)
         fake.get_doc = self.get_doc
         fake.get_meta = self.get_meta
@@ -102,7 +103,8 @@ class InstallationTests(unittest.TestCase):
 
     def test_before_install_creates_roles_only(self):
         self.installer.before_install()
-        self.assertEqual(set(self.roles), set(self.installer.REHAB_ROLES)|{self.installer.DISPLAY_ROLE})
+        self.assertEqual(set(self.roles), set(self.installer.REHAB_ROLES)|{self.installer.DISPLAY_ROLE,'Rehab Patient Portal'})
+        self.assertEqual(self.roles['Rehab Patient Portal']['desk_access'],0)
         self.assertEqual(self.fields, {})
         self.assertEqual(self.permission_calls, [])
 
@@ -110,9 +112,19 @@ class InstallationTests(unittest.TestCase):
         self.installer.after_install()
         first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates))
         self.installer.after_migrate()
-        self.assertEqual(first, (7, 30, 1, 30))
+        self.assertEqual(first, (8, 30, 1, 30))
         self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates)))
         self.assertEqual(len(self.fields), 4)
+
+    def test_patient_role_cannot_inherit_desk_or_clinical_permissions(self):
+        self.installer.after_install()
+        self.assertEqual(self.roles['Rehab Patient Portal']['desk_access'],0)
+        self.assertFalse(any(row[1]=='Rehab Patient Portal' for row in self.permission_calls))
+
+    def test_conflicting_existing_patient_role_is_not_silently_changed(self):
+        self.roles['Rehab Patient Portal']={'desk_access':1}
+        with self.assertRaises(ValueError):self.installer.ensure_roles()
+        self.assertEqual(self.roles['Rehab Patient Portal'],{'desk_access':1})
 
     def test_existing_role_and_existing_permissions_are_preserved(self):
         self.roles["Rehab Manager"] = {"desk_access": 0, "disabled": 1}

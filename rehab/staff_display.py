@@ -10,7 +10,7 @@ USER_FIELDS = frozenset({
     "requested_by", "reviewed_by", "recorded_by", "last_edited_by", "created_by",
     "actor", "performed_by", "recipient", "accepted_by", "completed_by", "verified_by",
     "submitted_by", "owner", "user", "therapist", "prepared_by", "updated_by", "changed_by",
-    "activated_by", "checked_by", "closed_by",
+    "activated_by", "checked_by", "closed_by", "granted_by", "care_contact",
 })
 JSON_FIELDS = frozenset({"before_json", "after_json", "policy_json", "schema_snapshot"})
 
