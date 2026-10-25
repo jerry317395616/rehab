@@ -1,7 +1,8 @@
 /* Hospital experience workbench: literal DOM, explicit site verification and frozen versions. */
 (() => {
  if(window.RehabServiceExperience)return;
- const C=window.rehab_clinical,{el,field,button,panel,table,pairs,notice,errorMessage}=C;
+ const C=window.rehab_clinical,{el,field:baseField,button,panel,table,pairs,notice,errorMessage}=C;
+ const field=(label,options={})=>{const f=baseField(label,options);if(options.type==='checkbox')f.wrap.classList.add('rc-report-choice');return f;};
  const id=()=>crypto.randomUUID().replaceAll('-','');
  const api=async(namespace,method,args={})=>{const r=await fetch('/api/method/rehab.'+namespace+'_api.'+method,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':frappe.csrf_token},body:JSON.stringify(args)}),d=await r.json();C.registerUserNames(d._rehab_user_names);if(!r.ok||d.exc_type||d.message===undefined)throw d;return d.message;};
  const labels={Draft:'草稿',Published:'已发布',Superseded:'已有新版',Withdrawn:'已停止后续使用',Issued:'已签发',Redeemed:'已使用',Cancelled:'已撤销',Expired:'已过期',Confirmed:'已签到',Voided:'已作废',Submitted:'已提交',Open:'待处理',Acknowledged:'已受理',Closed:'已登记处理结果',Active:'访问有效','Pending Consent':'待本人同意',Revoked:'已撤回入口授权'};
