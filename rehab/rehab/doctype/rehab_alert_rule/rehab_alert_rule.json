@@ -1,0 +1,215 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Alert Rule",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "title",
+  "company",
+  "family",
+  "version",
+  "version_key",
+  "kind",
+  "status",
+  "rule_json",
+  "rule_digest",
+  "created_by",
+  "changed_by",
+  "changed_at",
+  "change_reason",
+  "last_scan_at",
+  "scan_cursor",
+  "reconcile_cursor",
+  "last_scan_count",
+  "last_scan_error",
+  "request_key",
+  "request_payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "规则名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "规则系列",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "规则版本键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "预警场景",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nEnabled\nDisabled",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "rule_json",
+   "label": "冻结规则",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "rule_digest",
+   "label": "规则摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "规则责任人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "changed_by",
+   "label": "启停操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "changed_at",
+   "label": "启停时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "change_reason",
+   "label": "启停说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_scan_at",
+   "label": "最后扫描时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "scan_cursor",
+   "label": "来源扫描游标",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "reconcile_cursor",
+   "label": "历史核对游标",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "last_scan_count",
+   "label": "本批检查来源数",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_scan_error",
+   "label": "最近扫描问题",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "建立请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_payload_digest",
+   "label": "建立请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

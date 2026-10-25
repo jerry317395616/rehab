@@ -86,7 +86,8 @@
 				button("中医治疗记录 →", "btn btn-default", () => frappe.set_route("rehab-care")),
 				button("疗程与节点评估 →", "btn btn-default", () => frappe.set_route("rehab-courses")),
 				button("康复护理 →", "btn btn-default", () => frappe.set_route("rehab-nursing")),
-				button("康复随访 →", "btn btn-default", () => frappe.set_route("rehab-followups")));
+				button("康复随访 →", "btn btn-default", () => frappe.set_route("rehab-followups")),
+				button("预警中心 →", "btn btn-default", () => frappe.set_route("rehab-alerts")));
 			this.root.append(shortcuts);
 
 			this.load_notice = node("div", "rehab-load-notice", "正在读取工作台数据…");

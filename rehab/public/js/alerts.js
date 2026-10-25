@@ -1,0 +1,133 @@
+/* Permission-aware operational notices. All clinical source links recheck access. */
+(() => {
+  if (window.RehabAlerts) return;
+  const C = window.rehab_clinical;
+  const {el, button, linkField, table, pairs, notice, errorMessage, panel} = C;
+  const field = (name, type, value, options) => C.field(name, {type, value,
+    ...(options ? {options:options.map(([value,label])=>({value,label}))} : {})});
+  const call = (name, args = {}) => C.api(`rehab.alert_api.${name}`, args);
+  const labels = {Draft:'草稿', Enabled:'已启用', Disabled:'已停用', Open:'待确认', Acknowledged:'已确认待处理', Resolved:'已处理',
+    'Source Cleared':'来源条件已消退', Normal:'普通', Urgent:'紧急', Self:'本人', Assignee:'当前任务执行人', Selected:'指定人员'};
+  const label = value => labels[value] || value || '—';
+
+  class RehabAlerts {
+    constructor(wrapper) {
+      this.page = frappe.ui.make_app_page({parent:wrapper, title:'预警中心', single_column:true});
+      this.root = el('div', 'rehab-clinical rc-alerts'); this.page.main.append(this.root); this.seq = 0; this.busy = false; this.pageNumber = 1;
+      this.refresh = () => { if (frappe.get_route()[0] === 'rehab-alerts' && !this.editor) this.show(); };
+      frappe.realtime.on('rehab_alert_inbox_changed', this.refresh);
+    }
+    go(...parts) {
+      this.editor = null;
+      const next=['rehab-alerts',...parts];
+      if(JSON.stringify(frappe.get_route())===JSON.stringify(next)) this.show();
+      else frappe.set_route(...next);
+    }
+    async perform(fn) {
+      if (this.busy) return;
+      this.busy = true; this.message.replaceChildren();
+      try { await fn(); } catch (error) { this.message.replaceChildren(notice(errorMessage(error), true)); }
+      finally { this.busy = false; if(this.refreshAfterBusy){this.refreshAfterBusy=false;this.show();} }
+    }
+    async show() {
+      if (this.busy) { this.refreshAfterBusy=true; return; }
+      this.editor = null; const seq = ++this.seq;
+      this.root.replaceChildren(); this.message = el('div'); const bar = el('div', 'rc-actions');
+      bar.append(button('我的预警', () => { this.pageNumber=1; this.go(); }), button('预警规则', () => this.go('rules')), button('刷新', () => this.show()));
+      this.body = el('div'); this.root.append(bar, this.message, this.body); this.body.append(notice('正在读取预警信息…'));
+      try {
+        this.options = await call('get_options'); if(seq !== this.seq) return;
+        const [, view, name] = frappe.get_route();
+        if (view === 'rule' && name) { const data=await call('get_rule',{name}); if(seq===this.seq) this.ruleView(data); }
+        else if (view === 'alert' && name) { const data=await call('get_alert',{name}); if(seq===this.seq) this.alertView(data); }
+        else if(view === 'rules') { const data=await call('get_rules'); if(seq===this.seq) this.ruleList(data); }
+        else { const data=await call('get_inbox',{status:this.status || null,page:this.pageNumber}); if(seq===this.seq) this.inbox(data); }
+      } catch(error) { if(seq===this.seq) this.body.replaceChildren(notice(errorMessage(error),true)); }
+    }
+    scene(kind) { return this.options.scenes.find(s=>s.kind===kind)?.label || kind; }
+    inbox(data) {
+      this.body.replaceChildren();
+      const box=panel('站内预警', '确认表示已经看到提醒；处理说明须另行填写。此处操作不会完成评估、治疗或随访任务。');
+      const status=field('状态','select',this.status || '', [['','全部'],['Open','待确认'],['Acknowledged','已确认待处理'],['Resolved','已处理'],['Source Cleared','来源条件已消退']]);
+      status.input.addEventListener('change',()=>{this.status=status.input.value;this.pageNumber=1;this.show();}); box.body.append(status.wrap);
+      box.body.append(table(['场景','优先级','来源单据','接收人','状态','检测时间','操作'],data.alerts,r=>[this.scene(r.kind),label(r.priority),r.source_name,r.recipient,label(r.status),r.detected_at,button('查看',()=>this.go('alert',r.name))]));
+      if(!data.alerts.length) box.body.append(notice('当前权限和筛选范围内没有预警。'));
+      const nav=el('div','rc-actions'); if(data.page>1) nav.append(button('上一页',()=>{this.pageNumber--;this.show();}));
+      if(data.has_more) nav.append(button('下一页',()=>{this.pageNumber++;this.show();})); box.body.append(nav);this.body.append(box.root);
+    }
+    ruleList(data) {
+      this.body.replaceChildren(); const box=panel('可配置预警规则','规则默认是草稿；启用后按规则责任人的当前数据权限扫描，并再次检查接收人的权限。');
+      if(data.can_create) box.body.append(button('新增规则',()=>this.ruleEditor()));
+      box.body.append(table(['规则','场景','版本','状态','责任人','最近扫描','操作'],data.rules,r=>[r.title,this.scene(r.kind),r.version,label(r.status),r.created_by,r.last_scan_at,button('查看规则',()=>this.go('rule',r.name))]));
+      if(data.has_more) box.body.append(notice('仅显示最近 100 个版本；更早版本可从规则档案查看。'));
+      if(!data.rules.length) box.body.append(notice('尚未配置预警规则。'));
+      box.body.append(notice(this.options.wechat.status)); this.body.append(box.root);
+    }
+    ruleView(data) {
+      this.body.replaceChildren(); const r=data.rule, p=data.policy;
+      const box=panel(r.title, '启用后的规则版本被冻结。调整阈值或接收人时建立新版本，历史预警保留触发时的规则。');
+      box.body.append(pairs([['机构',r.company],['场景',this.scene(r.kind)],['版本',r.version],['状态',label(r.status)],['责任人',r.created_by],['阈值',p.threshold],
+        ['回查天数',p.lookback_days],['科室',p.department || '该机构内本人有权查看的科室'],['接收方式',label(p.recipient_mode)],['指定人员',p.recipients.join('、')],
+        ['最近扫描',r.last_scan_at],['本批检查数',r.last_scan_count],['扫描问题',r.last_scan_error],['仍需续扫',r.scan_cursor || r.reconcile_cursor ? '是' : '否']]));
+      if(data.can_manage) {
+        box.body.append(button('复制为新版本',()=>this.ruleEditor(data)));
+        if(r.status==='Draft' || r.status==='Enabled') {
+          const reason=field('启停说明','textarea',''); box.body.append(reason.wrap);
+          box.body.append(button(r.status==='Draft'?'启用规则':'停用规则',()=>this.perform(async()=>{
+            const result=await call('change_rule',{name:r.name,expected_modified:r.modified,action:r.status==='Draft'?'enable':'disable',reason:reason.input.value}); this.ruleView(result);
+          })));
+        }
+        if(r.status==='Enabled') box.body.append(button('立即扫描一批',()=>this.perform(async()=>{
+          const result=await call('scan_rule',{name:r.name}); const updated=await call('get_rule',{name:r.name}); this.ruleView(updated);
+          this.message.replaceChildren(notice(`本批检查 ${result.checked} 个来源，新建 ${result.created} 条站内预警。${result.blocked?'规则权限已变化，请查看扫描问题。':''}${result.more_candidates_possible?'还有候选来源需要续扫。':''}`));
+        })));
+      }
+      box.body.append(notice('回查范围和分页上限会影响历史数据覆盖与发现时延。站内创建不等于已读；微信及实时性指标尚待接入验收。'));
+      this.body.append(box.root);
+    }
+    ruleEditor(data=null) {
+      this.editor=true; this.body.replaceChildren();
+      const p=data?.policy || {kind:this.options.scenes.find(s=>s.available)?.kind || '', threshold:0,lookback_days:30,department:'',recipient_mode:'Self',recipients:[],priority:'Normal'};
+      const box=panel(data?'建立规则新版本':'新增预警规则','按站点时区计算。日期型逾期在到期日结束后触发；预出院按预计出院日期提前提醒。仅预警，不自动处置患者。');
+      const company=linkField('机构','Company',data?.rule.company || ''); const department=linkField('科室（可选）','Medical Department',p.department);
+      const title=field('规则名称','text',data?.rule.title || '');
+      const kind=field('预警场景','select',p.kind,this.options.scenes.filter(s=>s.available).map(s=>[s.kind,s.label]));
+      const threshold=field('阈值','number',p.threshold);threshold.input.min=0;threshold.input.step=1;
+      const unit=el('p','rc-muted');const updateUnit=()=>{ const scene=this.options.scenes.find(s=>s.kind===kind.input.value);unit.textContent=scene?.unit==='days'?'单位：天（日期型规则）':scene?.unit==='event'?'明确事件：阈值必须为 0':'单位：分钟';};updateUnit();kind.input.addEventListener('change',updateUnit);
+      const lookback=field('回查范围（天，1–366）','number',p.lookback_days);lookback.input.min=1;lookback.input.max=366;lookback.input.step=1;
+      const mode=field('接收方式','select',p.recipient_mode,[['Self','本人'],['Assignee','当前任务执行人'],['Selected','指定人员']]);
+      const priority=field('优先级','select',p.priority,[['Normal','普通'],['Urgent','紧急']]);
+      const chosen=new Set(p.recipients);const user=field('选择接收人','select','',[['','请选择'],...this.options.users.map(u=>[u.name,`${u.full_name || u.name}（${u.name}）`])]);
+      const chips=el('div','rc-actions');const draw=()=>{chips.replaceChildren();for(const name of chosen) chips.append(button(`${name} ×`,()=>{chosen.delete(name);draw();}));};draw();
+      user.input.addEventListener('change',()=>{if(user.input.value){chosen.add(user.input.value);draw();user.input.value='';}});
+      const picks=el('div');picks.append(user.wrap,chips); const updateMode=()=>{picks.hidden=mode.input.value!=='Selected';};updateMode();mode.input.addEventListener('change',updateMode);
+      const values=()=>({kind:kind.input.value,threshold:threshold.input.value===''?null:Number(threshold.input.value),lookback_days:lookback.input.value===''?null:Number(lookback.input.value),department:department.get(),recipient_mode:mode.input.value,recipients:mode.input.value==='Selected'?[...chosen]:[],priority:priority.input.value});
+      const preview=el('div');box.body.append(title.wrap,company.wrap,kind.wrap,threshold.wrap,unit,lookback.wrap,department.wrap,mode.wrap,picks,priority.wrap);
+      const ready=Promise.all([company.ready,department.ready]);
+      box.body.append(button('预览一批（不保存）',()=>this.perform(async()=>{
+        await ready;const result=await call('preview',{company:company.get(),rules:values()});
+        preview.replaceChildren(notice(`检查 ${result.checked} 个来源，匹配 ${result.hits.length} 个。${result.more_candidates_possible?'候选来源可能还有更多。':''}本次未创建预警。`),
+          table(['来源','患者编号','可接收人员'],result.hits,r=>[r.source_name,r.patient,r.recipients.join('、') || '无人同时具备所需权限']));
+      })));
+      const request=crypto.randomUUID().replaceAll('-','');
+      box.body.append(button('保存草稿',()=>this.perform(async()=>{
+        await ready;const result=await call('create_rule',{company:company.get(),title:title.input.value,rules:values(),request_id:request,copy_from:data?.rule.name || null});
+        this.editor=null;frappe.set_route('rehab-alerts','rule',result.rule.name); this.ruleView(result);
+      })),preview,notice(this.options.wechat.status));this.body.append(box.root);
+    }
+    alertView(data) {
+      this.body.replaceChildren();const a=data.alert; const box=panel(this.scene(a.kind),'预警依据是明确状态和配置阈值。处理预警不修改来源业务记录，也不证明临床问题已经解决。');
+      box.body.append(pairs([['状态',label(a.status)],['优先级',label(a.priority)],['患者编号',a.patient],['机构',a.company],['接收人',a.recipient],['检测时间',a.detected_at],
+        ['触发时来源状态',data.facts.status],['触发时日期/时间',data.facts.source_time],['已处理说明',a.resolution_note]]));
+      box.body.append(button('查看来源单据',()=>frappe.set_route('Form',a.source_doctype,a.source_name)));
+      if(data.can_acknowledge || data.can_resolve) {
+        const note=field('处理说明','textarea','');box.body.append(note.wrap);
+        for(const [action,text,allowed] of [['acknowledge','确认收到',data.can_acknowledge],['resolve','记录处理结果',data.can_resolve]]) if(allowed) box.body.append(button(text,()=>this.perform(async()=>{
+          const result=await call('handle_alert',{name:a.name,expected_modified:a.modified,action,note:note.input.value});this.alertView(result);
+        })));
+      }
+      box.body.append(table(['操作','人员','时间','说明'],data.history,r=>[label(r.action),r.actor,r.event_time,r.note]));this.body.append(box.root);
+    }
+  }
+  window.RehabAlerts=RehabAlerts;
+})();

@@ -1,0 +1,246 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Alert",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "rule",
+  "family",
+  "kind",
+  "company",
+  "patient",
+  "department",
+  "source_doctype",
+  "source_name",
+  "recipient",
+  "priority",
+  "status",
+  "detected_at",
+  "facts_json",
+  "rule_snapshot",
+  "rule_digest",
+  "active_key",
+  "in_app_status",
+  "acknowledged_by",
+  "acknowledged_at",
+  "resolved_by",
+  "resolved_at",
+  "resolution_note",
+  "cleared_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "rule",
+   "label": "触发规则版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Alert Rule",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "规则系列",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "预警场景",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department"
+  },
+  {
+   "fieldname": "source_doctype",
+   "label": "来源类型",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_name",
+   "label": "来源单据",
+   "fieldtype": "Dynamic Link",
+   "read_only": 1,
+   "options": "source_doctype",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient",
+   "label": "接收人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "priority",
+   "label": "优先级",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Normal\nUrgent"
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Open\nAcknowledged\nResolved\nSource Cleared",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "detected_at",
+   "label": "检测时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "facts_json",
+   "label": "触发时事实",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "rule_snapshot",
+   "label": "触发规则快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "hidden": 1
+  },
+  {
+   "fieldname": "rule_digest",
+   "label": "规则摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "活动事件唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "in_app_status",
+   "label": "站内状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Created"
+  },
+  {
+   "fieldname": "acknowledged_by",
+   "label": "确认人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "acknowledged_at",
+   "label": "确认时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolved_by",
+   "label": "处理人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "resolved_at",
+   "label": "处理时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "resolution_note",
+   "label": "处理说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cleared_at",
+   "label": "规则不再匹配时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

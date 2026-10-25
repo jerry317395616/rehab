@@ -1,0 +1,78 @@
+from datetime import datetime, timedelta
+import unittest
+from rehab.alert_rules import normalize, matches, alert_operation, operation
+
+
+def rule(kind='AssessmentOverdue', **changes):
+    return dict(kind=kind, threshold=0, lookback_days=30, department='', recipient_mode='Self', recipients=[], priority='Normal') | changes
+
+
+class AlertRulesTests(unittest.TestCase):
+    def test_no_arbitrary_executable_rules(self):
+        for data in (rule() | {'sql':'1=1'}, rule(kind='Eval'), rule(threshold=True), rule(lookback_days=0), rule(lookback_days=367)):
+            with self.subTest(data=data), self.assertRaises(ValueError): normalize(data)
+
+    def test_selection_is_explicit_and_bounded(self):
+        for changes in ({'recipients':['a']}, {'recipient_mode':'Selected'}, {'recipient_mode':'Selected','recipients':['a','a']}, {'recipient_mode':'All'}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError): normalize(rule(**changes))
+        self.assertEqual(normalize(rule(recipient_mode='Selected',recipients=['z','a']))['recipients'],['a','z'])
+
+    def test_assignee_only_on_assigned_tasks(self):
+        with self.assertRaises(ValueError): normalize(rule('ClinicalAdverse',recipient_mode='Assignee'))
+        normalize(rule('TreatmentOverdue',recipient_mode='Assignee',threshold=43200))
+
+    def test_clear_adverse_event_has_no_invented_threshold(self):
+        with self.assertRaises(ValueError): normalize(rule('EvaluationAdverse',threshold=1))
+
+    def test_date_due_today_is_not_overdue_until_next_calendar_day(self):
+        policy=normalize(rule()); source={'status':'Assigned','due_date':'2026-10-25','docstatus':0}
+        self.assertFalse(matches(policy,source,'2026-10-25 23:59:59'))
+        self.assertTrue(matches(policy,source,'2026-10-26 00:00:00'))
+        self.assertFalse(matches(normalize(rule(threshold=1)),source,'2026-10-26 23:59:59'))
+
+    def test_pre_discharge_is_calendar_based_and_needs_actual_admitted_status(self):
+        policy=normalize(rule('PreDischarge',threshold=1)); source={'status':'Admitted','expected_discharge':'2026-10-25'}
+        self.assertTrue(matches(policy,source,'2026-10-25 23:00:00'))
+        self.assertTrue(matches(policy,source | {'expected_discharge':'2026-10-26'},'2026-10-25 23:00:00'))
+        self.assertTrue(matches(policy,source | {'expected_discharge':'2026-10-26 17:00:00'},'2026-10-25 23:00:00'))
+        for changes in ({'status':'Admission Scheduled'},{'status':'Discharged'},{'expected_discharge':'2026-10-24'},{'docstatus':2}):
+            self.assertFalse(matches(policy,source | changes,'2026-10-25 10:00:00'))
+
+    def test_treatment_must_remain_unfinished_at_its_end_deadline(self):
+        policy=normalize(rule('TreatmentOverdue',threshold=5)); source={'status':'Accepted','ends_at':'2026-10-25 10:00:00'}
+        self.assertFalse(matches(policy,source,'2026-10-25 10:04:59'))
+        self.assertTrue(matches(policy,source,'2026-10-25 10:05:00'))
+        for status in ('Completed','Not Completed','Cancelled'):
+            self.assertFalse(matches(policy,source | {'status':status},'2026-10-25 10:05:00'))
+
+    def test_lookback_never_causes_an_open_old_occurrence_to_clear(self):
+        self.assertTrue(matches(normalize(rule(lookback_days=1)),{'status':'Assigned','due_date':'2020-01-01'},'2026-10-25'))
+
+    def test_adverse_events_only_from_explicit_archived_yes(self):
+        policy=normalize(rule('ClinicalAdverse')); source={'status':'Submitted','docstatus':1,'adverse_event':'Yes','submitted_at':'2026-10-25 10:00:00'}
+        self.assertTrue(matches(policy,source,'2026-10-25 10:00:01'))
+        for changes in ({'status':'Draft'},{'docstatus':0},{'adverse_event':'No'},{'adverse_event':None},{'submitted_at':None}):
+            self.assertFalse(matches(policy,source | changes,'2026-10-25 10:00:01'))
+
+    def test_followup_disposition_is_explicit(self):
+        policy=normalize(rule('FollowupAction')); source={'status':'Submitted','submitted_at':'2026-10-25 10:00:00','record_json':'{"needs_action":"Yes"}'}
+        self.assertTrue(matches(policy,source,'2026-10-25 10:00:01'))
+        for status in ('No','NotAssessed'):
+            self.assertFalse(matches(policy,source | {'record_json':{'needs_action':status}},'2026-10-25 10:00:01'))
+
+    def test_nursing_and_draft_timeouts_have_distinct_final_states(self):
+        at=datetime(2026,10,25,10)
+        self.assertTrue(matches(normalize(rule('NursingOverdue')),{'status':'Mismatch','due_at':at-timedelta(minutes=1)},at))
+        self.assertFalse(matches(normalize(rule('NursingOverdue')),{'status':'Not Completed','due_at':at-timedelta(minutes=1)},at))
+        self.assertTrue(matches(normalize(rule('ClinicalDraftOverdue')),{'status':'Draft','creation':at-timedelta(minutes=1)},at))
+        self.assertFalse(matches(normalize(rule('ClinicalDraftOverdue')),{'status':'Submitted','creation':at-timedelta(minutes=1)},at))
+
+    def test_aware_timestamps_are_rejected_not_silently_reinterpreted(self):
+        with self.assertRaises(ValueError): matches(normalize(rule()),{'status':'Assigned','due_date':'2026-10-24'},'2026-10-25T10:00:00+04:00')
+
+    def test_context_authorization_is_reset_even_after_errors(self):
+        self.assertIsNone(operation())
+        with self.assertRaises(RuntimeError):
+            with alert_operation('detect'):
+                self.assertEqual(operation(),'detect');raise RuntimeError()
+        self.assertIsNone(operation())

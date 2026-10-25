@@ -25,6 +25,9 @@
 .rc-panel-head h3 { font-size:15px; font-weight:650; line-height:1.6; }
 .rc-panel-body { padding:18px 20px; }
 .rc-panel-body:empty { display:none; }
+.rc-alerts .rc-panel-body { display:flex; flex-direction:column; gap:12px; }
+.rc-alerts > .rc-actions { margin-bottom:16px; }
+.rc-alerts .rc-field select { max-width:100%; }
 .rc-panel-body > .rc-notice:first-child { margin-top:0; }
 .rc-panel-body > .rc-notice:last-child { margin-bottom:0; }
 .rc-stack { display:flex; flex-direction:column; gap:16px; min-width:0; }
