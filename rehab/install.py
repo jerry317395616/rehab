@@ -39,6 +39,8 @@ def setup():
     ensure_order_links()
     ensure_master_permissions()
     ensure_equipment_indexes()
+    from rehab.patient_search import configure
+    configure()
 
 
 def ensure_equipment_indexes():

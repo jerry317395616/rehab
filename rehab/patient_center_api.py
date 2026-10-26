@@ -1,0 +1,246 @@
+"""Read-only patient workbench, preserving each source's row and field permissions."""
+from datetime import date
+import frappe
+from frappe.utils import getdate, nowdate, get_system_timezone
+from rehab.permissions import has_app_permission, ROLES, is_manager
+from rehab.protocol_permissions import fields_allowed
+from rehab.inpatient_context import readable_document, current_admission
+from rehab.clinical_api import _text, _page
+
+PAGE_SIZE = 20
+# Sources without an encounter link remain explicitly patient-wide. Never infer
+# a clinical episode from overlapping dates or silently bind historical records.
+SPECS = {
+ 'orders': ('Rehab Order', '康复医嘱', 'inpatient_record', ['therapy_type','status','clinical_department','care_setting','start_date','end_date','sessions_planned','requested_by','clinical_reviewer','signature_verified','inpatient_record','docstatus']),
+ 'plans': ('Therapy Plan', '治疗计划', 'rehab_order', ['status','start_date','total_sessions','total_sessions_completed','practitioner_name','rehab_order']),
+ 'assessments': ('Rehab Assessment Task', '康复评估', None, ['assessment_template','template_name_snapshot','stage','status','due_date','assigned_to','assigned_by','assigned_role','total_score','submitted_at','docstatus']),
+ 'native_assessments': ('Patient Assessment', '其他评估记录', None, ['assessment_template','assessment_datetime','total_score_obtained','total_score','docstatus']),
+ 'treatments': ('Rehab Treatment Task', '治疗任务', 'rehab_order', ['therapy_type','status','starts_at','ends_at','assigned_to','room','equipment','rehab_order']),
+ 'sessions': ('Therapy Session', '治疗执行记录', 'rehab_order', ['therapy_type','start_date','start_time','practitioner','docstatus','rehab_order']),
+ 'nursing': ('Rehab Nursing Task', '康复护理任务', 'rehab_order', ['treatment_task','therapy_type','status','assigned_to','assigned_by','due_at','completed_at','rehab_order']),
+ 'native_nursing': ('Nursing Task', '其他护理记录', None, ['title','status','date','user']),
+ 'clinical_records': ('Rehab Clinical Record', '中医与护理执行记录', None, ['treatment_task','kind','therapy_type','status','recorded_by','actual_end']),
+ 'courses': ('Rehab Care Course', '疗程与节点评估', 'rehab_order', ['rehab_order','therapy_type','status','session_count','baseline_completed_count','activated_at','closed_at']),
+ 'followups': ('Rehab Followup Plan', '康复随访', 'inpatient_record', ['title','status','followup_type','starts_on','revision','closed_at','assigned_to','inpatient_record']),
+ 'notes': ('Clinical Note', '临床文书', None, ['posting_date','clinical_note_type','practitioner']),
+}
+IP_FIELDS = {'patient','company','medical_department','status','admitted_datetime','discharge_datetime','primary_practitioner'}
+
+
+def access():
+    if not has_app_permission() or not (is_manager() or ROLES.intersection(frappe.get_roles())):
+        frappe.throw('您没有患者中心的访问权限。', frappe.PermissionError)
+
+
+def allowed(dt, fields):
+    return bool(frappe.db.table_exists(dt) and frappe.has_permission(dt,'read') and fields_allowed(dt,set(fields)))
+
+
+def patient_doc(name):
+    name=_text(name,'患者',140)
+    if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
+    doc=readable_document('Patient',name) if name else None
+    if not doc:frappe.throw('患者不存在或您没有访问权限。',frappe.PermissionError)
+    return doc
+
+
+def age(dob):
+    if not dob:return None
+    birth=getdate(dob);day=getdate(nowdate())
+    return day.year-birth.year-((day.month,day.day)<(birth.month,birth.day)) if birth<=day else None
+
+
+def literal(value):return '%'+value.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+
+
+def source_query(dt, filters=None, or_filters=None):
+    required={'patient',*(filters or {}),*(or_filters or {})}
+    if not allowed(dt,required):return None
+    return frappe.get_list(dt,fields=['patient'],filters=filters or {},or_filters=or_filters,run=False,limit_page_length=0,order_by=None)
+
+
+def union_condition(queries):
+    patient=frappe.qb.DocType('Patient');clauses=[patient.name.isin(q) for q in queries if q is not None]
+    if not clauses:return patient.name.isnull()
+    result=clauses[0]
+    for clause in clauses[1:]:result|=clause
+    return result
+
+
+def queue_scope(view, company, department):
+    me=frappe.session.user;day=nowdate();common={k:v for k,v in (('company',company),('department',department)) if v}
+    order_common={('clinical_department' if k=='department' else k):v for k,v in common.items()}
+    if view=='mine':
+        return union_condition([
+            source_query('Rehab Order',order_common,{'requested_by':me,'clinical_reviewer':me,'assigned_therapist':me}),
+            source_query('Rehab Assessment Task',common,{'assigned_to':me,'assigned_by':me}),
+            source_query('Rehab Treatment Task',common,{'assigned_to':me,'scheduled_by':me}),
+            source_query('Rehab Nursing Task',common,{'assigned_to':me,'assigned_by':me}),
+            source_query('Rehab Followup Plan',common,{'assigned_to':me,'created_by':me}),
+        ])
+    if view=='today':return union_condition([source_query('Rehab Treatment Task',{**common,'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']],'status':['!=','Cancelled']})])
+    if view=='assessment':return union_condition([source_query('Rehab Assessment Task',{**common,'status':['in',['Assigned','In Progress']],'docstatus':0})])
+    if view=='inpatient':return union_condition([source_query('Inpatient Record',{**{('medical_department' if k=='department' else k):v for k,v in common.items()},'status':['in',['Admitted','Discharge Scheduled']],'docstatus':['!=',2]})])
+    if view=='followup':return union_condition([source_query('Rehab Followup Plan',{**common,'status':'Active'})])
+    if company or department:
+        return union_condition([source_query('Rehab Order',order_common),source_query('Rehab Assessment Task',common),source_query('Inpatient Record',{('medical_department' if k=='department' else k):v for k,v in common.items()})])
+    return None
+
+
+def grouped_counts(dt, patients, filters):
+    if not allowed(dt,{'patient',*filters}):return None
+    rows=frappe.get_list(dt,filters={**filters,'patient':['in',patients]},fields=['patient',{'COUNT':'name','as':'total'}],group_by='patient',order_by=None,limit_page_length=0)
+    return {r.patient:int(r.total) for r in rows}
+
+
+@frappe.whitelist()
+def get_queue(search='',view='all',company='',department='',page=1):
+    access();page=_page(page);search=_text(search,'检索词');company=_text(company,'机构',140);department=_text(department,'科室',140)
+    if view not in ('all','mine','today','assessment','inpatient','followup'):frappe.throw('患者队列无效。')
+    if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
+    fields=['name','patient_name']+[f for f in ('sex','dob','inpatient_record') if fields_allowed('Patient',{f})]
+    scope=queue_scope(view,company,department)
+    def query(cols,start=0,length=0,order=None):
+        q=frappe.get_list('Patient',fields=cols,start=start,limit_page_length=length,order_by=order,run=False)
+        if scope is not None:q=q.where(scope)
+        if search:
+            p=frappe.qb.DocType('Patient');condition=p.name.like(literal(search))|p.patient_name.like(literal(search))
+            if frappe.get_meta('Patient').has_field('rehab_name_search'):condition|=p.rehab_name_search.like(literal(search.lower().replace(' ','')))
+            q=q.where(condition)
+        return q.run(as_dict=True)
+    rows=query(fields,(page-1)*PAGE_SIZE,PAGE_SIZE,'patient_name asc, name asc');totals=query([{'COUNT':'name','as':'total'}])
+    names=[r.name for r in rows];day=nowdate()
+    counts={key:grouped_counts(dt,names,filters) for key,dt,filters in (
+        ('assessment','Rehab Assessment Task',{'status':['in',['Assigned','In Progress']],'docstatus':0}),
+        ('review','Rehab Order',{'status':'Pending Review'}),('signature','Rehab Order',{'status':'Awaiting Signature'}),
+        ('therapy','Rehab Treatment Task',{'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']],'status':['!=','Cancelled']}),
+        ('nursing','Rehab Nursing Task',{'status':['in',['Assigned','Mismatch']]}))} if names else {}
+    for row in rows:
+        row['age']=age(row.pop('dob',None));row['tasks']={key:(values.get(row.name,0) if values is not None else None) for key,values in counts.items()}
+        row['admission']=None
+        if row.get('inpatient_record') and allowed('Inpatient Record',IP_FIELDS):
+            records=frappe.get_list('Inpatient Record',filters={'name':row.inpatient_record,'patient':row.name},fields=['name','company','medical_department','status'],limit_page_length=1)
+            if records:
+                record=records[0];bed=current_admission(row.name,record.company,record.name)
+                row['admission']=dict(name=record.name,department=record.medical_department,status=record.status,bed=bed.get('bed_name') if bed['state']=='current' else None)
+        row.pop('inpatient_record',None)
+    total=int(totals[0].total) if totals else 0
+    return dict(patients=rows,total=total,page=page,page_size=PAGE_SIZE,has_more=page*PAGE_SIZE<total,date=day)
+
+
+def encounter_context(person, selection='current'):
+    options=[];current=person.get('inpatient_record');selected=None
+    if allowed('Inpatient Record',IP_FIELDS):
+        for r in frappe.get_list('Inpatient Record',filters={'patient':person.name,'docstatus':['!=',2]},fields=['name',*sorted(IP_FIELDS-{'patient'})],order_by='admitted_datetime desc,creation desc',limit_page_length=100):
+            options.append(dict(key='ip:'+r.name,name=r.name,kind='Inpatient Record',company=r.company,department=r.medical_department,status=r.status,
+                starts_at=str(r.admitted_datetime or ''),ends_at=str(r.discharge_datetime or ''),primary_practitioner=r.primary_practitioner,label='系统住院记录 · '+r.name))
+    pe_fields={'patient','company','medical_department','encounter_date','practitioner'}
+    if allowed('Patient Encounter',pe_fields):
+        for r in frappe.get_list('Patient Encounter',filters={'patient':person.name,'docstatus':['!=',2]},fields=['name','company','medical_department','encounter_date','practitioner'],order_by='encounter_date desc,creation desc',limit_page_length=100):
+            options.append(dict(key='pe:'+r.name,name=r.name,kind='Patient Encounter',company=r.company,department=r.medical_department,starts_at=str(r.encounter_date),primary_practitioner=r.practitioner,label='门诊接诊 · '+r.name))
+    if selection=='current':
+        selected=next((r for r in options if r['kind']=='Inpatient Record' and r['name']==current and r['status'] in ('Admitted','Discharge Scheduled')),None)
+    elif selection!='all':
+        selected=next((r for r in options if r['key']==selection),None)
+        if not selected:frappe.throw('就诊记录不存在或不在当前患者的授权范围内。',frappe.PermissionError)
+    if selected:
+        selected=dict(selected)
+        if selected['kind']=='Inpatient Record':selected['bed']=current_admission(person.name,selected['company'],selected['name'])
+        else:selected['bed']=None
+        practitioner=selected.pop('primary_practitioner',None)
+        selected['practitioner_name']=None
+        if practitioner and allowed('Healthcare Practitioner',{'practitioner_name'}):
+            values=frappe.get_list('Healthcare Practitioner',filters={'name':practitioner},fields=['practitioner_name'],limit_page_length=1)
+            if values:selected['practitioner_name']=values[0].practitioner_name
+    return options,selected
+
+
+def section_scope(person,selected,key):
+    dt,title,binding,fields=SPECS[key];required=set(fields)|{'patient'}
+    available=allowed(dt,required)
+    filters={'patient':person.name};scope='patient'
+    if selected and binding and selected['kind']=='Inpatient Record':
+        if binding=='inpatient_record':filters[binding]=selected['name'];scope='encounter'
+        elif allowed('Rehab Order',{'patient','inpatient_record'}):
+            orders=frappe.get_list('Rehab Order',filters={'patient':person.name,'inpatient_record':selected['name']},pluck='name',limit_page_length=0)
+            filters['rehab_order']=['in',orders or ['__no_visible_episode_orders__']];scope='encounter'
+        else:available=False
+    return dict(doctype=dt,title=title,accessible=available,scope=scope,scope_label='本次住院' if scope=='encounter' else '患者全部记录（未按本次就诊归属）',filters=filters,fields=fields)
+
+
+def rows_for(person,selected,key,filters=None,fields=None,limit=20,start=0,order='modified desc, name desc'):
+    spec=section_scope(person,selected,key);cols=fields or spec['fields']
+    if not spec['accessible'] or not allowed(spec['doctype'],set(cols)|set(filters or {})):return [],False
+    values=frappe.get_list(spec['doctype'],filters={**spec['filters'],**(filters or {})},fields=['name','modified',*cols],order_by=order,limit_start=start,limit_page_length=limit)
+    return values,True
+
+
+def count_for(person,selected,key,filters):
+    spec=section_scope(person,selected,key)
+    if not spec['accessible'] or not allowed(spec['doctype'],set(filters)):return None
+    rows=frappe.get_list(spec['doctype'],filters={**spec['filters'],**filters},fields=[{'COUNT':'name','as':'total'}],order_by=None)
+    return int(rows[0].total) if rows else 0
+
+
+def resource_labels(rows):
+    names={r.get(k) for r in rows for k in ('room','equipment') if r.get(k)};labels={}
+    if names and allowed('Rehab Resource',{'resource_name'}):
+        labels={r.name:r.resource_name for r in frappe.get_list('Rehab Resource',filters={'name':['in',list(names)]},fields=['name','resource_name'],limit_page_length=0)}
+    for r in rows:
+        for k in ('room','equipment'):
+            if k in r:r[k+'_label']=labels.get(r[k])
+
+
+@frappe.whitelist()
+def get_records(patient,section,encounter='current',page=1):
+    access();person=patient_doc(patient);page=_page(page)
+    if section not in SPECS:frappe.throw('业务板块无效。')
+    _,selected=encounter_context(person,_text(encounter,'就诊',160));spec=section_scope(person,selected,section)
+    rows,available=rows_for(person,selected,section,limit=PAGE_SIZE+1,start=(page-1)*PAGE_SIZE)
+    resource_labels(rows)
+    return dict(doctype=spec['doctype'],title=spec['title'],accessible=available,scope=spec['scope'],scope_label=spec['scope_label'],rows=rows[:PAGE_SIZE],page=page,has_more=len(rows)>PAGE_SIZE)
+
+
+@frappe.whitelist()
+def get_workspace(patient,encounter='current'):
+    access();person=patient_doc(patient);options,selected=encounter_context(person,_text(encounter,'就诊',160))
+    day=nowdate();date_range=['between',[day+' 00:00:00',day+' 23:59:59']]
+    metrics=dict(assessment=count_for(person,None,'assessments',{'status':['in',['Assigned','In Progress']],'docstatus':0}),
+        review=count_for(person,selected,'orders',{'status':'Pending Review'}),
+        therapy=count_for(person,selected,'treatments',{'starts_at':date_range,'status':['!=','Cancelled']}),
+        therapy_completed=count_for(person,selected,'treatments',{'starts_at':date_range,'status':'Completed'}),
+        nursing=count_for(person,selected,'nursing',{'status':['in',['Assigned','Mismatch']]}))
+    todo=[]
+    for key,filters,at_field in (
+        ('assessments',{'status':['in',['Assigned','In Progress']],'docstatus':0,'due_date':['<=',day]},'due_date'),
+        ('orders',{'status':['in',['Pending Review','Awaiting Signature']]},None),
+        ('treatments',{'starts_at':date_range,'status':['!=','Cancelled']},'starts_at'),
+        ('nursing',{'status':['in',['Assigned','Mismatch','Verified']],'due_at':['<=',day+' 23:59:59']},'due_at')):
+        rows,available=rows_for(person,selected,key,filters,limit=101)
+        for row in rows[:100]:
+            item=dict(name=row.name,kind=key,at=str(row.get(at_field) or '') if at_field else '',status=row.status,
+                title=row.get('therapy_type') or row.get('template_name_snapshot') or row.get('assessment_template') or '康复医嘱',
+                assigned_to=row.get('assigned_to') or row.get('clinical_reviewer'),treatment_task=row.get('treatment_task'),scope='patient' if key=='assessments' or not selected else section_scope(person,selected,key)['scope'])
+            item['action_label']='查看评估' if key=='assessments' else '查看医嘱' if key=='orders' else '查看任务' if key=='treatments' else '查看护理'
+            if key=='assessments' and row.assigned_to==frappe.session.user:item['action_label']='填写评估'
+            if key=='orders' and row.status=='Pending Review' and row.clinical_reviewer==frappe.session.user and 'Rehab Clinical Reviewer' in frappe.get_roles():item['action_label']='审核医嘱'
+            if key=='treatments' and row.status in ('Scheduled','Accepted'):
+                item['execution_state']='执行条件待核验'
+                if allowed('Rehab Order',{'status','signature_verified'}):
+                    source=frappe.get_list('Rehab Order',filters={'name':row.rehab_order,'patient':person.name},fields=['status','signature_verified'],limit_page_length=1)
+                    if source:
+                        s=source[0];item['execution_state']='待临床确认' if s.status=='Pending Review' else '待CA签章' if s.status=='Awaiting Signature' or not s.signature_verified else '执行前需重新核验'
+            todo.append(item)
+    todo.sort(key=lambda r:(0 if r['kind']=='orders' and r['status']=='Pending Review' else 1,r['at'] or day,r['name']))
+    recent=[]
+    for key in ('orders','assessments','treatments','nursing','followups'):
+        rows,_=rows_for(person,selected,key,limit=4)
+        recent.extend(dict(kind=key,name=r.name,at=str(r.modified),status=r.status,title=r.get('therapy_type') or r.get('title') or r.get('template_name_snapshot') or r.get('assessment_template') or SPECS[key][1],assigned_to=r.get('assigned_to') or r.get('requested_by')) for r in rows)
+    recent.sort(key=lambda r:r['at'],reverse=True)
+    assessments,_=rows_for(person,None,'assessments',{'docstatus':1,'status':'Completed'},limit=1,order='submitted_at desc, name desc')
+    allergy=person.get('allergies') if fields_allowed('Patient',{'allergies'}) and frappe.get_meta('Patient').has_field('allergies') else None
+    allergy=dict(state='recorded',text=str(allergy)) if isinstance(allergy,str) and allergy.strip() else dict(state='unverified',text='待核实')
+    return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex'),age=age(person.get('dob'))),
+        encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',metrics=metrics,todo=todo[:100],todo_truncated=len(todo)>100,
+        recent=recent[:6],latest_assessment=assessments[0] if assessments else None,allergy=allergy,date=day,timezone=get_system_timezone(),
+        capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create')),can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles())))

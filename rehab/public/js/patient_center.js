@@ -1,0 +1,130 @@
+/* The active identity stays attached to every read and action. */
+(() => {
+ if(window.RehabPatients)return;
+ const TABS=[['overview','总览'],['orders','医嘱'],['assessments','评估'],['treatment','治疗'],['nursing','护理'],['documents','随访与文书']];
+ const SECTIONS={orders:['orders','plans'],assessments:['assessments','native_assessments'],treatment:['treatments','sessions','courses'],nursing:['nursing','native_nursing','clinical_records'],documents:['followups','notes']};
+ const TITLES={orders:'康复医嘱',assessments:'康复评估',treatments:'治疗任务',nursing:'护理任务',followups:'康复随访'};
+ class RehabPatients {
+  constructor(wrapper){
+   this.C=window.rehab_clinical;this.wrapper=wrapper;this.page=frappe.ui.make_app_page({parent:wrapper,title:'康复患者中心',single_column:true});
+   this.root=this.C.el('div','rehab-clinical pc-center');this.page.body.append(this.root);this.page_number=1;this.list_request=0;this.detail_request=0;this.tab_request=0;this.selected_patient='';this.encounter='current';this.tab='overview';this.section_pages={};this.view='all';
+   this.page.set_secondary_action('刷新',()=>this.refresh(),'refresh');this.build();
+  }
+  el(...args){return this.C.el(...args);}
+  button(text,handler,primary=false){return this.C.button(text,handler,primary);}
+  build(){
+   const C=this.C;this.root.dataset.hasPatient='false';this.root.dataset.queueView='false';
+   const layout=this.el('div','pc-layout');this.queue=this.el('aside','pc-queue');this.queue.setAttribute('aria-label','患者队列');
+   const head=this.el('div','pc-queue-head'),title=this.el('div','pc-queue-title');this.total=this.el('span','pc-count','—');title.append(this.el('h2','','患者队列'),this.total);head.append(title);
+   const switches=this.el('div','pc-queue-switch');this.view_buttons={};for(const [value,label]of [['all','全部患者'],['mine','我的患者']]){const b=this.button(label,()=>{this.view=value;this.focus.input.value='';this.page_number=1;this.loadList();});b.dataset.view=value;switches.append(b);this.view_buttons[value]=b;}head.append(switches);
+   const form=this.el('form','pc-search');this.search=C.field('患者姓名或编号',{placeholder:'姓名 / 拼音 / 患者编号'});this.search.input.setAttribute('autocomplete','off');this.search.input.addEventListener('keydown',e=>{if(e.key==='Escape'){this.search.input.value='';this.page_number=1;this.loadList();}});
+   const bar=this.el('div','pc-search-line');this.query_button=this.button('查询',()=>this.searchPatients(),true);bar.append(this.search.wrap,this.query_button);form.append(bar);
+   const filters=this.el('div','pc-queue-filters');this.focus=C.field('患者队列筛选',{options:[{value:'',label:'全部状态'},{value:'today',label:'今日治疗'},{value:'assessment',label:'待评估'},{value:'inpatient',label:'在院患者'},{value:'followup',label:'出院随访'}]});
+   this.focus.input.addEventListener('change',()=>{this.view=this.focus.input.value||'all';this.page_number=1;this.loadList();});
+   const advanced=this.button('筛选',()=>{this.advanced.hidden=!this.advanced.hidden;advanced.setAttribute('aria-expanded',String(!this.advanced.hidden));});advanced.setAttribute('aria-expanded','false');filters.append(this.focus.wrap,advanced);form.append(filters);
+   this.advanced=this.el('div','pc-advanced');this.advanced.hidden=true;this.company=C.linkField('机构','Company');this.department=C.linkField('科室','Medical Department');this.advanced.append(this.company.wrap,this.department.wrap,this.button('重置筛选',()=>{this.search.input.value='';this.focus.input.value='';this.view='all';this.company.control.set_value('');this.department.control.set_value('');this.searchPatients();}));form.append(this.advanced);
+   form.addEventListener('submit',e=>{e.preventDefault();this.searchPatients();});head.append(form);this.list_notice=this.el('div','pc-list-notice');head.append(this.list_notice);
+   this.list=this.el('div','pc-patient-list');this.list.setAttribute('aria-label','患者列表');this.pager=this.el('div','pc-pager');this.queue.append(head,this.list,this.pager);
+   this.workspace=this.el('section','pc-workspace');this.workspace.setAttribute('aria-label','当前患者诊疗工作区');this.identity=this.el('div','pc-identity');this.tabs=this.el('div','pc-tabs');this.tabs.setAttribute('role','tablist');this.tabs.setAttribute('aria-label','患者业务板块');this.content=this.el('div','pc-content');this.content.id='pc-patient-panel';this.content.setAttribute('role','tabpanel');this.content.setAttribute('tabindex','0');
+   this.workspace.append(this.identity,this.tabs,this.content);layout.append(this.queue,this.workspace);this.root.append(layout);this.empty();
+  }
+  async show(){
+   const route=frappe.get_route(),patient=route[1]||frappe.route_options?.patient||this.selected_patient;
+   if(frappe.route_options?.patient)delete frappe.route_options.patient;
+   const tab=TABS.some(t=>t[0]===route[2])?route[2]:this.tab;
+   if(this.local_tab_change&&patient===this.selected_patient&&this.data){this.local_tab_change=false;this.tab=tab;this.renderTabs();await this.renderTab();return;}
+   this.local_tab_change=false;this.loadList();
+   if(patient){if(patient!==this.selected_patient)this.encounter='current';this.tab=tab;await this.selectPatient(patient);}else this.empty();
+  }
+  async refresh(){await this.loadList();if(this.selected_patient)await this.selectPatient(this.selected_patient);}
+  searchPatients(){this.page_number=1;this.reveal_selection=true;this.loadList();}
+  empty(){this.identity.replaceChildren();this.tabs.replaceChildren();this.content.replaceChildren();const box=this.el('div','pc-empty');box.append(this.el('div','pc-empty-symbol','＋'),this.el('h2','','选择患者，开始今日诊疗'),this.el('p','','从患者队列中选择一位患者，核对身份后查看待办与诊疗记录。'));this.content.append(box);this.root.dataset.hasPatient='false';}
+  async loadList(){
+   const request=++this.list_request,C=this.C,scroll=this.list.scrollTop;this.query_button.disabled=true;this.list_notice.replaceChildren(this.el('span','','正在读取患者…'));
+   for(const [value,b]of Object.entries(this.view_buttons))b.setAttribute('aria-pressed',String(this.view===value));
+   try{
+    const data=await C.api('rehab.patient_center_api.get_queue',{search:this.search.input.value.trim(),view:this.view,company:this.company.get(),department:this.department.get(),page:this.page_number});if(request!==this.list_request)return;
+    this.total.textContent=data.total;this.list.replaceChildren();this.list_notice.replaceChildren();
+    for(const p of data.patients){
+     const row=this.button('',()=>{this.root.dataset.queueView='false';frappe.set_route('rehab-patients',p.name,this.tab);});row.className='pc-patient-row';row.dataset.patient=p.name;row.setAttribute('aria-pressed',String(p.name===this.selected_patient));
+     const avatar=this.el('span','pc-avatar',this.initial(p.patient_name)),body=this.el('div','pc-patient-copy');body.append(this.el('strong','pc-patient-name',p.patient_name));
+     body.append(this.el('div','pc-patient-meta',[this.sex(p.sex),p.age!=null?`${p.age}岁`:null,p.admission?.bed||p.admission?.department].filter(Boolean).join(' · ')||'基本资料未完善'));
+     const badges=this.el('div','pc-patient-badges');for(const [key,label]of [['assessment','待评估'],['review','待确认'],['signature','待签章'],['therapy','今日治疗'],['nursing','待护理核对']])if(p.tasks[key]>0){badges.append(this.tag(`${label} ${p.tasks[key]}`,key==='therapy'?'teal':'amber'));if(badges.children.length===2)break;}
+     if(!badges.children.length)badges.append(this.el('span','pc-patient-meta',Object.values(p.tasks).some(n=>n===null)?'部分业务未获授权':'暂无可见待办'));
+     body.append(badges,this.el('span','pc-patient-id',p.name));row.append(avatar,body,this.el('span','pc-chevron','›'));this.list.append(row);
+    }
+    if(!data.patients.length)this.list.append(C.notice(this.view==='mine'?'没有与当前账号存在负责或分派关系的可见患者。':'当前筛选条件下没有可见患者。'));
+    const prev=this.button('上一页',()=>{this.page_number--;this.loadList();}),next=this.button('下一页',()=>{this.page_number++;this.loadList();});prev.disabled=data.page<=1;next.disabled=!data.has_more;
+    this.pager.replaceChildren(this.el('span','',`共 ${data.total} 位 · 第 ${data.page} 页`),prev,next);this.list.scrollTop=scroll;if(this.reveal_selection){this.list.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'});this.reveal_selection=false;}
+   }catch(e){if(request===this.list_request){this.list_notice.replaceChildren(C.notice(C.errorMessage(e),true));this.list.replaceChildren();this.pager.replaceChildren();}}
+   finally{if(request===this.list_request)this.query_button.disabled=false;}
+  }
+  initial(name){return String(name||'患').replace(/【演示】|（虚构）|\d+/g,'').trim().slice(-2);}
+  sex(value){return ({Male:'男',Female:'女',Other:'其他'})[value]||value||'';}
+  async selectPatient(patient){
+   const request=++this.detail_request;this.tab_request++;if(patient!==this.selected_patient){this.encounter='current';this.section_pages={};}
+   this.selected_patient=patient;this.root.dataset.hasPatient='true';this.identity.replaceChildren(this.el('div','pc-loading','正在核对患者身份…'));this.tabs.replaceChildren();this.content.replaceChildren(this.C.notice('正在读取患者诊疗资料…'));this.data=null;
+   for(const row of this.list.querySelectorAll('[data-patient]'))row.setAttribute('aria-pressed',String(row.dataset.patient===patient));
+   try{const data=await this.C.api('rehab.patient_center_api.get_workspace',{patient,encounter:this.encounter});if(request!==this.detail_request)return;if(data.patient.name!==this.selected_patient)throw Error('患者资料不一致，请刷新重试。');this.data=data;this.encounter=data.encounter_key;this.renderIdentity();this.renderTabs();await this.renderTab();}
+   catch(e){if(request===this.detail_request){this.identity.replaceChildren();this.content.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}}
+  }
+  renderIdentity(){
+   const C=this.C,d=this.data,p=d.patient,e=d.encounter;this.identity.replaceChildren();
+   const back=this.button('‹ 返回患者队列',()=>{this.root.dataset.queueView='true';});back.classList.add('pc-mobile-back');this.identity.append(back);
+   const upper=this.el('div','pc-identity-upper'),name=this.el('div','pc-identity-name'),title=this.el('div','pc-name-line');title.append(this.el('h2','',p.patient_name),this.el('span','pc-demographics',[this.sex(p.sex),p.age!=null?`${p.age}岁`:null].filter(Boolean).join(' · ')));
+   if(e?.status)title.append(this.tag(({Admitted:'在院','Discharge Scheduled':'待出院',Discharged:'已出院','Admission Scheduled':'待入院'})[e.status]||e.status,'teal'));name.append(title);
+   const ids=this.el('div','pc-identity-ids');ids.append(this.el('span','',`患者编号 ${p.name}`),this.el('span','',e?`${e.kind==='Inpatient Record'?'系统住院记录':'门诊接诊'} ${e.name}`:'当前范围：患者全部记录'));name.append(ids);upper.append(name);
+   const actions=this.el('div','pc-identity-actions');
+   if(d.capabilities.can_create_order)actions.append(this.button('＋ 新建医嘱',()=>this.newOrder(),true));
+   if(d.capabilities.can_assign_assessment)actions.append(this.button('分派评估',()=>this.assess(null,true)));
+   if(!d.capabilities.can_create_order&&!d.capabilities.can_assign_assessment)actions.append(this.button('评估工作台',()=>this.assess()),this.button('治疗排程',()=>this.schedule()));
+   const more=this.el('details','pc-more'),summary=this.el('summary','','更多');summary.setAttribute('aria-label','更多患者操作');more.append(summary);const menu=this.el('div','pc-more-menu');menu.append(this.button('打开患者档案',()=>C.open('Patient',p.name)),this.button('治疗排程',()=>this.schedule()),this.button('康复随访',()=>this.followup()));more.append(menu);actions.append(more);upper.append(actions);this.identity.append(upper);
+   const context=this.el('div','pc-context-line');if(e){context.append(this.el('span','',e.department||'科室未记录'));const bed=e.bed;if(bed)context.append(this.el('span','',bed.state==='current'?bed.bed_name:bed.state==='closed'?'历史住院，不展示当前床位':bed.message));if(e.practitioner_name)context.append(this.el('span','',`主管医师 ${e.practitioner_name}`));}
+   const encounters=C.field('就诊范围',{value:d.encounter_key,options:[{value:'all',label:'全部就诊'},...d.encounters.map(r=>({value:r.key,label:(r.starts_at?r.starts_at.slice(0,10)+' · ':'')+r.label}))]});encounters.input.addEventListener('change',()=>{this.encounter=encounters.input.value;this.section_pages={};this.selectPatient(this.selected_patient);});context.append(encounters.wrap);const extra=this.el('div','pc-identity-extra');extra.id='pc-identity-extra';extra.append(context);this.identity.dataset.expanded='false';const expand=this.button('就诊与风险信息 ▾',()=>{const on=this.identity.dataset.expanded!=='true';this.identity.dataset.expanded=String(on);expand.setAttribute('aria-expanded',String(on));});expand.classList.add('pc-mobile-info');expand.setAttribute('aria-controls','pc-identity-extra');expand.setAttribute('aria-expanded','false');this.identity.append(expand,extra);
+   const safety=this.el('div','pc-safety');safety.append(this.el('span','',`△ 过敏记录：${d.allergy.state==='recorded'?'已记录，请核对档案':'待核实'}`),this.el('span','','△ 风险信息：以当前医嘱核对为准'));extra.append(safety);this.identity.append(this.el('div','pc-mobile-risk',d.allergy.state==='recorded'?'△ 已有过敏记录，请核对':'△ 过敏与风险资料待核实'));
+  }
+  newOrder(){const p=this.data.patient,e=this.data.encounter,v={patient:p.name};if(e){v.company=e.company;v.clinical_department=e.department;v.care_setting=e.kind==='Inpatient Record'?'Inpatient':'Outpatient';if(e.kind==='Inpatient Record')v.inpatient_record=e.name;}frappe.new_doc('Rehab Order',v);}
+  assess(task=null,assign=false){frappe.route_options={patient:this.selected_patient,...(task?{task}:{}),...(assign?{assign_assessment:1}:{})};frappe.set_route('rehab-assessments');}
+  schedule(){frappe.route_options={patient:this.selected_patient};frappe.set_route('rehab-schedule');}
+  followup(name){frappe.route_options={patient:this.selected_patient};frappe.set_route('rehab-followups',...(name?['plan',name]:[]));}
+  tag(text,tone='amber'){return this.el('span','pc-tag pc-tag-'+tone,text);}
+  status(key,value){if(value==='Completed')return ['assessments','clinical_records'].includes(key)?'已归档':'已完成';return ({Scheduled:'已排程',Accepted:'已接单',Verified:'已核对，待执行',Mismatch:'核对不符',Submitted:'已归档','Not Completed':'未完成',Active:'进行中',Closed:'已闭环','Not Started':'未开始','In Progress':'进行中'})[value]||this.C.label(value);}
+  setTab(value){this.tab=value;if(this.selected_patient){this.local_tab_change=true;frappe.set_route('rehab-patients',this.selected_patient,value);}else{this.renderTabs();this.renderTab();}}
+  renderTabs(){this.tabs.replaceChildren();for(const [value,label]of TABS){const b=this.button(label,()=>this.setTab(value));b.id='pc-tab-'+value;b.setAttribute('role','tab');b.setAttribute('aria-controls','pc-patient-panel');b.setAttribute('aria-selected',String(this.tab===value));b.tabIndex=this.tab===value?0:-1;b.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const index=TABS.findIndex(t=>t[0]===this.tab),next=event.key==='Home'?0:event.key==='End'?TABS.length-1:(index+(event.key==='ArrowRight'?1:TABS.length-1))%TABS.length;this.setTab(TABS[next][0]);setTimeout(()=>this.tabs.querySelector('[aria-selected=true]')?.focus(),50);});this.tabs.append(b);}this.content.setAttribute('aria-labelledby','pc-tab-'+this.tab);}
+  async renderTab(){
+   if(!this.data)return;const seq=++this.tab_request,patient=this.selected_patient,encounter=this.encounter;this.content.scrollTop=0;
+   if(this.tab==='overview'){this.overview();return;}
+   const C=this.C,sections=SECTIONS[this.tab];this.content.replaceChildren(C.notice('正在读取业务记录…'));
+   try{const results=await Promise.all(sections.map(section=>C.api('rehab.patient_center_api.get_records',{patient,encounter,section,page:this.section_pages[section]||1})));if(seq!==this.tab_request||patient!==this.selected_patient||encounter!==this.encounter)return;this.content.replaceChildren();for(let i=0;i<sections.length;i++)this.renderRecords(sections[i],results[i]);}
+   catch(e){if(seq===this.tab_request)this.content.replaceChildren(C.notice(C.errorMessage(e),true));}
+  }
+  card(title,subtitle){const root=this.el('section','pc-card'),head=this.el('div','pc-card-head');head.append(this.el('h3','',title));if(subtitle)head.append(this.el('span','pc-card-subtitle',subtitle));const body=this.el('div','pc-card-body');root.append(head,body);return{root,head,body};}
+  overview(){
+   const d=this.data,m=d.metrics;this.content.replaceChildren();const metrics=this.el('div','pc-metrics');
+   for(const [title,value,scope,tab]of [['待评估',m.assessment,'患者级待办','assessments'],['待确认医嘱',m.review,d.encounter?.kind==='Inpatient Record'?'本次住院':'患者全部医嘱','orders'],['今日治疗',m.therapy===null?null:`${m.therapy_completed??'—'} / ${m.therapy}`,d.date,'treatment'],['待护理核对',m.nursing,d.encounter?.kind==='Inpatient Record'?'本次住院':'患者全部护理','nursing']]){const b=this.button('',()=>this.setTab(tab));b.className='pc-metric';b.append(this.el('span','pc-metric-label',title),this.el('strong','pc-metric-value',value===null?'—':value),this.el('span','pc-metric-scope',value===null?'未获授权':scope));metrics.append(b);}this.content.append(metrics);
+   const work=this.card('今日待办',d.date+' · '+d.timezone);this.todoTable(work.body,d.todo);if(d.todo_truncated)work.body.append(this.C.notice('仅显示前100项待办，请进入对应业务板块查看完整记录。'));work.body.append(this.el('p','pc-scope-note',d.encounter?.kind==='Inpatient Record'?'医嘱、治疗和护理按本次住院关联筛选；评估仍为患者级待办。':'当前展示患者级记录；切换住院可收窄已建立关联的医嘱、治疗和护理。'));this.content.append(work.root);
+   const bottom=this.el('div','pc-overview-bottom'),summary=this.card('康复资料概况','按已获授权的实际记录展示'),a=d.latest_assessment;
+   summary.body.append(this.C.pairs([['就诊范围',d.encounter?d.encounter.label:'患者全部记录'],['最近患者评估',a?(a.template_name_snapshot||a.assessment_template):'暂无可见归档评估'],['评估结果',a?`${a.total_score} 分 · ${this.C.label(a.stage)}`:'—'],['归档时间',a?this.datetime(a.submitted_at):'—']]));summary.body.append(this.el('p','pc-scope-note','最近评估为患者级记录，不能自动视为本次就诊评估。康复问题和目标请以评估结论及临床文书为准。'));
+   const recent=this.card('近期动态','按业务更新时间排序');for(const r of d.recent){const item=this.el('div','pc-timeline-row');item.append(this.el('span','pc-timeline-dot'),this.el('div','pc-timeline-copy',this.datetime(r.at)),this.button(`${TITLES[r.kind]}更新 · ${this.status(r.kind,r.status)}`,()=>this.openRecord(r.kind,r)));if(r.assigned_to)item.append(this.el('span','pc-timeline-staff',this.C.userName(r.assigned_to)));recent.body.append(item);}if(!d.recent.length)recent.body.append(this.el('p','pc-muted','暂无可见业务更新。'));bottom.append(summary.root,recent.root);this.content.append(bottom);
+  }
+  datetime(v){return v?String(v).replace('T',' ').slice(0,16):'—';}
+  todoTable(container,rows){
+   if(!rows.length){container.append(this.el('div','pc-no-tasks','当前范围内没有可见的到期或今日任务。'));return;}
+   const table=this.el('table','pc-todo-table'),head=this.el('thead'),tr=this.el('tr');for(const label of ['时间','事项','责任人','状态','操作'])tr.append(this.el('th','',label));head.append(tr);table.append(head);const body=this.el('tbody');
+   for(const r of rows){const row=this.el('tr');row.dataset.kind=r.kind;row.dataset.record=r.name;const time=this.el('td','pc-task-time',r.at?(r.at.startsWith(this.data.date)?r.at.slice(11,16)||'今日':r.at.slice(0,10)):'待处理'),title=this.el('td','pc-task-title');title.append(this.el('strong','',r.title),this.el('span','pc-task-subtitle',TITLES[r.kind]+(r.scope==='patient'?' · 患者级记录':'')));
+    const who=this.el('td','pc-task-who',this.C.userName(r.assigned_to,'未指定')),status=this.el('td','pc-task-status');status.append(this.tag(r.execution_state||this.status(r.kind,r.status),['Completed','Submitted'].includes(r.status)?'teal':'amber'));if(r.execution_state)status.append(this.el('span','pc-task-subtitle','执行前仍需核对临床授权'));
+    const action=this.el('td','pc-task-action');action.append(this.button(r.action_label,()=>this.openRecord(r.kind,r),r.action_label==='审核医嘱'));row.append(time,title,who,status,action);body.append(row);
+   }table.append(body);container.append(table);
+  }
+  openRecord(key,row){const C=this.C;if(key==='assessments')return this.assess(row.name);if(key==='treatments')return frappe.set_route('rehab-schedule',row.name);if(key==='nursing'&&row.treatment_task)return frappe.set_route('rehab-nursing',row.treatment_task);if(key==='clinical_records')return frappe.set_route('rehab-care',row.treatment_task,row.name);if(key==='courses')return frappe.set_route('rehab-courses',row.rehab_order);if(key==='followups')return this.followup(row.name);const doctype={orders:'Rehab Order',plans:'Therapy Plan',native_assessments:'Patient Assessment',sessions:'Therapy Session',nursing:'Rehab Nursing Task',native_nursing:'Nursing Task',notes:'Clinical Note'}[key];if(doctype)C.open(doctype,row.name);}
+  renderRecords(key,data){
+   const C=this.C,box=this.card(data.title,data.scope_label);if(!data.accessible){box.body.append(C.notice('当前账号未获授权读取此类记录或所需字段。'));this.content.append(box.root);return;}
+   if(!data.rows.length)box.body.append(this.el('p','pc-no-tasks','当前范围内没有可见记录。'));
+   for(const r of data.rows){const row=this.el('article','pc-record'),top=this.el('div','pc-record-top'),name=r.therapy_type||r.template_name_snapshot||r.assessment_template||r.title||r.clinical_note_type||r.name;top.append(this.button(name,()=>this.openRecord(key,r)));if(r.status)top.append(this.tag(this.status(key,r.status),['Completed','Submitted','Closed'].includes(r.status)?'teal':'amber'));else if(r.docstatus!=null)top.append(this.tag(['草稿','已归档','已取消'][r.docstatus],r.docstatus===1?'teal':'amber'));row.append(top);
+    const values=[r.starts_at?`${this.datetime(r.starts_at)} 至 ${String(r.ends_at||'').slice(11,16)}`:null,r.due_date?`到期 ${r.due_date}`:null,r.start_date,r.posting_date,r.assessment_datetime,r.stage?C.label(r.stage):null,r.assigned_to?C.userName(r.assigned_to):null,r.recorded_by?C.userName(r.recorded_by):null,r.practitioner_name,r.sessions_planned!=null?`计划 ${r.sessions_planned} 次`:null,r.total_sessions!=null?`治疗进度 ${r.total_sessions_completed??0} / ${r.total_sessions}`:null,r.status==='Completed'&&r.total_score!=null?`得分 ${r.total_score}`:null,r.room_label,r.equipment_label];row.append(this.el('div','pc-record-meta',values.filter(v=>v!==null&&v!==undefined&&v!=='').join(' · ')),this.el('span','pc-record-id',r.name));box.body.append(row);
+   }
+   const nav=this.el('div','pc-record-pager'),prev=this.button('上一页',()=>{this.section_pages[key]=data.page-1;this.renderTab();}),next=this.button('下一页',()=>{this.section_pages[key]=data.page+1;this.renderTab();});prev.disabled=data.page<=1;next.disabled=!data.has_more;nav.append(this.el('span','',`第 ${data.page} 页`),prev,next);box.body.append(nav);this.content.append(box.root);
+  }
+ }
+ window.RehabPatients=RehabPatients;
+})();
