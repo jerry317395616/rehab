@@ -27,11 +27,12 @@
       this.pool=this.el('aside','sw-pool');const ph=this.el('div','sw-panel-head');const back=this.button('返回排程',()=>this.root.classList.remove('sw-mobile-pool'));back.classList.add('sw-pool-switch');ph.append(this.el('h3','','待排医嘱'),this.poolCount=this.el('span','sw-count','—'),back);this.poolBody=this.el('div','sw-pool-body');this.poolPager=this.el('div','sw-pool-pager');this.pool.append(ph,this.poolBody,this.poolPager);
       this.main=this.el('section','sw-main');const mh=this.el('div','sw-main-head');this.mainTitle=this.el('h3','','当日排程');this.tools=this.el('div','sw-tools');mh.append(this.mainTitle,this.tools);this.main.append(mh,this.board=this.el('div','sw-board'),this.boardNote=this.el('div','sw-board-note'));this.drawer=this.el('aside','sw-detail');this.drawer.setAttribute('aria-label','治疗任务详情');shell.append(this.pool,this.main,this.drawer);this.root.append(shell);
     }
-    filters(){return {date:this.date.input.value,scope:this.scope,group_by:this.group.input.value,status:this.status.input.value,search:this.search.input.value.trim(),patient:this.patient.get(),company:this.company.get(),department:this.department.get(),area:this.area.get()};}
-    async reset(){this.search.input.value='';this.status.input.value='';this.reviewOnly=false;await Promise.all([this.patient.control.set_value(''),this.company.control.set_value(''),this.department.control.set_value(''),this.area.control.set_value('')]);this.poolPage=1;await this.load();}
+    filters(){return {date:this.date.input.value,scope:this.scope,group_by:this.group.input.value,status:this.status.input.value,search:this.search.input.value.trim(),patient:this.patient.get(),company:this.company.get(),department:this.department.get(),area:this.area.get(),plan:this.planFilter||''};}
+    async reset(){this.planFilter='';this.search.input.value='';this.status.input.value='';this.reviewOnly=false;await Promise.all([this.patient.control.set_value(''),this.company.control.set_value(''),this.department.control.set_value(''),this.area.control.set_value('')]);this.poolPage=1;await this.load();}
     changeDay(delta){const d=new Date(this.date.input.value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);this.date.input.value=d.toISOString().slice(0,10);this.poolPage=1;this.close();this.load();}
     async show(){
       const route=frappe.get_route(),index=route.indexOf('rehab-schedule'),task=index>=0?route[index+1]:'';const patient=frappe.route_options?.patient;
+      this.planFilter=frappe.route_options?.rehab_plan||'';if(this.planFilter){delete frappe.route_options.rehab_plan;if(!Object.keys(frappe.route_options).length)frappe.route_options=null;}
       if(patient){await this.patient.control.set_value(patient);delete frappe.route_options.patient;if(!Object.keys(frappe.route_options).length)frappe.route_options=null;}
       if(task){const context=await this.open(task);if(context&&this.date.input.value!==String(context.task.starts_at).slice(0,10))this.date.input.value=String(context.task.starts_at).slice(0,10);}
       await this.load();
@@ -51,7 +52,7 @@
     poolToggle(){this.root.classList.toggle('sw-hide-pool',this.pool.hidden);if(this.pool.hidden)this.root.classList.remove('sw-mobile-pool');}
     async loadPool(){
       if(!this.data?.can_plan||this.scope==='mine')return;const token=++this.poolSeq;this.poolBody.replaceChildren(this.C.notice('正在读取医嘱…'));
-      try{const f=this.filters();delete f.scope;delete f.group_by;delete f.status;delete f.area;const d=await this.call('get_orders',{...f,page:this.poolPage});if(token!==this.poolSeq)return;this.poolCount.textContent=d.total;this.poolBody.replaceChildren();
+      try{const f=this.filters();delete f.scope;delete f.group_by;delete f.status;delete f.area;delete f.plan;const d=await this.call('get_orders',{...f,page:this.poolPage});if(token!==this.poolSeq)return;this.poolCount.textContent=d.total;this.poolBody.replaceChildren();
         for(const o of d.orders){const card=this.el('article','sw-order');card.dataset.order=o.name;card.append(this.el('h4','',o.patient_name),this.el('div','sw-order-id',o.patient),this.el('strong','sw-order-project',o.therapy_type));
           const c=o.capacity;card.append(this.el('p','sw-order-dose',c.verified?`计划 ${c.planned} 次 · 已占用 ${c.used} 次 · 待排 ${c.remaining} 次`:`计划 ${c.planned} 次 · 剩余次数待核验`),this.el('span','sw-execution '+o.execution.state,o.execution.label),this.el('p','sw-muted',`${o.start_date} 至 ${o.end_date||'未设截止日期'}`));
           if(!c.verified)card.append(this.el('p','sw-muted',c.reason));card.append(this.button('选择时段',()=>this.plan(null,o.name),true));this.poolBody.append(card);}
