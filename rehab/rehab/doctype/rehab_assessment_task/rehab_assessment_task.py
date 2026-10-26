@@ -7,7 +7,8 @@ from rehab.assessment_rules import (ACTIVE_STATES, ALGORITHM, current_operation,
 IMMUTABLE_FIELDS = ("patient", "patient_name", "company", "department", "care_setting",
     "assessment_template", "stage", "due_date", "assigned_to", "assigned_role", "assigned_by",
     "remarks", "template_name_snapshot", "template_description", "template_digest", "score_algorithm", "scale_min", "scale_max",
-    "request_key", "request_payload_digest", "assignment_index", "assignment_key")
+    "request_key", "request_payload_digest", "assignment_index", "assignment_key",
+    "inpatient_record", "patient_encounter", "context_schema")
 
 
 class RehabAssessmentTask(Document):
@@ -44,7 +45,7 @@ class RehabAssessmentTask(Document):
             elif operation == "cancel":
                 if self.status != "Cancelled" or self.docstatus != 0 or not self.cancel_reason:
                     frappe.throw("取消任务必须填写原因。")
-                for field in ("conclusion", "recommendations", "total_score", "submitted_by", "submitted_at"):
+                for field in ("conclusion", "recommendations", "total_score", "submitted_by", "submitted_at", "assessed_at"):
                     if str(self.get(field) or "") != str(old.get(field) or ""):
                         frappe.throw("取消任务不能改写评估内容。")
                 before = [(r.idx, r.answered, r.score) for r in old.responses]
@@ -53,6 +54,8 @@ class RehabAssessmentTask(Document):
                     frappe.throw("取消任务不能改写评分。")
             else:
                 frappe.throw("评估任务操作无效。", frappe.PermissionError)
+        from rehab.assessment_context import validate_document
+        validate_document(self, operation)
         snapshot = snapshot_from_task(self)
         if self.score_algorithm != ALGORITHM or digest(snapshot) != self.template_digest:
             frappe.throw("评估量表快照校验失败。")

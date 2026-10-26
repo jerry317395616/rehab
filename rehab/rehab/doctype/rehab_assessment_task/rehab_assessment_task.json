@@ -13,6 +13,10 @@
   "company",
   "department",
   "care_setting",
+  "inpatient_record",
+  "patient_encounter",
+  "assessed_at",
+  "context_schema",
   "assessment_template",
   "stage",
   "due_date",
@@ -299,6 +303,39 @@
    "hidden": 1,
    "read_only": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "inpatient_record",
+   "label": "关联住院",
+   "fieldtype": "Link",
+   "options": "Inpatient Record",
+   "read_only": 1,
+   "search_index": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "patient_encounter",
+   "label": "关联门诊接诊",
+   "fieldtype": "Link",
+   "options": "Patient Encounter",
+   "read_only": 1,
+   "search_index": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "assessed_at",
+   "label": "实际评估时间（医院时间）",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "context_schema",
+   "label": "评估就诊信息版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [

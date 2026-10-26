@@ -18,7 +18,7 @@ LIST_FIELDS = ["name", "patient", "patient_name", "company", "department", "asse
 PUBLIC_FIELDS = (*LIST_FIELDS, "doctype", "creation", "owner", "modified_by", "care_setting", "remarks",
     "template_name_snapshot", "template_description", "score_algorithm", "scale_min", "scale_max", "conclusion", "recommendations",
     "submitted_by", "submitted_at", "signature_status", "signature_verified", "cancel_reason", "cancelled_by",
-    "cancelled_at")
+    "cancelled_at", "inpatient_record", "patient_encounter", "assessed_at", "context_schema")
 SCORE_FIELDS = ("idx", "parameter", "description", "minimum_score", "maximum_score", "answered", "score")
 
 
@@ -121,6 +121,11 @@ def _public_task(doc):
     result = {field: values[field] for field in PUBLIC_FIELDS if field in values}
     result["responses"] = [{field: row[field] for field in SCORE_FIELDS if field in row}
                            for row in values.get("responses", [])]
+    # Frappe Int columns may store zero for SQL NULL. The explicit answered
+    # flag is authoritative; publish an unanswered value as null, never 0 points.
+    for row in result['responses']:
+        if 'score' in row and 'answered' in row and not row['answered']:
+            row['score'] = None
     return result
 
 
@@ -228,7 +233,7 @@ def _assignee(user, role, patient, company):
 
 @frappe.whitelist(methods=["POST"])
 def assign_assessments(patient, company, care_setting, department, stage, due_date,
-                       assignments, remarks="", request_id=None):
+                       assignments, remarks="", request_id=None, inpatient_record=None, patient_encounter=None):
     _require_access()
     if not _can_assign():
         _deny("只有康复管理者或康复医生可以分派评估。")
@@ -237,6 +242,8 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
         _deny("您没有所选科室的读取权限。")
     if stage not in STAGES or care_setting not in CARE_SETTINGS:
         frappe.throw("请选择有效的评估阶段与就诊场景。")
+    from rehab.assessment_context import validate_binding, SCHEMA
+    validate_binding(patient, company, care_setting, inpatient_record, patient_encounter, assigning=True)
     if not due_date:
         frappe.throw("请填写评估到期日期。")
     try:
@@ -261,9 +268,12 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
         seen.add(key)
         normalized.append(assignment.copy())
     request_key = digest({"actor": frappe.session.user, "request_id": request_id})
-    payload_digest = digest({"patient": patient, "company": company, "department": department,
+    payload = {"patient": patient, "company": company, "department": department,
         "care_setting": care_setting, "stage": stage, "due_date": due_date, "remarks": remarks,
-        "assignments": normalized})
+        "assignments": normalized}
+    if inpatient_record or patient_encounter:
+        payload.update(inpatient_record=inpatient_record or None, patient_encounter=patient_encounter or None)
+    payload_digest = digest(payload)
     # Hold transaction locks through Frappe's request commit. Same-user idempotency and
     # same-patient active-duplicate checks are serialized without manual commits.
     frappe.db.sql("select name from `tabUser` where name=%s for update", (frappe.session.user,))
@@ -277,13 +287,23 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
     prepared = []
     for assignment in normalized:
         _assignee(assignment["assignee"], assignment["role"], patient, company)
+        validate_binding(patient, company, care_setting, inpatient_record, patient_encounter,
+                         user=assignment['assignee'], assigning=True)
         template = frappe.get_doc("Patient Assessment Template", assignment["template"])
         template.check_permission("read")
         snapshot = _rule(build_snapshot, template.as_dict())
+        episode_clause = ''
+        episode_args = []
+        if inpatient_record:
+            episode_clause = " and coalesce(inpatient_record,'') in ('',%s) and coalesce(patient_encounter,'')=''"
+            episode_args = [inpatient_record]
+        elif patient_encounter:
+            episode_clause = " and coalesce(patient_encounter,'') in ('',%s) and coalesce(inpatient_record,'')=''"
+            episode_args = [patient_encounter]
         duplicate = frappe.db.sql(f"select name from `tab{TASK}` where patient=%s "
             "and assessment_template=%s and assigned_to=%s and stage=%s "
-            "and status in ('Assigned', 'In Progress') and docstatus=0 for update",
-            (patient, template.name, assignment["assignee"], stage))
+            "and status in ('Assigned', 'In Progress') and docstatus=0" + episode_clause + " for update",
+            [patient, template.name, assignment["assignee"], stage, *episode_args])
         if duplicate:
             frappe.throw("所选患者已有相同量表、阶段与执行人的待完成评估任务。")
         prepared.append((assignment, snapshot))
@@ -296,6 +316,7 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
                 task = frappe.get_doc({"doctype": TASK, "patient": patient, "company": company,
                     "patient_name": frappe.db.get_value("Patient", patient, "patient_name"),
                     "care_setting": care_setting, "department": department, "stage": stage,
+                    "inpatient_record": inpatient_record, "patient_encounter": patient_encounter, "context_schema": SCHEMA,
                     "due_date": due_date, "remarks": remarks, "assessment_template": assignment["template"],
                     "assigned_to": assignment["assignee"], "assigned_role": assignment["role"],
                     "assigned_by": frappe.session.user, "status": "Assigned", "total_score": 0,
@@ -329,7 +350,7 @@ def _editable_task(name, expected_modified, capability):
     return doc
 
 
-def _save_result(name, responses, conclusion, recommendations, expected_modified, submit):
+def _save_result(name, responses, conclusion, recommendations, expected_modified, submit, assessed_at=None):
     doc = _editable_task(name, expected_modified, "can_submit" if submit else "can_edit")
     responses = _json_list(responses, "评估评分")
     ordered, total = _rule(score_responses, snapshot_from_task(doc), responses, complete=submit)
@@ -338,6 +359,8 @@ def _save_result(name, responses, conclusion, recommendations, expected_modified
     for row, value in zip(doc.responses, ordered):
         row.answered, row.score = value["answered"], value["score"]
     doc.total_score, doc.conclusion, doc.recommendations = total, conclusion, recommendations
+    if assessed_at is not None:
+        doc.assessed_at = assessed_at or None
     doc.status = "Completed" if submit else "In Progress"
     if submit:
         doc.submitted_by, doc.submitted_at = frappe.session.user, now_datetime()
@@ -351,13 +374,13 @@ def _save_result(name, responses, conclusion, recommendations, expected_modified
 
 
 @frappe.whitelist(methods=["POST"])
-def save_assessment(name, responses, conclusion="", recommendations="", expected_modified=None):
-    return _save_result(name, responses, conclusion, recommendations, expected_modified, False)
+def save_assessment(name, responses, conclusion="", recommendations="", expected_modified=None, assessed_at=None):
+    return _save_result(name, responses, conclusion, recommendations, expected_modified, False, assessed_at)
 
 
 @frappe.whitelist(methods=["POST"])
-def submit_assessment(name, responses, conclusion="", recommendations="", expected_modified=None):
-    return _save_result(name, responses, conclusion, recommendations, expected_modified, True)
+def submit_assessment(name, responses, conclusion="", recommendations="", expected_modified=None, assessed_at=None):
+    return _save_result(name, responses, conclusion, recommendations, expected_modified, True, assessed_at)
 
 
 @frappe.whitelist(methods=["POST"])
