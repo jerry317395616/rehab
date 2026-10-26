@@ -127,7 +127,8 @@ scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screeni
 
 doc_events = {
     'User':{'validate':'rehab.patient_portal_guard.validate_user'},
-    'Patient':{'validate':'rehab.patient_portal_guard.validate_patient'},
+    'Patient':{'validate':['rehab.patient_portal_guard.validate_patient','rehab.patient_search.populate'],
+        'after_insert':'rehab.patient_search.update_index','on_update':'rehab.patient_search.update_index'},
     'Rehab Order': {'validate': 'rehab.protocol_api.validate_order_provenance'},
     'File':{event:'rehab.knowledge_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
     'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment'},
