@@ -6,6 +6,7 @@ from rehab.protocol_api import checked
 from rehab.patient_portal_rules import text
 from rehab.knowledge_permissions import staff
 from rehab.permissions import is_manager
+from rehab.insurance_current import read_doc,source_visible,remember
 
 FIELDS={
  'Company':{'name','default_currency'},
@@ -47,9 +48,9 @@ def own_fields(dt,fields,user=None):
 
 def native(dt,name,user=None):
     user=user or frappe.session.user;name=checked(text,name,'原生资料编号')
-    if not fields_allowed(dt,FIELDS[dt],user) or not _visible_link(dt,name,user):deny()
-    doc=frappe.get_doc(dt,name)
-    return {k:str(doc.get(k)) if doc.get(k) is not None else None for k in sorted(FIELDS[dt])}
+    if not fields_allowed(dt,FIELDS[dt],user) or not source_visible(dt,name,user):deny()
+    doc=read_doc(dt,name)
+    return remember(dt,{k:str(doc.get(k)) if doc.get(k) is not None else None for k in sorted(FIELDS[dt])})
 
 
 def policy_sources(value,user=None,active=False):

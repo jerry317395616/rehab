@@ -1,0 +1,111 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Reservation Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "reservation",
+  "task",
+  "company",
+  "patient",
+  "action",
+  "revision",
+  "event_key",
+  "actor",
+  "event_time",
+  "payload_json",
+  "payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "reservation",
+   "label": "实际预留记录",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "task",
+   "label": "实际治疗任务",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "实际状态转换",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Hold\nRelease\nSettle\nRestore",
+   "reqd": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "实际状态版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_key",
+   "label": "预留版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "冻结转换回执",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "回执摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

@@ -10,6 +10,7 @@ from rehab.insurance_case_rules import CASE,normalize_case
 from rehab.insurance_case_sources import case_sources,resolve_case,get_scope,directory
 from rehab.insurance_rules import day
 from rehab.insurance_coverage_rules import balance,decimal
+from rehab.insurance_current import using_current,read_doc,remember
 
 NUMBERS={'qty','qty_invoiced','price_list_rate','discount','coverage','discount_amount','amount','coverage_amount','patient_payable','coverage_amount_invoiced','approved_amount','paid_amount'}
 FIELDS={
@@ -43,6 +44,7 @@ def visible_current(dt,name,user=None):
 
 
 def read_native(dt,name,user=None,current=False):
+    current=current or using_current()
     user=user or frappe.session.user;name=checked(text,name,'原生项目保障资料编号')
     if dt not in FIELDS or not fields_allowed(dt,FIELDS[dt],user) or not (visible_current(dt,name,user) if current else _visible_link(dt,name,user)):deny('没有当前项目保障资料及全部所需字段的读取权限。')
     # No ORM float conversion is permitted for native quantity/money evidence.
@@ -50,13 +52,13 @@ def read_native(dt,name,user=None,current=False):
     suffix=(' for update nowait' if dt=='Patient Insurance Coverage' else ' lock in share mode') if current else ''
     rows=frappe.db.sql(f'select {select} from `tab{dt}` where name=%s'+suffix,(name,),as_dict=True)
     if not rows:deny()
-    return {k:str(v) if v is not None else None for k,v in rows[0].items()}
+    return remember(dt,{k:str(v) if v is not None else None for k,v in rows[0].items()})
 
 
 def parent(value,user=None,active=False,service_on=None):
     user=user or frappe.session.user
     if not own_fields(CASE,PARENT_FIELDS,user):deny()
-    d=frappe.get_doc(CASE,value['insurance_case']);c=checked(normalize_case,d.content_json)
+    d=read_doc(CASE,value['insurance_case']);c=checked(normalize_case,d.content_json)
     if digest(c)!=d.content_digest or (d.company,d.patient)!=(value['company'],value['patient']) or (c['company'],c['patient'])!=(value['company'],value['patient']):frappe.throw('项目保障关联与原始资费分类不一致。')
     sources=case_sources(c,user,active,service_on or value['valid_from'])
     if c['mode']!='Insured':frappe.throw('只有医保资费分类可以登记项目保障关联。')

@@ -14,6 +14,7 @@ required_apps = ["frappe", "erpnext", "healthcare"]
 extend_doctype_class = {
     'Sales Invoice':['rehab.insurance_posting.InvoicePostingMixin'],
     'Patient Insurance Coverage':['rehab.insurance_posting.CoveragePostingMixin'],
+    'Rehab Treatment Task':['rehab.insurance_reservation.TaskReservationMixin'],
 }
 
 add_to_apps_screen = [{
@@ -47,6 +48,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event')},
     'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_query',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Scope','Rehab Insurance Case')},
@@ -100,6 +102,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event')},
     'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_permission',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Scope','Rehab Insurance Case')},
@@ -138,6 +141,8 @@ has_permission = {
 scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick']}}
 
 doc_events = {
+    'Rehab Treatment Task':{'before_save':'rehab.insurance_reservation.task_change'},
+    'Patient Insurance Coverage':{'before_cancel':'rehab.insurance_reservation.protect_pool'},
     'User':{'validate':'rehab.patient_portal_guard.validate_user'},
     'Patient':{'validate':'rehab.patient_portal_guard.validate_patient'},
     'Rehab Order': {'validate': 'rehab.protocol_api.validate_order_provenance'},
@@ -148,13 +153,13 @@ doc_events = {
         for name in ("Asset", "Asset Repair", "Asset Maintenance", "Asset Maintenance Log", "Asset Movement")},
     "DocShare": {"validate": "rehab.permissions.validate_share"},
     "Therapy Session": {
-        "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],
-        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],
+        "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
+        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
         "before_cancel": "rehab.scheduling_api.protect_completed_session",
         "before_update_after_submit": "rehab.scheduling_api.protect_completed_session",
         "on_trash": "rehab.scheduling_api.protect_completed_session",
         "before_rename": "rehab.scheduling_api.protect_completed_session",
-        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form"],
+        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
     },
     "Journal Entry": {"before_validate":"rehab.billing_returns.classify_native_insurance_credit"},
     "Sales Invoice": {

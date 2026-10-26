@@ -1,0 +1,181 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Reservation",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "task",
+  "company",
+  "patient",
+  "rehab_order",
+  "insurance_case",
+  "coverage_link",
+  "coverage",
+  "qty",
+  "coverage_amount",
+  "currency",
+  "billing_uom",
+  "status",
+  "revision",
+  "created_by",
+  "created_at",
+  "invoice",
+  "invoice_line",
+  "content_json",
+  "content_digest",
+  "state_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "task",
+   "label": "实际治疗任务",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "insurance_case",
+   "label": "已核对本次就诊分类",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "coverage_link",
+   "label": "已核对项目保障关联",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "coverage",
+   "label": "共享保障池",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "qty",
+   "label": "精确预留数量",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "coverage_amount",
+   "label": "精确预留医保金额",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "currency",
+   "label": "冻结币种",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "billing_uom",
+   "label": "冻结原生单位",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "实际预留状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Held\nSettled\nReleased",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "状态版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "本次预留人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_at",
+   "label": "本次预留时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "invoice",
+   "label": "已结转原生发票",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "invoice_line",
+   "label": "已结转原生明细",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "冻结任务与来源",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "冻结依据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state_digest",
+   "label": "当前状态摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

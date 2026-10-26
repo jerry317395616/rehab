@@ -11,7 +11,7 @@ from rehab.assessment_rules import digest, integer, validate_note
 from rehab.eligibility import assert_authorized_order
 from rehab.permissions import ROLES, is_manager
 from rehab.scheduling_rules import ACTIVE, CLOSED, candidates, interval, scheduling_operation, transition
-from rehab.scheduling_writes import controlled_write
+from rehab.scheduling_writes import controlled_write,atomic_task_action
 
 TASK = "Rehab Treatment Task"
 EVENT = "Rehab Treatment Event"
@@ -325,6 +325,7 @@ def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipm
 
 
 @frappe.whitelist(methods=["POST"])
+@atomic_task_action
 @controlled_write
 def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None):
     _access()
@@ -404,6 +405,7 @@ def _locked_task(name, expected_modified):
 
 
 @frappe.whitelist(methods=["POST"])
+@atomic_task_action
 @controlled_write
 def change_task(name, action, expected_modified, reason="", therapy_session=None):
     _access()
@@ -471,6 +473,7 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
 
 
 @frappe.whitelist(methods=["POST"])
+@atomic_task_action
 @controlled_write
 def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None, reason="", risk_acknowledged=0, therapy_team=None):
     _access()
@@ -501,6 +504,7 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
 
 
 @frappe.whitelist(methods=["POST"])
+@atomic_task_action
 @controlled_write
 def transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None):
     _access()

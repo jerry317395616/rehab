@@ -75,6 +75,8 @@ def prepare(ctx):
         after=checked(transition,{k:source[k] for k in COUNTERS},q,a)
         ctx.pools[name]=dict(value=value,before={k:source[k] for k in COUNTERS},expected=after,delta_qty=q,delta_amount=a,before_ledger_digest=digest([before,evidence]))
     ctx.queue=[r for r in ctx.rows if r['insurance_coverage'] in ctx.pools]
+    from rehab.insurance_reservation import prepare_posting
+    prepare_posting(ctx)
     ctx.prepared=True
 
 
@@ -119,6 +121,8 @@ def finish(ctx):
         after,evidence=read_pool(pool['value'],current=True)
         if not after['reconciled']:frappe.throw('保障过账后收费台账与计数不一致，整笔事务已拒绝。')
         results.append(dict(coverage=name,billing_uom=pool['value']['billing_uom'],currency=pool['value']['currency'],delta_qty=pool['delta_qty'],delta_amount=pool['delta_amount'],before={k:pool['before'][k] for k in ('qty_invoiced','coverage_amount_invoiced','status')},after=pool['expected'],before_ledger_digest=pool['before_ledger_digest'],after_ledger_digest=digest([after,evidence])))
+    from rehab.insurance_reservation import apply_posting
+    apply_posting(ctx)
     payload=dict(schema='rehab-insurance-posting-v1',invoice=header,action=ctx.action,actor=frappe.session.user,invoice_facts_digest=digest([header,rows]),pools=results,lines=ctx.consumed,cancel_reason=cancel_reason.get() if ctx.action=='Cancel' else None,medical_policy_authorized=False,clinical_execution_authorized=False)
     with screening_operation('insurance-posting'):
         for name in sorted(ctx.pools):
@@ -136,6 +140,8 @@ def run(document,call):
         action='Submit' if state==1 and (not old or old[0][0]==0) else 'Cancel' if state==2 and old and old[0][0]==1 else None
         if not action:return call()
         names={r.get('insurance_coverage') for r in document.get('items') or [] if r.get('insurance_coverage')}
+        from rehab.insurance_reservation import candidate_pools
+        names.update(candidate_pools(document))
         if document.get('is_return') and document.get('return_against'):
             from rehab.assessment_api import _visible_link
             if not _visible_link('Sales Invoice',document.return_against):frappe.throw('无权读取退费原发票的保障依据。',frappe.PermissionError)
@@ -177,6 +183,8 @@ class CoveragePostingMixin:
         if inherited:inherited()
         self._protect_managed_usage()
     def _protect_managed_usage(self):
+        from rehab.insurance_reservation import protect_pool
+        protect_pool(self)
         old=self.get_doc_before_save()
         if old and old.docstatus==1 and managed(self.name):
             if any(checked(stored,self.get(k))!=checked(stored,old.get(k)) for k in ('qty_invoiced','coverage_amount_invoiced')):frappe.throw('康复保障使用计数只能由真实发票过账更新，不能通过保存或导入改写。',frappe.PermissionError)

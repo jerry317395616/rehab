@@ -9,6 +9,7 @@ from rehab.insurance_rules import POLICY,normalize_policy,day
 from rehab.insurance_case_rules import SCOPE,CASE,select_version,normalize_scope,normalize_case,digest
 from rehab.insurance_sources import native,own_fields,policy_sources,deny
 from rehab.patient_portal_rules import text
+from rehab.insurance_current import read_doc,read_all,read_list,source_visible,remember,remember_selection
 
 FIELDS={
  'Patient':{'name'},
@@ -25,18 +26,18 @@ POLICY_FIELDS={'name','family','version','company','payor','jurisdiction','valid
 
 def read_native(dt,name,user=None):
     user=user or frappe.session.user;name=checked(text,name,'原生医保来源编号')
-    if dt not in FIELDS or not fields_allowed(dt,FIELDS[dt],user) or not _visible_link(dt,name,user):deny()
-    d=frappe.get_doc(dt,name)
-    return {k:str(d.get(k)) if d.get(k) is not None else None for k in sorted(FIELDS[dt])}
+    if dt not in FIELDS or not fields_allowed(dt,FIELDS[dt],user) or not source_visible(dt,name,user):deny()
+    d=read_doc(dt,name)
+    return remember(dt,{k:str(d.get(k)) if d.get(k) is not None else None for k in sorted(FIELDS[dt])})
 
 
 def complete_native(dt,filters,user=None,limit=1000):
     """Global coverage proof is internal; hidden rows are never reported as zero."""
     user=user or frappe.session.user
     if dt not in FIELDS or not fields_allowed(dt,FIELDS[dt],user):deny()
-    all_names=frappe.get_all(dt,filters=filters,pluck='name',limit_page_length=limit+1)
+    all_names=read_all(dt,filters=filters,pluck='name',limit_page_length=limit+1)
     if len(all_names)>limit:frappe.throw('所需原生资料超出在线完整核对上限，须完成后台核对，不能截断后放行。')
-    visible=frappe.get_list(dt,filters=filters,fields=['name'],user=user,limit_page_length=limit+1)
+    visible=read_list(dt,filters=filters,fields=['name'],user=user,limit_page_length=limit+1)
     if set(all_names)!={r.name for r in visible}:deny('所需原生医保资料的当前读取范围不完整，不能按无记录处理。')
     return [read_native(dt,n,user) for n in sorted(all_names)]
 
@@ -44,7 +45,7 @@ def complete_native(dt,filters,user=None,limit=1000):
 def anchor(name,company,payor,jurisdiction,user=None):
     user=user or frappe.session.user
     if not own_fields(POLICY,{'name','family','company','payor','jurisdiction'},user):deny()
-    d=frappe.get_doc(POLICY,name)
+    d=read_doc(POLICY,name)
     native('Company',d.company,user);native('Insurance Payor',d.payor,user)
     if (d.company,d.payor,d.jurisdiction)!=(company,payor,jurisdiction):frappe.throw('目录系列与机构、支付方或统筹地区不一致。')
     return dict(name=d.name,family=d.family,company=d.company,payor=d.payor,jurisdiction=d.jurisdiction)
@@ -53,13 +54,13 @@ def anchor(name,company,payor,jurisdiction,user=None):
 def directory(binding,company,service_on,user=None):
     user=user or frappe.session.user;a=anchor(binding['policy_anchor'],company,binding['payor'],binding['jurisdiction'],user)
     if not own_fields(POLICY,POLICY_FIELDS,user):deny()
-    rows=frappe.get_all(POLICY,filters={'family':a['family']},fields=['name','version','status','valid_from','valid_to','review_due_on','reviewed_at'],limit_page_length=0)
+    rows=read_all(POLICY,filters={'family':a['family']},fields=['name','version','status','valid_from','valid_to','review_due_on','reviewed_at'],limit_page_length=0)
     selected=checked(select_version,rows,service_on,today(),require_review=True)
-    d=frappe.get_doc(POLICY,selected['name']);value=checked(normalize_policy,d.content_json)
+    d=read_doc(POLICY,selected['name']);value=checked(normalize_policy,d.content_json)
     if (d.company,d.payor,d.jurisdiction)!=(company,binding['payor'],binding['jurisdiction']) or (value['company'],value['payor'],value['jurisdiction'])!=(d.company,d.payor,d.jurisdiction) or digest(value)!=d.content_digest:frappe.throw('当前医保目录系列范围或冻结内容不一致。')
     snapshot=policy_sources(value,user,True)
     if digest(snapshot)!=d.source_digest:frappe.throw('实际适用医保目录的原生编码或收费来源已变化，须复核。')
-    return d
+    remember_selection(POLICY,d);return d
 
 
 def scope_sources(value,user=None,active=False):
@@ -76,7 +77,7 @@ def scope_sources(value,user=None,active=False):
 def get_scope(name,company,user=None):
     user=user or frappe.session.user
     if not own_fields(SCOPE,SCOPE_FIELDS,user):deny()
-    d=frappe.get_doc(SCOPE,name)
+    d=read_doc(SCOPE,name)
     if d.company!=company:frappe.throw('资费分类与机构适用配置不一致。')
     native('Company',d.company,user);value=checked(normalize_scope,d.content_json)
     if value['company']!=company or digest(value)!=d.content_digest:frappe.throw('机构适用配置摘要不一致。')
@@ -109,9 +110,9 @@ def current_scope(company,service_on,user=None):
     user=user or frappe.session.user
     if not own_fields(SCOPE,SCOPE_FIELDS,user):deny()
     native('Company',company,user)
-    rows=frappe.get_all(SCOPE,filters={'company':company},fields=['name','version','status','valid_from','valid_to','review_due_on','reviewed_at'],limit_page_length=0)
+    rows=read_all(SCOPE,filters={'company':company},fields=['name','version','status','valid_from','valid_to','review_due_on','reviewed_at'],limit_page_length=0)
     row=checked(select_version,rows,service_on,today(),require_review=True)
-    return get_scope(row['name'],company,user)
+    d,value=get_scope(row['name'],company,user);remember_selection(SCOPE,d);return d,value
 
 
 def case_sources(value,user=None,active=False,service_on=None):
@@ -168,9 +169,9 @@ def resolve_case(company,patient,episode_type,episode_name,service_on,user=None)
     required={'name','company','patient','episode_type','episode','mode','scope','family','version','status','valid_from','valid_to','reviewed_at','content_json','content_digest','source_digest'}
     if not own_fields(CASE,required,user):deny()
     family=episode_key(dict(company=company,patient=patient,episode_type=episode_type,episode=episode_name))
-    rows=frappe.get_all(CASE,filters={'family':family},fields=['name','version','status','valid_from','valid_to','reviewed_at'],limit_page_length=0)
+    rows=read_all(CASE,filters={'family':family},fields=['name','version','status','valid_from','valid_to','reviewed_at'],limit_page_length=0)
     selected=checked(select_version,rows,service_on,today(),accepted='Verified')
-    d=frappe.get_doc(CASE,selected['name']);value=checked(normalize_case,d.content_json)
+    d=read_doc(CASE,selected['name']);value=checked(normalize_case,d.content_json)
     if d.family!=family or episode_key(value)!=family or digest(value)!=d.content_digest:frappe.throw('本次资费分类系列或冻结摘要不一致。')
     snapshot=case_sources(value,user,True,service_on)
     if digest(snapshot)!=d.source_digest:frappe.throw('本次资费分类的原生来源已变化，须以新版本复核。')
@@ -179,4 +180,4 @@ def resolve_case(company,patient,episode_type,episode_name,service_on,user=None)
         _,config=get_scope(value['scope'],company,user)
         binding=next(b for b in config['bindings'] if b['payor']==snapshot['payor']['name'] and b['jurisdiction']==value['jurisdiction'])
         policy=directory(binding,company,service_on,user)
-    return d,policy
+    remember_selection(CASE,d);return d,policy
