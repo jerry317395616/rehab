@@ -37,7 +37,8 @@ def no_cache(response,request):
               'rehab.assessment_workbench_api.','rehab.assessment_api.','rehab.insurance_api.','rehab.insurance_case_api.',
               'rehab.insurance_coverage_api.','rehab.insurance_posting_api.','rehab.insurance_reservation_api.',
               'rehab.insurance_pricing_api.','rehab.insurance_repricing_api.','rehab.funding_api.','rehab.insurance_history_api.',
-              'rehab.schedule_workbench_api.','rehab.scheduling_api.')
+              'rehab.schedule_workbench_api.','rehab.scheduling_api.',
+              'rehab.optimizer_workbench_api.','rehab.optimization_api.')
     if request.path=='/rehab-patient' or any(p in request.path for p in prefixes) or str((getattr(frappe.local,'form_dict',None) or {}).get('cmd') or '').startswith(prefixes):
         response.headers['Cache-Control']='private, no-store'
         response.headers['Pragma']='no-cache'

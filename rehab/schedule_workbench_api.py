@@ -90,13 +90,19 @@ def execution(order,status=None):
 
 
 @frappe.whitelist()
-def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area=''):
+def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan=''):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
     if scope not in ('visible','mine'):frappe.throw('调度范围无效。')
     if group_by not in GROUPS or not allowed(S.TASK,{group_by}):frappe.throw('资源视图不可用。')
     if status and status not in (*S.ACTIVE,*S.CLOSED):frappe.throw('治疗任务状态无效。')
     start=get_datetime(day);end=start+timedelta(days=1)
     filters.update(starts_at=['<',str(end)],ends_at=['>',str(start)])
+    if plan:
+        from rehab.optimizer_workbench_api import read_run
+        import json
+        source=read_run(plan);names=json.loads(source.task_names or '[]')
+        if not isinstance(names,list) or len(names)>100:frappe.throw('方案关联任务格式无效。')
+        filters['name']=['in',names or ['__no_plan_tasks__']]
     if scope=='mine':filters['assigned_to']=frappe.session.user
     optional=[f for f in ('area','therapy_team','accepted_by') if allowed(S.TASK,{f})]
     # Always load the complete authorized day; counters never describe a page fragment.
@@ -160,7 +166,7 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     return dict(date=day,timezone=get_system_timezone(),now=str(now_datetime()),scope=scope,group_by=group_by,rows=rows,tasks=visible,
         total=len(tasks),displayed=len(visible),counts={k:all_counts.get(k,0) for k in ('Scheduled','Accepted','Completed','Not Completed','Cancelled')},
         review_count=sum(r['needs_review'] for r in tasks),start_minute=left,end_minute=right,can_plan=S._planner(),can_manage_resources=S.is_manager(),
-        empty_slot_note='空白格未作可预约判定；保存时核验患者、人员、原生预约、场地及设备占用。',shifts_available=shifts_available,holds_available=holds_available)
+        empty_slot_note=('方案 '+plan+' · ' if plan else '')+'空白格未作可预约判定；保存时核验患者、人员、原生预约、场地及设备占用。',shifts_available=shifts_available,holds_available=holds_available)
 
 
 def capacity(order):
