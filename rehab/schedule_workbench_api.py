@@ -1,0 +1,279 @@
+"""Read-only schedule views and previews; existing locked write APIs remain authoritative."""
+from collections import defaultdict, Counter
+from datetime import timedelta
+import frappe
+from frappe.utils import getdate, get_datetime, now_datetime, nowdate, get_system_timezone
+from rehab import scheduling_api as S
+from rehab.assessment_api import _visible_link
+from rehab.protocol_permissions import fields_allowed
+from rehab.inpatient_context import readable_document
+from rehab.schedule_view_rules import lanes, merged_minutes, reservation_count, minute
+
+TASK_FIELDS = {'patient','patient_name','company','department','therapy_type','assigned_to','starts_at','ends_at','room','equipment','status','rehab_order','modified'}
+ORDER_FIELDS = {'patient','patient_name','company','clinical_department','therapy_type','sessions_planned','start_date','end_date','status','modified'}
+GROUPS = {'assigned_to','therapy_team','room','equipment','patient','therapy_type','area'}
+MAX_TASKS = 2000
+
+
+def allowed(dt, fields):
+    return bool(frappe.has_permission(dt,'read') and fields_allowed(dt,set(fields)))
+
+
+def access():
+    S._access()
+    if not allowed(S.TASK,TASK_FIELDS) or not allowed('Patient',{'patient_name'}):
+        S._deny('未获授权读取治疗排程或患者身份所需字段。')
+
+
+def text(value, label, maximum=140):
+    return S._rule(S.validate_note,value or '',label,maximum=maximum)
+
+
+def day_value(value):
+    if not isinstance(value,str) or len(value)!=10:frappe.throw('请选择有效的治疗日期。')
+    try:return str(getdate(value))
+    except (ValueError,TypeError):frappe.throw('治疗日期无效。')
+
+
+def common(company='',department='',patient='',area=''):
+    result={}
+    for key,value,dt in (('company',company,'Company'),('department',department,'Medical Department'),('patient',patient,'Patient'),('area',area,'Rehab Treatment Area')):
+        if value:
+            value=text(value,key)
+            if not _visible_link(dt,value):S._deny('当前机构、科室、患者或区域超出读取范围。')
+            if key=='area' and not allowed(S.TASK,{'area'}):S._deny('没有治疗区域字段读取权限。')
+            result[key]=value
+    return result
+
+
+def search_query(dt,fields,filters,search='',**kwargs):
+    q=frappe.get_list(dt,fields=fields,filters=filters,run=False,**kwargs)
+    if search:
+        from rehab.patient_center_api import literal
+        p,t=frappe.qb.DocType('Patient'),frappe.qb.DocType(dt)
+        pq=frappe.get_list('Patient',fields=['name'],run=False,limit_page_length=0,order_by=None)
+        condition=p.name.like(literal(search))|p.patient_name.like(literal(search))
+        if frappe.get_meta('Patient').has_field('rehab_name_search'):condition|=p.rehab_name_search.like(literal(search.lower().replace(' ','')))
+        match=t.patient.isin(pq.where(condition))|t.name.like(literal(search))|t.therapy_type.like(literal(search))
+        if dt==S.TASK:match|=t.rehab_order.like(literal(search))
+        q=q.where(match)
+    return q.run(as_dict=True)
+
+
+def resource_directory(filters):
+    fields={'resource_name','resource_type','enabled','company','department','area'}
+    if not allowed('Rehab Resource',fields):return {}
+    f={k:v for k,v in filters.items() if k in ('company','department','area')}
+    rows=frappe.get_list('Rehab Resource',filters=f,fields=['name',*sorted(fields)],limit_page_length=501)
+    if len(rows)>500:frappe.throw('资源超过500项，请限定机构、科室或区域。')
+    return {r.name:r for r in rows}
+
+
+def read_order(name):
+    from rehab.state import CONTENT_FIELDS,PROTECTED_FIELDS
+    required=set(CONTENT_FIELDS)|set(PROTECTED_FIELDS)|{'content_schema','order_digest'}
+    if not allowed('Rehab Order',required):return None
+    return readable_document('Rehab Order',name)
+
+
+def execution(order,status=None):
+    if status in S.CLOSED:return dict(state='closed',label='已闭环',reason='历史任务状态；不据此判断当前执行条件。',order_ready=False)
+    if not order:return dict(state='unknown',label='执行条件待核验',reason='当前权限不足以完整核对医嘱来源。',order_ready=False)
+    from rehab.eligibility import order_readiness
+    value=order_readiness(order)
+    if order.status=='Pending Review':label='待临床确认'
+    elif order.status=='Awaiting Signature' or not order.get('signature_verified'):label='待CA签章'
+    elif not value['effective']:label='执行条件未通过'
+    else:label='医嘱条件通过'
+    return dict(state='ready' if value['effective'] else 'blocked',label=label,reason=value['reason'],order_ready=value['effective'],
+                scope_note='仅医嘱条件；接单及完成时继续核验护理、设备、资质及疗程。')
+
+
+@frappe.whitelist()
+def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area=''):
+    access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
+    if scope not in ('visible','mine'):frappe.throw('调度范围无效。')
+    if group_by not in GROUPS or not allowed(S.TASK,{group_by}):frappe.throw('资源视图不可用。')
+    if status and status not in (*S.ACTIVE,*S.CLOSED):frappe.throw('治疗任务状态无效。')
+    start=get_datetime(day);end=start+timedelta(days=1)
+    filters.update(starts_at=['<',str(end)],ends_at=['>',str(start)])
+    if scope=='mine':filters['assigned_to']=frappe.session.user
+    optional=[f for f in ('area','therapy_team','accepted_by') if allowed(S.TASK,{f})]
+    # Always load the complete authorized day; counters never describe a page fragment.
+    tasks=search_query(S.TASK,['name',*sorted(TASK_FIELDS),*optional],filters,search,order_by='starts_at asc,name asc',limit_page_length=MAX_TASKS+1)
+    if len(tasks)>MAX_TASKS:frappe.throw('当天可见任务超过2000项，请限定机构、科室、区域或患者。')
+    resources=resource_directory(filters);orders={};people={}
+    for task in tasks:
+        if task.rehab_order not in orders:orders[task.rehab_order]=read_order(task.rehab_order)
+        task['execution']=execution(orders[task.rehab_order],task.status)
+        for key in ('room','equipment'):task[key+'_label']=resources[task[key]].resource_name if task.get(key) in resources else ('资源名称不可读取' if task.get(key) else None)
+        if task.patient not in people:
+            p=readable_document('Patient',task.patient);people[task.patient]=p.patient_name if p else '患者身份不可读取'
+        task['patient_name']=people[task.patient]
+        task['start_minute']=minute(task.starts_at,day);task['end_minute']=minute(task.ends_at,day)
+        task['needs_review']=task.status in S.ACTIVE and get_datetime(task.ends_at)<now_datetime()
+    all_counts=Counter(r.status for r in tasks)
+    visible=[r for r in tasks if not status or r.status==status]
+    rowmap={};shift_rows=[];shift_fields={'therapist','company','department','therapy_type','starts_at','ends_at','enabled','verified_by','credential_reference'}
+    shifts_available=allowed('Rehab Staff Shift',shift_fields)
+    if group_by=='assigned_to' and shifts_available:
+        sf={k:v for k,v in filters.items() if k in ('company','department')}
+        sf.update(enabled=1,starts_at=['<',str(end)],ends_at=['>',str(start)],verified_by=['is','set'],credential_reference=['!=',''])
+        if scope=='mine':sf['therapist']=frappe.session.user
+        shift_rows=frappe.get_list('Rehab Staff Shift',filters=sf,fields=['therapist','starts_at','ends_at'],limit_page_length=5001)
+        if len(shift_rows)>5000:frappe.throw('班次超过5000项，请缩小范围。')
+        for shift in shift_rows:
+            key=shift.therapist;rowmap.setdefault(key,dict(key=key,therapist=key,label=None,tasks=[],shifts=[],disabled=False))['shifts'].append(dict(starts_at=str(shift.starts_at),ends_at=str(shift.ends_at),start_minute=minute(shift.starts_at,day),end_minute=minute(shift.ends_at,day)))
+    if group_by in ('room','equipment') and scope=='visible' and not patient and not search:
+        for r in resources.values():
+            if r.resource_type==('Room' if group_by=='room' else 'Equipment'):
+                rowmap[r.name]=dict(key=r.name,label=r.resource_name,tasks=[],shifts=[],disabled=not r.enabled)
+    for task in visible:
+        key=task.get(group_by) or '__unassigned__'
+        if key not in rowmap:
+            label=task['patient_name'] if group_by=='patient' else task.get(group_by+'_label') if group_by in ('room','equipment') else task.get(group_by)
+            if group_by in ('area','therapy_team') and task.get(group_by):
+                dt,field=('Rehab Treatment Area','area_name') if group_by=='area' else ('Rehab Therapy Team','team_name')
+                source=readable_document(dt,task[group_by]);label=source.get(field) if source else '名称不可读取'
+            rowmap[key]=dict(key=key,label=label or '未指定',tasks=[],shifts=[],disabled=False,**({'therapist':key} if group_by=='assigned_to' else {}))
+        rowmap[key]['tasks'].append(task)
+    if (patient or search or status) and group_by=='assigned_to':rowmap={k:r for k,r in rowmap.items() if r['tasks']}
+    hold_fields={'resource','status','starts_at','until_at','released_at'}
+    holds_available=group_by=='equipment' and bool(rowmap) and allowed('Rehab Equipment Hold',hold_fields)
+    if holds_available:
+        from rehab.equipment_availability import hold_end
+        holds=frappe.get_list('Rehab Equipment Hold',filters={'resource':['in',list(rowmap)],'status':['!=','Cancelled'],'starts_at':['<',str(end)]},fields=sorted(hold_fields),limit_page_length=2001)
+        if len(holds)>2000:frappe.throw('设备停用区间过多，请缩小资源范围。')
+        for hold in holds:
+            finish=hold_end(hold) or end
+            if finish<=start:continue
+            rowmap[hold.resource].setdefault('unavailable',[]).append(dict(start_minute=minute(hold.starts_at,day),end_minute=minute(finish,day),label='已登记设备停用'))
+    for row in rowmap.values():
+        positions,count=lanes(row['tasks']);row['lanes']=count
+        for task in row['tasks']:task['lane']=positions[task.name]
+        row['occupied_minutes']=merged_minutes([r for r in row['tasks'] if r.status in ('Scheduled','Accepted','Completed')],day)
+        row['shift_minutes']=merged_minutes(row['shifts'],day) if group_by=='assigned_to' and shifts_available else None
+    if len(rowmap)>150:frappe.throw('资源行超过150行，请限定机构、科室或区域。')
+    rows=sorted(rowmap.values(),key=lambda r:(str(r.get('label') or r['key'])))
+    bounds=[m for r in rows for t in [*r['tasks'],*r['shifts'],*r.get('unavailable',[])] for m in (t['start_minute'],t['end_minute'])]
+    left=min([480,*bounds]);right=max([1080,*bounds]);left=max(0,int(left//60)*60);right=min(1440,int((right+59)//60)*60)
+    return dict(date=day,timezone=get_system_timezone(),now=str(now_datetime()),scope=scope,group_by=group_by,rows=rows,tasks=visible,
+        total=len(tasks),displayed=len(visible),counts={k:all_counts.get(k,0) for k in ('Scheduled','Accepted','Completed','Not Completed','Cancelled')},
+        review_count=sum(r['needs_review'] for r in tasks),start_minute=left,end_minute=right,can_plan=S._planner(),can_manage_resources=S.is_manager(),
+        empty_slot_note='空白格未作可预约判定；保存时核验患者、人员、原生预约、场地及设备占用。',shifts_available=shifts_available,holds_available=holds_available)
+
+
+def capacity(order):
+    tf={'rehab_order','status','therapy_session'};sf={'rehab_order','rehab_treatment_task','docstatus'}
+    if not allowed(S.TASK,tf) or not allowed('Therapy Session',sf):return dict(planned=order.sessions_planned,used=None,remaining=None,verified=False,reason='当前来源读取范围不足，剩余次数须核验。')
+    tasks=frappe.get_list(S.TASK,filters={'rehab_order':order.name,'status':['in',['Scheduled','Accepted','Completed']]},fields=['name','status','therapy_session'],limit_page_length=20001)
+    sessions=frappe.get_list('Therapy Session',filters={'rehab_order':order.name,'docstatus':['!=',2]},fields=['name','docstatus','rehab_treatment_task'],limit_page_length=20001)
+    # Compare internally, disclose neither hidden counts nor identifiers.
+    full_t=frappe.db.count(S.TASK,{'rehab_order':order.name,'status':['in',['Scheduled','Accepted','Completed']]})
+    full_s=frappe.db.count('Therapy Session',{'rehab_order':order.name,'docstatus':['!=',2]})
+    if len(tasks)!=full_t or len(sessions)!=full_s or max(len(tasks),len(sessions))>20000:return dict(planned=order.sessions_planned,used=None,remaining=None,verified=False,reason='来源范围不完整，剩余次数须核验。')
+    try:return dict(**reservation_count(tasks,sessions,order.sessions_planned),verified=True,reason='')
+    except ValueError as e:return dict(planned=order.sessions_planned,used=None,remaining=None,verified=False,reason=str(e))
+
+
+@frappe.whitelist()
+def get_orders(date=None,search='',company='',department='',patient='',page=1):
+    access()
+    if not S._planner():S._deny('仅排程人员可读取待排医嘱池。')
+    if not allowed('Rehab Order',ORDER_FIELDS):S._deny('待排医嘱字段不可读取。')
+    page=S._rule(S.integer,page,'页码')
+    if not 1<=page<=10000:frappe.throw('页码无效。')
+    day=day_value(date or nowdate());f=common(company,department,patient);f={('clinical_department' if k=='department' else k):v for k,v in f.items()}
+    f.update(status=['in',['Pending Review','Awaiting Signature','Authorized']],start_date=['<=',day])
+    candidates=search_query('Rehab Order',['name',*sorted(ORDER_FIELDS)],f,text(search,'检索词',100),order_by='start_date asc,name asc',limit_page_length=501)
+    if len(candidates)>500:frappe.throw('候选医嘱超过500张，请缩小患者、机构或科室范围。')
+    rows=[]
+    for row in candidates:
+        if row.end_date and str(row.end_date)<day:continue
+        row['capacity']=capacity(row)
+        if row['capacity']['remaining']==0:continue
+        row['execution']=execution(read_order(row.name));rows.append(row)
+    return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),scope_note='当前授权范围的候选医嘱；未核验的剩余次数明确标记。')
+
+
+@frappe.whitelist()
+def get_context(name):
+    access();doc=S._read(name);doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
+    directory=resource_directory({'company':doc.company,'department':doc.department})
+    for key in ('room','equipment'):task[key+'_label']=directory[task[key]].resource_name if task.get(key) in directory else ('资源名称不可读取' if task.get(key) else None)
+    order=read_order(doc.rehab_order);task['execution']=execution(order,doc.status)
+    rule=None;issue=''
+    if order:
+        messages=list(frappe.local.message_log or [])
+        try:
+            from rehab.prescription_policy import rules
+            rule=rules(order)
+        except frappe.ValidationError as e:issue=str(e)
+        finally:frappe.local.message_log=messages
+    task['prescription']=rule;task['rule_issue']=issue;task['current_admission']=S._admission_context(doc.rehab_order)
+    person=readable_document('Patient',doc.patient)
+    from rehab.patient_center_api import age
+    identity=dict(patient=doc.patient,patient_name=person.patient_name if person else task.get('patient_name'),sex=person.get('sex') if person else None,age=age(person.get('dob')) if person else None,
+        inpatient_record=order.get('inpatient_record') if order else None,care_setting=order.get('care_setting') if order else None)
+    own=doc.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles();active=doc.status in S.ACTIVE
+    capabilities=dict(can_accept=own and doc.status=='Scheduled' and task['execution']['order_ready'],can_complete=own and doc.status=='Accepted' and task['execution']['order_ready'] and get_datetime(doc.ends_at)<=now_datetime(),
+        can_not_complete=own and active,can_reschedule=active and S._planner(),can_transfer=active and (own or S._planner()),can_cancel=active and S._planner())
+    events=frappe.get_list(S.EVENT,filters={'treatment_task':doc.name},fields=['action','actor','event_time','from_status','to_status','reason'],order_by='creation desc',limit_page_length=100)
+    return dict(task=task,identity=identity,capabilities=capabilities,events=events,timezone=get_system_timezone(),now=str(now_datetime()))
+
+
+@frappe.whitelist()
+def get_planning_options(rehab_order):
+    access()
+    if not read_order(rehab_order):S._deny('医嘱内容或执行规则字段不可完整读取，不能安排治疗。')
+    data=S.get_planning_options(rehab_order);data['execution']=execution(read_order(rehab_order))
+    data['capacity']=capacity(S._order(rehab_order,planning=True));duration=None
+    if allowed('Therapy Type',{'default_duration'}):duration=frappe.db.get_value('Therapy Type',data['order']['therapy_type'],'default_duration')
+    rule=data.get('prescription')
+    if not duration or not 5<=duration<=720 or rule and not rule['duration_min']<=duration<=rule['duration_max']:duration=None
+    data['default_duration']=duration
+    return data
+
+
+@frappe.whitelist()
+def get_clock():
+    access()
+    return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone())
+
+
+def planning_context(rehab_order,assigned_to,task_name=None,expected_modified=None):
+    access()
+    if not S._planner():S._deny()
+    if not read_order(rehab_order):S._deny('医嘱内容或执行规则字段不可完整读取，不能预览排程。')
+    order=S._order(rehab_order,planning=True)
+    if task_name:
+        task=S._read(task_name)
+        if task.rehab_order!=order.name or task.assigned_to!=assigned_to or task.status not in S.ACTIVE:frappe.throw('调整预览须使用同一医嘱、执行人及未关闭任务。')
+        if not expected_modified or str(get_datetime(task.modified))!=str(get_datetime(expected_modified)):frappe.throw('任务已更新，请重新读取后再预览。',frappe.TimestampMismatchError)
+    return order
+
+
+@frappe.whitelist()
+def preview_slot(rehab_order,assigned_to,starts_at,ends_at,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None):
+    order=planning_context(rehab_order,assigned_to,task_name,expected_modified);messages=list(frappe.local.message_log or [])
+    try:
+        S._slot(order,assigned_to,starts_at,ends_at,room,equipment,exclude=task_name,lock=False,therapy_team=therapy_team)
+        return dict(valid=True,reason='当前时段通过排程预览；保存时将锁定并重新核验。',reservation_created=False)
+    except frappe.ValidationError as e:return dict(valid=False,reason=str(e),reservation_created=False)
+    finally:frappe.local.message_log=messages
+
+
+@frappe.whitelist()
+def suggest_slots(rehab_order,assigned_to,starts_at,ends_at,duration,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None,step=15):
+    order=planning_context(rehab_order,assigned_to,task_name,expected_modified);duration=S._rule(S.integer,duration,'治疗时长');step=S._rule(S.integer,step,'时段步长')
+    if step not in (5,10,15,30,60):frappe.throw('时段步长无效。')
+    start,end=S._rule(S.interval,starts_at,ends_at);candidates=S._rule(lambda:list(S.candidates(start,end,duration,step)))
+    slots=[];messages=list(frappe.local.message_log or [])
+    for left,right in candidates:
+        if left<now_datetime().replace(second=0,microsecond=0):continue
+        try:S._slot(order,assigned_to,left,right,room,equipment,exclude=task_name,lock=False,therapy_team=therapy_team)
+        except frappe.ValidationError:continue
+        finally:frappe.local.message_log=messages
+        slots.append(dict(starts_at=str(left),ends_at=str(right)))
+        if len(slots)==8:break
+    return dict(slots=slots,reservation_created=False,step_minutes=step,scope_note='建议不占资源，保存时重新检查。')
