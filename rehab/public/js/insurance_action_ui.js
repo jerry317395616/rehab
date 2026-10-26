@@ -46,6 +46,9 @@
   }
   async function guardMethod(method,args){
     let context;
+    if(['rehab.care_api.save_record','rehab.care_api.submit_record','rehab.care_workbench_api.save_record','rehab.care_workbench_api.submit_record'].includes(method)){
+      const {name,...values}=args;return guard({doctype:'Rehab Clinical Record',name,action:method.endsWith('.submit_record')?'submit':'save',values});
+    }
     if(['rehab.optimization_api.apply_run','rehab.optimizer_workbench_api.apply_run'].includes(method)){
       const status=await request('get_run_status',{name:args.name});if(status.active===false)return true;
       const r=await request('preview_run',{...args,request_id:crypto.randomUUID().replaceAll('-',''),confirmed:true});return reviewGroups(r.groups);

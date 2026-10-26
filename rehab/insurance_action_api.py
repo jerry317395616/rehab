@@ -15,6 +15,7 @@ from rehab.screening_rules import screening_operation
 from rehab.protocol_permissions import fields_allowed
 
 SESSION_FIELDS={'patient','company','therapy_type','rehab_order','rehab_treatment_task','therapy_plan','appointment','service_request','practitioner','start_date','start_time','duration'}
+CARE_FIELDS={'expected_modified','answers','outcome','adverse_event','adverse_notes','actual_start','actual_end'}
 INVOICE_FIELDS={'patient','company','customer','posting_date','due_date','currency','conversion_rate','selling_price_list','price_list_currency','plc_conversion_rate','ignore_pricing_rule','disable_rounded_total','naming_series','items','taxes','taxes_and_charges','discount_amount','additional_discount_percentage','apply_discount_on','set_posting_time','posting_time','is_pos','update_stock','set_warehouse','cost_center','debit_to','territory','customer_address','shipping_address_name','contact_person','company_address','payment_terms_template','payment_schedule','terms','tc_name','remarks'}
 
 
@@ -55,6 +56,11 @@ def _invoice_values(d):
 def proposal(dt,name,action,values=None):
     access()
     if not isinstance(dt,str) or dt not in STAGES:frappe.throw('不支持此原生医保核验业务。')
+    if dt=='Rehab Clinical Record':
+        if action not in ('save','submit'):frappe.throw('请选择专项或护理记录的实际保存或归档。')
+        from rehab.care_api import _prepare_record_update
+        p=parameters(values,CARE_FIELDS)
+        return _prepare_record_update(name,p.get('expected_modified'),p.get('answers',{}),p.get('outcome',''),p.get('adverse_event'),p.get('adverse_notes',''),p.get('actual_start'),p.get('actual_end'),submit=action=='submit')[0]
     if dt=='Rehab Order':
         from rehab import workflow
         p=parameters(values,{'comment'})
@@ -141,7 +147,12 @@ def authority(value):
         for intent in value['intent']['batch']:authority(dict(intent=intent))
         first={**value,'intent':value['intent']['batch'][0]};return authority(first)
     access();d=replay(value);_visible_context(d)
-    if d.doctype=='Rehab Order':
+    if d.doctype=='Rehab Clinical Record':
+        from rehab.care_api import read_record
+        read_record(d.name)
+        from rehab.insurance_action_sources import CLINICAL
+        if not fields_allowed(d.doctype,set(CLINICAL)):deny()
+    elif d.doctype=='Rehab Order':
         original=read_doc(d.doctype,d.name);original.check_permission('read')
         if not fields_allowed('Rehab Order',set(value['intent']['data'])-{'docstatus'}):deny()
     elif d.doctype=='Rehab Treatment Task':
@@ -183,7 +194,7 @@ def read(name,recompute=True):
 def get_status(doctype,name=None,action=None,values=None):
     access()
     if not isinstance(doctype,str) or doctype not in STAGES:frappe.throw('不支持此业务来源。')
-    p=parameters(values,set(SESSION_FIELDS)|INVOICE_FIELDS|{'document','rehab_order','request_id','assigned_to','starts_at','ends_at','room','equipment','notes','risk_acknowledged','therapy_team','expected_modified','reason','therapy_session','comment'})
+    p=parameters(values,set(SESSION_FIELDS)|INVOICE_FIELDS|CARE_FIELDS|{'document','rehab_order','request_id','assigned_to','starts_at','ends_at','room','equipment','notes','risk_acknowledged','therapy_team','expected_modified','reason','therapy_session','comment'})
     if doctype=='Rehab Treatment Task' and action=='schedule':
         from rehab.scheduling_api import _order
         source=_order(p.get('rehab_order'),planning=True)

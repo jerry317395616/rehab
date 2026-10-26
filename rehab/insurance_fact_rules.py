@@ -3,6 +3,10 @@ from rehab.insurance_rules import normalize_policy
 from rehab.insurance_v2_rules import FACT_SCHEMA,EVENT_FIELDS
 
 
+def service_occurrence(source,planned=False):
+    return ('task:' if planned else 'clinical:' if source.get('source_type')=='Rehab Clinical Record' else 'session:')+source['source_name']
+
+
 def assemble_facts(policy,collected,actors=None):
     p=normalize_policy(policy)
     if p['schema']!='rehab-insurance-policy-v2':raise ValueError('实际来源核验须使用明确统计口径的二版规则，请先独立审核替代版本。')
@@ -22,9 +26,9 @@ def assemble_facts(policy,collected,actors=None):
     resolved=[i for i in h['issues'] if i['code']=='unbound_actual_charge' and i['source_type']=='Sales Invoice Item' and i['source_name'] in excluded]
     unresolved=[i for i in h['issues'] if i not in resolved]
     def service(s,planned=False):
-        e=dict.fromkeys(EVENT_FIELDS);e.update(id=s['id'],occurrence='session:'+s['source_name'] if not planned else 'task:'+s['source_name'],domain='Service',therapy_type=s['therapy_type'],item_code=s['item_code'],care_setting=s['care_setting'],department=s['department'],service_at=s['starts_at'],service_precision='Exact',ends_at=s['ends_at'],planned=planned,sessions='1',minutes=s['minutes'],actors={})
+        e=dict.fromkeys(EVENT_FIELDS);e.update(id=s['id'],occurrence=service_occurrence(s,planned),domain='Service',therapy_type=s['therapy_type'],item_code=s['item_code'],care_setting=s['care_setting'],department=s['department'],service_at=s['starts_at'],service_precision='Exact',ends_at=s['ends_at'],planned=planned,sessions='1',minutes=s['minutes'],actors={})
         return e
-    actual={s['source_name']:s for s in h['services']};source_events={'session:'+s['source_name']:s for s in h['services']};source_events.update({'task:'+s['source_name']:s for s in h['plans']});events=[service(s) for s in h['services']]+[service(s,True) for s in h['plans']]
+    actual={s['source_name']:s for s in h['services']};source_events={service_occurrence(s):s for s in h['services']};source_events.update({service_occurrence(s,True):s for s in h['plans']});events=[service(s) for s in h['services']]+[service(s,True) for s in h['plans']]
     charges=[]
     for c in h['charges']:
         if c['source_name'] in excluded:continue
@@ -37,7 +41,7 @@ def assemble_facts(policy,collected,actors=None):
         o=collected['proposal'];e=dict.fromkeys(EVENT_FIELDS);e.update(id='order:'+a['name'],occurrence='order:'+a['name'],domain='Order',therapy_type=o['therapy_type'],item_code=next((r['item'] for r in therapies if r['name']==o['therapy_type']),None),care_setting=o['care_setting'],department=o['clinical_department'],service_at=str(max(day(o['start_date']),day(h['as_of'][:10]))),service_precision='Date',planned=True,order_sessions=str(o['sessions_planned']),actors=(actors or {}).get('order:'+a['name'],{}));current=[e];stage='Order'
     elif a['kind']=='task':
         current=[service(s,True) for s in h['plans'] if s['source_name']==a['name']];stage='Schedule'
-    elif a['kind']=='session':
+    elif a['kind'] in ('session','clinical'):
         current=[service(s) for s in h['services'] if s['source_name']==a['name']];stage='Execution'
     else:
         parents=[r for r in records.get('Sales Invoice',[]) if r['name']==a['name']]

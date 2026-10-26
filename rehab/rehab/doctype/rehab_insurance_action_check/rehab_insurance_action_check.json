@@ -88,7 +88,7 @@
    "label": "原生业务类型",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "Rehab Order\nRehab Treatment Task\nTherapy Session\nSales Invoice",
+   "options": "Rehab Order\nRehab Treatment Task\nTherapy Session\nSales Invoice\nRehab Clinical Record",
    "reqd": 1
   },
   {

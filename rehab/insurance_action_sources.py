@@ -19,9 +19,11 @@ from rehab.patient_portal_rules import canonical,digest
 from rehab.protocol_api import checked
 from rehab.funding_rules import TYPES,in_period
 
-STAGES={'Rehab Order':'Order','Rehab Treatment Task':'Schedule','Therapy Session':'Execution','Sales Invoice':'Billing'}
+STAGES={'Rehab Order':'Order','Rehab Treatment Task':'Schedule','Therapy Session':'Execution','Sales Invoice':'Billing','Rehab Clinical Record':'Execution'}
 RECORD_GROUPS={'Rehab Order':'orders','Rehab Treatment Task':'tasks','Therapy Session':'sessions','Sales Invoice':'invoices','Sales Invoice Item':'items','Therapy Type':'therapies','Inpatient Record':'admissions','Medical Department':'departments','Rehab Clinical Record':'clinical_records','Rehab Nursing Task':'nursing_tasks'}
 ORDER=('name','patient','company','therapy_type','care_setting','clinical_department','inpatient_record','requested_by','reviewed_by','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','status','prescription_json','order_digest')
+CLINICAL=('name','treatment_task','nursing_task','rehab_order','patient','company','department','care_setting','therapy_type','kind','template','template_digest','schema_snapshot','answers_json','point_snapshots','outcome','adverse_event','adverse_notes','actual_start','actual_end','recorded_by','record_schema','care_course','course_session_index','status','content_digest')
+NURSING=(*HISTORY_FIELDS['Rehab Nursing Task'],'rehab_order','requires_execution','checked_by','checked_at','identity_checked','project_checked','frequency_checked')
 USER_FIELDS={'name','enabled','user_type'}
 
 
@@ -125,7 +127,7 @@ def _identity(doc):
     elif dt=='Therapy Session':name='execution:'+str(doc.get('rehab_treatment_task') or doc.get('name') or '')
     elif dt=='Sales Invoice':name='invoice:'+digest(sorted(str(r.get('reference_dn') or '') for r in doc.items)) if new else doc.name
     else:name=doc.name
-    keys=ORDER if dt=='Rehab Order' else (*HISTORY_FIELDS[dt],'request_key','room','equipment','therapy_team') if dt=='Rehab Treatment Task' else (*HISTORY_FIELDS[dt],'appointment','service_request') if dt=='Therapy Session' else HISTORY_FIELDS[dt]
+    keys=CLINICAL if dt=='Rehab Clinical Record' else NURSING if dt=='Rehab Nursing Task' else ORDER if dt=='Rehab Order' else (*HISTORY_FIELDS[dt],'request_key','room','equipment','therapy_team') if dt=='Rehab Treatment Task' else (*HISTORY_FIELDS[dt],'appointment','service_request') if dt=='Therapy Session' else HISTORY_FIELDS[dt]
     def values(d,fields):
         result={}
         for k in fields:
@@ -170,6 +172,9 @@ def collect_action(doc,configuration=None):
     with current_sources():
         cfg=configuration or control(doc.company)
         if not cfg or cfg.mode!='Required':return None
+        if doc.doctype=='Rehab Clinical Record':
+            from rehab.insurance_care_sources import collect_clinical
+            return collect_clinical(doc,cfg)
         if doc.doctype=='Rehab Treatment Task' and doc.status=='Completed':
             if not doc.therapy_session:frappe.throw('完成任务须有唯一的原生已提交治疗来源。')
             session=read_doc('Therapy Session',doc.therapy_session)

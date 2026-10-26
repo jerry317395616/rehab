@@ -9,7 +9,8 @@ from rehab.care_catalog import check_version, effective_template, require_access
 from rehab.care_rules import care_operation, normalize_answers, parse_object, record_digest
 from rehab.eligibility import assert_authorized_order
 from rehab.permissions import is_manager
-from rehab.scheduling_writes import controlled_write
+from rehab.scheduling_writes import controlled_write,atomic_task_action
+from rehab.screening_api import atomic
 
 RECORD="Rehab Clinical Record"
 FIELDS=("name","treatment_task","nursing_task","rehab_order","patient","patient_name","company","department","care_setting",
@@ -85,6 +86,8 @@ def _execution_access(parent,nursing,order):
     assert_authorized_order(order.name,patient=parent.patient,therapy_type=parent.therapy_type,company=parent.company)
     from rehab.nursing_api import assert_ready
     assert_ready(parent.name)
+    from rehab.insurance_reservation import assert_task
+    assert_task(parent)
 
 
 @frappe.whitelist()
@@ -111,6 +114,7 @@ def get_record(name):return result(read_record(name))
 
 
 @frappe.whitelist(methods=["POST"])
+@atomic_task_action
 @controlled_write
 def create_record(treatment_task,nursing_task=None):
     require_access();parent,nursing,order=_parents(treatment_task,nursing_task,lock=True)
@@ -155,7 +159,7 @@ def _point_snapshots(schema,answers,company):
     return snapshots
 
 
-def _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_notes,actual_start,actual_end,submit=False):
+def _prepare_record_update(name,expected_modified,answers,outcome,adverse_event,adverse_notes,actual_start,actual_end,submit=False):
     original=read_record(name);parent,nursing,order=_parents(original.treatment_task,original.nursing_task,lock=True)
     _execution_access(parent,nursing,order)
     doc=frappe.get_doc(RECORD,name,for_update=True);check_version(doc,expected_modified)
@@ -177,9 +181,13 @@ def _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_
     if start and (start<get_datetime(parent.starts_at) or start>get_datetime(parent.ends_at)):frappe.throw("实际开始时间须在排定时段内。")
     if end and (end>get_datetime(parent.ends_at) or end<get_datetime(parent.starts_at) or end>now_datetime()):frappe.throw("实际结束时间须在排定时段内，且不能晚于当前时间。")
     if start and end and end<=start:frappe.throw("实际结束时间须晚于开始时间。")
+    if start and (not parent.accepted_at or start<get_datetime(parent.accepted_at)):frappe.throw('实际专项或护理开始不能早于本任务接单时间。')
     if not nursing:
         from rehab.equipment_availability import assert_task_equipment
         assert_task_equipment(parent,start,end)
+        if start and end:
+            from rehab.prescription_policy import assert_clinical_record
+            assert_clinical_record(parent,start,end)
     if start:
         from rehab.eligibility import execution_time_error
         error=execution_time_error(order,start)
@@ -191,15 +199,28 @@ def _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_
     doc.point_snapshots=json.dumps(_point_snapshots(schema,normalized,doc.company),ensure_ascii=False,sort_keys=True)
     doc.outcome=outcome;doc.adverse_event=adverse_event or None;doc.adverse_notes=adverse_notes
     doc.actual_start=start;doc.actual_end=end
+    if submit:doc.status="Submitted";doc.docstatus=1;doc.submitted_at=now_datetime();doc.content_digest=record_digest(doc)
+    return doc,nursing
+
+
+@atomic
+def _update_record(name,expected_modified,answers,outcome,adverse_event,adverse_notes,actual_start,actual_end,submit=False):
+    from rehab.insurance_action_gate import transaction
+    with transaction():
+        doc,nursing=_prepare_record_update(name,expected_modified,answers,outcome,adverse_event,adverse_notes,actual_start,actual_end,submit)
+        return _save_record_update(doc,nursing,submit)
+
+
+def _save_record_update(doc,nursing,submit):
     with care_operation("record_submit" if submit else "record_save"):
         if submit:
-            doc.status="Submitted";doc.submitted_at=now_datetime();doc.content_digest=record_digest(doc)
             doc.flags.ignore_permissions=True;doc.submit()
         else:doc.save(ignore_permissions=True)
     if submit and nursing:
         from rehab.nursing_api import save,snapshot
         before=snapshot(nursing);nursing.status="Completed";nursing.completed_by=frappe.session.user;nursing.completed_at=doc.actual_end
-        save(nursing,"nursing_execute",before,"护理执行记录已提交："+doc.name)
+        from rehab.insurance_action_gate import nursing_execution
+        with nursing_execution(doc,nursing):save(nursing,"nursing_execute",before,"护理执行记录已提交："+doc.name)
     return result(doc)
 
 
@@ -216,6 +237,7 @@ def submit_record(name,expected_modified,answers,outcome,adverse_event,adverse_n
 
 
 @frappe.whitelist(methods=["POST"])
+@atomic_task_action
 @controlled_write
 def cancel_record(name,expected_modified,reason):
     original=read_record(name)

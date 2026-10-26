@@ -12,6 +12,7 @@ from rehab.care_catalog import check_version, require_access, rule
 from rehab.care_rules import care_operation, csv_cell
 from rehab.permissions import ROLES, is_manager
 from rehab.scheduling_writes import controlled_write
+from rehab.screening_api import atomic
 from rehab.nursing_rules import DIMENSIONS, PERIODS, date_value, dimensions as validate_dimensions, period as validate_period
 
 TASK="Rehab Nursing Task";EVENT="Rehab Nursing Event"
@@ -71,6 +72,7 @@ def public(doc):
 def snapshot(doc):return {key:str(doc.get(key)) if doc.get(key) is not None else "" for key in ("status","assigned_to","due_at","identity_checked","project_checked","frequency_checked","checked_by","checked_at","check_note","completed_by","completed_at")}
 
 
+@atomic
 def save(doc,action,before=None,reason=""):
     with care_operation(action):
         doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)

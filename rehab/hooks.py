@@ -13,6 +13,8 @@ get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
 app_include_js=['/assets/rehab/js/insurance_action_ui.js']
 extend_doctype_class = {
+    'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
+    'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Sales Invoice':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],
     'Therapy Session':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin'],
     'Rehab Order':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin'],
@@ -153,6 +155,8 @@ has_permission = {
 scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick']}}
 
 doc_events = {
+    'Rehab Clinical Record':{'validate':'rehab.insurance_action_gate.gate','before_submit':'rehab.insurance_action_gate.gate'},
+    'Rehab Nursing Task':{'validate':'rehab.insurance_action_gate.gate'},
     'Rehab Treatment Task':{'validate':'rehab.insurance_action_gate.gate','before_save':'rehab.insurance_reservation.task_change'},
     'Patient Insurance Coverage':{'before_cancel':'rehab.insurance_reservation.protect_pool'},
     'User':{'validate':'rehab.patient_portal_guard.validate_user'},

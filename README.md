@@ -111,4 +111,4 @@ python -m unittest discover -s tests -v
 
 ## 临床实时医保校验开发候选
 
-独立机构双人启用、四类原生业务校验、本人风险确认、整批方案及转派校验和原子使用回执见 [INSURANCE_ACTIONS.md](docs/INSURANCE_ACTIONS.md)。此候选未发布；专项/护理原始执行入口、真实西安市规则、HIS/CA、完整外部历史及院方验收仍待完成。
+独立机构双人启用、四类原生业务校验、本人风险确认、整批方案及转派校验和原子使用回执见 [INSURANCE_ACTIONS.md](docs/INSURANCE_ACTIONS.md)。后续候选已接入[专项及护理原始执行](docs/INSURANCE_CLINICAL.md)并合入当前工作台，尚未发布；正式例外、真实西安市规则、HIS/CA、完整外部历史及院方验收仍待完成。

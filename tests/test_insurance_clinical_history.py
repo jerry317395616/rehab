@@ -35,6 +35,9 @@ class ClinicalHistoryCorroboration(unittest.TestCase):
     def test_nursing_outside_service_is_not_assumed_complete(self):
         def edit(r):self.nursing(r);r['clinical_records'][0]['actual_end']='2026-10-26 10:31:00'
         self.problem(edit,'clinical_record_without_actual_service')
+    def test_duplicate_nursing_forms_are_preserved_as_unknown(self):
+        def edit(r):self.nursing(r);row=copy.deepcopy(r['clinical_records'][0]);row['name']='CR2';r['clinical_records'].append(row)
+        self.problem(edit,'duplicate_nursing_record')
     def test_completed_nursing_needs_actual_actor_time_and_submitted_record(self):
         def edit(r):self.nursing(r);r['nursing_tasks'][0]['completed_by']=None
         self.problem(edit,'nursing_completion_without_record')

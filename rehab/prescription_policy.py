@@ -92,6 +92,19 @@ def assert_unrecorded(task):
 
 
 @controlled_write
+def assert_clinical_record(task,start,end):
+    """Apply the same signed dose and current shift to the real specialty form."""
+    order=frappe.get_doc('Rehab Order',task.rehab_order,for_update=True)
+    if not rules(order):return
+    start,end=get_datetime(start),get_datetime(end)
+    if not task.accepted_at or get_datetime(task.accepted_at)>start:frappe.throw('专项实际开始时间不能早于本任务接单时间。')
+    from rehab.scheduling_api import _therapist
+    _therapist(task.assigned_to,order)
+    if not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",(task.assigned_to,order.company,order.clinical_department,order.therapy_type,start,end)):frappe.throw('专项实际时段缺少同机构、科室和项目的已核验资质班次。')
+    assert_task(task,start,end,True)
+
+
+@controlled_write
 def assert_session(doc,order):
     if not rules(order):return
     if not doc.get('start_date') or doc.get('start_time') is None or not doc.get('duration'):frappe.throw('结构化医嘱治疗记录须提供完整实际时段。')

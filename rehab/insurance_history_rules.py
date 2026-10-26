@@ -44,23 +44,25 @@ def index(rows):
     return d
 
 
-def clinical_sources(history,records):
+def clinical_sources(history,records,current_intent=None):
     """A submitted specialty/nursing form cannot disappear as zero treatment.
 
     It corroborates the linked actual service, never adds another billed visit.
     An unpaired, cancelled or uncertain clinical form remains unresolved.
     """
     if 'clinical_records' not in records:return history
-    forms=index(records['clinical_records']);tasks=index(records['tasks']);nursing=index(records.get('nursing_tasks',[]));issues=[];seen=defaultdict(list)
+    forms=index(records['clinical_records']);tasks=index(records['tasks']);nursing=index(records.get('nursing_tasks',[]));issues=[];seen=defaultdict(list);seen_nursing=defaultdict(list)
     for row in forms.values():
         def issue(code,message):issues.append(dict(code=code,source_type='Rehab Clinical Record',source_name=row['name'],message=message))
         t=tasks.get(row.get('treatment_task'))
         if (row.get('patient'),row.get('company'))!=(history['patient'],history['company']) or not t or row.get('therapy_type')!=t.get('therapy_type'):issue('clinical_record_context','专项或护理记录的实际患者、机构、任务或项目不一致。');continue
+        if row['name']==current_intent:continue # Private, explicit current intent; never public historical evidence.
         if str(row.get('docstatus'))!='1' or row.get('status')!='Submitted':issue('uncertain_clinical_record','未提交或已取消的专项/护理记录不能证明服务未发生，须保留原始来源并完成正式核对。');continue
         if row.get('kind') not in ('TCM','Nursing') or not row.get('recorded_by') or not row.get('content_digest'):issue('clinical_record_identity','临床表单种类、真实记录人或提交摘要不完整。');continue
         if row['kind']=='Nursing':
             n=nursing.get(row.get('nursing_task'))
             if not n or (n['patient'],n['company'],n['treatment_task'],n['therapy_type'])!=(history['patient'],history['company'],t['name'],t['therapy_type']):issue('nursing_record_context','护理表单未对应同患者、同机构、同治疗任务及项目的原始护理任务。');continue
+            seen_nursing[n['name']].append(row['name'])
         if row['kind']=='TCM':seen[t['name']].append(row['name'])
         matches=[s for s in history['services'] if s['task']==t['name']]
         try:
@@ -71,6 +73,8 @@ def clinical_sources(history,records):
         if not linked:issue('clinical_record_without_actual_service','已提交的专项/护理记录尚无时段一致的唯一原生已提交治疗，不能把它当作未治疗或零历史。')
     for task,names in seen.items():
         if len(names)>1:issues.append(dict(code='duplicate_specialty_record',source_type='Rehab Treatment Task',source_name=task,message='同一任务有多份已提交专项记录，须核对原始执行身份。'))
+    for task,names in seen_nursing.items():
+        if len(names)>1:issues.append(dict(code='duplicate_nursing_record',source_type='Rehab Nursing Task',source_name=task,message='同一护理任务存在多份已提交执行表单，须核对唯一原始来源。'))
     for n in nursing.values():
         t=tasks.get(n.get('treatment_task'));valid=bool(t and (n.get('patient'),n.get('company'),n.get('therapy_type'))==(history['patient'],history['company'],t['therapy_type']) and n.get('status') in ('Assigned','Verified','Mismatch','Completed','Not Completed','Cancelled'))
         if not valid:issues.append(dict(code='nursing_task_context',source_type='Rehab Nursing Task',source_name=n['name'],message='原护理任务的患者、机构、项目或状态不明确。'))

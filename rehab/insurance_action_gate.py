@@ -12,6 +12,7 @@ from rehab.patient_portal_rules import canonical,digest
 
 _transaction=ContextVar('rehab_insurance_action_transaction',default=None)
 _batch=ContextVar('rehab_insurance_action_batch',default=None)
+_nursing=ContextVar('rehab_insurance_action_nursing',default=None)
 
 
 @contextmanager
@@ -38,6 +39,8 @@ def batch(documents):
 
 
 def applies(doc):
+    if doc.doctype=='Rehab Clinical Record':return doc.status in ('Draft','Submitted') and not doc.is_new()
+    if doc.doctype=='Rehab Nursing Task':return doc.status=='Completed'
     if doc.doctype=='Rehab Order':return doc.status in ('Pending Review','Awaiting Signature','Authorized')
     if doc.doctype=='Rehab Treatment Task':return doc.status in ('Scheduled','Accepted','Completed')
     if doc.doctype=='Therapy Session':return doc.docstatus!=2
@@ -48,6 +51,10 @@ def gate(doc,method=None):
     if not applies(doc):return
     cfg=control(doc.company)
     if not cfg or cfg.mode!='Required':return
+    if doc.doctype=='Rehab Nursing Task':
+        proof=_nursing.get();state=_transaction.get()
+        if not proof or not state or proof['doc_id']!=id(doc) or proof['actor']!=frappe.session.user or proof['control']!=cfg.name or digest(_identity(doc))!=digest(proof['expected']):frappe.throw('护理完成须与同一事务内已通过校验的实际护理归档一致，不能单独标记完成。')
+        state['pending'][id(doc)]=dict(proof['receipt']);return
     compiled=_batch.get()
     if compiled is not None:
         result=compiled.get(digest(_identity(doc)))
@@ -64,28 +71,41 @@ def gate(doc,method=None):
         check=rows[0].name;ack=rows[0].acknowledgement
     else:
         key=digest([state['nonce'],frappe.session.user,fingerprint]);existing=frappe.db.get_value(TYPES['check'],{'request_key':key},'name');check=existing or persist(result,key,digest([fingerprint,'actual-native-save'])).name
-    state['pending'][id(doc)]=dict(company=v['company'],patient=v['patient'],fingerprint=fingerprint,insurance_check=check,acknowledgement=ack)
+    state['pending'][id(doc)]=dict(company=v['company'],patient=v['patient'],fingerprint=fingerprint,insurance_check=check,acknowledgement=ack,_nursing_completion=v['intent'].get('nursing_completion'),_control=cfg.name)
 
 
 def finalize(doc):
     state=_transaction.get();pending=state['pending'].pop(id(doc),None)
     if pending is None:return
+    target=pending.pop('_nursing_completion',None);cfg=pending.pop('_control',None)
     # Link validation runs only after the actual native row exists. This is
     # still inside the enclosing native save's rollback boundary, not a commit.
     key=digest([state['nonce'],doc.doctype,doc.name,pending['fingerprint']])
-    if frappe.db.exists(TYPES['use'],{'identity_key':key}):return
-    with screening_operation('insurance-action'):frappe.get_doc(dict(doctype=TYPES['use'],**pending,actor=frappe.session.user,event_time=now_datetime(),source_type=doc.doctype,source_name=doc.name,identity_key=key)).insert(ignore_permissions=True)
+    if not frappe.db.exists(TYPES['use'],{'identity_key':key}):
+        with screening_operation('insurance-action'):frappe.get_doc(dict(doctype=TYPES['use'],**pending,actor=frappe.session.user,event_time=now_datetime(),source_type=doc.doctype,source_name=doc.name,identity_key=key)).insert(ignore_permissions=True)
+    if target and doc.doctype=='Rehab Clinical Record' and doc.docstatus==1 and doc.status=='Submitted' and doc.kind=='Nursing':state.setdefault('care_receipts',{})[id(doc)]=dict(receipt=pending,expected=target,control=cfg,record_name=doc.name,content_digest=doc.content_digest)
+
+
+@contextmanager
+def nursing_execution(record,nursing):
+    cfg=control(nursing.company)
+    if not cfg or cfg.mode!='Required':yield;return
+    state=_transaction.get();proof=(state or {}).get('care_receipts',{}).get(id(record))
+    if not proof or record.name!=proof['record_name'] or record.content_digest!=proof['content_digest'] or record.nursing_task!=nursing.name or record.recorded_by!=frappe.session.user:frappe.throw('缺少本次真实护理归档的原子校验凭据，不能更新护理完成状态。')
+    token=_nursing.set(dict(proof,doc_id=id(nursing),actor=frappe.session.user))
+    try:yield
+    finally:_nursing.reset(token)
 
 
 class InsuranceActionAtomicMixin:
     def _insurance_save(self,method,args,kwargs):
         with transaction():
-            state=_transaction.get();state['pending'].pop(id(self),None)
+            state=_transaction.get();state['pending'].pop(id(self),None);state.setdefault('care_receipts',{}).pop(id(self),None)
             def run():
                 try:
                     result=method(*args,**kwargs);finalize(self);return result
                 except Exception:
-                    state['pending'].pop(id(self),None);raise
+                    state['pending'].pop(id(self),None);state['care_receipts'].pop(id(self),None);raise
             return atomic(run)()
     def _save(self,*a,**kw):
         return self._insurance_save(super(InsuranceActionAtomicMixin,self)._save,a,kw)

@@ -101,8 +101,8 @@
   frappe.ui.form.on("Rehab Clinical Record", {
     refresh(frm) {
       if (!frm.is_new())
-        frm.add_custom_button("打开专项执行记录", () =>
-          frappe.set_route("rehab-care", frm.doc.treatment_task, frm.doc.name),
+        frm.add_custom_button(frm.doc.kind === "Nursing" ? "打开护理执行记录" : "打开专项执行记录", () =>
+          frappe.set_route(frm.doc.kind === "Nursing" ? "rehab-nursing" : "rehab-care", frm.doc.treatment_task, frm.doc.name),
         );
     },
   });
