@@ -1,0 +1,199 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Economics Policy",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "company",
+  "family",
+  "version",
+  "version_key",
+  "status",
+  "content_json",
+  "content_digest",
+  "source_json",
+  "source_digest",
+  "created_by",
+  "reviewer",
+  "submitted_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "withdraw_reason",
+  "request_key",
+  "request_digest",
+  "title",
+  "valid_from",
+  "valid_to",
+  "review_due_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "系列",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "审核状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nPending Review\nPublished\nVerified\nRejected\nWithdrawn",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "冻结内容",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "冻结原生来源",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "制定人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "提交时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "实际审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "审核依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "withdraw_reason",
+   "label": "停止使用依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "核算口径名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "生效日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_to",
+   "label": "截止日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "review_due_on",
+   "label": "院内复核截止",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

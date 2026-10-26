@@ -1,0 +1,83 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Economics Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "company",
+  "reference_doctype",
+  "reference_name",
+  "actor",
+  "event_time",
+  "action",
+  "reason",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference_doctype",
+   "label": "原记录类型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Rehab Economics Policy\nRehab Economics Close",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "label": "原记录编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "冻结内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

@@ -103,7 +103,7 @@
       const report = C.panel("设备使用统计", "按预约占用及实际完成分别统计，遵守治疗任务与原生治疗记录权限。");
       const start = C.field("统计开始", { type: "datetime-local", value: `${frappe.datetime.get_today().slice(0, 7)}-01T00:00` }), end = C.field("统计结束（不含）", { type: "datetime-local", value: local(frappe.datetime.now_datetime()) });
       this.reportBody = C.el("div", "rc-stack"); const toolbar = C.el("div", "rc-toolbar"); toolbar.append(start.wrap, end.wrap, C.button("查询使用统计", () => this.perform(name, async () => this.usage(await C.api("rehab.equipment_api.get_usage", { name, starts_at: start.input.value, ends_at: end.input.value }))), true));
-      report.body.append(toolbar, this.reportBody); this.body.append(report.root);
+      report.body.append(toolbar, C.button("运营与设备效益分析", () => { frappe.route_options = { company: name ? this.data.resource.company : "", equipment: name }; frappe.set_route("rehab-analytics"); }), this.reportBody); this.body.append(report.root);
     }
     dialog(title, fields, submit) {
       const dialog = new frappe.ui.Dialog({ title, fields, primary_action_label: "确认保存", primary_action: async values => { await submit(values); } }); dialog.show(); return dialog;

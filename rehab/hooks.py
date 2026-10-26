@@ -54,6 +54,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Economics Policy','Rehab Economics Close','Rehab Economics Event')},
     'Rehab Insurance Audit Access':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Enforcement','Rehab Insurance Action Check','Rehab Insurance Action Ack','Rehab Insurance Action Use')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Check','Rehab Insurance Check Ack')},
@@ -113,6 +114,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Economics Policy','Rehab Economics Close','Rehab Economics Event')},
     'Rehab Insurance Audit Access':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Enforcement','Rehab Insurance Action Check','Rehab Insurance Action Ack','Rehab Insurance Action Use')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Check','Rehab Insurance Check Ack')},

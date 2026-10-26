@@ -1,0 +1,11 @@
+from pathlib import Path
+import json
+ROOT=Path(__file__).resolve().parents[1]/'rehab/rehab/doctype'
+def f(n,label,t='Data',o=None,**kw):return dict(fieldname=n,label=label,fieldtype=t,read_only=1,**({'options':o} if o else {}),**({'ignore_xss_filter':1} if n in ('title','review_note','withdraw_reason','reason') else {}),**kw)
+common=[f('company','所属机构','Link','Company',reqd=1,search_index=1),f('family','系列',hidden=1),f('version','版本','Int',reqd=1),f('version_key','版本键',hidden=1,unique=1),f('status','审核状态','Select','Draft\nPending Review\nPublished\nVerified\nRejected\nWithdrawn',reqd=1),f('content_json','冻结内容','Code','JSON',reqd=1),f('content_digest','内容摘要',reqd=1),f('source_json','冻结原生来源','Code','JSON',reqd=1),f('source_digest','来源摘要',reqd=1),f('created_by','制定人','Link','User',reqd=1),f('reviewer','指定审核人','Link','User'),f('submitted_at','提交时间','Datetime'),f('reviewed_by','实际审核人','Link','User'),f('reviewed_at','审核时间','Datetime'),f('review_note','审核依据','Small Text'),f('withdraw_reason','停止使用依据','Small Text'),f('request_key','请求键',hidden=1,unique=1),f('request_digest','请求内容摘要',hidden=1)]
+def write(name,fields):
+    slug=name.lower().replace(' ','_');p=ROOT/slug;p.mkdir(exist_ok=True);(p/'__init__.py').touch();(p/(slug+'.py')).write_text('from rehab.economics_models import EconomicsDocument\n\nclass '+name.replace(' ','')+'(EconomicsDocument):\n    pass\n',encoding='utf-8')
+    (p/(slug+'.json')).write_text(json.dumps(dict(doctype='DocType',name=name,module='Rehab',custom=0,engine='InnoDB',autoname='hash',allow_rename=0,track_changes=1,field_order=[r['fieldname'] for r in fields],fields=fields,permissions=[]),ensure_ascii=False,indent=1)+'\n',encoding='utf-8')
+write('Rehab Economics Policy',common+[f('title','核算口径名称',reqd=1,length=200),f('valid_from','生效日期','Date',reqd=1),f('valid_to','截止日期','Date',reqd=1),f('review_due_on','院内复核截止','Date',reqd=1)])
+write('Rehab Economics Close',common+[f('starts_on','核对开始日','Date',reqd=1),f('ends_on','核对截止日','Date',reqd=1)])
+write('Rehab Economics Event',[f('company','机构','Link','Company',reqd=1),f('reference_doctype','原记录类型','Select','Rehab Economics Policy\nRehab Economics Close',reqd=1),f('reference_name','原记录编号',reqd=1),f('actor','实际操作人','Link','User',reqd=1),f('event_time','时间','Datetime',reqd=1),f('action','操作',reqd=1),f('reason','依据','Small Text',reqd=1),f('content_digest','冻结内容摘要',reqd=1)])

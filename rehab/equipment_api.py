@@ -322,7 +322,7 @@ def get_usage(name, starts_at, ends_at):
     planned = frappe.db.sql(f"select status,count(*) count,sum(timestampdiff(SECOND,greatest(starts_at,%s),least(ends_at,%s)))/60 minutes from `tabRehab Treatment Task` where name in ({task_query}) and equipment=%s and starts_at<%s and ends_at>%s group by status", (start, end, name, end, start), as_dict=True)
     result = {"resource": name, "starts_at": str(start), "ends_at": str(end), "reservations": planned, "actual": None,
         "basis": "预约分钟按与查询时段交集计算，包含取消与未完成的单独分组；实际使用只计已完成任务关联的已提交原生治疗记录，按实际开始时间归期。未关联资产的历史记录不补写归属。",
-        "financial": {"profit": None, "message": "治疗收入尚无逐次设备分摊规则，不能据此计算设备利润或回本期。"}}
+        "financial": {"profit": None, "message": "本页维修记录不代表完整设备成本。请在运营与效益分析中，按已审核的收入分摊、总账成本规则及期间核对结果查看设备效益。"}}
     if frappe.has_permission('Therapy Session', 'read') and all(field_read_allowed('Therapy Session', f) for f in ('start_date', 'start_time', 'duration')):
         session_query = _query_for('Therapy Session', frappe.session.user)
         result['actual'] = frappe.db.sql(f"select count(*) count,coalesce(sum(s.duration),0) minutes,sum(case when t.equipment_asset is null or t.equipment_asset='' then 1 else 0 end) unattributed_count from `tabRehab Treatment Task` t join `tabTherapy Session` s on t.therapy_session=s.name where t.name in ({task_query}) and s.name in ({session_query}) and t.equipment=%s and t.status='Completed' and s.docstatus=1 and timestamp(s.start_date,s.start_time)>=%s and timestamp(s.start_date,s.start_time)<%s", (name, start, end), as_dict=True)[0]

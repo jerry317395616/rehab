@@ -18,6 +18,7 @@
   {"label": "疗程与节点评估", "type": "Link", "link_type": "Page", "link_to": "rehab-courses", "child": 0, "is_default_module": 1},
   {"label": "康复护理工作台", "type": "Link", "link_type": "Page", "link_to": "rehab-nursing", "child": 0, "is_default_module": 1},
   {"label": "设备与巡检", "type": "Link", "link_type": "Page", "link_to": "rehab-equipment", "child": 0, "is_default_module": 1},
+  {"label": "运营与效益分析", "type": "Link", "link_type": "Page", "link_to": "rehab-analytics", "child": 0, "is_default_module": 1},
   {"label": "康复随访", "type": "Link", "link_type": "Page", "link_to": "rehab-followups", "child": 0, "is_default_module": 1},
   {"label": "预警中心", "type": "Link", "link_type": "Page", "link_to": "rehab-alerts", "child": 0, "is_default_module": 1},
   {"label": "康复知识库", "type": "Link", "link_type": "Page", "link_to": "rehab-knowledge", "child": 0, "is_default_module": 1},
