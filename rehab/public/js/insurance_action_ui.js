@@ -15,20 +15,21 @@
   const message=e=>window.rehab_clinical?.errorMessage(e)||e?.message||'本次核验未能完成，原输入仍保留。';
   async function review(result){
     return new Promise(resolve=>{
-      const risk=result.result.status==='Risk',dialog=new frappe.ui.Dialog({title:labels[result.result.status]||'实时医保核验',size:'large',fields:[{fieldname:'summary',fieldtype:'HTML'},...(risk?[{fieldname:'reason',fieldtype:'Small Text',label:'本次实际风险处理说明',reqd:1},{fieldname:'confirmed',fieldtype:'Check',label:'已核对本次全部提示及处理说明，确认仅适用于本次一致内容',default:0}]:[])]});
+      const risk=result.result.status==='Risk',dialog=new frappe.ui.Dialog({title:labels[result.result.status]||'实时医保核验',size:'large',animate:false,fields:[{fieldname:'summary',fieldtype:'HTML'},...(risk?[{fieldname:'reason',fieldtype:'Small Text',label:'本次实际风险处理说明',reqd:1},{fieldname:'confirmed',fieldtype:'Check',label:'已核对本次全部提示及处理说明，确认仅适用于本次一致内容',default:0}]:[])]});
       dialog.$wrapper.addClass('rehab-insurance-action-dialog');
-      let settled=false,busy=false,page=1;const totalPages=Math.max(1,Math.ceil(result.risk_count/20)),visited=new Set([1]),root=dialog.fields_dict.summary.$wrapper[0],rows=el('div'),progress=el('p'),error=el('div');
+      let settled=false,accepted=false,busy=false,page=1;const totalPages=Math.max(1,Math.ceil(result.risk_count/20)),visited=new Set([1]),root=dialog.fields_dict.summary.$wrapper[0],rows=el('div'),progress=el('p'),error=el('div');
       root.append(el('p','本次按机构已审核规则及本系统康复来源核验。原生权限、CA、护理、资源、价格和额度仍独立校验。','text-muted'),el('p',`患者：${result.document.patient}；环节：${labels[result.document.stage]}。共有 ${result.risk_count} 条风险条件；已执行 ${result.result.applied_checks} 项条件。`),rows,progress,error);
+      if(result.batch){const b=result.batch;root.insertBefore(el('p',`整批 ${b.intent_count} 项，分 ${b.group_count} 组；当前第 ${b.group_index} 组核对 ${b.target_intent_count} 项。累计统计同时包含整批当前操作。`),rows);}
       const finish=value=>{if(settled)return;settled=true;resolve(value);};
       const update=()=>{progress.textContent=`当前第 ${page}/${totalPages} 页，已核对 ${visited.size}/${totalPages} 页。`;if(risk)dialog.get_primary_btn().prop('disabled',busy||visited.size<totalPages||!dialog.get_value('confirmed')||!String(dialog.get_value('reason')||'').trim());};
       const render=data=>{rows.replaceChildren();const titles=['本次业务','条件','级别','核对说明'],table=el('table','','table table-bordered'),head=el('thead'),tr=el('tr');for(const title of titles)tr.append(el('th',title));head.append(tr);table.append(head);const body=el('tbody');for(const row of data){const tr=el('tr');[row.target,row.condition,labels[row.severity]||row.severity,row.message].forEach((text,i)=>{const td=el('td',text);td.dataset.label=titles[i];tr.append(td);});body.append(tr);}table.append(body);rows.append(table);const buttons=el('div');const button=(label,fn)=>{const b=el('button',label,'btn btn-default btn-sm');b.type='button';b.addEventListener('click',fn);return b;};if(page>1)buttons.append(button('上一页风险',()=>load(page-1)));if(page<totalPages)buttons.append(button('下一页风险',()=>load(page+1)));rows.append(buttons);update();};
       const load=async next=>{if(busy)return;busy=true;update();try{const r=await request('get_findings',{name:result.document.name,kind:'risks',page_number:next});page=next;visited.add(page);render(r.rows);}catch(e){error.replaceChildren(el('p',message(e),'text-danger'));}finally{busy=false;update();}};
       dialog.set_primary_action(risk?'确认本次风险并继续':'返回原业务',async()=>{
-        if(!risk){finish(false);dialog.hide();return;}
+        if(!risk){dialog.hide();return;}
         if(busy||visited.size<totalPages||!dialog.get_value('confirmed')||!String(dialog.get_value('reason')||'').trim())return;
-        busy=true;update();error.replaceChildren();try{await request('acknowledge',{name:result.document.name,reason:dialog.get_value('reason'),request_id:crypto.randomUUID().replaceAll('-',''),confirmed:true});finish(true);dialog.hide();}catch(e){error.append(el('p',message(e),'text-danger'));}finally{busy=false;update();}
+        busy=true;update();error.replaceChildren();try{await request('acknowledge',{name:result.document.name,reason:dialog.get_value('reason'),request_id:crypto.randomUUID().replaceAll('-',''),confirmed:true});accepted=true;dialog.hide();}catch(e){error.append(el('p',message(e),'text-danger'));}finally{busy=false;update();}
       });
-      dialog.$wrapper.on('hidden.bs.modal',()=>finish(false));dialog.show();render(result.risks||[]);if(risk){dialog.fields_dict.reason.$input.on('input',update);dialog.fields_dict.confirmed.$input.on('change',update);update();}
+      dialog.$wrapper.on('hidden.bs.modal',()=>finish(accepted));dialog.show();render(result.risks||[]);if(risk){dialog.fields_dict.reason.$input.on('input',update);dialog.fields_dict.confirmed.$input.on('change',update);update();}
     });
   }
   async function guard(context){

@@ -241,25 +241,10 @@ def collect_batch(documents):
     No fake performed events are created to make proposed peers count.
     """
     if len(documents)>100:frappe.throw('实时医保批次超过100项完整在线核验范围，不能截断或逐项遗漏后保存。')
-    grouped={};entries={};per_patient={}
+    from rehab.insurance_batch_rules import compile_batch
+    collected=[]
     for doc in sorted(documents,key=lambda d:(d.company,d.patient,_identity(d)['name'])):
         result=collect_action(doc)
         if result is None:continue
-        v=result['value'];scope=(v['company'],v['patient']);policy=tuple(p['name'] for p in v['policies']);prior=per_patient.setdefault(scope,policy)
-        if prior!=policy:frappe.throw('同一患者批次跨医保版本或支付分类，须按实际服务依据分别核验，不能合并放行。')
-        key=(scope,policy,v['stage']);entry=grouped.get(key)
-        if entry is None:
-            entry=grouped[key]=dict(value=v,intents=[],current=[],qualifications=[],routes=[],evidence_digest=digest(v['evidence']))
-        elif digest(v['evidence'])!=entry['evidence_digest']:frappe.throw('同批核验期间原始患者来源发生变化，本批不能按不一致快照保存。')
-        entry['intents'].append(v['intent']);entry['routes']+=v['routes'];entry['qualifications']+=v['qualifications']
-        if v['facts']:entry['current']+=v['facts']['current']
-        entries[digest(_identity(doc))]=entry
-    for entry in grouped.values():
-        v=entry['value']
-        if len(entry['intents'])>1:
-            v['intent']={**entry['intents'][0],'name':'batch:'+digest(entry['intents']),'batch':entry['intents']}
-            if v['facts']:
-                v['facts']['current']=entry['current'];v['result']=checked(evaluate,v['policy_content'],v['facts'])
-            v['qualifications']=entry['qualifications'];v['routes']=entry['routes']
-        entry['result']=dict(value=v,fingerprint=fingerprint(v))
-    return {k:entry['result'] for k,entry in entries.items()}
+        collected.append((digest(_identity(doc)),result))
+    return checked(compile_batch,collected)

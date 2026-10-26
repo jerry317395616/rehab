@@ -38,6 +38,6 @@ def section_rows(value,section):
     if section=='findings':return value['result']['findings']
     if section in ('current','history'):return (value.get('facts') or {}).get(section,[])
     if section=='sources':return [dict(doctype=dt,record=row) for dt,rows in sorted((value.get('evidence') or {}).get('records',{}).items()) for row in rows]
-    if section=='coverage':return [dict(kind='membership',value=(value.get('evidence') or {}).get('membership',{})),dict(kind='facts_scope',value={k:v for k,v in (value.get('facts') or {}).items() if k not in ('current','history')}),dict(kind='resolved_exclusions',value=value.get('resolved_exclusions',[])),dict(kind='unresolved_issues',value=value.get('unresolved_issues',[])),dict(kind='clinical_source',value=value.get('clinical_source'))]
+    if section=='coverage':return [dict(kind='membership',value=(value.get('evidence') or {}).get('membership',{})),dict(kind='facts_scope',value={k:v for k,v in (value.get('facts') or {}).items() if k not in ('current','history')}),dict(kind='resolved_exclusions',value=value.get('resolved_exclusions',[])),dict(kind='unresolved_issues',value=value.get('unresolved_issues',[])),dict(kind='clinical_source',value=value.get('clinical_source')),*([dict(kind='batch_context',value=value['batch_context'])] if value.get('batch_context') else [])]
     if section=='qualifications':return value.get('qualifications',[])
     return []

@@ -51,7 +51,7 @@ def preferred(rows,domain):
 
 
 @exact_arithmetic
-def evaluate_v2(policy,facts):
+def evaluate_v2(policy,facts,target_ids=None):
     p=normalize_policy(policy);findings=[];applied=0
     def add(rule,entry,status,message,severity='Block',**values):findings.append(dict(rule=rule,entry=entry,status=status,message=message,severity=severity,**values))
     def unknown(message,rule='source',entry=None):add(rule,entry,'Unknown',message)
@@ -67,6 +67,12 @@ def evaluate_v2(policy,facts):
         current=[event(e,True) for e in facts['current']];history=[event(e) for e in facts['history']]
         if any(len({e['id'] for e in rows})!=len(rows) for rows in (current,history)):raise ValueError('原始事件身份重复，须在来源层核对。')
         ids={e['id'] for e in current};history=[e for e in history if e['id'] not in ids]
+        # Only the private native batch compiler supplies targets. Peers stay
+        # current (including planned peers), while applicability belongs to
+        # each target's own independently reviewed policy version.
+        if target_ids is None:target_ids=ids
+        elif not isinstance(target_ids,(list,tuple,set)) or not target_ids or any(not isinstance(k,str) for k in target_ids) or len(target_ids)!=len(set(target_ids)) or not set(target_ids)<=ids:raise ValueError('本版批次核验目标须为当前完整集合内的唯一非空来源。')
+        target_ids=set(target_ids);target_current=[e for e in current if e['id'] in target_ids]
         occurrences={e['occurrence'] for e in current if e['domain']=='Service'}
         history=[e for e in history if e['domain']!='Service' or e['occurrence'] not in occurrences]
         for rows in (current,history):
@@ -78,18 +84,19 @@ def evaluate_v2(policy,facts):
             if stage=='Order' and e['domain']!='Order' or stage in ('Schedule','Execution') and e['domain']!='Service' or stage=='Billing' and e['domain']=='Order':unknown('本次来源类型与实际核验环节不一致。','source',e['id'])
             if stage=='Schedule' and not e['planned']:unknown('排程核验须保留当前拟执行服务的计划性质。','source',e['id'])
             service_day=e['service_at'].date() if isinstance(e['service_at'],datetime) else e['service_at']
-            if not day(p['valid_from'])<=service_day<=day(p['valid_to']) or service_day>day(p['review_due_on']):unknown('实际服务或医嘱核对日不在本版适用及已复核期间。','catalog',e['id'])
-            c=mapping(e)
-            if not c:unknown('当前原生治疗及收费项目没有唯一的本版编码映射。','catalog',e['id'])
-            elif e['care_setting'] not in c['care_settings']:add('catalog',e['id'],'Risk','实际服务场景不在本版目录范围。')
-            else:add('catalog',e['id'],'Pass','原生项目及场景匹配本版目录。',code_value=c['code_value'])
+            if e['id'] in target_ids:
+                if not day(p['valid_from'])<=service_day<=day(p['valid_to']) or service_day>day(p['review_due_on']):unknown('实际服务或医嘱核对日不在本版适用及已复核期间。','catalog',e['id'])
+                c=mapping(e)
+                if not c:unknown('当前原生治疗及收费项目没有唯一的本版编码映射。','catalog',e['id'])
+                elif e['care_setting'] not in c['care_settings']:add('catalog',e['id'],'Risk','实际服务场景不在本版目录范围。')
+                else:add('catalog',e['id'],'Pass','原生项目及场景匹配本版目录。',code_value=c['code_value'])
             if stage in ('Execution','Billing') and isinstance(e['service_at'],datetime) and e['service_at']>clock:unknown('执行或计费不得使用尚未开始的未来实际服务。','source',e['id'])
             if stage=='Execution' and e['planned']:unknown('执行核验须使用实际治疗，不能把排程计划当作已执行来源。','source',e['id'])
             if stage=='Billing' and (e['planned'] or e['domain']=='Service' and e['ends_at']>clock):unknown('计费须有已发生的实际服务，不能用计划或尚未结束的记录代替。','source',e['id'])
         relevant_rules=[r for r in p['rules'] if stage in r['stages']]
-        if len(current)*(len(current)+len(history))*len(relevant_rules)>500000:raise ValueError('规则集合超过完整在线计算预算，不能抽样判定通过。')
+        if len(target_current)*(len(current)+len(history))*len(relevant_rules)>500000:raise ValueError('规则集合超过完整在线计算预算，不能抽样判定通过。')
         for r in relevant_rules:
-            kind=r['kind'];q=r['params'];entries=set(r['entries']);base=[e for e in current if mapping(e) and mapping(e)['key'] in entries]
+            kind=r['kind'];q=r['params'];entries=set(r['entries']);base=[e for e in target_current if mapping(e) and mapping(e)['key'] in entries]
             if kind=='order_total':targets=[e for e in base if e['domain']=='Order']
             elif kind=='max_amount' or kind=='combination' and q['presence_basis']!='PerformedServices':targets=preferred(base,'Charge')
             elif kind=='max_units':

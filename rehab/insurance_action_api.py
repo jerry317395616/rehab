@@ -269,7 +269,8 @@ def project(d,v,current):
         if previous:ack=previous[0]
     uses=frappe.get_all(TYPES['use'],filters={'insurance_check':d.name},fields=['source_type','source_name','event_time'],order_by='creation desc,name desc',limit_page_length=21)
     result=clinical_result(v);findings=result.pop('findings');risks=[f for f in findings if f['status'] in ('Risk','Unknown')]
-    return dict(document={k:d.get(k) for k in ('name','company','patient','actor','event_time','source_type','source_name','stage','status')},result=result,findings=findings[:20],finding_count=len(findings),risks=risks[:20],risk_count=len(risks),source_current=current,acknowledgement=ack,uses=uses[:20],uses_has_more=len(uses)>20,can_acknowledge=current and d.status=='Risk' and not ack,clinical_execution_authorized=False,billing_authorized=False)
+    batch=v.get('batch_context');batch={k:batch[k] for k in ('group_index','group_count','intent_count','target_intent_count')} if batch else None
+    return dict(document={k:d.get(k) for k in ('name','company','patient','actor','event_time','source_type','source_name','stage','status')},result=result,findings=findings[:20],finding_count=len(findings),risks=risks[:20],risk_count=len(risks),source_current=current,acknowledgement=ack,uses=uses[:20],uses_has_more=len(uses)>20,can_acknowledge=current and d.status=='Risk' and not ack,batch=batch,clinical_execution_authorized=False,billing_authorized=False)
 
 
 @frappe.whitelist(methods=['POST'])
