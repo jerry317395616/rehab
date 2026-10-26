@@ -1,0 +1,245 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Funding Binding",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "company",
+  "patient",
+  "rehab_order",
+  "treatment_task",
+  "insurance_case",
+  "coverage_link",
+  "mode",
+  "title",
+  "family",
+  "version",
+  "version_key",
+  "request_key",
+  "status",
+  "valid_from",
+  "valid_to",
+  "review_due_on",
+  "created_by",
+  "last_edited_by",
+  "reviewer",
+  "submitted_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "withdraw_reason",
+  "content_json",
+  "content_digest",
+  "source_json",
+  "source_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "原康复医嘱",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "treatment_task",
+   "label": "实际治疗任务",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "insurance_case",
+   "label": "本次资费分类",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "coverage_link",
+   "label": "本次项目保障关联",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mode",
+   "label": "支付管控或分类",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "管控版本名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "原业务系列",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "实际版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "系列版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "核对状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nPending Review\nVerified\nRejected\nWithdrawn",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "适用开始日",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_to",
+   "label": "适用结束日",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "review_due_on",
+   "label": "机构复核截止日",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "实际登记人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "last_edited_by",
+   "label": "最近修改人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定独立核对人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "实际申请核对时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "实际核对人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "实际核对时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "实际核对依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "withdraw_reason",
+   "label": "停止后续使用依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "冻结原始内容",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "原始内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "冻结实际来源",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "实际来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

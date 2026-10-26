@@ -57,6 +57,10 @@ def ensure_equipment_indexes():
         ('Sales Invoice',['return_against'],'rehab_insurance_return'),
         ('Rehab Insurance Coverage Link',['coverage'],'rehab_insurance_link'),
         ('Rehab Insurance Reservation',['coverage','status'],'rehab_insurance_held'),
+        ('Rehab Funding Control',['company','status','valid_from'],'rehab_funding_control'),
+        ('Rehab Funding Binding',['rehab_order','status','valid_from'],'rehab_funding_order'),
+        ('Rehab Funding Allocation',['treatment_task','status'],'rehab_funding_actual'),
+        ('Rehab Funding Event',['reference_doctype','reference_name'],'rehab_funding_events'),
     ):
         if frappe.db.table_exists(doctype):
             frappe.db.add_index(doctype, fields, name)

@@ -88,7 +88,13 @@ def resolve_link(name,task):
 
 def assert_task(task):
     """Clinical projection is boolean only: no native finance access is granted."""
+    from rehab.funding_guard import task_gate
+    funding=task_gate(task)
     d=by_task(task.name)
+    if funding and funding['mode']=='Self Pay':
+        if d and d.status!='Released':frappe.throw('当前自费分类与未结转或已收费医保记录冲突，须先处理原财务记录。')
+        return
+    if funding and (not d or d.insurance_case!=funding['insurance_case']):frappe.throw('本机构医保任务须先完成与本次支付分类一致的额度预留或已发生服务分配。')
     if not d:return
     if d.status!='Held' or snapshot(task)!=json.loads(d.content_json)['task']:frappe.throw('本任务尚无与当前排程一致的有效医保额度预留，须先重新核对。')
     value=json.loads(d.content_json);source=raw_pool(d.coverage)
@@ -98,6 +104,9 @@ def assert_task(task):
 
 
 def task_change(doc,method=None):
+    if doc.status in ('Scheduled','Accepted','Completed'):
+        from rehab.funding_guard import task_gate
+        task_gate(doc)
     old=doc.get_doc_before_save()
     if not old:return
     d=by_task(doc.name)
@@ -110,6 +119,8 @@ def task_change(doc,method=None):
 
 
 def session_gate(doc,method=None):
+    from rehab.funding_guard import session_gate as funding_session
+    funding_session(doc,method)
     if not doc.get('rehab_treatment_task'):return
     task=frappe.get_doc('Rehab Treatment Task',doc.rehab_treatment_task,for_update=True)
     assert_task(task)

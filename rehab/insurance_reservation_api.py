@@ -41,7 +41,8 @@ def project(d):
     if not own_fields(RESERVATION,FULL):deny()
     read_native('Patient Insurance Coverage',d.coverage)
     read_link(d.coverage_link)
-    return {k:d.get(k) for k in sorted(FULL-{'content_json','content_digest','state_digest'})}
+    content=json.loads(d.content_json)
+    return {**{k:d.get(k) for k in sorted(FULL-{'content_json','content_digest','state_digest'})},'allocation_basis':content.get('allocation_basis','Before Treatment'),'allocation_approval':content.get('allocation_approval')}
 
 
 @frappe.whitelist(methods=['POST'])
@@ -78,6 +79,9 @@ def reserve(task,expected_task_modified,coverage_link,reason,confirmed=False):
     old=by_task(task.name)
     with current_sources() as evidence:
         link,value,stable,policy=resolve_link(coverage_link,task)
+        from rehab.funding_guard import task_gate
+        funding=task_gate(task)
+        if funding and (funding['mode']!='Insured' or funding['insurance_case']!=link.insurance_case):frappe.throw('本任务的已核对支付分类与所选医保保障不一致，不能省略或换用本次就诊。')
         # All hold, invoice and cancellation paths acquire this same native row.
         source=read_native('Patient Insurance Coverage',value['coverage'],current=True)
         if old and old.coverage!=source['name']:

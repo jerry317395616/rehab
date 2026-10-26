@@ -27,13 +27,24 @@
       const run=(method,args={})=>api(method,args,'insurance_reservation');
       const status=x=>({Held:'有效未计费预留',Settled:'已随实际收费结转',Released:'原预留已释放'}[x]||x||'尚未预留');
       const readRecord=async()=>{record.replaceChildren(notice('正在核对所选实际任务的预留。'));const r=await run('get_reservation',{task:task.name});if(!this.p.current(seq))return;const a=r.reservation;record.replaceChildren(pairs([['实际治疗任务',task.name],['排程时段',task.starts_at+' — '+task.ends_at],['当前任务状态',task.status],['医保预留状态',status(a?.status)]]));
-        if(a)record.append(pairs([['预留数量',a.qty+' '+a.billing_uom],['预留医保金额',a.coverage_amount+' '+a.currency],['共享保障池',a.coverage],['实际预留人',C.userName(a.created_by)],['预留时间',a.created_at],['状态版本',a.revision],['已结转发票',a.invoice||'—']]));
+        if(a)record.append(pairs([['数量',a.qty+' '+a.billing_uom],['医保金额',a.coverage_amount+' '+a.currency],['额度核对性质',a.allocation_basis==='Performed Service'?'已发生服务后经双人审核分配':'治疗前预留'],['原独立分配审核',a.allocation_approval],['共享保障池',a.coverage],['实际登记人',C.userName(a.created_by)],['登记时间',a.created_at],['状态版本',a.revision],['已结转发票',a.invoice||'—']]));
         if(this.p.options.can_create&&['Scheduled','Accepted'].includes(task.status)&&(!a||a.status==='Released'))record.append(reason.wrap,yes.wrap,button('确认预留本任务医保额度',()=>this.p.perform(async()=>{await run('reserve',{task:task.name,expected_task_modified:task.modified,coverage_link:d.name,reason:reason.input.value,confirmed:yes.input.checked});yes.input.checked=false;await readRecord();}),true));
         if(r.can_release)record.append(releaseReason.wrap,releaseYes.wrap,button('释放本任务未治疗预留',()=>this.p.perform(async()=>{await run('release',{task:task.name,expected_modified:a.modified,reason:releaseReason.input.value,confirmed:releaseYes.input.checked});releaseYes.input.checked=false;await readRecord();})));
+        if(task.status==='Completed')record.append(this.allocationPanel(task,d,seq));
         if(a)record.append(this.pricingPanel(task,seq),button('查看本任务医保预留回执',()=>this.p.perform(async()=>{const h=await run('get_history',{task:task.name});if(!this.p.current(seq))return;record.append(table(['版本','实际动作','操作人','时间','实际依据'],h.events,x=>[x.revision,{Hold:'预留',Release:'释放',Settle:'收费结转',Restore:'取消收费恢复',Reprice:'独立审核重新核价'}[x.action],C.userName(x.actor),x.event_time,x.reason]));})));};
       const loadRecord=()=>this.p.perform(readRecord);
       const loadTasks=()=>this.p.perform(async()=>{list.replaceChildren(notice('正在检索当前有权限的实际治疗任务。'));const r=await run('search_tasks',{coverage_link:d.name,page_number:page});if(!this.p.current(seq))return;list.replaceChildren(table(['实际任务','开始时间','状态','操作'],r.tasks,x=>[x.name,x.starts_at,x.status,button('选择此治疗任务',()=>{task=x;loadRecord();})]));if(page>1)list.append(button('上一页治疗任务',()=>{page--;loadTasks();}));if(r.has_more)list.append(button('下一页治疗任务',()=>{page++;loadTasks();}));});
       box.body.append(button('核对扣除预留后的共享余额',()=>this.p.perform(async()=>{result.replaceChildren(notice('正在完整核对实际收费及有效预留。'));const r=await run('get_pool',{coverage_link:d.name});if(!this.p.current(seq))return;result.replaceChildren(pairs([['未计费预留数量',r.held_qty+' '+r.billing_uom],['未计费预留医保金额',r.held_coverage_amount+' '+r.currency],['扣除计费及预留后数量',r.available_qty+' '+r.billing_uom],['扣除计费及预留后保障金额',r.available_coverage_amount+' '+r.currency]]));})),result,button('选择本项目实际治疗任务',()=>{page=1;loadTasks();}),list,record);return box.root;
+    }
+    allocationPanel(task,d,seq){
+      const box=panel('已发生服务额度分配','供真实已完成且原生治疗已提交、尚无收费和额度历史的任务使用。保留双人审核，不补造治疗前预留。'),result=el('div');
+      box.body.append(button('核对本任务已发生服务分配',()=>this.p.perform(async()=>{
+        result.replaceChildren(notice('正在读取实际财务分配记录。'));const r=await api('get_records',{k:'allocation',company:d.company,treatment_task:task.name},'funding');if(!this.p.current(seq))return;
+        result.replaceChildren(table(['实际记录','状态','原服务日','操作'],r.records,x=>[x.document.name,{Draft:'草稿','Pending Review':'待独立核对',Verified:'已核对',Rejected:'已拒绝',Withdrawn:'已停止'}[x.document.status],x.content.valid_from,button('核对已发生服务分配',()=>this.go('funding-record','allocation',x.document.name))]));
+        if(r.can_create)result.append(button('为已发生服务申请财务分配',()=>{
+          if(!this.p.funding)this.p.funding=new window.RehabFunding(this.p);this.p.funding.editor('allocation',null,null,false,{company:d.company,patient:d.patient,treatment_task:task.name,coverage_link:d.name,insurance_case:d.insurance_case,valid_from:task.starts_at.slice(0,10),valid_to:task.starts_at.slice(0,10)});
+        },true));
+      })),result);return box.root;
     }
     pricingPanel(task,seq){
       const box=panel('本任务原生计价核对','核对预留时封存的项目价格、折扣和原生舍入依据。项目金额、医保承担金额与最终整单舍入后的患者应收须在实际收费草稿中一并复核。'),result=el('div');

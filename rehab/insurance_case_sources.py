@@ -39,6 +39,9 @@ def complete_native(dt,filters,user=None,limit=1000):
     if len(all_names)>limit:frappe.throw('所需原生资料超出在线完整核对上限，须完成后台核对，不能截断后放行。')
     visible=read_list(dt,filters=filters,fields=['name'],user=user,limit_page_length=limit+1)
     if set(all_names)!={r.name for r in visible}:deny('所需原生医保资料的当前读取范围不完整，不能按无记录处理。')
+    if dt=='Patient Insurance Policy' and filters.get('docstatus')==1:
+        from rehab.insurance_current import remember_policy_set
+        remember_policy_set(filters['patient'],all_names)
     return [read_native(dt,n,user) for n in sorted(all_names)]
 
 

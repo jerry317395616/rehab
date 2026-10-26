@@ -12,7 +12,9 @@ role_home_page = {"Rehab Patient Portal":"/rehab-patient"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
 extend_doctype_class = {
-    'Sales Invoice':['rehab.insurance_posting.InvoicePostingMixin'],
+    'Sales Invoice':['rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],
+    'Therapy Session':['rehab.funding_guard.FundingAtomicMixin'],
+    'Rehab Order':['rehab.funding_guard.FundingAtomicMixin'],
     'Patient Insurance Coverage':['rehab.insurance_posting.CoveragePostingMixin'],
     'Rehab Treatment Task':['rehab.insurance_reservation.TaskReservationMixin'],
 }
@@ -48,6 +50,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Funding Control','Rehab Funding Binding','Rehab Funding Allocation','Rehab Funding Event')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event','Rehab Insurance Repricing')},
     'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_query',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_query',
@@ -102,6 +105,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Funding Control','Rehab Funding Binding','Rehab Funding Allocation','Rehab Funding Event')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event','Rehab Insurance Repricing')},
     'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_permission',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_permission',
@@ -146,7 +150,7 @@ doc_events = {
     'User':{'validate':'rehab.patient_portal_guard.validate_user'},
     'Patient':{'validate':['rehab.patient_portal_guard.validate_patient','rehab.patient_search.populate'],
         'after_insert':'rehab.patient_search.update_index','on_update':'rehab.patient_search.update_index'},
-    'Rehab Order': {'validate': 'rehab.protocol_api.validate_order_provenance'},
+    'Rehab Order': {'validate': ['rehab.protocol_api.validate_order_provenance','rehab.funding_guard.order_gate']},
     'File':{event:'rehab.knowledge_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
     'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment'},
     **{name: {event: "rehab.equipment_availability.lock_native_resources" for event in
@@ -165,8 +169,8 @@ doc_events = {
     "Journal Entry": {"before_validate":"rehab.billing_returns.classify_native_insurance_credit"},
     "Sales Invoice": {
         "before_validate": ["rehab.billing_returns.normalize_original_insurance","rehab.insurance_pricing.prepare_return_prices"],
-        "validate": ["rehab.guards.validate_sales_invoice","rehab.billing_returns.calculate_return_totals","rehab.insurance_pricing.canonical_money","rehab.insurance_pricing.validate_reserved_prices"],
-        "before_submit": ["rehab.guards.validate_sales_invoice","rehab.billing_returns.prepare_native_return"],
+        "validate": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.calculate_return_totals","rehab.insurance_pricing.canonical_money","rehab.insurance_pricing.validate_reserved_prices"],
+        "before_submit": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.prepare_native_return"],
         "on_submit": "rehab.billing_returns.refresh_native_return_markers",
         "on_cancel": "rehab.billing_returns.refresh_native_return_markers",
     },

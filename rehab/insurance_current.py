@@ -13,7 +13,7 @@ def current_sources():
     token=_current.set(True)
     evidence=_evidence.get();entry=None
     if evidence is None:
-        evidence=dict(records={},selections={});entry=_evidence.set(evidence)
+        evidence=dict(records={},selections={},completeness=[]);entry=_evidence.set(evidence)
     try:yield evidence
     finally:
         if entry is not None:_evidence.reset(entry)
@@ -49,6 +49,14 @@ def remember_selection(dt,d):
     if evidence is not None:evidence['selections'][dt+'\0'+d.family]=dict(doctype=dt,family=d.family,name=d.name)
 
 
+def remember_policy_set(patient,names):
+    evidence=_evidence.get()
+    if evidence is None:return
+    value=dict(patient=patient,names=sorted(names))
+    rows=evidence.setdefault('completeness',[])
+    if value not in rows:rows.append(value)
+
+
 def source_visible(dt,name,user=None):
     if using_current():
         from rehab.insurance_coverage_sources import visible_current
@@ -69,7 +77,7 @@ def read_doc(dt,name):
     for df in frappe.get_meta(dt).get_table_fields():
         children=frappe.db.sql('select * from `tab'+df.options.replace('`','``')+'` where parent=%s and parenttype=%s and parentfield=%s order by idx,name lock in share mode',(name,dt,df.fieldname),as_dict=True)
         doc.set(df.fieldname,children)
-    if dt in ('Rehab Insurance Policy','Rehab Insurance Scope','Rehab Insurance Case','Rehab Insurance Coverage Link'):remember(dt,{k:doc.get(k) for k in ('name','status','family','version','content_digest','source_digest') if k=='name' or frappe.get_meta(dt).has_field(k)})
+    if dt in ('Rehab Insurance Policy','Rehab Insurance Scope','Rehab Insurance Case','Rehab Insurance Coverage Link','Rehab Funding Binding','Rehab Funding Allocation'):remember(dt,{k:doc.get(k) for k in ('name','status','family','version','content_digest','source_digest') if k=='name' or frappe.get_meta(dt).has_field(k)})
     return doc
 
 
@@ -95,6 +103,9 @@ def verify_evidence(evidence,service_on):
     from rehab.insurance_case_rules import select_version
     from rehab.protocol_api import checked
     from frappe.utils import today
+    for item in evidence.get('completeness',[]):
+        rows=frappe.db.sql('select name from `tabPatient Insurance Policy` where patient=%s and docstatus=1 order by name limit 1001 lock in share mode',(item['patient'],))
+        if len(rows)>1000 or sorted(r[0] for r in rows)!=item['names']:frappe.throw('原生患者保单集合已变化，须重新核对资费分类，不能沿用无医保记录的旧结论。')
     for item in evidence['records'].values():
         dt=item['doctype'];fields=item['fields'];columns=set(frappe.db.get_table_columns(dt))
         if not fields or not set(fields).issubset(columns):frappe.throw('预留依据的原生字段结构已变化，须重新核对。')

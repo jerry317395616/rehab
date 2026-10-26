@@ -1,0 +1,86 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Funding Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "reference_doctype",
+  "reference_name",
+  "company",
+  "actor",
+  "event_time",
+  "action",
+  "payload_json",
+  "payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "reference_doctype",
+   "label": "原业务类型",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "label": "原业务记录",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际事件时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "实际动作",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Drafted\nUpdated\nSubmitted\nApproved\nRejected\nWithdrawn"
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "冻结实际回执",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "回执摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}
