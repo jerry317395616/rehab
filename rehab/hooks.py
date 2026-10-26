@@ -11,6 +11,10 @@ auth_hooks = ["rehab.patient_portal_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
+extend_doctype_class = {
+    'Sales Invoice':['rehab.insurance_posting.InvoicePostingMixin'],
+    'Patient Insurance Coverage':['rehab.insurance_posting.CoveragePostingMixin'],
+}
 
 add_to_apps_screen = [{
     "name": app_name,
@@ -43,6 +47,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_query',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Scope','Rehab Insurance Case')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Policy','Rehab Insurance Credential','Rehab Insurance Event')},
@@ -95,6 +100,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_permission',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Scope','Rehab Insurance Case')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Policy','Rehab Insurance Credential','Rehab Insurance Event')},

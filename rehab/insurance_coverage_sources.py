@@ -23,12 +23,32 @@ PARENT_FIELDS={'name','company','patient','family','status','content_json','cont
 MUTABLE={'status','qty_invoiced','coverage_amount_invoiced','approved_amount','paid_amount'}
 
 
-def read_native(dt,name,user=None):
+def visible_current(dt,name,user=None):
+    user=user or frappe.session.user
+    try:
+        q=frappe.get_list(dt,filters={'name':name},fields=['name'],user=user,run=False,limit_page_length=1)
+        exclusive=dt in ('Sales Invoice','Patient Insurance Coverage')
+        rows=q.for_update(nowait=True).run(as_dict=True) if exclusive else frappe.db.sql(q.get_sql()+' lock in share mode',as_dict=True)
+        if not rows:return False
+        if exclusive:doc=frappe.get_doc(dt,name,for_update=True)
+        else:
+            data=frappe.db.sql(f'select * from `tab{dt}` where name=%s lock in share mode',(name,),as_dict=True)
+            if not data:return False
+            doc=frappe.get_doc(dict(doctype=dt,**data[0]))
+            for df in frappe.get_meta(dt).get_table_fields():
+                children=frappe.db.sql(f'select * from `tab{df.options}` where parent=%s and parenttype=%s and parentfield=%s order by idx lock in share mode',(name,dt,df.fieldname),as_dict=True)
+                doc.set(df.fieldname,children)
+        return bool(frappe.has_permission(dt,'read',doc=doc,user=user))
+    except frappe.PermissionError:return False
+
+
+def read_native(dt,name,user=None,current=False):
     user=user or frappe.session.user;name=checked(text,name,'原生项目保障资料编号')
-    if dt not in FIELDS or not fields_allowed(dt,FIELDS[dt],user) or not _visible_link(dt,name,user):deny('没有当前项目保障资料及全部所需字段的读取权限。')
+    if dt not in FIELDS or not fields_allowed(dt,FIELDS[dt],user) or not (visible_current(dt,name,user) if current else _visible_link(dt,name,user)):deny('没有当前项目保障资料及全部所需字段的读取权限。')
     # No ORM float conversion is permitted for native quantity/money evidence.
     select=','.join(('cast(`'+k+'` as char)' if k in NUMBERS else '`'+k+'`')+' as `'+k+'`' for k in sorted(FIELDS[dt]))
-    rows=frappe.db.sql(f'select {select} from `tab{dt}` where name=%s',(name,),as_dict=True)
+    suffix=(' for update nowait' if dt=='Patient Insurance Coverage' else ' lock in share mode') if current else ''
+    rows=frappe.db.sql(f'select {select} from `tab{dt}` where name=%s'+suffix,(name,),as_dict=True)
     if not rows:deny()
     return {k:str(v) if v is not None else None for k,v in rows[0].items()}
 

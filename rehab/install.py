@@ -50,6 +50,10 @@ def ensure_equipment_indexes():
         ("Asset Maintenance Log", ["asset_name", "docstatus", "due_date"], "rehab_equipment_due"),
         ("Asset Repair", ["asset", "docstatus", "repair_status"], "rehab_equipment_repair"),
         ('Sales Invoice Item',['reference_dt','reference_dn','docstatus'],'rehab_actual_charge'),
+        ('Sales Invoice Item',['insurance_coverage'],'rehab_insurance_pool'),
+        ('Sales Invoice Item',['sales_invoice_item'],'rehab_insurance_origin'),
+        ('Sales Invoice',['return_against'],'rehab_insurance_return'),
+        ('Rehab Insurance Coverage Link',['coverage'],'rehab_insurance_link'),
     ):
         if frappe.db.table_exists(doctype):
             frappe.db.add_index(doctype, fields, name)

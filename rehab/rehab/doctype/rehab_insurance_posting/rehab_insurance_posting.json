@@ -1,0 +1,105 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Posting",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "invoice",
+  "coverage",
+  "company",
+  "patient",
+  "action",
+  "actor",
+  "posted_at",
+  "posting_key",
+  "payload_json",
+  "payload_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "invoice",
+   "label": "原生发票编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "coverage",
+   "label": "共享原生保障单",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "原生过账动作",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Submit\nCancel",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际过账人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "posted_at",
+   "label": "核对完成时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "posting_key",
+   "label": "发票动作唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "冻结过账核对依据",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "冻结依据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}
