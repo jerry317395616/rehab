@@ -3,6 +3,11 @@ TYPES={'check':'Rehab Insurance Action Check','ack':'Rehab Insurance Action Ack'
 LABELS={'qualification':'岗位资质条件','department':'临床科室条件','order_total':'医嘱计划总次数条件','max_units':'数量条件','max_amount':'费用条件','min_gap':'服务间隔条件','combination':'项目组合条件','catalog':'项目目录与场景','source':'来源完整性'}
 
 
+def fingerprint(value):
+    from rehab.patient_portal_rules import digest
+    return digest({k:v for k,v in value.items() if k not in ('clock','facts')}|dict(day=value['clock'][:10],current=value['facts']['current'] if value['facts'] else None))
+
+
 def clinical_result(value):
     result=value['result'];kinds={r['key']:r['kind'] for r in value.get('policy_content',{}).get('rules',[])};rows=[];current={r['id']:r for r in (value.get('facts') or {}).get('current',[])}
     for f in result['findings']:

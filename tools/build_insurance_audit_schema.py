@@ -1,0 +1,7 @@
+from pathlib import Path
+import json
+ROOT=Path(__file__).resolve().parents[1]/'rehab/rehab/doctype';name='Rehab Insurance Audit Access';slug=name.lower().replace(' ','_');p=ROOT/slug;p.mkdir(exist_ok=True)
+def f(n,l,t='Data',options=None,hidden=False,**kw):return dict(fieldname=n,label=l,fieldtype=t,read_only=1,hidden=int(hidden),**({'options':options} if options else {}),**kw)
+fields=[f('company','机构','Link','Company',reqd=1),f('patient','患者','Link','Patient',reqd=1),f('actor','实际审计人','Link','User',reqd=1),f('event_time','实际查看时间','Datetime',reqd=1),f('purpose','实际审计用途','Small Text',reqd=1,ignore_xss_filter=1),f('insurance_check','原实时核验回执','Link','Rehab Insurance Action Check'),f('check_payload_digest','原回执摘要',hidden=True),f('operation','查看操作','Select','Index\nSection',reqd=1),f('section','证据分区',reqd=1),f('page_number','实际页码','Int',reqd=1),*[f(k,label,hidden=True,**({'unique':1} if k=='request_key' else {})) for k,label in [('response_digest','已查看响应摘要'),('request_key','实际人员请求键'),('request_digest','实际请求摘要')]]]
+doc=dict(doctype='DocType',name=name,module='Rehab',custom=0,engine='InnoDB',autoname='hash',track_changes=1,allow_rename=0,field_order=[x['fieldname'] for x in fields],fields=fields,permissions=[])
+(p/(slug+'.json')).write_text(json.dumps(doc,ensure_ascii=False,indent=1)+'\n',encoding='utf-8');(p/'__init__.py').touch();(p/(slug+'.py')).write_text('from rehab.insurance_audit_models import InsuranceAuditAccess\n\nclass RehabInsuranceAuditAccess(InsuranceAuditAccess):\n    pass\n',encoding='utf-8')

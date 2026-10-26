@@ -18,6 +18,7 @@ from rehab.insurance_fact_rules import assemble_facts
 from rehab.patient_portal_rules import canonical,digest
 from rehab.protocol_api import checked
 from rehab.funding_rules import TYPES,in_period
+from rehab.insurance_action_rules import fingerprint
 
 STAGES={'Rehab Order':'Order','Rehab Treatment Task':'Schedule','Therapy Session':'Execution','Sales Invoice':'Billing','Rehab Clinical Record':'Execution'}
 RECORD_GROUPS={'Rehab Order':'orders','Rehab Treatment Task':'tasks','Therapy Session':'sessions','Sales Invoice':'invoices','Sales Invoice Item':'items','Therapy Type':'therapies','Inpatient Record':'admissions','Medical Department':'departments','Rehab Clinical Record':'clinical_records','Rehab Nursing Task':'nursing_tasks'}
@@ -162,9 +163,6 @@ def _identity(doc):
     # a successful save a new modified value makes this action receipt stale.
     original=frappe.db.sql('select modified from `tab'+dt+'` where name=%s lock in share mode',(doc.name,)) if doc.name and not new else []
     return plain(dict(doctype=dt,name=name,native_name=doc.name if not new else None,original_version=str(original[0][0]) if original else None,data=data))
-
-
-def fingerprint(value):return digest({k:v for k,v in value.items() if k not in ('clock','facts')}|dict(day=value['clock'][:10],current=value['facts']['current'] if value['facts'] else None))
 
 
 def collect_action(doc,configuration=None):

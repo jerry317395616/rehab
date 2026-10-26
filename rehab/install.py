@@ -68,6 +68,7 @@ def ensure_equipment_indexes():
         ('Rehab Insurance Action Check',['actor','fingerprint','status'],'rehab_insurance_action_check'),
         ('Rehab Insurance Action Ack',['insurance_check','actor','fingerprint'],'rehab_insurance_action_ack'),
         ('Rehab Insurance Action Use',['source_type','source_name','creation'],'rehab_insurance_action_use'),
+        ('Rehab Insurance Audit Access',['insurance_check','creation'],'rehab_insurance_audit_access'),
         *[(dt,['patient','company'],'rehab_history_patient_company') for dt in ('Rehab Order','Rehab Treatment Task','Therapy Session','Sales Invoice')],
     ):
         if frappe.db.table_exists(doctype):
