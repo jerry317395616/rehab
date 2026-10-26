@@ -116,3 +116,5 @@ python -m unittest discover -s tests -v
 独立机构双人启用、四类原生业务校验、本人风险确认、整批方案及转派校验和原子使用回执见 [INSURANCE_ACTIONS.md](docs/INSURANCE_ACTIONS.md)。后续候选已接入[专项及护理原始执行](docs/INSURANCE_CLINICAL.md)并合入当前工作台，尚未发布；正式例外、真实西安市规则、HIS/CA、完整外部历史及院方验收仍待完成。
 
 独立审计岗位的完整证据分区、当前来源权限核对和不可修改查看留痕见 [INSURANCE_AUDIT.md](docs/INSURANCE_AUDIT.md)。审计角色不自动获得财务或原始资料权限，读取冻结证据不重新授予诊疗或计费许可。
+
+后续已合并新版护理工作台并衔接实际护理来源预核验和写入后返回数据的原子回滚，见 [NURSING_INSURANCE.md](docs/NURSING_INSURANCE.md)。本批候选仍未部署生产。

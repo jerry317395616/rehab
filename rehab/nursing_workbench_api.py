@@ -9,6 +9,7 @@ from rehab.inpatient_context import readable_document,current_admission
 from rehab.assessment_rules import digest
 from rehab.care_view_rules import field_sections,actual_minutes
 from rehab.nursing_view_rules import task_state
+from rehab.screening_api import atomic
 
 META=set(CW.META)|{'nursing_task','recorded_by','actual_end'}
 PARENT=set(W.TASK_FIELDS)|{'name','therapy_session'}
@@ -144,16 +145,19 @@ def get_record_workspace(nursing_task,record=None):
     return data
 
 @frappe.whitelist(methods=['POST'])
+@atomic
 def verify(nursing_task,expected_modified,identity_checked,project_checked,frequency_checked,note=''):
     context=get_workspace(nursing_task)
     if not context['capabilities']['can_verify']:frappe.throw('当前任务不能重新核对；请核对指定护士、任务状态及已有执行记录。',frappe.PermissionError)
     N.verify(nursing_task,expected_modified,identity_checked,project_checked,frequency_checked,note);return get_workspace(nursing_task)
 
 @frappe.whitelist(methods=['POST'])
+@atomic
 def close_task(nursing_task,expected_modified,action,reason):
     get_workspace(nursing_task);N.close_task(nursing_task,expected_modified,action,reason);return get_workspace(nursing_task)
 
 @frappe.whitelist(methods=['POST'])
+@atomic
 def create_record(nursing_task):
     before=get_record_workspace(nursing_task)
     if not before['capabilities']['can_create']:
@@ -161,8 +165,13 @@ def create_record(nursing_task):
         frappe.throw(before['gate']['reason'])
     value=C.create_record(before['task']['name'],nursing_task);return get_record_workspace(nursing_task,value['record']['name'])
 
+def prepare_record(nursing_task,name):
+    doc=source_record(name,nursing_task);get_workspace(nursing_task);template_source(S._read(doc.treatment_task),doc)
+    return doc
+
+@atomic
 def write_record(method,nursing_task,name,**values):
-    doc=source_record(name,nursing_task);get_workspace(nursing_task);template_source(S._read(doc.treatment_task),doc);getattr(C,method)(name=name,**values);return get_record_workspace(nursing_task,name)
+    prepare_record(nursing_task,name);getattr(C,method)(name=name,**values);return get_record_workspace(nursing_task,name)
 
 @frappe.whitelist(methods=['POST'])
 def save_record(nursing_task,name,expected_modified,answers,outcome='',adverse_event=None,adverse_notes='',actual_start=None,actual_end=None):

@@ -8,6 +8,7 @@ from rehab import care_api as C,schedule_workbench_api as W,scheduling_api as S,
 from rehab.inpatient_context import readable_document
 from rehab.assessment_rules import digest
 from rehab.care_view_rules import record_state,field_sections,actual_minutes
+from rehab.screening_api import atomic
 
 TEMPLATE='Rehab Clinical Template';CATEGORY='Rehab TCM Category'
 META={'treatment_task','kind','status','recorded_by','actual_start','actual_end','submitted_at','modified','template','docstatus','patient','company','therapy_type','rehab_order'}
@@ -170,6 +171,7 @@ def get_workspace(treatment_task,record=None):
 
 
 @frappe.whitelist(methods=['POST'])
+@atomic
 def create_record(treatment_task):
     before=get_workspace(treatment_task)
     if not before['capabilities']['can_create']:
@@ -178,6 +180,7 @@ def create_record(treatment_task):
     value=C.create_record(treatment_task);return get_workspace(treatment_task,value['record']['name'])
 
 
+@atomic
 def write_record(method,name,**values):
     access();doc=source_record(name)
     if doc.kind!='TCM':S._deny('护理执行记录请从护理工作台办理。')

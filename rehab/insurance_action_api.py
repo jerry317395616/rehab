@@ -15,7 +15,7 @@ from rehab.screening_rules import screening_operation
 from rehab.protocol_permissions import fields_allowed
 
 SESSION_FIELDS={'patient','company','therapy_type','rehab_order','rehab_treatment_task','therapy_plan','appointment','service_request','practitioner','start_date','start_time','duration'}
-CARE_FIELDS={'expected_modified','answers','outcome','adverse_event','adverse_notes','actual_start','actual_end'}
+CARE_FIELDS={'expected_modified','answers','outcome','adverse_event','adverse_notes','actual_start','actual_end','nursing_task'}
 INVOICE_FIELDS={'patient','company','customer','posting_date','due_date','currency','conversion_rate','selling_price_list','price_list_currency','plc_conversion_rate','ignore_pricing_rule','disable_rounded_total','naming_series','items','taxes','taxes_and_charges','discount_amount','additional_discount_percentage','apply_discount_on','set_posting_time','posting_time','is_pos','update_stock','set_warehouse','cost_center','debit_to','territory','customer_address','shipping_address_name','contact_person','company_address','payment_terms_template','payment_schedule','terms','tc_name','remarks'}
 
 
@@ -60,6 +60,9 @@ def proposal(dt,name,action,values=None):
         if action not in ('save','submit'):frappe.throw('请选择专项或护理记录的实际保存或归档。')
         from rehab.care_api import _prepare_record_update
         p=parameters(values,CARE_FIELDS)
+        if 'nursing_task' in p:
+            from rehab.nursing_workbench_api import prepare_record
+            prepare_record(checked(text,p.pop('nursing_task'),'本次护理任务'),name)
         return _prepare_record_update(name,p.get('expected_modified'),p.get('answers',{}),p.get('outcome',''),p.get('adverse_event'),p.get('adverse_notes',''),p.get('actual_start'),p.get('actual_end'),submit=action=='submit')[0]
     if dt=='Rehab Order':
         from rehab import workflow
