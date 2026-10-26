@@ -62,6 +62,8 @@ def ensure_equipment_indexes():
         ('Rehab Funding Allocation',['treatment_task','status'],'rehab_funding_actual'),
         ('Rehab Funding Event',['reference_doctype','reference_name'],'rehab_funding_events'),
         ('Rehab Insurance History',['source_kind','source_name','company','patient','creation'],'rehab_insurance_history'),
+        ('Rehab Insurance Check',['history_record','company','patient','creation'],'rehab_insurance_checks'),
+        ('Rehab Insurance Check Ack',['insurance_check','creation'],'rehab_insurance_check_acks'),
         *[(dt,['patient','company'],'rehab_history_patient_company') for dt in ('Rehab Order','Rehab Treatment Task','Therapy Session','Sales Invoice')],
     ):
         if frappe.db.table_exists(doctype):

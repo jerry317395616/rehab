@@ -94,11 +94,11 @@ def strings(value,label,minimum=1,maximum=100,allowed=None):
     return result
 
 
-def period_params(value):
-    if not isinstance(value,dict) or value.get('period') not in PERIODS:raise ValueError('须明确统计周期。')
+def period_params(value,version2=False):
+    if not isinstance(value,dict) or value.get('period') not in (*PERIODS,*(['RollingCalendarDays'] if version2 else [])):raise ValueError('须明确统计周期。')
     fields={'period','time_basis','include_planned'}
     if value['period']=='CalendarWeek':fields.add('week_starts_on')
-    if value['period']=='RollingDays':fields.add('days')
+    if value['period'] in ('RollingDays','RollingCalendarDays'):fields.add('days')
     obj(value,fields)
     if value['time_basis'] not in ('Service','Posting'):raise ValueError('须明确按服务时间还是过账时间统计。')
     result=dict(period=value['period'],time_basis=value['time_basis'],include_planned=boolean(value['include_planned']))
@@ -113,26 +113,28 @@ def normalize_policy(value):
         if len(value)>2000000:raise ValueError('医保版本内容过大。')
         try:value=json.loads(value)
         except (ValueError,TypeError):raise ValueError('医保版本不是有效JSON。') from None
-    obj(value,('schema','title','company','payor','jurisdiction','source_reference','valid_from','valid_to','review_due_on','catalog','rules'))
-    if value['schema']!='rehab-insurance-policy-v1':raise ValueError('不支持此医保版本结构。')
+    version2=value.get('schema')=='rehab-insurance-policy-v2' if isinstance(value,dict) else False
+    obj(value,('schema','title','company','payor','jurisdiction','source_reference','valid_from','valid_to','review_due_on','catalog','rules',*(['excluded_items'] if version2 else [])))
+    if value['schema'] not in ('rehab-insurance-policy-v1','rehab-insurance-policy-v2'):raise ValueError('不支持此医保版本结构。')
     first,last,review=map(day,(value['valid_from'],value['valid_to'],value['review_due_on']))
     if first>last or review<first:raise ValueError('须明确服务适用起止日期及院方复核日期。')
     result=dict(schema=value['schema'],title=text(value['title'],'医保版本名称',300),company=text(value['company'],'机构'),payor=text(value['payor'],'原生医保支付方'),jurisdiction=text(value['jurisdiction'],'统筹地区',200),source_reference=text(value['source_reference'],'实际政策依据及版本',2000),valid_from=str(first),valid_to=str(last),review_due_on=str(review))
     if not isinstance(value['catalog'],list) or not 1<=len(value['catalog'])<=1000:raise ValueError('每版本目录须为1至1000项，不能静默截断。')
     catalog=[];keys=set();pairs=set()
     for row in value['catalog']:
-        obj(row,('key','therapy_type','item_code','code_system','code_value','unit','unit_basis','units_per_basis','care_settings'))
+        obj(row,('key','therapy_type','item_code','code_system','code_value','unit','unit_basis','units_per_basis','care_settings',*(['source_uom'] if version2 else [])))
         k=key(row['key']);pair=(text(row['therapy_type'],'原生治疗项目'),text(row['item_code'],'原生收费项目'))
         if k in keys or pair in pairs:raise ValueError('目录标识或治疗/收费映射重复，不能产生歧义。')
         keys.add(k);pairs.add(pair)
         if row['unit_basis'] not in ('Session','Minute','InvoiceQuantity'):raise ValueError('须明确目录计量依据。')
         catalog.append(dict(key=k,therapy_type=pair[0],item_code=pair[1],code_system=text(row['code_system'],'原生编码系统'),code_value=text(row['code_value'],'原生标准编码'),unit=text(row['unit'],'医保计量单位',100),unit_basis=row['unit_basis'],units_per_basis=number(row['units_per_basis'],True),care_settings=strings(row['care_settings'],'适用场景',maximum=3,allowed=SETTINGS)))
+        if version2:catalog[-1]['source_uom']=text(row['source_uom'],'明确的原生计费单位',140)
     if not isinstance(value['rules'],list) or not 1<=len(value['rules'])<=200:raise ValueError('每版本须明确配置1至200条规则。')
     rules=[];used=set()
     for row in value['rules']:
         obj(row,('key','title','kind','entries','stages','severity','params'))
         k=key(row['key']);kind=row['kind']
-        if k in used or kind not in KINDS:raise ValueError('规则标识重复或条件类型不受支持。')
+        if k in used or kind not in (*KINDS,*(['order_total'] if version2 else [])):raise ValueError('规则标识重复或条件类型不受支持。')
         used.add(k);entries=strings(row['entries'],'规则目录项',maximum=1000)
         if not set(entries)<=keys:raise ValueError('规则只能引用本版本已登记目录项。')
         stages=strings(row['stages'],'触发环节',maximum=4,allowed=STAGES)
@@ -143,13 +145,22 @@ def normalize_policy(value):
             if q['match'] not in ('All','Any'):raise ValueError('须明确资质匹配方式。')
         elif kind=='department':
             obj(p,('departments',));q=dict(departments=strings(p['departments'],'允许科室',maximum=100))
+        elif kind=='order_total':
+            obj(p,('maximum',));q=dict(maximum=number(p['maximum'],True))
+            if stages!=['Order'] or any(x['unit_basis']!='Session' for x in catalog if x['key'] in entries):raise ValueError('医嘱总量只核对开立环节的实际计划次数，目录计量依据须为单次治疗。')
         elif kind=='min_gap':
-            obj(p,('minutes','include_planned'));q=dict(minutes=integer(p['minutes'],1,527040),include_planned=boolean(p['include_planned']))
+            obj(p,('minutes','include_planned',*(['gap_basis'] if version2 else [])));q=dict(minutes=integer(p['minutes'],1,527040),include_planned=boolean(p['include_planned']))
+            if version2:
+                if p['gap_basis'] not in ('StartToStart','EndToStart'):raise ValueError('须明确开始至开始或结束至下次开始的间隔口径。')
+                q['gap_basis']=p['gap_basis']
         else:
             if not isinstance(p,dict):raise ValueError('规则条件无效。')
             extra={'maximum'} if kind in ('max_units','max_amount') else {'mode'}
             if kind=='max_amount':extra.add('currency')
-            base={x:y for x,y in p.items() if x not in extra};q=period_params(base)
+            if version2:
+                extra|={'financial_basis'} if kind in ('max_units','max_amount') else {'presence_basis'}
+                if kind=='max_amount':extra.add('amount_basis')
+            base={x:y for x,y in p.items() if x not in extra};q=period_params(base,version2)
             if set(p)!=set(base)|extra:raise ValueError('规则阈值字段无效。')
             if kind in ('max_units','max_amount'):q['maximum']=number(p['maximum'],True)
             if kind=='max_amount':
@@ -160,8 +171,28 @@ def normalize_policy(value):
             if kind=='combination':
                 if len(entries)<2 or p['mode'] not in ('AllTogether','AnyPair'):raise ValueError('组合条件须明确至少两项及组合匹配方式。')
                 q['mode']=p['mode']
+            if version2:
+                if kind in ('max_units','max_amount'):
+                    required=kind=='max_amount' or any(x['unit_basis']=='InvoiceQuantity' for x in catalog if x['key'] in entries)
+                    if p.get('financial_basis') not in (('GrossDebits','NetCharges') if required else ('NotApplicable',)):raise ValueError('须明确是否按正向计费或扣除原退费后的净计费统计；纯治疗计量须选不涉及财务。')
+                    q['financial_basis']=p['financial_basis']
+                    if kind=='max_units' and required and stages!=['Billing']:raise ValueError('原生计费数量只能在有实际发票明细的计费环节核验，不能以计划估计。')
+                if kind=='max_amount':
+                    if p.get('amount_basis') not in ('LineNetAmount','InsuranceAmount'):raise ValueError('须明确按原生未税净额或医保承担金额统计。')
+                    q['amount_basis']=p['amount_basis']
+                if kind=='combination':
+                    if p.get('presence_basis') not in ('PerformedServices','GrossBilled','NetBilled'):raise ValueError('须明确按治疗发生、正向计费或净计费判断组合。')
+                    q['presence_basis']=p['presence_basis']
+                    if q['presence_basis']!='PerformedServices' and (stages!=['Billing'] or q['include_planned']):raise ValueError('计费组合仅在实际计费环节核对，不计入未过账计划。')
+                if q['time_basis']=='Posting' and (kind=='max_units' and any(x['unit_basis']!='InvoiceQuantity' for x in catalog if x['key'] in entries) or kind=='combination' and q['presence_basis']=='PerformedServices'):raise ValueError('治疗发生数量、时长和治疗组合不能用缺失的过账时刻近似。')
+        if version2:
+            if kind in ('max_units','min_gap','combination') and 'Order' in stages:raise ValueError('医嘱尚无实际排程时刻，次数周期、间隔及组合应在排程、执行或计费环节核对；开立总次数另设医嘱总量条件。')
+            if kind in ('max_units','order_total') and len({x['unit'] for x in catalog if x['key'] in entries})!=1:raise ValueError('同一数量上限须使用同一种明确的医保计量单位。')
         rules.append(dict(key=k,title=text(row['title'],'规则名称',300),kind=kind,entries=entries,stages=stages,severity=row['severity'],params=q))
     result.update(catalog=catalog,rules=rules)
+    if version2:
+        result['excluded_items']=strings(value['excluded_items'],'经独立审核的非康复费用物料',minimum=0,maximum=1000)
+        if set(result['excluded_items'])&{x['item_code'] for x in catalog}:raise ValueError('本版康复目录项目不能同时列为非康复费用排除项。')
     return result
 
 
@@ -186,6 +217,7 @@ def period_window(params,point):
         start=start.replace(day=1)
         end=start.replace(year=start.year+1,month=1) if start.month==12 else start.replace(month=start.month+1)
         return start,end,False
+    if params['period']=='RollingCalendarDays':return start-timedelta(days=params['days']-1),start+timedelta(days=1),False
     return point-timedelta(days=params['days']),point,True
 
 
@@ -212,7 +244,11 @@ def event(value):
 @exact_arithmetic
 def evaluate(policy,facts):
     """Source facts only. Pass means no issue in configured checks, never payer approval."""
-    policy=normalize_policy(policy);findings=[];applied=0
+    policy=normalize_policy(policy)
+    if policy['schema']=='rehab-insurance-policy-v2':
+        from rehab.insurance_v2_rules import evaluate_v2
+        return evaluate_v2(policy,facts)
+    findings=[];applied=0
     def finding(rule,entry,status,message,**values):
         findings.append(dict(rule=rule,entry=entry,status=status,message=message,**values))
     def unknown(message,rule='source',entry=None):finding(rule,entry,'Unknown',message,severity='Block')

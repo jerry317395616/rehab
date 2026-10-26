@@ -16,6 +16,7 @@ FIELDS={
  'Code System':{'name','code_system','uri','disabled','version','status'},
  'Code Value':{'name','code_system','code_value','display','definition','official_url','version','status'},
  'Currency':{'name'},
+ 'UOM':{'name'},
  'Healthcare Practitioner':{'name','user_id','status'},
  'Medical Department':{'name'},
 }
@@ -66,11 +67,24 @@ def policy_sources(value,user=None,active=False):
             if therapy['item']!=item['name'] or therapy['disabled']=='1' or therapy['is_billable']!='1' or item['disabled']=='1' or item['is_sales_item']!='1':frappe.throw('须核对原生可计费康复项目与收费物料的一致、有效映射。')
             if system['disabled']=='1' or code['code_system']!=system['name'] or not code['code_value']:frappe.throw('须核对标准编码所属系统及其当前可用状态。')
             if payor['code_system'] and payor['code_system']!=system['name']:frappe.throw('标准编码系统与原生支付方登记系统不一致。')
+        if value['schema']=='rehab-insurance-policy-v2':read('UOM',row['source_uom'])
     for rule in value['rules']:
         if rule['kind']=='department':
             for name in rule['params']['departments']:read('Medical Department',name)
         if rule['kind']=='max_amount':read('Currency',rule['params']['currency'])
-    return {dt:[v for (kind,name),v in sorted(cache.items()) if kind==dt] for dt in sorted({k[0] for k in cache})}
+    result={dt:[v for (kind,name),v in sorted(cache.items()) if kind==dt] for dt in sorted({k[0] for k in cache})}
+    if value['schema']=='rehab-insurance-policy-v2':
+        for name in value['excluded_items']:read('Item',name)
+        result={dt:[v for (kind,name),v in sorted(cache.items()) if kind==dt] for dt in sorted({k[0] for k in cache})}
+        from rehab.insurance_current import read_all
+        from rehab.patient_portal_rules import digest
+        matches=read_all('Therapy Type',filters={'item':['in',value['excluded_items']]},fields=['name','item'],order_by='name',limit_page_length=10001) if value['excluded_items'] else []
+        if len(matches)>10000:frappe.throw('非康复费用排除依据超出完整在线核对范围。')
+        if active and matches:frappe.throw('拟排除物料仍关联原生治疗项目，不能当作非康复费用排除。')
+        # Only an internal predicate digest is sealed; hidden unrelated therapy
+        # master names are never projected through the policy response.
+        result['excluded_therapy_predicate']=digest(matches)
+    return result
 
 
 def credential_sources(value,user=None,active=False):

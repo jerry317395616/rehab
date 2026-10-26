@@ -27,7 +27,7 @@
         if(section==='issues')rows.append(table(['来源类型','原始记录','问题标识','原始问题'],data.rows,x=>[x.source_type,x.source_name,x.code,x.message]));
         if(page>1)rows.append(button('上一页封存明细',()=>{if(this.p.busy)return;page--;load();}));if(data.has_more)rows.append(button('下一页封存明细',()=>{if(this.p.busy)return;page++;load();}));
       });
-      for(const [key,label] of Object.entries(labels))box.body.append(button(label,()=>{if(this.p.busy)return;section=key;page=1;load();}));box.body.append(rows,RehabInsuranceHistory.panel(this.p,d.source_kind,d.source_name,seq),button('返回本次资费分类',()=>this.p.go()));this.p.body.replaceChildren(box.root);await load();
+      for(const [key,label] of Object.entries(labels))box.body.append(button(label,()=>{if(this.p.busy)return;section=key;page=1;load();}));box.body.append(rows,window.RehabInsuranceChecks.panel(this.p,d.name,seq),RehabInsuranceHistory.panel(this.p,d.source_kind,d.source_name,seq),button('返回本次资费分类',()=>this.p.go()));this.p.body.replaceChildren(box.root);await load();
     }
   }
   window.RehabInsuranceHistory=RehabInsuranceHistory;

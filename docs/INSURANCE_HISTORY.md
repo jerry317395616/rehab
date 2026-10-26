@@ -22,7 +22,7 @@
 
 采集使用当前锁定读及完整集合成员证据，同一请求通过实际账号锁与唯一键保持幂等。新增排程或原始费用、源字段变化、来源重新归属、项目映射或时区改变都会要求重新采集；仅新增采集记录本身不会改变原临床或收费数据。自有采集索引及四张原生表的患者/机构前缀索引缩小读取锁范围，不改写原生业务记录。
 
-后续仍须把这些来源转换为明确的规则事实：分别定义治疗次数、原生计费数量、金额及退费口径，核验岗位资质，完成医嘱/排程/执行/收费的实时政策挂钩、提示确认及临床核验回执。当前所有响应仍为`insurance_rule_check_performed=false`、`medical_policy_authorized=false`、`clinical_execution_authorized=false`。真实西安市医保政策、HIS/CA、性能、医院验收及生产发布仍未完成。
+后续候选已增加[明确口径的实际规则核验及风险阅读回执](INSURANCE_CHECKS.md)，分别定义治疗次数、原生计费数量、金额和退费口径，并核对实际岗位资质。历史采集本身仍不执行规则，其接口保持`insurance_rule_check_performed=false`、`medical_policy_authorized=false`、`clinical_execution_authorized=false`；规则核验使用另一份独立回执。医嘱/排程/执行/收费的全部实时事务门禁、真实西安市医保政策、HIS/CA、性能、医院验收及生产发布仍未完成。
 
 ## 验证记录（2026-10-26）
 

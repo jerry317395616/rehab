@@ -12,6 +12,10 @@
     AllTogether: '同时包含全部所选项目', AnyPair: '包含任意两个所选项目',
     'Policy drafted': '建立目录草稿', 'Credential drafted': '登记资质草稿', 'Draft updated': '修改草稿', 'Review requested': '提交独立审核',
     'Review approve': '审核通过', 'Review reject': '审核拒绝',
+    order_total: '医嘱计划总次数上限', RollingCalendarDays: '本日及此前 N−1 个自然日',
+    GrossDebits: '正向计费累计（退费不冲减）', NetCharges: '净计费累计（原退费冲减）', NotApplicable: '纯治疗计量，不涉及财务',
+    LineNetAmount: '原明细未税净额', InsuranceAmount: '原明细医保承担金额', StartToStart: '开始至开始', EndToStart: '结束至下次开始',
+    PerformedServices: '治疗发生（退费不撤销治疗）', GrossBilled: '正向计费发生', NetBilled: '逐治疗发生的净计费数量大于零',
   };
   const label = x => names[x] || x || '—', id = () => crypto.randomUUID().replaceAll('-', '');
   const choices = xs => [{ value: '', label: '请选择' }, ...xs.map(x => ({ value: x, label: label(x) }))];
@@ -92,7 +96,7 @@
       const rows = kind === 'policy' ? data.policies : data.credentials;
       box.body.append(table(kind === 'policy' ? ['版本名称', '支付方', '统筹地区', '版本', '状态', '操作'] : ['医务人员', '资质类型', '有效至', '状态', '操作'], rows, r => {
         const actions = el('div', 'rc-actions'); actions.append(button(kind === 'policy' ? '核对版本' : '核对档案', () => this.go(kind, r.name)));
-        if (this.options.can_create && kind === 'policy') actions.append(button('用本系列建立替代版本', () => this.editor('policy', { document: r, content: { schema: 'rehab-insurance-policy-v1', company: r.company, payor: r.payor, jurisdiction: r.jurisdiction, title: '', source_reference: '', valid_from: '', valid_to: '', review_due_on: '', catalog: [], rules: [] } }, true)));
+        if (this.options.can_create && kind === 'policy') actions.append(button('用本系列建立二版替代规则', () => this.editor('policy', { document: r, content: { schema: 'rehab-insurance-policy-v2', company: r.company, payor: r.payor, jurisdiction: r.jurisdiction, title: '', source_reference: '', valid_from: '', valid_to: '', review_due_on: '', catalog: [], rules: [], excluded_items: [] } }, true)));
         if (this.options.can_create && ['Pending Review', 'Published', 'Verified'].includes(r.status)) actions.append(button('停止后续使用', () => {
           const reason = field('停止本记录的实际依据', { type: 'textarea' }), area = el('div');
           area.append(reason.wrap, button('确认停止本记录后续使用', () => this.perform(async () => { await api('withdraw_' + kind, { name: r.name, expected_modified: r.modified, reason: reason.input.value }); this.show(); })), button('取消停止操作', () => area.remove())); actions.append(area);
@@ -111,7 +115,8 @@
         ['登记人', C.userName(d.created_by)], ['最近修改人', C.userName(d.last_edited_by)], ['指定审核人', C.userName(d.reviewer)], ['审核时间', d.reviewed_at], ['审核依据', d.review_note], ['停止依据', d.withdraw_reason]]));
       if (kind === 'policy') {
         box.body.append(pairs([['支付方', c.payor], ['统筹地区', c.jurisdiction], ['实际政策依据及版本', c.source_reference], ['院方复核日期', c.review_due_on], ['系列版本', d.version]]),
-          table(['目录标识', '原生治疗', '收费物料', '标准编码系统 / 编码', '计量方式', '适用场景'], c.catalog, r => [r.key, r.therapy_type, r.item_code, r.code_system + ' / ' + r.code_value, label(r.unit_basis) + ' × ' + r.units_per_basis + ' ' + r.unit, r.care_settings.map(label).join('、')]));
+          pairs([['规则结构', c.schema === 'rehab-insurance-policy-v2' ? '二版：明确治疗与计费口径' : '一版：保留原审核语义'], ['经审核的非康复费用排除物料', c.excluded_items?.join('、') || '无']]),
+          table(['目录标识', '原生治疗', '收费物料', '标准编码系统 / 编码', '计量方式', '原计费单位', '适用场景'], c.catalog, r => [r.key, r.therapy_type, r.item_code, r.code_system + ' / ' + r.code_value, label(r.unit_basis) + ' × ' + r.units_per_basis + ' ' + r.unit, r.source_uom || '旧版未定义', r.care_settings.map(label).join('、')]));
         for (const rule of c.rules) {
           const section = el('section', 'rc-record'); section.append(el('h4', '', rule.title), pairs([['规则', rule.key + ' · ' + label(rule.kind)], ['目录项', rule.entries.join('、')], ['环节', rule.stages.map(label).join('、')], ['处理', label(rule.severity)], ...this.rulePairs(rule)])); box.body.append(section);
         }
@@ -152,11 +157,13 @@
       if (p.maximum !== undefined) rows.push(['上限', p.maximum + (p.currency ? ' ' + p.currency : '')]);
       if (p.minutes !== undefined) rows.push(['最少间隔分钟', p.minutes]);
       if (p.include_planned !== undefined) rows.push(['其他计划参与统计', p.include_planned ? '计入' : '不计入']);
+      for (const [k, title] of [['financial_basis','计费冲减口径'],['amount_basis','金额口径'],['gap_basis','间隔口径'],['presence_basis','组合发生口径']]) if (p[k]) rows.push([title, label(p[k])]);
       if (p.mode) rows.push(['禁止组合条件', label(p.mode)]); return rows;
     }
     editor(kind, data = null, copy = false) {
       ++this.seq;
-      const c = data ? structuredClone(data.content) : { schema: 'rehab-insurance-' + (kind === 'policy' ? 'policy' : 'credential') + '-v1', company: this.companyPicker.get(), valid_from: '', valid_to: '' };
+      const c = data ? structuredClone(data.content) : { schema: 'rehab-insurance-' + (kind === 'policy' ? 'policy-v2' : 'credential-v1'), company: this.companyPicker.get(), valid_from: '', valid_to: '' };
+      const v2 = c.schema === 'rehab-insurance-policy-v2';
       const box = panel(copy ? '建立替代目录新版本' : kind === 'policy' ? '编辑目录及规则草稿' : '登记实际资质核验草稿', '请按实际政策或档案填写。保存草稿不改变患者、医嘱、治疗或费用。'), f = {}, sources = {};
       const put = (key, title, config = {}) => { f[key] = field(title, { value: c[key] || '', ...config }); box.body.append(f[key].wrap); return f[key]; };
       const source = (key, title, dt) => { sources[key] = this.picker(title, dt, c[key] || ''); box.body.append(sources[key].wrap); };
@@ -167,7 +174,10 @@
       put('valid_from', '服务或资质有效起始日', { type: 'date' }); put('valid_to', '服务或资质有效截止日', { type: 'date' });
       let catalog = null, rules = null;
       if (kind === 'policy') {
-        put('review_due_on', '院方政策复核截止日', { type: 'date' }); catalog = this.catalogEditor(box.body, c.catalog || []); rules = this.rulesEditor(box.body, c.rules || []);
+        put('review_due_on', '院方政策复核截止日', { type: 'date' });
+        if (v2) put('excluded_items', '经独立审核的非康复费用物料编号（每行一项，可留空）', { type: 'textarea', value: (c.excluded_items || []).join('\n') });
+        box.body.append(notice(v2 ? '二版须明确各项统计口径。非康复排除仅用于没有治疗或医嘱引用的历史费用，不能排除仍关联原生治疗的物料。' : '保留一版原审核语义。需要新口径时，请从版本列表建立二版替代规则并重新独立审核。'));
+        catalog = this.catalogEditor(box.body, c.catalog || [], v2); rules = this.rulesEditor(box.body, c.rules || [], v2);
       }
       if (data) {
         for (const key of kind === 'policy' ? ['company', 'payor'] : ['company', 'practitioner']) {
@@ -177,12 +187,12 @@
       }
       const request = id(); box.body.append(button('保存本版草稿', () => this.perform(async () => {
         const content = { ...c, ...Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.input.value])), ...Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, v.get()])) };
-        if (kind === 'policy') { content.catalog = catalog(); content.rules = rules(); }
+        if (kind === 'policy') { content.catalog = catalog(); content.rules = rules(); if (v2) content.excluded_items = lines(f.excluded_items.input.value); }
         const updating = data && !copy, args = updating ? { name: data.document.name, expected_modified: data.document.modified, content } : { content, request_id: request, ...(copy ? { previous_policy: data.document.name } : {}) };
         const response = await api((updating ? 'update_' : 'create_') + kind, args); this.company = content.company; this.go(kind, response.document.name);
       }), true), button('返回档案列表', () => this.go(kind === 'policy' ? '' : 'credentials'))); this.body.replaceChildren(box.root);
     }
-    catalogEditor(parent, initial) {
+    catalogEditor(parent, initial, v2 = false) {
       const block = panel('本版治疗与标准编码映射', '目录标识用于本版规则引用；计量方式、单位换算及适用场景均须明确选择。'), list = el('div'), rows = [];
       const add = (v = {}) => {
         const wrap = el('section', 'rc-record'), f = {}, p = {}, r = { wrap, f, p };
@@ -190,6 +200,7 @@
         put('key', '目录标识', { value: v.key || 'c_' + id() });
         for (const [key, title, dt] of [['therapy_type', '原生治疗项目', 'Therapy Type'], ['item_code', '原生收费物料', 'Item'], ['code_system', '标准编码系统', 'Code System']]) { p[key] = this.picker(title, dt, v[key] || '', null, key === 'code_system' ? () => p.code_value?.set('') : null); wrap.append(p[key].wrap); }
         p.code_value = this.picker('标准编码', 'Code Value', v.code_value || '', () => ({ code_system: p.code_system.get() })); wrap.append(p.code_value.wrap);
+        if (v2) { p.source_uom = this.picker('明确的原生计费单位', 'UOM', v.source_uom || ''); wrap.append(p.source_uom.wrap); }
         put('unit', '医保计量单位'); put('unit_basis', '计量依据', { options: choices(['Session', 'Minute', 'InvoiceQuantity']) }); put('units_per_basis', '每单位依据换算医保数量', { placeholder: '按实际政策明确填写十进制值' });
         r.settings = ['Outpatient', 'Inpatient', 'Bedside'].map(x => { const f = check('目录适用：' + label(x), v.care_settings?.includes(x)); wrap.append(f.wrap); return [x, f]; });
         wrap.append(button('移除这项目录', () => { rows.splice(rows.indexOf(r), 1); wrap.remove(); })); rows.push(r); list.append(wrap);
@@ -197,12 +208,12 @@
       initial.forEach(add); block.body.append(list, button('增加目录项目', () => add())); parent.append(block.root);
       return () => rows.map(r => ({ ...Object.fromEntries(Object.entries(r.f).map(([k, v]) => [k, v.input.value])), ...Object.fromEntries(Object.entries(r.p).map(([k, v]) => [k, v.get()])), care_settings: r.settings.filter(([, f]) => f.input.checked).map(([x]) => x) }));
     }
-    rulesEditor(parent, initial) {
+    rulesEditor(parent, initial, v2 = false) {
       const block = panel('本版校验规则', '每行填写一个目录标识、资质类型或科室编号。全部阈值和周期按实际依据配置，本次拟提交服务始终参与核验。'), list = el('div'), rows = [];
       const add = (v = {}) => {
         const wrap = el('section', 'rc-record'), f = {}, r = { wrap, f }, params = el('div');
         const put = (key, title, config = {}) => { f[key] = field(title, { value: v[key] || '', ...config }); wrap.append(f[key].wrap); };
-        put('key', '规则标识', { value: v.key || 'r_' + id() }); put('title', '规则名称'); put('kind', '条件类型', { options: choices(['qualification', 'department', 'max_units', 'max_amount', 'min_gap', 'combination']) });
+        put('key', '规则标识', { value: v.key || 'r_' + id() }); put('title', '规则名称'); put('kind', '条件类型', { options: choices(['qualification', 'department', 'max_units', 'max_amount', 'min_gap', 'combination', ...(v2 ? ['order_total'] : [])]) });
         put('entries', '本规则目录标识（每行一项）', { type: 'textarea', value: (v.entries || []).join('\n') }); put('severity', '处理级别', { options: choices(['Block', 'Warn']) });
         r.stages = ['Order', 'Schedule', 'Execution', 'Billing'].map(x => { const f = check('本规则环节：' + label(x), v.stages?.includes(x)); wrap.append(f.wrap); return [x, f]; });
         const draw = p => {
@@ -214,24 +225,31 @@
             roles = ['requester', 'reviewer', 'therapist'].map(x => { const f = check('核验岗位：' + label(x), p.roles?.includes(x)); params.append(f.wrap); return [x, f]; });
             put('codes', '资质类型（每行一项）', { type: 'textarea', value: (p.codes || []).join('\n') }); put('match', '资质匹配方式', { options: choices(['All', 'Any']) });
           } else if (kind === 'department') put('departments', '允许的原生科室编号（每行一项）', { type: 'textarea', value: (p.departments || []).join('\n') });
-          else if (kind === 'min_gap') { put('minutes', '至少间隔分钟', { type: 'number' }); yesno(); }
+          else if (kind === 'order_total') put('maximum', '本医嘱计划总次数上限');
+          else if (kind === 'min_gap') { put('minutes', '至少间隔分钟', { type: 'number' }); yesno(); if (v2) put('gap_basis', '间隔起止口径', { options: choices(['StartToStart', 'EndToStart']) }); }
           else if (['max_units', 'max_amount', 'combination'].includes(kind)) {
-            put('period', '统计周期', { options: choices(['CalendarDay', 'CalendarWeek', 'CalendarMonth', 'RollingDays']) });
+            put('period', '统计周期', { options: choices(['CalendarDay', 'CalendarWeek', 'CalendarMonth', 'RollingDays', ...(v2 ? ['RollingCalendarDays'] : [])]) });
             put('time_basis', '统计时间依据', { options: choices(['Service', 'Posting']) }); yesno();
             put('week_starts_on', '自然周起点（仅自然周填写）', { options: [{ value: '', label: '请选择' }, ...[...'一二三四五六日'].map((x, i) => ({ value: String(i), label: '星期' + x }))] });
             put('days', '滚动天数（仅滚动周期填写）', { type: 'number' });
             if (kind === 'combination') put('mode', '禁止组合条件', { options: choices(['AllTogether', 'AnyPair']) });
             else put('maximum', kind === 'max_units' ? '周期医保数量上限' : '周期金额上限', { placeholder: '填写精确十进制值' });
             if (kind === 'max_amount') put('currency', '原生三位币种编号');
+            if (v2) {
+              if (kind === 'combination') put('presence_basis', '组合发生依据', { options: choices(['PerformedServices', 'GrossBilled', 'NetBilled']) });
+              else put('financial_basis', '退费是否冲减（治疗次数或分钟选不涉及财务）', { options: choices(kind === 'max_amount' ? ['GrossDebits', 'NetCharges'] : ['NotApplicable', 'GrossDebits', 'NetCharges']) });
+              if (kind === 'max_amount') put('amount_basis', '原生金额字段口径', { options: choices(['LineNetAmount', 'InsuranceAmount']) });
+            }
           }
           r.params = () => {
             const value = Object.fromEntries(Object.entries(f).map(([k, f]) => [k, f.input.value]));
             if (kind === 'qualification') return { codes: lines(value.codes), match: value.match, roles: roles.filter(([, f]) => f.input.checked).map(([x]) => x) };
             if (kind === 'department') return { departments: lines(value.departments) };
-            if (kind === 'min_gap') return { minutes: numeric(f.minutes), include_planned: bool(f.include_planned) };
+            if (kind === 'order_total') return { maximum: value.maximum };
+            if (kind === 'min_gap') return { minutes: numeric(f.minutes), include_planned: bool(f.include_planned), ...(v2 ? { gap_basis: value.gap_basis } : {}) };
             delete value.week_starts_on; delete value.days;
             if (value.period === 'CalendarWeek') value.week_starts_on = numeric(f.week_starts_on);
-            if (value.period === 'RollingDays') value.days = numeric(f.days);
+            if (['RollingDays', 'RollingCalendarDays'].includes(value.period)) value.days = numeric(f.days);
             if (f.include_planned) value.include_planned = bool(f.include_planned); return value;
           };
         };

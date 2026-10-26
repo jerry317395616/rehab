@@ -1,0 +1,109 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Check Ack",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "company",
+  "patient",
+  "fingerprint",
+  "request_key",
+  "request_digest",
+  "insurance_check",
+  "confirmed_by",
+  "confirmed_at",
+  "reason",
+  "identity_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "fingerprint",
+   "label": "当前依据身份",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "实际请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "insurance_check",
+   "label": "原始提示回执",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Insurance Check",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "confirmed_by",
+   "label": "实际确认人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "confirmed_at",
+   "label": "实际确认时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "已阅读风险的实际说明",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "identity_key",
+   "label": "每回执每确认人唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

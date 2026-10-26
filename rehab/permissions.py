@@ -6,7 +6,7 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 def validate_share(doc, method=None):
     if doc.get('share_doctype') in ('Rehab Funding Control','Rehab Funding Binding','Rehab Funding Allocation','Rehab Funding Event'):
         frappe.throw('支付分类、机构管控及实际服务分配只按当前原生来源权限访问，不能分享。',frappe.PermissionError)
-    if doc.get('share_doctype') in ('Rehab Insurance Posting','Rehab Insurance Reservation','Rehab Insurance Reservation Event','Rehab Insurance History','Rehab Insurance Repricing'):
+    if doc.get('share_doctype') in ('Rehab Insurance Posting','Rehab Insurance Reservation','Rehab Insurance Reservation Event','Rehab Insurance History','Rehab Insurance Repricing','Rehab Insurance Check','Rehab Insurance Check Ack'):
         frappe.throw('保障过账回执仅按当前原始财务来源权限访问，不能分享。',frappe.PermissionError)
     if doc.get('share_doctype')=='Rehab Insurance Coverage Link':
         frappe.throw('项目保障关联仅通过受控入口按当前原生来源权限访问，不能额外分享。',frappe.PermissionError)
