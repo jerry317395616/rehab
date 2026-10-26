@@ -163,8 +163,8 @@ doc_events = {
     },
     "Journal Entry": {"before_validate":"rehab.billing_returns.classify_native_insurance_credit"},
     "Sales Invoice": {
-        "before_validate": "rehab.billing_returns.normalize_original_insurance",
-        "validate": ["rehab.guards.validate_sales_invoice","rehab.billing_returns.calculate_return_totals"],
+        "before_validate": ["rehab.billing_returns.normalize_original_insurance","rehab.insurance_pricing.prepare_return_prices"],
+        "validate": ["rehab.guards.validate_sales_invoice","rehab.billing_returns.calculate_return_totals","rehab.insurance_pricing.canonical_money","rehab.insurance_pricing.validate_reserved_prices"],
         "before_submit": ["rehab.guards.validate_sales_invoice","rehab.billing_returns.prepare_native_return"],
         "on_submit": "rehab.billing_returns.refresh_native_return_markers",
         "on_cancel": "rehab.billing_returns.refresh_native_return_markers",

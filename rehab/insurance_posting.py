@@ -12,6 +12,7 @@ from frappe.model import get_permitted_fields
 from rehab.insurance_posting_rules import RECEIPT,COUNTERS,stored,transition,delta,number
 from rehab.patient_portal_rules import canonical,digest
 from rehab.protocol_api import checked
+from rehab.insurance_coverage_rules import exact
 from rehab.screening_rules import screening_operation
 
 _scope=ContextVar('rehab_insurance_posting',default=None)
@@ -80,6 +81,7 @@ def prepare(ctx):
     ctx.prepared=True
 
 
+@exact
 def update(coverage,qty,amount):
     ctx=_scope.get()
     if not ctx:frappe.throw('康复保障计数仅能随真实发票提交、退费或取消事务更新，不能直接增减。',frappe.PermissionError)
@@ -95,17 +97,21 @@ def update(coverage,qty,amount):
     # Native ORM instances may contain an old snapshot. Only this locking/current
     # SQL source and exact saved invoice values participate in the increment.
     coverage.db_set(changed)
-    journal=insurance_transfer(ctx.document.name,row['name'],ctx.header['company'],(1,) if ctx.action=='Submit' else (2,))
+    journal=insurance_transfer(ctx.document.name,row['name'],ctx.header['company'],(1,) if ctx.action=='Submit' else (2,),expected_amount=row['insurance_coverage_amount'] if ctx.action=='Submit' else None)
     ctx.consumed.append(dict(row=row['name'],coverage=coverage.name,delta_qty=number(q),delta_amount=number(a),journal_entry=journal))
 
 
-def insurance_transfer(invoice,line,company,states):
+@exact
+def insurance_transfer(invoice,line,company,states,expected_amount=None):
     needed={'name','company','docstatus','accounts'}
-    child={'parent','reference_type','reference_name','reference_detail_no'}
+    child={'parent','reference_type','reference_name','reference_detail_no','debit_in_account_currency','credit_in_account_currency'}
     allowed=set(get_permitted_fields('Journal Entry Account',parenttype='Journal Entry',user=frappe.session.user,permission_type='read'))
     if not fields_allowed('Journal Entry',needed) or not child.issubset(allowed):frappe.throw('保障过账须能核对实际保险转账凭证及明细。',frappe.PermissionError)
     found=frappe.db.sql('select distinct a.parent from `tabJournal Entry Account` a join `tabJournal Entry` p on p.name=a.parent where p.company=%s and p.docstatus in %s and a.reference_type=%s and a.reference_name=%s and a.reference_detail_no=%s for update nowait',(company,tuple(states),'Sales Invoice',invoice,line))
     if len(found)!=1 or not visible_current('Journal Entry',found[0][0]):frappe.throw('实际保险转账凭证缺失、不唯一或当前不可读。')
+    if expected_amount is not None:
+        amounts=frappe.db.sql('select cast(debit_in_account_currency as char),cast(credit_in_account_currency as char) from `tabJournal Entry Account` where parent=%s and reference_type=%s and reference_name=%s and reference_detail_no=%s for update nowait',(found[0][0],'Sales Invoice',invoice,line))
+        if len(amounts)!=1 or checked(stored,amounts[0][1])-checked(stored,amounts[0][0])!=checked(stored,expected_amount):frappe.throw('保险明细金额与实际保险转账不一致，整笔过账已回滚。')
     return found[0][0]
 
 
@@ -123,7 +129,8 @@ def finish(ctx):
         results.append(dict(coverage=name,billing_uom=pool['value']['billing_uom'],currency=pool['value']['currency'],delta_qty=pool['delta_qty'],delta_amount=pool['delta_amount'],before={k:pool['before'][k] for k in ('qty_invoiced','coverage_amount_invoiced','status')},after=pool['expected'],before_ledger_digest=pool['before_ledger_digest'],after_ledger_digest=digest([after,evidence])))
     from rehab.insurance_reservation import apply_posting
     apply_posting(ctx)
-    payload=dict(schema='rehab-insurance-posting-v1',invoice=header,action=ctx.action,actor=frappe.session.user,invoice_facts_digest=digest([header,rows]),pools=results,lines=ctx.consumed,cancel_reason=cancel_reason.get() if ctx.action=='Cancel' else None,medical_policy_authorized=False,clinical_execution_authorized=False)
+    from rehab.insurance_pricing import posting_prices
+    payload=dict(schema='rehab-insurance-posting-v1',invoice=header,action=ctx.action,actor=frappe.session.user,invoice_facts_digest=digest([header,rows]),pools=results,lines=ctx.consumed,pricing=posting_prices(ctx.document),cancel_reason=cancel_reason.get() if ctx.action=='Cancel' else None,medical_policy_authorized=False,clinical_execution_authorized=False)
     with screening_operation('insurance-posting'):
         for name in sorted(ctx.pools):
             frappe.get_doc(dict(doctype=RECEIPT,invoice=ctx.document.name,coverage=name,company=header['company'],patient=header['patient'],action=ctx.action,actor=frappe.session.user,posted_at=now_datetime(),posting_key=digest([ctx.document.name,ctx.action,name]),payload_json=canonical(payload),payload_digest=digest(payload))).insert(ignore_permissions=True)
@@ -170,13 +177,19 @@ def run(document,call):
 
 
 class InvoicePostingMixin:
-    def _save(self,*args,**kwargs):return run(self,lambda:super(InvoicePostingMixin,self)._save(*args,**kwargs))
-    def insert(self,*args,**kwargs):return run(self,lambda:super(InvoicePostingMixin,self).insert(*args,**kwargs))
+    def _save(self,*args,**kwargs):
+        from rehab.insurance_pricing import pricing_scope
+        with pricing_scope(self):return run(self,lambda:super(InvoicePostingMixin,self)._save(*args,**kwargs))
+    def insert(self,*args,**kwargs):
+        from rehab.insurance_pricing import pricing_scope
+        with pricing_scope(self):return run(self,lambda:super(InvoicePostingMixin,self).insert(*args,**kwargs))
 
 
 class CoveragePostingMixin:
     def validate(self):
         super().validate()
+        from rehab.insurance_pricing import normalize_new_coverage
+        normalize_new_coverage(self)
         self._protect_managed_usage()
     def before_update_after_submit(self):
         inherited=getattr(super(),'before_update_after_submit',None)

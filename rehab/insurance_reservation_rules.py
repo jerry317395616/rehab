@@ -1,23 +1,11 @@
 """Treatment quota is distinct from native billed usage and clinical approval."""
 from decimal import Decimal
 from rehab.insurance_coverage_rules import exact,decimal,number,balance
-from rehab.insurance_posting_rules import stored
 
 RESERVATION='Rehab Insurance Reservation'
 EVENT='Rehab Insurance Reservation Event'
 MAX_HOLDS=5000
 TASK_FIELDS=('name','rehab_order','patient','company','therapy_type','assigned_to','starts_at','ends_at')
-
-
-@exact
-def quote(counters):
-    balance(counters)
-    # Existing structured therapy billing charges exactly one native stock unit
-    # for one actual session. No guessed session/UOM conversion or FX.
-    rate=decimal(counters['price_list_rate']);discount=decimal(counters['discount']);coverage=decimal(counters['coverage'])
-    amount=stored(rate*(Decimal(100)-discount)/100*coverage/100)
-    if amount<=0:raise ValueError('实际保障参数不能形成正数的单次医保预留金额。')
-    return dict(qty='1',coverage_amount=number(amount))
 
 
 @exact

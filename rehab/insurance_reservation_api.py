@@ -11,7 +11,8 @@ from rehab.insurance_sources import require_staff,own_fields,deny
 from rehab.insurance_coverage_api import read as read_link
 from rehab.insurance_current import current_sources,read_doc
 from rehab.insurance_ledger_sources import read_pool
-from rehab.insurance_reservation_rules import RESERVATION,EVENT,TASK_FIELDS,quote
+from rehab.insurance_reservation_rules import RESERVATION,EVENT,TASK_FIELDS
+from rehab.insurance_pricing import native_quote
 from rehab.insurance_reservation_models import STATE_FIELDS,state
 from rehab.insurance_reservation import by_task,holds,pool_budget,raw_pool,resolve_link,snapshot,persist,assert_task
 from rehab.insurance_coverage_sources import read_native
@@ -84,7 +85,8 @@ def reserve(task,expected_task_modified,coverage_link,reason,confirmed=False):
             if old.status!='Released':frappe.throw('原保障池尚有有效预留或收费，不能直接换池。')
         before,rows=read_pool(value,current=True)
         if not before['reconciled']:frappe.throw('当前共享池收费台账与计数不一致，不能预留。')
-        amount=checked(quote,{k:source[k] for k in ('status','qty','qty_invoiced','coverage_amount','coverage_amount_invoiced','coverage','discount','price_list_rate','amount','patient_payable')})
+        pricing=native_quote(source,value['billing_uom'],value['currency'])
+        amount=dict(qty=pricing['row']['qty'],coverage_amount=pricing['row']['insurance_coverage_amount'])
         old=by_task(task.name,True)
         if old and old.status=='Settled':frappe.throw('任务已结转实际收费，不能再次预留。')
         if old and old.status=='Held':
@@ -93,7 +95,7 @@ def reserve(task,expected_task_modified,coverage_link,reason,confirmed=False):
             assert_task(task);return dict(reservation=project(old),already_held=True,medical_policy_authorized=False,clinical_execution_authorized=False)
         proposed=dict(name=old.name if old else '__new__'+task.name,task=task.name,**amount)
         pool_budget(source,[*holds(source['name']),proposed])
-        content=dict(schema='rehab-insurance-reservation-v1',task=snapshot(task),stable=stable,evidence=evidence,reason=reason,episode={k:json.loads(read_doc('Rehab Insurance Case',link.insurance_case).content_json)[k] for k in ('episode_type','episode')})
+        content=dict(schema='rehab-insurance-reservation-v2',task=snapshot(task),stable=stable,evidence=evidence,pricing=pricing,reason=reason,episode={k:json.loads(read_doc('Rehab Insurance Case',link.insurance_case).content_json)[k] for k in ('episode_type','episode')})
         before_state=state(old) if old else None
         d=old or frappe.get_doc(dict(doctype=RESERVATION,task=task.name,company=task.company,patient=task.patient,rehab_order=task.rehab_order,revision=0))
         d.update(dict(insurance_case=link.insurance_case,coverage_link=link.name,coverage=source['name'],**amount,currency=value['currency'],billing_uom=value['billing_uom'],created_by=frappe.session.user,created_at=now_datetime()))

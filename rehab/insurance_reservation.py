@@ -6,7 +6,7 @@ from rehab.insurance_current import current_sources,read_doc,read_all,remember_s
 from rehab.insurance_coverage_sources import collect,read_native,FIELDS,NUMBERS
 from rehab.insurance_coverage_rules import normalize_link,family
 from rehab.insurance_case_rules import select_version
-from rehab.insurance_reservation_rules import RESERVATION,EVENT,MAX_HOLDS,TASK_FIELDS,quote,capacity
+from rehab.insurance_reservation_rules import RESERVATION,EVENT,MAX_HOLDS,TASK_FIELDS,capacity
 from rehab.insurance_reservation_models import state
 from rehab.insurance_posting_rules import COUNTERS,stored
 from rehab.patient_portal_rules import canonical,digest
@@ -93,6 +93,8 @@ def assert_task(task):
     if d.status!='Held' or snapshot(task)!=json.loads(d.content_json)['task']:frappe.throw('本任务尚无与当前排程一致的有效医保额度预留，须先重新核对。')
     value=json.loads(d.content_json);source=raw_pool(d.coverage)
     verify_evidence(value['evidence'],str(task.starts_at)[:10]);pool_budget(source)
+    from rehab.insurance_pricing import verify_hold_pricing
+    verify_hold_pricing(d,source)
 
 
 def task_change(doc,method=None):
