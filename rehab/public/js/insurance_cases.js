@@ -21,7 +21,8 @@
         if(options.can_create)bar.append(button('新建机构适用版本',()=>this.go('new-scope')),button('登记本次资费分类',()=>this.go('new-case')));
         this.root.prepend(bar,notice('此入口记录院方核对的适用范围、资费分类和项目保障关联。项目关联内可核对实际任务的额度预留、计价及收费台账；完整诊疗合规与医保联网审批仍需另行核验。'));
         const [,view,name]=frappe.get_route();
-        if((view||'').startsWith('funding-')){if(!this.funding)this.funding=new window.RehabFunding(this);await this.funding.show(view,name,seq);}
+        if(view==='history-record'){if(!this.history)this.history=new window.RehabInsuranceHistory(this);await this.history.show(name,seq);}
+        else if((view||'').startsWith('funding-')){if(!this.funding)this.funding=new window.RehabFunding(this);await this.funding.show(view,name,seq);}
         else if(['coverage','coverage-record','new-coverage'].includes(view)){if(!this.coverage)this.coverage=new window.RehabInsuranceCoverage(this);await this.coverage.show(view,name,seq);}
         else if(view==='new-scope'||view==='new-case'){if(!options.can_create)throw Error('当前岗位不能登记配置草稿。');this.editor(view==='new-scope'?'scope':'case');}
         else if(view==='scope'||view==='case')await this.detail(view,name,seq);

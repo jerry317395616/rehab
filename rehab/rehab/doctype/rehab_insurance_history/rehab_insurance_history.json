@@ -1,0 +1,144 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance History",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "company",
+  "patient",
+  "source_kind",
+  "source_name",
+  "captured_by",
+  "captured_at",
+  "source_complete",
+  "counts_json",
+  "history_json",
+  "history_digest",
+  "evidence_json",
+  "evidence_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Patient",
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_kind",
+   "label": "实际来源类型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "task\nsession\ninvoice",
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_name",
+   "label": "实际来源编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "captured_by",
+   "label": "实际采集人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "captured_at",
+   "label": "实际采集时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_complete",
+   "label": "来源关联结构完整",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "reqd": 0
+  },
+  {
+   "fieldname": "counts_json",
+   "label": "封存计数",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "history_json",
+   "label": "封存分类历史",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "history_digest",
+   "label": "历史摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "evidence_json",
+   "label": "原始完整来源证据",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "evidence_digest",
+   "label": "来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "原请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}
