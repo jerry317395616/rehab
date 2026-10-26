@@ -57,7 +57,8 @@
     }
     async show() {
       const options={...(frappe.route_options||{})},patient=this.C.patientContext('rehab-assessments');
-      if(frappe.route_options){delete frappe.route_options.task;delete frappe.route_options.assign_assessment;if(!Object.keys(frappe.route_options).length)frappe.route_options=null;}
+      if(frappe.route_options){delete frappe.route_options.task;delete frappe.route_options.assign_assessment;delete frappe.route_options.course_node_stage;if(!Object.keys(frappe.route_options).length)frappe.route_options=null;}
+      if(['Initial','Interim','Final'].includes(options.course_node_stage)){this.stage=options.course_node_stage;this.stageControl.input.value=this.stage;}
       if(patient && patient!==this.patient_filter.get()){
         if(!await this.canLeave())return;
         await this.patient_filter.control.set_value(patient);this.scope='visible';this.scopeControl.input.value=this.scope;this.view='all';this.viewControl.input.value='all';
