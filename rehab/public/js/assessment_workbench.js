@@ -124,7 +124,7 @@
       return new Promise(resolve=>{
         let resolved=false;const done=v=>{if(!resolved){resolved=true;resolve(v);}};
         const d=new frappe.ui.Dialog({title:'当前评估有未保存修改',fields:[{fieldtype:'HTML',fieldname:'message',options:'<p>可以先保存草稿，再切换任务；也可以继续编辑。</p>'}],
-          primary_action_label:'保存并切换',primary_action:async()=>{d.get_primary_btn().prop('disabled',true);const ok=await this.save(false);d.get_primary_btn().prop('disabled',false);if(ok){done(true);d.hide();}},
+          primary_action_label:'保存并切换',primary_action:async()=>{d.get_primary_btn().prop('disabled',true);const ok=await this.save(false);d.get_primary_btn().prop('disabled',false);if(ok&&!this.dirty){done(true);d.hide();}},
           secondary_action_label:'放弃本次修改',secondary_action:()=>{this.dirty=false;done(true);d.hide();}});
         d.$wrapper.on('hidden.bs.modal',()=>done(false));d.show();
       });
@@ -286,7 +286,7 @@
       await patient.ready;dialog.show();if(patient.get())await this.assignmentOptions(dialog);
     }
     async assignmentOptions(dialog){
-      const a=dialog.aw,patient=a.patient.get();if(!patient){a.notice.replaceChildren(this.C.notice('请先选择患者。',true));return;}const token=++a.loading;
+      const a=dialog.aw,patient=a.patient.get();if(a.submitting)return;if(!patient){a.notice.replaceChildren(this.C.notice('请先选择患者。',true));return;}const token=++a.loading;
       a.notice.replaceChildren(this.C.notice('正在读取可用量表、就诊和人员…'));
       try{const data=await this.call('get_assignment_context',{patient});if(token!==a.loading)return;if(a.patient.get()!==patient){a.notice.replaceChildren(this.C.notice('患者已改变，请重新读取当前患者的量表与人员。'));return;}a.data=data;a.loadedPatient=patient;a.request=null;a.fieldsBody.replaceChildren();a.notice.replaceChildren();
         const choices=(rows,label)=>[{value:'',label},...rows.map(r=>({value:r.name,label:r.name}))],grid=this.el('div','aw-assignment-grid');
@@ -318,10 +318,10 @@
         if(!args.company||!args.department||!args.due_date)throw Error('请填写机构、科室和截止日期。');if(!args.assignments.length||args.assignments.length>30)throw Error('每次请选择1至30个量表。');if(args.assignments.some(r=>!r.assignee))throw Error('请为每个已选量表指定执行人。');
         const episode=a.data.episodes.find(e=>e.key===f.episode.input.value);if(episode){if(episode.company!==args.company)throw Error('就诊机构与所选机构不一致。');args[episode.kind==='Inpatient Record'?'inpatient_record':'patient_encounter']=episode.name;}
         if(args.care_setting!=='Outpatient'&&!args.inpatient_record)throw Error('请选择患者当前的住院记录。');
-        const fingerprint=JSON.stringify(args);if(a.request?.fingerprint!==fingerprint)a.request={fingerprint,id:crypto.randomUUID()};args.request_id=a.request.id;a.submitting=true;dialog.get_primary_btn().prop('disabled',true);a.notice.replaceChildren(this.C.notice('正在创建评估任务…'));
+        const fingerprint=JSON.stringify(args);if(a.request?.fingerprint!==fingerprint)a.request={fingerprint,id:crypto.randomUUID()};args.request_id=a.request.id;a.submitting=true;dialog.get_primary_btn().prop('disabled',true);a.controls=[...a.body.querySelectorAll('button,input,textarea,select')].map(e=>[e,e.disabled]);for(const[e]of a.controls)e.disabled=true;a.notice.replaceChildren(this.C.notice('正在创建评估任务…'));
         const result=await this.call('assign',args);a.dirty=false;a.closing=true;dialog.hide();frappe.show_alert({message:`已安排 ${result.tasks.length} 项评估${result.reused?'（恢复上次结果）':''}`,indicator:'green'});
         this.scope='visible';this.scopeControl.input.value=this.scope;this.view='pending';this.viewControl.input.value=this.view;this.searchControl.input.value='';this.stageControl.input.value='';await this.patient_filter.control.set_value(args.patient);await this.companyControl.control.set_value('');await this.departmentControl.control.set_value('');this.page_number=1;this.expandedPatient=args.patient;await this.loadQueue();
-      }catch(e){a.notice.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}finally{a.submitting=false;dialog.get_primary_btn().prop('disabled',false);}
+      }catch(e){a.notice.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}finally{a.submitting=false;for(const[e,disabled]of a.controls||[])e.disabled=disabled;a.controls=[];dialog.get_primary_btn().prop('disabled',false);}
     }
   }
   window.RehabAssessmentWorkbench=AssessmentWorkbench;
