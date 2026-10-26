@@ -1,0 +1,152 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Repricing",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "task",
+  "reservation",
+  "company",
+  "patient",
+  "requester",
+  "reviewer",
+  "status",
+  "reason",
+  "review_note",
+  "reviewed_by",
+  "reviewed_at",
+  "request_key",
+  "content_json",
+  "content_digest",
+  "resolution_json",
+  "resolution_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "task",
+   "label": "实际治疗任务",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reservation",
+   "label": "原实际预留",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "requester",
+   "label": "实际申请人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定独立核价人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "审核状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Pending Review\nApproved\nRejected",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "实际核价申请依据",
+   "fieldtype": "Small Text",
+   "ignore_xss_filter": 1,
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "独立审核依据",
+   "fieldtype": "Small Text",
+   "ignore_xss_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "实际审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "实际审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "核价请求唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "冻结核价申请",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "申请摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "resolution_json",
+   "label": "冻结审核回执",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "resolution_digest",
+   "label": "审核回执摘要",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

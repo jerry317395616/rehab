@@ -129,7 +129,7 @@ def get_queue(search='',view='all',company='',department='',page=1):
 
 
 def encounter_context(person, selection='current'):
-    options=[];current=person.get('inpatient_record');selected=None
+    options=[];current=person.get('inpatient_record') if fields_allowed('Patient',{'inpatient_record'}) else None;selected=None
     if allowed('Inpatient Record',IP_FIELDS):
         for r in frappe.get_list('Inpatient Record',filters={'patient':person.name,'docstatus':['!=',2]},fields=['name',*sorted(IP_FIELDS-{'patient'})],order_by='admitted_datetime desc,creation desc',limit_page_length=100):
             options.append(dict(key='ip:'+r.name,name=r.name,kind='Inpatient Record',company=r.company,department=r.medical_department,status=r.status,
@@ -240,7 +240,7 @@ def get_workspace(patient,encounter='current'):
     assessments,_=rows_for(person,None,'assessments',{'docstatus':1,'status':'Completed'},limit=1,order='submitted_at desc, name desc')
     allergy=person.get('allergies') if fields_allowed('Patient',{'allergies'}) and frappe.get_meta('Patient').has_field('allergies') else None
     allergy=dict(state='recorded',text=str(allergy)) if isinstance(allergy,str) and allergy.strip() else dict(state='unverified',text='待核实')
-    return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex'),age=age(person.get('dob'))),
+    return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex') if fields_allowed('Patient',{'sex'}) else None,age=age(person.get('dob')) if fields_allowed('Patient',{'dob'}) else None),
         encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',metrics=metrics,todo=todo[:100],todo_truncated=len(todo)>100,
         recent=recent[:6],latest_assessment=assessments[0] if assessments else None,allergy=allergy,date=day,timezone=get_system_timezone(),
         capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create')),can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles())))

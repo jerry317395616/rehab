@@ -58,7 +58,7 @@
    "label": "实际状态转换",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "Hold\nRelease\nSettle\nRestore",
+   "options": "Hold\nRelease\nSettle\nRestore\nReprice",
    "reqd": 1
   },
   {

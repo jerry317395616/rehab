@@ -48,7 +48,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
-    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event')},
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event','Rehab Insurance Repricing')},
     'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_query',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Scope','Rehab Insurance Case')},
@@ -102,7 +102,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
-    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event')},
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Reservation','Rehab Insurance Reservation Event','Rehab Insurance Repricing')},
     'Rehab Insurance Posting':'rehab.insurance_sources.no_generic_permission',
     'Rehab Insurance Coverage Link':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Scope','Rehab Insurance Case')},
