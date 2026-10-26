@@ -7,6 +7,7 @@
  "standard": 1,
  "header_icon": "heart-pulse",
  "items": [
+  {"type":"Link","label":"康复AI助手","link_type":"Page","link_to":"rehab-assistant","icon":"message-circle","is_default_module":1},
   {"type": "Link", "label": "康复工作台", "link_type": "Page", "link_to": "rehab-workbench", "icon": "house", "is_default_module": 1},
   {"type": "Link", "label": "康复业务总览", "link_type": "Workspace", "link_to": "Rehab Overview", "icon": "chart-no-axes-combined", "is_default_module": 1},
   {"label": "患者中心", "type": "Link", "link_type": "Page", "link_to": "rehab-patients", "child": 0, "is_default_module": 1},

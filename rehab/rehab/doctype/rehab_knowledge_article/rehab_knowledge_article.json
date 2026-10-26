@@ -134,7 +134,7 @@
    "fieldtype": "Code",
    "read_only": 1,
    "options": "JSON",
-   "reqd": 1,
+   "reqd": 0,
    "hidden": 1
   },
   {

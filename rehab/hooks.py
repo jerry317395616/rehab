@@ -11,7 +11,7 @@ auth_hooks = ["rehab.patient_portal_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
-app_include_js=['/assets/rehab/js/insurance_action_ui.js']
+app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js']
 extend_doctype_class = {
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
@@ -54,6 +54,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab AI Policy','Rehab AI Session','Rehab AI Turn','Rehab AI Event')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Economics Policy','Rehab Economics Close','Rehab Economics Event')},
     'Rehab Insurance Audit Access':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Enforcement','Rehab Insurance Action Check','Rehab Insurance Action Ack','Rehab Insurance Action Use')},
@@ -114,6 +115,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab AI Policy','Rehab AI Session','Rehab AI Turn','Rehab AI Event')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Economics Policy','Rehab Economics Close','Rehab Economics Event')},
     'Rehab Insurance Audit Access':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Enforcement','Rehab Insurance Action Check','Rehab Insurance Action Ack','Rehab Insurance Action Use')},

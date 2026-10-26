@@ -1,0 +1,198 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab AI Turn",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "company",
+  "created_by",
+  "request_key",
+  "request_digest",
+  "session",
+  "sequence",
+  "sequence_key",
+  "status",
+  "question",
+  "data_consent",
+  "consent_json",
+  "consent_digest",
+  "policy",
+  "source_json",
+  "source_digest",
+  "answer_json",
+  "answer_digest",
+  "run_key",
+  "started_at",
+  "completed_at",
+  "error_code",
+  "feedback",
+  "feedback_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "created_by",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "request_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "request_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "session",
+   "label": "session",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab AI Session",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "sequence",
+   "label": "sequence",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sequence_key",
+   "label": "sequence_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Queued\nRunning\nReady\nDeclined\nFailed\nStale\nCancelled",
+   "reqd": 1
+  },
+  {
+   "fieldname": "question",
+   "label": "question",
+   "fieldtype": "Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "data_consent",
+   "label": "data_consent",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "consent_json",
+   "label": "consent_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "consent_digest",
+   "label": "consent_digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "policy",
+   "label": "policy",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab AI Policy"
+  },
+  {
+   "fieldname": "source_json",
+   "label": "source_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "source_digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "answer_json",
+   "label": "answer_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "answer_digest",
+   "label": "answer_digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "run_key",
+   "label": "run_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "started_at",
+   "label": "started_at",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "completed_at",
+   "label": "completed_at",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_code",
+   "label": "error_code",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "feedback",
+   "label": "feedback",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Helpful\nUnhelpful"
+  },
+  {
+   "fieldname": "feedback_note",
+   "label": "feedback_note",
+   "fieldtype": "Code",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

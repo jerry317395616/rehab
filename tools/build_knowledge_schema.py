@@ -25,7 +25,7 @@ write('Rehab Knowledge Article',[
     f('title','知识标题',reqd=1,in_list_view=1,length=200),f('company','机构','Link','Company',reqd=1),f('family','知识系列',reqd=1),
     f('version','版本','Int',reqd=1),f('version_key','版本唯一键',unique=1,hidden=1),f('status','状态','Select','Draft\nIn Review\nPublished\nSuperseded\nWithdrawn\nDiscarded',in_list_view=1),
     f('audience','用途','Select','Professional\nEducation',reqd=1),f('category','分类',reqd=1),f('impairment','功能障碍分类'),f('public_access','允许患者公开页展示','Check'),
-    f('review_due_on','复审日期','Date',reqd=1),f('content_json','完整内容及权属说明','Code','JSON',reqd=1,hidden=1),f('content_digest','内容摘要',hidden=1),
+    f('review_due_on','复审日期','Date',reqd=1),f('content_json','完整内容及权属说明','Code','JSON',reqd=0,hidden=1),f('content_digest','内容摘要',hidden=1),
     f('search_text','检索正文','Code',hidden=1),f('media','内容使用的素材','Table','Rehab Knowledge Media Link'),
     f('created_by','本版作者','Link','User',reqd=1),f('last_edited_by','最近编辑人','Link','User',reqd=1),f('last_edited_at','最近编辑时间','Datetime'),
     f('reviewer','指定临床审核人','Link','User'),f('submitted_at','送审时间','Datetime'),
