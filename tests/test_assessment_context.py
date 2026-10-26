@@ -1,0 +1,102 @@
+"""Assessment dates must respect real episode boundaries and hospital clock."""
+import importlib.util
+from datetime import datetime
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+
+class Record(dict):
+    __getattr__ = dict.get
+    __setattr__ = dict.__setitem__
+
+
+class AssessmentContextTests(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 10, 26, 12)
+        self.ip = Record(name='IP', patient='P', company='C', docstatus=0, status='Admitted',
+                         admitted_datetime='2026-10-20 08:00:00', discharge_datetime=None)
+        self.pe = Record(name='PE', patient='P', company='C', docstatus=0, encounter_date='2026-10-26')
+        self.visible = True
+        f = types.ModuleType('frappe');f.PermissionError = PermissionError
+        def throw(message, error=ValueError): raise error(message)
+        f.throw = throw;f.get_doc = lambda dt, name: self.ip if dt == 'Inpatient Record' else self.pe
+        f.db = types.SimpleNamespace(get_value=lambda *args: 'IP')
+        u = types.ModuleType('frappe.utils');u.now_datetime = lambda: self.now
+        u.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(value)
+        u.getdate = lambda value: value.date() if isinstance(value, datetime) else datetime.fromisoformat(value).date()
+        a = types.ModuleType('rehab.assessment_api');a._visible_link = lambda *args: self.visible
+        p = types.ModuleType('rehab.protocol_permissions');p.fields_allowed = lambda *args: self.visible
+        self.modules = {'frappe': f, 'frappe.utils': u, 'rehab.assessment_api': a, 'rehab.protocol_permissions': p}
+        spec = importlib.util.spec_from_file_location('_assessment_context_test', Path(__file__).parents[1]/'rehab/assessment_context.py')
+        self.rules = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, self.modules):spec.loader.exec_module(self.rules)
+        self.task = Record(patient='P', company='C', care_setting='Inpatient', inpatient_record='IP',
+                           assessed_at='2026-10-26 11:00:00', context_schema=self.rules.SCHEMA)
+
+    def binding(self, **kwargs):
+        values = dict(patient='P', company='C', care_setting='Inpatient', inpatient_record='IP', assigning=True)
+        values.update(kwargs)
+        with patch.dict(sys.modules, self.modules):self.rules.validate_binding(**values)
+
+    def test_valid_current_admission(self):self.binding()
+
+    def test_patient_and_company_must_match(self):
+        for field in ('patient', 'company'):
+            with self.subTest(field=field),self.assertRaises(ValueError):self.binding(**{field:'OTHER'})
+
+    def test_assignment_requires_active_current_admission(self):
+        self.ip.status='Discharged'
+        with self.assertRaises(ValueError):self.binding()
+
+    def test_hidden_episode_cannot_be_bound(self):
+        self.visible=False
+        with self.assertRaises(PermissionError):self.binding()
+
+    def test_ambiguous_or_wrong_care_setting_rejected(self):
+        for change in ({'patient_encounter':'PE'}, {'care_setting':'Outpatient'}):
+            with self.subTest(change=change),self.assertRaises(ValueError):self.binding(**change)
+
+    def test_outpatient_binding(self):self.binding(care_setting='Outpatient',inpatient_record=None,patient_encounter='PE')
+
+    def test_exact_admission_time_allowed(self):
+        self.task.assessed_at=self.ip.admitted_datetime;self.rules.validate_time(self.task,require=True)
+
+    def test_before_admission_and_future_are_rejected(self):
+        for time in ('2026-10-20 07:59:59','2026-10-26 12:00:01'):
+            self.task.assessed_at=time
+            with self.subTest(time=time),self.assertRaises(ValueError):self.rules.validate_time(self.task)
+
+    def test_late_entry_for_discharge_remains_inside_episode(self):
+        self.ip.update(status='Discharged',discharge_datetime='2026-10-25 14:00:00')
+        self.task.assessed_at='2026-10-25 13:59:59';self.rules.validate_time(self.task)
+        self.task.assessed_at='2026-10-25 14:00:01'
+        with self.assertRaises(ValueError):self.rules.validate_time(self.task)
+
+    def test_missing_actual_discharge_time_does_not_assume_a_bound(self):
+        self.ip.status='Discharged'
+        with self.assertRaises(ValueError):self.rules.validate_time(self.task)
+
+    def test_outpatient_actual_day_matches_encounter(self):
+        self.task.update(inpatient_record=None,patient_encounter='PE');self.rules.validate_time(self.task)
+        self.task.assessed_at='2026-10-25 12:00:00'
+        with self.assertRaises(ValueError):self.rules.validate_time(self.task)
+
+    def test_invalid_and_offset_datetimes_are_rejected(self):
+        for time in ('nonsense','2026-10-26 10:00:00+04:00'):
+            self.task.assessed_at=time
+            with self.subTest(time=time),self.assertRaises(ValueError):self.rules.validate_time(self.task)
+
+    def test_draft_can_be_partial_but_actual_time_required_for_new_submission(self):
+        self.task.assessed_at=None;self.rules.validate_time(self.task)
+        with self.assertRaises(ValueError):self.rules.validate_time(self.task,require=True)
+
+    def test_historical_records_do_not_receive_an_invented_actual_time(self):
+        self.task.update(context_schema=None,assessed_at=None,inpatient_record=None)
+        with patch.dict(sys.modules,self.modules):self.rules.validate_document(self.task,'submit')
+        self.assertIsNone(self.task.assessed_at)
+
+
+if __name__=='__main__':unittest.main()

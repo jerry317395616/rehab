@@ -335,11 +335,20 @@ def _assessment(node,name,course,earliest,complete):
         return {}
     from rehab.assessment_api import _read_task
     task=_read_task(name,lock=True)
+    from rehab.protocol_permissions import fields_allowed
+    if not fields_allowed('Rehab Assessment Task',{'inpatient_record','patient_encounter','assessed_at'}):
+        frappe.throw('缺少评估就诊关联或实际时间的读取权限，不能核对节点来源。',frappe.PermissionError)
     if task.patient!=course.patient or task.company!=course.company or task.stage!=node.stage:
         frappe.throw('所选量表的患者、机构或初中末阶段与节点不一致。')
     if node.assessment_template and task.assessment_template!=node.assessment_template:frappe.throw('所选量表不符合该节点的必需量表设置。')
     if task.status!='Completed' or task.docstatus!=1 or not task.submitted_at or get_datetime(task.submitted_at)<earliest:
         frappe.throw('须使用到达本节点后已提交归档的量表评估。')
+    if task.get('inpatient_record'):
+        if not fields_allowed('Rehab Order',{'inpatient_record'}):frappe.throw('缺少医嘱住院关联读取权限。',frappe.PermissionError)
+        if frappe.db.get_value('Rehab Order',course.rehab_order,'inpatient_record')!=task.inpatient_record:
+            frappe.throw('量表评估与疗程医嘱须关联同一次住院。')
+    if task.get('assessed_at') and get_datetime(task.assessed_at)<earliest:
+        frappe.throw('量表实际评估时间早于本节点，不能仅以较晚的归档时间作为节点评估。')
     return {key:task.get(key) for key in ('name','assessment_template','template_digest','stage','total_score','scale_min','scale_max','conclusion','recommendations','submitted_by','submitted_at')}
 
 
