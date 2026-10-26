@@ -247,6 +247,12 @@ def export_workload(start_date,end_date,period="day",dimensions=None,company=Non
     labels={"completed_by":"实际执行人","therapy_type":"治疗项目","department":"科室","company":"机构","care_setting":"诊疗场景"}
     stream=io.StringIO();writer=csv.writer(stream)
     writer.writerow(["周期",*[labels[k] for k in report['fields']],"已完成护理次数"])
-    for row in report['rows']:writer.writerow([csv_cell(row.get(k)) for k in ("period",*report['fields'],"completed")])
+    names={}
+    for row in report['rows']:
+        actor=row.get('completed_by')
+        if actor and actor not in names:
+            label=frappe.db.get_value('User',actor,'full_name') or ''
+            names[actor]=label if label and '@' not in label else '未设置姓名'
+        writer.writerow([csv_cell(names.get(row.get(k),'未设置姓名') if k=='completed_by' else row.get(k)) for k in ("period",*report['fields'],"completed")])
     frappe.response['type']='download';frappe.response['filename']='rehab-nursing-workload.csv'
     frappe.response['filecontent']='\ufeff'+stream.getvalue();frappe.response['content_type']='text/csv; charset=utf-8'

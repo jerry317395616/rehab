@@ -6,9 +6,13 @@ frappe.pages["rehab-nursing"].on_page_load = (wrapper) => {
       "/assets/rehab/js/care.js",
       "/assets/rehab/js/nursing_print.js",
       "/assets/rehab/js/nursing_tools.js",
+      "/assets/rehab/js/care_workbench.js",
+      "/assets/rehab/css/care_workbench.css",
+      "/assets/rehab/js/nursing_workbench.js",
+      "/assets/rehab/css/nursing_workbench.css",
     ])
     .then(() => {
-      wrapper.rehab_nursing = new window.RehabCare(wrapper, true);
+      wrapper.rehab_nursing = new window.RehabNursingWorkbench(wrapper);
     });
 };
 frappe.pages["rehab-nursing"].on_page_show = async (wrapper) => {

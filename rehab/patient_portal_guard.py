@@ -35,7 +35,7 @@ def validate_patient(doc,method=None):
 def no_cache(response,request):
     prefixes=('rehab.patient_portal_api.','rehab.patient_visit_api.','rehab.patient_feedback_api.','rehab.patient_center_api.',
               'rehab.assessment_workbench_api.','rehab.assessment_api.','rehab.schedule_workbench_api.','rehab.scheduling_api.',
-              'rehab.optimizer_workbench_api.','rehab.optimization_api.','rehab.care_workbench_api.','rehab.care_api.','rehab.care_catalog.search_dictionary','rehab.course_workbench_api.','rehab.course_api.')
+              'rehab.optimizer_workbench_api.','rehab.optimization_api.','rehab.care_workbench_api.','rehab.care_api.','rehab.care_catalog.search_dictionary','rehab.course_workbench_api.','rehab.course_api.','rehab.nursing_workbench_api.','rehab.nursing_api.','rehab.nursing_queries.','rehab.nursing_preferences.','rehab.care_print.')
     if request.path=='/rehab-patient' or any(p in request.path for p in prefixes) or str((getattr(frappe.local,'form_dict',None) or {}).get('cmd') or '').startswith(prefixes):
         response.headers['Cache-Control']='private, no-store'
         response.headers['Pragma']='no-cache'

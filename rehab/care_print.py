@@ -42,6 +42,9 @@ def resolve_task(code):
 @frappe.whitelist()
 def get_label(treatment_task):
     require_access()
+    from rehab.protocol_permissions import fields_allowed
+    if not fields_allowed('Rehab Treatment Task',{'patient','patient_name','therapy_type','clinical_notes_snapshot','starts_at','ends_at','status'}):
+        frappe.throw('当前账号无完整治疗任务标签来源字段权限。',frappe.PermissionError)
     from rehab.scheduling_api import _read
     task=_read(treatment_task);order=printable_order(task.rehab_order)
     return {"code":"RHB-TASK:"+task.name,"task":task.name,"patient":task.patient,"patient_name":task.patient_name,

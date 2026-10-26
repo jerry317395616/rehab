@@ -36,18 +36,15 @@
     }
     account(label) {
       const C = this.C,
-        f = C.field(label);
-      const list = C.el("datalist");
-      list.id = "nurse_people_" + crypto.randomUUID();
-      f.input.setAttribute("list", list.id);
-      f.wrap.append(list);
+        f = C.field(label.replace("账号", ""), {options:[{value:"",label:"全部人员"}]});
       f.options = (rows) => {
-        list.replaceChildren();
+        const prior=f.input.value;f.input.replaceChildren();const empty=C.el("option","","全部人员");empty.value="";f.input.append(empty);
         for (const row of rows) {
-          const opt = C.el("option", "", row.full_name);
+          const opt = C.el("option", "", row.full_name&&!row.full_name.includes("@")?row.full_name:C.userName(row.name));
           opt.value = row.name;
-          list.append(opt);
+          f.input.append(opt);
         }
+        f.input.value=rows.some(r=>r.name===prior)?prior:"";
       };
       return f;
     }
@@ -525,7 +522,7 @@
     async exportWorkload() {
       try {
         const response = await fetch(
-          "/api/method/rehab.nursing_api.export_workload",
+          "/api/method/"+(this.owner.reportExportMethod||"rehab.nursing_api.export_workload"),
           {
             method: "POST",
             headers: {
