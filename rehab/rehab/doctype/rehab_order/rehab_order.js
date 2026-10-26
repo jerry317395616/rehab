@@ -30,6 +30,7 @@
 		if (!saved(frm)) return;
 		frm.rehab_action_pending = true;
 		try {
+			if(window.RehabInsuranceAction)await window.RehabInsuranceAction.guardMethod(`rehab.api.${method}`,{name:frm.doc.name,...args});
 			await frappe.call({
 				method: `rehab.api.${method}`,
 				args: { name: frm.doc.name, ...args },

@@ -47,7 +47,16 @@ def get_pricing(task):
 @frappe.whitelist(methods=['POST'])
 @atomic
 def create_invoice(task,expected_modified,confirmed=False):
-    actor_lock();checked(consent,confirmed);t,r=access_prices(task)
+    actor_lock();checked(consent,confirmed);d,existing=_prepare_invoice(task,expected_modified)
+    if existing:return existing
+    # Fixed, already reviewed insurance pricing is a native business option.
+    # No permission, validation, signature, billing or GL bypass flags are set.
+    d.insert();validate_reserved_prices(d)
+    return dict(invoice=d.name,docstatus=d.docstatus,already_exists=False,submitted=False,medical_policy_authorized=False,clinical_execution_authorized=False)
+
+
+def _prepare_invoice(task,expected_modified):
+    t,r=access_prices(task)
     if not is_manager() or not frappe.has_permission('Sales Invoice','create'):deny('仅具备原生收费创建权限的康复管理岗位可按预留建立收费。')
     t=task_read(t.name,True);r=by_task(t.name);raw_pool(r.coverage);r=by_task(t.name,True);version(r,expected_modified)
     if t.status!='Completed' or not t.therapy_session:frappe.throw('实际治疗记录提交且任务完成后，才能创建收费草稿。')
@@ -56,7 +65,7 @@ def create_invoice(task,expected_modified,confirmed=False):
     found=existing_invoice(t,True)
     if found:
         d=frappe.get_doc('Sales Invoice',found['invoice'],for_update=True);d.check_permission('read')
-        return dict(invoice=d.name,docstatus=d.docstatus,already_exists=True,submitted=False)
+        return None,dict(invoice=d.name,docstatus=d.docstatus,already_exists=True,submitted=False)
     if r.status!='Held':frappe.throw('实际治疗任务缺少可结转的有效预留。')
     assert_task(t);source=raw_pool(r.coverage);p=verify_hold_pricing(r,source)
     if not fields_allowed('Patient',{'name','customer'}) or not _visible_link('Patient',t.patient) or not fields_allowed('Patient Insurance Policy',{'name','policy_number'}) or not _visible_link('Patient Insurance Policy',source['insurance_policy']):deny('缺少实际收费客户或原保单编号的来源权限。')
@@ -65,7 +74,4 @@ def create_invoice(task,expected_modified,confirmed=False):
     if not customer:frappe.throw('患者缺少原生收费客户，不能猜测结算往来方。')
     row=dict(**p['row'],item_code=p['item_code'],uom=p['billing_uom'],stock_uom=p['billing_uom'],conversion_factor=1,reference_dt='Therapy Session',reference_dn=session.name,rehab_order=t.rehab_order,insurance_coverage=r.coverage,insurance_payor=source['insurance_payor'],patient_insurance_policy=policy)
     d=frappe.get_doc(dict(doctype='Sales Invoice',patient=t.patient,company=t.company,customer=customer,posting_date=today(),due_date=today(),currency=p['currency'],conversion_rate=1,selling_price_list=p['price_list'],price_list_currency=p['currency'],plc_conversion_rate=1,ignore_pricing_rule=1,items=[row]))
-    # Fixed, already reviewed insurance pricing is a native business option.
-    # No permission, validation, signature, billing or GL bypass flags are set.
-    d.insert();validate_reserved_prices(d)
-    return dict(invoice=d.name,docstatus=d.docstatus,already_exists=False,submitted=False,medical_policy_authorized=False,clinical_execution_authorized=False)
+    return d,None

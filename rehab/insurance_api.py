@@ -12,6 +12,7 @@ from rehab.assessment_api import _visible_link,_query_for
 from rehab.insurance_rules import POLICY,CREDENTIAL,EVENT,canonical,digest,normalize_policy,normalize_credential
 from rehab.insurance_sources import FIELDS,own_fields,native,policy_sources,credential_sources,review_user,require_staff,deny
 from rehab.protocol_permissions import fields_allowed
+from rehab.insurance_current import current_sources,read_all
 
 COMMON={'name','company','status','created_by','last_edited_by','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','withdraw_reason','content_json','content_digest','source_json','source_digest','modified'}
 HEADER={'name','company','payor','jurisdiction','title','family','version','status','valid_from','valid_to','review_due_on','modified'}
@@ -25,7 +26,7 @@ def credential_reader():
 @frappe.whitelist(methods=['POST'])
 def get_options():
     require_staff()
-    return dict(can_create=is_manager(),can_read_credentials=credential_reader(),clinical_checks_active=False)
+    return dict(can_create=is_manager(),can_read_credentials=credential_reader(),can_read_enforcement=is_manager() or 'Rehab Auditor' in frappe.get_roles(),clinical_checks_active=False)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -75,7 +76,13 @@ def fetch(dt,name,lock=False):
 
 def source(doc,user=None,active=False):
     value=checked(normalize_policy,doc.content_json) if doc.doctype==POLICY else checked(normalize_credential,doc.content_json)
-    return policy_sources(value,user,active) if doc.doctype==POLICY else credential_sources(value,user,active)
+    with current_sources():return policy_sources(value,user,active) if doc.doctype==POLICY else credential_sources(value,user,active)
+
+
+def serialize_company(company):
+    # Native action gates hold this row shared. Review/withdrawal cannot cross
+    # a clinical transaction's observation boundary or wait on stale snapshots.
+    frappe.db.sql('select name from tabCompany where name=%s for update nowait',(company,))
 
 
 def read(dt,name,lock=False):
@@ -108,7 +115,7 @@ def creator_check(dt,value):
     manager()
     fields=COMMON|(HEADER if dt==POLICY else {'practitioner','qualification_code','verification_reference','valid_from','valid_to'})
     if not own_fields(dt,fields):deny()
-    return policy_sources(value) if dt==POLICY else credential_sources(value)
+    with current_sources():return policy_sources(value) if dt==POLICY else credential_sources(value)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -155,6 +162,7 @@ def create_policy(content,request_id,previous_policy=None):
     actor_lock();value=checked(normalize_policy,content);snapshot=creator_check(POLICY,value)
     key=request_key('insurance-policy-create',request_id);payload=digest([value,previous_policy]);old=previous(POLICY,key,payload)
     if old:return result(old)
+    serialize_company(value['company']);snapshot=creator_check(POLICY,value)
     family=uuid.uuid4().hex;number=1
     if previous_policy:
         prior=fetch(POLICY,previous_policy)
@@ -163,7 +171,7 @@ def create_policy(content,request_id,previous_policy=None):
         if not own_fields(POLICY,{'name','company','payor','jurisdiction','family','version'}) or not _visible_link('Company',prior.company) or not _visible_link('Insurance Payor',prior.payor):deny()
         if (prior.company,prior.payor,prior.jurisdiction)!=(value['company'],value['payor'],value['jurisdiction']):frappe.throw('新版本不能改变原系列机构、支付方和统筹地区。')
         frappe.db.sql(f'select name from `tab{POLICY}` where family=%s and version=1 for update nowait',(prior.family,));family=prior.family
-        number=int(frappe.db.sql(f'select max(version) from `tab{POLICY}` where family=%s',(family,))[0][0])+1
+        number=int(frappe.db.sql(f'select max(version) from `tab{POLICY}` where family=%s lock in share mode',(family,))[0][0])+1
     doc=save(frappe.get_doc(dict(doctype=POLICY,company=value['company'],payor=value['payor'],jurisdiction=value['jurisdiction'],title=value['title'],valid_from=value['valid_from'],valid_to=value['valid_to'],review_due_on=value['review_due_on'],family=family,version=number,version_key=digest([family,number]),status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user,content_json=canonical(value),content_digest=digest(value),source_json=canonical(snapshot),source_digest=digest(snapshot),request_key=key,request_digest=payload)))
     log(doc,'Policy drafted','建立未发布的目录及规则草稿；不启用诊疗或计费校验。');return result(doc)
 
@@ -174,6 +182,7 @@ def create_credential(content,request_id):
     actor_lock();value=checked(normalize_credential,content);snapshot=creator_check(CREDENTIAL,value)
     key=request_key('insurance-credential-create',request_id);payload=digest(value);old=previous(CREDENTIAL,key,payload)
     if old:return result(old)
+    serialize_company(value['company']);snapshot=creator_check(CREDENTIAL,value)
     fields={k:value[k] for k in ('company','practitioner','qualification_code','verification_reference','valid_from','valid_to')}
     doc=save(frappe.get_doc(dict(doctype=CREDENTIAL,**fields,status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user,content_json=canonical(value),content_digest=digest(value),source_json=canonical(snapshot),source_digest=digest(snapshot),request_key=key,request_digest=payload)))
     log(doc,'Credential drafted','登记待独立核验的实际档案依据；不冒充外部执业资质联网验证。');return result(doc)
@@ -181,6 +190,7 @@ def create_credential(content,request_id):
 
 def update(dt,name,expected_modified,content):
     actor_lock();manager();doc=read(dt,name,True);version(doc,expected_modified)
+    serialize_company(doc.company)
     if doc.status!='Draft':frappe.throw('仅未提交草稿可修改；原始审核记录须保留。')
     value=checked(normalize_policy,content) if dt==POLICY else checked(normalize_credential,content)
     keys=('company','payor','jurisdiction') if dt==POLICY else ('company','practitioner','qualification_code')
@@ -204,6 +214,7 @@ def submit(dt,name,expected_modified,reviewer,confirmed):
     actor_lock();manager();doc=read(dt,name,True);version(doc,expected_modified);checked(consent,confirmed)
     reviewer=checked(text,reviewer,'指定独立审核人')
     if doc.status!='Draft' or reviewer in (doc.created_by,doc.last_edited_by) or not review_user(reviewer):frappe.throw('须从草稿指定另一名有权限的独立审核人。')
+    serialize_company(doc.company)
     if not own_fields(dt,COMMON|(HEADER if dt==POLICY else CREDENTIAL_HEADER|{'verification_reference'}),reviewer):deny()
     current=source(doc,active=True);other=source(doc,reviewer,True)
     if digest(current)!=doc.source_digest or digest(other)!=doc.source_digest:frappe.throw('原生编码或身份来源已变化，请在草稿中重新核对后提交。')
@@ -223,6 +234,7 @@ def submit_credential(name,expected_modified,reviewer,confirmed=False):return su
 def review(dt,name,expected_modified,decision,reason,confirmed):
     actor_lock();doc=read(dt,name,True);version(doc,expected_modified);checked(consent,confirmed)
     if not review_user() or doc.status!='Pending Review' or doc.reviewer!=frappe.session.user or frappe.session.user in (doc.created_by,doc.last_edited_by):deny('须由指定独立审核人处理本次申请。')
+    serialize_company(doc.company)
     if decision not in ('approve','reject'):frappe.throw('审核决定无效。')
     reason=checked(text,reason,'实际核对或拒绝依据',2000)
     if decision=='approve':
@@ -232,7 +244,7 @@ def review(dt,name,expected_modified,decision,reason,confirmed):
         if (dt==CREDENTIAL and str(doc.valid_to)<today()) or (dt==POLICY and str(doc.review_due_on)<today()):frappe.throw('资质有效期或政策复核日期已经过期。')
         if dt==POLICY:
             frappe.db.sql(f'select name from `tab{POLICY}` where family=%s and version=1 for update nowait',(doc.family,))
-            others=frappe.get_all(POLICY,filters={'family':doc.family,'status':['in',['Published','Withdrawn']]},fields=['version','valid_from','status','reviewed_at'],limit_page_length=0)
+            with current_sources():others=read_all(POLICY,filters={'family':doc.family,'status':['in',['Published','Withdrawn']]},fields=['version','valid_from','status','reviewed_at'],limit_page_length=0)
             if any((x.status!='Withdrawn' or x.reviewed_at) and (int(x.version)>=doc.version or str(x.valid_from)>str(doc.valid_from)) for x in others):frappe.throw('已有更新已审核版本，或生效日期早于原系列版本；须重新核对版本衔接。')
     doc.update(dict(status=('Published' if dt==POLICY else 'Verified') if decision=='approve' else 'Rejected',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason))
     save(doc);log(doc,'Review '+decision,reason);return result(doc)
@@ -253,6 +265,7 @@ def withdraw(dt,name,expected_modified,reason):
     # Stopping future use must remain possible after native coding or provider
     # access has been revoked. This operation returns no retained source data.
     if not _visible_link('Company',doc.company) or not own_fields(dt,{'name','company','status','modified','withdraw_reason'}):deny()
+    serialize_company(doc.company)
     version(doc,expected_modified)
     if doc.status not in ('Pending Review','Published','Verified'):frappe.throw('仅待审核或已审核记录可停止后续使用。')
     doc.status='Withdrawn';doc.withdraw_reason=checked(text,reason,'停止使用的实际依据',2000);save(doc);log(doc,'Withdrawn',doc.withdraw_reason);return dict(name=doc.name,status=doc.status,modified=doc.modified)

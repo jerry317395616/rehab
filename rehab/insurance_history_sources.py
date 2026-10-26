@@ -8,7 +8,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.insurance_current import current_sources,read_all,read_list,source_visible,read_doc
 from rehab.insurance_sources import deny
 from rehab.patient_portal_rules import digest
-from rehab.insurance_history_rules import KINDS,MAX_ROWS,source_kind,assemble
+from rehab.insurance_history_rules import KINDS,MAX_ROWS,source_kind,assemble,clinical_sources
 
 FIELDS={
  'Rehab Order':('name','patient','company','therapy_type','care_setting','clinical_department','inpatient_record','requested_by','reviewed_by','status'),
@@ -16,6 +16,8 @@ FIELDS={
  'Therapy Session':('name','patient','company','rehab_order','rehab_treatment_task','therapy_type','therapy_plan','practitioner','docstatus','start_date','start_time','duration'),
  'Therapy Type':('name','item','disabled'),
  'Medical Department':('name',),
+ 'Rehab Clinical Record':('name','patient','company','treatment_task','nursing_task','therapy_type','kind','status','docstatus','recorded_by','actual_start','actual_end','content_digest'),
+ 'Rehab Nursing Task':('name','patient','company','treatment_task','therapy_type','assigned_to','status','completed_by','completed_at'),
  'Sales Invoice':('name','patient','company','customer','currency','docstatus','is_return','return_against','posting_date'),
  'Sales Invoice Item':('name','parent','parenttype','parentfield','docstatus','item_code','qty','stock_qty','uom','stock_uom','conversion_factor','amount','net_amount','insurance_coverage_amount','insurance_coverage','insurance_payor','sales_invoice_item','reference_dt','reference_dn','rehab_order'),
  'Inpatient Record':('name','patient','company','admitted_datetime','discharge_datetime','status','docstatus'),
@@ -38,14 +40,16 @@ def bounded(values):
 
 class Reader:
     def __init__(self,user):self.user=user;self.membership={};self.raw={};self.parents={}
+    def require(self,dt,fields):require_fields(dt,fields,self.user)
+    def visible(self,dt,filters,names):return {r.name for r in read_list(dt,filters=filters,fields=['name'],user=self.user,limit_page_length=MAX_ROWS+1)}
     def names(self,label,dt,filters):
-        require_fields(dt,FIELDS[dt],self.user)
+        self.require(dt,FIELDS[dt])
         names=bounded(set(read_all(dt,filters=filters,pluck='name',limit_page_length=MAX_ROWS+1)))
-        visible={r.name for r in read_list(dt,filters=filters,fields=['name'],user=self.user,limit_page_length=MAX_ROWS+1)}
+        visible=self.visible(dt,filters,names)
         if names!=visible:deny('当前原始历史读取范围不完整；隐藏记录不能按零治疗或零费用处理。')
         self.membership[label]=dict(doctype=dt,names=sorted(names));return names
     def rows(self,dt,names,fields=None):
-        names=bounded(set(names));fields=fields or FIELDS[dt];require_fields(dt,fields,self.user)
+        names=bounded(set(names));fields=fields or FIELDS[dt];self.require(dt,fields)
         result=[];ordered=sorted(names)
         for start in range(0,len(ordered),500):
             select=','.join(('cast(`'+k+'` as char)' if k in NUMERIC else '`'+k+'`')+' as `'+k+'`' for k in fields)
@@ -65,7 +69,7 @@ class Reader:
         missing=set(names)-set(self.parents)
         for r in self.exact('Sales Invoice',missing):self.parents[r['name']]=r
     def child_ids(self,label,where,args):
-        require_fields('Sales Invoice Item',FIELDS['Sales Invoice Item'],self.user)
+        self.require('Sales Invoice Item',FIELDS['Sales Invoice Item'])
         rows=bounded(frappe.db.sql('select name,parent from `tabSales Invoice Item` where '+where+' order by name limit '+str(MAX_ROWS+1)+' lock in share mode',args,as_dict=True))
         if any(not r.name or not r.parent for r in rows):frappe.throw('原始收费明细缺少身份或父单据。')
         self.invoice_headers({r.parent for r in rows})
@@ -82,11 +86,24 @@ def collect(kind,name,user=None):
         if not patient or not company:frappe.throw('实际来源必须明确同一患者与机构。')
         for target,value,fields in [('Company',company,{'name'}),('Patient',patient,{'name','customer'})]:
             if not fields_allowed(target,fields,user) or not source_visible(target,value,user):deny()
+        return _collect_scope(kind,name,anchor,Reader(user))
+
+
+def _collect_scope(kind,name,anchor,reader):
+    """Private source mechanism. The public collector always supplies Reader.
+
+    A clinical gate may supply its own private, non-projecting scoped reader
+    only after the native business action's actor and patient are authorized.
+    No endpoint accepts a reader, permission flag or alternative user role.
+    """
+    patient,company=anchor.patient,anchor.company
+    if not patient or not company:frappe.throw('实际来源必须明确同一患者及机构。')
+    with current_sources():
         # Current patient lock defines one observation boundary for this capture;
         # row/gap shared reads keep all membership and return edges coherent.
         p=frappe.db.sql('select name,customer from tabPatient where name=%s lock in share mode nowait',(patient,),as_dict=True)
         if len(p)!=1:frappe.throw('原患者来源缺失。')
-        reader=Reader(user);reader.raw['Patient']={patient:{k:str(v) if v is not None else None for k,v in p[0].items()}}
+        reader.raw['Patient']={patient:{k:str(v) if v is not None else None for k,v in p[0].items()}}
         # Internal dictionary coverage predicate only. Hidden unrelated master
         # data is not projected or stored. Any type actually used by this
         # patient's records still requires full current record/field authority.
@@ -96,6 +113,17 @@ def collect(kind,name,user=None):
         tasks=reader.names('tasks_scope','Rehab Treatment Task',{'patient':patient,'company':company})
         if orders:tasks|=reader.names('tasks_order','Rehab Treatment Task',{'rehab_order':['in',sorted(orders)]})
         task_rows=reader.rows('Rehab Treatment Task',tasks)
+        clinical_names=reader.names('clinical_scope','Rehab Clinical Record',{'patient':patient,'company':company})
+        clinical_names|=reader.names('clinical_unattributed','Rehab Clinical Record',{'patient':['is','not set'],'company':company})
+        if tasks:clinical_names|=reader.names('clinical_tasks','Rehab Clinical Record',{'treatment_task':['in',sorted(tasks)]})
+        clinical_rows=reader.rows('Rehab Clinical Record',clinical_names)
+        nursing_names=reader.names('nursing_scope','Rehab Nursing Task',{'patient':patient,'company':company})
+        nursing_names|=reader.names('nursing_unattributed','Rehab Nursing Task',{'patient':['is','not set'],'company':company})
+        if tasks:nursing_names|=reader.names('nursing_treatment','Rehab Nursing Task',{'treatment_task':['in',sorted(tasks)]})
+        nursing_rows=reader.rows('Rehab Nursing Task',nursing_names)
+        nursing_rows+=reader.exact('Rehab Nursing Task',{r['nursing_task'] for r in clinical_rows if r.get('nursing_task')}-nursing_names)
+        extra_clinical_tasks={r['treatment_task'] for r in [*clinical_rows,*nursing_rows] if r.get('treatment_task')}-tasks
+        task_rows+=reader.exact('Rehab Treatment Task',extra_clinical_tasks);tasks|=extra_clinical_tasks
         orders|={r['rehab_order'] for r in task_rows if r.get('rehab_order')};order_rows=reader.exact('Rehab Order',orders)
         session_names=reader.names('sessions_scope','Therapy Session',{'patient':patient,'company':company})
         session_names|=reader.names('sessions_unattributed','Therapy Session',{'patient':['is','not set'],'company':company})
@@ -152,11 +180,11 @@ def collect(kind,name,user=None):
         used_items={r['item_code'] for r in full.values()};used_types|={r.name for r in mapping if r.item in used_items}
         therapies=reader.exact('Therapy Type',used_types)
         departments=reader.exact('Medical Department',{r['clinical_department'] for r in order_rows if r.get('clinical_department')})
-        records=dict(orders=order_rows,tasks=task_rows,sessions=session_rows,invoices=list(reader.parents.values()),items=list(full.values()),therapies=therapies,admissions=admission_rows,departments=departments)
+        records=dict(orders=order_rows,tasks=task_rows,sessions=session_rows,invoices=list(reader.parents.values()),items=list(full.values()),therapies=therapies,admissions=admission_rows,departments=departments,clinical_records=clinical_rows,nursing_tasks=nursing_rows)
         timezone_rows=frappe.db.sql("select value from tabSingles where doctype='System Settings' and field='time_zone' lock in share mode")
         configured=timezone_rows[0][0] if timezone_rows else None;zone=get_system_timezone()
         if configured and configured!=zone:frappe.throw('当前医院时区与原生时钟缓存不一致，须刷新配置后重新采集。')
         context=dict(patient=patient,company=company,customer=p[0].customer,as_of=str(now_datetime()),time_zone=zone,timezone_configured=bool(configured))
-        value=checked(assemble,context,records);evidence=reader.evidence();evidence['scope']=dict(patient=patient,company=company,time_zone=zone,configured_time_zone=configured)
+        value=checked(clinical_sources,checked(assemble,context,records),records);evidence=reader.evidence();evidence['scope']=dict(patient=patient,company=company,time_zone=zone,configured_time_zone=configured)
         if len(json.dumps(evidence,ensure_ascii=False).encode())>8*1024*1024:frappe.throw('完整原始来源超过本次在线封存大小，不能丢弃部分来源后保存。')
         return dict(anchor=dict(kind=kind,name=name,patient=patient,company=company),history=value,evidence=evidence)

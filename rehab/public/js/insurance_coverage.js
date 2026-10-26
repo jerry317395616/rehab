@@ -49,7 +49,7 @@
     }
     pricingPanel(task,seq){
       const box=panel('本任务原生计价核对','核对预留时封存的项目价格、折扣和原生舍入依据。项目金额、医保承担金额与最终整单舍入后的患者应收须在实际收费草稿中一并复核。'),result=el('div');
-      const run=(method,args={})=>api(method,args,'insurance_pricing');
+      const run=async(method,args={})=>{if(window.RehabInsuranceAction)await window.RehabInsuranceAction.guardMethod('rehab.insurance_pricing_api.'+method,args);return api(method,args,'insurance_pricing');};
       const read=async()=>{result.replaceChildren(notice('正在重新核对本任务计价来源。'));let data;try{data=await run('get_pricing',{task:task.name});}catch(e){if(this.p.current(seq))result.replaceChildren(notice('本次计价未能完整核对，请重新查询。',true));throw e;}if(!this.p.current(seq)||!box.root.isConnected)return;
         const p=data.pricing,r=p?.row;result.replaceChildren(notice(data.pricing_current?'预留计价与当前原生依据一致。':'原预留计价已变化或缺少封存依据，须保留原记录并重新核对。',!data.pricing_current));
         if(r)result.append(pairs([['原生价目表',p.price_list],['币种',p.currency],['原生计量单位',p.billing_uom],['原价',r.price_list_rate],['原生折扣百分比',r.discount_percentage],['折后单价',r.rate],['本任务项目金额',r.amount],['保障比例百分比',r.coverage_percentage],['预留医保承担金额',r.insurance_coverage_amount],['金额小数位',p.money_precision],['原生舍入方式',{"Banker's Rounding (legacy)":'银行家舍入（原生旧版）',"Banker's Rounding":'银行家舍入','Commercial Rounding':'商业舍入'}[p.rounding_method]||p.rounding_method]]));

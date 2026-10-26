@@ -104,3 +104,7 @@ python -m unittest discover -s tests -v
 # 早期康复筛查
 
 新增早期康复筛查、规则临床审核、患者雷达、站内收件箱和原子化批量评估分派，详见 [SCREENING.md](docs/SCREENING.md)。不预置未经临床审核的筛查阈值。
+
+## 临床实时医保校验开发候选
+
+独立机构双人启用、四类原生业务校验、本人风险确认、整批方案及转派校验和原子使用回执见 [INSURANCE_ACTIONS.md](docs/INSURANCE_ACTIONS.md)。此候选未发布；专项/护理原始执行入口、真实西安市规则、HIS/CA、完整外部历史及院方验收仍待完成。

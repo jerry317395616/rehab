@@ -10,9 +10,12 @@ from rehab.insurance_sources import native,own_fields,deny
 from rehab.insurance_current import current_sources,read_doc,read_all,remember,remember_selection
 from rehab.insurance_case_sources import resolve_case
 from rehab.insurance_case_rules import normalize_case
-from rehab.funding_rules import TYPES,ORDER_FIELDS,order_snapshot,compatible,in_period,selected
+from rehab.funding_rules import TYPES,CONTROLS,ORDER_FIELDS,order_snapshot,compatible,in_period,selected
 
 COMMON={'name','company','patient','rehab_order','treatment_task','insurance_case','coverage_link','mode','title','family','version','status','valid_from','valid_to','review_due_on','content_json','content_digest','source_json','source_digest','created_by','last_edited_by','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','withdraw_reason','modified'}
+
+
+def common_fields(k):return COMMON|({'history_scope'} if k=='enforcement' else set())
 
 
 def price_authority(user=None):
@@ -36,7 +39,7 @@ def order(name,user=None):
 def lookup(k,filters,on,optional=False,record=True):
     rows=read_all(TYPES[k],filters=filters,fields=['name','family','version','status','valid_from','valid_to','review_due_on','reviewed_at'],limit_page_length=10001)
     if len(rows)>10000:frappe.throw('支付管控版本超出完整在线核对范围。')
-    row=checked(selected,rows,on,today(),k=='control',optional)
+    row=checked(selected,rows,on,today(),k in CONTROLS,optional)
     if not row:return None
     d=read_doc(TYPES[k],row['name'])
     if digest(json.loads(d.content_json))!=d.content_digest or digest(json.loads(d.source_json))!=d.source_digest:frappe.throw('实际支付关联的冻结摘要不一致。')
@@ -65,8 +68,11 @@ def binding_source(v,user=None,active=False):
 def collect(k,v,user=None,active=False):
     user=user or frappe.session.user
     with current_sources() as evidence:
-        if k=='control':
+        if k in CONTROLS:
             info=dict(company=native('Company',v['company'],user),mode=v['mode'])
+            if k=='enforcement':
+                info['history_scope']=v['history_scope']
+                if active and (v['valid_to']<today() or v['review_due_on']<today()):frappe.throw('实时校验配置已经过期，须核对当前有效期间后再提交或审核。')
         elif k=='binding':info=binding_source(v,user,active)
         else:
             price_authority(user)

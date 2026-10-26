@@ -12,7 +12,7 @@ from rehab.knowledge_permissions import staff
 from rehab.insurance_sources import native,own_fields,deny
 from rehab.insurance_current import current_sources,read_doc,read_all,source_visible,comparable
 from rehab.funding_rules import TYPES,EVENT,kind,normalize,family,identity,selected
-from rehab.funding_sources import COMMON,collect
+from rehab.funding_sources import COMMON,common_fields,collect
 
 
 def access(write=False,user=None):
@@ -41,7 +41,7 @@ def authority(evidence,user=None):
 
 def read(k,name,lock=False):
     access();k=checked(kind,k)
-    if not own_fields(TYPES[k],COMMON):deny()
+    if not own_fields(TYPES[k],common_fields(k)):deny()
     name=checked(text,name,'支付管控记录编号')
     if lock:d=frappe.get_doc(TYPES[k],name,for_update=True)
     else:
@@ -80,9 +80,9 @@ def before(d):return {x:str(d.get(x)) if d.get(x) is not None else None for x in
 
 
 def set_content(d,v,s):
-    for key in ('company','patient','rehab_order','treatment_task','insurance_case','coverage_link','mode','title','valid_from','valid_to','review_due_on'):
+    for key in ('company','patient','rehab_order','treatment_task','insurance_case','coverage_link','mode','title','history_scope','valid_from','valid_to','review_due_on'):
         d.set(key,v.get(key))
-    if v['schema']!='rehab-funding-control-v1':d.mode=s['info']['mode']
+    if v['schema'] not in ('rehab-funding-control-v1','rehab-insurance-enforcement-v1'):d.mode=s['info']['mode']
     if v['schema']=='rehab-funding-allocation-v1':d.rehab_order=s['info']['task']['rehab_order'];d.insurance_case=s['info']['case']
     d.content_json=canonical(v);d.content_digest=digest(v);d.source_json=canonical(s);d.source_digest=digest(s)
 
@@ -91,7 +91,7 @@ def set_content(d,v,s):
 @atomic
 def create(k,content,request_id):
     actor_lock();access(True);k=checked(kind,k);v=checked(normalize,k,content);key=request_key('funding-'+k,request_id);lock_company(v['company'])
-    if not own_fields(TYPES[k],COMMON):deny()
+    if not own_fields(TYPES[k],common_fields(k)):deny()
     found=frappe.db.sql('select name from `tab'+TYPES[k]+'` where request_key=%s for update nowait',(key,))
     if found:
         d=read(k,found[0][0])
@@ -118,7 +118,7 @@ def submit(k,name,expected_modified,reviewer,confirmed=False):
     if d.status!='Draft' or reviewer in (d.created_by,d.last_edited_by):frappe.throw('须提交草稿并指定另一名独立核对人。')
     access(True,reviewer)
     actor=frappe.db.sql('select enabled,user_type from tabUser where name=%s lock in share mode',(reviewer,))
-    if not actor or actor[0]!=(1,'System User') or not own_fields(TYPES[k],COMMON,reviewer):deny()
+    if not actor or actor[0]!=(1,'System User') or not own_fields(TYPES[k],common_fields(k),reviewer):deny()
     v=json.loads(d.content_json);s=collect(k,v,active=True);other=collect(k,v,reviewer,True)
     if digest(s)!=d.source_digest or digest(other)!=d.source_digest:frappe.throw('来源或报价已变化，须更新草稿后重新提交。')
     old=before(d);d.status='Pending Review';d.reviewer=reviewer;d.submitted_at=now_datetime();save(d);event(d,'Submitted',old,'申请另一名管理岗位独立核对。');return project(d)
@@ -165,7 +165,7 @@ def get_record(k,name):return project(read(k,name))
 @frappe.whitelist(methods=['POST'])
 def get_records(k,company,insurance_case='',treatment_task='',page_number=1):
     access();k=checked(kind,k);p=checked(page,page_number);native('Company',company)
-    if not own_fields(TYPES[k],COMMON):deny()
+    if not own_fields(TYPES[k],common_fields(k)):deny()
     filters={'company':company}
     if k=='binding':
         from rehab.insurance_case_api import read as read_case

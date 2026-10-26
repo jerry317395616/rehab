@@ -18,6 +18,7 @@
       try{const options=await api('get_options',{},'insurance');if(!this.current(seq))return;this.options=options;
         const bar=el('div','rc-actions');this.companyPicker=this.nativePicker('资费核对机构','Company',this.company||'',v=>this.company=v);this.patientPicker=this.patientField('本次患者',this.patient||'',()=>this.companyPicker.get(),v=>this.patient=v);
         bar.append(this.companyPicker.wrap,this.patientPicker.wrap,button('患者本次资费分类',()=>this.go()),button('机构适用配置',()=>this.go('scopes')),button('机构支付管控',()=>this.go('funding-controls')),button('医保目录与规则',()=>frappe.set_route('rehab-insurance')));
+        if(options.can_read_enforcement)bar.append(button('医保实时校验启用',()=>this.go('funding-enforcements')));
         if(options.can_create)bar.append(button('新建机构适用版本',()=>this.go('new-scope')),button('登记本次资费分类',()=>this.go('new-case')));
         this.root.prepend(bar,notice('此入口记录院方核对的适用范围、资费分类和项目保障关联。项目关联内可核对实际任务的额度预留、计价及收费台账；完整诊疗合规与医保联网审批仍需另行核验。'));
         const [,view,name]=frappe.get_route();

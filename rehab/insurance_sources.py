@@ -92,11 +92,13 @@ def credential_sources(value,user=None,active=False):
     if not p['user_id']:frappe.throw('原生医务人员尚未关联可核对的系统账号。')
     # Account eligibility is an internal authorization predicate. The API never
     # projects User profile fields or the raw source snapshot to the caller.
-    record=frappe.db.get_value('User',p['user_id'],['name','enabled','user_type'],as_dict=True)
+    from rehab.insurance_current import using_current,read_all
+    rows=frappe.db.sql('select name,enabled,user_type from tabUser where name=%s lock in share mode',(p['user_id'],),as_dict=True) if using_current() else []
+    record=rows[0] if rows else None if using_current() else frappe.db.get_value('User',p['user_id'],['name','enabled','user_type'],as_dict=True)
     if not record:frappe.throw('所关联的原生系统账号不存在。')
     person={k:str(record[k]) if record[k] is not None else None for k in ('name','enabled','user_type')}
     if active:
         if p['status']!='Active' or person['enabled']!='1' or person['user_type']!='System User':frappe.throw('须核对仍启用的原生医务人员及独立系统账号。')
-        matches=frappe.get_all('Healthcare Practitioner',filters={'user_id':person['name'],'status':'Active'},pluck='name',limit_page_length=2)
+        matches=read_all('Healthcare Practitioner',filters={'user_id':person['name'],'status':'Active'},pluck='name',limit_page_length=2)
         if matches!=[p['name']]:frappe.throw('医务人员与系统账号关联不唯一，不能完成资质核验。')
     return {'Company':[company],'Healthcare Practitioner':[p],'User':[person]}

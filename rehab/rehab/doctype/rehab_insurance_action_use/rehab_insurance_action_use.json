@@ -1,0 +1,109 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Insurance Action Use",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "company",
+  "patient",
+  "actor",
+  "event_time",
+  "fingerprint",
+  "insurance_check",
+  "acknowledgement",
+  "source_type",
+  "source_name",
+  "identity_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "fingerprint",
+   "label": "本次来源及操作身份",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 0,
+   "hidden": 1
+  },
+  {
+   "fieldname": "insurance_check",
+   "label": "本次核验回执",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Insurance Action Check",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "acknowledgement",
+   "label": "本人匹配的风险确认",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Insurance Action Ack"
+  },
+  {
+   "fieldname": "source_type",
+   "label": "实际业务类型",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_name",
+   "label": "实际业务记录",
+   "fieldtype": "Dynamic Link",
+   "read_only": 1,
+   "options": "source_type",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "identity_key",
+   "label": "本次事务操作唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 0,
+   "unique": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

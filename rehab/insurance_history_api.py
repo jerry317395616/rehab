@@ -69,9 +69,9 @@ def get_record(name):
 
 @frappe.whitelist(methods=['POST'])
 def get_rows(name,section,page_number=1):
-    if section not in ('services','plans','charges','clinical_documents','financial_totals','issues'):frappe.throw('请选择实际服务、有效排程、收费流水、未定临床记录、财务汇总或来源问题。')
-    d,h,current=read(name);p=checked(page,page_number);rows=h[section] or [];start=(p-1)*20
-    return dict(rows=rows[start:start+20],page=p,has_more=len(rows)>start+20,total=len(rows),unavailable=h[section] is None,source_current=current,medical_policy_authorized=False,clinical_execution_authorized=False)
+    if section not in ('services','plans','charges','clinical_documents','clinical_records','financial_totals','issues'):frappe.throw('请选择实际服务、有效排程、收费流水、临床表单、财务汇总或来源问题。')
+    d,h,current=read(name);p=checked(page,page_number);rows=h.get(section) or [];start=(p-1)*20
+    return dict(rows=rows[start:start+20],page=p,has_more=len(rows)>start+20,total=len(rows),unavailable=h.get(section) is None,not_captured=section not in h,source_current=current,medical_policy_authorized=False,clinical_execution_authorized=False)
 
 
 @frappe.whitelist(methods=['POST'])

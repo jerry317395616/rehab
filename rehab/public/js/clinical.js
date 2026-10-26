@@ -69,6 +69,7 @@
 		return error?.message || response?.exception?.split(": ").slice(1).join(": ") || "请求未完成，请检查网络或权限后重试。当前输入仍保留。";
 	};
 	const api = async (method, args = {}) => {
+		if(window.RehabInsuranceAction)await window.RehabInsuranceAction.guardMethod(method,args);
 		const response = await frappe.call({ method, args, type: "POST", silent: true });
 		if (response.exc || response.message === undefined) throw new Error("服务器返回无效结果，请刷新后重试。");
 		registerUserNames(response._rehab_user_names);

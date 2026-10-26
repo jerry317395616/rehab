@@ -2,6 +2,7 @@ import frappe
 from frappe.utils import now_datetime
 from rehab.permissions import is_manager
 from rehab.state import CURRENT_CONTENT_SCHEMA, CONTENT_SCHEMAS, content_digest, trusted_transition
+from rehab.screening_api import atomic
 
 
 def locked_order(name, permission="read"):
@@ -20,6 +21,7 @@ def _event(doc, action, previous, comment=""):
     event.insert(ignore_permissions=True)
 
 
+@atomic
 def _save_transition(doc, action, previous, comment=""):
     with trusted_transition():
         doc.save(ignore_permissions=True)
@@ -31,7 +33,7 @@ def _save_transition(doc, action, previous, comment=""):
     return {"name": doc.name, "status": doc.status}
 
 
-def submit_order(name):
+def _prepare_submit(name):
     doc = locked_order(name, "write")
     if doc.status != "Draft":
         frappe.throw("只能提交草稿状态的康复医嘱。")
@@ -49,10 +51,13 @@ def submit_order(name):
     doc.status = "Pending Review"
     doc.submitted_at = now_datetime()
     doc.order_digest = content_digest(doc)
-    return _save_transition(doc, "Submitted", "Draft")
+    return doc
 
 
-def review_order(name, decision, comment=""):
+def submit_order(name):return _save_transition(_prepare_submit(name),"Submitted","Draft")
+
+
+def _prepare_review(name, decision, comment=""):
     doc = locked_order(name, "write")
     if doc.status != "Pending Review":
         frappe.throw("只能确认待临床签收的医嘱。")
@@ -78,7 +83,12 @@ def review_order(name, decision, comment=""):
     doc.reviewed_by = frappe.session.user
     doc.reviewed_at = now_datetime()
     doc.review_comment = comment
-    return _save_transition(doc, "Accepted" if decision == "accept" else "Rejected", "Pending Review", comment)
+    return doc,comment
+
+
+def review_order(name,decision,comment=""):
+    doc,comment=_prepare_review(name,decision,comment)
+    return _save_transition(doc,"Accepted" if decision=='accept' else 'Rejected','Pending Review',comment)
 
 
 def cancel_order(name, reason):

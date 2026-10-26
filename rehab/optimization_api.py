@@ -13,7 +13,7 @@ from rehab.optimization_permissions import RUN,permission
 from rehab.optimizer_runtime import run_solver
 from rehab.permissions import is_manager
 from rehab.scheduling_api import _planner,_order,_slot,_lock_people,schedule
-from rehab.scheduling_writes import controlled_write
+from rehab.scheduling_writes import controlled_write,atomic_task_action
 from rehab.planning_masters import booking_labels
 
 
@@ -213,14 +213,29 @@ def adjust_run(name,expected_modified,changes,reason):
 
 
 @frappe.whitelist(methods=['POST'])
+@atomic_task_action
 @controlled_write
 def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
+    doc,assignments=_prepare_apply(name,expected_modified,risk_acknowledged,accept_feasible)
+    if assignments is None:return {**public(doc),'reused':True}
+    from rehab.insurance_action_gate import batch
+    proposals=_action_proposals(doc,assignments);names=[]
+    with batch(proposals):
+        for row in assignments:
+            result=schedule(row['rehab_order'],row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),
+                notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'))
+            names.append(result['task']['name'])
+    doc.status='Applied';doc.applied_by=frappe.session.user;doc.applied_at=now_datetime();doc.task_names=json.dumps(names)
+    save(doc,'apply');return {**public(doc),'reused':False}
+
+
+def _prepare_apply(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
     planner();original=read_run(name)
     # Global order/people/resource locking precedes the run row, matching the
     # existing scheduler; no task is committed until the entire batch passes.
     orders={row.rehab_order:_order(row.rehab_order,lock=True) for row in sorted(original.requests,key=lambda r:r.rehab_order)}
     doc=read_run(name,True)
-    if doc.status=='Applied':return {**public(doc),'reused':True}
+    if doc.status=='Applied':return doc,None
     writable(doc);check_version(doc,expected_modified)
     if risk_acknowledged not in (1,True,'1'):frappe.throw('保存前须再次确认全部医嘱注意事项、人员、时段和资源。')
     orders=original_orders(doc,True);snapshot=json.loads(doc.input_snapshot);output=json.loads(doc.result_json)
@@ -234,13 +249,12 @@ def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
     for resource in sorted({r[key] for r in assignments for key in ('room','equipment') if r.get(key)}):
         frappe.db.sql('select name from `tabRehab Resource` where name=%s for update',(resource,))
     validate_plan(assignments,snapshot['requests'],json.loads(doc.policy_json),orders,True)
-    names=[]
-    for row in assignments:
-        result=schedule(row['rehab_order'],row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),
-            notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'))
-        names.append(result['task']['name'])
-    doc.status='Applied';doc.applied_by=frappe.session.user;doc.applied_at=now_datetime();doc.task_names=json.dumps(names)
-    save(doc,'apply');return {**public(doc),'reused':False}
+    return doc,assignments
+
+
+def _action_proposals(doc,assignments):
+    from rehab.insurance_action_api import proposal
+    return [proposal('Rehab Treatment Task',None,'schedule',dict(rehab_order=row['rehab_order'],assigned_to=row['assigned_to'],starts_at=row['starts_at'],ends_at=row['ends_at'],room=row['room'],equipment=row.get('equipment'),notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'))) for row in assignments]
 
 
 @frappe.whitelist(methods=['POST'])

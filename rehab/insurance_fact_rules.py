@@ -32,7 +32,10 @@ def assemble_facts(policy,collected,actors=None):
         if not s:continue # Its unresolved canonical issue blocks the result.
         e=service(s);e.update(id=c['id'],domain='Charge',posting_date=c['posting_date'],sessions=None,minutes=None,quantity=c['qty'],quantity_uom=c['uom'],net_amount=c['net_amount'],insurance_amount=c['insurance_coverage_amount'],currency=c['currency'],direction=c['direction']);charges.append((c,e))
     events+=[e for c,e in charges if c['docstatus']=='1']
-    if a['kind']=='task':
+    if a['kind']=='order':
+        from rehab.insurance_rules import day
+        o=collected['proposal'];e=dict.fromkeys(EVENT_FIELDS);e.update(id='order:'+a['name'],occurrence='order:'+a['name'],domain='Order',therapy_type=o['therapy_type'],item_code=next((r['item'] for r in therapies if r['name']==o['therapy_type']),None),care_setting=o['care_setting'],department=o['clinical_department'],service_at=str(max(day(o['start_date']),day(h['as_of'][:10]))),service_precision='Date',planned=True,order_sessions=str(o['sessions_planned']),actors=(actors or {}).get('order:'+a['name'],{}));current=[e];stage='Order'
+    elif a['kind']=='task':
         current=[service(s,True) for s in h['plans'] if s['source_name']==a['name']];stage='Schedule'
     elif a['kind']=='session':
         current=[service(s) for s in h['services'] if s['source_name']==a['name']];stage='Execution'
@@ -45,6 +48,7 @@ def assemble_facts(policy,collected,actors=None):
     if not current:raise ValueError('当前来源没有可核验的有效排程、已提交实际治疗或实际康复计费明细。')
     current_orders={}
     for e in current:
+        if e['domain']=='Order':current_orders[e['id']]=a['name'];continue
         s=source_events.get(e['occurrence'])
         if not s or s.get('rehab_order') not in orders:raise ValueError('当前来源没有唯一原医嘱，不能猜测适用医保或资质。')
         order=orders[s['rehab_order']];current_orders[e['id']]=order['name'];e['actors']=(actors or {}).get(e['occurrence'],{})

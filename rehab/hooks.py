@@ -11,12 +11,13 @@ auth_hooks = ["rehab.patient_portal_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
+app_include_js=['/assets/rehab/js/insurance_action_ui.js']
 extend_doctype_class = {
-    'Sales Invoice':['rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],
-    'Therapy Session':['rehab.funding_guard.FundingAtomicMixin'],
-    'Rehab Order':['rehab.funding_guard.FundingAtomicMixin'],
+    'Sales Invoice':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],
+    'Therapy Session':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin'],
+    'Rehab Order':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin'],
     'Patient Insurance Coverage':['rehab.insurance_posting.CoveragePostingMixin'],
-    'Rehab Treatment Task':['rehab.insurance_reservation.TaskReservationMixin'],
+    'Rehab Treatment Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.insurance_reservation.TaskReservationMixin'],
 }
 
 add_to_apps_screen = [{
@@ -43,6 +44,7 @@ doctype_js.update({name: 'public/js/screening_forms.js' for name in ('Rehab Scre
 doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Screening Census','Rehab Quality Report','Rehab Quality Event','Rehab Quality Source Check')})
 doctype_js.update({name:'public/js/quality_case_forms.js' for name in ('Rehab Quality Case','Rehab Quality Case Event')})
 doctype_js.update({name:'public/js/quality_data_forms.js' for name in ('Rehab Quality Resource Ledger','Rehab Quality Dataset','Rehab Quality Data Event')})
+doctype_js.update({name:'public/js/insurance_action_forms.js' for name in ('Therapy Session','Sales Invoice')})
 
 override_whitelisted_methods = {
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
@@ -50,6 +52,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Enforcement','Rehab Insurance Action Check','Rehab Insurance Action Ack','Rehab Insurance Action Use')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Insurance Check','Rehab Insurance Check Ack')},
     'Rehab Insurance History':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Funding Control','Rehab Funding Binding','Rehab Funding Allocation','Rehab Funding Event')},
@@ -107,6 +110,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Enforcement','Rehab Insurance Action Check','Rehab Insurance Action Ack','Rehab Insurance Action Use')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Insurance Check','Rehab Insurance Check Ack')},
     'Rehab Insurance History':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Funding Control','Rehab Funding Binding','Rehab Funding Allocation','Rehab Funding Event')},
@@ -149,12 +153,12 @@ has_permission = {
 scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick']}}
 
 doc_events = {
-    'Rehab Treatment Task':{'before_save':'rehab.insurance_reservation.task_change'},
+    'Rehab Treatment Task':{'validate':'rehab.insurance_action_gate.gate','before_save':'rehab.insurance_reservation.task_change'},
     'Patient Insurance Coverage':{'before_cancel':'rehab.insurance_reservation.protect_pool'},
     'User':{'validate':'rehab.patient_portal_guard.validate_user'},
     'Patient':{'validate':['rehab.patient_portal_guard.validate_patient','rehab.patient_search.populate'],
         'after_insert':'rehab.patient_search.update_index','on_update':'rehab.patient_search.update_index'},
-    'Rehab Order': {'validate': ['rehab.protocol_api.validate_order_provenance','rehab.funding_guard.order_gate']},
+    'Rehab Order': {'validate': ['rehab.protocol_api.validate_order_provenance','rehab.funding_guard.order_gate','rehab.insurance_action_gate.gate']},
     'File':{event:'rehab.knowledge_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
     'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment'},
     **{name: {event: "rehab.equipment_availability.lock_native_resources" for event in
@@ -163,18 +167,18 @@ doc_events = {
     "DocShare": {"validate": "rehab.permissions.validate_share"},
     "Therapy Session": {
         "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
-        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
+        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate",'rehab.insurance_action_gate.gate'],
         "before_cancel": "rehab.scheduling_api.protect_completed_session",
         "before_update_after_submit": "rehab.scheduling_api.protect_completed_session",
         "on_trash": "rehab.scheduling_api.protect_completed_session",
         "before_rename": "rehab.scheduling_api.protect_completed_session",
-        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
+        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate",'rehab.insurance_action_gate.gate'],
     },
     "Journal Entry": {"before_validate":"rehab.billing_returns.classify_native_insurance_credit"},
     "Sales Invoice": {
         "before_validate": ["rehab.billing_returns.normalize_original_insurance","rehab.insurance_pricing.prepare_return_prices"],
-        "validate": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.calculate_return_totals","rehab.insurance_pricing.canonical_money","rehab.insurance_pricing.validate_reserved_prices"],
-        "before_submit": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.prepare_native_return"],
+        "validate": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.calculate_return_totals","rehab.insurance_pricing.canonical_money","rehab.insurance_pricing.validate_reserved_prices",'rehab.insurance_action_gate.gate'],
+        "before_submit": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.prepare_native_return",'rehab.insurance_action_gate.gate'],
         "on_submit": "rehab.billing_returns.refresh_native_return_markers",
         "on_cancel": "rehab.billing_returns.refresh_native_return_markers",
     },

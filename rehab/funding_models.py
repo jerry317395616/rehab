@@ -4,7 +4,7 @@ import frappe
 from frappe.model.document import Document
 from rehab.screening_rules import operation
 from rehab.patient_portal_rules import canonical,digest
-from rehab.funding_rules import TYPES,EVENT,normalize,family,identity
+from rehab.funding_rules import TYPES,CONTROLS,EVENT,normalize,family,identity
 
 
 class FundingDocument(Document):
@@ -22,8 +22,8 @@ class FundingDocument(Document):
             return
         k=next(k for k,v in TYPES.items() if v==self.doctype);v=normalize(k,self.content_json);source=json.loads(self.source_json)
         if canonical(v)!=self.content_json or digest(v)!=self.content_digest or canonical(source)!=self.source_json or digest(source)!=self.source_digest or self.family!=family(k,v) or self.version_key!=digest([self.family,int(self.version)]):frappe.throw('支付管控冻结内容、来源或版本摘要不一致。')
-        if k!='control' and self.mode!=source['info']['mode']:frappe.throw('支付分类必须来自已核对原始来源，不能另填自费或医保标志。')
-        for key in ('company','valid_from','valid_to',*({'control':('mode','review_due_on','title'),'binding':('patient','rehab_order','insurance_case'),'allocation':('patient','treatment_task','coverage_link')}[k])):
+        if k not in CONTROLS and self.mode!=source['info']['mode']:frappe.throw('支付分类必须来自已核对原始来源，不能另填自费或医保标志。')
+        for key in ('company','valid_from','valid_to',*({'control':('mode','review_due_on','title'),'enforcement':('mode','review_due_on','title','history_scope'),'binding':('patient','rehab_order','insurance_case'),'allocation':('patient','treatment_task','coverage_link')}[k])):
             if str(self.get(key) or '')!=str(v[key]):frappe.throw('支付管控表头与原始范围不一致。')
         if not old:
             if self.status!='Draft' or self.created_by!=frappe.session.user or self.last_edited_by!=frappe.session.user:frappe.throw('须从实际登记的未审核草稿开始。')
@@ -32,7 +32,7 @@ class FundingDocument(Document):
             transitions={('Draft','Draft'),('Draft','Pending Review'),('Pending Review','Verified'),('Pending Review','Rejected'),('Pending Review','Withdrawn'),('Verified','Withdrawn')}
             if (old.status,self.status) not in transitions:frappe.throw('支付管控状态转换无效。')
             mutable={'status','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','withdraw_reason'}
-            if old.status==self.status=='Draft':mutable|={'content_json','content_digest','source_json','source_digest','last_edited_by','mode','insurance_case','coverage_link','valid_from','valid_to','review_due_on','title'}
+            if old.status==self.status=='Draft':mutable|={'content_json','content_digest','source_json','source_digest','last_edited_by','mode','insurance_case','coverage_link','valid_from','valid_to','review_due_on','title','history_scope'}
             if any(str(old.get(df.fieldname) or '')!=str(self.get(df.fieldname) or '') for df in self.meta.fields if df.fieldname not in mutable):frappe.throw('已提交的支付管控原文和来源不能改写。')
         if self.status=='Pending Review' and (not self.reviewer or self.reviewer in (self.created_by,self.last_edited_by) or not self.submitted_at):frappe.throw('须指定另一名独立核对人。')
         if self.status in ('Verified','Rejected') and (not old or old.status!='Pending Review' or self.reviewed_by!=frappe.session.user or self.reviewed_by!=self.reviewer or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.review_note or not self.reviewed_at):frappe.throw('须由指定独立核对人记录实际审核依据。')

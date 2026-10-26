@@ -408,6 +408,18 @@ def _locked_task(name, expected_modified):
 @atomic_task_action
 @controlled_write
 def change_task(name, action, expected_modified, reason="", therapy_session=None):
+    doc,before,reason=_prepare_change(name,action,expected_modified,reason,therapy_session)
+    saved=_save(doc, action, before, reason)
+    if action in ('complete','not_completed','cancel'):
+        from rehab.course_api import release_task
+        release_task(doc)
+    if action in ("cancel","not_completed"):
+        from rehab.nursing_api import close_with_treatment
+        close_with_treatment(doc,"关联治疗任务已关闭："+reason)
+    return {"task": saved, "billing_created": False}
+
+
+def _prepare_change(name,action,expected_modified,reason='',therapy_session=None):
     _access()
     if action not in ("accept", "not_completed", "cancel", "complete"):
         frappe.throw("无效的治疗任务操作。")
@@ -462,14 +474,7 @@ def change_task(name, action, expected_modified, reason="", therapy_session=None
     if action in ("complete", "not_completed", "cancel"):
         doc.closed_by, doc.closed_at, doc.close_reason = frappe.session.user, now_datetime(), reason
     doc.status = target
-    saved=_save(doc, action, before, reason)
-    if action in ('complete','not_completed','cancel'):
-        from rehab.course_api import release_task
-        release_task(doc)
-    if action in ("cancel","not_completed"):
-        from rehab.nursing_api import close_with_treatment
-        close_with_treatment(doc,"关联治疗任务已关闭："+reason)
-    return {"task": saved, "billing_created": False}
+    return doc,before,reason
 
 
 @frappe.whitelist(methods=["POST"])
@@ -507,6 +512,19 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
 @atomic_task_action
 @controlled_write
 def transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None):
+    prepared,reason=_prepare_transfer(name,expected_modified,assigned_to,mode,reason,therapy_team)
+    from rehab.insurance_action_gate import batch
+    result=[]
+    with batch([doc for doc,before in prepared]):
+        for doc,before in prepared:
+            result.append(_save(doc,"transfer",before,reason))
+            from rehab.nursing_api import reset_after_replanning
+            reset_after_replanning(doc,"治疗任务已转派，须重新核对："+reason)
+    # "remaining" is scoped to already scheduled tasks, not an unsigned mutation of the medical order.
+    return {"tasks": result, "scope": "existing_remaining_tasks" if mode == "remaining" else "single"}
+
+
+def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None):
     _access()
     original = _read(name)
     if not (_planner() or original.assigned_to == frappe.session.user):
@@ -539,17 +557,14 @@ def transfer(name, expected_modified, assigned_to, mode="single", reason="", the
         assert_task_change_allowed(doc,"transfer")
         team=doc.get('therapy_team') if therapy_team is None else (therapy_team or None)
         _slot(order, assigned_to, doc.starts_at, doc.ends_at, doc.room, doc.equipment, exclude=names,therapy_team=team,dose_exclude=doc.name)
-    result = []
+    prepared=[]
     for doc in docs:
         before = _snapshot(doc)
         from rehab.planning_masters import booking_labels
         doc.update(booking_labels(order,assigned_to,doc.room,doc.get('therapy_team') if therapy_team is None else (therapy_team or None),doc.starts_at,doc.ends_at))
         doc.update(dict(assigned_to=assigned_to, status="Scheduled", accepted_at=None, accepted_by=None))
-        result.append(_save(doc, "transfer", before, reason))
-        from rehab.nursing_api import reset_after_replanning
-        reset_after_replanning(doc,"治疗任务已转派，须重新核对："+reason)
-    # "remaining" is scoped to already scheduled tasks, not an unsigned mutation of the medical order.
-    return {"tasks": result, "scope": "existing_remaining_tasks" if mode == "remaining" else "single"}
+        prepared.append((doc,before))
+    return prepared,reason
 
 
 @frappe.whitelist()
