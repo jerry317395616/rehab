@@ -207,7 +207,7 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1):
 
 @frappe.whitelist()
 def get_context(name):
-    access();doc=S._read(name);doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
+    access();doc=S._read(name);linked=bool(doc.get('native_appointment'));doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
     directory=resource_directory({'company':doc.company,'department':doc.department})
     for key in ('room','equipment'):task[key+'_label']=directory[task[key]].resource_name if task.get(key) in directory else ('资源名称不可读取' if task.get(key) else None)
     order=read_order(doc.rehab_order);task['execution']=execution(order,doc.status)
@@ -228,7 +228,8 @@ def get_context(name):
         inpatient_record=order.get('inpatient_record') if order else None,care_setting=order.get('care_setting') if order else None)
     own=doc.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles();active=doc.status in S.ACTIVE
     capabilities=dict(can_accept=own and doc.status=='Scheduled' and task['execution']['order_ready'],can_complete=own and doc.status=='Accepted' and task['execution']['order_ready'] and get_datetime(doc.ends_at)<=now_datetime(),
-        can_not_complete=own and active,can_reschedule=active and S._planner(),can_transfer=active and (own or S._planner()),can_cancel=active and S._planner())
+        can_not_complete=own and active,can_reschedule=active and not linked and S._planner(),can_transfer=active and not linked and (own or S._planner()),can_cancel=active and S._planner())
+    if linked:task['appointment_coordination_required']=True
     events=frappe.get_list(S.EVENT,filters={'treatment_task':doc.name},fields=['action','actor','event_time','from_status','to_status','reason'],order_by='creation desc',limit_page_length=100)
     from rehab.assignment_api import context as assignment_context
     return dict(task=task,identity=identity,capabilities=capabilities,events=events,timezone=get_system_timezone(),now=str(now_datetime()),
@@ -240,6 +241,8 @@ def get_planning_options(rehab_order):
     access()
     if not read_order(rehab_order):S._deny('医嘱内容或执行规则字段不可完整读取，不能安排治疗。')
     data=S.get_planning_options(rehab_order);data['execution']=execution(read_order(rehab_order))
+    from rehab.appointment_link import can_choose,columns_exist
+    data['can_link_native_appointment']=bool(columns_exist() and can_choose())
     data['capacity']=capacity(S._order(rehab_order,planning=True));duration=None
     if allowed('Therapy Type',{'default_duration'}):duration=frappe.db.get_value('Therapy Type',data['order']['therapy_type'],'default_duration')
     rule=data.get('prescription')
@@ -267,24 +270,26 @@ def planning_context(rehab_order,assigned_to,task_name=None,expected_modified=No
 
 
 @frappe.whitelist()
-def preview_slot(rehab_order,assigned_to,starts_at,ends_at,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None):
+def preview_slot(rehab_order,assigned_to,starts_at,ends_at,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None,native_appointment=None):
     order=planning_context(rehab_order,assigned_to,task_name,expected_modified);messages=list(frappe.local.message_log or [])
     try:
-        S._slot(order,assigned_to,starts_at,ends_at,room,equipment,exclude=task_name,lock=False,therapy_team=therapy_team)
+        if task_name and native_appointment:frappe.throw('现有任务不能重新绑定预约。')
+        S._slot(order,assigned_to,starts_at,ends_at,room,equipment,exclude=task_name,lock=False,therapy_team=therapy_team,native_appointment=native_appointment)
         return dict(valid=True,reason='当前时段通过排程预览；保存时将锁定并重新核验。',reservation_created=False)
     except frappe.ValidationError as e:return dict(valid=False,reason=str(e),reservation_created=False)
     finally:frappe.local.message_log=messages
 
 
 @frappe.whitelist()
-def suggest_slots(rehab_order,assigned_to,starts_at,ends_at,duration,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None,step=15):
+def suggest_slots(rehab_order,assigned_to,starts_at,ends_at,duration,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None,step=15,native_appointment=None):
     order=planning_context(rehab_order,assigned_to,task_name,expected_modified);duration=S._rule(S.integer,duration,'治疗时长');step=S._rule(S.integer,step,'时段步长')
+    if task_name and native_appointment:frappe.throw('现有任务不能重新绑定预约。')
     if step not in (5,10,15,30,60):frappe.throw('时段步长无效。')
     start,end=S._rule(S.interval,starts_at,ends_at);candidates=S._rule(lambda:list(S.candidates(start,end,duration,step)))
     slots=[];messages=list(frappe.local.message_log or [])
     for left,right in candidates:
         if left<now_datetime().replace(second=0,microsecond=0):continue
-        try:S._slot(order,assigned_to,left,right,room,equipment,exclude=task_name,lock=False,therapy_team=therapy_team)
+        try:S._slot(order,assigned_to,left,right,room,equipment,exclude=task_name,lock=False,therapy_team=therapy_team,native_appointment=native_appointment)
         except frappe.ValidationError:continue
         finally:frappe.local.message_log=messages
         slots.append(dict(starts_at=str(left),ends_at=str(right)))

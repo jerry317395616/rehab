@@ -184,7 +184,8 @@ doc_events = {
         'after_insert':'rehab.patient_search.update_index','on_update':'rehab.patient_search.update_index'},
     'Rehab Order': {'validate': ['rehab.protocol_api.validate_order_provenance','rehab.funding_guard.order_gate','rehab.insurance_action_gate.gate']},
     'File':{event:'rehab.discipline_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
-    'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment'},
+    'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment',
+        'on_trash':'rehab.appointment_link.retain_native_appointment','before_rename':'rehab.appointment_link.retain_native_appointment'},
     'Healthcare Service Unit':{'before_validate':'rehab.service_unit_capacity.lock_native_unit','validate':'rehab.service_unit_capacity.validate_native_unit'},
     **{name: {event: "rehab.equipment_availability.lock_native_resources" for event in
         ("before_validate", "before_submit", "before_cancel", "before_update_after_submit", "on_trash", "before_rename", "before_discard")}

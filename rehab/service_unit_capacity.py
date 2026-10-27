@@ -73,7 +73,11 @@ def periods(name, start, end, lock=False, exclude_task=None, exclude_appointment
     suffix = ' for update nowait' if lock else ''
     rooms = mapped_rooms(name, lock)
     if not rooms:return []
-    task_sql = ("select starts_at,ends_at from `tabRehab Treatment Task` where room in ("+','.join(['%s']*len(rooms))+
+    from rehab.appointment_link import columns_exist,event_matches
+    from rehab.appointment_link_rules import deduplicable
+    linked=columns_exist()
+    fields='name,starts_at,ends_at,native_appointment,native_appointment_unit,patient,company,assigned_to,status' if linked else 'name,starts_at,ends_at'
+    task_sql = ("select "+fields+" from `tabRehab Treatment Task` where room in ("+','.join(['%s']*len(rooms))+
         ") and status in ('Scheduled','Accepted','Completed') and starts_at<%s and ends_at>%s")
     args = [*rooms, end, start]
     excluded = [exclude_task] if isinstance(exclude_task,str) else list(exclude_task or [])
@@ -83,13 +87,19 @@ def periods(name, start, end, lock=False, exclude_task=None, exclude_appointment
     unknown = '(appointment_based_on_check_in=1 or duration is null or duration<=0 or appointment_time is null)'
     begins = f'(case when {unknown} then timestamp(appointment_date) else timestamp(appointment_date,appointment_time) end)'
     finishes = f'(case when {unknown} then timestampadd(DAY,1,timestamp(appointment_date)) else timestampadd(MINUTE,duration,timestamp(appointment_date,appointment_time)) end)'
-    sql = 'select appointment_date,appointment_time,duration,appointment_based_on_check_in from `tabPatient Appointment` where service_unit=%s and status not in (\'Cancelled\',\'Closed\',\'Checked Out\',\'No Show\') and '+begins+'<%s and '+finishes+'>%s'
+    sql = 'select name,patient,company,practitioner,service_unit,status,docstatus,appointment_date,appointment_time,duration,appointment_based_on_check_in from `tabPatient Appointment` where service_unit=%s and status not in (\'Cancelled\',\'Closed\',\'Checked Out\',\'No Show\') and '+begins+'<%s and '+finishes+'>%s'
     args = [name,end,start]
     if exclude_appointment:sql+=' and name!=%s';args.append(exclude_appointment)
     appointments = frappe.db.sql(sql+' limit '+str(MAX_OCCUPANCY+1)+suffix, args, as_dict=True)
     if len(tasks)+len(appointments)>MAX_OCCUPANCY:frappe.throw('服务单元占用过多，请缩小排程日期范围后重试。')
     result = [(get_datetime(row.starts_at),get_datetime(row.ends_at)) for row in tasks]
-    result.extend(appointment_period(row) for row in appointments)
+    bindings={row.native_appointment:row for row in tasks if linked and row.native_appointment}
+    for row in appointments:
+        period=appointment_period(row);task=bindings.get(row.name)
+        # A corrupt or changed link is conservatively counted twice, never
+        # treated as proof that another appointment is the same event.
+        if task and deduplicable(task,row,task.assigned_to,period) and event_matches(task,row,lock):continue
+        result.append(period)
     if any(not period or not period[0] or not period[1] or period[0]>=period[1] for period in result):
         frappe.throw('服务单元存在无法核对的占用时间，请先核对原始数据。')
     return result

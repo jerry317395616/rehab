@@ -175,7 +175,7 @@ def _resource(name, kind, order, lock=False):
     return doc
 
 
-def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None):
+def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None):
     start, end = _rule(interval, starts_at, ends_at)
     if not exclude:
         from rehab.assignment_api import assert_assignment
@@ -186,6 +186,9 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         frappe.throw("治疗时段必须在医嘱有效日期范围内。")
     _therapist(assignee, order)
     resources={kind:_resource(name,kind,order,lock=lock) for name,kind in sorted(((room,'Room'),(equipment,'Equipment')),key=lambda pair:pair[0] or '')}
+    if native_appointment:
+        from rehab.appointment_link import choose
+        choose(native_appointment,order,assignee,start,end,resources['Room'],lock)
     from rehab.planning_masters import check_area,check_team
     check_area(resources['Room'],order,lock)
     check_team(therapy_team,assignee,order,start,end,lock)
@@ -197,7 +200,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         assert_available(frappe.get_doc("Rehab Resource", equipment), start, end, lock)
     if resources['Room'].get('native_service_unit'):
         from rehab.service_unit_capacity import assert_capacity
-        assert_capacity(resources['Room'].native_service_unit,order.company,[(start,end)],lock=lock,exclude_task=exclude)
+        assert_capacity(resources['Room'].native_service_unit,order.company,[(start,end)],lock=lock,exclude_task=exclude,exclude_appointment=native_appointment)
     shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
         "and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1"
         + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))
@@ -224,7 +227,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         (order.patient, assignee, end, start)):
         frappe.throw("患者或治疗师在所选时段已有原生治疗记录，请核对后调整。")
     from rehab.native_calendar import assert_no_appointments
-    assert_no_appointments(order.patient,assignee,start,end,lock)
+    assert_no_appointments(order.patient,assignee,start,end,lock,exclude_appointment=native_appointment)
     from rehab.prescription_policy import assert_slot
     assert_slot(order,start,end,equipment,exclude if dose_exclude is None else dose_exclude,lock)
     return start, end
@@ -290,14 +293,15 @@ def get_board(date=None, patient=None, status=None, group_by="assigned_to", page
 @frappe.whitelist()
 def get_task(name):
     doc = _read(name)
+    linked = bool(doc.get('native_appointment'))
     own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in frappe.get_roles()
     active = doc.status in ACTIVE
     return {"task": _public(doc), "events": frappe.get_list(EVENT, filters={"treatment_task": doc.name},
         fields=["action", "actor", "event_time", "from_status", "to_status", "reason", "before_snapshot", "after_snapshot"],
         order_by="creation asc, name asc", limit_page_length=100), "capabilities": {
         "can_accept": own and doc.status == "Scheduled", "can_complete": own and doc.status == "Accepted",
-        "can_not_complete": own and active, "can_reschedule": active and _planner(),
-        "can_cancel": active and _planner(), "can_transfer": active and (own or _planner())}}
+        "can_not_complete": own and active, "can_reschedule": active and not linked and _planner(),
+        "can_cancel": active and _planner(), "can_transfer": active and not linked and (own or _planner())}}
 
 
 @frappe.whitelist()
@@ -322,23 +326,26 @@ def get_planning_options(rehab_order):
         "therapists": users, "resources": resources, "teams":teams, "prescription":prescription,"timezone": frappe.utils.get_system_timezone()}
 
 
-def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged):
+def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged,native_appointment=None):
     if risk_acknowledged not in (1, True, "1"):
         frappe.throw("请先阅读并确认医嘱注意事项和排程风险。")
     start, end = _rule(interval, starts_at, ends_at)
     notes = _rule(validate_note, notes or "", "排程备注", maximum=2000)
-    return {"rehab_order": rehab_order, "assigned_to": assigned_to, "starts_at": str(start), "ends_at": str(end),
+    if native_appointment and (not isinstance(native_appointment,str) or len(native_appointment)>140):frappe.throw('原生预约编号无效。')
+    value={"rehab_order": rehab_order, "assigned_to": assigned_to, "starts_at": str(start), "ends_at": str(end),
             "room": room, "equipment": equipment or None, "notes": notes}
+    if native_appointment:value['native_appointment']=native_appointment
+    return value
 
 
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None):
+def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None,native_appointment=None):
     _access()
     if not _planner():
         _deny()
-    payload = _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged)
+    payload = _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged,native_appointment)
     if therapy_team:payload['therapy_team']=therapy_team
     if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", request_id):
         frappe.throw("请提供有效的排程请求编号。")
@@ -354,11 +361,12 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
     count = len(frappe.db.sql(f"select name from `tab{TASK}` where rehab_order=%s and status in ('Scheduled','Accepted','Completed') for update", (order.name,)))
     if count >= order.sessions_planned:
         frappe.throw("有效排程和已完成任务数量已达到医嘱计划次数。")
-    _slot(order, assigned_to, payload["starts_at"], payload["ends_at"], room, equipment, therapy_team=therapy_team)
+    _slot(order, assigned_to, payload["starts_at"], payload["ends_at"], room, equipment, therapy_team=therapy_team,native_appointment=native_appointment)
     from rehab.planning_masters import booking_labels
     labels=booking_labels(order,assigned_to,room,therapy_team,payload['starts_at'],payload['ends_at'])
     doc = frappe.get_doc({"doctype": TASK, **payload, "patient": order.patient,
         **labels,
+        'native_appointment_unit':frappe.get_doc('Rehab Resource',room,for_update=True).native_service_unit if native_appointment else None,
         "equipment_asset": frappe.db.get_value("Rehab Resource", equipment, "asset") if equipment else None,
         "patient_name": order.patient_name, "company": order.company, "department": order.clinical_department,
         "therapy_type": order.therapy_type, "scheduled_by": frappe.session.user, "status": "Scheduled",
@@ -439,6 +447,8 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
     reason = _rule(validate_note, reason or "", "操作原因", required=action in ("not_completed", "cancel"), maximum=2000)
     before = _snapshot(doc)
     if action in ("accept", "complete"):
+        from rehab.appointment_link import validate_task
+        validate_task(doc,True)
         assert_authorized_order(order.name, patient=doc.patient, therapy_type=doc.therapy_type, company=doc.company)
         from rehab.nursing_api import assert_ready
         assert_ready(doc.name,completing=action=="complete")
@@ -492,6 +502,7 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     if not _planner():
         _deny()
     doc, order = _locked_task(name, expected_modified)
+    if doc.get('native_appointment'):frappe.throw('该任务关联原生预约，请先取消任务并协调原预约，不能单独改期。')
     from rehab.prescription_policy import assert_unrecorded
     assert_unrecorded(doc)
     from rehab.care_api import assert_task_change_allowed
@@ -564,6 +575,7 @@ def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reaso
     if target.status not in ACTIVE or assigned_to == target.assigned_to:
         frappe.throw("请选择不同的执行人，且只能转派未关闭任务。")
     docs = [frappe.get_doc(TASK, item, for_update=True) for item in sorted(names)]
+    if any(doc.get('native_appointment') for doc in docs):frappe.throw('转派范围包含关联原生预约的任务，请先取消任务并协调原预约。')
     periods = sorted((get_datetime(doc.starts_at), get_datetime(doc.ends_at)) for doc in docs)
     if any(a[1] > b[0] for a, b in zip(periods, periods[1:])):
         frappe.throw('后续任务时段重叠，无法同时转派给同一执行人，请先调整排程。')
@@ -628,7 +640,9 @@ def validate_native_reservations(doc, method=None):
         if error:frappe.throw(error)
         if doc.docstatus==1 and end>now_datetime():
             frappe.throw("实际治疗尚未结束，不能提前提交治疗完成记录。")
-    rows = frappe.db.sql(f"select name, rehab_order, patient, assigned_to, status, starts_at, ends_at from `tab{TASK}` "
+    from rehab.appointment_link import columns_exist
+    linked_column = ', native_appointment' if columns_exist() else ''
+    rows = frappe.db.sql(f"select name, rehab_order, patient, assigned_to, status, starts_at, ends_at{linked_column} from `tab{TASK}` "
         "where status in ('Scheduled','Accepted','Completed') and starts_at < %s and ends_at > %s "
         "and (patient=%s or assigned_to=%s) for update", (end, start, doc.patient, account or ""), as_dict=True)
     for row in rows:
@@ -637,5 +651,7 @@ def validate_native_reservations(doc, method=None):
             and get_datetime(row.starts_at) <= start and get_datetime(row.ends_at) >= end)
         if not matches:
             frappe.throw("患者或治疗师在该时段已有康复排程。请先接单，并使用对应任务的医嘱、人员和时段登记治疗。")
+        if row.get('native_appointment') and doc.get('appointment') and row.native_appointment != doc.appointment:
+            frappe.throw('治疗记录所选原生预约与康复任务关联的预约不一致。')
         from rehab.equipment_availability import assert_task_equipment
         assert_task_equipment(frappe.get_doc(TASK, row.name), start, end)

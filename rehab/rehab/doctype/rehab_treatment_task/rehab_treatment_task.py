@@ -10,6 +10,8 @@ class RehabTreatmentTask(Document):
 
     def validate(self):
         action = operation()
+        if bool(self.get('native_appointment')) != bool(self.get('native_appointment_unit')):
+            frappe.throw('原生预约与服务单元须同时记录。')
         if action not in ("schedule", "reschedule", "transfer", "accept", "complete", "not_completed", "cancel"):
             frappe.throw("治疗任务只能通过康复治疗排程操作。", frappe.PermissionError)
         old = self.get_doc_before_save()
@@ -20,7 +22,8 @@ class RehabTreatmentTask(Document):
             if not old or old.status not in ACTIVE:
                 frappe.throw("已关闭的治疗任务不能修改。", frappe.PermissionError)
             for key in ("rehab_order", "patient", "patient_name", "company", "department", "therapy_type",
-                        "scheduled_by", "clinical_notes_snapshot", "notes", "request_key", "request_payload_digest"):
+                        "scheduled_by", "clinical_notes_snapshot", "notes", "request_key", "request_payload_digest",
+                        "native_appointment", "native_appointment_unit"):
                 if str(old.get(key) or "") != str(self.get(key) or ""):
                     frappe.throw("原始医嘱和排程记录不能改写。", frappe.PermissionError)
         if self.docstatus:

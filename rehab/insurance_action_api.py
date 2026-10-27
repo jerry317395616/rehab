@@ -75,12 +75,13 @@ def proposal(dt,name,action,values=None):
         if action in ('accept','complete'):
             p=parameters(values,{'expected_modified','reason','therapy_session'});return api._prepare_change(name,action,**p)[0]
         if action=='schedule':
-            p=parameters(values,{'rehab_order','assigned_to','starts_at','ends_at','room','equipment','notes','risk_acknowledged','request_id','therapy_team'})
+            p=parameters(values,{'rehab_order','assigned_to','starts_at','ends_at','room','equipment','notes','risk_acknowledged','request_id','therapy_team','native_appointment'})
             api._access()
             if not api._planner():deny()
-            order=api._order(p.get('rehab_order'),lock=True,planning=True);payload=api._planning_payload(order.name,p.get('assigned_to'),p.get('starts_at'),p.get('ends_at'),p.get('room'),p.get('equipment'),p.get('notes',''),p.get('risk_acknowledged',0))
-            request_key('native-schedule-proposal',p.get('request_id'));api._slot(order,p.get('assigned_to'),payload['starts_at'],payload['ends_at'],p.get('room'),p.get('equipment'),therapy_team=p.get('therapy_team'))
+            order=api._order(p.get('rehab_order'),lock=True,planning=True);payload=api._planning_payload(order.name,p.get('assigned_to'),p.get('starts_at'),p.get('ends_at'),p.get('room'),p.get('equipment'),p.get('notes',''),p.get('risk_acknowledged',0),p.get('native_appointment'))
+            request_key('native-schedule-proposal',p.get('request_id'));api._slot(order,p.get('assigned_to'),payload['starts_at'],payload['ends_at'],p.get('room'),p.get('equipment'),therapy_team=p.get('therapy_team'),native_appointment=p.get('native_appointment'))
             if p.get('therapy_team'):payload['therapy_team']=p['therapy_team']
+            if p.get('native_appointment'):payload['native_appointment_unit']=frappe.get_doc('Rehab Resource',p['room'],for_update=True).native_service_unit
             return frappe.get_doc(dict(doctype=dt,**payload,patient=order.patient,company=order.company,department=order.clinical_department,therapy_type=order.therapy_type,status='Scheduled',request_key=digest(dict(actor=frappe.session.user,request_id=p['request_id']))))
         if action in ('reschedule','transfer'):
             p=parameters(values,{'expected_modified','starts_at','ends_at','room','equipment','assigned_to','therapy_team','risk_acknowledged','reason'});api._access();original=api._read(name)
@@ -89,6 +90,7 @@ def proposal(dt,name,action,values=None):
                 return api._prepare_transfer(name,**p)[0][0][0]
             if not (api._planner() or action=='transfer' and original.assigned_to==frappe.session.user):deny()
             d,order=api._locked_task(name,p.get('expected_modified'))
+            if d.get('native_appointment'):frappe.throw('该任务关联原生预约，请先取消任务并协调原预约，不能单独改期。')
             from rehab.prescription_policy import assert_unrecorded
             from rehab.care_api import assert_task_change_allowed
             assert_unrecorded(d);assert_task_change_allowed(d,action);api._rule(api.transition,d.status,action,manager=True)
@@ -197,7 +199,7 @@ def read(name,recompute=True):
 def get_status(doctype,name=None,action=None,values=None):
     access()
     if not isinstance(doctype,str) or doctype not in STAGES:frappe.throw('不支持此业务来源。')
-    p=parameters(values,set(SESSION_FIELDS)|INVOICE_FIELDS|CARE_FIELDS|{'document','rehab_order','request_id','assigned_to','starts_at','ends_at','room','equipment','notes','risk_acknowledged','therapy_team','expected_modified','reason','therapy_session','comment'})
+    p=parameters(values,set(SESSION_FIELDS)|INVOICE_FIELDS|CARE_FIELDS|{'document','rehab_order','request_id','assigned_to','starts_at','ends_at','room','equipment','notes','risk_acknowledged','therapy_team','expected_modified','reason','therapy_session','comment','native_appointment'})
     if doctype=='Rehab Treatment Task' and action=='schedule':
         from rehab.scheduling_api import _order
         source=_order(p.get('rehab_order'),planning=True)

@@ -129,6 +129,8 @@ def _identity(doc):
     elif dt=='Sales Invoice':name='invoice:'+digest(sorted(str(r.get('reference_dn') or '') for r in doc.items)) if new else doc.name
     else:name=doc.name
     keys=CLINICAL if dt=='Rehab Clinical Record' else NURSING if dt=='Rehab Nursing Task' else ORDER if dt=='Rehab Order' else (*HISTORY_FIELDS[dt],'request_key','room','equipment','therapy_team') if dt=='Rehab Treatment Task' else (*HISTORY_FIELDS[dt],'appointment','service_request') if dt=='Therapy Session' else HISTORY_FIELDS[dt]
+    if dt=='Rehab Treatment Task' and doc.get('native_appointment'):
+        keys=(*keys,'native_appointment','native_appointment_unit')
     def values(d,fields):
         result={}
         for k in fields:

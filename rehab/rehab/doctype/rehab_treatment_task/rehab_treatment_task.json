@@ -21,6 +21,8 @@
   "starts_at",
   "ends_at",
   "room",
+  "native_appointment",
+  "native_appointment_unit",
   "equipment",
   "equipment_asset",
   "area",
@@ -136,6 +138,25 @@
    "reqd": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "native_appointment",
+   "label": "关联原生预约",
+   "fieldtype": "Link",
+   "options": "Patient Appointment",
+   "hidden": 1,
+   "permlevel": 1,
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "native_appointment_unit",
+   "label": "关联时原生服务单元",
+   "fieldtype": "Link",
+   "options": "Healthcare Service Unit",
+   "hidden": 1,
+   "permlevel": 1,
+   "read_only": 1
   },
   {
    "fieldname": "equipment",

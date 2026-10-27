@@ -68,7 +68,9 @@ def assert_task_planning(task,start=None,end=None,lock=True):
     from rehab.prescription_policy import assert_task
     assert_task(task,start,end,lock)
     from rehab.native_calendar import assert_no_appointments
-    assert_no_appointments(task.patient,task.assigned_to,get_datetime(start or task.starts_at),get_datetime(end or task.ends_at),lock)
+    from rehab.appointment_link import validate_task
+    appointment=validate_task(task,lock)
+    assert_no_appointments(task.patient,task.assigned_to,get_datetime(start or task.starts_at),get_datetime(end or task.ends_at),lock,exclude_appointment=appointment)
     order=frappe._dict(company=task.company,clinical_department=task.department)
     if task.get('therapy_team'):
         check_team(task.therapy_team,task.assigned_to,order,start or task.starts_at,end or task.ends_at,lock)
