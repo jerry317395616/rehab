@@ -13,12 +13,12 @@ from rehab.protocol_api import actor_lock, checked, request_key
 from rehab.protocol_permissions import fields_allowed
 from rehab.quality_api import FixedRedirect
 from rehab.quality_discovery_permissions import permission
-from rehab.quality_discovery_rules import CANDIDATE, REVIEW, MAX_BYTES, document_id, source_url, parse_pdf
+from rehab.quality_discovery_rules import CANDIDATE, REVIEW, MAX_BYTES, source_url, locator_id, source_type, parse_pdf
 from rehab.quality_permissions import reader, writer
 from rehab.screening_api import atomic
 from rehab.screening_rules import canonical, screening_operation, text
 
-CANDIDATE_FIELDS = {'company','document_id','source_url','sha256','created_by','captured_at','extraction_json','extraction_digest','request_key','request_digest'}
+CANDIDATE_FIELDS = {'company','document_id','source_url','sha256','created_by','captured_at','extraction_json','extraction_digest','request_key','request_digest','source_type'}
 REVIEW_FIELDS = {'candidate','actor','reviewed_at','verdict','note'}
 
 def require(doctype, fields):
@@ -37,9 +37,9 @@ def read_candidate(name, lock=False):
     if digest(json.loads(doc.extraction_json)) != doc.extraction_digest: frappe.throw('来源提取摘要不一致。')
     return doc
 
-def fetch(doc_id):
-    # A fixed host and strict opaque ID prevent callers choosing a URL, redirects or query.
-    request = urllib.request.Request(source_url(doc_id), headers={'User-Agent':'RehabQualitySource/1.0'})
+def fetch(locator):
+    # Exact official host and strict path formats; redirects and proxy configuration are disabled.
+    request = urllib.request.Request(source_url(locator), headers={'User-Agent':'RehabQualitySource/1.0'})
     with urllib.request.build_opener(urllib.request.ProxyHandler({}), FixedRedirect()).open(request, timeout=15) as response:
         data = response.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES or not data.startswith(b'%PDF-'): raise ValueError('来源不是有效 PDF 或超过 8 MiB。')
@@ -51,13 +51,13 @@ def save(doc):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def capture(company, source_id, request_id):
+def capture(company, source_id, request_id, document_type=None):
     check_company(company, True); require(CANDIDATE, CANDIDATE_FIELDS - {'request_key','request_digest'})
-    source_id = checked(document_id, source_id)
-    key = request_key('quality-source-candidate', request_id); payload = digest([company, source_id])
-    try: data = fetch(source_id)
+    url = checked(source_url, source_id); source_id = checked(locator_id, url); kind = checked(source_type, document_type)
+    key = request_key('quality-source-candidate', request_id); payload = digest([company, source_id] if kind=='Unclassified' else [company, source_id, kind])
+    try: data = fetch(url)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        frappe.throw('无法读取该国家卫健委 PDF；请检查附件编号或稍后重试。未生成候选。')
+        frappe.throw('无法读取该国家卫健委 PDF；请检查官方附件地址或稍后重试。未生成候选。')
     parsed = checked(parse_pdf, data)
     # Recheck permissions on a fresh connection after potentially long external fetch/extraction.
     with fresh_authority():
@@ -67,7 +67,7 @@ def capture(company, source_id, request_id):
     if prior:
         if prior.request_digest != payload: frappe.throw('此请求编号已用于其他来源。')
         return get_candidate(prior.name)
-    doc = save(frappe.get_doc(dict(doctype=CANDIDATE, company=company, document_id=source_id, source_url=source_url(source_id),
+    doc = save(frappe.get_doc(dict(doctype=CANDIDATE, company=company, document_id=source_id, source_url=url, source_type=kind,
         sha256=hashlib.sha256(data).hexdigest(), created_by=frappe.session.user, captured_at=now_datetime(),
         extraction_json=canonical(parsed), extraction_digest=digest(parsed), request_key=key, request_digest=payload)))
     return get_candidate(doc.name)
@@ -75,16 +75,17 @@ def capture(company, source_id, request_id):
 @frappe.whitelist()
 def list_candidates(company):
     check_company(company); require(CANDIDATE, CANDIDATE_FIELDS - {'request_key','request_digest','extraction_json'})
-    return frappe.get_list(CANDIDATE, filters={'company':company}, fields=['name','document_id','sha256','created_by','captured_at'], order_by='creation desc', limit_page_length=50)
+    return frappe.get_list(CANDIDATE, filters={'company':company}, fields=['name','document_id','source_type','sha256','created_by','captured_at'], order_by='creation desc', limit_page_length=50)
 
 @frappe.whitelist()
 def get_candidate(name):
     doc = read_candidate(name); require(REVIEW, REVIEW_FIELDS)
     reviews = frappe.get_list(REVIEW, filters={'candidate':doc.name}, fields=['actor','reviewed_at','verdict','note'], order_by='creation desc', limit_page_length=100)
-    return dict(name=doc.name, company=doc.company, document_id=doc.document_id, source_url=doc.source_url, sha256=doc.sha256,
+    return dict(name=doc.name, company=doc.company, document_id=doc.document_id, source_url=doc.source_url, source_type=doc.source_type or 'Unclassified', sha256=doc.sha256,
                 created_by=doc.created_by, captured_at=doc.captured_at, extraction=json.loads(doc.extraction_json),
                 extraction_digest=doc.extraction_digest, reviews=reviews,
-                can_review=bool(writer() and reviewer() and frappe.session.user != doc.created_by))
+                can_review=bool(writer() and reviewer() and frappe.session.user != doc.created_by),
+                can_create_catalog=not doc.source_type or doc.source_type=='Indicator Standard')
 
 @frappe.whitelist(methods=['POST'])
 @atomic

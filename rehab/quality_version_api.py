@@ -81,6 +81,7 @@ def create_catalog(company,candidate,definition,request_id):
     check_company(company,True);require(CATALOG,FIELDS);require(EVENT,EVENT_FIELDS)
     actor_lock();source=read_candidate(candidate,True)
     if source.company!=company:frappe.throw('来源与机构不一致。')
+    if source.source_type and source.source_type!='Indicator Standard':frappe.throw('只有声明为指标标准的来源才能编制指标版本；年度目标和其他材料须另行查阅。')
     source_relevant(source,True)
     raw=json.loads(source.extraction_json)
     value=checked(normalize_definition,definition,dict(name=source.name,sha256=source.sha256,source_url=source.source_url,total_pages=raw['total_pages']))
@@ -102,7 +103,7 @@ def review_catalog(name,expected_modified,action,reason,source_confirmed=False,f
         if not writer() or not reviewer() or doc.created_by==frappe.session.user or doc.status!='Pending Review':frappe.throw('须由独立临床审核人审核。',frappe.PermissionError)
         source=read_candidate(doc.candidate);source_relevant(source)
         if not all(checked(confirmation,x,'原文与公式确认') for x in (source_confirmed,formula_confirmed,period_confirmed)):frappe.throw('须确认来源、逐项公式及适用期间。')
-        try:actual=hashlib.sha256(fetch(source.document_id)).hexdigest()
+        try:actual=hashlib.sha256(fetch(source.source_url)).hexdigest()
         except (urllib.error.URLError,TimeoutError,OSError,ValueError):frappe.throw('无法重新核对官方原文；版本未通过审核。')
         if actual!=source.sha256:frappe.throw('官方原文已变化，请重新提取来源并核对。')
         with fresh_authority():

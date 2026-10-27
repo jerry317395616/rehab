@@ -13,6 +13,7 @@
   "company",
   "document_id",
   "source_url",
+  "source_type",
   "sha256",
   "created_by",
   "captured_at",
@@ -40,7 +41,7 @@
   {
    "fieldname": "source_url",
    "label": "原文地址",
-   "fieldtype": "Data",
+   "fieldtype": "Small Text",
    "read_only": 1,
    "reqd": 1
   },
@@ -93,6 +94,14 @@
    "fieldtype": "Data",
    "read_only": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "source_type",
+   "label": "来源分类",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "Unclassified\nIndicator Standard\nAnnual Goal\nOther"
   }
  ],
  "permissions": [
