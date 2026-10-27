@@ -62,6 +62,10 @@ def validate_payload(payload,kind,person,selected,company,complete=False,previou
     payload=checked(parse,payload);checked(validate_kind,kind,payload,complete)
     if frappe.session.user not in payload['participants']:frappe.throw('作者必须是参与人员。')
     if previous and payload['participants']!=previous['participants']:frappe.throw('回复或修订须沿用原记录参与人员。')
+    if previous and kind=='Summary':
+        inherited={(x['section'],x['name']) for x in previous['sources']}
+        chosen={(x['section'],x['name']) for x in payload['sources']}
+        if not inherited.issubset(chosen):frappe.throw('小结修订须保留并重新核对原小结的关联来源。')
     for user in payload['participants']:
         if not participant_ok(user,person,company,selected):frappe.throw('参与人必须是具有该患者、机构及就诊当前权限的在职康复人员。')
     # Stable order avoids opposing lock orders for concurrent multi-source notes.
