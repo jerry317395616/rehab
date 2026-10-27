@@ -1,0 +1,114 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Live Grant",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "company",
+  "course",
+  "user",
+  "status",
+  "valid_until",
+  "granted_by",
+  "reason",
+  "request_key",
+  "request_digest",
+  "revoked_by",
+  "revoked_at",
+  "revoke_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "course",
+   "label": "course",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Rehab Live Course"
+  },
+  {
+   "fieldname": "user",
+   "label": "user",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "status",
+   "label": "status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Active\nRevoked"
+  },
+  {
+   "fieldname": "valid_until",
+   "label": "valid_until",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "granted_by",
+   "label": "granted_by",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reason",
+   "label": "reason",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "request_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "request_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "revoked_by",
+   "label": "revoked_by",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "revoked_at",
+   "label": "revoked_at",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoke_reason",
+   "label": "revoke_reason",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  }
+ ],
+ "permissions": []
+}

@@ -33,13 +33,13 @@ def validate_patient(doc,method=None):
     if frappe.db.exists('Patient',{'user_id':doc.user_id,'name':['!=',doc.name or '']}):frappe.throw('专用患者门户账号只能关联唯一的本人档案。')
 
 def no_cache(response,request):
-    prefixes=('rehab.discipline_api.','rehab.discipline_media.','rehab.assistant_api.','rehab.assistant_patient_api.','rehab.assistant_policy_api.','rehab.analytics_api.','rehab.economics_api.','rehab.patient_portal_api.','rehab.patient_visit_api.','rehab.patient_feedback_api.','rehab.patient_center_api.',
+    prefixes=('rehab.live_api.','rehab.live_public.','rehab.live_ingest.','rehab.discipline_api.','rehab.discipline_media.','rehab.assistant_api.','rehab.assistant_patient_api.','rehab.assistant_policy_api.','rehab.analytics_api.','rehab.economics_api.','rehab.patient_portal_api.','rehab.patient_visit_api.','rehab.patient_feedback_api.','rehab.patient_center_api.',
               'rehab.assessment_workbench_api.','rehab.assessment_api.','rehab.insurance_api.','rehab.insurance_case_api.',
               'rehab.insurance_coverage_api.','rehab.insurance_posting_api.','rehab.insurance_reservation_api.',
               'rehab.insurance_pricing_api.','rehab.insurance_repricing_api.','rehab.funding_api.','rehab.insurance_history_api.','rehab.insurance_check_api.','rehab.insurance_action_api.',
               'rehab.insurance_audit_api.','rehab.schedule_workbench_api.','rehab.scheduling_api.',
               'rehab.optimizer_workbench_api.','rehab.optimization_api.','rehab.care_workbench_api.','rehab.care_api.','rehab.care_catalog.search_dictionary','rehab.course_workbench_api.','rehab.course_api.','rehab.nursing_workbench_api.','rehab.nursing_api.','rehab.nursing_queries.','rehab.nursing_preferences.','rehab.care_print.')
-    if request.path=='/rehab-patient' or any(p in request.path for p in prefixes) or str((getattr(frappe.local,'form_dict',None) or {}).get('cmd') or '').startswith(prefixes):
+    if request.path in ('/rehab-patient','/rehab-live') or any(p in request.path for p in prefixes) or str((getattr(frappe.local,'form_dict',None) or {}).get('cmd') or '').startswith(prefixes):
         response.headers['Cache-Control']='private, no-store'
         response.headers['Pragma']='no-cache'
         response.headers.add('Vary','Cookie, Authorization')

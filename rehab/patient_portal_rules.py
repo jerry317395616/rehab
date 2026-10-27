@@ -19,6 +19,7 @@ PATIENT_METHODS=frozenset('rehab.patient_portal_api.'+m for m in (
  'get_contact_changes','request_contact_change','cancel_contact_change'))
 PUBLIC_METHODS=frozenset(('login','logout','web_logout','frappe.core.doctype.user.user.update_password',
  'rehab.knowledge_api.public_catalog','rehab.knowledge_api.public_article_detail','rehab.knowledge_api.media'))
+PUBLIC_METHODS |= frozenset('rehab.live_public.'+m for m in ('catalog','course','playlist','segment'))
 PATIENT_METHODS |= frozenset('rehab.patient_visit_api.'+m for m in ('preview_code','confirm_checkin','get_my_checkins'))
 PATIENT_METHODS |= frozenset('rehab.patient_feedback_api.'+m for m in ('get_patient_forms','preview_feedback','submit_feedback','get_my_feedback','get_owned_feedback_handles','withdraw_feedback'))
 PATIENT_METHODS |= frozenset('rehab.assistant_patient_api.'+m for m in ('get_options','search','create_session','get_sessions','get_session','ask','cancel','archive','feedback'))
@@ -59,4 +60,4 @@ def allowed_request(path,cmd=''):
     if cmd and routed and cmd!=routed:return False
     method=cmd or routed
     if method:return method in PATIENT_METHODS|PUBLIC_METHODS
-    return path in ('/','/login','/logout','/update-password','/rehab-patient','/rehab-education') or path.startswith(('/assets/','/files/'))
+    return path in ('/','/login','/logout','/update-password','/rehab-patient','/rehab-education','/rehab-live') or path.startswith(('/assets/','/files/'))
