@@ -116,19 +116,19 @@
           const response=await fetch('/api/method/rehab.knowledge_api.upload_media',{method:'POST',headers:{'X-Frappe-CSRF-Token':frappe.csrf_token},body:form});const result=await response.json();if(!response.ok||result.exc_type)throw result;
           const current=await call('get_materials',{name:source.name});this.materials=current.media;updateMediaOptions();this.message.replaceChildren(notice('素材已保存，可通过“增加图片、视频或附件”插入正文。'));file.input.value='';uploadId=uuid();
         })));box.body.append(upload.root);
-        const pdf=panel('从已授权 PDF 整理正文','仅处理本草稿系列的 PDF，每次 1–10 页。确认有权提取及使用文字；扫描页不会自动识别，提取后需核对准确性并独立临床审核。');
-        pdfSelect=field('PDF 素材',{options:[]});updateMediaOptions();
-        const first=field('起始页',{type:'number',value:'1'}),last=field('结束页',{type:'number',value:'1'}),rightsConfirmed=checkbox('已核对所选页允许提取、编辑并用于本知识草稿'),preview=el('div');
-        pdf.body.append(pdfSelect.wrap,first.wrap,last.wrap,rightsConfirmed.wrap,button('预览 PDF 文字',()=>this.perform(async()=>{
-          const selected=pdfSelect.input.value,start=first.input.value,end=last.input.value;if(!selected)throw Error('请选择已授权 PDF。');
-          const result=await call('preview_pdf_text',{name:source.name,expected_modified:source.modified,media_name:selected,first_page:start,last_page:end,rights_confirmed:rightsConfirmed.input.checked});
-          if(pdfSelect.input.value!==selected||first.input.value!==start||last.input.value!==end||!rightsConfirmed.input.checked)throw Error('页码、素材或授权确认已变化，请重新预览。');
-          preview.replaceChildren(notice(result.note),el('p','',`文档共 ${result.total_pages} 页；本次 ${result.pages.length} 页。`));
-          for(const page of result.pages){const shown=field(`第 ${page.page} 页提取文字`,{type:'textarea',value:page.text});shown.input.readOnly=true;preview.append(shown.wrap);if(!page.text)preview.append(notice(`第 ${page.page} 页未识别到文字；扫描页需人工录入或另行 OCR。`));}
+        const pdf=panel('从已授权 PDF 整理正文','仅处理本草稿系列的 PDF。普通提取每次 1–10 页，扫描识别每次 1–3 页；均须有权使用，识别结果须逐页核对并独立临床审核。');
+        pdfSelect=field('PDF 素材',{options:[]});updateMediaOptions();if(!this.options.ocr_available)pdf.body.append(notice('本地 OCR 尚未配置；扫描页可人工录入。'));
+        const method=field('文字处理方式',{options:[{value:'text',label:'提取 PDF 文本'},...(this.options.ocr_available?[{value:'ocr',label:'识别扫描页（本地 OCR）'}]:[])]}),first=field('起始页',{type:'number',value:'1'}),last=field('结束页',{type:'number',value:'1'}),rightsConfirmed=checkbox('已核对所选页允许提取、编辑并用于本知识草稿'),preview=el('div');
+        pdf.body.append(pdfSelect.wrap,method.wrap,first.wrap,last.wrap,rightsConfirmed.wrap,button('预览 PDF 文字',()=>this.perform(async()=>{
+          const selected=pdfSelect.input.value,start=first.input.value,end=last.input.value,chosen=method.input.value;if(!selected)throw Error('请选择已授权 PDF。');
+          const result=await call('preview_pdf_text',{name:source.name,expected_modified:source.modified,media_name:selected,first_page:start,last_page:end,rights_confirmed:rightsConfirmed.input.checked,mode:chosen});
+          if(pdfSelect.input.value!==selected||first.input.value!==start||last.input.value!==end||method.input.value!==chosen||!rightsConfirmed.input.checked)throw Error('页码、素材、处理方式或授权确认已变化，请重新预览。');
+          preview.replaceChildren(notice(result.note),el('p','',`文档共 ${result.total_pages} 页；本次 ${result.pages.length} 页。`));const sourceLink=el('a','','下载原 PDF 逐页核对');sourceLink.href='/api/method/rehab.knowledge_api.media?name='+encodeURIComponent(result.source.name);sourceLink.target='_blank';sourceLink.rel='noopener';preview.append(sourceLink);
+          for(const page of result.pages){const shown=field(`第 ${page.page} 页提取文字`,{type:'textarea',value:page.text});shown.input.readOnly=true;preview.append(shown.wrap);if(!page.text)preview.append(notice(`第 ${page.page} 页未识别到文字；可尝试切换本地 OCR 或人工录入。`));}
           if(result.pages.some(page=>page.text))preview.append(button('插入预览文字到草稿',()=>{
-            if(pdfSelect.input.value!==selected||first.input.value!==start||last.input.value!==end||!rightsConfirmed.input.checked){this.message.replaceChildren(notice('页码、素材或授权确认已变化，请重新预览。',true));return;}
-            const additions=[{kind:'Media',media:result.source.name,caption:`来源 PDF：${result.source.title}；页码 ${start}–${end}；SHA-256 ${result.source.sha256}`}];
-            for(const page of result.pages){if(!page.text)continue;additions.push({kind:'Heading',text:`${result.source.title.slice(0,120)} · 第 ${page.page} 页`});
+            if(pdfSelect.input.value!==selected||first.input.value!==start||last.input.value!==end||method.input.value!==chosen||!rightsConfirmed.input.checked){this.message.replaceChildren(notice('页码、素材、处理方式或授权确认已变化，请重新预览。',true));return;}
+            const additions=[{kind:'Media',media:result.source.name,caption:`来源 PDF：${result.source.title}；页码 ${start}–${end}；${chosen==='ocr'?'扫描识别（须人工核对）':'文本提取'}；SHA-256 ${result.source.sha256}`}];
+            for(const page of result.pages){if(!page.text)continue;additions.push({kind:'Heading',text:`${result.source.title.slice(0,110)} · 第 ${page.page} 页${chosen==='ocr'?'（扫描识别）':''}`});
               let rest=page.text;while(rest.length){let length=Math.min(4800,rest.length);if(length<rest.length&&/[\uD800-\uDBFF]/.test(rest[length-1]))length--;const part=rest.slice(0,length);rest=rest.slice(length);if(part.trim())additions.push({kind:'Paragraph',text:part});}}
             if(blocks.length+additions.length>100){this.message.replaceChildren(notice('内容块超过 100 个，请缩小页码范围或先整理草稿。',true));return;}
             for(const item of additions)addBlock(item.kind,item);preview.replaceChildren(notice('文字已插入编辑区，尚未保存。请核对每页、权属和临床内容，再保存并送独立审核。'));

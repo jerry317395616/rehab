@@ -1,4 +1,5 @@
 """Authored content, independent clinical review and minimal public education API."""
+from contextlib import contextmanager
 from datetime import timedelta
 import hashlib
 import json
@@ -19,6 +20,41 @@ from rehab.scheduling_writes import controlled_write
 FIELDS=('name','title','company','family','version','status','audience','category','impairment','public_access','review_due_on','content_digest',
  'created_by','last_edited_by','last_edited_at','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','published_at','withdrawn_by','withdrawn_at','withdraw_reason','modified')
 MEDIA_FIELDS=('name','title','status','created_by','rights_basis','rights_note','contains_patient_information','consent_reference','mime_type','media_kind','byte_size','width','height','duration','sha256')
+
+
+@contextmanager
+def fresh_authority():
+    """Read current permissions on a new connection without committing caller work."""
+    local=frappe.local;original_db=local.db
+    original_cache=local.cache;original_roles=local.role_permissions
+    had_documents=hasattr(local,'document_cache');original_documents=getattr(local,'document_cache',None)
+    fresh=None
+    try:
+        local.cache={};local.role_permissions={};local.document_cache={}
+        frappe.connect(set_admin_as_user=False);fresh=local.db
+        yield
+    finally:
+        try:
+            if fresh:
+                try:fresh.rollback()
+                finally:fresh.close()
+        finally:
+            local.db=original_db;local.cache=original_cache;local.role_permissions=original_roles
+            if had_documents:local.document_cache=original_documents
+            elif hasattr(local,'document_cache'):del local.document_cache
+
+
+def ocr_root():
+    from pathlib import Path
+    from frappe.utils import get_bench_path
+    configured=frappe.conf.get('rehab_ocr_runtime')
+    root=Path(configured) if isinstance(configured,str) and configured else Path(get_bench_path())/'opt'/'rehab-ocr'/'5.5.3'
+    return str(root.resolve()) if root.is_absolute() else ''
+
+
+def ocr_available():
+    from rehab.pdf_ocr import available
+    return available(ocr_root())
 
 
 def deny(message='当前账号没有该知识资料的操作权限。'):
@@ -122,7 +158,7 @@ def get_options(company=None):
         for user in frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],limit_page_length=5000):
             if user.name!=frappe.session.user and reviewer(user.name) and _visible_link('Company',company,user.name):people.append(user)
     return {'can_create':can_write(),'reviewers':people,'max_file_bytes':maximum(),'media_types':['PNG','JPEG','WebP','MP4 (H.264)','WebM','PDF'],
-        'public_url':'/rehab-education','server_date':today(),'self':frappe.session.user}
+        'public_url':'/rehab-education','server_date':today(),'self':frappe.session.user,'ocr_available':ocr_available()}
 
 
 def search_filters(audience=None,category=None,impairment=None,status=None,company=None,search='',public=False):
@@ -292,9 +328,10 @@ def upload_media(name,expected_modified,rights_basis,rights_note,contains_patien
 
 
 @frappe.whitelist(methods=['POST'])
-def preview_pdf_text(name, expected_modified, media_name, first_page, last_page, rights_confirmed=None):
+def preview_pdf_text(name, expected_modified, media_name, first_page, last_page, rights_confirmed=None, mode='text'):
     """Preview authorised attachment pages for human editing; never publish."""
     from rehab.protocol_permissions import fields_allowed
+    if mode not in ('text','ocr'):frappe.throw('PDF 提取方式无效。')
     article_fields={'company','family','status','created_by'}
     media_fields={'company','family','status','rights_basis','rights_note','contains_patient_information','byte_size','sha256','title','mime_type','media_kind'}
     def require_fields():
@@ -313,16 +350,35 @@ def preview_pdf_text(name, expected_modified, media_name, first_page, last_page,
     try:data=storage_path(item.storage_key).read_bytes()
     except OSError:frappe.throw('PDF 素材不可用。')
     if len(data)!=item.byte_size or hashlib.sha256(data).hexdigest()!=item.sha256:frappe.throw('PDF 素材字节校验失败。')
-    from rehab.pdf_extract import extract
-    result=checked(extract,data,first_page,last_page)
-    # Permission, status and current draft version may change during parsing.
-    require_fields()
-    current=read(ARTICLE,name);version(current,expected_modified)
-    if current.status!='Draft' or not can_write(current):deny()
-    again=read(MEDIA,media_name)
-    if again.family!=current.family or again.company!=current.company or again.sha256!=item.sha256 or again.status!='Ready':deny()
-    return {'source':{'name':item.name,'title':item.title,'sha256':item.sha256},**result,
-        'note':'提取内容需人工核对页码、版权、完整性与临床适用性；扫描页不自动识别，保存后仍须独立审核。'}
+    if mode=='ocr':
+        from rehab.pdf_ocr import extract_scan
+        from redis.exceptions import LockError
+        lock=frappe.cache.lock('rehab-pdf-ocr:'+frappe.local.site,timeout=120,blocking_timeout=0)
+        if not lock.acquire(blocking=False):frappe.throw('当前已有扫描识别任务，请稍后重试。')
+        try:result=checked(extract_scan,data,first_page,last_page,ocr_root())
+        finally:
+            try:lock.release()
+            except LockError:pass
+    else:
+        from rehab.pdf_extract import extract
+        result=checked(extract,data,first_page,last_page)
+    # A request uses repeatable-read: rechecking its original connection would
+    # see an old snapshot. Use a separate read connection and fresh local caches.
+    with fresh_authority():
+        actor=frappe.session.user
+        if actor!='Administrator':
+            state=frappe.db.get_value('User',actor,['enabled','user_type'],as_dict=True)
+            if not state or not state.enabled or state.user_type!='System User':deny()
+        require_fields()
+        current=read(ARTICLE,name);version(current,expected_modified)
+        if current.status!='Draft' or not can_write(current):deny()
+        again=read(MEDIA,media_name)
+        if (again.family!=current.family or again.company!=current.company or again.status!='Ready' or
+            any(again.get(key)!=item.get(key) for key in ('sha256','byte_size','title','mime_type','media_kind','rights_basis','rights_note','contains_patient_information'))):deny()
+    return {'source':{'name':item.name,'title':item.title,'sha256':item.sha256},**result,'method':mode,
+        'note':('扫描识别可能漏字或错字，须逐页核对原文、版权和临床适用性；保存后仍须独立审核。' if mode=='ocr' else
+                ('提取内容需人工核对页码、版权、完整性与临床适用性；扫描页可选择本地 OCR，保存后仍须独立审核。' if ocr_available() else
+                 '提取内容需人工核对页码、版权、完整性与临床适用性；本地 OCR 尚未配置，扫描页需人工录入。'))}
 
 
 @frappe.whitelist(allow_guest=True,methods=['GET','HEAD'])

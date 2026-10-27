@@ -43,7 +43,7 @@ def _command(binary, args, data):
         raise ValueError('PDF 文本编码无法识别。') from exc
 
 
-def extract(data, first, last):
+def pdf_info(data, first, last):
     start, end = page_range(first, last)
     if not isinstance(data, bytes) or not 0 < len(data) <= MAX_PDF_BYTES or not data.startswith(b'%PDF-'):
         raise ValueError('PDF 数据无效或超过大小限制。')
@@ -55,6 +55,11 @@ def extract(data, first, last):
     total = int(counts[0])
     if total < 1 or end > total:
         raise ValueError('所选页码超出 PDF 页数。')
+    return start, end, total
+
+
+def extract(data, first, last):
+    start, end, total = pdf_info(data, first, last)
     extracted = _command('pdftotext', ['-f', str(start), '-l', str(end), '-enc', 'UTF-8', '-layout'], data)
     pages = extracted.split('\f')
     if pages and not pages[-1].strip():
