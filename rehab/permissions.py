@@ -44,7 +44,7 @@ def validate_share(doc, method=None):
         frappe.throw('方案、组套及分派记录仅按机构和原生患者权限访问，不支持额外分享。', frappe.PermissionError)
     if (doc.get('share_doctype') or '').startswith('Rehab Knowledge '):
         frappe.throw('知识资料和私有素材仅按当前用途、机构及审核状态访问，不支持额外分享。',frappe.PermissionError)
-    if doc.get('share_doctype') in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event'):
+    if doc.get('share_doctype') in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event','Rehab Alert Delivery Binding','Rehab Alert Delivery','Rehab Alert Delivery Event'):
         frappe.throw('预警仅按当前接收对象及原业务权限访问，不支持额外分享。', frappe.PermissionError)
     if (doc.get('share_doctype') or '').startswith('Rehab Followup '):
         frappe.throw('随访资料仅按原生患者、住院字段权限和业务委派访问，不支持额外分享。', frappe.PermissionError)

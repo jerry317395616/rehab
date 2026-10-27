@@ -100,6 +100,7 @@ permission_query_conditions = {
     'Rehab Alert Rule': 'rehab.alert_permissions.rule_query',
     'Rehab Alert': 'rehab.alert_permissions.alert_query',
     'Rehab Alert Event': 'rehab.alert_permissions.event_query',
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Alert Delivery Binding','Rehab Alert Delivery','Rehab Alert Delivery Event')},
     **{'Rehab Followup '+name:'rehab.followup_permissions.'+method for name,method in (
         ('Plan','plan_query'),('Task','task_query'),('Template','template_query'),('Record','record_query'),('Revision','revision_query'),('Event','event_query'))},
     **{name:'rehab.display_scope.native_query' for name in ('Patient','Company','Asset','Therapy Session','Patient Appointment','Clinical Note','Inpatient Record','Healthcare Service Unit')},
@@ -120,6 +121,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Alert Delivery Binding','Rehab Alert Delivery','Rehab Alert Delivery Event')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Consent Template','Rehab Consent Case','Rehab Consent Signature','Rehab Consent Event')},
     'Rehab Assignment Rule': 'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Live Course','Rehab Live Grant','Rehab Live Segment','Rehab Live Event')},
@@ -167,7 +169,7 @@ has_permission = {
     "Rehab Order Event": "rehab.permissions.event_permission",
 }
 
-scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick']}}
+scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick','rehab.alert_delivery_api.tick']}}
 
 doc_events = {
     'Rehab Clinical Record':{'validate':'rehab.insurance_action_gate.gate','before_submit':'rehab.insurance_action_gate.gate',

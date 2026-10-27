@@ -1,0 +1,153 @@
+{
+ "doctype": "DocType",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "name": "Rehab Alert Delivery",
+ "field_order": [
+  "binding",
+  "alert",
+  "company",
+  "recipient",
+  "channel",
+  "delivery_key",
+  "status",
+  "created_at",
+  "changed_at",
+  "attempts",
+  "outcome_code"
+ ],
+ "fields": [
+  {
+   "fieldname": "binding",
+   "label": "通知绑定",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Alert Delivery Binding",
+   "reqd": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "search_index": 1
+  },
+  {
+   "fieldname": "alert",
+   "label": "原站内预警",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Alert",
+   "reqd": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient",
+   "label": "接收人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "channel",
+   "label": "渠道",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "WeChat Service Account\nWeCom",
+   "reqd": 1
+  },
+  {
+   "fieldname": "delivery_key",
+   "label": "通知唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "status",
+   "label": "渠道状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Waiting Configuration\nQueued\nSending\nAccepted\nUnknown\nFailed\nSuppressed",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_at",
+   "label": "进入队列时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "changed_at",
+   "label": "状态变更时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "attempts",
+   "label": "发送尝试数",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "outcome_code",
+   "label": "结果代码",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

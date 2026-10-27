@@ -267,6 +267,8 @@ def detect(rule, rules, source, at):
             source_doctype=source.doctype, source_name=source.name, recipient=user, priority=rules['priority'], status='Open', detected_at=at,
             facts_json=canonical(facts), rule_snapshot=rule.rule_json, rule_digest=rule.rule_digest, active_key=key, in_app_status='Created')), 'detect')
         event(doc, 'detect', '已建立站内预警；未证明接收人已查看或外部渠道已送达。')
+        from rehab.alert_delivery_api import safe_queue_for_alert
+        safe_queue_for_alert(doc)
         # No medical content is put on a transport or permanently copied to native notification logs.
         notify(user)
         created += 1

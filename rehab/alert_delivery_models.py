@@ -1,0 +1,55 @@
+"""Retained external notification bindings; no generic document writes."""
+import json
+import frappe
+from frappe.model.document import Document
+from rehab.alert_delivery_rules import POLICY,channel,external_id,operation
+from rehab.alert_rules import canonical
+from rehab.assessment_rules import digest
+from rehab.followup_models import same
+
+BINDING='Rehab Alert Delivery Binding'
+DELIVERY='Rehab Alert Delivery'
+EVENT='Rehab Alert Delivery Event'
+
+class DeliveryDocument(Document):
+    def guard(self):
+        allowed={BINDING:('register','consent','revoke'),DELIVERY:('queue','suppress'),EVENT:('event',)}
+        if self.docstatus or operation() not in allowed.get(self.doctype,()):
+            frappe.throw('外部通知资料须通过受控操作维护。',frappe.PermissionError)
+    before_insert=guard
+    before_validate=guard
+
+    def validate(self):
+        self.guard();old=self.get_doc_before_save();action=operation()
+        if self.doctype==BINDING:
+            try:channel(self.channel);external_id(self.provider_identity)
+            except ValueError as error:frappe.throw(str(error))
+            if self.identity_digest!=digest([self.channel,self.provider_identity]):frappe.throw('渠道账号摘要不一致。')
+            consent=json.loads(self.consent_json)
+            if self.consent_json!=canonical(consent) or self.consent_digest!=digest(consent):frappe.throw('通知同意说明摘要不一致。')
+            expected=digest([self.company,self.recipient,self.channel]) if self.status!='Revoked' else None
+            if (self.binding_key or None)!=expected:frappe.throw('通知绑定有效键不一致。')
+            if not old:
+                if action!='register' or self.status!='Pending Consent' or self.registered_by!=frappe.session.user or self.consented_at or consent!=POLICY:frappe.throw('须先完成账号核对并等待本人同意。')
+            else:
+                same(self,old,{'status','binding_key','consented_at','revoked_by','revoked_at','revoke_reason'})
+                if action=='consent' and (old.status!='Pending Consent' or self.status!='Active' or self.recipient!=frappe.session.user or not self.consented_at):frappe.throw('须由接收人本人明确同意。',frappe.PermissionError)
+                if action=='revoke' and (old.status not in ('Pending Consent','Active') or self.status!='Revoked' or not all((self.revoked_by,self.revoked_at,self.revoke_reason)) or self.revoked_by!=frappe.session.user):frappe.throw('撤回状态无效。')
+                if old.consented_at and str(old.consented_at)!=str(self.consented_at):frappe.throw('原同意时间不可改写。')
+            return
+        if self.doctype==DELIVERY:
+            binding=frappe.get_doc(BINDING,self.binding);alert=frappe.get_doc('Rehab Alert',self.alert)
+            if (self.company,self.recipient,self.channel)!=(binding.company,binding.recipient,binding.channel) or (self.company,self.recipient)!=(alert.company,alert.recipient):frappe.throw('通知接收关系不一致。')
+            if self.delivery_key!=digest([self.binding,self.alert]):frappe.throw('通知唯一键不一致。')
+            if not old:
+                if action!='queue' or self.status!='Waiting Configuration' or self.attempts or self.outcome_code:frappe.throw('未接通渠道不能标记发送。')
+            else:
+                same(self,old,{'status','changed_at','outcome_code'})
+                if action!='suppress' or old.status!='Waiting Configuration' or self.status!='Suppressed':frappe.throw('通知状态变更无效。')
+            return
+        if old or self.actor!=frappe.session.user:frappe.throw('通知事件只能追加。',frappe.PermissionError)
+
+    def on_trash(self,*args,**kwargs):frappe.throw('通知绑定和事件必须保留，不能删除或重命名。',frappe.PermissionError)
+    before_rename=on_trash
+    before_cancel=on_trash
+    before_discard=on_trash

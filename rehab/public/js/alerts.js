@@ -35,7 +35,7 @@
       if (this.busy) { this.refreshAfterBusy=true; return; }
       this.editor = null; const seq = ++this.seq;
       this.root.replaceChildren(); this.message = el('div'); const bar = el('div', 'rc-actions');
-      bar.append(button('我的预警', () => { this.pageNumber=1; this.go(); }), button('预警规则', () => this.go('rules')), button('刷新', () => this.show()));
+      bar.append(button('我的预警', () => { this.pageNumber=1; this.go(); }), button('预警规则', () => this.go('rules')), button('外部通知设置', () => this.go('delivery')), button('刷新', () => this.show()));
       this.body = el('div'); this.root.append(bar, this.message, this.body); this.body.append(notice('正在读取预警信息…'));
       try {
         this.options = await call('get_options'); if(seq !== this.seq) return;
@@ -43,10 +43,18 @@
         if (view === 'rule' && name) { const data=await call('get_rule',{name}); if(seq===this.seq) this.ruleView(data); }
         else if (view === 'alert' && name) { const data=await call('get_alert',{name}); if(seq===this.seq) this.alertView(data); }
         else if(view === 'rules') { const data=await call('get_rules'); if(seq===this.seq) this.ruleList(data); }
+        else if(view === 'delivery') { const [options,bindings]=await Promise.all([C.api('rehab.alert_delivery_api.get_options'),C.api('rehab.alert_delivery_api.get_bindings')]); if(seq===this.seq) this.deliveryView(options,bindings); }
         else { const data=await call('get_inbox',{status:this.status || null,page:this.pageNumber}); if(seq===this.seq) this.inbox(data); }
       } catch(error) { if(seq===this.seq) this.body.replaceChildren(notice(errorMessage(error),true)); }
     }
     scene(kind) { return this.options.scenes.find(s=>s.kind===kind)?.label || kind; }
+    deliveryView(options,data) {
+      this.body.replaceChildren();const box=panel('外部通知设置','账号须经医院核对，并由接收人本人明确同意。当前渠道未接通，不发送外部消息。');box.body.append(notice(options.status));
+      const renderBindings=async(company='')=>{const result=company?await C.api('rehab.alert_delivery_api.get_bindings',{company}):await C.api('rehab.alert_delivery_api.get_bindings');list.replaceChildren();for(const b of result.bindings){const row=el('article','rc-stack');row.append(el('strong','',`${b.company||'机构权限不可用'} · ${C.userName(b.recipient)} · ${b.channel==='WeCom'?'企业微信':'微信公众号'}`),el('p','',`状态：${{ 'Pending Consent':'待本人同意',Active:'本人已同意',Revoked:'已撤回' }[b.status]||b.status}`));if(b.consent){row.append(el('p','',b.consent.text));const yes=field('本人已阅读并同意该渠道提示','checkbox');row.append(yes.wrap,button('本人确认',()=>this.perform(async()=>{if(!yes.input.checked)throw Error('请先阅读并勾选同意。');await C.api('rehab.alert_delivery_api.confirm',{name:b.name,expected_modified:b.modified,policy_digest:b.consent_digest,confirmed:true});await renderBindings(company);})));}if(b.status!=='Revoked'){const reason=field('撤回原因','textarea');row.append(reason.wrap,button('撤回绑定',()=>this.perform(async()=>{await C.api('rehab.alert_delivery_api.revoke',{name:b.name,expected_modified:b.modified,reason:reason.input.value});await renderBindings(company);})));}list.append(row);}if(!result.bindings.length)list.append(notice('当前范围没有通知绑定。'));if(result.has_more)list.append(notice('仅显示第一页，请缩小机构范围。'));};
+      const list=el('div','rc-stack');box.body.append(list);this.body.append(box.root);renderBindings().catch(e=>this.message.replaceChildren(notice(errorMessage(e),true)));
+      if(options.can_register){const config=panel('登记已核对的渠道账号','管理员登记实际核对依据；接收人须在自己的账号中确认，登记本身不发送通知。'),company=linkField('机构','Company'),recipient=linkField('接收人','User'),channel=field('渠道','select','WeChat Service Account',options.channels.map(x=>[x.value,x.label])),account=field('已核对的渠道账号','password'),evidence=field('账号核对依据','textarea');config.body.append(company.wrap,recipient.wrap,channel.wrap,account.wrap,evidence.wrap,button('登记并等待本人同意',()=>this.perform(async()=>{await C.api('rehab.alert_delivery_api.register',{company:company.get(),recipient:recipient.get(),channel_type:channel.input.value,provider_identity:account.input.value,verification_note:evidence.input.value,request_id:'alert_binding_'+crypto.randomUUID().replaceAll('-','')});account.input.value='';evidence.input.value='';await renderBindings(company.get());}),true),button('查看该机构绑定',()=>this.perform(()=>renderBindings(company.get()))));this.body.append(config.root);}
+      const queue=panel('我的外部通知记录','仅显示当前仍有来源权限的记录；等待配置不表示已发送。');this.body.append(queue.root);C.api('rehab.alert_delivery_api.get_my_deliveries').then(result=>{queue.body.append(table(['渠道','状态','建立时间'],result.deliveries,r=>[r.channel,r.status,r.created_at]));if(!result.deliveries.length)queue.body.append(notice('当前没有可查看的外部通知记录。'));}).catch(e=>queue.body.append(notice(errorMessage(e),true)));
+    }
     inbox(data) {
       this.body.replaceChildren();
       const box=panel('站内预警', '确认表示已经看到提醒；处理说明须另行填写。此处操作不会完成评估、治疗或随访任务。');
