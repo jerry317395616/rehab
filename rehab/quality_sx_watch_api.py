@@ -1,5 +1,6 @@
 """Independent bounded watch of Shaanxi provincial public health notices."""
 import json,urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import frappe
 from frappe.utils import now_datetime
@@ -8,7 +9,7 @@ from rehab.assessment_rules import digest
 from rehab.knowledge_api import fresh_authority
 from rehab.protocol_api import checked
 from rehab.quality_discovery_api import check_company,fetch_notice
-from rehab.quality_sx_notice_rules import SX_SECTIONS,PAGES,SCHEMA,page_url,notice_url,notices,attachments,consolidate,compare
+from rehab.quality_sx_notice_rules import SX_SECTIONS,PAGES,SCHEMA,listing_url,search_pages,notice_url,notices,attachments,consolidate,compare
 from rehab.screening_rules import canonical,screening_operation,text
 
 RUN='Rehab Quality Regional Watch Run'
@@ -30,16 +31,25 @@ def latest_complete():
     if value.get('failed_pages') or value.get('completed_pages')!=expected:raise ValueError('历史观察范围不完整。')
     return doc,value
 
+def inspect_pages(entries):
+    # Only fixed public HTTP and pure parsing run in threads. Frappe session,
+    # authorization and database access remain on the caller thread.
+    def inspect(entry):
+        section,page=entry
+        try:return (section,page,notices(fetch_notice(listing_url(section,page)),section,page),None)
+        except Exception as exc:return (section,page,None,type(exc).__name__)
+    with ThreadPoolExecutor(max_workers=min(3,len(entries))) as pool:
+        return list(pool.map(inspect,entries))
+
 def scan():
     if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler:return
     lock=frappe.cache.lock('rehab-quality-sx-watch:'+frappe.local.site,timeout=240,blocking_timeout=0)
     if not lock.acquire(blocking=False):return
     try:
         started=now_datetime();pages=[];failures=[]
-        for section in SX_SECTIONS:
-            for page in PAGES:
-                try:pages.append((section,page,notices(fetch_notice(page_url(section,page)),section,page)))
-                except Exception as exc:failures.append(dict(section=section,page=page,reason=type(exc).__name__))
+        for section,page,rows,error in inspect_pages([(s,p) for s in SX_SECTIONS for p in PAGES]):
+            if error:failures.append(dict(section=section,page=page,reason=error))
+            else:pages.append((section,page,rows))
         frappe.db.rollback()
         try:current=consolidate(pages)
         except ValueError:current=[];failures.append(dict(section='Baseline',page=0,reason='InconsistentPageData'))
@@ -83,6 +93,16 @@ def get_run(company,name):
     check_company(company);doc,value=verified(name)
     return dict(name=doc.name,started_at=doc.started_at,finished_at=doc.finished_at,status=doc.status,content=value,
         stale=now_datetime()-doc.finished_at>timedelta(hours=30),scope=SCOPE)
+
+@frappe.whitelist(methods=['POST'])
+def search_history(company,section,start,end):
+    check_company(company,True)
+    entries=checked(search_pages,section,start,end)
+    result=inspect_pages(entries)
+    with fresh_authority():check_company(company,True)
+    return dict(pages=[dict(page=page,status='Failed' if error else 'Completed',notices=rows or [],error=error or '')
+        for _,page,rows,error in result],scope='仅查询所选陕西栏目与页码，并按标题筛选；失败页未完成，不代表无通知，也不能确认最新版。')
+
 
 @frappe.whitelist(methods=['POST'])
 def notice_attachments(company,notice):

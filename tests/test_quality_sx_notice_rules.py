@@ -1,5 +1,5 @@
 import unittest
-from rehab.quality_sx_notice_rules import page_url,notice_url,notices,attachments,consolidate,compare,SCHEMA
+from rehab.quality_sx_notice_rules import page_url,listing_url,search_pages,notice_url,notices,attachments,consolidate,compare,SCHEMA
 from rehab.quality_discovery_rules import source_url,valid_locator,locator_id
 from rehab.quality_auto_rules import initial,add_attachments
 
@@ -15,6 +15,16 @@ class RegionalWatchTests(unittest.TestCase):
         self.assertTrue(page_url('Policy',2).endswith('/index_1.html'))
         for args in [('Other',1),('Medical',0),('Policy',3),('Policy',True)]:
             with self.assertRaises(ValueError):page_url(*args)
+    def test_historical_query_is_bounded_to_registered_pages(self):
+        self.assertEqual(listing_url('Notices',1),ROOT+'/sy/tzgg/index.html')
+        self.assertEqual(listing_url('Medical',100),ROOT+'/ywgz/yzyg/gzdt_887/index_99.html')
+        self.assertEqual(search_pages('Policy','3','7'),[('Policy',i) for i in range(3,8)])
+        for args in [('Other',1,1),('Policy',0,1),('Policy',1,101),('Policy',1,6),('Policy',9,8),('Policy',True,2),('Policy','01','2'),('Policy','1.0','2'),([],1,2)]:
+            with self.assertRaises(ValueError):search_pages(*args)
+        body=page('<a href="./202610/t20261026_3706764.html">康复医疗质量改进通知</a>')
+        self.assertEqual(notices(body,'Notices',7),[dict(title='康复医疗质量改进通知',url=NOTICE)])
+        with self.assertRaises(ValueError):page_url('Notices',7)
+
     def test_notice_host_path_and_real_dates(self):
         self.assertEqual(notice_url(NOTICE),NOTICE)
         for url in (NOTICE+'?x=1',NOTICE.replace('https://','http://'),NOTICE.replace('sxwjw.shaanxi.gov.cn','sxwjw.shaanxi.gov.cn.evil.invalid'),NOTICE.replace('20261026','20260230'),NOTICE.replace('20261026','20260926'),NOTICE.replace('sy/tzgg','other/path')):

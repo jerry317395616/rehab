@@ -8,12 +8,31 @@ from rehab.quality_notice_rules import parse_links,safe_title
 PAGES=(1,2)
 SCHEMA='rehab-quality-shaanxi-watch-v1'
 MAX_NOTICES=300
+MAX_LISTING_PAGE=100
+MAX_SEARCH_PAGES=5
 KEYWORDS=('康复','质控','医疗质量','质量控制','质量安全','医疗安全','改进目标','质控指标')
 
-def page_url(section,page):
-    if section not in SX_SECTIONS or isinstance(page,bool) or not isinstance(page,int) or page not in PAGES:
+def listing_url(section,page):
+    if not isinstance(section,str) or section not in SX_SECTIONS or isinstance(page,bool) or not isinstance(page,int) or not 1<=page<=MAX_LISTING_PAGE:
         raise ValueError('陕西公开栏目范围无效。')
     return SHAANXI+SX_SECTIONS[section]+('index.html' if page==1 else f'index_{page-1}.html')
+
+
+def page_url(section,page):
+    if page not in PAGES or isinstance(page,bool):raise ValueError('自动观察页码无效。')
+    return listing_url(section,page)
+
+
+def search_pages(section,start,end):
+    def number(value):
+        if isinstance(value,bool) or not isinstance(value,(str,int)) or not re.fullmatch(r'[1-9][0-9]{0,2}',str(value)):
+            raise ValueError('历史栏目页码须为 1 至 100 的整数。')
+        return int(value)
+    first,last=number(start),number(end)
+    listing_url(section,first);listing_url(section,last)
+    if first>last or last-first+1>MAX_SEARCH_PAGES:raise ValueError('请按顺序选择不超过 5 页。')
+    return [(section,n) for n in range(first,last+1)]
+
 
 def notice_url(value):
     if not isinstance(value,str) or len(value)>300 or any(c in value for c in ('\r','\n','\t','\\')):raise ValueError('陕西通知地址无效。')
@@ -38,7 +57,7 @@ def valid_page(body):
     return parse_links(body)
 
 def notices(body,section,page):
-    base=page_url(section,page);rows=[];seen=set();valid=0
+    base=listing_url(section,page);rows=[];seen=set();valid=0
     for href,title in valid_page(body):
         try:url=notice_url(urljoin(base,href))
         except ValueError:continue
