@@ -23,6 +23,7 @@
    if(item.kind==='Discussion')r.append(pc.el('p','pc-case-text',item.payload.body));else for(const [key,label] of FIELDS)if(item.payload.summary[key])r.append(pc.el('h4','',label),pc.el('p','pc-case-text',item.payload.summary[key]));
    r.append(pc.el('p','pc-scope-note',item.payload.sources.length?`关联来源 ${item.payload.sources.length} 条${item.payload.sources.some(x=>x.changed)?'；部分来源已变化，归档前须重新核对':''}`:'未关联来源记录'));
    const buttons=pc.el('div','pc-case-actions');buttons.append(pc.button('查看历史',()=>this.history(item)));
+   if(item.kind==='Summary'&&item.status==='Archived')buttons.append(pc.button('打印 / 保存 PDF',()=>this.output(item,'print')),pc.button('导出结构化 JSON',()=>this.output(item,'export')));
    if(item.can_edit){buttons.append(pc.button('编辑草稿',()=>this.editor(item.kind,item.company,item)),pc.button('核对并归档',()=>this.archive(item)));}
    if(dataCanReply(item))buttons.append(pc.button(item.kind==='Discussion'?'回复讨论':'建立修订稿',()=>this.editor(item.kind,item.company,null,item)));
    r.append(buttons);container.append(r);
@@ -65,6 +66,23 @@
    if(!this.alive())return;const d=new frappe.ui.Dialog({title:'核对并归档小结',fields:[{fieldname:'notice',fieldtype:'HTML'},{fieldname:'confirmed',fieldtype:'Check',label:'已核对患者、就诊、小结内容及来源'}],primary_action_label:'确认系统内归档',primary_action:async values=>{
     if(!values.confirmed){frappe.msgprint('请先完成核对。');return;}if(!this.alive())return;d.get_primary_btn().prop('disabled',true);try{await this.C.api('rehab.case_note_api.archive',{name:item.name,revision:item.revision,confirmed:1});d.hide();if(this.alive())await this.render();}catch(e){frappe.msgprint(this.C.errorMessage(e));}finally{d.get_primary_btn().prop('disabled',false);}
    }});d.fields_dict.notice.$wrapper[0].append(this.C.notice('归档后内容冻结，修正须建立修订稿。此操作不代表医院病历归档或 CA 验签。'));d.show();
+  }
+  async output(item,mode){
+   if(!this.alive())return;const popup=mode==='print'?window.open('about:blank','_blank'):null;
+   if(mode==='print'&&!popup){frappe.msgprint('浏览器阻止了打印窗口，请允许弹窗后重试。');return;}
+   try{const data=await this.C.api('rehab.case_note_api.prepare_summary_output',{name:item.name,mode});
+    if(!this.alive()){if(popup)popup.close();frappe.msgprint('患者或就诊范围已切换，请重新操作。');return;}
+    if(mode==='export'){
+     const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+     a.href=url;a.download=(data.summary.id.replace(/[^A-Za-z0-9_-]/g,'_')||'rehab-summary')+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
+    }
+    const doc=popup.document;doc.title='康复小结';const style=doc.createElement('style');style.textContent='body{font-family:Arial,"Microsoft YaHei",sans-serif;margin:24px;color:#111}h1{text-align:center}h2{font-size:15px;margin:18px 0 5px}p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}small{color:#555}.notice{border:1px solid #555;padding:10px}table{width:100%;border-collapse:collapse}td,th{border:1px solid #aaa;padding:6px;text-align:left;overflow-wrap:anywhere}@media print{body{margin:10mm}}';doc.head.append(style);
+    const root=doc.body;root.replaceChildren();const el=(tag,text,klass='')=>{const n=doc.createElement(tag);n.textContent=text||'';if(klass)n.className=klass;return n;};
+    root.append(el('h1','康复小结'),el('p',data.notice,'notice'),el('p',`患者：${data.patient.name}　患者编号：${data.patient.id}`),el('p',`机构：${data.company}　范围：${data.encounter.scope==='patient'?'患者级':data.encounter.kind+' '+data.encounter.name}`),el('p',`标题：${data.summary.title}　记录编号：${data.summary.id}`),el('p',`作者账号：${data.summary.author}　系统内归档：${data.summary.archived_at}　版本：${data.summary.revision}`));
+    for(const [key,label]of FIELDS){root.append(el('h2',label),el('p',data.summary.sections[key]||'未填写'));}
+    root.append(el('h2','关联记录与来源版本'));for(const entry of data.lineage){root.append(el('p',`小结 ${entry.name} · 版本 ${entry.revision} · 摘要 ${entry.payload_sha256}`));if(!entry.sources.length)root.append(el('p','未关联来源'));for(const src of entry.sources)root.append(el('p',`${src.title} · ${src.name} · ${src.scope==='encounter'?'本次住院':'患者级'} · 记录版本 ${src.recorded_modified}${src.changed?' · 来源已变化，须核对':''}`));}
+    root.append(el('small',`准备人：${data.prepared_by}　准备时间：${data.prepared_at}（${data.timezone}）。摘要用于核对记录内容，不是电子签名。`));popup.focus();popup.print();
+   }catch(e){if(popup)popup.close();frappe.msgprint(this.C.errorMessage(e));}
   }
   async history(item){try{const data=await this.C.api('rehab.case_note_api.get_history',{name:item.name});if(!this.alive())return;const d=new frappe.ui.Dialog({title:'病例记录历史',size:'large',fields:[{fieldname:'content',fieldtype:'HTML'}]});const root=d.fields_dict.content.$wrapper[0];root.append(this.C.notice(data.warning));for(const h of data.rows){const box=this.pc.el('div','pc-record');box.append(this.pc.el('strong','',`版本 ${h.revision} · ${h.action} · ${h.event_time}`),this.pc.el('p','pc-case-text',h.payload.title),this.pc.el('p','pc-case-text',h.payload.body));for(const [key,label]of FIELDS)if(h.payload.summary[key])box.append(this.pc.el('p','pc-case-text',`${label}：${h.payload.summary[key]}`));root.append(box);}d.show();}catch(e){frappe.msgprint(this.C.errorMessage(e));}}
  }

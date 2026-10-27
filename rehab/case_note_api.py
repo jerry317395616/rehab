@@ -1,7 +1,7 @@
 """Private multidisciplinary communication and clinician-authored rehabilitation summaries."""
 import json
 import frappe
-from frappe.utils import now_datetime
+from frappe.utils import now_datetime,get_system_timezone
 from rehab.assessment_api import _visible_link
 from rehab.knowledge_permissions import staff
 from rehab.permissions import is_manager
@@ -163,7 +163,7 @@ def get_note(name):
 @frappe.whitelist(methods=['POST'])
 def get_history(name):
     doc,person,selected,payload=read(name);out=[]
-    rows=frappe.get_all(EVENT,filters={'case_note':doc.name},fields=['name','actor','action','event_time','revision','snapshot_json','snapshot_digest'],order_by='revision desc',limit_page_length=1001)
+    rows=frappe.get_all(EVENT,filters={'case_note':doc.name},fields=['name','actor','action','event_time','revision','snapshot_json','snapshot_digest'],order_by='event_time desc,creation desc,name desc',limit_page_length=1001)
     if len(rows)>1000:frappe.throw('记录历史超出完整显示范围。')
     for row in rows:
         snap=json.loads(row.snapshot_json);v=checked(parse,snap['payload'])
@@ -220,3 +220,49 @@ def archive(name,revision,confirmed=False):
     validate_payload(payload,'Summary',person,selected,doc.company,True)
     doc.status='Archived';doc.completed_at=now_datetime();doc.revision+=1
     save(doc,'archive');event(doc,'Archived');return result(doc,person,selected,payload)
+
+
+def output_permission(doctype,name,permission):
+    """Require the native per-document output permission, not only list visibility."""
+    doc=pc.readable_document(doctype,name)
+    if not doc or not doc.has_permission(permission):
+        frappe.throw('当前账号缺少患者、就诊或关联来源的'+('打印' if permission=='print' else '导出')+'权限。',frappe.PermissionError)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def prepare_summary_output(name,mode):
+    if mode not in ('print','export'):frappe.throw('输出方式无效。')
+    doc,person,selected,payload=read(name)
+    if doc.kind!='Summary' or doc.status!='Archived':frappe.throw('仅可输出已系统内归档的康复小结。')
+    output_permission('Patient',person.name,mode)
+    if selected:output_permission(selected['kind'],selected['name'],mode)
+    chain=[];node=doc;seen=set();checked_sources=set()
+    while node:
+        if node.name in seen or len(seen)>=MAX_LINEAGE:deny()
+        seen.add(node.name)
+        # read() rechecks the full lineage, patient, episode, source rows and fields.
+        node,person,selected,node_payload=read(node.name)
+        sources=[]
+        for item in node_payload['sources']:
+            spec=pc.section_scope(person,selected,item['section'])
+            key=(spec['doctype'],item['name'])
+            if key not in checked_sources:
+                output_permission(*key,mode);checked_sources.add(key)
+            live=source(person,selected,node.company,item)
+            sources.append(dict(section=item['section'],doctype=spec['doctype'],title=spec['title'],name=item['name'],
+                scope=item['scope'],recorded_modified=item['modified'],changed=live['modified']!=item['modified']))
+        chain.append(dict(name=node.name,revision=node.revision,status=node.status,payload_sha256=node.payload_digest,
+            archived_at=str(node.completed_at or ''),sources=sources))
+        node=frappe.get_doc(NOTE,node.related_note) if node.related_note else None
+    value=dict(schema='rehab.case-summary.v1',output_mode=mode,prepared_at=str(now_datetime()),timezone=get_system_timezone(),
+        prepared_by=frappe.session.user,notice=WARNING,official_emr_archived=False,ca_signature_verified=False,
+        patient=dict(id=person.name,name=person.patient_name),company=doc.company,
+        encounter=dict(key=doc.encounter_key,kind=selected['kind'] if selected else None,name=selected['name'] if selected else None,scope='encounter' if selected else 'patient'),
+        summary=dict(id=doc.name,title=payload['title'],sections=payload['summary'],author=doc.author,
+            revision=doc.revision,archived_at=str(doc.completed_at),payload_sha256=doc.payload_digest,
+            payload_digest_algorithm='SHA-256 over UTF-8 canonical JSON',sealed_payload=payload,related_note=doc.related_note),
+        lineage=chain)
+    # This records preparation, never claims that a user actually printed or sent it.
+    event(doc,'PrintPrepared' if mode=='print' else 'ExportPrepared')
+    return value
