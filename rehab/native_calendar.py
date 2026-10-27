@@ -1,6 +1,7 @@
 """Bidirectional conflict checks; do not create native visits or messages."""
 import frappe
 from frappe.utils import get_datetime
+from rehab.scheduling_writes import controlled_write
 
 INACTIVE=('Cancelled','Closed','Checked Out','No Show')
 
@@ -18,6 +19,7 @@ def appointment_period(doc):
 def practitioner_user(name):return frappe.db.get_value('Healthcare Practitioner',name,'user_id') if name else None
 
 
+@controlled_write
 def lock_native_people(doc,method=None):
     old=doc.get_doc_before_save() if not doc.is_new() else None
     patients={d.get('patient') for d in (doc,old) if d and d.get('patient')}
@@ -29,6 +31,7 @@ def lock_native_people(doc,method=None):
     lock_units([d.get('service_unit') for d in (doc,old) if d])
 
 
+@controlled_write
 def validate_native_appointment(doc,method=None):
     if doc.get('status') in INACTIVE:return
     period=appointment_period(doc)

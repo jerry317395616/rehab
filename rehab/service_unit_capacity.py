@@ -3,6 +3,7 @@ import frappe
 from frappe.utils import get_datetime
 from rehab.assessment_api import _visible_link
 from rehab.service_unit_rules import capacity, fits
+from rehab.scheduling_writes import controlled_write
 
 MAX_OCCUPANCY = 20000
 
@@ -41,24 +42,26 @@ def validate_resource_mapping(doc, old):
         unit(after, doc.company, lock=True)
 
 
+@controlled_write
 def lock_native_unit(doc, method=None):
     old = doc.get_doc_before_save() if not doc.is_new() else None
     lock_units([doc.name, old.name if old else None])
 
 
+@controlled_write
 def validate_native_unit(doc, method=None):
     old = doc.get_doc_before_save()
     if not old or not frappe.db.has_column('Rehab Resource','native_service_unit'):return
     fields = ('company','is_group','allow_appointments','overlap_appointments','service_unit_capacity')
     if any(doc.get(k) != old.get(k) for k in fields):
-        linked = frappe.db.sql('select name from `tabRehab Resource` where native_service_unit=%s limit 1 for update', (doc.name,))
+        linked = frappe.db.sql('select name from `tabRehab Resource` where native_service_unit=%s limit 1 for update nowait', (doc.name,))
         if linked:frappe.throw('该服务单元已关联康复场地；请先处理未关闭任务并解除关联，再修改机构或预约容量。')
 
 
 def mapped_rooms(name, lock=False):
     if not frappe.db.has_column('Rehab Resource','native_service_unit'):return []
     rows = frappe.db.sql('select name from `tabRehab Resource` where native_service_unit=%s order by name limit '+str(MAX_OCCUPANCY+1) +
-        (' for update' if lock else ''), (name,), as_dict=True)
+        (' for update nowait' if lock else ''), (name,), as_dict=True)
     if len(rows)>MAX_OCCUPANCY:frappe.throw('关联场地过多，请联系管理员缩小范围。')
     return [row.name for row in rows]
 
@@ -66,7 +69,7 @@ def mapped_rooms(name, lock=False):
 def periods(name, start, end, lock=False, exclude_task=None, exclude_appointment=None):
     """Return only times; lock reads see committed rows after unit serialization."""
     from rehab.native_calendar import appointment_period
-    suffix = ' for update' if lock else ''
+    suffix = ' for update nowait' if lock else ''
     rooms = mapped_rooms(name, lock)
     if not rooms:return []
     task_sql = ("select starts_at,ends_at from `tabRehab Treatment Task` where room in ("+','.join(['%s']*len(rooms))+
