@@ -12,6 +12,7 @@ from rehab.case_note_rules import NOTE,EVENT,WARNING,canonical,digest,parse,vali
 from rehab import patient_center_api as pc
 
 WRITE_ROLES={'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}
+MAX_LINEAGE=25
 
 def deny():frappe.throw('当前账号无权访问此病例记录或其原始来源。',frappe.PermissionError)
 def can_write(user=None):
@@ -67,13 +68,23 @@ def validate_payload(payload,kind,person,selected,company,complete=False,previou
     payload['sources']=[source(person,selected,company,item,True) for item in sorted(payload['sources'],key=lambda x:(x['section'],x['name']))]
     return payload
 
-def current(doc):
+def current(doc,visited=None):
+    visited=set() if visited is None else visited
+    if doc.name in visited or len(visited)>=MAX_LINEAGE:deny()
+    visited.add(doc.name)
     access();person,selected=context(doc.patient,doc.company,doc.encounter_key)
     payload=checked(parse,doc.payload_json)
     if digest(payload)!=doc.payload_digest or canonical(payload)!=doc.payload_json:deny()
     user=frappe.session.user
     if not (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user) or user in payload['participants']):deny()
     for item in payload['sources']:source(person,selected,doc.company,item)
+    if doc.related_note:
+        try:parent=frappe.get_doc(NOTE,doc.related_note)
+        except frappe.DoesNotExistError:deny()
+        if (parent.patient!=doc.patient or parent.company!=doc.company or parent.encounter_key!=doc.encounter_key
+            or parent.kind!=doc.kind or parent.status not in ('Posted','Archived')):deny()
+        _,_,inherited=current(parent,visited)
+        if inherited['participants']!=payload['participants']:deny()
     return person,selected,payload
 
 def read(name,lock=False):
@@ -180,6 +191,7 @@ def create(patient,company,encounter,kind,payload,request_id,related_note=None):
     doc=save(frappe.get_doc(dict(doctype=NOTE,patient=person.name,company=company,encounter_key=encounter,kind=kind,status=status,
         author=frappe.session.user,related_note=related_note,payload_json=canonical(payload),payload_digest=digest(payload),revision=1,
         request_key=key,request_digest=request_digest,completed_at=now_datetime() if status=='Posted' else None)),'create')
+    current(doc)  # Check the full lineage before committing a new reply or revision.
     event(doc,'Posted' if status=='Posted' else 'DraftCreated')
     return result(doc,person,selected,payload)
 

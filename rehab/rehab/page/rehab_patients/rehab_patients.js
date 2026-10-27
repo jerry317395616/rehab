@@ -2,8 +2,8 @@
 frappe.pages['rehab-patients'].on_page_load = wrapper => {
   wrapper.rehab_patients_ready = frappe.require([
     '/assets/rehab/js/clinical.js', '/assets/rehab/css/clinical.css',
-    '/assets/rehab/css/patient_center.css?v=0.59.0'
-  ]).then(() => frappe.require(['/assets/rehab/js/case_notes.js?v=0.59.0','/assets/rehab/js/patient_center.js?v=0.59.0'])).then(() => {
+    '/assets/rehab/css/patient_center.css?v=0.60.0'
+  ]).then(() => frappe.require(['/assets/rehab/js/case_notes.js?v=0.60.0','/assets/rehab/js/patient_center.js?v=0.60.0'])).then(() => {
     wrapper.rehab_patients = new window.RehabPatients(wrapper);
   });
 };

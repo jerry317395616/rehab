@@ -55,7 +55,7 @@
     for(const u of options.users){const label=pc.el('label','pc-case-choice'),input=document.createElement('input');input.type='checkbox';input.value=u.name;input.checked=chosen.has(u.name);input.disabled=u.name===frappe.session.user||isReply;label.append(input,document.createTextNode(' '+(u.full_name||u.name)+' · '+u.name));people.append(label);}
     for(const missing of chosen)if(!options.users.some(u=>u.name===missing)){const warning=pc.el('p','pc-case-warning','原参与人员当前不再具备权限，请核对人员后重试。');people.append(warning);d.get_primary_btn().prop('disabled',true);}
     const sourceBox=d.fields_dict.sources.$wrapper[0];sourceBox.append(pc.el('h4','','关联可见来源（可选，归档前须核对）'));
-    const old=existing?.payload.sources||[],map=new Map(sources.sources.map(x=>[x.section+'|'+x.name,x]));
+    const old=existing?.payload.sources||(kind==='Summary'&&parent?.payload.sources)||[],map=new Map(sources.sources.map(x=>[x.section+'|'+x.name,x]));
     for(const x of old)if(!map.has(x.section+'|'+x.name))map.set(x.section+'|'+x.name,{...x,title:x.section,scope_label:x.scope==='encounter'?'本次住院':'患者级记录'});
     for(const x of map.values()){const oldItem=old.find(y=>y.section===x.section&&y.name===x.name);const label=pc.el('label','pc-case-choice'),input=document.createElement('input');input.type='checkbox';input.value=x.name;input.checked=!!oldItem;input.dataset.source=JSON.stringify(cleanSource(oldItem||x));label.append(input,document.createTextNode(` ${x.title} · ${x.name} · ${x.scope_label}${oldItem?.changed?' · 来源已变化，须重新选择':''}`));if(oldItem?.changed)input.addEventListener('change',()=>{if(input.checked)input.dataset.source=JSON.stringify(cleanSource(x));});sourceBox.append(label);}
     d.show();
