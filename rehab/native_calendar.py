@@ -25,15 +25,21 @@ def lock_native_people(doc,method=None):
     users.discard(None)
     for patient in sorted(patients):frappe.db.sql('select name from tabPatient where name=%s for update',(patient,))
     for user in sorted(users):frappe.db.sql('select name from tabUser where name=%s for update',(user,))
+    from rehab.service_unit_capacity import lock_units
+    lock_units([d.get('service_unit') for d in (doc,old) if d])
 
 
 def validate_native_appointment(doc,method=None):
-    if doc.get('status') in INACTIVE or not doc.get('patient'):return
+    if doc.get('status') in INACTIVE:return
     period=appointment_period(doc)
     if not period:return
     user=practitioner_user(doc.get('practitioner'));start,end=period
-    if frappe.db.sql("select name from `tabRehab Treatment Task` where status in ('Scheduled','Accepted','Completed') and starts_at<%s and ends_at>%s and (patient=%s or assigned_to=%s) limit 1 for update nowait",(end,start,doc.patient,user or '')):
+    if doc.get('patient') and frappe.db.sql("select name from `tabRehab Treatment Task` where status in ('Scheduled','Accepted','Completed') and starts_at<%s and ends_at>%s and (patient=%s or assigned_to=%s) limit 1 for update nowait",(end,start,doc.patient,user or '')):
         frappe.throw('患者或医务人员在该时段已有康复治疗排程，请先协调时段后再保存原生预约。')
+    if doc.get('service_unit'):
+        from rehab.service_unit_capacity import mapped_rooms,assert_capacity
+        if mapped_rooms(doc.service_unit,True):
+            assert_capacity(doc.service_unit,doc.get('company'),[(start,end)],lock=True,exclude_appointment=doc.name)
 
 
 def appointments(patients,users,start,end,lock=False,limit=20001):

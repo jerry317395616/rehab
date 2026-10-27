@@ -23,6 +23,8 @@ def validate_master(doc):
             if not area.enabled or area.company!=doc.company or area.department!=doc.department:
                 frappe.throw('资源归属区域须启用并属于同一机构、科室。')
         old = doc.get_doc_before_save()
+        from rehab.service_unit_capacity import validate_resource_mapping
+        validate_resource_mapping(doc, old)
         from rehab.equipment_rules import operation
         if (doc.get("asset") or "") != ((old.get("asset") if old else None) or "") and operation.get() != "bind":
             frappe.throw("原生资产关联须从设备管理工作台设置，不能直接改写。", frappe.PermissionError)

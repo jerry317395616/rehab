@@ -97,7 +97,7 @@ class InputBuilder:
             self.versions.append(dict(rehab_order=order.name,patient=order.patient,requested_count=row['count'],duration=row['duration'],
                 order_modified=str(order.modified),order_digest=order.order_digest or '',risk_digest=row['risk_digest']))
         visible=listed('Rehab Resource',{'company':self.company,'department':['in',list(departments)],'enabled':1},['name'])
-        self.resources={r.name:r for r in fetch('Rehab Resource','name,resource_name,resource_type,company,department,enabled,area,portable,asset','name',[r.name for r in visible])}
+        self.resources={r.name:r for r in fetch('Rehab Resource','name,resource_name,resource_type,company,department,enabled,area,portable,asset,native_service_unit','name',[r.name for r in visible])}
         self.areas={r.name:r for r in listed('Rehab Treatment Area',{'company':self.company,'department':['in',list(departments)]},['name','area_name','enabled','company','department'])}
         self.shifts=listed('Rehab Staff Shift',{'company':self.company,'department':['in',list(departments)],'enabled':1,
             'starts_at':['<',self.end],'ends_at':['>',self.anchor]},['name','therapist','company','department','therapy_type','starts_at','ends_at','credential_reference','verified_by'],10000)
@@ -120,6 +120,7 @@ class InputBuilder:
         self.actor_alias={key:'t'+str(i) for i,key in enumerate(sorted(self.users))};self.room_alias={key:'r'+str(i) for i,key in enumerate(sorted(self.resources))}
         self.equipment_alias={key:'e'+str(i) for i,key in enumerate(sorted(self.resources))};self.patient_alias={key:'p'+str(i) for i,key in enumerate(sorted(patients))}
         self.order_alias={key:'o'+str(i) for i,key in enumerate(sorted(self.orders))}
+        self.unit_alias={key:'u'+str(i) for i,key in enumerate(sorted({r.native_service_unit for r in self.resources.values() if r.resource_type=='Room' and r.native_service_unit}))}
 
     def tick(self):
         if time.monotonic()-self.clock>25:frappe.throw('计算候选范围过大，请缩小日期、人员或资源范围后重试。')
@@ -207,6 +208,14 @@ class InputBuilder:
             if capacity:staff[self.actor_alias[user]]={'capacity':capacity,'baseline':min(capacity,(busy+999999)//1000000)}
         payload={'schema':'rehab-solver-v1','horizon':int((self.end-self.anchor).total_seconds()/60),'grid':self.policy['grid'],
             'seconds':self.policy['seconds'],'time_weight':self.policy['time_weight'],'load_weight':self.policy['load_weight'],'staff':staff,'jobs':[]}
+        if self.unit_alias:
+            from rehab.service_unit_capacity import unit,periods
+            from rehab.service_unit_rules import solver_busy
+            payload['units']={};occupied=0
+            for name,alias in self.unit_alias.items():
+                _,limit=unit(name,self.company);existing=periods(name,self.anchor,self.end);occupied+=len(existing)
+                if occupied>20000:frappe.throw('医疗服务单元占用范围过大，请缩小排程范围。')
+                payload['units'][alias]={'capacity':limit,'busy':solver_busy(existing,self.anchor,payload['horizon'],limit)}
         from rehab.prescription_policy import solver_constraints
         payload['prescriptions']={self.order_alias[name]:solver_constraints(self.orders[name],ledger,self.anchor,self.end) for name,ledger in self.prescriptions.items() if ledger.rules}
         mapping={};jobs={};variant_count=0
@@ -220,7 +229,8 @@ class InputBuilder:
                     vid='v'+str(variant_count);variant_count+=1
                     if variant_count>10000:frappe.throw('本次完整资源组合超过 10000 项，请明确治疗组、人员或场地设备池。')
                     variants.append({'id':vid,'therapist':self.actor_alias[value['therapist']],'room':self.room_alias[value['room']],
-                        'equipment':self.equipment_alias[value['equipment']] if value['equipment'] else None,'starts':value['starts']})
+                        'equipment':self.equipment_alias[value['equipment']] if value['equipment'] else None,
+                        'unit':self.unit_alias.get(self.resources[value['room']].native_service_unit),'starts':value['starts']})
                     mapping[vid]={k:value[k] for k in ('therapist','room','equipment','therapy_team')}
                 payload['jobs'].append(dict(id=key,patient=self.patient_alias[order.patient],order=self.order_alias[order.name],duration=row['duration'],earliest=0,
                     priority=row['priority'],ordinal=ordinal,daily_limit=row['daily_limit'],gap_days=row['gap_days'],gap_minutes=row['gap_minutes'],variants=variants))

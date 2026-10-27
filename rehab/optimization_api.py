@@ -97,7 +97,7 @@ def decode_assignments(result,payload,mapping):
 
 
 def validate_plan(assignments,requests,policy,orders,lock=False):
-    by_order={};previous=[]
+    by_order={};previous=[];unit_proposals={}
     for row in assignments:
         if row['rehab_order'] not in orders:frappe.throw('方案包含原申请之外的医嘱。')
         order=orders[row['rehab_order']]
@@ -116,8 +116,15 @@ def validate_plan(assignments,requests,policy,orders,lock=False):
             other_start,other_end=get_datetime(old['starts_at']),get_datetime(old['ends_at'])
             if start<other_end and end>other_start and any(row.get(key) and row.get(key)==old.get(key) for key in ('patient','assigned_to','room','equipment')):
                 frappe.throw('方案内部存在患者、人员、场地或设备重叠，请调整。')
+        room=frappe.get_doc('Rehab Resource',row['room'],for_update=lock)
+        if room.get('native_service_unit'):
+            key=(room.native_service_unit,order.company)
+            unit_proposals.setdefault(key,[]).append((start,end))
         previous.append(row);by_order.setdefault(order.name,[]).append(row)
         row.update(booking_labels(order,row['assigned_to'],row['room'],row.get('therapy_team'),start,end,lock))
+    from rehab.service_unit_capacity import assert_capacity
+    for (name,company),proposed in sorted(unit_proposals.items()):
+        assert_capacity(name,company,proposed,lock=lock)
     if set(by_order)!={r['rehab_order'] for r in requests}:frappe.throw('方案没有完整覆盖原申请。')
     for source in requests:
         rows=sorted(by_order[source['rehab_order']],key=lambda r:r['ordinal'])

@@ -18,6 +18,7 @@
   "area",
   "portable",
   "enabled",
+  "native_service_unit",
   "asset",
   "notes"
  ],
@@ -73,6 +74,14 @@
    "label": "启用",
    "fieldtype": "Check",
    "default": "1"
+  },
+  {
+   "fieldname": "native_service_unit",
+   "label": "关联原生医疗服务单元",
+   "fieldtype": "Link",
+   "options": "Healthcare Service Unit",
+   "search_index": 1,
+   "description": "可选；同一医疗服务单元的原生预约和康复排程共享容量。"
   },
   {
    "fieldname": "asset",

@@ -35,7 +35,7 @@ def solve(payload):
     if ortools.__version__ != '9.15.6755':raise ValueError('Unpinned solver runtime')
     if not isinstance(payload, dict) or payload.get('schema') != 'rehab-solver-v1':
         raise ValueError('Invalid model protocol')
-    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs','prescriptions'))
+    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs','prescriptions','units'))
     horizon = number(payload.get('horizon'), 'horizon', 5, 31 * 1440)
     grid = number(payload.get('grid'), 'grid', 1, 60)
     seconds = number(payload.get('seconds', 10), 'seconds', 1, 15)
@@ -53,7 +53,22 @@ def solve(payload):
         number(data.get('capacity'), 'capacity seconds', 1, horizon * 60)
         number(data.get('baseline'), 'baseline seconds', 0, horizon * 60)
         if data['baseline'] > data['capacity']:raise ValueError('Baseline exceeds shift capacity')
+    units=payload.get('units',{})
+    if not isinstance(units,dict) or len(units)>2000:raise ValueError('Invalid service-unit scope')
     model = cp_model.CpModel(); intervals = {}; terms = {key: [] for key in staff}; selected = {}; order_jobs = {}
+    unit_intervals={key:[] for key in units};unit_demands={key:[] for key in units};unit_limits={};busy_count=0
+    for key,data in units.items():
+        alias(key);fields(data,('capacity','busy'));limit=number(data.get('capacity'),'unit capacity',1,10000);unit_limits[key]=limit
+        busy=data.get('busy')
+        if not isinstance(busy,list):raise ValueError('Invalid unit occupancy')
+        last=0
+        for i,segment in enumerate(busy):
+            busy_count+=1
+            if busy_count>20000 or not isinstance(segment,list) or len(segment)!=3:raise ValueError('Invalid unit occupancy')
+            lo=number(segment[0],'unit start',0,horizon-1);hi=number(segment[1],'unit end',lo+1,horizon)
+            demand=number(segment[2],'unit occupied capacity',1,limit)
+            if lo<last:raise ValueError('Unit occupancy segments overlap')
+            last=hi;unit_intervals[key].append(model.new_fixed_size_interval_var(lo,hi-lo,key+'_busy_'+str(i)));unit_demands[key].append(demand)
     delays = []; choices = []; count = 0; priorities = 0; duration_sum = 0; seen_variants = set()
     for job in jobs:
         fields(job,('id','patient','order','duration','earliest','priority','ordinal','daily_limit','gap_days','gap_minutes','variants'))
@@ -80,12 +95,14 @@ def solve(payload):
         for variant in variants:
             count += 1
             if count > 10000 or not isinstance(variant, dict):raise ValueError('Model scope too large')
-            fields(variant,('id','therapist','room','equipment','starts'))
+            fields(variant,('id','therapist','room','equipment','unit','starts'))
             vid = alias(variant.get('id'))
             if vid in seen_variants:raise ValueError('Duplicate variant')
             seen_variants.add(vid)
             therapist = alias(variant.get('therapist')); room = alias(variant.get('room'))
             equipment = alias(variant['equipment']) if variant.get('equipment') else None
+            service_unit = alias(variant['unit']) if variant.get('unit') else None
+            if service_unit and service_unit not in units:raise ValueError('Unknown service unit')
             if therapist not in staff:raise ValueError('Unknown therapist')
             domains = variant.get('starts')
             if not isinstance(domains, list) or not 1 <= len(domains) <= 2000:raise ValueError('Invalid start domains')
@@ -105,10 +122,13 @@ def solve(payload):
             model.add(start == variable).only_enforce_if(present)
             for resource in (('patient', patient), ('therapist', therapist), ('room', room), ('equipment', equipment)):
                 if resource[1]:intervals.setdefault(resource, []).append(period)
+            if service_unit:unit_intervals[service_unit].append(period);unit_demands[service_unit].append(1)
             terms[therapist].append(present * duration * 60)
             choices.append((key, vid, present, variable, duration))
         model.add_exactly_one(presences)
     for values in intervals.values():model.add_no_overlap(values)
+    for key,values in unit_intervals.items():
+        if values:model.add_cumulative(values,unit_demands[key],unit_limits[key])
     for values in order_jobs.values():
         values.sort(key=lambda row: row[0])
         if len({row[0] for row in values}) != len(values) or len({(r[4], r[5], r[6]) for r in values}) != 1:
