@@ -1,0 +1,58 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Watch Run",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "started_at",
+  "finished_at",
+  "status",
+  "content_json",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "started_at",
+   "label": "开始时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "finished_at",
+   "label": "结束时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "结果",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Completed\nPartial"
+  },
+  {
+   "fieldname": "content_json",
+   "label": "来源观察与变化",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}
