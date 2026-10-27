@@ -1,5 +1,7 @@
 """Preview and atomically import traceable, unreviewed dictionary entries."""
 import uuid
+import hashlib
+from pathlib import Path
 import frappe
 
 from rehab.acupoint_import_rules import batch_digest, parse_csv
@@ -7,6 +9,30 @@ from rehab.assessment_rules import digest
 from rehab.care_catalog import require_access, require_company
 from rehab.permissions import is_manager
 from rehab.scheduling_writes import controlled_write
+
+REFERENCE_FILE = Path(__file__).parent / 'data' / 'acupoint-reference-atlas-20261028.csv'
+REFERENCE_SHA256 = '9a107d6329991e388cb8f2a84ebcfb197998ea75e81521e5734b42b2fdd210f9'
+REFERENCE_SOURCE = ('AcuAtlas 361-Point Acupuncture Atlas Dataset, https://acupointatlas.com/atlas/; '
+                    'CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; '
+                    '提取名称、编码和拼音并转换，中文经络名称为人工映射；教学参考，须按医院采用的现行标准逐条审核。')
+REFERENCE_VERSION = 'AcuAtlas snapshot 2026-10-28; CSV SHA256 ' + REFERENCE_SHA256
+
+
+@frappe.whitelist(methods=['POST'])
+def reference():
+    """Serve the pinned educational candidate; this never imports or approves it."""
+    require_access()
+    if not is_manager() or not frappe.has_permission('Rehab Acupoint', 'create'):
+        frappe.throw('只有具有字典创建权限的康复管理者可以载入参考资料。', frappe.PermissionError)
+    raw = REFERENCE_FILE.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != REFERENCE_SHA256:
+        frappe.throw('参考资料完整性检查失败，请联系系统管理员。')
+    content = raw.decode('utf-8')
+    rows = parse_csv(content)
+    if len(rows) != 375 or sum(row['entry_kind'] == 'Meridian' for row in rows) != 14 or sum(row['entry_kind'] == 'Body' for row in rows) != 361:
+        frappe.throw('参考资料的词条数量不正确，请联系系统管理员。')
+    return {'content': content, 'source_reference': REFERENCE_SOURCE, 'source_version': REFERENCE_VERSION,
+            'sha256': REFERENCE_SHA256}
 
 
 def prepare(company, source_reference, source_version, content):

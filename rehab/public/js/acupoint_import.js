@@ -11,6 +11,26 @@ frappe.listview_settings["Rehab Acupoint"] = {
           { fieldname: "company", fieldtype: "Link", options: "Company", label: "机构", reqd: 1 },
           { fieldname: "source_reference", fieldtype: "Small Text", label: "来源与使用授权依据", reqd: 1 },
           { fieldname: "source_version", fieldtype: "Data", label: "来源版本", reqd: 1 },
+          { fieldname: "reference", fieldtype: "Button", label: "载入 361 经穴参考草稿", click: async () => {
+            const current = ++selection;
+            content = null; preview = null;
+            dialog.set_primary_action("预检", dialog.primary_action);
+            dialog.fields_dict.result.$wrapper.text("正在读取内置参考数据…");
+            try {
+              const response = await frappe.call({method: "rehab.acupoint_import.reference", type: "POST", freeze: true});
+              if (current !== selection) return;
+              const data = response.message;
+              if (!data || typeof data.content !== "string") throw new Error("invalid reference");
+              await dialog.set_value("source_reference", data.source_reference);
+              if (current !== selection) return;
+              await dialog.set_value("source_version", data.source_version);
+              if (current !== selection) return;
+              content = data.content;
+              dialog.fields_dict.result.$wrapper.text("已载入 14 经络和 361 经穴教学参考；不含耳穴。须核对国标差异，导入后仍需临床逐条审核。请选择机构并预检。");
+            } catch (_) {
+              if (current === selection) dialog.fields_dict.result.$wrapper.text("参考资料读取失败，请稍后重试或选择自有 CSV。 ");
+            }
+          } },
           { fieldname: "upload", fieldtype: "HTML" },
           { fieldname: "result", fieldtype: "HTML" },
         ],
@@ -43,7 +63,7 @@ frappe.listview_settings["Rehab Acupoint"] = {
         },
       });
       const wrapper = dialog.fields_dict.upload.$wrapper;
-      wrapper.append('<p>CSV 表头：entry_kind,standard_code,entry_name,meridian_code,aliases,pinyin。类型填写 Meridian、Body 或 Ear；所属经络填写同机构经络编码。每次最多 1000 条、512 KB。</p><input type="file" accept=".csv,text/csv">');
+      wrapper.append('<p>CSV 表头：entry_kind,standard_code,entry_name,meridian_code,aliases,pinyin。类型填写 Meridian、Body 或 Ear；所属经络填写同机构经络编码。每次最多 1000 条、512 KB。</p><p>内置参考数据注明来源和 CC BY 4.0 授权，供院内核对，不包含耳穴或定位、主治等临床指导。</p><input type="file" accept=".csv,text/csv">');
       wrapper.find("input").on("change", async function () {
         const current = ++selection;
         preview = null;

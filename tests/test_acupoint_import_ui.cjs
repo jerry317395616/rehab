@@ -11,6 +11,7 @@ const values = { company: 'TEST', source_reference: 'TEST only', source_version:
 class Dialog {
   constructor(options) { Object.assign(this, options); this.fields_dict = {upload: {$wrapper: upload}, result: {$wrapper: result}}; dialog = this; }
   get_values() { return {...values}; }
+  async set_value(key, value) { values[key] = value; }
   set_primary_action(label, fn) { this.label = label; this.handler = fn; }
   show() {}
   hide() { this.hidden = true; }
@@ -20,6 +21,7 @@ const frappe = {
   ui: {Dialog}, msgprint: text => notices.push(text),
   async call(request) {
     calls.push(request);
+    if (request.method.endsWith('.reference')) return {message: {content: 'REFERENCE CSV', source_reference: 'CC BY 4.0', source_version: 'snapshot'}};
     return request.method.endsWith('.preview')
       ? {message: {count: 1, counts: {Meridian: 1, Body: 0, Ear: 0}, digest: 'digest'}}
       : {message: {count: 1}};
@@ -43,5 +45,11 @@ const file = text => ({size: Buffer.byteLength(text), arrayBuffer: async () => U
   await dialog.primary_action();
   assert.equal(calls.length, 3); assert.equal(calls[2].args.expected_digest, 'digest');
   assert.equal(refreshes, 1); assert(dialog.hidden);
+  button();
+  await dialog.fields.find(x => x.fieldname === 'reference').click();
+  assert(result.value.includes('不含耳穴')); assert.equal(values.source_reference, 'CC BY 4.0');
+  await dialog.primary_action();
+  assert.equal(calls.at(-1).method, 'rehab.acupoint_import.preview');
+  assert.equal(calls.at(-1).args.content, 'REFERENCE CSV');
   console.log('PASS synthetic preview, invalidation, confirm and refresh');
 })().catch(error => { console.error(error); process.exitCode = 1; });
