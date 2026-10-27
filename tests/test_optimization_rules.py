@@ -36,3 +36,10 @@ class OptimizationRequestTests(unittest.TestCase):
     def test_recurrence_limits_are_explicit_and_bounded(self):
         for values in ({'daily_limit':0},{'gap_days':14},{'gap_minutes':-1},{'rooms':['r']*31}):
             with self.subTest(values=values),self.assertRaises(ValueError):requests([{**self.row,**values}])
+
+    def test_explicit_appointments_are_bounded_and_unique_across_orders(self):
+        normalized=requests([{**self.row,'count':2,'native_appointments':['b','a']}])[0]
+        self.assertEqual(normalized['native_appointments'],['a','b'])
+        self.assertNotIn('native_appointments',requests([self.row])[0])
+        with self.assertRaises(ValueError):requests([{**self.row,'native_appointments':['a','b']}])
+        with self.assertRaises(ValueError):requests([{**self.row,'native_appointments':['a']},{**self.row,'rehab_order':'order-b','native_appointments':['a']}])

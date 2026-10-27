@@ -35,7 +35,7 @@ def solve(payload):
     if ortools.__version__ != '9.15.6755':raise ValueError('Unpinned solver runtime')
     if not isinstance(payload, dict) or payload.get('schema') != 'rehab-solver-v1':
         raise ValueError('Invalid model protocol')
-    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs','prescriptions','units'))
+    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs','prescriptions','units','appointments'))
     horizon = number(payload.get('horizon'), 'horizon', 5, 31 * 1440)
     grid = number(payload.get('grid'), 'grid', 1, 60)
     seconds = number(payload.get('seconds', 10), 'seconds', 1, 15)
@@ -69,6 +69,22 @@ def solve(payload):
             demand=number(segment[2],'unit occupied capacity',1,limit)
             if lo<last:raise ValueError('Unit occupancy segments overlap')
             last=hi;unit_intervals[key].append(model.new_fixed_size_interval_var(lo,hi-lo,key+'_busy_'+str(i)));unit_demands[key].append(demand)
+    appointments=payload.get('appointments',{})
+    if not isinstance(appointments,dict) or len(appointments)>100:raise ValueError('Invalid appointment scope')
+    appointment_choices={}
+    for key,data in appointments.items():
+        alias(key);fields(data,('patient','therapist','unit','start','end'))
+        alias(data.get('patient'));therapist=alias(data.get('therapist'));unit=alias(data.get('unit'))
+        if therapist not in staff or unit not in units:raise ValueError('Unknown appointment resource')
+        left=number(data.get('start'),'appointment start',0,horizon-1);right=number(data.get('end'),'appointment end',left+1,horizon)
+        cursor=left
+        for lo,hi,demand in units[unit]['busy']:
+            if hi<=cursor:continue
+            if lo>cursor:break
+            cursor=min(right,hi)
+            if cursor==right:break
+        if cursor!=right:raise ValueError('Appointment is not represented in occupied unit capacity')
+        appointment_choices[key]=[]
     delays = []; choices = []; count = 0; priorities = 0; duration_sum = 0; seen_variants = set()
     for job in jobs:
         fields(job,('id','patient','order','duration','earliest','priority','ordinal','daily_limit','gap_days','gap_minutes','variants'))
@@ -95,13 +111,14 @@ def solve(payload):
         for variant in variants:
             count += 1
             if count > 10000 or not isinstance(variant, dict):raise ValueError('Model scope too large')
-            fields(variant,('id','therapist','room','equipment','unit','starts'))
+            fields(variant,('id','therapist','room','equipment','unit','starts','appointment'))
             vid = alias(variant.get('id'))
             if vid in seen_variants:raise ValueError('Duplicate variant')
             seen_variants.add(vid)
             therapist = alias(variant.get('therapist')); room = alias(variant.get('room'))
             equipment = alias(variant['equipment']) if variant.get('equipment') else None
             service_unit = alias(variant['unit']) if variant.get('unit') else None
+            appointment = alias(variant['appointment']) if variant.get('appointment') else None
             if service_unit and service_unit not in units:raise ValueError('Unknown service unit')
             if therapist not in staff:raise ValueError('Unknown therapist')
             domains = variant.get('starts')
@@ -113,6 +130,12 @@ def solve(payload):
                 hi = number(segment[1], 'domain upper bound', lo, horizon - duration)
                 if lo <= previous:raise ValueError('Overlapping domain segments')
                 previous = hi
+            if appointment:
+                if appointment not in appointments:raise ValueError('Unknown appointment')
+                source=appointments[appointment]
+                if (source['patient']!=patient or source['therapist']!=therapist or source['unit']!=service_unit
+                    or source['end']-source['start']!=duration or domains!=[[source['start'],source['start']]]):
+                    raise ValueError('Appointment variant does not match its source')
             present = model.new_bool_var(vid + '_chosen'); presences.append(present)
             variable = model.new_int_var(0, horizon - duration, vid + '_start')
             model.add_linear_expression_in_domain(variable, cp_model.Domain.from_intervals(domains)).only_enforce_if(present)
@@ -122,10 +145,12 @@ def solve(payload):
             model.add(start == variable).only_enforce_if(present)
             for resource in (('patient', patient), ('therapist', therapist), ('room', room), ('equipment', equipment)):
                 if resource[1]:intervals.setdefault(resource, []).append(period)
-            if service_unit:unit_intervals[service_unit].append(period);unit_demands[service_unit].append(1)
-            terms[therapist].append(present * duration * 60)
+            if service_unit and not appointment:unit_intervals[service_unit].append(period);unit_demands[service_unit].append(1)
+            if appointment:appointment_choices[appointment].append(present)
+            else:terms[therapist].append(present * duration * 60)
             choices.append((key, vid, present, variable, duration))
         model.add_exactly_one(presences)
+    for values in appointment_choices.values():model.add_exactly_one(values)
     for values in intervals.values():model.add_no_overlap(values)
     for key,values in unit_intervals.items():
         if values:model.add_cumulative(values,unit_demands[key],unit_limits[key])

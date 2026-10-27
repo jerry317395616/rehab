@@ -86,6 +86,9 @@ def context(doc):
     frozen=json.loads(doc.input_snapshot)['requests'];versions={r.rehab_order:r for r in doc.requests}
     for request in frozen:
         order=order_source(request['rehab_order']);identity=order_identity(order);version=versions[order.name]
+        request=dict(request)
+        if any(not O.visible_appointment(name) for name in request.get('native_appointments',[])):
+            request.pop('native_appointments',None);request['native_appointments_redacted']=True
         current=risk_digest(order)==version.risk_digest and str(get_datetime(order.modified))==str(get_datetime(version.order_modified))
         if not current:changed.append(order.name)
         requests.append(dict(**request,**identity,therapy_type=order.therapy_type,clinical_department=order.clinical_department,company=order.company,execution=W.execution(order),source_current=current))

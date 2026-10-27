@@ -67,7 +67,8 @@ def requests(value):
     value=decode(value,list)
     if not 1<=len(value)<=30:raise ValueError('每批请选择 1 至 30 条康复医嘱。')
     result=[];seen=set();total=0
-    allowed={'rehab_order','count','duration','priority','assignment_mode','team','therapist','rooms','equipment','need_equipment','daily_limit','gap_days','gap_minutes','risk_digest','risk_acknowledged'}
+    allowed={'rehab_order','count','duration','priority','assignment_mode','team','therapist','rooms','equipment','need_equipment','daily_limit','gap_days','gap_minutes','risk_digest','risk_acknowledged','native_appointments'}
+    appointment_seen=set()
     for row in value:
         if not isinstance(row,dict) or set(row)-allowed:raise ValueError('申请条目包含未知字段。')
         order=identifier(row.get('rehab_order'),'康复医嘱编号')
@@ -85,9 +86,15 @@ def requests(value):
         if need not in (0,1,False,True,'0','1'):raise ValueError('设备需求标记无效。')
         need=need in (1,True,'1');equipment=selected(row.get('equipment'),'候选设备')
         if equipment and not need:raise ValueError('选择设备后须明确勾选本次需要设备。')
-        result.append(dict(rehab_order=order,count=count,duration=bounded(row.get('duration'),'治疗时长分钟',5,720),
+        appointments=selected(row.get('native_appointments'),'原生预约')
+        if len(appointments)>count:raise ValueError('所选原生预约数量不能超过本次申请次数。')
+        if appointment_seen.intersection(appointments):raise ValueError('同一原生预约不能在多张医嘱中重复选择。')
+        appointment_seen.update(appointments)
+        item=dict(rehab_order=order,count=count,duration=bounded(row.get('duration'),'治疗时长分钟',5,720),
             priority=bounded(row.get('priority',1),'排程优先级',1,10),assignment_mode=mode,team=team,therapist=therapist,
             rooms=selected(row.get('rooms'),'候选场地'),equipment=equipment,need_equipment=int(need),
             daily_limit=bounded(row.get('daily_limit',1),'每日最多次数',1,20),gap_days=bounded(row.get('gap_days',0),'相邻治疗最少间隔日',0,13),
-            gap_minutes=bounded(row.get('gap_minutes',0),'相邻治疗额外间隔分钟',0,10080),risk_digest=digest,risk_acknowledged=1))
+            gap_minutes=bounded(row.get('gap_minutes',0),'相邻治疗额外间隔分钟',0,10080),risk_digest=digest,risk_acknowledged=1)
+        if appointments:item['native_appointments']=appointments
+        result.append(item)
     return result

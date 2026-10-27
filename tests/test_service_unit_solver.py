@@ -32,3 +32,27 @@ class ServiceUnitSolverTests(unittest.TestCase):
         with self.assertRaises(ValueError):solve(bad)
         model['units']['u0']['busy']=[[0,30,1],[15,45,1]]
         with self.assertRaises(ValueError):solve(model)
+
+    def test_selected_appointment_consumes_existing_capacity_exactly_once(self):
+        from rehab.solver_cli import solve
+        model=self.model();model['jobs']=model['jobs'][:1];model['staff']['t1']['baseline']=1800
+        model['units']['u0']['busy']=[[0,30,1]]
+        model['appointments']={'a0':{'patient':'p1','therapist':'t1','unit':'u0','start':0,'end':30}}
+        model['jobs'][0]['variants'][0]['appointment']='a0'
+        result=solve(model);self.assertIn(result['status'],('OPTIMAL','FEASIBLE'))
+        self.assertEqual(result['assignments'][0]['start'],0)
+        bad=copy.deepcopy(model);bad['appointments']['a0']['patient']='p2'
+        with self.assertRaises(ValueError):solve(bad)
+        bad=copy.deepcopy(model);bad['units']['u0']['busy']=[]
+        with self.assertRaises(ValueError):solve(bad)
+
+    def test_selected_appointment_is_mandatory_and_cannot_be_used_twice(self):
+        from rehab.solver_cli import solve
+        model=self.model();model['units']['u0']['capacity']=2;model['units']['u0']['busy']=[[0,30,1]]
+        model['appointments']={'a0':{'patient':'p1','therapist':'t1','unit':'u0','start':0,'end':30}}
+        model['jobs'][0]['variants'][0]['appointment']='a0'
+        model['jobs'][1]['variants'][0]['starts']=[[30,30]]
+        result=solve(model);self.assertIn(result['status'],('OPTIMAL','FEASIBLE'))
+        self.assertEqual(sorted(x['start'] for x in result['assignments']),[0,30])
+        model['jobs'][0]['variants'][0].pop('appointment')
+        self.assertEqual(solve(model)['status'],'INFEASIBLE')

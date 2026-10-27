@@ -62,6 +62,9 @@ def public(doc):
         order=_order(row['rehab_order'])
         person=frappe.get_doc('Patient',order.patient);person.check_permission('read');person.apply_fieldlevel_read_permissions()
         value={key:row.get(key) for key in ('job','rehab_order','patient','assigned_to','room','equipment','therapy_team','starts_at','ends_at','area','area_label','team_label','team_member_alias')}
+        if row.get('native_appointment'):
+            value['native_appointment_bound']=True
+            if visible_appointment(row['native_appointment']):value['native_appointment']=row['native_appointment']
         value['patient_name']=person.get('patient_name') or order.patient
         value['therapy_type']=order.therapy_type
         value['assigned_to_label']=people[row['assigned_to']]
@@ -72,10 +75,25 @@ def public(doc):
     return {'run':{key:doc.get(key) for key in ('name','company','operator','status','plan_kind','starts_on','ends_on','created_at','modified','applied_by','applied_at','close_reason')},
         'policy':policy,'assignments':assignments,'diagnostics':data.get('diagnostics',[]),'solver':solver,
         'current_plan_optimal':doc.plan_kind=='Optimized' and bool(solver.get('optimal')),
-        'tasks':json.loads(doc.task_names or '[]'),'history':data.get('manual_history',[]),
+        'tasks':json.loads(doc.task_names or '[]'),'history':public_history(data.get('manual_history',[])),
         'can_edit':_planner() and doc.status=='Ready' and (is_manager() or doc.operator==frappe.session.user),
         'timezone':frappe.utils.get_system_timezone(),
         'basis':'方案仅覆盖本次申请、日期、候选资源和已登记约束。保存前不占用资源，实际接单与执行仍须通过医嘱、临床及 CA 校验。'}
+
+
+def visible_appointment(name):
+    from rehab.appointment_link import can_choose
+    return bool(name and can_choose() and _visible_link('Patient Appointment',name))
+
+
+def public_history(history):
+    result=copy.deepcopy(history)
+    for entry in result:
+        for change in entry.get('changes',[]):
+            for side in ('before','after'):
+                value=change.get(side) or {};name=value.get('native_appointment')
+                if name and not visible_appointment(name):value.pop('native_appointment',None);value['native_appointment_bound']=True
+    return result
 
 
 def decode_assignments(result,payload,mapping):
@@ -89,21 +107,27 @@ def decode_assignments(result,payload,mapping):
         if not variant or start%payload['grid'] or end!=start+job['duration'] or not any(a<=start<=b for a,b in variant['starts']):
             frappe.throw('排程服务返回了候选范围以外的安排。')
         source=mapping['variants'][vid];parent=mapping['jobs'][key]
-        answer.append({'job':key,'rehab_order':parent['rehab_order'],'patient':parent['patient'],'ordinal':parent['ordinal'],
+        item={'job':key,'rehab_order':parent['rehab_order'],'patient':parent['patient'],'ordinal':parent['ordinal'],
             'assigned_to':source['therapist'],'room':source['room'],'equipment':source.get('equipment'),'therapy_team':source.get('therapy_team'),
-            'starts_at':str(anchor+timedelta(minutes=start)),'ends_at':str(anchor+timedelta(minutes=end))})
+            'starts_at':str(anchor+timedelta(minutes=start)),'ends_at':str(anchor+timedelta(minutes=end))}
+        if source.get('native_appointment'):item['native_appointment']=source['native_appointment']
+        answer.append(item)
     if set(expected)!=seen:frappe.throw('排程服务未返回完整方案。')
     return answer
 
 
 def validate_plan(assignments,requests,policy,orders,lock=False):
-    by_order={};previous=[];unit_proposals={}
+    by_order={};previous=[];unit_proposals={};selected=set();required={name for r in requests for name in r.get('native_appointments',[])}
     for row in assignments:
         if row['rehab_order'] not in orders:frappe.throw('方案包含原申请之外的医嘱。')
         order=orders[row['rehab_order']]
         if row['patient']!=order.patient:frappe.throw('方案患者与医嘱不一致。')
-        start,end=_slot(order,row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),lock=lock,therapy_team=row.get('therapy_team'))
         source=next(r for r in requests if r['rehab_order']==order.name)
+        appointment=row.get('native_appointment')
+        if appointment:
+            if appointment not in source.get('native_appointments',[]) or appointment in selected:frappe.throw('方案包含重复或未由本医嘱明确选择的原生预约。')
+            selected.add(appointment)
+        start,end=_slot(order,row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),lock=lock,therapy_team=row.get('therapy_team'),native_appointment=appointment)
         if (end-start).total_seconds()!=source['duration']*60:frappe.throw('方案时长不能改变原排程申请。')
         if getdate(start)<getdate(policy['starts_on']) or getdate(end)>getdate(policy['ends_on']) or start.weekday() not in policy['weekdays']:
             frappe.throw('手动调整须位于本方案日期及星期范围内；更换规则请重新计算。')
@@ -119,12 +143,14 @@ def validate_plan(assignments,requests,policy,orders,lock=False):
         room=frappe.get_doc('Rehab Resource',row['room'],for_update=lock)
         if room.get('native_service_unit'):
             key=(room.native_service_unit,order.company)
-            unit_proposals.setdefault(key,[]).append((start,end))
+            item=unit_proposals.setdefault(key,{'periods':[],'appointments':[]});item['periods'].append((start,end))
+            if appointment:item['appointments'].append(appointment)
         previous.append(row);by_order.setdefault(order.name,[]).append(row)
         row.update(booking_labels(order,row['assigned_to'],row['room'],row.get('therapy_team'),start,end,lock))
     from rehab.service_unit_capacity import assert_capacity
+    if selected!=required:frappe.throw('方案必须完整使用每个明确选择的原生预约。')
     for (name,company),proposed in sorted(unit_proposals.items()):
-        assert_capacity(name,company,proposed,lock=lock)
+        assert_capacity(name,company,proposed['periods'],lock=lock,exclude_appointment=proposed['appointments'])
     if set(by_order)!={r['rehab_order'] for r in requests}:frappe.throw('方案没有完整覆盖原申请。')
     for source in requests:
         rows=sorted(by_order[source['rehab_order']],key=lambda r:r['ordinal'])
@@ -230,7 +256,7 @@ def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
     with batch(proposals):
         for row in assignments:
             result=schedule(row['rehab_order'],row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),
-                notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'))
+                notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'),native_appointment=row.get('native_appointment'))
             names.append(result['task']['name'])
     doc.status='Applied';doc.applied_by=frappe.session.user;doc.applied_at=now_datetime();doc.task_names=json.dumps(names)
     save(doc,'apply');return {**public(doc),'reused':False}
@@ -261,7 +287,7 @@ def _prepare_apply(name,expected_modified,risk_acknowledged=0,accept_feasible=0)
 
 def _action_proposals(doc,assignments):
     from rehab.insurance_action_api import proposal
-    return [proposal('Rehab Treatment Task',None,'schedule',dict(rehab_order=row['rehab_order'],assigned_to=row['assigned_to'],starts_at=row['starts_at'],ends_at=row['ends_at'],room=row['room'],equipment=row.get('equipment'),notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'))) for row in assignments]
+    return [proposal('Rehab Treatment Task',None,'schedule',dict(rehab_order=row['rehab_order'],assigned_to=row['assigned_to'],starts_at=row['starts_at'],ends_at=row['ends_at'],room=row['room'],equipment=row.get('equipment'),notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'),native_appointment=row.get('native_appointment'))) for row in assignments]
 
 
 @frappe.whitelist(methods=['POST'])

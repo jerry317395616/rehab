@@ -31,7 +31,7 @@ def in_clause(field,values):
     return (field+' in ('+','.join(['%s']*len(values))+')',values) if values else ('0=1',[])
 
 
-def occupancy(patients,users,resources,start,end):
+def occupancy(patients,users,resources,start,end,exclude_appointment=None):
     """Global conflicts intentionally omit names, diagnoses and record text."""
     people={name:[] for name in patients};staff={name:[] for name in users};places={name:[] for name in resources}
     clauses=[];params=[]
@@ -54,7 +54,7 @@ def occupancy(patients,users,resources,start,end):
         if row.patient in people:people[row.patient].append(period)
         if row.user_id in staff:staff[row.user_id].append(period)
     from rehab.native_calendar import appointments
-    rows=appointments(patients,users,start,end)
+    rows=appointments(patients,users,start,end,exclude_appointment=exclude_appointment)
     if len(rows)>20000:frappe.throw('原生预约占用范围过大，请缩小日期范围。')
     for row in rows:
         left=get_datetime(row.starts_at);right=get_datetime(row.ends_at)
@@ -121,6 +121,28 @@ class InputBuilder:
         self.equipment_alias={key:'e'+str(i) for i,key in enumerate(sorted(self.resources))};self.patient_alias={key:'p'+str(i) for i,key in enumerate(sorted(patients))}
         self.order_alias={key:'o'+str(i) for i,key in enumerate(sorted(self.orders))}
         self.unit_alias={key:'u'+str(i) for i,key in enumerate(sorted({r.native_service_unit for r in self.resources.values() if r.resource_type=='Room' and r.native_service_unit}))}
+        self.native_appointments={};self.appointment_busy={}
+        requested=[(row,self.orders[row['rehab_order']],name) for row in requests for name in row.get('native_appointments',[])]
+        if requested:
+            from rehab.appointment_link import can_choose,account,bound_task
+            from rehab.appointment_link_rules import ACTIVE_APPOINTMENTS
+            from rehab.native_calendar import appointment_period
+            if not can_choose():frappe.throw('没有原生预约及执行人员信息的当前读取权限。',frappe.PermissionError)
+            for row,order,name in requested:
+                self.tick()
+                if not _visible_link('Patient Appointment',name):frappe.throw('没有所选原生预约的读取权限。',frappe.PermissionError)
+                doc=frappe.get_doc('Patient Appointment',name);doc.check_permission('read')
+                if not doc.practitioner or not _visible_link('Healthcare Practitioner',doc.practitioner):frappe.throw('没有原生预约执行人员的读取权限。',frappe.PermissionError)
+                period=appointment_period(doc);user=account(doc.practitioner)
+                if (doc.status not in ACTIVE_APPOINTMENTS or doc.docstatus==2 or doc.appointment_based_on_check_in
+                    or not period or doc.patient!=order.patient or doc.company!=order.company or not user or not doc.service_unit
+                    or period[1]-period[0]!=timedelta(minutes=row['duration']) or bound_task(name)):
+                    frappe.throw('所选预约须有效、未关联任务，并与医嘱患者、机构和申请时长一致。')
+                self.native_appointments[name]=dict(name=name,order=order.name,patient=order.patient,therapist=user,
+                    unit=doc.service_unit,start=period[0],end=period[1])
+                if doc.service_unit in self.unit_alias:
+                    from rehab.service_unit_capacity import assert_capacity
+                    assert_capacity(doc.service_unit,order.company,[period],exclude_appointment=name)
 
     def tick(self):
         if time.monotonic()-self.clock>25:frappe.throw('计算候选范围过大，请缩小日期、人员或资源范围后重试。')
@@ -185,10 +207,26 @@ class InputBuilder:
                                 domains.extend(self.equipment_cache[key])
                             if domains:result.append({'therapist':user,'room':room.name,'equipment':device.name if device else None,
                                 'therapy_team':team.name if team else None,'starts':merged_domains(domains,grid)})
+                            for name in row.get('native_appointments',[]):
+                                native=self.native_appointments[name];left,right=native['start'],native['end']
+                                if native['therapist']!=user or native['unit']!=room.native_service_unit or left<a or right>b:continue
+                                delta=(left-self.anchor).total_seconds()
+                                if delta<0 or delta%60 or int(delta//60)%grid:continue
+                                if name not in self.appointment_busy:
+                                    self.appointment_busy[name]=occupancy([order.patient],[user],list(self.resources),left,right,exclude_appointment=name)
+                                people,staff,places=self.appointment_busy[name]
+                                busy=[*people[order.patient],*staff[user],*places[room.name],*(places[device.name] if device else [])]
+                                if any(x<right and y>left for x,y in busy):continue
+                                if device and not self.equipment.available(device.name,left,right):continue
+                                from rehab.appointment_link import choose
+                                choose(name,order,user,left,right,room,False)
+                                offset=int(delta//60)
+                                result.append({'therapist':user,'room':room.name,'equipment':device.name if device else None,
+                                    'therapy_team':team.name if team else None,'native_appointment':name,'starts':[[offset,offset]]})
         # Duplicate qualifying shifts do not create duplicate alternatives.
         combined={}
         for value in result:
-            key=tuple(value[k] for k in ('therapist','room','equipment','therapy_team'))
+            key=tuple(value.get(k) for k in ('therapist','room','equipment','therapy_team','native_appointment'))
             if key not in combined:combined[key]=value
             else:combined[key]['starts']=merged_domains(combined[key]['starts']+value['starts'],grid)
         from rehab.assignment_rules import domains as assignment_domains
@@ -216,6 +254,17 @@ class InputBuilder:
                 _,limit=unit(name,self.company);existing=periods(name,self.anchor,self.end);occupied+=len(existing)
                 if occupied>20000:frappe.throw('医疗服务单元占用范围过大，请缩小排程范围。')
                 payload['units'][alias]={'capacity':limit,'busy':solver_busy(existing,self.anchor,payload['horizon'],limit)}
+        appointment_alias={name:'a'+str(i) for i,name in enumerate(sorted(self.native_appointments))}
+        if appointment_alias:
+            payload['appointments']={}
+            for name,alias in appointment_alias.items():
+                item=self.native_appointments[name];user=item['therapist'];unit=item['unit']
+                if user not in self.actor_alias or self.actor_alias[user] not in staff or unit not in self.unit_alias:
+                    frappe.throw('所选预约缺少可用合格班次或关联的康复场地，请先核对。')
+                seconds=(item['start']-self.anchor).total_seconds();duration=(item['end']-item['start']).total_seconds()
+                if seconds<0 or seconds%60 or duration%60 or seconds+duration>payload['horizon']*60:
+                    frappe.throw('所选预约须位于方案日期内且精确到分钟。')
+                payload['appointments'][alias]=dict(patient=self.patient_alias[item['patient']],therapist=self.actor_alias[user],unit=self.unit_alias[unit],start=int(seconds//60),end=int((seconds+duration)//60))
         from rehab.prescription_policy import solver_constraints
         payload['prescriptions']={self.order_alias[name]:solver_constraints(self.orders[name],ledger,self.anchor,self.end) for name,ledger in self.prescriptions.items() if ledger.rules}
         mapping={};jobs={};variant_count=0
@@ -228,13 +277,16 @@ class InputBuilder:
                     if self.actor_alias[value['therapist']] not in staff:continue
                     vid='v'+str(variant_count);variant_count+=1
                     if variant_count>10000:frappe.throw('本次完整资源组合超过 10000 项，请明确治疗组、人员或场地设备池。')
-                    variants.append({'id':vid,'therapist':self.actor_alias[value['therapist']],'room':self.room_alias[value['room']],
+                    variant={'id':vid,'therapist':self.actor_alias[value['therapist']],'room':self.room_alias[value['room']],
                         'equipment':self.equipment_alias[value['equipment']] if value['equipment'] else None,
-                        'unit':self.unit_alias.get(self.resources[value['room']].native_service_unit),'starts':value['starts']})
+                        'unit':self.unit_alias.get(self.resources[value['room']].native_service_unit),'starts':value['starts']}
+                    if value.get('native_appointment'):variant['appointment']=appointment_alias[value['native_appointment']]
+                    variants.append(variant)
                     mapping[vid]={k:value[k] for k in ('therapist','room','equipment','therapy_team')}
+                    if value.get('native_appointment'):mapping[vid]['native_appointment']=value['native_appointment']
                 payload['jobs'].append(dict(id=key,patient=self.patient_alias[order.patient],order=self.order_alias[order.name],duration=row['duration'],earliest=0,
                     priority=row['priority'],ordinal=ordinal,daily_limit=row['daily_limit'],gap_days=row['gap_days'],gap_minutes=row['gap_minutes'],variants=variants))
                 jobs[key]={'rehab_order':order.name,'patient':order.patient,'ordinal':ordinal,'duration':row['duration']}
-        used={v['therapist'] for j in payload['jobs'] for v in j['variants']};payload['staff']={k:v for k,v in staff.items() if k in used} or {'t0':{'capacity':1,'baseline':0}}
+        used={v['therapist'] for j in payload['jobs'] for v in j['variants']}|{v['therapist'] for v in payload.get('appointments',{}).values()};payload['staff']={k:v for k,v in staff.items() if k in used} or {'t0':{'capacity':1,'baseline':0}}
         self.tick()
         return payload,{'variants':mapping,'jobs':jobs,'anchor':str(self.anchor),'diagnostics':self.diagnostics}

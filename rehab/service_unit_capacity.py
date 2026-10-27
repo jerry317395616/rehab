@@ -89,7 +89,9 @@ def periods(name, start, end, lock=False, exclude_task=None, exclude_appointment
     finishes = f'(case when {unknown} then timestampadd(DAY,1,timestamp(appointment_date)) else timestampadd(MINUTE,duration,timestamp(appointment_date,appointment_time)) end)'
     sql = 'select name,patient,company,practitioner,service_unit,status,docstatus,appointment_date,appointment_time,duration,appointment_based_on_check_in from `tabPatient Appointment` where service_unit=%s and status not in (\'Cancelled\',\'Closed\',\'Checked Out\',\'No Show\') and '+begins+'<%s and '+finishes+'>%s'
     args = [name,end,start]
-    if exclude_appointment:sql+=' and name!=%s';args.append(exclude_appointment)
+    excluded = [exclude_appointment] if isinstance(exclude_appointment,str) else list(exclude_appointment or [])
+    if excluded:
+        sql+=' and name not in ('+','.join(['%s']*len(excluded))+')';args.extend(excluded)
     appointments = frappe.db.sql(sql+' limit '+str(MAX_OCCUPANCY+1)+suffix, args, as_dict=True)
     if len(tasks)+len(appointments)>MAX_OCCUPANCY:frappe.throw('服务单元占用过多，请缩小排程日期范围后重试。')
     result = [(get_datetime(row.starts_at),get_datetime(row.ends_at)) for row in tasks]
