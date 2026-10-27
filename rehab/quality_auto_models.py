@@ -19,7 +19,8 @@ class QualityAutoDocument(Document):
         else:
             value=json.loads(self.state_json)
             if value.get('schema')!=SCHEMA or digest(value)!=self.state_digest or canonical(value)!=self.state_json:frappe.throw('自动提取工作清单摘要不一致。')
-            if old and old.watch_run!=self.watch_run:frappe.throw('不能改变观察来源。',frappe.PermissionError)
+            if bool(self.watch_run)==bool(self.regional_watch_run):frappe.throw('必须且只能关联一个公开观察来源。')
+            if old and (old.watch_run!=self.watch_run or old.regional_watch_run!=self.regional_watch_run):frappe.throw('不能改变观察来源。',frappe.PermissionError)
     def on_trash(self,*args,**kwargs):frappe.throw('自动提取记录不能删除或重命名。',frappe.PermissionError)
     before_rename=on_trash
     before_cancel=on_trash

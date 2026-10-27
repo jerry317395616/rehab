@@ -1,4 +1,4 @@
-"""Bounded extraction of official NHC PDFs; codes are unreviewed leads only."""
+"""Bounded extraction of registered health-department PDFs; codes are unreviewed leads."""
 import hashlib
 import re
 from urllib.parse import quote, unquote_to_bytes, urlsplit
@@ -13,6 +13,8 @@ MAX_TEXT = 180000
 TYPES = ('Unclassified', 'Indicator Standard', 'Annual Goal', 'Other')
 BASE = 'https://www.nhc.gov.cn'
 REPRINT = 'https://wjw.xinjiang.gov.cn'
+SHAANXI = 'https://sxwjw.shaanxi.gov.cn'
+SX_SECTIONS = {'Notices':'/sy/tzgg/', 'Policy':'/zfxxgk/fdzdgknr/zcwj/wjwwj/', 'Medical':'/ywgz/yzyg/gzdt_887/'}
 
 def document_id(value):
     if not isinstance(value, str) or not re.fullmatch(r'[a-f0-9]{32}', value):
@@ -20,15 +22,22 @@ def document_id(value):
     return value
 
 def source_url(value):
-    """Accept only a fixed HTTPS host and two documented official PDF path shapes."""
+    """Accept only registered HTTPS hosts and bounded documented PDF paths."""
     if isinstance(value,str) and re.fullmatch(r'[a-f0-9]{32}',value):
         return BASE + '/cms-search/downFiles/' + value + '.pdf'
     if not isinstance(value,str) or not value or len(value)>1200 or any(c in value for c in ('\r','\n','\t','\\')):
         raise ValueError('官方附件地址无效。')
     try:parts=urlsplit(value)
     except ValueError as exc:raise ValueError('官方附件地址无效。') from exc
-    if parts.scheme!='https' or parts.netloc not in ('www.nhc.gov.cn','wjw.xinjiang.gov.cn') or parts.query or parts.fragment:
+    if parts.scheme!='https' or parts.netloc not in ('www.nhc.gov.cn','wjw.xinjiang.gov.cn','sxwjw.shaanxi.gov.cn') or parts.query or parts.fragment:
         raise ValueError('只接受已登记卫生健康部门的 HTTPS 附件地址，不接受其他主机或参数。')
+    if parts.netloc == 'sxwjw.shaanxi.gov.cn':
+        prefix=next((p for p in SX_SECTIONS.values() if parts.path.startswith(p)),None)
+        if not prefix:raise ValueError('陕西卫健委附件不在登记栏目内。')
+        match=re.fullmatch(r'(?:([0-9]{6})/)?([^/]+)',parts.path[len(prefix):])
+        if not match:raise ValueError('陕西卫健委附件路径格式无效。')
+        name=_filename(match.group(2))
+        return SHAANXI+prefix+(match.group(1)+'/' if match.group(1) else '')+quote(name,safe='-._~')
     if parts.netloc == 'wjw.xinjiang.gov.cn':
         match=re.fullmatch(r'/hfpc/ylzl/([0-9]{6})/([a-f0-9]{32})/files/([^/]+)',parts.path)
         if not match:raise ValueError('自治区卫健委转载附件路径格式无效。')

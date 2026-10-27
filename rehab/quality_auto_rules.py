@@ -1,11 +1,18 @@
 """Bounded task list for unreviewed public PDF extraction."""
-from rehab.quality_notice_rules import notice_url, safe_title
+from rehab.quality_notice_rules import notice_url as xinjiang_notice_url, safe_title
+from rehab.quality_sx_notice_rules import notice_url as shaanxi_notice_url,section_of
+from rehab.quality_discovery_rules import SX_SECTIONS
 from rehab.quality_discovery_rules import source_url
 from urllib.parse import urlsplit
 SCHEMA='rehab-quality-auto-v1'
 MAX_NOTICES=300
 MAX_PDFS=200
 MAX_ATTEMPTS=3
+
+
+def notice_url(value):
+    try:return xinjiang_notice_url(value)
+    except ValueError:return shaanxi_notice_url(value)
 
 def initial(notices):
     if not isinstance(notices,list) or len(notices)>MAX_NOTICES:raise ValueError('观察通知范围过大。')
@@ -21,8 +28,13 @@ def add_attachments(state,notice,rows):
     count=sum(t['kind']=='PDF' for t in state['tasks']);known={t['url'] for t in state['tasks'] if t['kind']=='PDF'}
     for row in rows:
         url=source_url(row['url']);title=safe_title(row['title'])
-        prefix=urlsplit(notice_url(notice)).path.removesuffix('.shtml')+'/files/'
-        if urlsplit(url).netloc!='wjw.xinjiang.gov.cn' or not urlsplit(url).path.startswith(prefix):raise ValueError('附件不属于该通知。')
+        parent=notice_url(notice);notice_parts=urlsplit(parent);parts=urlsplit(url)
+        if notice_parts.netloc=='wjw.xinjiang.gov.cn':
+            prefix=notice_parts.path.removesuffix('.shtml')+'/files/'
+            if parts.netloc!='wjw.xinjiang.gov.cn' or not parts.path.startswith(prefix):raise ValueError('附件不属于该通知。')
+        else:
+            section=section_of(parent);directory=notice_parts.path.rsplit('/',1)[0]+'/'
+            if parts.netloc!='sxwjw.shaanxi.gov.cn' or not (parts.path.startswith(directory) or parts.path.rsplit('/',1)[0]+'/'==SX_SECTIONS[section]):raise ValueError('附件不属于该通知。')
         if not title:raise ValueError('附件标题无效。')
         if url in known:continue
         known.add(url)
