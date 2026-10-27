@@ -21,6 +21,7 @@ const frappe = {
   ui: {Dialog}, msgprint: text => notices.push(text),
   async call(request) {
     calls.push(request);
+    if (request.method.endsWith('.ear_reference')) return {message: {content: 'EAR CSV', source_reference: 'EAR CC BY', source_version: 'ear-snapshot'}};
     if (request.method.endsWith('.reference')) return {message: {content: 'REFERENCE CSV', source_reference: 'CC BY 4.0', source_version: 'snapshot'}};
     return request.method.endsWith('.preview')
       ? {message: {count: 1, counts: {Meridian: 1, Body: 0, Ear: 0}, digest: 'digest'}}
@@ -51,5 +52,10 @@ const file = text => ({size: Buffer.byteLength(text), arrayBuffer: async () => U
   await dialog.primary_action();
   assert.equal(calls.at(-1).method, 'rehab.acupoint_import.preview');
   assert.equal(calls.at(-1).args.content, 'REFERENCE CSV');
+  await dialog.fields.find(x => x.fieldname === 'ear_reference').click();
+  assert(result.value.includes('不是国标编码')); assert.equal(dialog.label, '预检');
+  await dialog.primary_action();
+  assert.equal(calls.at(-1).args.content, 'EAR CSV');
+  assert.equal(calls.at(-1).args.source_reference, 'EAR CC BY');
   console.log('PASS synthetic preview, invalidation, confirm and refresh');
 })().catch(error => { console.error(error); process.exitCode = 1; });

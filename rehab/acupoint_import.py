@@ -16,6 +16,12 @@ REFERENCE_SOURCE = ('AcuAtlas 361-Point Acupuncture Atlas Dataset, https://acupo
                     'CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; '
                     '提取名称、编码和拼音并转换，中文经络名称为人工映射；教学参考，须按医院采用的现行标准逐条审核。')
 REFERENCE_VERSION = 'AcuAtlas snapshot 2026-10-28; CSV SHA256 ' + REFERENCE_SHA256
+EAR_REFERENCE_FILE = Path(__file__).parent / 'data' / 'ear-reference-acuiq-20261028.csv'
+EAR_REFERENCE_SHA256 = 'cf4332cea8443207d94556d5912a5386d4c2987b6ef7b4f64976181fe42d458a'
+EAR_REFERENCE_SOURCE = ('AcuiQ auricular point-code crosswalk 1.0.4, https://acuiq.com/data/auricular-crosswalk-v1.json; '
+    'CC BY 4.0 https://creativecommons.org/licenses/by/4.0/; 选取带文献出处的部分记录并转换拼音和编码；'
+    'LIT 编码标识文献，非国标映射，不含定位，须由临床人员核验原文和医院采用的标准。')
+EAR_REFERENCE_VERSION = 'AcuiQ 1.0.4 excerpt; CSV SHA256 ' + EAR_REFERENCE_SHA256
 
 
 @frappe.whitelist(methods=['POST'])
@@ -33,6 +39,23 @@ def reference():
         frappe.throw('参考资料的词条数量不正确，请联系系统管理员。')
     return {'content': content, 'source_reference': REFERENCE_SOURCE, 'source_version': REFERENCE_VERSION,
             'sha256': REFERENCE_SHA256}
+
+
+@frappe.whitelist(methods=['POST'])
+def ear_reference():
+    """Serve a source-qualified literature excerpt as unapproved draft input."""
+    require_access()
+    if not is_manager() or not frappe.has_permission('Rehab Acupoint', 'create'):
+        frappe.throw('只有具有字典创建权限的康复管理者可以载入参考资料。', frappe.PermissionError)
+    raw = EAR_REFERENCE_FILE.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != EAR_REFERENCE_SHA256:
+        frappe.throw('耳穴参考资料完整性检查失败，请联系系统管理员。')
+    content = raw.decode('utf-8')
+    rows = parse_csv(content)
+    if len(rows) != 17 or any(row['entry_kind'] != 'Ear' or not row['standard_code'].startswith('LIT:PMC') for row in rows):
+        frappe.throw('耳穴参考资料的词条不正确，请联系系统管理员。')
+    return {'content': content, 'source_reference': EAR_REFERENCE_SOURCE, 'source_version': EAR_REFERENCE_VERSION,
+            'sha256': EAR_REFERENCE_SHA256}
 
 
 def prepare(company, source_reference, source_version, content):
