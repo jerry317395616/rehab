@@ -308,9 +308,10 @@
 				["overdue_assessments", "评估逾期"]]) {
 				const card = node("div", "rehab-stat");
 				const value = activity.counts[key];
+				const reason = key === "therapy_sessions_today" ? activity.availability_reasons?.therapy_sessions : activity.availability_reasons?.assessments;
 				card.append(node("span", "rehab-stat-label", label),
 					node("strong", "rehab-stat-value", value === null ? "—" : String(value)),
-					node("span", "rehab-stat-hint", value === null ? "当前账号无此数据权限" : `统计日期 ${activity.date}`));
+					node("span", "rehab-stat-hint", value === null ? (reason || "当前数据不可用") : `统计日期 ${activity.date}`));
 				cards.append(card);
 			}
 			const inCare = activity.native_plan_patients;
@@ -330,7 +331,7 @@
 			const maximum = Math.max(1, ...values);
 			for (const day of activity.trend) {
 				const column = node("div", "rehab-trend-day");
-				column.setAttribute("aria-label", `${day.date}，评估 ${day.assessments ?? "无权限"}，治疗 ${day.therapy_sessions ?? "无权限"}`);
+				column.setAttribute("aria-label", `${day.date}，评估 ${day.assessments ?? "不可用"}，治疗 ${day.therapy_sessions ?? "不可用"}`);
 				const bars = node("div", "rehab-trend-pair");
 				for (const [key, tone, label] of [["assessments", "assessment", "评估"], ["therapy_sessions", "therapy", "治疗"]]) {
 					if (day[key] === null) continue;
@@ -346,7 +347,7 @@
 			trendPanel.append(chart, node("p", "rehab-trend-legend", "● 绿色：评估归档　● 蓝色：治疗完成"));
 			const ranking = node("section", "rehab-panel rehab-activity-panel");
 			ranking.append(node("h3", "", "近 7 天评估工作量"), node("p", "rehab-muted", "按执行人归档份数统计，最多显示 10 人。"));
-			if (!activity.availability.assessments) ranking.append(node("p", "rehab-muted", "当前账号无评估任务数据权限。"));
+			if (!activity.availability.assessments) ranking.append(node("p", "rehab-muted", activity.availability_reasons?.assessments || "评估统计当前不可用。"));
 			else if (!activity.ranking.length) ranking.append(node("p", "rehab-muted", "近 7 天暂无可见的已归档评估。"));
 			else {
 				const list = node("ol", "rehab-workload-list");
@@ -360,7 +361,7 @@
 			const physician = node("section", "rehab-panel rehab-activity-panel");
 			physician.append(node("h3", "", "近 7 天医师评估工作量"), node("p", "rehab-muted", "按医师角色执行并归档的评估份数统计，最多显示 10 人；不代表医师全部工作量或绩效。"));
 			const physicianData = activity.physician_assessments;
-			if (!physicianData?.available) physician.append(node("p", "rehab-muted", "当前账号无此数据权限。"));
+			if (!physicianData?.available) physician.append(node("p", "rehab-muted", physicianData?.reason || "医师评估统计当前不可用。"));
 			else if (!physicianData.rows.length) physician.append(node("p", "rehab-muted", "近 7 天暂无可见的医师评估归档。"));
 			else {
 				const list = node("ol", "rehab-workload-list");

@@ -151,46 +151,35 @@ def get_patient_overview(patient):
     }
 
 
-def _count(doctype, filters):
-    rows = frappe.get_list(doctype, filters=filters, fields=[{"COUNT": "name", "as": "total"}], order_by=None)
-    return int(rows[0].total) if rows else 0
-
-
 @frappe.whitelist()
 def get_activity_summary():
-    """Counts always derive from the same permission-filtered records as the lists."""
+    """Counts only include source documents currently readable by this account."""
     _access()
     today = getdate(nowdate())
     first = add_days(today, -6)
-    assessment = _readable("Rehab Assessment Task")
-    therapy = _readable("Therapy Session")
+    from rehab.activity_metrics import assessment_activity, therapy_activity
+    assessment = assessment_activity(first, today)
+    therapy = therapy_activity(first, today)
     counts = {"completed_assessments_today": None, "therapy_sessions_today": None,
               "pending_assessments": None, "overdue_assessments": None}
-    pending = {"docstatus": 0, "status": ["in", ["Assigned", "In Progress"]]}
-    if assessment:
-        counts["pending_assessments"] = _count("Rehab Assessment Task", pending)
-        counts["overdue_assessments"] = _count("Rehab Assessment Task", {**pending, "due_date": ["<", today]})
+    if assessment['available']:
+        counts['pending_assessments'] = assessment['pending']
+        counts['overdue_assessments'] = assessment['overdue']
     trend = []
     for index in range(7):
         day = add_days(first, index)
         day_counts = {"date": str(day), "assessments": None, "therapy_sessions": None}
-        if assessment:
-            day_counts["assessments"] = _count("Rehab Assessment Task", {
-                "docstatus": 1, "submitted_at": ["between", [f"{day} 00:00:00", f"{day} 23:59:59.999999"]],
-            })
-        if therapy:
-            day_counts["therapy_sessions"] = _count("Therapy Session", {"docstatus": 1, "start_date": day})
+        if assessment['available']:
+            day_counts['assessments'] = assessment['dates'].get(str(day), 0)
+        if therapy['available']:
+            day_counts['therapy_sessions'] = therapy['dates'].get(str(day), 0)
         trend.append(day_counts)
     counts["completed_assessments_today"] = trend[-1]["assessments"]
     counts["therapy_sessions_today"] = trend[-1]["therapy_sessions"]
-    ranking = []
-    if assessment:
-        ranking = frappe.get_list("Rehab Assessment Task", filters={
-            "docstatus": 1, "submitted_at": ["between", [f"{first} 00:00:00", f"{today} 23:59:59.999999"]],
-        }, fields=["assigned_to", {"COUNT": "name", "as": "completed"}], group_by="assigned_to",
-            order_by="completed desc, assigned_to asc", limit_page_length=10)
-    from rehab.dashboard_metrics import native_plan_patients, physician_assessments, clinical_review_workload
-    return {"date": str(today), "counts": counts, "trend": trend, "ranking": ranking,
-            "native_plan_patients": native_plan_patients(), "physician_assessments": physician_assessments(first, today),
+    from rehab.dashboard_metrics import native_plan_patients, clinical_review_workload
+    return {"date": str(today), "counts": counts, "trend": trend, "ranking": assessment.get('ranking', []),
+            "native_plan_patients": native_plan_patients(),
+            "physician_assessments": {"available": assessment['available'], "reason": assessment['reason'], "rows": assessment.get('physician', [])},
             "clinical_review_workload": clinical_review_workload(first, today),
-            "availability": {"assessments": assessment, "therapy_sessions": therapy}}
+            "availability": {"assessments": assessment['available'], "therapy_sessions": therapy['available']},
+            "availability_reasons": {"assessments": assessment['reason'], "therapy_sessions": therapy['reason']}}

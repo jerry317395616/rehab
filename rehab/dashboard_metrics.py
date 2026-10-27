@@ -47,21 +47,6 @@ def native_plan_patients():
         return {"count": None, "reason": "当前账号不能完整读取治疗计划、患者或机构。"}
 
 
-def physician_assessments(first, today):
-    """Rank archived physician-assigned assessments, not all physician work."""
-    dt = "Rehab Assessment Task"
-    if not (frappe.has_permission(dt, "read") and fields_allowed(dt, {"assigned_to", "assigned_role", "submitted_at"})):
-        return {"available": False, "rows": []}
-    try:
-        rows = frappe.get_list(dt, filters={"docstatus": 1, "assigned_role": "Rehab Physician",
-            "submitted_at": ["between", [f"{first} 00:00:00", f"{today} 23:59:59.999999"]]},
-            fields=["assigned_to", {"COUNT": "name", "as": "completed"}], group_by="assigned_to",
-            order_by="completed desc, assigned_to asc", limit_page_length=10)
-        return {"available": True, "rows": rows}
-    except frappe.PermissionError:
-        return {"available": False, "rows": []}
-
-
 def clinical_review_workload(first, today):
     """Count visible clinical review events; never infer signature or performance.
 
