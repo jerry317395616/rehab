@@ -28,8 +28,8 @@
   }else box.append(el('p','暂时无法读取本人预警，请核对网络和权限。','rt-error'));body.append(box);
   if(!data){body.append(el('p','暂时无法读取本人任务，请核对网络和权限。','rt-error'));summary.textContent='部分信息暂不可用';dock.textContent='任务与预警 · 待刷新';return;}
   for(const [kind,title] of [['reviews','我的临床确认'],['assessments','我的评估'],['treatments','我的治疗'],['nursing','我的护理'],['followups','我的随访']]){
-   const section=el('section','','rt-section'),group=data[kind];if(!group||group.applicable===false)continue;section.append(el('h3',title+' · '+(group.available?group.count:'未获授权')));
-   if(!group.available)section.append(el('p','当前权限不足，无法读取此类任务。','rt-muted'));
+   const section=el('section','','rt-section'),group=data[kind];if(!group||group.applicable===false)continue;section.append(el('h3',title+' · '+(group.available?group.count:'不可用')));
+   if(!group.available)section.append(el('p',group.reason||'当前无法读取此类任务。','rt-muted'));
    for(const row of group.rows){const item=el('article','','rt-item');item.append(el('strong',row.patient_name||'患者姓名不可用'),
      el('p',kind==='reviews'?`${row.therapy_type} · 提交 ${row.submitted_at||'时间不可用'} · 待临床确认`:kind==='followups'?`${row.node_label} · 随访日期 ${row.due_on} · ${row.source_valid?'待随访':'出院来源待核对'}`:kind==='assessments'?`${labels[row.stage]||row.stage} · 到期 ${row.due_date} · ${labels[row.status]||row.status}`:kind==='nursing'?`${row.therapy_type} · ${row.due_at} · ${labels[row.status]||row.status} · ${row.requires_execution?'需实际护理':'仅需核对'}`:`${row.therapy_type} · ${row.starts_at} · ${labels[row.status]||row.status}`,'rt-muted'),
      button('打开任务',()=>openTask(kind,row)));section.append(item);}
@@ -38,7 +38,7 @@
    body.append(section);
   }
   const groups=[data.reviews,data.assessments,data.treatments,data.nursing,data.followups].filter(x=>x&&x.applicable!==false),unknown=groups.some(x=>!x.available),total=groups.reduce((a,x)=>a+(x.count||0),0);
-  summary.textContent=`本人待处理任务 ${total} 项${unknown?'（部分未授权）':''} · ${data.as_of} · ${data.timezone}`;
+  summary.textContent=`本人待处理任务 ${total} 项${unknown?'（部分不可用）':''} · ${data.as_of} · ${data.timezone}`;
   dock.textContent=`任务 ${unknown?'—':total} · 预警 ${alerts?alerts.count:'—'}`;
  }
  async function refresh(){if(!visible||document.hidden)return;if(busy){queued=true;return;}busy=true;const seq=++sequence;

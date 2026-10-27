@@ -274,7 +274,7 @@
 				const part = node("section", "rehab-personal-group");
 				part.append(node("h4", "", `我的${title}`));
 				if (!group.available) {
-					part.append(node("p", "rehab-muted", "当前权限不足，数量不可用。"));
+					part.append(node("p", "rehab-muted", group.reason || "当前任务数量不可用。"));
 				} else {
 					part.append(node("p", "rehab-muted", `${kind === "reviews" ? "今日提交待确认" : "今日待处理"} ${group.today_count} 项 · 全部待处理 ${group.count} 项 · 今日${completed} ${group.completed_today === null ? "不可用" : group.completed_today + " 项"}${kind === "followups" ? ` · 逾期 ${group.overdue_count} 项` : ""}`));
 					for (const row of group.rows.slice(0, 3)) {

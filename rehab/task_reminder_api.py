@@ -1,6 +1,6 @@
 """Current user's actionable tasks and same-day activity, under source permissions."""
 import frappe
-from frappe.utils import get_system_timezone, now_datetime
+from frappe.utils import get_system_timezone, now_datetime, cint
 from rehab.assessment_rules import ACTIVE_STATES
 from rehab.permissions import has_app_permission
 from rehab.protocol_permissions import fields_allowed
@@ -20,44 +20,48 @@ SOURCES = {
 }
 LIMIT = 12
 
-def query(doctype,filters,fields,active_nursing=False,**options):
-    q=frappe.get_list(doctype,filters=filters,fields=fields,run=False,**options)
-    if active_nursing:
-        task=frappe.qb.DocType(doctype)
-        # A verified check-only assignment is finished for the nurse even
-        # though its durable status remains Verified.
-        q=q.where((task.status!='Verified') | (task.requires_execution==1))
-    return q.run(as_dict=True)
-
-def count(doctype,filters,active_nursing=False):
-    rows=query(doctype,filters,[{'COUNT':'name','as':'total'}],active_nursing,order_by=None,limit_page_length=0)
-    return int(rows[0].total) if rows else 0
+def unavailable(reason):
+    return dict(applicable=True,available=False,reason=reason,count=None,today_count=None,completed_today=None,rows=[],has_more=False)
 
 def section(kind, roles, now):
     spec=SOURCES[kind]; assessor_roles=sorted(roles.intersection({'Rehab Physician','Rehab Therapist','Rehab Nurse'}))
     applicable=bool(assessor_roles) if kind=='assessments' else ('Rehab Therapist' in roles if kind=='treatments' else 'Rehab Nurse' in roles)
     if not applicable:
         return dict(applicable=False,available=True,count=0,today_count=0,completed_today=0,rows=[],has_more=False)
-    if (not frappe.has_permission(spec['doctype'],'read') or not fields_allowed(spec['doctype'],set(spec['fields'])) or
-        not frappe.has_permission('Patient','read') or not fields_allowed('Patient',{'patient_name'})):
-        return dict(applicable=True,available=False,count=None,today_count=None,completed_today=None,rows=[],has_more=False)
+    if (not all(frappe.has_permission(dt,'read') for dt in (spec['doctype'],'Patient','Company')) or
+        not fields_allowed(spec['doctype'],set(spec['fields'])) or not fields_allowed('Patient',{'patient_name'})):
+        return unavailable('当前账号不能完整读取任务、患者、机构或相关字段。')
     actor=frappe.session.user;filters={'assigned_to':actor,'docstatus':0}
     if kind=='assessments':filters.update(status=['in',list(ACTIVE_STATES)],assigned_role=['in',assessor_roles])
     elif kind=='treatments':filters.update(status=['in',list(ACTIVE)])
     else:filters.update(status=['in',list(NURSING_ACTIVE)])
     day=str(now.date());bounds=[day+' 00:00:00',day+' 23:59:59.999999']
-    today={**filters,spec['due']:day if kind=='assessments' else ['between',bounds]}
-    # All counts and rows use get_list with the same task/patient/company hooks;
-    # these are current permission-scoped observations, not a hospital census.
-    rows=query(spec['doctype'],filters,['name',*spec['fields']],kind=='nursing',order_by=spec['order'],limit_page_length=LIMIT+1)
-    completed=None
-    if fields_allowed(spec['doctype'],set(spec['completion'])):
-        if kind=='assessments':done={'assigned_to':actor,'assigned_role':['in',assessor_roles],'docstatus':1,'status':'Completed','submitted_at':['between',bounds]}
-        elif kind=='treatments':done={'assigned_to':actor,'docstatus':0,'status':'Completed','closed_at':['between',bounds]}
-        else:done={'completed_by':actor,'docstatus':0,'status':'Completed','requires_execution':1,'completed_at':['between',bounds]}
-        completed=count(spec['doctype'],done)
-    return dict(applicable=True,available=True,count=count(spec['doctype'],filters,kind=='nursing'),today_count=count(spec['doctype'],today,kind=='nursing'),completed_today=completed,
-                rows=rows[:LIMIT],has_more=len(rows)>LIMIT)
+    from rehab.activity_metrics import _visible_documents
+    try:
+        decisions={}
+        tasks=_visible_documents(spec['doctype'],filters,decisions,order_by=spec['order'])
+        if tasks is None:return unavailable('任务数量超过工作台完整统计范围，请到对应工作台核对。')
+        # A verified check-only assignment is finished for the nurse even
+        # though its durable status remains Verified.
+        if kind=='nursing':tasks=[doc for doc in tasks if doc.status!='Verified' or cint(doc.requires_execution)==1]
+        completed=None
+        if fields_allowed(spec['doctype'],set(spec['completion'])):
+            if kind=='assessments':done={'assigned_to':actor,'assigned_role':['in',assessor_roles],'docstatus':1,'status':'Completed','submitted_at':['between',bounds]}
+            elif kind=='treatments':done={'assigned_to':actor,'docstatus':0,'status':'Completed','closed_at':['between',bounds]}
+            else:done={'completed_by':actor,'docstatus':0,'status':'Completed','requires_execution':1,'completed_at':['between',bounds]}
+            finished=_visible_documents(spec['doctype'],done,decisions,order_by='name asc')
+            if finished is not None:completed=len(finished)
+        names={};rows=[]
+        for doc in tasks[:LIMIT]:
+            if doc.patient not in names:names[doc.patient]=frappe.get_doc('Patient',doc.patient).get('patient_name')
+            row={key:doc.get(key) for key in ('name',*spec['fields'])}
+            row['patient_name']=names[doc.patient]
+            rows.append(row)
+        return dict(applicable=True,available=True,reason='',count=len(tasks),
+                    today_count=sum(str(doc.get(spec['due']) or '')[:10]==day for doc in tasks),
+                    completed_today=completed,rows=rows,has_more=len(tasks)>LIMIT)
+    except (frappe.PermissionError,frappe.DoesNotExistError):
+        return unavailable('当前账号不能完整读取任务、患者、机构或相关字段。')
 
 @frappe.whitelist(methods=['POST'])
 def get_my_tasks():
