@@ -22,6 +22,22 @@ class AppointmentLinkRulesTests(unittest.TestCase):
         self.assertFalse(deduplicable({**self.task,'status':'Cancelled'},self.appt,'user1',(self.start,self.end)))
         self.assertFalse(deduplicable(self.task,{**self.appt,'status':'Closed'},'user1',(self.start,self.end)))
 
+    def test_incomplete_task_never_proves_a_shared_event(self):
+        for field in ('native_appointment','native_appointment_unit','patient','company','assigned_to','starts_at','ends_at'):
+            with self.subTest(field=field):
+                self.assertFalse(same_event({**self.task,field:None},self.appt,'user1',(self.start,self.end)))
+
+    def test_completed_task_only_deduplicates_active_appointment(self):
+        completed={**self.task,'status':'Completed'}
+        self.assertTrue(deduplicable(completed,self.appt,'user1',(self.start,self.end)))
+        for status in ('Closed','Checked Out','Cancelled','No Show'):
+            with self.subTest(status=status):
+                self.assertFalse(deduplicable(completed,{**self.appt,'status':status},'user1',(self.start,self.end)))
+
+    def test_zero_or_reversed_interval_cannot_be_shared(self):
+        self.assertFalse(same_event(self.task,self.appt,'user1',(self.start,self.start)))
+        self.assertFalse(same_event(self.task,self.appt,'user1',(self.end,self.start)))
+
     def test_native_terminal_status_cannot_precede_task(self):
         for status in ('Scheduled','Accepted'):
             self.assertTrue(acceptable_status(status,'Checked In'))
