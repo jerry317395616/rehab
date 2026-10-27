@@ -54,3 +54,13 @@ class TaskReminderRulesTests(unittest.TestCase):
         guest = fingerprint('Rehab Assessment Task', self.assessment(user='Guest'))
         self.assertEqual(recipients(None, guest), ())
         with self.assertRaises(ValueError):fingerprint('Patient', {})
+
+    def test_followup_assignment_and_state_changes_notify_only_the_assignees(self):
+        task = dict(assigned_to='nurse-a', assigned_role='Rehab Nurse', status='Pending', docstatus=0, due_on=date(2026, 10, 27), patient='private')
+        before = fingerprint('Rehab Followup Task', task)
+        self.assertNotIn('private', repr(before))
+        self.assertEqual(recipients(None, before), ('nurse-a',))
+        self.assertEqual(recipients(before, fingerprint('Rehab Followup Task', {**task, 'assigned_to':'nurse-b'})), ('nurse-a', 'nurse-b'))
+        for field, value in [('status', 'Completed'), ('due_on', date(2026, 10, 28)), ('assigned_role', 'Rehab Physician')]:
+            with self.subTest(field=field):
+                self.assertEqual(recipients(before, fingerprint('Rehab Followup Task', {**task, field:value})), ('nurse-a',))

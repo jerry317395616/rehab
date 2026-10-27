@@ -63,6 +63,7 @@ def section(kind, roles, now):
 def get_my_tasks():
     if not has_app_permission():frappe.throw('当前账号没有康复任务访问权限。',frappe.PermissionError)
     from rehab.order_review_inbox import section as review_section
+    from rehab.followup_reminder import section as followup_section
     roles=set(frappe.get_roles());now=now_datetime()
-    return dict(reviews=review_section(roles,now),assessments=section('assessments',roles,now),treatments=section('treatments',roles,now),nursing=section('nursing',roles,now),
+    return dict(reviews=review_section(roles,now),followups=followup_section(roles,now),assessments=section('assessments',roles,now),treatments=section('treatments',roles,now),nursing=section('nursing',roles,now),
                 as_of=str(now),timezone=get_system_timezone(),external_notifications_sent=False)
