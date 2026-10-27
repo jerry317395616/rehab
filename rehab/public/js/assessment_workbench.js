@@ -210,6 +210,7 @@
       if(d.capabilities.can_edit)buttons.append(this.button('保存草稿',()=>this.save(false)),this.button('提交并归档',()=>this.confirmSubmit(),true));
       else this.savedLabel.textContent=t.status==='Completed'?`系统归档 ${t.submitted_at} · CA未接入`:'只读 · 由指定执行人填写';
       if(d.capabilities.can_cancel){const menu=this.el('details','aw-action-menu');menu.append(this.el('summary','','更多'));menu.append(this.button('取消任务',()=>this.cancelTask()));buttons.append(menu);}
+      if(t.status==='Completed')buttons.append(this.button('四方签署',()=>{frappe.route_options={source_doctype:'Rehab Assessment Task',source_name:t.name,patient:t.patient,company:t.company};frappe.set_route('rehab-consents');}));
       if(t.status==='Completed')buttons.append(this.button('查看方案推荐',()=>frappe.set_route('rehab-protocols','recommend',t.name)));
       this.actions.append(left,buttons);this.workspace.append(this.actions);if(d.capabilities.can_edit)this.savedLabel.textContent=t.status==='Assigned'?'尚未开始填写':`上次保存 ${t.modified}`;
     }

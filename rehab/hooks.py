@@ -54,6 +54,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Consent Template','Rehab Consent Case','Rehab Consent Signature','Rehab Consent Event')},
     'Rehab Assignment Rule': 'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Live Course','Rehab Live Grant','Rehab Live Segment','Rehab Live Event')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Discipline Project','Rehab Discipline Work','Rehab Discipline Revision','Rehab Discipline Asset','Rehab Discipline Event')},
@@ -118,6 +119,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Consent Template','Rehab Consent Case','Rehab Consent Signature','Rehab Consent Event')},
     'Rehab Assignment Rule': 'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Live Course','Rehab Live Grant','Rehab Live Segment','Rehab Live Event')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Discipline Project','Rehab Discipline Work','Rehab Discipline Revision','Rehab Discipline Asset','Rehab Discipline Event')},

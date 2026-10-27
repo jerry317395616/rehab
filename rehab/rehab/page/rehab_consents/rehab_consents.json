@@ -1,0 +1,28 @@
+{
+ "doctype": "Page",
+ "name": "rehab-consents",
+ "page_name": "rehab-consents",
+ "title": "知情同意与多方签署",
+ "module": "Rehab",
+ "standard": "Yes",
+ "roles": [
+  {
+   "role": "Rehab Manager"
+  },
+  {
+   "role": "Rehab Physician"
+  },
+  {
+   "role": "Rehab Clinical Reviewer"
+  },
+  {
+   "role": "Rehab Therapist"
+  },
+  {
+   "role": "Rehab Auditor"
+  },
+  {
+   "role": "Rehab Nurse"
+  }
+ ]
+}

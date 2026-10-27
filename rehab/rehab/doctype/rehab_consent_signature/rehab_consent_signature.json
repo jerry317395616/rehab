@@ -1,0 +1,110 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Consent Signature",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "company",
+  "consent_case",
+  "party",
+  "actor",
+  "actor_name",
+  "captured_at",
+  "snapshot_digest",
+  "capture_json",
+  "capture_digest",
+  "signature_verified",
+  "party_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "consent_case",
+   "label": "consent_case",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Consent Case",
+   "reqd": 1
+  },
+  {
+   "fieldname": "party",
+   "label": "party",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Patient\nPhysician\nTherapist\nNurse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor_name",
+   "label": "actor_name",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "captured_at",
+   "label": "captured_at",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "snapshot_digest",
+   "label": "snapshot_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "capture_json",
+   "label": "capture_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "capture_digest",
+   "label": "capture_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "signature_verified",
+   "label": "signature_verified",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "party_key",
+   "label": "party_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "search_index": 1
+  }
+ ],
+ "permissions": []
+}

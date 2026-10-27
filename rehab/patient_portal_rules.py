@@ -23,6 +23,7 @@ PUBLIC_METHODS |= frozenset('rehab.live_public.'+m for m in ('catalog','course',
 PATIENT_METHODS |= frozenset('rehab.patient_visit_api.'+m for m in ('preview_code','confirm_checkin','get_my_checkins'))
 PATIENT_METHODS |= frozenset('rehab.patient_feedback_api.'+m for m in ('get_patient_forms','preview_feedback','submit_feedback','get_my_feedback','get_owned_feedback_handles','withdraw_feedback'))
 PATIENT_METHODS |= frozenset('rehab.assistant_patient_api.'+m for m in ('get_options','search','create_session','get_sessions','get_session','ask','cancel','archive','feedback'))
+PATIENT_METHODS |= frozenset('rehab.consent_patient_api.'+m for m in ('get_cases','get_case','capture_signature','get_owned_handles','withdraw'))
 
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
 def digest(value):return hashlib.sha256(canonical(value).encode()).hexdigest()

@@ -149,6 +149,7 @@
 			frm.add_custom_button("康复工作台", () => frappe.set_route("rehab-workbench"));
 			if (frm.is_new()) return;
 			frm.add_custom_button("流程记录", () => show_events(frm));
+			frm.add_custom_button("知情同意与签署", () => { frappe.route_options = {source_doctype:"Rehab Order",source_name:frm.doc.name,patient:frm.doc.patient,company:frm.doc.company}; frappe.set_route("rehab-consents"); });
 			frm.add_custom_button("疗程与节点评估", () => frappe.set_route("rehab-courses", frm.doc.name));
 			frm.add_custom_button("护理医嘱查询", () => { frappe.route_options = {rehab_order:frm.doc.name}; frappe.set_route("rehab-nursing"); });
 			if (frm.doc.order_term === "Long Term" && ['rehab-order-v2','rehab-order-v3'].includes(frm.doc.content_schema)) {
