@@ -38,6 +38,11 @@ def source(person,selected,company,item,require_same=False):
     if section not in pc.SPECS:deny()
     spec=pc.section_scope(person,selected,section)
     if not spec['accessible']:deny()
+    if require_same:
+        # Hold the actual source row through the surrounding transaction so it
+        # cannot change between version verification and the archive commit.
+        table=spec['doctype']
+        if not frappe.db.sql(f"select name from `tab{table}` where name=%s for update nowait",(item.get('name'),)):deny()
     values=pc.visible_rows(spec['doctype'],{**spec['filters'],'name':item.get('name')},fields=['modified'])
     if len(values)!=1:deny()
     original=frappe.get_doc(spec['doctype'],values[0].name)
@@ -58,7 +63,8 @@ def validate_payload(payload,kind,person,selected,company,complete=False,previou
     if previous and payload['participants']!=previous['participants']:frappe.throw('回复或修订须沿用原记录参与人员。')
     for user in payload['participants']:
         if not participant_ok(user,person,company,selected):frappe.throw('参与人必须是具有该患者、机构及就诊当前权限的在职康复人员。')
-    payload['sources']=[source(person,selected,company,item,True) for item in payload['sources']]
+    # Stable order avoids opposing lock orders for concurrent multi-source notes.
+    payload['sources']=[source(person,selected,company,item,True) for item in sorted(payload['sources'],key=lambda x:(x['section'],x['name']))]
     return payload
 
 def current(doc):
