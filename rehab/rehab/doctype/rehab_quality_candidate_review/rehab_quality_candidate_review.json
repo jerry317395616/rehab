@@ -1,0 +1,81 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Candidate Review",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "candidate",
+  "actor",
+  "reviewed_at",
+  "verdict",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "candidate",
+   "label": "来源候选",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Quality Candidate"
+  },
+  {
+   "fieldname": "actor",
+   "label": "独立审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "复核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "verdict",
+   "label": "复核结论",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Relevant\nNot Relevant\nUnclear"
+  },
+  {
+   "fieldname": "note",
+   "label": "复核说明",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

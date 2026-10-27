@@ -212,3 +212,8 @@ doc_events = {
     },
 }
 
+
+# Public-source candidates remain scoped and append-only.
+permission_query_conditions.update({'Rehab Quality Candidate':'rehab.quality_discovery_permissions.candidate_query','Rehab Quality Candidate Review':'rehab.quality_discovery_permissions.review_query'})
+has_permission.update({name:'rehab.quality_discovery_permissions.permission' for name in ('Rehab Quality Candidate','Rehab Quality Candidate Review')})
+doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Quality Candidate','Rehab Quality Candidate Review')})
