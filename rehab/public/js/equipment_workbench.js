@@ -14,7 +14,7 @@
       this.page = frappe.ui.make_app_page({parent:wrapper, title:'设备与巡检', single_column:true});
       this.root = this.el('div', 'rehab-clinical ew');
       this.page.body.append(this.root);
-      this.data = null; this.seq = 0; this.queueSeq = 0; this.pageNo = 1; this.view = null;
+      this.data = null; this.seq = 0; this.queueSeq = 0; this.showSeq = 0; this.pageNo = 1; this.view = null;
       this.tab = 'inspection'; this.busy = false; this.dirty = false; this.inspection = null;
       this.selection = {get: () => this.data?.resource.name || ''};
       this.build();
@@ -56,14 +56,20 @@
       body.append(this.queue,this.workspace); this.root.append(toolbar,this.filters,this.metrics,this.message,body);
     }
     async show() {
+      const route=frappe.get_route(), i=route.indexOf('rehab-equipment');
+      if(i<0)return;
+      const name=route[i+1], token=++this.showSeq;
+      const active=()=>token===this.showSeq && frappe.get_route().includes('rehab-equipment');
       try {
-        this.options=await this.call('get_options');
+        const options=await this.call('get_options');
+        if(!active())return;
+        this.options=options;
         if (this.view===null) this.view=this.options.default_scope;
         if (this.options.can_manage && !this.menuReady) {
           this.menuReady=true; this.page.add_menu_item('新增排程设备',async()=>{if(await this.canLeave())frappe.new_doc('Rehab Resource',{resource_type:'Equipment'});});
         }
         await this.loadQueue();
-        const route=frappe.get_route(), i=route.indexOf('rehab-equipment'), name=route[i+1];
+        if(!active())return;
         if(name && this.data?.resource.name!==name) await this.load(name);
         else if(!this.data && this.queueRows?.length) await this.load(this.queueRows[0].name);
       } catch(e) { this.message.replaceChildren(this.C.notice(this.C.errorMessage(e),true)); }
