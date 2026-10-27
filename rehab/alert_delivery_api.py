@@ -1,5 +1,6 @@
 """Explicitly consented external-alert outbox; providers are not connected yet."""
 import json
+from datetime import timedelta
 import frappe
 from frappe.utils import now_datetime
 from rehab.alert_delivery_models import BINDING,DELIVERY,EVENT
@@ -163,12 +164,13 @@ def tick():
     """Recover missed outbox rows and suppress expired/revoked ones; never send."""
     if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler or not available():return {'paused':True}
     if frappe.session.user!='Administrator':deny()
+    at=now_datetime();cutoff=at-timedelta(days=7)
     rows=frappe.db.sql('''select a.name alert,b.name binding from `tabRehab Alert` a
         join `tabRehab Alert Delivery Binding` b on b.company=a.company and b.recipient=a.recipient
         where a.status in ('Open','Acknowledged') and b.status='Active' and b.consented_at<=a.detected_at
-          and a.detected_at>=date_sub(now(),interval 7 day)
+          and a.detected_at>=%s and a.detected_at<=%s
           and not exists (select 1 from `tabRehab Alert Delivery` d where d.alert=a.name and d.binding=b.name)
-        order by a.detected_at,a.name,b.name limit %s''',(BATCH,),as_dict=True)
+        order by a.detected_at,a.name,b.name limit %s''',(cutoff,at,BATCH),as_dict=True)
     queued=failed=suppressed=0
     for row in rows:
         try:
@@ -183,7 +185,7 @@ def tick():
         join `tabRehab Alert Delivery Binding` b on b.name=d.binding
         join `tabRehab Alert` a on a.name=d.alert
         where d.status='Waiting Configuration' and (b.status!='Active' or a.status not in ('Open','Acknowledged')
-          or a.detected_at<date_sub(now(),interval 7 day)) order by d.creation,d.name limit %s''',(BATCH,),as_dict=True)
+          or a.detected_at<%s) order by d.creation,d.name limit %s''',(cutoff,BATCH),as_dict=True)
     for row in rows:
         try:
             doc=frappe.get_doc(DELIVERY,row.name,for_update=True)
