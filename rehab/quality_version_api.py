@@ -107,7 +107,7 @@ def review_catalog(name,expected_modified,action,reason,source_confirmed=False,f
             source_relevant(read_candidate(doc.candidate,True),True)
             frappe.db.sql('select name from tabCompany where name=%s for update nowait',(doc.company,))
             key=digest([doc.company,doc.version])
-            if frappe.db.exists(CATALOG,{'active_key':key}):frappe.throw('此机构已审核过相同版本编号。')
+            if frappe.db.sql(f'select name from `tab{CATALOG}` where active_key=%s for update',(key,)):frappe.throw('此机构已审核过相同版本编号。')
             doc.active_key=key;doc.status='Approved'
         else:doc.status='Rejected'
         doc.reviewed_by=frappe.session.user;doc.reviewed_at=now_datetime();doc.review_note=reason
