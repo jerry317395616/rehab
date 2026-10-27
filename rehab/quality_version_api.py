@@ -48,6 +48,7 @@ def usable(name,company,start,end,lock=False):
     doc=read(name,lock)
     if doc.company!=company or doc.status!='Approved' or not period_allowed(json.loads(doc.definition_json),start,end):
         frappe.throw('指标版本未审核、已撤回或不适用于所选机构和统计期间。')
+    source_relevant(read_candidate(doc.candidate,lock),lock)
     return doc
 
 @frappe.whitelist()
