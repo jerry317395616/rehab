@@ -3,12 +3,12 @@ import json
 import frappe
 from frappe.utils import now_datetime
 from rehab.alert_delivery_models import BINDING,DELIVERY,EVENT
-from rehab.alert_delivery_rules import POLICY,channel,external_id,identity_key,due,delivery_operation
+from rehab.alert_delivery_rules import POLICY,channel,external_id,identity_key,due,confirmed as explicit_consent,delivery_operation
 from rehab.alert_rules import canonical
 from rehab.alert_sources import eligible,visible
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
-from rehab.patient_portal_rules import text,consent
+from rehab.patient_portal_rules import text
 from rehab.permissions import is_manager
 from rehab.protocol_api import actor_lock,checked,request_key,version
 from rehab.screening_api import atomic
@@ -93,7 +93,7 @@ def register(company,recipient,channel_type,provider_identity,verification_note,
 def confirm(name,expected_modified,policy_digest,confirmed=False):
     doc=binding(name,True);actor_lock();version(doc,expected_modified)
     if doc.recipient!=frappe.session.user:deny('须由接收人本人同意。')
-    checked(consent,confirmed)
+    checked(explicit_consent,confirmed)
     if doc.status!='Pending Consent' or policy_digest!=doc.consent_digest:frappe.throw('通知同意说明或状态已变化，请重新读取。')
     doc.update(dict(status='Active',consented_at=now_datetime()));save(doc,'consent');event(doc,'consent','接收人本人同意；渠道配置仍须独立完成。')
     return dict(binding=public(doc),external_notifications_sent=False)

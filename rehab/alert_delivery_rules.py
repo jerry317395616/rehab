@@ -31,6 +31,11 @@ def channel(value):
     if value not in CHANNELS:raise ValueError('通知渠道无效。')
     return value
 
+def confirmed(value):
+    # Frappe form-encoded calls serialize a JavaScript true as the text "true".
+    if value is True or (type(value) is str and value=='true'):return True
+    raise ValueError('须由接收人本人明确勾选同意。')
+
 def identity_key(company,kind,value):
     company=identifier(company,'机构');kind=channel(kind);value=external_id(value)
     # WeCom user IDs are case-insensitive; public-account identifiers are not.

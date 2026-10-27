@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime,timedelta,timezone
-from rehab.alert_delivery_rules import channel,external_id,identity_key,due,outcome,delivery_operation,operation
+from rehab.alert_delivery_rules import channel,confirmed,external_id,identity_key,due,outcome,delivery_operation,operation
 
 class AlertDeliveryRulesTests(unittest.TestCase):
     def test_recipient_never_allows_broadcast_or_multiple_accounts(self):
@@ -13,6 +13,11 @@ class AlertDeliveryRulesTests(unittest.TestCase):
         with self.assertRaises(ValueError):channel('arbitrary-webhook')
         self.assertEqual(identity_key('hospital','WeCom','ALICE'),identity_key('hospital','WeCom','alice'))
         self.assertNotEqual(identity_key('hospital','WeChat Service Account','ALICE'),identity_key('hospital','WeChat Service Account','alice'))
+
+    def test_explicit_consent_handles_browser_form_encoding_only(self):
+        self.assertTrue(confirmed(True));self.assertTrue(confirmed('true'))
+        for value in (False,None,0,1,'false','1','True',''):
+            with self.subTest(value=value),self.assertRaises(ValueError):confirmed(value)
 
     def test_only_current_unresolved_alerts_after_consent_are_eligible(self):
         now=datetime(2026,10,27,12);consent=now-timedelta(hours=2);alert=now-timedelta(hours=1)
