@@ -2,7 +2,7 @@
 from datetime import date
 import json
 import re
-from rehab.quality_catalog import VERSION
+from rehab.quality_catalog import VERSION, VARIABLES, SUBSETS, PDF_SHA
 from rehab.screening_rules import text
 
 CATALOG = 'Rehab Quality Catalog Version'
@@ -42,6 +42,13 @@ def normalize_definition(value, candidate):
         if '<' in title or '>' in title: raise ValueError('指标名称不能包含 HTML 标记。')
         out.append(dict(code=code,title=title,numerator=m['numerator'],denominator=m['denominator'],unit=m['unit'],page=m['page']))
     if used != set(output_vars): raise ValueError('每项原始量须至少用于一个指标。')
+    # Retain built-in cross-population checks only when the captured PDF is
+    # byte-identical and the relevant variable labels remain exactly the same.
+    if candidate.get('sha256') == PDF_SHA:
+        for child,parent in SUBSETS:
+            if (child in output_vars and parent in output_vars and output_vars[child] == VARIABLES[child]
+                and output_vars[parent] == VARIABLES[parent] and [child,parent] not in subsets):
+                subsets.append([child,parent])
     return dict(version=v,valid_from=str(start),valid_to=str(end),source_sha256=candidate['sha256'],source_page=candidate['source_url'],source_pdf=candidate['source_url'],
                 source_candidate=candidate['name'],variables=output_vars,metrics=out,subsets=subsets)
 
