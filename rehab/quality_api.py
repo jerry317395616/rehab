@@ -43,6 +43,11 @@ def event(doc,action,reason):
 
 
 def result(doc):
+    catalog_state='Built-in'
+    if doc.catalog:
+        from rehab.quality_version_api import current_state
+        catalog_state=current_state(doc.catalog)
+    usable_version=catalog_state in ('Built-in','Approved')
     author=doc.status=='Draft' and writer() and (doc.created_by==frappe.session.user or is_manager())
     source_state='Manual'
     if doc.source_dataset:
@@ -51,11 +56,11 @@ def result(doc):
         origin=read_data(DATASET,doc.source_dataset)
         source_state=check_dataset(doc.source_dataset)['state'] if origin.review_status=='Approved' else 'Source not approved'
     return dict(report={k:doc.get(k) for k in FIELDS},content=json.loads(doc.content_json),definition=json.loads(doc.definition_json),metrics=json.loads(doc.result_json),
-        can_edit=author and not doc.source_dataset,can_submit=author,
-        can_review=doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
+        can_edit=author and usable_version and not doc.source_dataset,can_submit=author and usable_version,
+        can_review=usable_version and doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
         can_withdraw=doc.status=='Approved' and writer() and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),
         can_recall=doc.status=='In Review' and writer() and (is_manager() or doc.created_by==frappe.session.user),
-        can_copy=writer() and not doc.source_dataset and doc.status in ('Approved','Superseded','Withdrawn'),data_mode='Frozen native cohort and verified resources' if doc.source_dataset else 'Hospital verified aggregates',source_state=source_state,regulatory_connection='Not Configured')
+        can_copy=usable_version and writer() and not doc.source_dataset and doc.status in ('Approved','Superseded','Withdrawn'),catalog_state=catalog_state,data_mode='Frozen native cohort and verified resources' if doc.source_dataset else 'Hospital verified aggregates',source_state=source_state,regulatory_connection='Not Configured')
 
 
 @frappe.whitelist()
@@ -214,8 +219,8 @@ def get_trend(company,metric,department=None,from_date=None,to_date=None,catalog
     for row in reports:
         doc=read(REPORT,row.name);content=json.loads(doc.content_json);value=next((x for x in json.loads(doc.result_json) if x['code']==metric),None)
         if value is None:continue
-        state=result(doc)['source_state'] if doc.source_dataset else 'Manual'
-        rows.append(dict(name=doc.name,start=content['start'],end=content['end'],scope=content['scope'],basis=content['basis'],version=doc.catalog_version,source_state=state,**value))
+        state=result(doc)
+        rows.append(dict(name=doc.name,start=content['start'],end=content['end'],scope=content['scope'],basis=content['basis'],version=doc.catalog_version,source_state=state['source_state'],catalog_state=state['catalog_state'],**value))
     return dict(rows=rows,note='仅展示所选定义版本；期间或人群可能交叉，不合并分子分母、不平均百分比。')
 
 

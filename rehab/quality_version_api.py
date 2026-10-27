@@ -44,6 +44,14 @@ def source_relevant(candidate, lock=False):
     rows=frappe.db.sql(f'select verdict from `tab{REVIEW}` where candidate=%s order by creation desc, name desc limit 1' + (' for update' if lock else ''), (candidate.name,), as_dict=True)
     if not rows or rows[0].verdict!='Relevant':frappe.throw('来源候选的最新独立复核须确认与康复质控相关。')
 
+def current_state(name):
+    doc=read(name)
+    if doc.status!='Approved':return doc.status
+    source=read_candidate(doc.candidate)
+    require(REVIEW,{'candidate','actor','reviewed_at','verdict','note'})
+    rows=frappe.db.sql(f'select verdict from `tab{REVIEW}` where candidate=%s order by creation desc, name desc limit 1',(source.name,),as_dict=True)
+    return 'Approved' if rows and rows[0].verdict=='Relevant' else 'Source Review Needed'
+
 def usable(name,company,start,end,lock=False):
     doc=read(name,lock)
     if doc.company!=company or doc.status!='Approved' or not period_allowed(json.loads(doc.definition_json),start,end):
