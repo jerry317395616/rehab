@@ -12,6 +12,7 @@ MAX_PAGES = 60
 MAX_TEXT = 180000
 TYPES = ('Unclassified', 'Indicator Standard', 'Annual Goal', 'Other')
 BASE = 'https://www.nhc.gov.cn'
+REPRINT = 'https://wjw.xinjiang.gov.cn'
 
 def document_id(value):
     if not isinstance(value, str) or not re.fullmatch(r'[a-f0-9]{32}', value):
@@ -26,21 +27,30 @@ def source_url(value):
         raise ValueError('官方附件地址无效。')
     try:parts=urlsplit(value)
     except ValueError as exc:raise ValueError('官方附件地址无效。') from exc
-    if parts.scheme!='https' or parts.netloc!='www.nhc.gov.cn' or parts.query or parts.fragment:
-        raise ValueError('只接受国家卫健委官方 HTTPS 附件地址，不接受其他主机或参数。')
+    if parts.scheme!='https' or parts.netloc not in ('www.nhc.gov.cn','wjw.xinjiang.gov.cn') or parts.query or parts.fragment:
+        raise ValueError('只接受已登记卫生健康部门的 HTTPS 附件地址，不接受其他主机或参数。')
+    if parts.netloc == 'wjw.xinjiang.gov.cn':
+        match=re.fullmatch(r'/hfpc/ylzl/([0-9]{6})/([a-f0-9]{32})/files/([^/]+)',parts.path)
+        if not match:raise ValueError('自治区卫健委转载附件路径格式无效。')
+        name=_filename(match.group(3))
+        return REPRINT + '/hfpc/ylzl/' + match.group(1) + '/' + match.group(2) + '/files/' + quote(name,safe='-._~')
     legacy=re.fullmatch(r'/cms-search/downFiles/([a-f0-9]{32})\.pdf',parts.path)
     if legacy:return BASE + parts.path
     match=re.fullmatch(r'/([a-z0-9]{1,20})/(c[0-9]{6})/([0-9]{6})/([a-f0-9]{32})/files/([^/]+)',parts.path)
     if not match:raise ValueError('官方附件路径格式无效。')
+    name=_filename(match.group(5))
+    return BASE + '/' + '/'.join(match.groups()[:4]) + '/files/' + quote(name,safe='-._~')
+
+
+def _filename(raw):
     try:
-        raw=match.group(5)
         if re.search(r'%(?![0-9A-Fa-f]{2})',raw):raise ValueError('invalid escape')
         name=unquote_to_bytes(raw).decode('utf-8','strict')
     except (ValueError,UnicodeError) as exc:raise ValueError('官方附件文件名编码无效。') from exc
     if (not name.lower().endswith('.pdf') or len(name.encode('utf-8'))>255 or name in ('.','..') or
         any(ord(c)<32 or ord(c)==127 or c in ('/','\\','%','?','#') for c in name)):
         raise ValueError('官方附件文件名无效。')
-    return BASE + '/' + '/'.join(match.groups()[:4]) + '/files/' + quote(name,safe='-._~')
+    return name
 
 def locator_id(url):
     url=source_url(url)

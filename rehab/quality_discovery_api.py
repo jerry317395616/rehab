@@ -14,6 +14,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.quality_api import FixedRedirect
 from rehab.quality_discovery_permissions import permission
 from rehab.quality_discovery_rules import CANDIDATE, REVIEW, MAX_BYTES, source_url, locator_id, source_type, parse_pdf
+from rehab.quality_notice_rules import MAX_HTML, page_url, notice_url, notices, attachments
 from rehab.quality_permissions import reader, writer
 from rehab.screening_api import atomic
 from rehab.screening_rules import canonical, screening_operation, text
@@ -38,12 +39,43 @@ def read_candidate(name, lock=False):
     return doc
 
 def fetch(locator):
-    # Exact official host and strict path formats; redirects and proxy configuration are disabled.
+    # Fixed health-department hosts and strict path formats; no redirects or proxies.
     request = urllib.request.Request(source_url(locator), headers={'User-Agent':'RehabQualitySource/1.0'})
     with urllib.request.build_opener(urllib.request.ProxyHandler({}), FixedRedirect()).open(request, timeout=15) as response:
         data = response.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES or not data.startswith(b'%PDF-'): raise ValueError('来源不是有效 PDF 或超过 8 MiB。')
     return data
+
+
+def fetch_notice(url):
+    request = urllib.request.Request(url, headers={'User-Agent':'RehabQualitySource/1.0'})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({}), FixedRedirect()).open(request, timeout=15) as response:
+        data = response.read(MAX_HTML + 1)
+    if len(data)>MAX_HTML:raise ValueError('公开页面过大。')
+    return data
+
+
+@frappe.whitelist(methods=['POST'])
+def discover_notices(company, page=1):
+    check_company(company, True)
+    try:
+        if isinstance(page, bool) or not str(page).isdigit():raise ValueError('页码无效。')
+        page=int(page); url=page_url(page); rows=notices(fetch_notice(url),page)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        frappe.throw('自治区卫健委栏目暂不可用或页面格式变化；未完成本页检索。')
+    with fresh_authority():check_company(company, True)
+    return dict(page=page,source_url=url,notices=rows,scope='仅检索自治区卫健委医疗质量栏目本页，不代表全国最新或完整结果。')
+
+
+@frappe.whitelist(methods=['POST'])
+def notice_attachments(company, notice):
+    check_company(company, True)
+    try:
+        url=notice_url(notice);rows=attachments(fetch_notice(url),url)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        frappe.throw('自治区卫健委通知暂不可用或地址无效；未完成附件检索。')
+    with fresh_authority():check_company(company, True)
+    return dict(notice_url=url,attachments=rows,scope='自治区卫健委转载；请核对正文、附件及国家原始通知。')
 
 def save(doc):
     with screening_operation('quality_discovery'): doc.insert(ignore_permissions=True)
@@ -57,7 +89,7 @@ def capture(company, source_id, request_id, document_type=None):
     key = request_key('quality-source-candidate', request_id); payload = digest([company, source_id] if kind=='Unclassified' else [company, source_id, kind])
     try: data = fetch(url)
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        frappe.throw('无法读取该国家卫健委 PDF；请检查官方附件地址或稍后重试。未生成候选。')
+        frappe.throw('无法读取该卫生健康部门 PDF；请检查登记地址或稍后重试。未生成候选。')
     parsed = checked(parse_pdf, data)
     # Recheck permissions on a fresh connection after potentially long external fetch/extraction.
     with fresh_authority():
