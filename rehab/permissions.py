@@ -4,6 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
+    if doc.get('share_doctype') in ('Rehab Case Note','Rehab Case Note Event'):
+        frappe.throw('病例沟通和康复小结仅按参与范围及当前来源权限访问，不支持额外分享。',frappe.PermissionError)
     if (doc.get('share_doctype') or '').startswith('Rehab Consent '):
         frappe.throw('知情同意及签署记录仅按当前临床来源和本人参与范围读取，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') == 'Rehab Assignment Rule':

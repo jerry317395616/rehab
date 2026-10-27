@@ -1,7 +1,7 @@
 /* The active identity stays attached to every read and action. */
 (() => {
  if(window.RehabPatients)return;
- const TABS=[['overview','总览'],['orders','医嘱'],['assessments','评估'],['treatment','治疗'],['nursing','护理'],['documents','随访与文书']];
+ const TABS=[['overview','总览'],['orders','医嘱'],['assessments','评估'],['treatment','治疗'],['nursing','护理'],['documents','随访与文书'],['cases','病例沟通与小结']];
  const SECTIONS={orders:['orders','plans'],assessments:['assessments','native_assessments'],treatment:['treatments','sessions','courses'],nursing:['nursing','native_nursing','clinical_records'],documents:['followups','notes']};
  const TITLES={orders:'康复医嘱',assessments:'康复评估',treatments:'治疗任务',nursing:'护理任务',followups:'康复随访'};
  class RehabPatients {
@@ -94,6 +94,7 @@
   async renderTab(){
    if(!this.data)return;const seq=++this.tab_request,patient=this.selected_patient,encounter=this.encounter;this.content.scrollTop=0;
    if(this.tab==='overview'){this.overview();return;}
+   if(this.tab==='cases'){this.caseNotes=new window.RehabCaseNotes(this);await this.caseNotes.render();return;}
    const C=this.C,sections=SECTIONS[this.tab];this.content.replaceChildren(C.notice('正在读取业务记录…'));
    try{const results=await Promise.all(sections.map(section=>C.api('rehab.patient_center_api.get_records',{patient,encounter,section,page:this.section_pages[section]||1})));if(seq!==this.tab_request||patient!==this.selected_patient||encounter!==this.encounter)return;this.content.replaceChildren();for(let i=0;i<sections.length;i++)this.renderRecords(sections[i],results[i]);}
    catch(e){if(seq===this.tab_request)this.content.replaceChildren(C.notice(C.errorMessage(e),true));}

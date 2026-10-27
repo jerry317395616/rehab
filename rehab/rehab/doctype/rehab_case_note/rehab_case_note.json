@@ -1,0 +1,130 @@
+{
+  "doctype": "DocType",
+  "name": "Rehab Case Note",
+  "module": "Rehab",
+  "custom": 0,
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "allow_rename": 0,
+  "track_changes": 0,
+  "field_order": [
+    "patient",
+    "company",
+    "encounter_key",
+    "kind",
+    "status",
+    "author",
+    "related_note",
+    "payload_json",
+    "payload_digest",
+    "revision",
+    "request_key",
+    "request_digest",
+    "completed_at"
+  ],
+  "fields": [
+    {
+      "fieldname": "patient",
+      "label": "patient",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "Patient",
+      "search_index": 1
+    },
+    {
+      "fieldname": "company",
+      "label": "company",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "Company",
+      "search_index": 1
+    },
+    {
+      "fieldname": "encounter_key",
+      "label": "encounter_key",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "kind",
+      "label": "kind",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "Discussion\nSummary"
+    },
+    {
+      "fieldname": "status",
+      "label": "status",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "Draft\nPosted\nArchived"
+    },
+    {
+      "fieldname": "author",
+      "label": "author",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "related_note",
+      "label": "related_note",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 0,
+      "options": "Rehab Case Note"
+    },
+    {
+      "fieldname": "payload_json",
+      "label": "payload_json",
+      "fieldtype": "Code",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "JSON",
+      "ignore_xss_filter": 1
+    },
+    {
+      "fieldname": "payload_digest",
+      "label": "payload_digest",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "revision",
+      "label": "revision",
+      "fieldtype": "Int",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "request_key",
+      "label": "request_key",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "request_digest",
+      "label": "request_digest",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "completed_at",
+      "label": "completed_at",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "reqd": 0
+    }
+  ],
+  "permissions": []
+}

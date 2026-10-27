@@ -1,0 +1,71 @@
+/* Private multidisciplinary notes. All clinical content is rendered as text. */
+(() => {
+ const FIELDS=[['assessment','评估与问题'],['goals','康复目标'],['treatment','治疗与护理经过'],['outcome','阶段结果'],['followup','后续建议与随访']];
+ const cleanSource=x=>({section:x.section,name:x.name,modified:x.modified,scope:x.scope});
+ class CaseNotes{
+  constructor(center){this.pc=center;this.C=center.C;this.patient=center.selected_patient;this.encounter=center.encounter;this.page=1;}
+  alive(){return this.pc.selected_patient===this.patient&&this.pc.encounter===this.encounter&&this.pc.tab==='cases';}
+  async render(){
+   const pc=this.pc,C=this.C;pc.content.replaceChildren(C.notice('正在核对病例记录及来源权限…'));
+   try{const data=await C.api('rehab.case_note_api.get_notes',{patient:this.patient,encounter:this.encounter,page_number:this.page});if(!this.alive())return;
+    pc.content.replaceChildren();const card=pc.card('病例沟通与康复小结','按所选就诊与当前参与权限显示');
+    card.body.append(C.notice(data.warning));const actions=pc.el('div','pc-case-actions');
+    actions.append(pc.button('＋ 病例沟通',()=>this.chooseCompany('Discussion')),pc.button('＋ 康复小结',()=>this.chooseCompany('Summary'),true));card.body.append(actions);
+    if(!data.rows.length)card.body.append(pc.el('p','pc-no-tasks','当前范围内没有可见病例记录。'));
+    for(const item of data.rows)this.row(card.body,item);
+    const pager=pc.el('div','pc-record-pager'),prev=pc.button('上一页',()=>{this.page--;this.render();}),next=pc.button('下一页',()=>{this.page++;this.render();});prev.disabled=this.page<=1;next.disabled=!data.has_more;pager.append(pc.el('span','',`第 ${this.page} 页`),prev,next);card.body.append(pager);pc.content.append(card.root);
+   }catch(e){if(this.alive())pc.content.replaceChildren(C.notice(C.errorMessage(e),true));}
+  }
+  row(container,item){
+   const pc=this.pc,r=pc.el('article','pc-record'),top=pc.el('div','pc-record-top');top.append(pc.el('strong','',item.payload.title),pc.tag(item.kind==='Discussion'?'病例沟通':item.status==='Draft'?'小结草稿':'系统内归档','teal'));
+   r.append(top,pc.el('div','pc-record-meta',`${item.company} · ${item.encounter_key==='all'?'患者级':item.encounter_key} · ${this.C.userName(item.author)} · 版本 ${item.revision} · ${item.modified}`));
+   if(item.kind==='Discussion')r.append(pc.el('p','pc-case-text',item.payload.body));else for(const [key,label] of FIELDS)if(item.payload.summary[key])r.append(pc.el('h4','',label),pc.el('p','pc-case-text',item.payload.summary[key]));
+   r.append(pc.el('p','pc-scope-note',item.payload.sources.length?`关联来源 ${item.payload.sources.length} 条${item.payload.sources.some(x=>x.changed)?'；部分来源已变化，归档前须重新核对':''}`:'未关联来源记录'));
+   const buttons=pc.el('div','pc-case-actions');buttons.append(pc.button('查看历史',()=>this.history(item)));
+   if(item.can_edit){buttons.append(pc.button('编辑草稿',()=>this.editor(item.kind,item.company,item)),pc.button('核对并归档',()=>this.archive(item)));}
+   if(item.status==='Posted'||item.status==='Archived')buttons.append(pc.button(item.kind==='Discussion'?'回复讨论':'建立修订稿',()=>this.editor(item.kind,item.company,null,item)));
+   r.append(buttons);container.append(r);
+  }
+  chooseCompany(kind){
+   if(!this.alive())return;const initial=this.pc.data.encounter?.company||'';
+   const d=new frappe.ui.Dialog({title:'选择记录机构',fields:[{fieldname:'company',fieldtype:'Link',options:'Company',label:'机构',reqd:1,default:initial,read_only:!!initial}],primary_action_label:'继续',primary_action:values=>{d.hide();this.editor(kind,values.company);}});d.show();
+  }
+  async editor(kind,company,existing=null,parent=null){
+   const C=this.C,pc=this.pc;
+   try{const [options,sources]=await Promise.all([C.api('rehab.case_note_api.get_options',{patient:this.patient,company,encounter:this.encounter}),C.api('rehab.case_note_api.get_sources',{patient:this.patient,company,encounter:this.encounter})]);
+    if(!this.alive())return;if(!options.can_write){frappe.msgprint('当前账号没有创建或编辑权限。');return;}
+    const prior=existing?.payload||parent?.payload||null,isReply=!!parent,summary=prior?.summary||{},fields=[{fieldname:'notice',fieldtype:'HTML'},
+     {fieldname:'title',fieldtype:'Data',label:'标题',reqd:1,default:prior?.title||''}];
+    if(kind==='Discussion')fields.push({fieldname:'body',fieldtype:'Small Text',label:'实际沟通内容',reqd:1});
+    else for(const [key,label] of FIELDS)fields.push({fieldname:key,fieldtype:'Small Text',label,default:summary[key]||''});
+    fields.push({fieldname:'participants',fieldtype:'HTML'},{fieldname:'sources',fieldtype:'HTML'});
+    const d=new frappe.ui.Dialog({title:existing?'编辑小结草稿':isReply?(kind==='Discussion'?'回复病例沟通':'建立小结修订稿'):(kind==='Discussion'?'新建病例沟通':'新建康复小结'),size:'large',fields,primary_action_label:kind==='Discussion'?'发布沟通':'保存草稿',primary_action:async values=>{
+     if(!this.alive()){frappe.msgprint('患者或就诊范围已切换，请重新打开。');return;}
+     const selectedUsers=[...people.querySelectorAll('input:checked')].map(i=>i.value),selectedSources=[...sourceBox.querySelectorAll('input:checked')].map(i=>JSON.parse(i.dataset.source));
+     const payload={title:values.title,body:kind==='Discussion'?values.body:'',summary:Object.fromEntries(FIELDS.map(([key])=>[key,kind==='Summary'?(values[key]||''):''])),participants:selectedUsers,sources:selectedSources};
+     d.get_primary_btn().prop('disabled',true);
+     try{if(existing)await C.api('rehab.case_note_api.edit',{name:existing.name,revision:existing.revision,payload});else await C.api('rehab.case_note_api.create',{patient:this.patient,company,encounter:this.encounter,kind,payload,related_note:parent?.name||null,request_id:requestId});d.hide();if(this.alive())await this.render();}
+     catch(e){frappe.msgprint(C.errorMessage(e));}finally{d.get_primary_btn().prop('disabled',false);}
+    }});
+    const requestId='case_'+crypto.randomUUID().replaceAll('-','');
+    const notice=d.fields_dict.notice.$wrapper[0];notice.append(C.notice(`${options.warning} 当前患者 ${this.patient}；机构 ${company}。${sources.truncated.length?'部分来源仅显示最近 20 条，请先在业务板块核对。':''}`));
+    const people=d.fields_dict.participants.$wrapper[0];people.append(pc.el('h4','','参与人员（仅实际参与者可见；管理及审计按权限查看）'));
+    const chosen=new Set(prior?.participants||[frappe.session.user]);
+    for(const u of options.users){const label=pc.el('label','pc-case-choice'),input=document.createElement('input');input.type='checkbox';input.value=u.name;input.checked=chosen.has(u.name);input.disabled=u.name===frappe.session.user||isReply;label.append(input,document.createTextNode(' '+(u.full_name||u.name)+' · '+u.name));people.append(label);}
+    for(const missing of chosen)if(!options.users.some(u=>u.name===missing)){const warning=pc.el('p','pc-case-warning','原参与人员当前不再具备权限，请核对人员后重试。');people.append(warning);d.get_primary_btn().prop('disabled',true);}
+    const sourceBox=d.fields_dict.sources.$wrapper[0];sourceBox.append(pc.el('h4','','关联可见来源（可选，归档前须核对）'));
+    const old=existing?.payload.sources||[],map=new Map(sources.sources.map(x=>[x.section+'|'+x.name,x]));
+    for(const x of old)if(!map.has(x.section+'|'+x.name))map.set(x.section+'|'+x.name,{...x,title:x.section,scope_label:x.scope==='encounter'?'本次住院':'患者级记录'});
+    for(const x of map.values()){const oldItem=old.find(y=>y.section===x.section&&y.name===x.name);const label=pc.el('label','pc-case-choice'),input=document.createElement('input');input.type='checkbox';input.value=x.name;input.checked=!!oldItem;input.dataset.source=JSON.stringify(cleanSource(oldItem||x));label.append(input,document.createTextNode(` ${x.title} · ${x.name} · ${x.scope_label}${oldItem?.changed?' · 来源已变化，须重新选择':''}`));if(oldItem?.changed)input.addEventListener('change',()=>{if(input.checked)input.dataset.source=JSON.stringify(cleanSource(x));});sourceBox.append(label);}
+    d.show();
+   }catch(e){frappe.msgprint(C.errorMessage(e));}
+  }
+  archive(item){
+   if(!this.alive())return;const d=new frappe.ui.Dialog({title:'核对并归档小结',fields:[{fieldname:'notice',fieldtype:'HTML'},{fieldname:'confirmed',fieldtype:'Check',label:'已核对患者、就诊、小结内容及来源'}],primary_action_label:'确认系统内归档',primary_action:async values=>{
+    if(!values.confirmed){frappe.msgprint('请先完成核对。');return;}if(!this.alive())return;d.get_primary_btn().prop('disabled',true);try{await this.C.api('rehab.case_note_api.archive',{name:item.name,revision:item.revision,confirmed:1});d.hide();if(this.alive())await this.render();}catch(e){frappe.msgprint(this.C.errorMessage(e));}finally{d.get_primary_btn().prop('disabled',false);}
+   }});d.fields_dict.notice.$wrapper[0].append(this.C.notice('归档后内容冻结，修正须建立修订稿。此操作不代表医院病历归档或 CA 验签。'));d.show();
+  }
+  async history(item){try{const data=await this.C.api('rehab.case_note_api.get_history',{name:item.name});if(!this.alive())return;const d=new frappe.ui.Dialog({title:'病例记录历史',size:'large',fields:[{fieldname:'content',fieldtype:'HTML'}]});const root=d.fields_dict.content.$wrapper[0];root.append(this.C.notice(data.warning));for(const h of data.rows){const box=this.pc.el('div','pc-record');box.append(this.pc.el('strong','',`版本 ${h.revision} · ${h.action} · ${h.event_time}`),this.pc.el('p','pc-case-text',h.payload.title),this.pc.el('p','pc-case-text',h.payload.body));for(const [key,label]of FIELDS)if(h.payload.summary[key])box.append(this.pc.el('p','pc-case-text',`${label}：${h.payload.summary[key]}`));root.append(box);}d.show();}catch(e){frappe.msgprint(this.C.errorMessage(e));}}
+ }
+ window.RehabCaseNotes=CaseNotes;
+})();

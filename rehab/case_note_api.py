@@ -1,0 +1,199 @@
+"""Private multidisciplinary communication and clinician-authored rehabilitation summaries."""
+import json
+import frappe
+from frappe.utils import now_datetime
+from rehab.assessment_api import _visible_link
+from rehab.knowledge_permissions import staff
+from rehab.permissions import is_manager
+from rehab.protocol_api import checked,actor_lock,request_key
+from rehab.patient_portal_rules import text,page
+from rehab.screening_api import atomic
+from rehab.case_note_rules import NOTE,EVENT,WARNING,canonical,digest,parse,validate_kind,operation,SUMMARY_FIELDS
+from rehab import patient_center_api as pc
+
+WRITE_ROLES={'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}
+
+def deny():frappe.throw('当前账号无权访问此病例记录或其原始来源。',frappe.PermissionError)
+def can_write(user=None):
+    user=user or frappe.session.user
+    return bool(staff(user) and (is_manager(user) or WRITE_ROLES.intersection(frappe.get_roles(user))))
+def access():
+    if not staff():deny()
+def save(doc,action):
+    with operation(action):
+        doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
+    return doc
+
+def context(patient,company,encounter):
+    access();person=pc.patient_doc(patient)
+    company=checked(text,company,'机构',140);encounter=checked(text,encounter,'就诊范围',160)
+    if not _visible_link('Company',company):deny()
+    _,selected=pc.encounter_context(person,encounter)
+    if encounter!='all' and (not selected or selected['key']!=encounter):deny()
+    if selected and selected['company']!=company:frappe.throw('所选就诊与机构不一致。')
+    return person,selected
+
+def source(person,selected,company,item,require_same=False):
+    section=item.get('section')
+    if section not in pc.SPECS:deny()
+    spec=pc.section_scope(person,selected,section)
+    if not spec['accessible']:deny()
+    values=pc.visible_rows(spec['doctype'],{**spec['filters'],'name':item.get('name')},fields=['modified'])
+    if len(values)!=1:deny()
+    original=frappe.get_doc(spec['doctype'],values[0].name)
+    if original.meta.has_field('company') and original.get('company') and original.company!=company:deny()
+    normalized=dict(section=section,name=values[0].name,modified=str(values[0].modified),scope=spec['scope'])
+    if item.get('scope')!=normalized['scope']:deny()
+    if require_same and item.get('modified')!=normalized['modified']:frappe.throw('来源记录已发生变化，请重新核对并选择。')
+    return normalized
+
+def participant_ok(user,person,company,selected):
+    if not can_write(user) or not _visible_link('Patient',person.name,user) or not _visible_link('Company',company,user):return False
+    if selected and not _visible_link(selected['kind'],selected['name'],user):return False
+    return True
+
+def validate_payload(payload,kind,person,selected,company,complete=False,previous=None):
+    payload=checked(parse,payload);checked(validate_kind,kind,payload,complete)
+    if frappe.session.user not in payload['participants']:frappe.throw('作者必须是参与人员。')
+    if previous and payload['participants']!=previous['participants']:frappe.throw('回复或修订须沿用原记录参与人员。')
+    for user in payload['participants']:
+        if not participant_ok(user,person,company,selected):frappe.throw('参与人必须是具有该患者、机构及就诊当前权限的在职康复人员。')
+    payload['sources']=[source(person,selected,company,item,True) for item in payload['sources']]
+    return payload
+
+def current(doc):
+    access();person,selected=context(doc.patient,doc.company,doc.encounter_key)
+    payload=checked(parse,doc.payload_json)
+    if digest(payload)!=doc.payload_digest or canonical(payload)!=doc.payload_json:deny()
+    user=frappe.session.user
+    if not (is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user) or user in payload['participants']):deny()
+    for item in payload['sources']:source(person,selected,doc.company,item)
+    return person,selected,payload
+
+def read(name,lock=False):
+    name=checked(text,name,'病例记录编号',140)
+    if lock:frappe.db.sql(f'select name from `tab{NOTE}` where name=%s for update nowait',(name,))
+    try:doc=frappe.get_doc(NOTE,name,for_update=lock)
+    except frappe.DoesNotExistError:deny()
+    person,selected,payload=current(doc)
+    return doc,person,selected,payload
+
+def result(doc,person,selected,payload):
+    sources=[]
+    for old in payload['sources']:
+        now=source(person,selected,doc.company,old)
+        sources.append({**old,'changed':now['modified']!=old['modified']})
+    return dict(name=doc.name,patient=doc.patient,company=doc.company,encounter_key=doc.encounter_key,kind=doc.kind,status=doc.status,
+        author=doc.author,related_note=doc.related_note,revision=doc.revision,modified=str(doc.modified),completed_at=str(doc.completed_at or ''),
+        payload={**payload,'sources':sources},can_edit=bool(can_write() and doc.author==frappe.session.user and doc.kind=='Summary' and doc.status=='Draft'),warning=WARNING)
+
+def event(doc,action):
+    snapshot=dict(status=doc.status,revision=doc.revision,payload=json.loads(doc.payload_json))
+    save(frappe.get_doc(dict(doctype=EVENT,case_note=doc.name,actor=frappe.session.user,action=action,event_time=now_datetime(),
+        revision=doc.revision,snapshot_json=canonical(snapshot),snapshot_digest=digest(snapshot))),'event')
+
+@frappe.whitelist(methods=['POST'])
+def get_options(patient,company,encounter='all'):
+    person,selected=context(patient,company,encounter)
+    users=[]
+    if can_write():
+        rows=frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],order_by='name',limit_page_length=3001)
+        if len(rows)>3000:frappe.throw('可选人员超过上限，请联系管理员缩小人员范围。')
+        for row in rows:
+            if participant_ok(row.name,person,company,selected):users.append(dict(name=row.name,full_name=row.full_name))
+    return dict(users=users,can_write=can_write(),warning=WARNING)
+
+@frappe.whitelist(methods=['POST'])
+def get_sources(patient,company,encounter='all'):
+    person,selected=context(patient,company,encounter)
+    if not can_write():deny()
+    out=[];truncated=[]
+    for key in ('orders','plans','assessments','native_assessments','treatments','sessions','nursing','native_nursing','clinical_records','courses','followups','notes'):
+        spec=pc.section_scope(person,selected,key)
+        rows,available=pc.rows_for(person,selected,key,limit=21)
+        if not available:continue
+        if len(rows)>20:truncated.append(spec['title'])
+        for row in rows[:20]:
+            doc=frappe.get_doc(spec['doctype'],row.name)
+            if doc.meta.has_field('company') and doc.get('company') and doc.company!=company:continue
+            out.append(dict(section=key,name=row.name,modified=str(row.modified),scope=spec['scope'],title=spec['title'],scope_label=spec['scope_label']))
+    return dict(sources=out,truncated=truncated)
+
+@frappe.whitelist(methods=['POST'])
+def get_notes(patient,encounter='all',page_number=1):
+    access();person=pc.patient_doc(patient);p=checked(page,page_number)
+    if encounter!='all':pc.encounter_context(person,checked(text,encounter,'就诊范围',160))
+    filters={'patient':person.name}
+    if encounter!='all':filters['encounter_key']=encounter
+    names=frappe.get_all(NOTE,filters=filters,pluck='name',order_by='modified desc,name desc',limit_page_length=1001)
+    if len(names)>1000:frappe.throw('病例记录过多，请选择具体就诊范围。')
+    visible=[]
+    for name in names:
+        try:doc,person,selected,payload=read(name);visible.append(result(doc,person,selected,payload))
+        except frappe.PermissionError:continue
+    return dict(rows=visible[(p-1)*20:p*20],page=p,has_more=len(visible)>p*20,warning=WARNING)
+
+@frappe.whitelist(methods=['POST'])
+def get_note(name):
+    doc,person,selected,payload=read(name)
+    return result(doc,person,selected,payload)
+
+@frappe.whitelist(methods=['POST'])
+def get_history(name):
+    doc,person,selected,payload=read(name);out=[]
+    rows=frappe.get_all(EVENT,filters={'case_note':doc.name},fields=['name','actor','action','event_time','revision','snapshot_json','snapshot_digest'],order_by='revision desc',limit_page_length=1001)
+    if len(rows)>1000:frappe.throw('记录历史超出完整显示范围。')
+    for row in rows:
+        snap=json.loads(row.snapshot_json);v=checked(parse,snap['payload'])
+        if digest(snap)!=row.snapshot_digest:deny()
+        if not (is_manager() or 'Rehab Auditor' in frappe.get_roles() or frappe.session.user in v['participants']):continue
+        try:
+            for item in v['sources']:source(person,selected,doc.company,item)
+        except frappe.PermissionError:continue
+        out.append(dict(actor=row.actor,action=row.action,event_time=str(row.event_time),revision=row.revision,status=snap['status'],payload=v))
+    return dict(rows=out,warning=WARNING)
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def create(patient,company,encounter,kind,payload,request_id,related_note=None):
+    actor_lock();person,selected=context(patient,company,encounter)
+    if not can_write():deny()
+    previous=None
+    if related_note:
+        parent,_,_,previous=read(related_note)
+        if parent.patient!=person.name or parent.company!=company or parent.encounter_key!=encounter or parent.kind!=kind or parent.status not in ('Posted','Archived'):
+            frappe.throw('回复或修订必须关联同一患者、机构、就诊和已完成的原记录。')
+    payload=validate_payload(payload,kind,person,selected,company,kind=='Discussion',previous)
+    key=request_key('case-note-create',request_id);request_digest=digest([person.name,company,encounter,kind,payload,related_note])
+    old=frappe.db.get_value(NOTE,{'request_key':key},['name','request_digest'],as_dict=True)
+    if old:
+        if old.request_digest!=request_digest:frappe.throw('请求编号已用于不同内容。')
+        doc,person,selected,payload=read(old.name);return result(doc,person,selected,payload)
+    status='Posted' if kind=='Discussion' else 'Draft'
+    doc=save(frappe.get_doc(dict(doctype=NOTE,patient=person.name,company=company,encounter_key=encounter,kind=kind,status=status,
+        author=frappe.session.user,related_note=related_note,payload_json=canonical(payload),payload_digest=digest(payload),revision=1,
+        request_key=key,request_digest=request_digest,completed_at=now_datetime() if status=='Posted' else None)),'create')
+    event(doc,'Posted' if status=='Posted' else 'DraftCreated')
+    return result(doc,person,selected,payload)
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def edit(name,revision,payload):
+    actor_lock();doc,person,selected,old=read(name,True)
+    if not can_write() or doc.author!=frappe.session.user or doc.kind!='Summary' or doc.status!='Draft':deny()
+    if str(doc.revision)!=str(revision):frappe.throw('记录已更新，请刷新后重试。')
+    previous=read(doc.related_note)[3] if doc.related_note else None
+    value=validate_payload(payload,'Summary',person,selected,doc.company,False,previous)
+    doc.payload_json=canonical(value);doc.payload_digest=digest(value);doc.revision+=1
+    save(doc,'edit');event(doc,'DraftEdited');return result(doc,person,selected,value)
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def archive(name,revision,confirmed=False):
+    actor_lock();doc,person,selected,payload=read(name,True)
+    if not can_write() or doc.author!=frappe.session.user or doc.kind!='Summary' or doc.status!='Draft':deny()
+    if str(doc.revision)!=str(revision):frappe.throw('记录已更新，请刷新后重试。')
+    if confirmed not in (True,1,'1'):frappe.throw('须确认已核对患者、就诊、小结正文及来源。')
+    validate_payload(payload,'Summary',person,selected,doc.company,True)
+    doc.status='Archived';doc.completed_at=now_datetime();doc.revision+=1
+    save(doc,'archive');event(doc,'Archived');return result(doc,person,selected,payload)

@@ -1,0 +1,76 @@
+{
+  "doctype": "DocType",
+  "name": "Rehab Case Note Event",
+  "module": "Rehab",
+  "custom": 0,
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "allow_rename": 0,
+  "track_changes": 0,
+  "field_order": [
+    "case_note",
+    "actor",
+    "action",
+    "event_time",
+    "revision",
+    "snapshot_json",
+    "snapshot_digest"
+  ],
+  "fields": [
+    {
+      "fieldname": "case_note",
+      "label": "case_note",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "Rehab Case Note",
+      "search_index": 1
+    },
+    {
+      "fieldname": "actor",
+      "label": "actor",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "action",
+      "label": "action",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "event_time",
+      "label": "event_time",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "revision",
+      "label": "revision",
+      "fieldtype": "Int",
+      "read_only": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "snapshot_json",
+      "label": "snapshot_json",
+      "fieldtype": "Code",
+      "read_only": 1,
+      "reqd": 1,
+      "options": "JSON",
+      "ignore_xss_filter": 1
+    },
+    {
+      "fieldname": "snapshot_digest",
+      "label": "snapshot_digest",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "reqd": 1
+    }
+  ],
+  "permissions": []
+}
