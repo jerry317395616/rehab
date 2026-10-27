@@ -12,7 +12,7 @@ class PortalAssetVersionTests(unittest.TestCase):
             for name in PORTAL_ASSETS:
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(name.encode())
             original=portal_asset_version(root)
-            for name in ('css/consent.css','js/consent_document.js','js/consent_patient.js'):
+            for name in ('js/patient_portal.js','css/consent.css','js/consent_document.js','js/consent_patient.js'):
                 p=root/name;before=p.read_bytes();p.write_bytes(before+b' updated')
                 self.assertNotEqual(portal_asset_version(root),original,name)
                 p.write_bytes(before)
