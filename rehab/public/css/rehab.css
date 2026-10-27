@@ -134,3 +134,12 @@
 .rehab-workload-list li span { overflow-wrap: anywhere; }
 .rehab-workload-list li strong { white-space: nowrap; }
 @media (max-width: 850px) { .rehab-activity-layout { grid-template-columns: 1fr; } }
+
+/* Activity metrics include a source-scoped patient count. */
+@media (min-width: 1101px) {
+  .rehab-activity-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .rehab-activity-layout { grid-template-columns: 2fr 1fr 1fr; }
+}
+@media (max-width: 850px) {
+  .rehab-activity-stats > .rehab-stat:last-child { grid-column: 1 / -1; }
+}

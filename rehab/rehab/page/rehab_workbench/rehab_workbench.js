@@ -249,7 +249,7 @@
 			this.activity.replaceChildren();
 			const activity = this.data.activity;
 			if (!activity) return;
-			const cards = node("div", "rehab-stats");
+			const cards = node("div", "rehab-stats rehab-activity-stats");
 			for (const [key, label] of [["completed_assessments_today", "今日评估归档"],
 				["therapy_sessions_today", "今日治疗完成"], ["pending_assessments", "待办评估"],
 				["overdue_assessments", "评估逾期"]]) {
@@ -258,6 +258,14 @@
 				card.append(node("span", "rehab-stat-label", label),
 					node("strong", "rehab-stat-value", value === null ? "—" : String(value)),
 					node("span", "rehab-stat-hint", value === null ? "当前账号无此数据权限" : `统计日期 ${activity.date}`));
+				cards.append(card);
+			}
+			const inCare = activity.native_plan_patients;
+			if (inCare) {
+				const card = node("div", "rehab-stat");
+				card.append(node("span", "rehab-stat-label", "进行中原生治疗计划患者"),
+					node("strong", "rehab-stat-value", inCare.count === null ? "—" : String(inCare.count)),
+					node("span", "rehab-stat-hint", inCare.reason));
 				cards.append(card);
 			}
 			this.activity.append(cards);
@@ -296,7 +304,21 @@
 				}
 				ranking.append(list);
 			}
-			layout.append(trendPanel, ranking);
+			const physician = node("section", "rehab-panel rehab-activity-panel");
+			physician.append(node("h3", "", "近 7 天医师评估工作量"), node("p", "rehab-muted", "按医师角色执行并归档的评估份数统计，最多显示 10 人；不代表医师全部工作量或绩效。"));
+			const physicianData = activity.physician_assessments;
+			if (!physicianData?.available) physician.append(node("p", "rehab-muted", "当前账号无此数据权限。"));
+			else if (!physicianData.rows.length) physician.append(node("p", "rehab-muted", "近 7 天暂无可见的医师评估归档。"));
+			else {
+				const list = node("ol", "rehab-workload-list");
+				for (const row of physicianData.rows) {
+					const item = node("li");
+					item.append(node("span", "", window.rehab_clinical.userName(row.assigned_to)), node("strong", "", `${row.completed} 份`));
+					list.append(item);
+				}
+				physician.append(list);
+			}
+			layout.append(trendPanel, ranking, physician);
 			this.activity.append(layout);
 		}
 

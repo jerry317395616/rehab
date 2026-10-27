@@ -189,5 +189,7 @@ def get_activity_summary():
             "docstatus": 1, "submitted_at": ["between", [f"{first} 00:00:00", f"{today} 23:59:59.999999"]],
         }, fields=["assigned_to", {"COUNT": "name", "as": "completed"}], group_by="assigned_to",
             order_by="completed desc, assigned_to asc", limit_page_length=10)
+    from rehab.dashboard_metrics import native_plan_patients, physician_assessments
     return {"date": str(today), "counts": counts, "trend": trend, "ranking": ranking,
+            "native_plan_patients": native_plan_patients(), "physician_assessments": physician_assessments(first, today),
             "availability": {"assessments": assessment, "therapy_sessions": therapy}}
