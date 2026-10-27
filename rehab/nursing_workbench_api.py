@@ -276,17 +276,27 @@ def report_access(args):
     if end<start or (end-start).days>365:frappe.throw('请选择不超过366天的护理统计范围。')
     from rehab.nursing_queries import scoped_filters,date_filters
     filters=scoped_filters(company=args.get('company'),department=args.get('department'),therapy_type=args.get('therapy_type'),care_setting=args.get('care_setting'))+date_filters('completed_at',args.get('start_date'),args.get('end_date'))+[['status','=','Completed']]
-    if args.get('staff'):filters.append(['completed_by','=',args['staff']])
-    rows=frappe.get_list(N.TASK,filters=filters,fields=['name',*fields,'checked_at','identity_checked','project_checked','frequency_checked'],limit_page_length=20001)
-    if len(rows)>20000:frappe.throw('实际护理记录过多，请缩小统计时间范围。')
+    if args.get('staff'):filters.append(['completed_by','=',N.rule(N.validate_note,args['staff'],'实际执行人',required=True,maximum=140)])
+    from rehab.activity_metrics import _visible_documents
+    rows=_visible_documents(N.TASK,filters,{},limit=20000)
+    if rows is None:frappe.throw('实际护理记录过多，请缩小统计时间范围。')
     records,complete=record_rows([r.name for r in rows],20000);group={}
-    for r in records:group.setdefault(r.nursing_task,[]).append(r)
-    if any(task_state(row,group.get(row.name,[]),complete[row.name])!='completed' for row in rows):S._deny('护理完成量的归档来源或实际结束时间不一致，须核对原始记录。')
+    for row in records:
+        doc=frappe.get_doc(C.RECORD,row.name)
+        if not frappe.has_permission(C.RECORD,'read',doc=doc):
+            complete[row.nursing_task]=False;continue
+        group.setdefault(row.nursing_task,[]).append(row)
+    for row in rows:
+        linked=group.get(row.name,[])
+        if (task_state(row,linked,complete[row.name])!='completed' or
+            any(any(record.get(key)!=row.get(key) for key in ('patient','company','therapy_type','rehab_order','treatment_task')) for record in linked)):
+            S._deny('护理完成量的归档来源或实际结束时间不一致，须核对原始记录。')
+    return rows
 
 @frappe.whitelist()
 def get_workload(start_date,end_date,period='day',dimensions=None,company=None,department=None,therapy_type=None,staff=None,care_setting=None):
-    values=locals();report_access(values);return N.get_workload(**values)
+    return N.get_workload(start_date,end_date,period,dimensions,company,department,therapy_type,staff,care_setting)
 
 @frappe.whitelist(methods=['POST'])
 def export_workload(start_date,end_date,period='day',dimensions=None,company=None,department=None,therapy_type=None,staff=None,care_setting=None):
-    values=locals();report_access(values);return N.export_workload(**values)
+    return N.export_workload(start_date,end_date,period,dimensions,company,department,therapy_type,staff,care_setting)

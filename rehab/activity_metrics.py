@@ -18,13 +18,14 @@ def _readable_source(doctype, fields):
     return all(frappe.has_permission(dt, 'read') and fields_allowed(dt, permitted) for dt, permitted in dependencies)
 
 
-def _visible_documents(doctype, filters, decisions, order_by='name asc'):
+def _visible_documents(doctype, filters, decisions, order_by='name asc', limit=None):
     """Apply both list-level and document-level permissions, including links."""
     from rehab.assessment_api import _visible_link
 
+    maximum = MAX_SOURCE_ROWS if limit is None else limit
     rows = frappe.get_list(doctype, filters=filters, fields=['name'], order_by=order_by,
-                           limit_page_length=MAX_SOURCE_ROWS + 1)
-    if len(rows) > MAX_SOURCE_ROWS:
+                           limit_page_length=maximum + 1)
+    if len(rows) > maximum:
         return None
     visible = []
     for row in rows:

@@ -5,7 +5,7 @@ frappe.pages["rehab-nursing"].on_page_load = (wrapper) => {
       "/assets/rehab/css/clinical.css",
       "/assets/rehab/js/care.js",
       "/assets/rehab/js/nursing_print.js",
-      "/assets/rehab/js/nursing_tools.js",
+      "/assets/rehab/js/nursing_tools.js?v=0.57.0",
       "/assets/rehab/js/care_workbench.js",
       "/assets/rehab/css/care_workbench.css",
       "/assets/rehab/js/nursing_workbench.js",

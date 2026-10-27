@@ -404,6 +404,16 @@
       );
       this.statMessage = C.el("div");
       this.statResults = C.el("div", "rc-workload-results");
+      const invalidate = () => {
+        this.statSeq++;
+        this.statResults.replaceChildren();
+        this.statMessage.replaceChildren(C.notice("统计条件已变化，请重新统计。"));
+      };
+      for (const container of [filters, choices]) {
+        container.addEventListener("input", invalidate);
+        container.addEventListener("change", invalidate);
+      }
+      this.view.input.addEventListener("change", invalidate);
       p.body.append(
         filters,
         choices,
@@ -489,6 +499,7 @@
     async runWorkload() {
       const C = this.C,
         seq = ++this.statSeq;
+      this.statResults.replaceChildren();
       this.statMessage.replaceChildren(C.notice("正在统计护理工作量…"));
       try {
         const data = await C.api(
@@ -541,6 +552,7 @@
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (error) {
+        this.statResults.replaceChildren();
         this.statMessage.replaceChildren(
           this.C.notice(this.C.errorMessage(error), true),
         );
