@@ -1,6 +1,7 @@
 /* Private multidisciplinary notes. All clinical content is rendered as text. */
 (() => {
  const FIELDS=[['assessment','评估与问题'],['goals','康复目标'],['treatment','治疗与护理经过'],['outcome','阶段结果'],['followup','后续建议与随访']];
+ const ACTIONS={DraftCreated:'创建草稿',DraftEdited:'修改草稿',Archived:'系统内归档',Posted:'发布沟通',PrintPrepared:'准备打印',ExportPrepared:'准备导出'};
  const dataCanReply=item=>(item.status==='Posted'||item.status==='Archived')&&item.can_reply;
  const cleanSource=x=>({section:x.section,name:x.name,modified:x.modified,scope:x.scope});
  class CaseNotes{
@@ -84,7 +85,7 @@
     root.append(el('small',`准备人：${data.prepared_by}　准备时间：${data.prepared_at}（${data.timezone}）。摘要用于核对记录内容，不是电子签名。`));popup.focus();popup.print();
    }catch(e){if(popup)popup.close();frappe.msgprint(this.C.errorMessage(e));}
   }
-  async history(item){try{const data=await this.C.api('rehab.case_note_api.get_history',{name:item.name});if(!this.alive())return;const d=new frappe.ui.Dialog({title:'病例记录历史',size:'large',fields:[{fieldname:'content',fieldtype:'HTML'}]});const root=d.fields_dict.content.$wrapper[0];root.append(this.C.notice(data.warning));for(const h of data.rows){const box=this.pc.el('div','pc-record');box.append(this.pc.el('strong','',`版本 ${h.revision} · ${h.action} · ${h.event_time}`),this.pc.el('p','pc-case-text',h.payload.title),this.pc.el('p','pc-case-text',h.payload.body));for(const [key,label]of FIELDS)if(h.payload.summary[key])box.append(this.pc.el('p','pc-case-text',`${label}：${h.payload.summary[key]}`));root.append(box);}d.show();}catch(e){frappe.msgprint(this.C.errorMessage(e));}}
+  async history(item){try{const data=await this.C.api('rehab.case_note_api.get_history',{name:item.name});if(!this.alive())return;const d=new frappe.ui.Dialog({title:'病例记录历史',size:'large',fields:[{fieldname:'content',fieldtype:'HTML'}]});const root=d.fields_dict.content.$wrapper[0];root.append(this.C.notice(data.warning));for(const h of data.rows){const box=this.pc.el('div','pc-record');box.append(this.pc.el('strong','',`版本 ${h.revision} · ${ACTIONS[h.action]||h.action} · ${h.event_time}`),this.pc.el('p','pc-case-text',h.payload.title),this.pc.el('p','pc-case-text',h.payload.body));for(const [key,label]of FIELDS)if(h.payload.summary[key])box.append(this.pc.el('p','pc-case-text',`${label}：${h.payload.summary[key]}`));root.append(box);}d.show();}catch(e){frappe.msgprint(this.C.errorMessage(e));}}
  }
  window.RehabCaseNotes=CaseNotes;
 })();
