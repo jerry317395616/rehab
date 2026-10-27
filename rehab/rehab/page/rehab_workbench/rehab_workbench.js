@@ -371,7 +371,21 @@
 				}
 				physician.append(list);
 			}
-			layout.append(trendPanel, ranking, physician);
+			const reviews = node("section", "rehab-panel rehab-activity-panel");
+			reviews.append(node("h3", "", "近 7 天医嘱临床签收工作量"), node("p", "rehab-muted", "按可见医嘱的临床确认和退回事件统计，按两项合计排序，最多显示 10 人；不代表医师全部工作量或绩效。"));
+			const reviewData = activity.clinical_review_workload;
+			if (!reviewData?.available) reviews.append(node("p", "rehab-muted", reviewData?.reason || "当前账号无法读取签收工作量。"));
+			else if (!reviewData.rows.length) reviews.append(node("p", "rehab-muted", "近 7 天暂无可见的临床签收事件。"));
+			else {
+				const list = node("ol", "rehab-workload-list");
+				for (const row of reviewData.rows) {
+					const item = node("li");
+					item.append(node("span", "", window.rehab_clinical.userName(row.actor)), node("strong", "", `确认 ${row.accepted} · 退回 ${row.rejected}`));
+					list.append(item);
+				}
+				reviews.append(list);
+			}
+			layout.append(trendPanel, ranking, physician, reviews);
 			this.activity.append(layout);
 		}
 

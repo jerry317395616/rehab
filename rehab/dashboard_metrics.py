@@ -3,6 +3,7 @@ import frappe
 from rehab.protocol_permissions import fields_allowed
 
 MAX_GROUPS = 5000
+MAX_REVIEW_EVENTS = 500
 
 
 def native_plan_patients():
@@ -59,3 +60,52 @@ def physician_assessments(first, today):
         return {"available": True, "rows": rows}
     except frappe.PermissionError:
         return {"available": False, "rows": []}
+
+
+def clinical_review_workload(first, today):
+    """Count visible clinical review events; never infer signature or performance.
+
+    Listing applies event and parent query restrictions. Check document hooks and
+    linked patient/company access again, because grouped queries cannot enforce
+    document-level hooks. A bounded result is complete or unavailable, never a
+    silently truncated ranking.
+    """
+    from rehab.assessment_api import _visible_link
+
+    unavailable = {"available": False, "rows": [], "reason": "当前账号不能完整读取医嘱签收记录及关联资料。"}
+    dependencies = (("Rehab Order Event", {"rehab_order", "action", "from_status", "to_status", "actor", "event_time"}),
+                    ("Rehab Order", {"patient", "company"}), ("Patient", set()), ("Company", set()))
+    if not all(frappe.has_permission(dt, "read") and fields_allowed(dt, fields) for dt, fields in dependencies):
+        return unavailable
+    try:
+        events = frappe.get_list("Rehab Order Event", filters={
+            "action": ["in", ["Accepted", "Rejected"]],
+            "event_time": ["between", [f"{first} 00:00:00", f"{today} 23:59:59.999999"]],
+        }, fields=["name", "rehab_order", "action", "from_status", "to_status", "actor"],
+            order_by="event_time desc, name asc", limit_page_length=MAX_REVIEW_EVENTS + 1)
+        if len(events) > MAX_REVIEW_EVENTS:
+            return {"available": False, "rows": [], "reason": "签收事件超过工作台完整统计范围，请通过医嘱明细核对。"}
+        parents, links, totals = {}, {}, {}
+        for event in events:
+            if (not event.actor or event.from_status != "Pending Review" or
+                (event.action, event.to_status) not in (("Accepted", "Awaiting Signature"), ("Rejected", "Rejected"))):
+                continue
+            if event.rehab_order not in parents:
+                order = frappe.get_doc("Rehab Order", event.rehab_order)
+                parents[event.rehab_order] = order if frappe.has_permission("Rehab Order", "read", doc=order) else None
+            order = parents[event.rehab_order]
+            if not order:
+                continue
+            if not frappe.has_permission("Rehab Order Event", "read", doc=frappe.get_doc("Rehab Order Event", event.name)):
+                continue
+            for dt, name in (("Patient", order.patient), ("Company", order.company)):
+                if (dt, name) not in links:
+                    links[dt, name] = _visible_link(dt, name)
+            if not (links["Patient", order.patient] and links["Company", order.company]):
+                continue
+            item = totals.setdefault(event.actor, {"actor": event.actor, "accepted": 0, "rejected": 0})
+            item["accepted" if event.action == "Accepted" else "rejected"] += 1
+        rows = sorted(totals.values(), key=lambda x: (-(x["accepted"] + x["rejected"]), x["actor"]))[:10]
+        return {"available": True, "rows": rows, "reason": ""}
+    except frappe.PermissionError:
+        return unavailable
