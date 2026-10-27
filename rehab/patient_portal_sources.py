@@ -6,6 +6,8 @@ from rehab.assessment_api import _visible_link
 from rehab.protocol_permissions import fields_allowed
 from rehab.patient_portal_api import as_user,deny
 
+MAX_CANDIDATES=3000
+
 SOURCES={
  'plans':dict(dt='Rehab Order',fields=['name','patient','company','therapy_type','sessions_planned','start_date','end_date','frequency','clinical_department','status','reviewed_at'],order='start_date desc,name desc',filters={'status':['in',['Awaiting Signature','Authorized','Cancelled']],'reviewed_at':['is','set']}),
  'treatments':dict(dt='Rehab Treatment Task',fields=['name','patient','company','rehab_order','therapy_type','starts_at','ends_at','status','room','assigned_to','therapy_session'],order='starts_at desc,name desc',filters={}),
@@ -24,7 +26,7 @@ OUTPUT={
 def available(grant,kind):
     source=SOURCES[kind]
     if not frappe.has_permission(source['dt'],'read',user=grant.granted_by) or not fields_allowed(source['dt'],set(source['fields']),grant.granted_by):return False
-    if kind=='treatments' and not fields_allowed('Rehab Order',{'patient','company','status','therapy_type'},grant.granted_by):return False
+    if kind=='treatments' and not fields_allowed('Rehab Order',{'patient','company','status','therapy_type','reviewed_at'},grant.granted_by):return False
     if kind=='assessments':
         from rehab.quality_case_sources import assessment_allowed
         if not assessment_allowed(grant.granted_by):return False
@@ -33,58 +35,80 @@ def available(grant,kind):
 def source_filters(grant,kind):
     filters=dict(SOURCES[kind]['filters'],patient=grant.patient,company=grant.company)
     if kind=='treatments':
-        parents=frappe.get_list('Rehab Order',filters={'patient':grant.patient,'company':grant.company},pluck='name',limit_page_length=50001)
-        if len(parents)>50000:frappe.throw('患者来源计划过多，请医院核对档案范围。')
+        # Only clinically reviewed plans in the patient's authorized scope may
+        # supply copied treatment arrangements. Generic list query permissions
+        # alone do not cover document-level has_permission hooks.
+        plans=frappe.get_list('Rehab Order',filters={**SOURCES['plans']['filters'],'patient':grant.patient,'company':grant.company},pluck='name',limit_page_length=MAX_CANDIDATES+1)
+        if len(plans)>MAX_CANDIDATES:frappe.throw('本人计划来源超过完整核验上限，请联系医院核对档案范围。')
+        parents=[name for name in plans if _visible_link('Rehab Order',name,grant.granted_by)]
         filters['rehab_order']=['in',parents or ['__no_current_parent__']]
     return filters
 
+
+def visible_source(grant,kind,row):
+    # get_list already applies query/User Permissions. The per-document hook is
+    # an additional independent check and the live patient/company must agree.
+    doc=frappe.get_doc(SOURCES[kind]['dt'],row.name)
+    return bool(doc.has_permission('read',user=grant.granted_by) and doc.get('patient')==grant.patient and doc.get('company')==grant.company)
+
+
 def project(grant,kind,row):
+    if not visible_source(grant,kind,row):return None
     out={key:row.get(key) for key in OUTPUT[kind]}
     if kind=='assessments' and (row.docstatus!=1 or row.status!='Completed'):out['total_score']=None;out['submitted_at']=None
     if kind=='treatments':
         # Copying the patient's task must not reveal a reassigned parent order.
         if not _visible_link('Rehab Order',row.rehab_order,grant.granted_by):return None
-        parent=frappe.db.get_value('Rehab Order',row.rehab_order,['patient','company','status','therapy_type'],as_dict=True)
-        if not parent or parent.patient!=grant.patient or parent.company!=grant.company or parent.therapy_type!=row.therapy_type:return None
+        parent=frappe.db.get_value('Rehab Order',row.rehab_order,['patient','company','status','therapy_type','reviewed_at'],as_dict=True)
+        if not parent or parent.patient!=grant.patient or parent.company!=grant.company or parent.therapy_type!=row.therapy_type or parent.status not in ('Awaiting Signature','Authorized','Cancelled') or not parent.reviewed_at:return None
         out['plan_status']=parent.status
         if row.status=='Completed':
             permitted=fields_allowed('Therapy Session',{'patient','company','docstatus','rehab_treatment_task'},grant.granted_by)
-            session=frappe.db.get_value('Therapy Session',row.therapy_session,['patient','company','docstatus','rehab_treatment_task'],as_dict=True) if row.therapy_session and permitted and _visible_link('Therapy Session',row.therapy_session,grant.granted_by) else None
-            out['actual_record_submitted']=bool(session and session.patient==grant.patient and session.company==grant.company and session.docstatus==1 and session.rehab_treatment_task==row.name) if permitted else None
+            if not permitted or (row.therapy_session and not _visible_link('Therapy Session',row.therapy_session,grant.granted_by)):
+                out['actual_record_submitted']=None
+            elif not row.therapy_session:out['actual_record_submitted']=False
+            else:
+                session=frappe.db.get_value('Therapy Session',row.therapy_session,['patient','company','docstatus','rehab_treatment_task'],as_dict=True)
+                out['actual_record_submitted']=bool(session and session.patient==grant.patient and session.company==grant.company and session.docstatus==1 and session.rehab_treatment_task==row.name)
     return out
+
+def projected_rows(grant,kind):
+    source=SOURCES[kind]
+    rows=frappe.get_list(source['dt'],filters=source_filters(grant,kind),fields=source['fields'],order_by=source['order'],limit_page_length=MAX_CANDIDATES+1)
+    if len(rows)>MAX_CANDIDATES:frappe.throw('本人记录超过完整核验上限，请联系医院核对档案范围。')
+    return [value for row in rows if (value:=project(grant,kind,row)) is not None]
+
 
 def timeline(grant,kind,page_number):
     if kind not in SOURCES:frappe.throw('患者记录类型无效。')
     if not available(grant,kind):deny('医院来源资料的当前读取权限不足。')
-    source=SOURCES[kind]
     with as_user(grant.granted_by):
-        rows=frappe.get_list(source['dt'],filters=source_filters(grant,kind),fields=source['fields'],order_by=source['order'],limit_start=(page_number-1)*30,limit_page_length=31)
-        values=[value for row in rows[:30] if (value:=project(grant,kind,row)) is not None]
-    return dict(kind=kind,rows=values,page=page_number,has_more=len(rows)>30,as_of=str(now_datetime()),scope='本人在本授权机构内的当前可见记录；非全院或HIS完整性证明')
+        values=projected_rows(grant,kind)
+    offset=(page_number-1)*30
+    return dict(kind=kind,rows=values[offset:offset+30],page=page_number,has_more=len(values)>offset+30,as_of=str(now_datetime()),scope='本人在本授权机构内的当前可见记录；非全院或HIS完整性证明')
+
 
 def dashboard(grant,person):
     profile=None
     if fields_allowed('Patient',{'patient_name','mobile','phone'},grant.granted_by):profile=dict(patient_name=person.patient_name,mobile=person.mobile or '',phone=person.phone or '')
     result=dict(profile=profile,company=grant.company,timezone=get_system_timezone(),as_of=str(now_datetime()),sources={},today=[],progress=None,external_notifications_sent=False)
-    date=getdate(today());tomorrow=date+timedelta(days=1)
+    day=getdate(today())
     with as_user(grant.granted_by):
-        for kind,source in SOURCES.items():
+        for kind in SOURCES:
             readable=available(grant,kind);result['sources'][kind]=dict(available=readable)
             if not readable:continue
-            filters=source_filters(grant,kind)
-            # Native get_count builds the issuer's permission query; no hidden counts.
-            result['sources'][kind]['count']=frappe.get_list(source['dt'],filters=filters,fields=[{'COUNT':'name','as':'total'}])[0].total
-            if kind=='treatments':filters.update(status=['in',['Scheduled','Accepted']],starts_at=['between',[str(date)+' 00:00:00',str(date)+' 23:59:59.999999']])
-            elif kind=='assessments':filters.update(status=['in',['Assigned','In Progress']],due_date=str(date))
-            elif kind=='followups':filters.update(status='Pending',due_on=str(date))
+            rows=projected_rows(grant,kind)
+            result['sources'][kind]['count']=len(rows)
+            if kind=='treatments':
+                today_rows=[r for r in rows if r['status'] in ('Scheduled','Accepted') and r['plan_status']!='Cancelled' and r.get('starts_at') and get_datetime(r['starts_at']).date()==day]
+                progress={}
+                for row in rows:
+                    state=('Completed' if row.get('actual_record_submitted') is True else 'CompletedUnverified') if row['status']=='Completed' else 'PlanCancelled' if row['plan_status']=='Cancelled' else row['status']
+                    progress[state]=progress.get(state,0)+1
+                result['progress']=progress
+            elif kind=='assessments':today_rows=[r for r in rows if r['status'] in ('Assigned','In Progress') and r.get('due_date') and getdate(r['due_date'])==day]
+            elif kind=='followups':today_rows=[r for r in rows if r['status']=='Pending' and r.get('due_on') and getdate(r['due_on'])==day]
             else:continue
-            rows=frappe.get_list(source['dt'],filters=filters,fields=source['fields'],order_by=source['order'],limit_page_length=101)
-            result['sources'][kind]['today_has_more']=len(rows)>100
-            for row in rows[:100]:
-                value=project(grant,kind,row)
-                if value:result['today'].append(dict(kind=kind,record=value))
-        # Planned task statuses are operational progress, not a claim of treatment efficacy.
-        if available(grant,'treatments'):
-            grouped=frappe.get_list('Rehab Treatment Task',filters=source_filters(grant,'treatments'),fields=['status',{'COUNT':'name','as':'total'}],group_by='status',limit_page_length=20)
-            result['progress']={row.status:int(row.total) for row in grouped}
+            result['sources'][kind]['today_has_more']=len(today_rows)>100
+            result['today'].extend(dict(kind=kind,record=row) for row in today_rows[:100])
     return result
