@@ -2,3 +2,5 @@
 
 h1{overflow-wrap:anywhere}.rp-field input[type=checkbox]{width:20px;min-height:20px;height:20px;accent-color:#196e58}
 .rp-scanner{max-width:100%;overflow:hidden;margin:12px 0}.rp-scanner video,.rp-scanner canvas,.rp-scanner img{max-width:100%;height:auto}.rp-field input[type=file]{white-space:normal;overflow-wrap:anywhere}.rp-issued-code{display:block;max-width:100%;height:auto;margin:12px 0}
+
+.rp-assessment-table{width:100%;border-collapse:collapse;margin:12px 0;table-layout:fixed}.rp-assessment-table th,.rp-assessment-table td{text-align:left;border-bottom:1px solid #dce6e0;padding:8px;overflow-wrap:anywhere}.rp-assessment-table th:first-child{width:55%}.rp-assessment-detail{margin-top:12px}

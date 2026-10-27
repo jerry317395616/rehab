@@ -28,7 +28,10 @@ class PatientPortalRules(unittest.TestCase):
         for v in [True,0,-1,'1.5',1.5,'01',10001,None]:
             with self.assertRaises(ValueError):page(v)
     def test_page_accepts_transport_integer(self):self.assertEqual(page('2'),2)
-    def test_portal_can_use_own_read_api(self):self.assertTrue(allowed_request('/api/method/rehab.patient_portal_api.get_dashboard'))
+    def test_portal_can_use_own_read_api(self):
+        for method in ('get_dashboard','get_assessment_detail','get_assessment_comparison'):
+            self.assertTrue(allowed_request('/api/method/rehab.patient_portal_api.'+method))
+        self.assertFalse(allowed_request('/api/method/rehab.assessment_api.get_task'))
     def test_portal_cannot_use_staff_reply_api(self):self.assertFalse(allowed_request('/api/method/rehab.patient_portal_api.reply_message'))
     def test_portal_cannot_use_native_unsafe_booking(self):self.assertFalse(allowed_request('/api/method/healthcare.healthcare.api.patient_portal.make_appointment'))
     def test_portal_cannot_use_generic_rpc(self):self.assertFalse(allowed_request('/api/method/frappe.client.get'))

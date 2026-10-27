@@ -112,3 +112,44 @@ def dashboard(grant,person):
             result['sources'][kind]['today_has_more']=len(today_rows)>100
             result['today'].extend(dict(kind=kind,record=row) for row in today_rows[:100])
     return result
+
+
+def assessment_detail(grant,name):
+    """Project only the patient's own complete, immutable assessment scores."""
+    from rehab.assessment_rules import snapshot_from_task,score_responses,digest
+    from rehab.protocol_api import checked
+    from rehab.patient_portal_rules import text
+    if not available(grant,'assessments'):deny('医院评估来源及评分字段的当前读取权限不足。')
+    name=checked(text,name,'评估编号',140)
+    with as_user(grant.granted_by):
+        if not _visible_link('Rehab Assessment Task',name,grant.granted_by):deny()
+        doc=frappe.get_doc('Rehab Assessment Task',name)
+        if doc.patient!=grant.patient or doc.company!=grant.company or doc.docstatus!=1 or doc.status!='Completed' or not doc.submitted_at:deny()
+        snapshot=snapshot_from_task(doc)
+        if not 1<=len(snapshot['parameters'])<=500:frappe.throw('归档评估项目数量异常，请联系医院核对。')
+        responses=[dict(idx=r.idx,answered=r.answered,score=r.score if r.answered else None) for r in doc.responses]
+        try:ordered,total=score_responses(snapshot,responses,complete=True)
+        except (ValueError,TypeError,KeyError):frappe.throw('归档评估项目或评分不一致，请联系医院核对。')
+        if digest(snapshot)!=doc.template_digest or total!=doc.total_score:frappe.throw('归档量表版本或总分不一致，请联系医院核对。')
+        items=[dict(idx=param['idx'],parameter=param['parameter'],minimum_score=param['minimum_score'],maximum_score=param['maximum_score'],score=answer['score'])
+            for param,answer in zip(snapshot['parameters'],ordered)]
+        return dict(name=doc.name,template=doc.template_name_snapshot or doc.assessment_template,template_digest=doc.template_digest,
+            stage=doc.stage,submitted_at=str(doc.submitted_at),total_score=total,items=items,
+            notice='以下为本人已归档评估原始评分；分数不自动解释为疗效或诊断，签章状态请向医院核对。')
+
+
+def assessment_comparison(grant,name):
+    anchor=assessment_detail(grant,name)
+    with as_user(grant.granted_by):
+        names=frappe.get_list('Rehab Assessment Task',filters={'patient':grant.patient,'company':grant.company,
+            'template_digest':anchor['template_digest'],'docstatus':1,'status':'Completed'},pluck='name',
+            order_by='submitted_at desc,name desc',limit_page_length=501)
+        if len(names)>500:frappe.throw('同版本评估超过完整对比范围，请联系医院核对。')
+        rows=[]
+        for candidate in names:
+            if not _visible_link('Rehab Assessment Task',candidate,grant.granted_by):continue
+            detail=assessment_detail(grant,candidate)
+            if detail['template_digest']!=anchor['template_digest']:frappe.throw('量表版本已变化，请重新核对。')
+            rows.append({key:detail[key] for key in ('name','stage','submitted_at','total_score')})
+    return dict(template=anchor['template'],template_digest=anchor['template_digest'],rows=rows,
+        notice='仅对比当前授权范围内相同量表版本的归档总分；分数变化不自动解释为疗效。')

@@ -303,3 +303,15 @@ def get_dashboard(name):
 def get_timeline(name,kind,page_number=1):
     from rehab.patient_portal_sources import timeline
     grant,_=own(name);return timeline(grant,kind,checked(page,page_number))
+
+
+@frappe.whitelist(methods=['POST'])
+def get_assessment_detail(name,assessment):
+    from rehab.patient_portal_sources import assessment_detail
+    grant,_=own(name);return assessment_detail(grant,assessment)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_assessment_comparison(name,assessment):
+    from rehab.patient_portal_sources import assessment_comparison
+    grant,_=own(name);return assessment_comparison(grant,assessment)
