@@ -55,6 +55,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Quality Auto Batch','Rehab Quality Auto Evidence')},
     'Rehab Quality Watch Run':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Consent Template','Rehab Consent Case','Rehab Consent Signature','Rehab Consent Event')},
     'Rehab Assignment Rule': 'rehab.insurance_sources.no_generic_query',
@@ -122,6 +123,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Quality Auto Batch','Rehab Quality Auto Evidence')},
     'Rehab Quality Watch Run':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Alert Delivery Binding','Rehab Alert Delivery','Rehab Alert Delivery Event')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Consent Template','Rehab Consent Case','Rehab Consent Signature','Rehab Consent Event')},
@@ -171,7 +173,7 @@ has_permission = {
     "Rehab Order Event": "rehab.permissions.event_permission",
 }
 
-scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick','rehab.alert_delivery_api.tick'], '0 3 * * *': ['rehab.quality_watch_api.tick']}}
+scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick','rehab.alert_delivery_api.tick','rehab.quality_auto_api.tick'], '0 3 * * *': ['rehab.quality_watch_api.tick']}}
 
 doc_events = {
     'Rehab Clinical Record':{'validate':'rehab.insurance_action_gate.gate','before_submit':'rehab.insurance_action_gate.gate',

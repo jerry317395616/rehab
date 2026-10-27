@@ -1,0 +1,66 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Auto Evidence",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "source_key",
+  "source_url",
+  "sha256",
+  "extraction_json",
+  "extraction_digest",
+  "observed_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "source_key",
+   "label": "来源版本键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "source_url",
+   "label": "转载附件",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sha256",
+   "label": "来源 SHA256",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "extraction_json",
+   "label": "逐页提取文本",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "extraction_digest",
+   "label": "提取摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "observed_at",
+   "label": "提取时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

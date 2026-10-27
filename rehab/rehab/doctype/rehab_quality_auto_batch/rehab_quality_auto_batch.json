@@ -1,0 +1,61 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Auto Batch",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "watch_run",
+  "status",
+  "state_json",
+  "state_digest",
+  "last_step_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "watch_run",
+   "label": "公告观察",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Quality Watch Run",
+   "unique": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "提取状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Queued\nProcessing\nCompleted\nPartial",
+   "search_index": 1
+  },
+  {
+   "fieldname": "state_json",
+   "label": "提取工作清单",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state_digest",
+   "label": "摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "last_step_at",
+   "label": "最后处理时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 0
+  }
+ ],
+ "permissions": []
+}
