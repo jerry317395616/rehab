@@ -1,5 +1,6 @@
 import frappe
 from frappe.utils import now_datetime
+from frappe.realtime import get_user_room
 from rehab.permissions import is_manager
 from rehab.state import CURRENT_CONTENT_SCHEMA, CONTENT_SCHEMAS, content_digest, trusted_transition
 from rehab.screening_api import atomic
@@ -27,9 +28,9 @@ def _save_transition(doc, action, previous, comment=""):
         doc.save(ignore_permissions=True)
         _event(doc, action, previous, comment)
     # The request commits both order and event atomically; never commit here.
-    frappe.publish_realtime("rehab_order_changed", {"name": doc.name}, user=doc.requested_by, after_commit=True)
+    frappe.publish_realtime("rehab_order_changed", {}, room=get_user_room(doc.requested_by), after_commit=True)
     if doc.clinical_reviewer != doc.requested_by:
-        frappe.publish_realtime("rehab_order_changed", {"name": doc.name}, user=doc.clinical_reviewer, after_commit=True)
+        frappe.publish_realtime("rehab_order_changed", {}, room=get_user_room(doc.clinical_reviewer), after_commit=True)
     return {"name": doc.name, "status": doc.status}
 
 

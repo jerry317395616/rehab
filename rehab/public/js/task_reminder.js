@@ -2,7 +2,7 @@
 (()=>{'use strict';
  if(window.RehabTaskReminder)return;window.RehabTaskReminder=true;
  let dock,panel,body,summary,timer,sequence=0,busy=false,queued=false,visible=false;
- const labels={Initial:'初期',Interim:'中期',Final:'末期',Assigned:'待评估','In Progress':'评估中',Scheduled:'待接单',Accepted:'已接单',Verified:'已核对',Mismatch:'核对不符'};
+ const labels={Initial:'初期',Interim:'中期',Final:'末期',Assigned:'待评估','In Progress':'评估中',Scheduled:'待接单',Accepted:'已接单',Verified:'已核对',Mismatch:'核对不符','Pending Review':'待临床确认'};
  const alertLabels={PreDischarge:'预出院',AssessmentOverdue:'评估逾期',TreatmentOverdue:'治疗逾期',NursingOverdue:'护理逾期',FollowupOverdue:'随访逾期',ClinicalDraftOverdue:'记录草稿超时',ClinicalAdverse:'治疗或护理不良事件',EvaluationAdverse:'疗程评估不良事件',FollowupAction:'随访需处置',Open:'待确认',Acknowledged:'已确认待处理',Urgent:'紧急',Normal:'普通'};
  const el=(tag,text='',cls='')=>{const n=document.createElement(tag);n.textContent=text;n.className=cls;return n;};
  function button(text,fn){const b=el('button',text);b.type='button';b.addEventListener('click',fn);return b;}
@@ -13,7 +13,8 @@
   if(!next){visible=false;dock.hidden=true;clear();return;}dock.hidden=false;
   if(!visible){visible=true;refresh();}
  }
- function openTask(kind,row){clear();if(kind==='assessments'){frappe.route_options={patient:row.patient,task:row.name};frappe.set_route('rehab-assessments');}
+ function openTask(kind,row){clear();if(kind==='reviews')frappe.set_route('Form','Rehab Order',row.name);
+  else if(kind==='assessments'){frappe.route_options={patient:row.patient,task:row.name};frappe.set_route('rehab-assessments');}
   else if(kind==='nursing')frappe.set_route('rehab-nursing','nursing-task',row.name);
   else frappe.set_route('rehab-schedule',row.name);}
  function render(data,alerts){body.replaceChildren();const box=el('section','','rt-section');box.append(el('h3','我的待处理预警 · '+(alerts?alerts.count:'暂不可用')),
@@ -25,17 +26,17 @@
    if(alerts.has_more)box.append(el('p','仅显示最近 12 项，请到预警中心查看完整记录。','rt-muted'));
   }else box.append(el('p','暂时无法读取本人预警，请核对网络和权限。','rt-error'));body.append(box);
   if(!data){body.append(el('p','暂时无法读取本人任务，请核对网络和权限。','rt-error'));summary.textContent='部分信息暂不可用';dock.textContent='任务与预警 · 待刷新';return;}
-  for(const [kind,title] of [['assessments','我的评估'],['treatments','我的治疗'],['nursing','我的护理']]){
+  for(const [kind,title] of [['reviews','我的临床确认'],['assessments','我的评估'],['treatments','我的治疗'],['nursing','我的护理']]){
    const section=el('section','','rt-section'),group=data[kind];if(!group||group.applicable===false)continue;section.append(el('h3',title+' · '+(group.available?group.count:'未获授权')));
    if(!group.available)section.append(el('p','当前权限不足，无法读取此类任务。','rt-muted'));
    for(const row of group.rows){const item=el('article','','rt-item');item.append(el('strong',row.patient_name||'患者姓名不可用'),
-     el('p',kind==='assessments'?`${labels[row.stage]||row.stage} · 到期 ${row.due_date} · ${labels[row.status]||row.status}`:kind==='nursing'?`${row.therapy_type} · ${row.due_at} · ${labels[row.status]||row.status} · ${row.requires_execution?'需实际护理':'仅需核对'}`:`${row.therapy_type} · ${row.starts_at} · ${labels[row.status]||row.status}`,'rt-muted'),
+     el('p',kind==='reviews'?`${row.therapy_type} · 提交 ${row.submitted_at||'时间不可用'} · 待临床确认`:kind==='assessments'?`${labels[row.stage]||row.stage} · 到期 ${row.due_date} · ${labels[row.status]||row.status}`:kind==='nursing'?`${row.therapy_type} · ${row.due_at} · ${labels[row.status]||row.status} · ${row.requires_execution?'需实际护理':'仅需核对'}`:`${row.therapy_type} · ${row.starts_at} · ${labels[row.status]||row.status}`,'rt-muted'),
      button('打开任务',()=>openTask(kind,row)));section.append(item);}
    if(group.available&&!group.rows.length)section.append(el('p','当前没有待处理任务。','rt-muted'));
    if(group.has_more)section.append(el('p','仅显示前 12 项，请打开对应工作台查看完整任务。','rt-muted'));
    body.append(section);
   }
-  const groups=[data.assessments,data.treatments,data.nursing].filter(x=>x&&x.applicable!==false),unknown=groups.some(x=>!x.available),total=groups.reduce((a,x)=>a+(x.count||0),0);
+  const groups=[data.reviews,data.assessments,data.treatments,data.nursing].filter(x=>x&&x.applicable!==false),unknown=groups.some(x=>!x.available),total=groups.reduce((a,x)=>a+(x.count||0),0);
   summary.textContent=`本人待处理任务 ${total} 项${unknown?'（部分未授权）':''} · ${data.as_of} · ${data.timezone}`;
   dock.textContent=`任务 ${unknown?'—':total} · 预警 ${alerts?alerts.count:'—'}`;
  }
@@ -51,7 +52,7 @@
   head.append(el('strong','我的康复任务与预警'),button('刷新',refresh),button('关闭',()=>{panel.hidden=true;dock.setAttribute('aria-expanded','false');}));
   summary=el('p','','rt-muted');summary.setAttribute('aria-live','polite');body=el('div','','rt-body');panel.append(head,summary,body);document.body.append(dock,panel);
   panel.addEventListener('keydown',e=>{if(e.key==='Escape'){panel.hidden=true;dock.setAttribute('aria-expanded','false');dock.focus();}});
-  frappe.require('/assets/rehab/css/task_reminder.css');frappe.router.on('change',route);frappe.realtime?.on('rehab_tasks_changed',()=>refresh());frappe.realtime?.on('rehab_alert_inbox_changed',()=>refresh());
+  frappe.require('/assets/rehab/css/task_reminder.css');frappe.router.on('change',route);frappe.realtime?.on('rehab_tasks_changed',()=>refresh());frappe.realtime?.on('rehab_order_changed',()=>refresh());frappe.realtime?.on('rehab_alert_inbox_changed',()=>refresh());
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&visible)refresh();});
   const startTimer=()=>{if(!timer)timer=setInterval(()=>{if(visible&&!document.hidden)refresh();},60000);};
   window.addEventListener('pagehide',()=>{clearInterval(timer);timer=null;visible=false;clear();});
