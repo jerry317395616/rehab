@@ -74,6 +74,9 @@
 .sw-task {appearance:none;text-align:left;border:1px solid #b5d1e2;border-left:3px solid #5b98bd;border-radius:5px;background:#eff6fc;color:#244b64;display:flex;flex-direction:column;gap:5px;padding:11px;cursor:pointer;min-width:0;}
 .sw-task>strong {font-size:13px;line-height:1.4;}
 .sw-task-project {font-size:11px;}
+.sw-tcm-tag {font-weight:650;color:#826121;}
+.sw-tcm-detail {margin:12px 0;padding:10px;border:1px solid #e6d7b6;border-radius:6px;background:#fffaf0;font-size:11px;line-height:1.8;overflow-wrap:anywhere;}
+.sw-tcm-detail p {margin:5px 0 0!important;}
 .sw-task-time {font-size:11px;font-variant-numeric:tabular-nums;}
 .sw-task[aria-pressed=true] {outline:2px solid #00867e;outline-offset:-2px;}
 .sw-task.compact {position:absolute;height:62px;z-index:3;padding:5px 4px;gap:3px;overflow:hidden;}
@@ -146,3 +149,5 @@
 [data-theme=dark] .sw-shift {background:#2b57464d;}
 [data-theme=dark] .sw-unverified-shift {background-color:#263037;}
 [data-theme=dark] .sw-readiness {background:#423b2b;border-color:#5b513a;}
+[data-theme=dark] .sw-tcm-tag {color:#e8c77a;}
+[data-theme=dark] .sw-tcm-detail {background:#423b2b;border-color:#5b513a;}

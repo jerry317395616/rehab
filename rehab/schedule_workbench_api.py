@@ -108,8 +108,11 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     # Always load the complete authorized day; counters never describe a page fragment.
     tasks=search_query(S.TASK,['name',*sorted(TASK_FIELDS),*optional],filters,search,order_by='starts_at asc,name asc',limit_page_length=MAX_TASKS+1)
     if len(tasks)>MAX_TASKS:frappe.throw('当天可见任务超过2000项，请限定机构、科室、区域或患者。')
+    from rehab.tcm_board import classifications
+    tcm=classifications(tasks)
     resources=resource_directory(filters);orders={};people={}
     for task in tasks:
+        task['tcm']=tcm.get((task.company,task.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
         if task.rehab_order not in orders:orders[task.rehab_order]=read_order(task.rehab_order)
         task['execution']=execution(orders[task.rehab_order],task.status)
         for key in ('room','equipment'):task[key+'_label']=resources[task[key]].resource_name if task.get(key) in resources else ('资源名称不可读取' if task.get(key) else None)
@@ -208,6 +211,8 @@ def get_context(name):
     directory=resource_directory({'company':doc.company,'department':doc.department})
     for key in ('room','equipment'):task[key+'_label']=directory[task[key]].resource_name if task.get(key) in directory else ('资源名称不可读取' if task.get(key) else None)
     order=read_order(doc.rehab_order);task['execution']=execution(order,doc.status)
+    from rehab.tcm_board import classifications
+    task['tcm']=classifications([doc]).get((doc.company,doc.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
     rule=None;issue=''
     if order:
         messages=list(frappe.local.message_log or [])
