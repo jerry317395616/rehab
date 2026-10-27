@@ -153,3 +153,29 @@ def assessment_comparison(grant,name):
             rows.append({key:detail[key] for key in ('name','stage','submitted_at','total_score')})
     return dict(template=anchor['template'],template_digest=anchor['template_digest'],rows=rows,
         notice='仅对比当前授权范围内相同量表版本的归档总分；分数变化不自动解释为疗效。')
+
+
+def treatment_history_detail(grant,name):
+    """Expose only submitted native treatment facts and permitted exercise fields."""
+    from rehab.protocol_api import checked
+    from rehab.patient_portal_rules import text
+    dt='Therapy Session';fields={'patient','company','therapy_type','start_date','start_time','duration','exercises'}
+    if not available(grant,'history') or not fields_allowed(dt,fields,grant.granted_by):
+        deny('医院治疗来源及训练项目字段的当前读取权限不足。')
+    if grant.granted_by!='Administrator':
+        levels=set(frappe.get_meta(dt).get_permlevel_access(permission_type='read',user=grant.granted_by))
+        meta=frappe.get_meta('Exercise')
+        if any(not meta.get_field(k) or (meta.get_field(k).permlevel or 0) not in levels for k in ('exercise_type','counts_target','counts_completed','assistance_level')):
+            deny('医院治疗来源及训练项目字段的当前读取权限不足。')
+    name=checked(text,name,'治疗记录编号',140)
+    with as_user(grant.granted_by):
+        if not _visible_link(dt,name,grant.granted_by):deny()
+        doc=frappe.get_doc(dt,name)
+        if doc.patient!=grant.patient or doc.company!=grant.company or doc.docstatus!=1:deny()
+        exercises=doc.get('exercises') or []
+        if len(exercises)>500:frappe.throw('训练项目超过完整显示范围，请联系医院核对。')
+        rows=[dict(exercise_type=r.get('exercise_type'),counts_target=r.get('counts_target'),
+            counts_completed=r.get('counts_completed'),assistance_level=r.get('assistance_level')) for r in exercises]
+        return dict(name=doc.name,therapy_type=doc.therapy_type,start_date=str(doc.start_date or ''),
+            start_time=str(doc.start_time or ''),duration=doc.duration,exercises=rows,
+            notice='以下摘录本人已提交治疗记录，不自动解释疗效。次数为系统记录值，零值可能表示未录入，请向医院核对。')

@@ -29,7 +29,7 @@ class PatientPortalRules(unittest.TestCase):
             with self.assertRaises(ValueError):page(v)
     def test_page_accepts_transport_integer(self):self.assertEqual(page('2'),2)
     def test_portal_can_use_own_read_api(self):
-        for method in ('get_dashboard','get_assessment_detail','get_assessment_comparison'):
+        for method in ('get_dashboard','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail'):
             self.assertTrue(allowed_request('/api/method/rehab.patient_portal_api.'+method))
         self.assertFalse(allowed_request('/api/method/rehab.assessment_api.get_task'))
     def test_portal_cannot_use_staff_reply_api(self):self.assertFalse(allowed_request('/api/method/rehab.patient_portal_api.reply_message'))
