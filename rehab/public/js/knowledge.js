@@ -85,14 +85,14 @@
       const rights=field('内容权属方式',{options:choices(['Original','Permission','Reference']),value:c.rights_basis}),rightsNote=field('内容权属与使用依据',{type:'textarea',value:c.rights_note});
       const publicScope=checkbox('允许患者公开页展示',c.public_access);const toggle=()=>{publicScope.input.disabled=audience.input.value!=='Education';if(publicScope.input.disabled)publicScope.input.checked=false;};toggle();audience.input.addEventListener('change',toggle);
       const grid=el('div','rk-form-grid');grid.append(company.wrap,title.wrap,audience.wrap,category.wrap,impairment.wrap,tags.wrap,due.wrap,rights.wrap);box.body.append(grid,summary.wrap,rightsNote.wrap,publicScope.wrap);
-      const blockArea=el('div'),blocks=[];const refsArea=el('div'),refs=[];
+      const blockArea=el('div'),blocks=[];const refsArea=el('div'),refs=[];let pdfSelect=null;
       const drawBlocks=()=>{blockArea.replaceChildren();blocks.forEach((b,index)=>{
         const head=el('div','rk-block-head'),tools=el('div','rc-actions');head.append(el('strong','',`${index+1}. ${label(b.kind)}`));
         if(index>0)tools.append(button('上移',()=>{[blocks[index-1],blocks[index]]=[blocks[index],blocks[index-1]];drawBlocks();}));
         if(index<blocks.length-1)tools.append(button('下移',()=>{[blocks[index+1],blocks[index]]=[blocks[index],blocks[index+1]];drawBlocks();}));
         tools.append(button('移除内容块',()=>{blocks.splice(index,1);drawBlocks();}));head.append(tools);b.wrap.replaceChildren(head,...b.inputs.map(f=>f.wrap));blockArea.append(b.wrap);
       });};
-      const updateMediaOptions=()=>{for(const b of blocks.filter(b=>b.kind==='Media')){const old=b.inputs[0].input.value;const input=b.inputs[0].input;input.replaceChildren();for(const opt of [{value:'',label:'请选择已上传素材'},...this.materials.map(m=>({value:m.name,label:m.title+' · '+m.media_kind}))]){const node=el('option','',opt.label);node.value=opt.value;input.append(node);}input.value=old;}};
+      const updateMediaOptions=()=>{for(const b of blocks.filter(b=>b.kind==='Media')){const old=b.inputs[0].input.value;const input=b.inputs[0].input;input.replaceChildren();for(const opt of [{value:'',label:'请选择已上传素材'},...this.materials.map(m=>({value:m.name,label:m.title+' · '+m.media_kind}))]){const node=el('option','',opt.label);node.value=opt.value;input.append(node);}input.value=old;}if(pdfSelect){const old=pdfSelect.input.value;pdfSelect.input.replaceChildren();for(const m of [{name:'',title:'请选择已上传 PDF'},...this.materials.filter(m=>m.mime_type==='application/pdf')]){const o=el('option','',m.title);o.value=m.name;pdfSelect.input.append(o);}pdfSelect.input.value=old;}};
       const addBlock=(kind,value={})=>{
         if(blocks.length>=100){this.message.replaceChildren(notice('每篇最多 100 个内容块。',true));return;}
         const b={key:value.key||'b_'+uuid().slice(0,18),kind,wrap:el('section','rk-block')};
@@ -106,7 +106,7 @@
       const addReference=value=>{const r={wrap:el('div','rk-block'),title:field('来源标题',{value:value?.title||''}),url:field('来源 HTTPS 链接',{type:'url',value:value?.url||''}),note:field('引用或使用范围说明',{type:'textarea',value:value?.note||''})};
         r.wrap.append(r.title.wrap,r.url.wrap,r.note.wrap,button('移除来源',()=>{refs.splice(refs.indexOf(r),1);r.wrap.remove();}));refs.push(r);refsArea.append(r.wrap);};
       for(const r of c.references)addReference(r);box.body.append(refsArea,button('增加资料来源',()=>addReference()));
-      if(source&&!copy&&data.can_edit){const upload=panel('上传私有素材',`当前单个文件上限 ${Math.floor(this.options.max_file_bytes/1048576)} MB。图片会移除元数据；视频支持 H.264 MP4、WebM。PDF 作为下载附件。`);
+      if(source&&!copy&&data.can_edit){const upload=panel('上传私有素材',`当前单个文件上限 ${Math.floor(this.options.max_file_bytes/1048576)} MB。图片会移除元数据；视频支持 H.264 MP4、WebM。PDF 可下载或按页提取文字供人工核对。`);
         const file=field('选择素材文件',{type:'file'});file.input.accept='.png,.jpg,.jpeg,.webp,.mp4,.webm,.pdf';
         const basis=field('素材权属方式',{options:choices(['Original','Permission'])}),note=field('素材权属与使用依据',{type:'textarea'});
         const phi=field('包含可识别患者资料',{options:[{value:'',label:'请明确选择'},{value:'No',label:'已核对，不包含'},{value:'Yes',label:'包含，需先去标识'}]}),consent=field('素材使用授权补充说明',{type:'textarea'});
@@ -116,6 +116,24 @@
           const response=await fetch('/api/method/rehab.knowledge_api.upload_media',{method:'POST',headers:{'X-Frappe-CSRF-Token':frappe.csrf_token},body:form});const result=await response.json();if(!response.ok||result.exc_type)throw result;
           const current=await call('get_materials',{name:source.name});this.materials=current.media;updateMediaOptions();this.message.replaceChildren(notice('素材已保存，可通过“增加图片、视频或附件”插入正文。'));file.input.value='';uploadId=uuid();
         })));box.body.append(upload.root);
+        const pdf=panel('从已授权 PDF 整理正文','仅处理本草稿系列的 PDF，每次 1–10 页。确认有权提取及使用文字；扫描页不会自动识别，提取后需核对准确性并独立临床审核。');
+        pdfSelect=field('PDF 素材',{options:[]});updateMediaOptions();
+        const first=field('起始页',{type:'number',value:'1'}),last=field('结束页',{type:'number',value:'1'}),rightsConfirmed=checkbox('已核对所选页允许提取、编辑并用于本知识草稿'),preview=el('div');
+        pdf.body.append(pdfSelect.wrap,first.wrap,last.wrap,rightsConfirmed.wrap,button('预览 PDF 文字',()=>this.perform(async()=>{
+          const selected=pdfSelect.input.value,start=first.input.value,end=last.input.value;if(!selected)throw Error('请选择已授权 PDF。');
+          const result=await call('preview_pdf_text',{name:source.name,expected_modified:source.modified,media_name:selected,first_page:start,last_page:end,rights_confirmed:rightsConfirmed.input.checked});
+          if(pdfSelect.input.value!==selected||first.input.value!==start||last.input.value!==end||!rightsConfirmed.input.checked)throw Error('页码、素材或授权确认已变化，请重新预览。');
+          preview.replaceChildren(notice(result.note),el('p','',`文档共 ${result.total_pages} 页；本次 ${result.pages.length} 页。`));
+          for(const page of result.pages){const shown=field(`第 ${page.page} 页提取文字`,{type:'textarea',value:page.text});shown.input.readOnly=true;preview.append(shown.wrap);if(!page.text)preview.append(notice(`第 ${page.page} 页未识别到文字；扫描页需人工录入或另行 OCR。`));}
+          if(result.pages.some(page=>page.text))preview.append(button('插入预览文字到草稿',()=>{
+            if(pdfSelect.input.value!==selected||first.input.value!==start||last.input.value!==end||!rightsConfirmed.input.checked){this.message.replaceChildren(notice('页码、素材或授权确认已变化，请重新预览。',true));return;}
+            const additions=[{kind:'Media',media:result.source.name,caption:`来源 PDF：${result.source.title}；页码 ${start}–${end}；SHA-256 ${result.source.sha256}`}];
+            for(const page of result.pages){if(!page.text)continue;additions.push({kind:'Heading',text:`${result.source.title.slice(0,120)} · 第 ${page.page} 页`});
+              let rest=page.text;while(rest.length){let length=Math.min(4800,rest.length);if(length<rest.length&&/[\uD800-\uDBFF]/.test(rest[length-1]))length--;const part=rest.slice(0,length);rest=rest.slice(length);if(part.trim())additions.push({kind:'Paragraph',text:part});}}
+            if(blocks.length+additions.length>100){this.message.replaceChildren(notice('内容块超过 100 个，请缩小页码范围或先整理草稿。',true));return;}
+            for(const item of additions)addBlock(item.kind,item);preview.replaceChildren(notice('文字已插入编辑区，尚未保存。请核对每页、权属和临床内容，再保存并送独立审核。'));
+          }));
+        })),preview);box.body.append(pdf.root);
       }
       const values=()=>({schema:'rehab-knowledge-v1',title:title.input.value,audience:audience.input.value,category:category.input.value,impairment:impairment.input.value,
         tags:tags.input.value.split(/[,，]/).map(s=>s.trim()).filter(Boolean),summary:summary.input.value,rights_basis:rights.input.value,rights_note:rightsNote.input.value,

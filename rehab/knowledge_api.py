@@ -291,6 +291,40 @@ def upload_media(name,expected_modified,rights_basis,rights_note,contains_patien
     return {'media':public_media_values(item),'reused':False}
 
 
+@frappe.whitelist(methods=['POST'])
+def preview_pdf_text(name, expected_modified, media_name, first_page, last_page, rights_confirmed=None):
+    """Preview authorised attachment pages for human editing; never publish."""
+    from rehab.protocol_permissions import fields_allowed
+    article_fields={'company','family','status','created_by'}
+    media_fields={'company','family','status','rights_basis','rights_note','contains_patient_information','byte_size','sha256','title','mime_type','media_kind'}
+    def require_fields():
+        if not fields_allowed(ARTICLE,article_fields) or not fields_allowed(MEDIA,media_fields):deny('PDF 来源字段权限不足。')
+    if not checked(confirmation,rights_confirmed,'所选页提取及使用授权'):frappe.throw('请先核对所选页允许提取、编辑和用于知识草稿。')
+    require_fields()
+    doc=read(ARTICLE,name);version(doc,expected_modified)
+    if doc.status!='Draft' or not can_write(doc):deny()
+    item=read(MEDIA,media_name)
+    if (item.status!='Ready' or item.family!=doc.family or item.company!=doc.company or
+        item.media_kind!='Document' or item.mime_type!='application/pdf' or
+        item.rights_basis not in ('Original','Permission') or not (item.rights_note or '').strip() or
+        item.contains_patient_information!='No'):
+        deny('只能提取本草稿系列中已声明授权且不含患者身份信息的 PDF。')
+    if not item.byte_size or item.byte_size>maximum():frappe.throw('PDF 超过本站素材大小限制。')
+    try:data=storage_path(item.storage_key).read_bytes()
+    except OSError:frappe.throw('PDF 素材不可用。')
+    if len(data)!=item.byte_size or hashlib.sha256(data).hexdigest()!=item.sha256:frappe.throw('PDF 素材字节校验失败。')
+    from rehab.pdf_extract import extract
+    result=checked(extract,data,first_page,last_page)
+    # Permission, status and current draft version may change during parsing.
+    require_fields()
+    current=read(ARTICLE,name);version(current,expected_modified)
+    if current.status!='Draft' or not can_write(current):deny()
+    again=read(MEDIA,media_name)
+    if again.family!=current.family or again.company!=current.company or again.sha256!=item.sha256 or again.status!='Ready':deny()
+    return {'source':{'name':item.name,'title':item.title,'sha256':item.sha256},**result,
+        'note':'提取内容需人工核对页码、版权、完整性与临床适用性；扫描页不自动识别，保存后仍须独立审核。'}
+
+
 @frappe.whitelist(allow_guest=True,methods=['GET','HEAD'])
 def media(name):
     name=checked(text,name,'素材编号',140)
