@@ -70,8 +70,8 @@ def inspect(data,filename):
     return data,values
 
 
-def store(data,values):
-    path=storage_path(uuid.uuid4().hex+'.'+values['extension']);path.parent.mkdir(parents=True,exist_ok=True)
+def store(data,values,storage=None):
+    path=(storage or storage_path)(uuid.uuid4().hex+'.'+values['extension']);path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('xb') as out:
         out.write(data);out.flush();__import__('os').fsync(out.fileno())
     path.chmod(0o600)
@@ -91,6 +91,7 @@ def store(data,values):
                 raise ValueError()
             values.update(duration=duration,width=video['width'],height=video['height'])
         except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+            path.unlink(missing_ok=True)
             frappe.throw('视频无法校验；MP4 须为 H.264，WebM 须为 VP8/VP9/AV1，最长 2 小时且不超过 4K。')
     values.update(storage_key=path.name,sha256=hashlib.sha256(data).hexdigest(),byte_size=len(data))
     return values

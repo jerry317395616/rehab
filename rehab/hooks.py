@@ -54,6 +54,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Discipline Project','Rehab Discipline Work','Rehab Discipline Revision','Rehab Discipline Asset','Rehab Discipline Event')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab AI Policy','Rehab AI Session','Rehab AI Turn','Rehab AI Event')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Economics Policy','Rehab Economics Close','Rehab Economics Event')},
     'Rehab Insurance Audit Access':'rehab.insurance_sources.no_generic_query',
@@ -88,7 +89,7 @@ permission_query_conditions = {
     'Rehab Protocol': 'rehab.protocol_permissions.query',
     'Rehab Protocol Use': 'rehab.protocol_permissions.use_query',
     'Rehab Protocol Event': 'rehab.protocol_permissions.event_query',
-    'File':'rehab.knowledge_permissions.file_query',
+    'File':'rehab.discipline_media.file_query',
     'Rehab Knowledge Article':'rehab.knowledge_permissions.article_query',
     'Rehab Knowledge Media':'rehab.knowledge_permissions.media_query',
     'Rehab Knowledge Event':'rehab.knowledge_permissions.event_query',
@@ -115,6 +116,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Discipline Project','Rehab Discipline Work','Rehab Discipline Revision','Rehab Discipline Asset','Rehab Discipline Event')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab AI Policy','Rehab AI Session','Rehab AI Turn','Rehab AI Event')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Economics Policy','Rehab Economics Close','Rehab Economics Event')},
     'Rehab Insurance Audit Access':'rehab.insurance_sources.no_generic_permission',
@@ -136,7 +138,7 @@ has_permission = {
     **{'Rehab Quality '+name:'rehab.quality_permissions.permission' for name in ('Report','Event','Source Check')},
     **{'Rehab Screening '+name:'rehab.screening_permissions.permission' for name in ('Rule','Case','Event','Batch')},
     **{name: 'rehab.protocol_permissions.permission' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')},
-    'File':'rehab.knowledge_permissions.file_permission',
+    'File':'rehab.discipline_media.file_permission',
     **{name:'rehab.knowledge_permissions.permission' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')},
     **{name: 'rehab.alert_permissions.permission' for name in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event')},
     **{'Rehab Followup '+name:'rehab.followup_permissions.permission' for name in ('Plan','Task','Template','Record','Revision','Event')},
@@ -169,7 +171,7 @@ doc_events = {
     'Patient':{'validate':['rehab.patient_portal_guard.validate_patient','rehab.patient_search.populate'],
         'after_insert':'rehab.patient_search.update_index','on_update':'rehab.patient_search.update_index'},
     'Rehab Order': {'validate': ['rehab.protocol_api.validate_order_provenance','rehab.funding_guard.order_gate','rehab.insurance_action_gate.gate']},
-    'File':{event:'rehab.knowledge_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
+    'File':{event:'rehab.discipline_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
     'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment'},
     **{name: {event: "rehab.equipment_availability.lock_native_resources" for event in
         ("before_validate", "before_submit", "before_cancel", "before_update_after_submit", "on_trash", "before_rename", "before_discard")}

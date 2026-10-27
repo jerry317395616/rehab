@@ -1,0 +1,181 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Discipline Asset",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "company",
+  "created_by",
+  "request_key",
+  "request_digest",
+  "project",
+  "work",
+  "title",
+  "status",
+  "rights_basis",
+  "rights_note",
+  "no_patient_information",
+  "file",
+  "storage_key",
+  "sha256",
+  "byte_size",
+  "mime_type",
+  "extension",
+  "media_kind",
+  "width",
+  "height",
+  "duration"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "created_by",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "request_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "request_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "project",
+   "label": "project",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Discipline Project",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work",
+   "label": "work",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Discipline Work",
+   "reqd": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "title",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "status",
+   "label": "status",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Uploading\nReady"
+  },
+  {
+   "fieldname": "rights_basis",
+   "label": "rights_basis",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Original\nPermission"
+  },
+  {
+   "fieldname": "rights_note",
+   "label": "rights_note",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "no_patient_information",
+   "label": "no_patient_information",
+   "fieldtype": "Check",
+   "read_only": 1
+  },
+  {
+   "fieldname": "file",
+   "label": "file",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "File"
+  },
+  {
+   "fieldname": "storage_key",
+   "label": "storage_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "sha256",
+   "label": "sha256",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "byte_size",
+   "label": "byte_size",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mime_type",
+   "label": "mime_type",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "extension",
+   "label": "extension",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "media_kind",
+   "label": "media_kind",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Image\nVideo\nDocument"
+  },
+  {
+   "fieldname": "width",
+   "label": "width",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "height",
+   "label": "height",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duration",
+   "label": "duration",
+   "fieldtype": "Float",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}
