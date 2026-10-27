@@ -64,6 +64,9 @@
 			frappe.realtime?.on("rehab_order_changed", () => {
 				if (this.visible) this.refresh(true);
 			});
+			frappe.realtime?.on("rehab_tasks_changed", () => {
+				if (this.visible) this.refresh(true);
+			});
 		}
 
 		build() {
@@ -98,6 +101,8 @@
 			this.load_notice.setAttribute("role", "status");
 			this.load_notice.setAttribute("aria-live", "polite");
 			this.root.append(this.load_notice);
+			this.personal = node("section", "rehab-personal");
+			this.root.append(this.personal);
 			this.activity = node("section", "rehab-activity");
 			this.root.append(this.activity);
 			this.stats = node("section", "rehab-stats");
@@ -211,13 +216,17 @@
 			this.load_notice.textContent = this.data ? "正在更新医嘱状态…" : "正在读取工作台数据…";
 			try {
 				await frappe.require("/assets/rehab/js/clinical.js");
-				const data = await window.rehab_clinical.api("rehab.api.get_dashboard");
+				const [dashboard, personal] = await Promise.allSettled([window.rehab_clinical.api("rehab.api.get_dashboard"), window.rehab_clinical.api("rehab.task_reminder_api.get_my_tasks")]);
+				if (dashboard.status !== "fulfilled") throw dashboard.reason;
+				const data = dashboard.value;
+				data.personal_tasks = personal.status === "fulfilled" ? personal.value : null;
 				if (!data || !data.counts || !Array.isArray(data.orders)) throw new Error("Invalid dashboard response");
 				this.data = data;
 				this.last_loaded = Date.now();
 				this.render();
 				this.load_notice.hidden = true;
 			} catch (_error) {
+				this.personal.replaceChildren(node("p", "rehab-muted", "本人任务暂不可用，请刷新并核对当前权限。"));
 				this.load_notice.classList.add("rehab-load-error");
 				this.load_notice.textContent = this.data
 					? "更新失败，当前显示上次读取的数据。请点击刷新重试。"
@@ -242,7 +251,49 @@
 			this.updated.textContent = `更新于 ${new Date(this.last_loaded).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
 			this.render_orders();
 			this.render_integrations();
+			this.render_personal();
 			this.render_activity();
+		}
+
+		render_personal() {
+			this.personal.replaceChildren();
+			const data = this.data.personal_tasks;
+			const box = node("section", "rehab-panel rehab-activity-panel");
+			box.append(node("h3", "", "我的今日任务与工作量"));
+			if (!data) {
+				box.append(node("p", "rehab-muted", "本人任务暂不可用，请刷新并核对当前权限。"));
+				this.personal.append(box); return;
+			}
+			box.append(node("p", "rehab-muted", `仅本人当前授权范围，按医院时间 ${data.timezone}；治疗按任务办结时间，护理只计实际执行，均不等同薪酬绩效。`));
+			const groups = [["assessments", "评估", "已归档"], ["treatments", "治疗", "已办结任务"], ["nursing", "护理", "已实际执行"]];
+			let shown = 0;
+			for (const [kind, title, completed] of groups) {
+				const group = data[kind];
+				if (!group || group.applicable === false) continue;
+				shown++;
+				const part = node("section", "rehab-personal-group");
+				part.append(node("h4", "", `我的${title}`));
+				if (!group.available) {
+					part.append(node("p", "rehab-muted", "当前权限不足，数量不可用。"));
+				} else {
+					part.append(node("p", "rehab-muted", `今日待处理 ${group.today_count} 项 · 全部待处理 ${group.count} 项 · 今日${completed} ${group.completed_today === null ? "不可用" : group.completed_today + " 项"}`));
+					for (const row of group.rows.slice(0, 3)) {
+						const when = kind === "assessments" ? row.due_date : kind === "nursing" ? row.due_at : row.starts_at;
+						const text = `${row.patient_name || "患者姓名不可用"} · ${kind === "assessments" ? "评估" : row.therapy_type} · ${when}`;
+						part.append(button(text, "btn btn-default btn-sm", () => {
+							if (kind === "assessments") { frappe.route_options = {patient: row.patient, task: row.name}; frappe.set_route("rehab-assessments"); }
+							else if (kind === "nursing") frappe.set_route("rehab-nursing", "nursing-task", row.name);
+							else frappe.set_route("rehab-schedule", row.name);
+						}));
+					}
+					if (!group.rows.length) part.append(node("p", "rehab-muted", "当前没有待处理任务。"));
+					if (group.count > 3) part.append(node("p", "rehab-muted", "显示最早的 3 项，其余请打开对应工作台。"));
+				}
+				box.append(part);
+			}
+			if (!shown) box.append(node("p", "rehab-muted", "当前账号没有需要个人处理的评估、治疗或护理角色。"));
+			box.append(node("p", "rehab-muted", `核对时间 ${data.as_of}`));
+			this.personal.append(box);
 		}
 
 		render_activity() {

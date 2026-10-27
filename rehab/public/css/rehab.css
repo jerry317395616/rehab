@@ -143,3 +143,8 @@
 @media (max-width: 850px) {
   .rehab-activity-stats > .rehab-stat:last-child { grid-column: 1 / -1; }
 }
+
+.rehab-personal { margin: 20px 0; }
+.rehab-personal-group { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rehab-border); }
+.rehab-personal-group h4 { font-size: 13px; font-weight: 650; }
+.rehab-personal-group button { display: block; max-width: 100%; margin-top: 8px; text-align: left; white-space: normal; overflow-wrap: anywhere; }

@@ -38,6 +38,18 @@ class TaskReminderRulesTests(unittest.TestCase):
         stored = {**task, 'starts_at': '2026-10-27 09:00:00', 'ends_at': '2026-10-27 10:00:00'}
         self.assertEqual(fingerprint('Rehab Treatment Task', task), fingerprint('Rehab Treatment Task', stored))
 
+    def test_nursing_assignment_status_due_and_execution_changes_are_targeted(self):
+        task = dict(assigned_to='nurse-a', status='Assigned', docstatus=0, due_at=datetime(2026, 10, 27, 9), requires_execution=1)
+        before = fingerprint('Rehab Nursing Task', task)
+        self.assertEqual(recipients(None, before), ('nurse-a',))
+        for field, value in [('status','Verified'), ('due_at',datetime(2026,10,27,10)), ('requires_execution',0)]:
+            after = fingerprint('Rehab Nursing Task', {**task, field:value})
+            self.assertEqual(recipients(before, after), ('nurse-a',))
+        after = fingerprint('Rehab Nursing Task', {**task, 'assigned_to':'nurse-b'})
+        self.assertEqual(recipients(before, after), ('nurse-a','nurse-b'))
+        task['patient']='private'
+        self.assertNotIn('private',repr(fingerprint('Rehab Nursing Task',task)))
+
     def test_no_guest_broadcast_and_unknown_type_fails(self):
         guest = fingerprint('Rehab Assessment Task', self.assessment(user='Guest'))
         self.assertEqual(recipients(None, guest), ())
