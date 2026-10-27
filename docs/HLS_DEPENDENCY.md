@@ -1,6 +1,6 @@
 # HLS.js 1.7.3 light build
 
-Prepared for the Rehab live viewer, not loaded by the current backend-only stage.
+Used locally by the Rehab public live viewer and staff preview, with native HLS preferred when the browser supports it.
 
 - Upstream: https://github.com/video-dev/hls.js/releases/tag/v1.7.3
 - npm package: `hls.js@1.7.3`

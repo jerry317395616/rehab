@@ -1,9 +1,9 @@
 """Minimal course catalogue and revocable same-origin HLS, no public DocPerms."""
 import hashlib
 import frappe
-from frappe.utils import today
+from frappe.utils import today, now_datetime, get_datetime, get_system_timezone
 from werkzeug.wrappers import Response
-from rehab.live_rules import COURSE, GRANT, SEGMENT, MAX_SEGMENTS, WINDOW, manifest, page
+from rehab.live_rules import COURSE, GRANT, SEGMENT, MAX_SEGMENTS, MAX_WINDOW, live_window, manifest, page
 from rehab.live_sources import watch, parsed
 from rehab.live_ingest import storage_path
 from rehab.knowledge_rules import byte_range
@@ -19,6 +19,8 @@ def dto(course):
     return dict(name=course.name,title=value['title'],presenter=value['presenter'],summary=value['summary'],
         starts_at=value['starts_at'],ends_at=value['ends_at'],audience=course.audience,status=course.status,
         replay_available=bool(course.status=='Ended' and course.replay_reviewed_by and course.replay_reviewed_at),
+        signal_available=bool(course.status=='Live' and course.last_segment_at and (now_datetime()-get_datetime(course.last_segment_at)).total_seconds()<=45),
+        timezone=get_system_timezone(),
         playlist_url='/api/method/rehab.live_public.playlist?name='+course.name)
 
 
@@ -51,11 +53,11 @@ def playlist(name):
     live=course.status=='Live'
     rows=frappe.get_all(SEGMENT,filters={'course':course.name},
         fields=['name','sequence','duration','discontinuity','discontinuity_before'],
-        order_by='sequence desc' if live else 'sequence asc',limit_page_length=WINDOW if live else MAX_SEGMENTS+1)
+        order_by='sequence desc' if live else 'sequence asc',limit_page_length=MAX_WINDOW if live else MAX_SEGMENTS+1)
     if len(rows)>MAX_SEGMENTS:
         frappe.throw('课程分片超过完整播放范围。')
     if live:
-        rows.reverse()
+        rows=live_window(rows)
     data=checked(manifest,rows,not live).encode()
     response=Response(data if frappe.request.method!='HEAD' else b'',mimetype='application/vnd.apple.mpegurl',headers=HEADERS)
     response.headers['Content-Length']=str(len(data))
@@ -67,7 +69,7 @@ def segment(name):
     name=checked(text,name,'视频分片编号')
     row=frappe.get_doc(SEGMENT,name)
     course=watch(row.course,True)
-    if row.company!=course.company or (course.status=='Live' and row.sequence<max(0,course.segment_count-32)):
+    if row.company!=course.company or (course.status=='Live' and row.sequence<max(0,course.segment_count-MAX_WINDOW-32)):
         frappe.throw('该分片不在当前可播放范围内。',frappe.PermissionError)
     data=storage_path(row.storage_key).read_bytes()
     if len(data)!=row.byte_size or hashlib.sha256(data).hexdigest()!=row.sha256:

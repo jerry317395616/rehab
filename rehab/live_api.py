@@ -39,17 +39,33 @@ def assign(doc, value):
     doc.content_digest = digest(value)
 
 
+def change_token(course):
+    # Ingest counters change every few seconds, but do not invalidate an operator's
+    # confirmation of the same frozen content and publication/review state.
+    return digest([str(course.get(k) or '') for k in ('status','content_digest','last_edited_by',
+        'reviewer','reviewed_by','reviewed_at','replay_reviewed_by','replay_reviewed_at')])
+
+
 def dto(course, project):
+    can_operate=editor(course,project)
+    independent=frappe.session.user not in (course.created_by,course.last_edited_by)
+    active=project.status=='Active'
     return dict(course={k: course.get(k) for k in (
         'name', 'company', 'project', 'work', 'title', 'status', 'modified', 'created_by',
         'last_edited_by', 'reviewer', 'reviewed_by', 'reviewed_at', 'review_note',
         'started_by', 'started_at', 'ended_by', 'ended_at', 'state_reason', 'segment_count',
         'total_bytes', 'total_duration', 'last_segment_at', 'replay_reviewed_by', 'replay_reviewed_at', 'replay_note')},
         content=parsed(course), can_edit=editor(course, project) and course.status == 'Draft',
-        can_operate=editor(course, project), can_manage=can_manage(project),
+        can_operate=can_operate, can_manage=can_manage(project),
         can_review=reviewer(project) and frappe.session.user == course.reviewer and
             frappe.session.user not in (course.created_by, course.last_edited_by),
-        contract_service_accepted=False)
+        can_submit=can_operate and active and course.status=='Draft',
+        can_start=can_operate and active and course.status=='Approved',
+        can_finish=can_operate and course.status=='Live' and bool(course.segment_count),
+        can_publish_replay=course.status=='Ended' and bool(course.segment_count) and not course.replay_reviewed_at and
+            independent and frappe.session.user!=course.started_by and reviewer(project),
+        can_stop=(can_manage(project) or frappe.session.user==course.reviewer) and course.status not in ('Cancelled','Withdrawn'),
+        change_token=change_token(course),contract_service_accepted=False)
 
 
 @frappe.whitelist()
@@ -57,6 +73,24 @@ def get_options():
     if not staff():
         deny()
     return dict(timezone=get_system_timezone(), server_time=str(now_datetime()), self=frappe.session.user)
+
+
+@frappe.whitelist()
+def get_context(project_name):
+    project=read_project(project_name)
+    access_fields(COURSE)
+    from rehab.discipline_sources import parsed as project_content
+    members=project_content(project)['team']
+    works=[]
+    names=frappe.get_all('Rehab Discipline Work',filters={'project':project.name,'kind':'LiveService','status':'Open'},pluck='name',limit_page_length=501)
+    if len(names)>500:frappe.throw('关联直播任务超过完整在线范围。')
+    for name in names:
+        try:work,parent=read_work(name)
+        except frappe.PermissionError:continue
+        works.append(dict(value=work.name,label=work.title))
+    return dict(project={k:project.get(k) for k in ('name','title','company','status','starts_on','ends_on')},
+        reviewers=[m['user'] for m in members if reviewer(project,m['user'])],works=works,
+        can_create=project.status=='Active' and (can_manage(project) or team_role(project)=='Editor'))
 
 
 @frappe.whitelist()
@@ -134,10 +168,16 @@ def edit_course(name, expected_modified, value):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def change_course(name, expected_modified, action, reason, assigned_reviewer=None):
+def change_course(name, expected_modified, action, reason, assigned_reviewer=None, expected_state_token=None):
     actor_lock()
     course, project = read(name, True)
-    version(course, expected_modified)
+    if expected_state_token is not None:
+        import hmac
+        expected_state_token=checked(text,expected_state_token,'课程办理版本',140)
+        if not hmac.compare_digest(expected_state_token,change_token(course)):
+            frappe.throw('课程介绍或发布审核状态已变化，请刷新后重新办理。')
+    else:
+        version(course, expected_modified)
     reason = checked(text, reason, '办理说明', 3000)
     actor = frappe.session.user
     if action == 'submit':

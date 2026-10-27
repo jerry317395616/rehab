@@ -56,7 +56,7 @@
    const actions=el('div','','rdp-actions');if(p.can_manage&&['Draft','Active'].includes(p.project.status))actions.append(this.button('调整团队与目标',()=>this.projectForm(p)));
    if(p.can_manage&&p.project.status==='Draft')actions.append(this.button('启用项目',()=>this.projectAction('activate')));
    if(p.can_manage&&['Draft','Active'].includes(p.project.status)){actions.append(this.button('关闭项目',()=>this.projectAction('close')),this.button('取消项目',()=>this.projectAction('cancel')));}
-   actions.append(this.button('操作历史',()=>this.history(name)));c.append(actions);this.body.append(c);
+   actions.append(this.button('直播课程',()=>frappe.set_route('rehab-live-center',name)),this.button('操作历史',()=>this.history(name)));c.append(actions);this.body.append(c);
    const metrics=el('div','','rdp-metrics');for(const [key,label] of [['open','在办'],['overdue','逾期'],['in_review','待审'],['approved_current','当前依据有效的已审核成果'],['closed','已关闭']])metrics.append(el('div',label+'：'+r.counts[key]));this.body.append(metrics);
    const filters=el('div','','rdp-actions'),select=(label,options,value,change)=>{const wrap=el('label',label),s=el('select');s.setAttribute('aria-label',label);s.append(new Option('全部',''));for(const [k,v]of Object.entries(options))s.append(new Option(v,k));s.value=value||'';s.onchange=()=>change(s.value);wrap.append(s);filters.append(wrap);};
    select('任务类别',this.options.kinds,this.filterKind,v=>{this.filterKind=v;this.board(name);});select('任务状态',{Open:'在办',Closed:'已关闭',Cancelled:'已取消'},this.filterStatus,v=>{this.filterStatus=v;this.board(name);});

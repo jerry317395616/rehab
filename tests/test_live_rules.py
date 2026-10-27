@@ -1,6 +1,6 @@
 import copy
 import unittest
-from rehab.live_rules import content, timestamp, integer, probe_values, manifest, operation, OPERATION
+from rehab.live_rules import content, timestamp, integer, probe_values, manifest, operation, OPERATION, live_window
 from rehab.patient_portal_rules import allowed_request
 
 
@@ -86,6 +86,20 @@ class LiveRulesTests(unittest.TestCase):
 
     def test_no_false_empty_signal(self):
         with self.assertRaises(ValueError):manifest([])
+
+    def test_short_fragment_live_window_has_three_target_durations(self):
+        rows=[dict(sequence=i,duration=2) for i in range(39,-1,-1)]
+        result=live_window(rows)
+        self.assertEqual(len(result),15)
+        self.assertEqual([r['sequence'] for r in result],list(range(25,40)))
+
+    def test_live_window_keeps_recent_eight_with_normal_fragment_size(self):
+        result=live_window([dict(sequence=i,duration=6) for i in range(20,-1,-1)])
+        self.assertEqual(len(result),8)
+        self.assertEqual(result[0]['sequence'],13)
+
+    def test_starting_feed_does_not_invent_missing_segments(self):
+        self.assertEqual(live_window([dict(sequence=0,duration=2)]),[dict(sequence=0,duration=2)])
 
     def test_operation_is_scoped(self):
         self.assertIsNone(OPERATION.get())

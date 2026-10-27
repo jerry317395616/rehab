@@ -18,6 +18,19 @@ MAX_BYTES = 25 * 1024**3
 SEGMENT_BYTES = 10 * 1024**2
 TARGET_DURATION = 10
 WINDOW = 8
+MAX_WINDOW = 600
+
+
+def live_window(rows):
+    """Newest-first input: keep >=3 target durations, including short segments."""
+    selected=[]
+    duration=0
+    for row in rows[:MAX_WINDOW]:
+        selected.append(row)
+        duration+=float(row['duration'])
+        if len(selected)>=WINDOW and duration>=3*TARGET_DURATION:
+            break
+    return list(reversed(selected))
 
 
 @contextmanager
