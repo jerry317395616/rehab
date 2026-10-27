@@ -9,6 +9,7 @@ import json
 import re
 import uuid
 import frappe
+from frappe.realtime import get_user_room
 from frappe.utils import now_datetime, get_datetime
 from rehab.alert_permissions import RULE, ALERT, EVENT, permission
 from rehab.alert_rules import SOURCES, alert_operation, canonical, normalize, matches
@@ -109,6 +110,11 @@ def row(doc, fields):
 def event(doc, action, note='', previous=None):
     save(frappe.get_doc(dict(doctype=EVENT, alert=doc.name, action=action, actor=frappe.session.user,
         event_time=now_datetime(), note=note, before_status=previous, after_status=doc.status)), 'event')
+
+
+def notify(recipient):
+    # An explicit user room also works inside a background job with a task_id.
+    frappe.publish_realtime('rehab_alert_inbox_changed', {}, room=get_user_room(recipient), after_commit=True)
 
 
 def recipients(rule, rules, source):
@@ -262,7 +268,7 @@ def detect(rule, rules, source, at):
             facts_json=canonical(facts), rule_snapshot=rule.rule_json, rule_digest=rule.rule_digest, active_key=key, in_app_status='Created')), 'detect')
         event(doc, 'detect', '已建立站内预警；未证明接收人已查看或外部渠道已送达。')
         # No medical content is put on a transport or permanently copied to native notification logs.
-        frappe.publish_realtime('rehab_alert_inbox_changed', {'refresh': True}, user=user, after_commit=True)
+        notify(user)
         created += 1
     return created
 
@@ -286,6 +292,7 @@ def reconcile(rule, rules, at):
                 doc.status = 'Source Cleared'
             save(doc, 'clear')
             event(doc, 'clear', '来源状态、当前规则条件或接收配置不再匹配；不代表临床处置已完成。', before)
+            notify(doc.recipient)
     rule.reconcile_cursor = rows[-1].name if len(rows) == BATCH else None
 
 
@@ -341,6 +348,24 @@ def get_inbox(status=None, page=1):
     return {'alerts': rows[:30], 'has_more': len(rows) > 30, 'page': page}
 
 
+@frappe.whitelist(methods=['POST'])
+def get_my_attention():
+    """Pending alerts for this recipient, rechecking current source scope."""
+    access()
+    from rehab.protocol_permissions import fields_allowed as permitted_fields
+    fields = {'recipient', 'kind', 'priority', 'status', 'detected_at'}
+    if not frappe.has_permission(ALERT, 'read') or not permitted_fields(ALERT, fields):
+        deny('当前账号未获授权读取预警字段。')
+    filters = {'recipient': frappe.session.user, 'status': ['in', ['Open', 'Acknowledged']]}
+    rows = frappe.get_list(ALERT, filters=filters, fields=['name', 'kind', 'priority', 'status', 'detected_at'],
+                           order_by='detected_at desc,name desc', limit_page_length=13)
+    total = frappe.get_list(ALERT, filters=filters, fields=[{'COUNT': 'name', 'as': 'total'}],
+                            order_by=None, limit_page_length=0)
+    return {'alerts': rows[:12], 'count': int(total[0].total) if total else 0,
+            'has_more': len(rows) > 12, 'as_of': str(now_datetime()),
+            'external_delivery_proven': False}
+
+
 @frappe.whitelist()
 def get_alert(name):
     doc = read(ALERT, name)
@@ -366,7 +391,7 @@ def handle_alert(name, expected_modified, action, note):
         doc.update(dict(status='Acknowledged', acknowledged_by=frappe.session.user, acknowledged_at=now_datetime()))
     else:
         doc.update(dict(status='Resolved', resolved_by=frappe.session.user, resolved_at=now_datetime(), resolution_note=note))
-    save(doc, action); event(doc, action, note, previous)
+    save(doc, action); event(doc, action, note, previous); notify(doc.recipient)
     return get_alert(name)
 
 

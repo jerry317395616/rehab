@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 import unittest
-from rehab.alert_rules import normalize, matches, alert_operation, operation
+from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan
 
 
 def rule(kind='AssessmentOverdue', **changes):
@@ -8,6 +8,16 @@ def rule(kind='AssessmentOverdue', **changes):
 
 
 class AlertRulesTests(unittest.TestCase):
+    def test_fast_scan_requires_supported_archived_source(self):
+        for kind in ('Rehab Clinical Record', 'Rehab Course Evaluation'):
+            self.assertTrue(submitted_for_fast_scan(kind, {'status':'Submitted','docstatus':1}))
+            for value in (None, {'status':'Draft','docstatus':0}, {'status':'Submitted','docstatus':0}, {'status':'Submitted','docstatus':2}):
+                self.assertFalse(submitted_for_fast_scan(kind, value))
+        self.assertTrue(submitted_for_fast_scan('Rehab Followup Record', {'status':'Submitted','docstatus':0}))
+        self.assertFalse(submitted_for_fast_scan('Rehab Followup Record', {'status':'Draft','docstatus':0}))
+        self.assertFalse(submitted_for_fast_scan('Rehab Followup Record', {'status':'Submitted','docstatus':2}))
+        self.assertFalse(submitted_for_fast_scan('Patient', {'status':'Submitted','docstatus':1}))
+
     def test_no_arbitrary_executable_rules(self):
         for data in (rule() | {'sql':'1=1'}, rule(kind='Eval'), rule(threshold=True), rule(lookback_days=0), rule(lookback_days=367)):
             with self.subTest(data=data), self.assertRaises(ValueError): normalize(data)

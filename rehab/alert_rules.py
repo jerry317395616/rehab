@@ -15,6 +15,17 @@ SOURCES = {
     'EvaluationAdverse': ('Rehab Course Evaluation', 'submitted_at', 'event', '疗程评估不良事件'),
     'FollowupAction': ('Rehab Followup Record', 'submitted_at', 'event', '随访需进一步处置'),
 }
+IMMEDIATE_KINDS = {'Rehab Clinical Record': 'ClinicalAdverse',
+                   'Rehab Course Evaluation': 'EvaluationAdverse',
+                   'Rehab Followup Record': 'FollowupAction'}
+
+
+def submitted_for_fast_scan(doctype, value):
+    if doctype not in IMMEDIATE_KINDS or not value or value.get('status') != 'Submitted':
+        return False
+    return value.get('docstatus') == (0 if doctype == 'Rehab Followup Record' else 1)
+
+
 _operation = ContextVar('rehab_alert_operation', default=None)
 
 
