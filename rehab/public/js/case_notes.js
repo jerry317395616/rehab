@@ -1,6 +1,7 @@
 /* Private multidisciplinary notes. All clinical content is rendered as text. */
 (() => {
  const FIELDS=[['assessment','评估与问题'],['goals','康复目标'],['treatment','治疗与护理经过'],['outcome','阶段结果'],['followup','后续建议与随访']];
+ const dataCanReply=item=>(item.status==='Posted'||item.status==='Archived')&&item.can_reply;
  const cleanSource=x=>({section:x.section,name:x.name,modified:x.modified,scope:x.scope});
  class CaseNotes{
   constructor(center){this.pc=center;this.C=center.C;this.patient=center.selected_patient;this.encounter=center.encounter;this.page=1;}
@@ -10,7 +11,7 @@
    try{const data=await C.api('rehab.case_note_api.get_notes',{patient:this.patient,encounter:this.encounter,page_number:this.page});if(!this.alive())return;
     pc.content.replaceChildren();const card=pc.card('病例沟通与康复小结','按所选就诊与当前参与权限显示');
     card.body.append(C.notice(data.warning));const actions=pc.el('div','pc-case-actions');
-    actions.append(pc.button('＋ 病例沟通',()=>this.chooseCompany('Discussion')),pc.button('＋ 康复小结',()=>this.chooseCompany('Summary'),true));card.body.append(actions);
+    if(data.can_write)actions.append(pc.button('＋ 病例沟通',()=>this.chooseCompany('Discussion')),pc.button('＋ 康复小结',()=>this.chooseCompany('Summary'),true));card.body.append(actions);
     if(!data.rows.length)card.body.append(pc.el('p','pc-no-tasks','当前范围内没有可见病例记录。'));
     for(const item of data.rows)this.row(card.body,item);
     const pager=pc.el('div','pc-record-pager'),prev=pc.button('上一页',()=>{this.page--;this.render();}),next=pc.button('下一页',()=>{this.page++;this.render();});prev.disabled=this.page<=1;next.disabled=!data.has_more;pager.append(pc.el('span','',`第 ${this.page} 页`),prev,next);card.body.append(pager);pc.content.append(card.root);
@@ -23,7 +24,7 @@
    r.append(pc.el('p','pc-scope-note',item.payload.sources.length?`关联来源 ${item.payload.sources.length} 条${item.payload.sources.some(x=>x.changed)?'；部分来源已变化，归档前须重新核对':''}`:'未关联来源记录'));
    const buttons=pc.el('div','pc-case-actions');buttons.append(pc.button('查看历史',()=>this.history(item)));
    if(item.can_edit){buttons.append(pc.button('编辑草稿',()=>this.editor(item.kind,item.company,item)),pc.button('核对并归档',()=>this.archive(item)));}
-   if(item.status==='Posted'||item.status==='Archived')buttons.append(pc.button(item.kind==='Discussion'?'回复讨论':'建立修订稿',()=>this.editor(item.kind,item.company,null,item)));
+   if(dataCanReply(item))buttons.append(pc.button(item.kind==='Discussion'?'回复讨论':'建立修订稿',()=>this.editor(item.kind,item.company,null,item)));
    r.append(buttons);container.append(r);
   }
   chooseCompany(kind){

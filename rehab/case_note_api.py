@@ -91,7 +91,8 @@ def result(doc,person,selected,payload):
         sources.append({**old,'changed':now['modified']!=old['modified']})
     return dict(name=doc.name,patient=doc.patient,company=doc.company,encounter_key=doc.encounter_key,kind=doc.kind,status=doc.status,
         author=doc.author,related_note=doc.related_note,revision=doc.revision,modified=str(doc.modified),completed_at=str(doc.completed_at or ''),
-        payload={**payload,'sources':sources},can_edit=bool(can_write() and doc.author==frappe.session.user and doc.kind=='Summary' and doc.status=='Draft'),warning=WARNING)
+        payload={**payload,'sources':sources},can_edit=bool(can_write() and doc.author==frappe.session.user and doc.kind=='Summary' and doc.status=='Draft'),
+        can_reply=bool(can_write() and frappe.session.user in payload['participants'] and doc.status in ('Posted','Archived')),warning=WARNING)
 
 def event(doc,action):
     snapshot=dict(status=doc.status,revision=doc.revision,payload=json.loads(doc.payload_json))
@@ -137,7 +138,7 @@ def get_notes(patient,encounter='all',page_number=1):
     for name in names:
         try:doc,person,selected,payload=read(name);visible.append(result(doc,person,selected,payload))
         except frappe.PermissionError:continue
-    return dict(rows=visible[(p-1)*20:p*20],page=p,has_more=len(visible)>p*20,warning=WARNING)
+    return dict(rows=visible[(p-1)*20:p*20],page=p,has_more=len(visible)>p*20,can_write=can_write(),warning=WARNING)
 
 @frappe.whitelist(methods=['POST'])
 def get_note(name):
