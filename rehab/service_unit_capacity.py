@@ -3,7 +3,7 @@ import frappe
 from frappe.utils import get_datetime
 from rehab.assessment_api import _visible_link
 from rehab.service_unit_rules import capacity, fits
-from rehab.scheduling_writes import controlled_write
+from rehab.scheduling_writes import retryable_document_event
 
 MAX_OCCUPANCY = 20000
 
@@ -26,6 +26,7 @@ def unit(name, company=None, lock=False):
     return item, limit
 
 
+@retryable_document_event
 def validate_resource_mapping(doc, old):
     before = old.get('native_service_unit') if old else None
     after = doc.get('native_service_unit')
@@ -42,13 +43,13 @@ def validate_resource_mapping(doc, old):
         unit(after, doc.company, lock=True)
 
 
-@controlled_write
+@retryable_document_event
 def lock_native_unit(doc, method=None):
     old = doc.get_doc_before_save() if not doc.is_new() else None
     lock_units([doc.name, old.name if old else None])
 
 
-@controlled_write
+@retryable_document_event
 def validate_native_unit(doc, method=None):
     old = doc.get_doc_before_save()
     if not old or not frappe.db.has_column('Rehab Resource','native_service_unit'):return
