@@ -87,6 +87,7 @@ def requests(value):
         need=need in (1,True,'1');equipment=selected(row.get('equipment'),'候选设备')
         if equipment and not need:raise ValueError('选择设备后须明确勾选本次需要设备。')
         appointments=selected(row.get('native_appointments'),'原生预约')
+        if row.get('native_appointments') and len(appointments)!=len(row['native_appointments']):raise ValueError('同一原生预约不能重复选择。')
         if len(appointments)>count:raise ValueError('所选原生预约数量不能超过本次申请次数。')
         if appointment_seen.intersection(appointments):raise ValueError('同一原生预约不能在多张医嘱中重复选择。')
         appointment_seen.update(appointments)

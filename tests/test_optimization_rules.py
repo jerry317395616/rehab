@@ -41,5 +41,6 @@ class OptimizationRequestTests(unittest.TestCase):
         normalized=requests([{**self.row,'count':2,'native_appointments':['b','a']}])[0]
         self.assertEqual(normalized['native_appointments'],['a','b'])
         self.assertNotIn('native_appointments',requests([self.row])[0])
+        with self.assertRaises(ValueError):requests([{**self.row,'count':2,'native_appointments':['a','a']}])
         with self.assertRaises(ValueError):requests([{**self.row,'native_appointments':['a','b']}])
         with self.assertRaises(ValueError):requests([{**self.row,'native_appointments':['a']},{**self.row,'rehab_order':'order-b','native_appointments':['a']}])
