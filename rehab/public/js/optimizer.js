@@ -73,6 +73,7 @@
         const v = await C.api('rehab.optimization_api.get_order_options', { rehab_order: name }); if (seq !== row.seq || row.order.get() !== name || !this.rows.includes(row)) return;
         row.loaded = v; row.info.replaceChildren(C.pairs([['患者', v.order.patient_name || v.order.patient], ['治疗项目', v.order.therapy_type], ['剩余可排次数', v.remaining], ['机构', v.order.company], ['科室', v.order.clinical_department]]), C.notice('医嘱注意事项：' + (v.order.clinical_notes || '—')));
         for (const message of v.warnings) row.info.append(C.notice(message));
+        for(const a of v.assignment?.history||[])row.info.append(C.notice(a.action==='Clear'?`永久派工第 ${a.revision} 版已解除。`:`自 ${a.effective_from} 开始的任务须沿用永久派工第 ${a.revision} 版的治疗师及治疗组；自动计算仍核验当前权限和资质。`));
         row.count = C.field('本医嘱请求次数', { type: 'number', value: 1 }); row.duration = C.field('本次治疗时长（分钟）', { type: 'number', value: v.default_duration || '' });
         row.priority = C.field('本批运营优先级', { type: 'number', value: 1 }); row.daily = C.field('本医嘱每日最多次数', { type: 'number', value: 1 }); row.gapDays = C.field('相邻治疗最少间隔日', { type: 'number', value: 0 }); row.gapMinutes = C.field('相邻治疗额外间隔分钟', { type: 'number', value: 0 });
         row.mode = C.field('派工方式', { value:'Individual', options: [{ value: 'Individual', label: '个人自动匹配' }, { value: 'Team', label: '团队自动派工' }] });

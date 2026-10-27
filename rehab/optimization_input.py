@@ -13,7 +13,11 @@ from rehab.scheduling_api import _order
 
 
 def risk_digest(order):
-    return digest({key:str(order.get(key) or '') for key in ('name','modified','patient','company','clinical_department','therapy_type','status','frequency','clinical_notes','start_date','end_date','sessions_planned','content_schema','order_digest','prescription_json')})
+    value = {key:str(order.get(key) or '') for key in ('name','modified','patient','company','clinical_department','therapy_type','status','frequency','clinical_notes','start_date','end_date','sessions_planned','content_schema','order_digest','prescription_json')}
+    from rehab.assignment_api import history, token
+    rows = history(order)
+    if rows: value['assignment_token'] = token(rows)
+    return digest(value)
 
 
 def listed(doctype,filters,fields,maximum=2000):
@@ -73,6 +77,8 @@ class InputBuilder:
         self.requests=requests;self.policy=policy;self.anchor=get_datetime(policy['starts_on'])
         self.end=get_datetime(policy['ends_on'])+timedelta(days=1);self.now=now_datetime();self.clock=time.monotonic()
         self.orders={r['rehab_order']:_order(r['rehab_order'],planning=True) for r in requests}
+        from rehab.assignment_api import history
+        self.assignments = {name: history(order) for name, order in self.orders.items()}
         from rehab.prescription_policy import Ledger
         self.prescriptions={name:Ledger(order) for name,order in self.orders.items()}
         companies={order.company for order in self.orders.values()}
@@ -184,7 +190,13 @@ class InputBuilder:
             key=tuple(value[k] for k in ('therapist','room','equipment','therapy_team'))
             if key not in combined:combined[key]=value
             else:combined[key]['starts']=merged_domains(combined[key]['starts']+value['starts'],grid)
-        return list(combined.values())
+        from rehab.assignment_rules import domains as assignment_domains
+        result = []
+        for value in combined.values():
+            value['starts'] = assignment_domains(self.assignments[order.name], value['starts'], self.anchor,
+                grid, value['therapist'], value['therapy_team'])
+            if value['starts']: result.append(value)
+        return result
 
     def build(self):
         staff={}

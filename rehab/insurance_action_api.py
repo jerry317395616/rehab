@@ -254,11 +254,11 @@ def _preview_batch(documents,key,signature):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def preview_transfer(name,expected_modified,assigned_to,request_id,mode='single',reason='',therapy_team=None,confirmed=False):
+def preview_transfer(name,expected_modified,assigned_to,request_id,mode='single',reason='',therapy_team=None,confirmed=False,expected_assignment_token=None):
     access();checked(consent,confirmed);actor_lock();key=request_key('insurance-transfer-preview',request_id)
-    signature=digest([name,expected_modified,assigned_to,mode,reason,therapy_team])
+    signature=digest([name,expected_modified,assigned_to,mode,reason,therapy_team,expected_assignment_token])
     from rehab.scheduling_api import _prepare_transfer
-    prepared,_=_prepare_transfer(name,expected_modified,assigned_to,mode,reason,therapy_team)
+    prepared,_=_prepare_transfer(name,expected_modified,assigned_to,mode,reason,therapy_team,expected_assignment_token)
     return _preview_batch([d for d,_ in prepared],key,signature)
 
 

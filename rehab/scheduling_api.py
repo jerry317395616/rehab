@@ -177,6 +177,9 @@ def _resource(name, kind, order, lock=False):
 
 def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None):
     start, end = _rule(interval, starts_at, ends_at)
+    if not exclude:
+        from rehab.assignment_api import assert_assignment
+        assert_assignment(order, assignee, therapy_team, start)
     if start < now_datetime().replace(second=0, microsecond=0):
         frappe.throw("不能安排过去的治疗时段。")
     if getdate(start) < getdate(order.start_date) or (order.end_date and getdate(end) > getdate(order.end_date)):
@@ -310,7 +313,8 @@ def get_planning_options(rehab_order):
     from rehab.prescription_policy import rules
     prescription=rules(order)
     if len(teams)>500:frappe.throw("治疗组过多，请先限定机构和科室权限。")
-    return {"order": {field: order.get(field) for field in ("name", "patient", "patient_name", "company", "clinical_department",
+    from rehab.assignment_api import context as assignment_context
+    return {"assignment": assignment_context(order), "order": {field: order.get(field) for field in ("name", "patient", "patient_name", "company", "clinical_department",
         "therapy_type", "start_date", "end_date", "sessions_planned", "clinical_notes", "status")},
         "therapists": users, "resources": resources, "teams":teams, "prescription":prescription,"timezone": frappe.utils.get_system_timezone()}
 
@@ -511,8 +515,8 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None):
-    prepared,reason=_prepare_transfer(name,expected_modified,assigned_to,mode,reason,therapy_team)
+def transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None, expected_assignment_token=None):
+    prepared,reason=_prepare_transfer(name,expected_modified,assigned_to,mode,reason,therapy_team,expected_assignment_token)
     from rehab.insurance_action_gate import batch
     result=[]
     with batch([doc for doc,before in prepared]):
@@ -520,22 +524,32 @@ def transfer(name, expected_modified, assigned_to, mode="single", reason="", the
             result.append(_save(doc,"transfer",before,reason))
             from rehab.nursing_api import reset_after_replanning
             reset_after_replanning(doc,"治疗任务已转派，须重新核对："+reason)
-    # "remaining" is scoped to already scheduled tasks, not an unsigned mutation of the medical order.
-    return {"tasks": result, "scope": "existing_remaining_tasks" if mode == "remaining" else "single"}
+    assignment = None
+    if mode == 'permanent':
+        from rehab.assignment_api import append
+        target = next(doc for doc, before in prepared if doc.name == name)
+        assignment = append(_order(target.rehab_order, lock=True), 'Set', target.starts_at,
+            expected_assignment_token, reason, assigned_to, 'Keep' if therapy_team is None else 'Fixed',
+            therapy_team or None, target.name)
+    return {"tasks": result, "scope": "permanent" if mode == 'permanent' else "existing_remaining_tasks" if mode == "remaining" else "single",
+            "assignment": assignment}
 
 
-def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None):
+def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None, expected_assignment_token=None):
     _access()
     original = _read(name)
     if not (_planner() or original.assigned_to == frappe.session.user):
         _deny()
     if therapy_team is not None and not _planner():_deny('治疗组调整仅允许排程人员操作。')
-    if mode not in ("single", "remaining") or (mode == "remaining" and not _planner()):
+    if mode not in ("single", "remaining", "permanent") or (mode in ("remaining", "permanent") and not _planner()):
         _deny("医嘱后续任务整体转派仅允许排程人员操作。")
     reason = _rule(validate_note, reason, "转派原因", required=True, maximum=2000)
     order = _order(original.rehab_order, lock=True, planning=True)
+    if mode == 'permanent':
+        from rehab.assignment_api import history, check_token
+        check_token(history(order), expected_assignment_token)
     names = [original.name]
-    if mode == "remaining":
+    if mode in ("remaining", "permanent"):
         names = frappe.get_all(TASK, filters={"rehab_order": order.name, "assigned_to": original.assigned_to,
             "status": ["in", ACTIVE], "starts_at": [">=", original.starts_at]}, pluck="name", limit_page_length=0)
     if len(names) > 100:
@@ -547,6 +561,9 @@ def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reaso
     if target.status not in ACTIVE or assigned_to == target.assigned_to:
         frappe.throw("请选择不同的执行人，且只能转派未关闭任务。")
     docs = [frappe.get_doc(TASK, item, for_update=True) for item in sorted(names)]
+    periods = sorted((get_datetime(doc.starts_at), get_datetime(doc.ends_at)) for doc in docs)
+    if any(a[1] > b[0] for a, b in zip(periods, periods[1:])):
+        frappe.throw('后续任务时段重叠，无法同时转派给同一执行人，请先调整排程。')
     # Prevalidate the entire batch before saving any task. Existing time intervals are unchanged.
     for doc in docs:
         if not task_permission(doc, "read"):
@@ -579,7 +596,10 @@ def get_transfer_options(name):
             people.append(row)
     teams=frappe.get_list("Rehab Therapy Team",filters={"company":doc.company,"department":doc.department,"enabled":1},fields=["name","team_name"],order_by="team_name",limit_page_length=501) if _planner() else []
     if len(teams)>500:frappe.throw("治疗组过多，请先限定机构和科室权限。")
-    return {"therapists": people,"teams":teams,"can_change_team":_planner()}
+    from rehab.assignment_api import context as assignment_context
+    return {"therapists": people,"teams":teams,"can_change_team":_planner(),
+            "assignment": assignment_context(_order(doc.rehab_order)) if _planner() else None,
+            "can_permanent": _planner()}
 
 
 def protect_completed_session(doc, method=None, *args, **kwargs):

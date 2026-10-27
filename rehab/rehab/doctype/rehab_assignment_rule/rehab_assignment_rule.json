@@ -1,0 +1,126 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assignment Rule",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "rehab_order",
+  "revision",
+  "action",
+  "effective_from",
+  "assigned_to",
+  "team_mode",
+  "therapy_team",
+  "source_task",
+  "actor",
+  "event_time",
+  "reason",
+  "previous_rule",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Order",
+   "search_index": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "变更",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Set\nClear",
+   "reqd": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "label": "适用任务开始时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "默认治疗师",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "team_mode",
+   "label": "治疗组规则",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Keep\nFixed",
+   "reqd": 1
+  },
+  {
+   "fieldname": "therapy_team",
+   "label": "默认治疗组",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Therapy Team"
+  },
+  {
+   "fieldname": "source_task",
+   "label": "发起治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Treatment Task"
+  },
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "原因",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "previous_rule",
+   "label": "前一版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Assignment Rule"
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

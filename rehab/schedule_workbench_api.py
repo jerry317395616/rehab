@@ -225,7 +225,9 @@ def get_context(name):
     capabilities=dict(can_accept=own and doc.status=='Scheduled' and task['execution']['order_ready'],can_complete=own and doc.status=='Accepted' and task['execution']['order_ready'] and get_datetime(doc.ends_at)<=now_datetime(),
         can_not_complete=own and active,can_reschedule=active and S._planner(),can_transfer=active and (own or S._planner()),can_cancel=active and S._planner())
     events=frappe.get_list(S.EVENT,filters={'treatment_task':doc.name},fields=['action','actor','event_time','from_status','to_status','reason'],order_by='creation desc',limit_page_length=100)
-    return dict(task=task,identity=identity,capabilities=capabilities,events=events,timezone=get_system_timezone(),now=str(now_datetime()))
+    from rehab.assignment_api import context as assignment_context
+    return dict(task=task,identity=identity,capabilities=capabilities,events=events,timezone=get_system_timezone(),now=str(now_datetime()),
+                assignment=assignment_context(order) if order and S._planner() else None)
 
 
 @frappe.whitelist()
