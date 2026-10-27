@@ -2,7 +2,7 @@
 import json
 import frappe
 from frappe.model.document import Document
-from rehab.alert_delivery_rules import POLICY,channel,external_id,operation
+from rehab.alert_delivery_rules import POLICY,channel,external_id,identity_key,operation
 from rehab.alert_rules import canonical
 from rehab.assessment_rules import digest
 from rehab.followup_models import same
@@ -29,10 +29,12 @@ class DeliveryDocument(Document):
             if self.consent_json!=canonical(consent) or self.consent_digest!=digest(consent):frappe.throw('通知同意说明摘要不一致。')
             expected=digest([self.company,self.recipient,self.channel]) if self.status!='Revoked' else None
             if (self.binding_key or None)!=expected:frappe.throw('通知绑定有效键不一致。')
+            expected_external=digest(identity_key(self.company,self.channel,self.provider_identity)) if self.status!='Revoked' else None
+            if (self.external_active_key or None)!=expected_external:frappe.throw('渠道账号唯一键不一致。')
             if not old:
                 if action!='register' or self.status!='Pending Consent' or self.registered_by!=frappe.session.user or self.consented_at or consent!=POLICY:frappe.throw('须先完成账号核对并等待本人同意。')
             else:
-                same(self,old,{'status','binding_key','consented_at','revoked_by','revoked_at','revoke_reason'})
+                same(self,old,{'status','binding_key','external_active_key','consented_at','revoked_by','revoked_at','revoke_reason'})
                 if action=='consent' and (old.status!='Pending Consent' or self.status!='Active' or self.recipient!=frappe.session.user or not self.consented_at):frappe.throw('须由接收人本人明确同意。',frappe.PermissionError)
                 if action=='revoke' and (old.status not in ('Pending Consent','Active') or self.status!='Revoked' or not all((self.revoked_by,self.revoked_at,self.revoke_reason)) or self.revoked_by!=frappe.session.user):frappe.throw('撤回状态无效。')
                 if old.consented_at and str(old.consented_at)!=str(self.consented_at):frappe.throw('原同意时间不可改写。')

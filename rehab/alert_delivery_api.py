@@ -3,7 +3,7 @@ import json
 import frappe
 from frappe.utils import now_datetime
 from rehab.alert_delivery_models import BINDING,DELIVERY,EVENT
-from rehab.alert_delivery_rules import POLICY,channel,external_id,due,delivery_operation
+from rehab.alert_delivery_rules import POLICY,channel,external_id,identity_key,due,delivery_operation
 from rehab.alert_rules import canonical
 from rehab.alert_sources import eligible,visible
 from rehab.assessment_api import _visible_link
@@ -72,6 +72,7 @@ def register(company,recipient,channel_type,provider_identity,verification_note,
     company=checked(text,company,'机构');recipient=checked(text,recipient,'接收人');channel_type=checked(channel,channel_type)
     provider_identity=checked(external_id,provider_identity);verification_note=checked(text,verification_note,'账号核对依据',1000)
     if not _visible_link('Company',company) or not eligible(recipient) or not _visible_link('Company',company,recipient):deny('接收人须当前可访问该机构。')
+    frappe.db.sql('select name from `tabCompany` where name=%s for update nowait',(company,))
     frappe.db.sql('select name from tabUser where name=%s for update nowait',(recipient,))
     key=request_key('alert-delivery-binding',request_id);payload=digest([company,recipient,channel_type,provider_identity,verification_note]);old=frappe.db.get_value(BINDING,{'request_key':key},['name','request_digest'],as_dict=True)
     if old:
@@ -79,8 +80,10 @@ def register(company,recipient,channel_type,provider_identity,verification_note,
         return dict(binding=public(frappe.get_doc(BINDING,old.name)),reused=True)
     active_key=digest([company,recipient,channel_type])
     if frappe.db.exists(BINDING,{'binding_key':active_key}):frappe.throw('该人员在此机构和渠道已有未撤回绑定。')
+    external_key=digest(identity_key(company,channel_type,provider_identity))
+    if frappe.db.exists(BINDING,{'external_active_key':external_key}):frappe.throw('该渠道账号已绑定其他人员，请先核对。')
     doc=save(frappe.get_doc(dict(doctype=BINDING,company=company,recipient=recipient,channel=channel_type,provider_identity=provider_identity,
-        identity_digest=digest([channel_type,provider_identity]),binding_key=active_key,status='Pending Consent',verification_note=verification_note,
+        identity_digest=digest([channel_type,provider_identity]),binding_key=active_key,external_active_key=external_key,status='Pending Consent',verification_note=verification_note,
         registered_by=frappe.session.user,registered_at=now_datetime(),consent_json=canonical(POLICY),consent_digest=digest(POLICY),request_key=key,request_digest=payload)),'register')
     event(doc,'register','已登记核对依据，等待接收人本人同意。');return dict(binding=public(doc),reused=False)
 
@@ -102,7 +105,7 @@ def revoke(name,expected_modified,reason):
     doc=binding(name,True,True);actor_lock();version(doc,expected_modified)
     if doc.recipient!=frappe.session.user and not (is_manager() and _visible_link('Company',doc.company)):deny()
     if doc.status not in ('Pending Consent','Active'):frappe.throw('绑定已撤回。')
-    reason=checked(text,reason,'撤回说明',1000);doc.update(dict(status='Revoked',binding_key=None,revoked_by=frappe.session.user,revoked_at=now_datetime(),revoke_reason=reason));save(doc,'revoke')
+    reason=checked(text,reason,'撤回说明',1000);doc.update(dict(status='Revoked',binding_key=None,external_active_key=None,revoked_by=frappe.session.user,revoked_at=now_datetime(),revoke_reason=reason));save(doc,'revoke')
     event(doc,'revoke','绑定已撤回；不再发送新的外部通知。');return dict(binding=public(doc,_visible_link('Company',doc.company)),external_notifications_sent=False)
 
 def available():

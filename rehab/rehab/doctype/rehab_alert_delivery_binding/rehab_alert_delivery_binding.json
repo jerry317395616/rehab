@@ -16,6 +16,7 @@
   "provider_identity",
   "identity_digest",
   "binding_key",
+  "external_active_key",
   "status",
   "verification_note",
   "registered_by",
@@ -178,6 +179,15 @@
    "hidden": 1,
    "permlevel": 9,
    "reqd": 1
+  },
+  {
+   "fieldname": "external_active_key",
+   "label": "渠道账号唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "unique": 1
   }
  ],
  "permissions": [

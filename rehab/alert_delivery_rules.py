@@ -31,6 +31,11 @@ def channel(value):
     if value not in CHANNELS:raise ValueError('通知渠道无效。')
     return value
 
+def identity_key(company,kind,value):
+    company=identifier(company,'机构');kind=channel(kind);value=external_id(value)
+    # WeCom user IDs are case-insensitive; public-account identifiers are not.
+    return (company,kind,value.lower() if kind=='WeCom' else value)
+
 def due(status,detected_at,consented_at,now):
     """Only unresolved events created after consent may enter the outbox."""
     if status not in ('Open','Acknowledged') or not detected_at or not consented_at:return False
