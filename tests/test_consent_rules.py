@@ -26,6 +26,14 @@ class ConsentRulesTests(unittest.TestCase):
         v['parties']=['Nurse','Patient','Therapist','Physician']
         self.assertEqual(template_content(v)['parties'], ['Patient','Physician','Therapist','Nurse'])
 
+    def test_treatment_requires_the_executing_therapist(self):
+        v=template();v['purpose']='TreatmentSigning'
+        with self.assertRaises(ValueError):template_content(v)
+        v['parties']=['Therapist','Patient','Physician']
+        self.assertEqual(template_content(v)['parties'], ['Patient','Physician','Therapist'])
+        v['parties'].append('Nurse')
+        self.assertEqual(template_content(v)['parties'], ['Patient','Physician','Therapist','Nurse'])
+
     def test_no_html_interpretation_or_text_loss(self):
         v=template();self.assertEqual(template_content(json.dumps(v))['body'],v['body'])
 

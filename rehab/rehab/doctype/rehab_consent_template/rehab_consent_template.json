@@ -70,7 +70,7 @@
    "label": "purpose",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "ClinicalConsent\nAssessmentSigning",
+   "options": "ClinicalConsent\nAssessmentSigning\nTreatmentSigning",
    "reqd": 1
   },
   {

@@ -7,12 +7,13 @@ from rehab.patient_portal_permissions import native_scope, portal_account
 from rehab.patient_portal_api import as_user, live
 from rehab.knowledge_permissions import staff
 from rehab.consent_rules import ROLES, digest
+from rehab.treatment_signing_sources import TASK_FIELDS, scope as treatment_scope, snapshot as treatment_snapshot
 
 # Rehab Order is not submittable: native get_permitted_fields deliberately omits
 # its framework docstatus column. It is checked internally, never projected.
 ORDER_FIELDS = {'patient', 'company', 'therapy_type', 'sessions_planned', 'start_date', 'end_date', 'frequency', 'prescription_json', 'clinical_notes', 'order_digest', 'reviewed_at', 'status'}
 ASSESSMENT_FIELDS = {'patient', 'company', 'template_name_snapshot', 'stage', 'due_date', 'submitted_at', 'status', 'docstatus', 'responses', 'total_score', 'conclusion', 'recommendations'}
-FIELDS = {'Rehab Order': ORDER_FIELDS, 'Rehab Assessment Task': ASSESSMENT_FIELDS}
+FIELDS = {'Rehab Order': ORDER_FIELDS, 'Rehab Assessment Task': ASSESSMENT_FIELDS, 'Rehab Treatment Task': TASK_FIELDS}
 
 
 def deny(message='文书超出当前患者、机构、原始资料或指定参与权限。'):
@@ -32,6 +33,8 @@ def filtered_read(fn):
 
 def field_scope(doctype, user):
     if doctype not in FIELDS or not fields_allowed(doctype, FIELDS[doctype], user):
+        return False
+    if doctype == 'Rehab Treatment Task' and not treatment_scope(user):
         return False
     if doctype == 'Rehab Assessment Task' and user != 'Administrator':
         levels = set(frappe.get_meta(doctype).get_permlevel_access(permission_type='read', user=user))
@@ -56,10 +59,14 @@ def source(doctype, name, user, lock=False, ready=True):
             if ready and (doc.docstatus != 0 or doc.status not in ('Awaiting Signature', 'Authorized') or not doc.reviewed_at):
                 frappe.throw('仅支持已临床签收、未作废的医嘱。')
             keys = ORDER_FIELDS - {'status', 'docstatus'}
-        else:
+        elif doctype == 'Rehab Assessment Task':
             if ready and (doc.docstatus != 1 or doc.status != 'Completed'):
                 frappe.throw('评估多方签署须绑定已完成归档的评估。')
             keys = ASSESSMENT_FIELDS - {'status', 'docstatus', 'responses'}
+        else:
+            if ready and (doc.docstatus != 0 or doc.status != 'Completed'):
+                frappe.throw('治疗签署须绑定已完成的治疗任务。')
+            return doc, treatment_snapshot(doc, user, lock)
         snapshot = {k: str(doc.get(k)) if doc.get(k) is not None else '' for k in sorted(keys)}
         snapshot.update(doctype=doctype, name=doc.name)
         if doctype == 'Rehab Assessment Task':
@@ -70,9 +77,14 @@ def source(doctype, name, user, lock=False, ready=True):
 def participant(party, user, doc):
     if party == 'Patient':
         return portal_account(user)
-    return bool(staff(user) and ROLES[party] in frappe.get_roles(user) and
+    eligible = bool(staff(user) and ROLES[party] in frappe.get_roles(user) and
                 native_scope(doc.patient, doc.company, user) and field_scope(doc.doctype, user) and
                 fields_allowed('User', {'full_name'}, user))
+    if eligible and doc.doctype == 'Rehab Treatment Task':
+        if party == 'Therapist' and user != doc.assigned_to:
+            return False
+        return bool(filtered_read(lambda: source(doc.doctype, doc.name, user, ready=False)))
+    return eligible
 
 
 def current(case, lock=False):
@@ -85,6 +97,8 @@ def current(case, lock=False):
     grant = frappe.get_doc('Rehab Patient Access', case.access, for_update=lock)
     if grant.patient != case.patient or grant.company != case.company or grant.portal_user != case.portal_user:
         deny()
+    if case.source_doctype == 'Rehab Treatment Task':
+        source(case.source_doctype, case.source_name, grant.granted_by, lock, ready=False)
     if not fields_allowed('Patient', {'patient_name'}, case.issued_by):
         deny()
     stored = json.loads(case.snapshot_json)
@@ -93,5 +107,10 @@ def current(case, lock=False):
     # original clinical-scope access to issued consent history.
     person = filtered_read(lambda: live(grant, lock=lock))
     identity_current = bool(person and person.patient_name == stored['patient_name'])
-    eligible = (doc.docstatus == 0 and doc.status in ('Awaiting Signature', 'Authorized') and doc.reviewed_at) if doc.doctype == 'Rehab Order' else (doc.docstatus == 1 and doc.status == 'Completed')
+    if doc.doctype == 'Rehab Order':
+        eligible = doc.docstatus == 0 and doc.status in ('Awaiting Signature', 'Authorized') and doc.reviewed_at
+    elif doc.doctype == 'Rehab Treatment Task':
+        eligible = doc.docstatus == 0 and doc.status == 'Completed'
+    else:
+        eligible = doc.docstatus == 1 and doc.status == 'Completed'
     return doc, stored, bool(eligible and identity_current and digest(snapshot) == case.source_digest)

@@ -63,6 +63,7 @@ def get_sources(source_doctype, company, patient=None):
         filters['patient']=patient
     if source_doctype=='Rehab Order': filters.update(docstatus=0, status=['in', ['Awaiting Signature', 'Authorized']], reviewed_at=['is', 'set'])
     elif source_doctype=='Rehab Assessment Task': filters.update(docstatus=1, status='Completed')
+    elif source_doctype=='Rehab Treatment Task': filters.update(docstatus=0, status='Completed')
     else: deny()
     rows=frappe.get_list(source_doctype, filters=filters, fields=['name', 'patient'], order_by='modified desc', limit_page_length=51)
     out=[]
@@ -197,6 +198,11 @@ def result(case, snapshot, fresh, party=None, patient=False):
     content=json.loads(canonical(snapshot))
     if patient:
         content['participants']={p: {'name': r['name']} for p, r in content['participants'].items()}
+        if content['purpose']=='TreatmentSigning':
+            content['source'].pop('assigned_to', None)
+            content['source'].get('session', {}).pop('practitioner_user', None)
+            for record in content['source'].get('clinical_records', []):
+                record.pop('recorded_by', None)
     rows=frappe.get_all(SIGNATURE, filters={'consent_case': case.name}, fields=['name', 'party', 'actor_name', 'captured_at', 'capture_json', 'capture_digest', 'signature_verified'], order_by='creation asc,name asc', limit_page_length=5)
     for row in rows:
         row['capture']=json.loads(row.pop('capture_json'))
@@ -219,11 +225,14 @@ def issue(template_name, source_doctype, source_name, access_name, participants,
     tpl=template(template_name, True)
     if tpl.status!='Published': frappe.throw('请选择已独立审核发布的模板。')
     doc, original=source(source_doctype, checked(text, source_name, '来源编号'), frappe.session.user, True)
-    purpose='ClinicalConsent' if source_doctype=='Rehab Order' else 'AssessmentSigning'
+    purpose={'Rehab Order':'ClinicalConsent', 'Rehab Assessment Task':'AssessmentSigning',
+             'Rehab Treatment Task':'TreatmentSigning'}[source_doctype]
     if tpl.company!=doc.company or tpl.purpose!=purpose: frappe.throw('模板的机构和用途须与来源一致。')
     grant=frappe.get_doc('Rehab Patient Access', checked(text, access_name, '本人授权'), for_update=True)
     person=live(grant, lock=True)
     if grant.patient!=doc.patient or grant.company!=doc.company: deny()
+    if source_doctype=='Rehab Treatment Task':
+        source(source_doctype, doc.name, grant.granted_by, lock=True)
     value=json.loads(tpl.content_json)
     actors=checked(roster, participants, value['parties'], grant.portal_user)
     selected={}
