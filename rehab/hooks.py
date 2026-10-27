@@ -38,6 +38,7 @@ extend_bootinfo = "rehab.navigation.add_report_defaults"
 
 doctype_js = {name: "public/js/care_forms.js" for name in (
     "Rehab Clinical Template", "Rehab Acupoint", "Rehab Clinical Record", "Rehab Nursing Task","Rehab Care Course","Rehab Course Evaluation")}
+doctype_list_js = {"Rehab Acupoint": "public/js/acupoint_import.js"}
 doctype_js.update({'Rehab Followup '+name:'public/js/followup_forms.js' for name in ('Plan','Task','Record','Template','Revision','Event')})
 doctype_js.update({name: 'public/js/alert_forms.js' for name in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event')})
 doctype_js.update({name: 'public/js/knowledge_forms.js' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')})
