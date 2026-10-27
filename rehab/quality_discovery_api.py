@@ -28,10 +28,10 @@ def check_company(company, write=False):
     if not reader() or (write and not writer()) or not _visible_link('Company', company):
         frappe.throw('无权访问此机构的质控来源。', frappe.PermissionError)
 
-def read_candidate(name):
+def read_candidate(name, lock=False):
     if not reader(): frappe.throw('无权查看质控来源。', frappe.PermissionError)
     require(CANDIDATE, CANDIDATE_FIELDS - {'request_key','request_digest'})
-    doc = frappe.get_doc(CANDIDATE, checked(text, name, '编号'))
+    doc = frappe.get_doc(CANDIDATE, checked(text, name, '编号'), for_update=lock)
     doc.check_permission('read')
     if not permission(doc, 'read'): frappe.throw('无权查看此机构的质控来源。', frappe.PermissionError)
     if digest(json.loads(doc.extraction_json)) != doc.extraction_digest: frappe.throw('来源提取摘要不一致。')
@@ -89,7 +89,7 @@ def get_candidate(name):
 @frappe.whitelist(methods=['POST'])
 @atomic
 def review_candidate(name, verdict, note):
-    actor_lock(); doc = read_candidate(name); require(REVIEW, REVIEW_FIELDS)
+    actor_lock(); doc = read_candidate(name, True); require(REVIEW, REVIEW_FIELDS)
     if not writer() or not reviewer() or frappe.session.user == doc.created_by:
         frappe.throw('须由有权查看此机构的独立临床审核人复核。', frappe.PermissionError)
     if verdict not in ('Relevant','Not Relevant','Unclear'): frappe.throw('复核结论无效。')

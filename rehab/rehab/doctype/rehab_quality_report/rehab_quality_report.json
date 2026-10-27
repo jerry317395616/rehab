@@ -16,6 +16,7 @@
   "period_start",
   "period_end",
   "catalog_version",
+  "catalog",
   "status",
   "source_dataset",
   "content_json",
@@ -213,6 +214,14 @@
    "options": "Rehab Quality Dataset",
    "no_copy": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "catalog",
+   "label": "审核指标版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "Rehab Quality Catalog Version"
   }
  ],
  "permissions": [

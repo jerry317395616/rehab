@@ -217,3 +217,7 @@ doc_events = {
 permission_query_conditions.update({'Rehab Quality Candidate':'rehab.quality_discovery_permissions.candidate_query','Rehab Quality Candidate Review':'rehab.quality_discovery_permissions.review_query'})
 has_permission.update({name:'rehab.quality_discovery_permissions.permission' for name in ('Rehab Quality Candidate','Rehab Quality Candidate Review')})
 doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Quality Candidate','Rehab Quality Candidate Review')})
+
+permission_query_conditions.update({'Rehab Quality Catalog Version':'rehab.quality_version_permissions.query','Rehab Quality Catalog Event':'rehab.quality_version_permissions.event_query'})
+has_permission.update({name:'rehab.quality_version_permissions.permission' for name in ('Rehab Quality Catalog Version','Rehab Quality Catalog Event')})
+doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Quality Catalog Version','Rehab Quality Catalog Event')})

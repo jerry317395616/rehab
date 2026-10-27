@@ -16,7 +16,7 @@ from rehab.quality_catalog import VERSION,VARIABLES,METRICS,PDF_URL,PDF_SHA,SOUR
 from rehab.quality_rules import REPORT,EVENT,CHECK,normalize,calculate,frozen_definition
 from rehab.quality_permissions import reader,writer,scope,permission
 
-FIELDS=['name','title','company','department','period_start','period_end','catalog_version','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','correction_of','source_dataset','modified']
+FIELDS=['name','title','company','department','period_start','period_end','catalog_version','catalog','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','correction_of','source_dataset','modified']
 
 
 def access():
@@ -91,12 +91,25 @@ def assign_content(doc,content):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def create_report(company,department,content,request_id,correction_of=None):
+def create_report(company,department,content,request_id,correction_of=None,catalog=None):
     access()
     if not writer() or not scope(company,department):frappe.throw('当前账号不能在该范围填报。',frappe.PermissionError)
     actor_lock();key=request_key('quality-report',request_id);original=read(REPORT,correction_of) if correction_of else None
-    definition=json.loads(original.definition_json) if original else frozen_definition()
-    value=checked(normalize,content,definition);payload=digest([company,department,value,correction_of])
+    from rehab.quality_version_api import usable
+    incoming=checked(json.loads,content) if isinstance(content,str) else content
+    if not isinstance(incoming,dict):frappe.throw('质控内容无效。')
+    if original:
+        if catalog and catalog!=original.catalog:frappe.throw('修订不能改变指标版本。')
+        catalog=original.catalog
+        definition=json.loads(original.definition_json)
+    elif catalog:
+        definition=json.loads(usable(catalog,company,incoming.get('start'),incoming.get('end'),True).definition_json)
+    else:definition=frozen_definition()
+    value=checked(normalize,incoming,definition)
+    if catalog:
+        current=usable(catalog,company,value['start'],value['end'],True)
+        if current.definition_digest!=digest(definition):frappe.throw('已审核指标版本摘要不一致。')
+    payload=digest([company,department,value,correction_of,catalog] if catalog else [company,department,value,correction_of])
     prior=frappe.db.get_value(REPORT,{'request_key':key},['name','request_digest'],as_dict=True)
     if prior:
         if prior.request_digest!=payload:frappe.throw('此请求编号已用于其他填报内容。')
@@ -106,7 +119,7 @@ def create_report(company,department,content,request_id,correction_of=None):
         if original.company!=company or (original.department or '')!=(department or '') or original.status not in ('Approved','Withdrawn','Superseded'):frappe.throw('修订必须引用同范围的已归档报表。')
         before=json.loads(original.content_json)
         if any(before[k]!=value[k] for k in ('start','end','scope','basis','catalog_version')):frappe.throw('修订不能改变期间和统计口径；新期间须新建填报。')
-    doc=frappe.get_doc(dict(doctype=REPORT,company=company,department=department,status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user,
+    doc=frappe.get_doc(dict(doctype=REPORT,company=company,department=department,catalog=catalog,status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user,
         definition_json=canonical(definition),definition_digest=digest(definition),request_key=key,request_digest=payload,correction_of=correction_of))
     assign_content(doc,value);save(doc);event(doc,'Created','建立人工核验汇总草稿；未连接监管平台。');return get_report(doc.name)
 
@@ -117,6 +130,9 @@ def update_report(name,expected_modified,content):
     actor_lock();doc=read(REPORT,name,True);version(doc,expected_modified)
     if not result(doc)['can_edit']:frappe.throw('仅草稿作者或管理者可以修改。',frappe.PermissionError)
     value=checked(normalize,content,json.loads(doc.definition_json))
+    if doc.catalog:
+        from rehab.quality_version_api import usable
+        if usable(doc.catalog,doc.company,value['start'],value['end'],True).definition_digest!=doc.definition_digest:frappe.throw('指标版本摘要不一致。')
     if doc.correction_of:
         original=json.loads(read(REPORT,doc.correction_of).content_json)
         if any(original[k]!=value[k] for k in ('start','end','scope','basis','catalog_version')):frappe.throw('修订不能改变统计期间与口径。')
@@ -127,12 +143,15 @@ def update_report(name,expected_modified,content):
 @atomic
 def change_report(name,expected_modified,action,reason,assigned_reviewer=None,data_confirmed=False,version_confirmed=False):
     actor_lock();doc=read(REPORT,name,True);version(doc,expected_modified);reason=checked(text,reason,'审核说明',2000);caps=result(doc)
+    if action in ('submit','approve') and doc.catalog:
+        from rehab.quality_version_api import usable
+        if usable(doc.catalog,doc.company,doc.period_start,doc.period_end,True).definition_digest!=doc.definition_digest:frappe.throw('指标版本摘要不一致。')
     if action=='submit' and caps['can_submit']:
         if doc.source_dataset:
             from rehab.quality_data_api import require_ready
             require_ready(doc.source_dataset)
         if assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not scope(doc.company,doc.department,assigned_reviewer) or not _visible_link(REPORT,name,assigned_reviewer):frappe.throw('须指定独立且可读取该范围及全部来源的临床审核人。')
-        if any(m['state']=='Missing' for m in json.loads(doc.result_json)):frappe.throw('原始量尚不完整，不能提交标准22指标报表。')
+        if any(m['state']=='Missing' for m in json.loads(doc.result_json)):frappe.throw('原始量尚不完整，不能提交指标报表。')
         doc.status='In Review';doc.reviewer=assigned_reviewer
     elif action in ('approve','return') and caps['can_review']:
         if action=='approve':
@@ -167,6 +186,9 @@ def export_report(name):
     if doc.source_dataset:
         from rehab.quality_data_api import require_ready
         require_ready(doc.source_dataset)
+    if doc.catalog:
+        from rehab.quality_version_api import usable
+        if usable(doc.catalog,doc.company,doc.period_start,doc.period_end,True).definition_digest!=doc.definition_digest:frappe.throw('指标版本摘要不一致。')
     data=json.loads(doc.content_json);result_rows=json.loads(doc.result_json);output=io.StringIO(newline='');writer_csv=csv.writer(output)
     writer_csv.writerow(['机构','科室','开始日期','结束日期','统计范围','统计口径','定义版本','代码','指标','分子','分母','结果','单位','状态','分子来源','分母来源','填报人','审核人','审核时间','监管连接'])
     for m in result_rows:
@@ -176,11 +198,11 @@ def export_report(name):
 
 
 @frappe.whitelist()
-def get_trend(company,metric,department=None,from_date=None,to_date=None):
+def get_trend(company,metric,department=None,from_date=None,to_date=None,catalog_version=None):
     access()
     if not scope(company,department):frappe.throw('无权查看此质控范围。',frappe.PermissionError)
-    if metric not in {m['code'] for m in METRICS}:frappe.throw('指标代码无效。')
-    fs=dict(company=company,status='Approved',department=department or ['is','not set'])
+    metric=checked(text,metric,'指标代码',60);catalog_version=checked(text,catalog_version or VERSION,'指标版本',80)
+    fs=dict(company=company,status='Approved',department=department or ['is','not set'],catalog_version=catalog_version)
     first=checked(date.fromisoformat,from_date) if from_date else None;last=checked(date.fromisoformat,to_date) if to_date else None
     if first and last and first>last:frappe.throw('报表结束日期筛选范围无效。')
     if first and last:fs['period_end']=['between',[str(first),str(last)]]
@@ -190,10 +212,11 @@ def get_trend(company,metric,department=None,from_date=None,to_date=None):
     if len(reports)>500:frappe.throw('分析超过500份报表，请缩小范围。')
     rows=[]
     for row in reports:
-        doc=read(REPORT,row.name);content=json.loads(doc.content_json);value=next(x for x in json.loads(doc.result_json) if x['code']==metric)
+        doc=read(REPORT,row.name);content=json.loads(doc.content_json);value=next((x for x in json.loads(doc.result_json) if x['code']==metric),None)
+        if value is None:continue
         state=result(doc)['source_state'] if doc.source_dataset else 'Manual'
         rows.append(dict(name=doc.name,start=content['start'],end=content['end'],scope=content['scope'],basis=content['basis'],version=doc.catalog_version,source_state=state,**value))
-    return dict(rows=rows,note='逐份审核版展示；期间或人群可能交叉，不合并分子分母、不平均百分比。')
+    return dict(rows=rows,note='仅展示所选定义版本；期间或人群可能交叉，不合并分子分母、不平均百分比。')
 
 
 class FixedRedirect(urllib.request.HTTPRedirectHandler):
@@ -223,3 +246,16 @@ def check_source(company,source):
 def get_source_checks(company):
     access()
     return frappe.get_list(CHECK,filters={'company':company},fields=['name','source','status','checked_at','observed_sha256','note'],order_by='creation desc',limit_page_length=30)
+
+
+@frappe.whitelist()
+def trend_options(company,department=None):
+    access()
+    if not scope(company,department):frappe.throw('无权查看此质控范围。',frappe.PermissionError)
+    from rehab.quality_version_api import list_catalogs,read as read_catalog
+    choices=[dict(version=VERSION,code=m['code'],title=m['title']) for m in METRICS]
+    for item in list_catalogs(company):
+        if item.status not in ('Approved','Withdrawn'):continue
+        doc=read_catalog(item.name)
+        choices.extend(dict(version=doc.version,code=m['code'],title=m['title']) for m in json.loads(doc.definition_json)['metrics'])
+    return choices

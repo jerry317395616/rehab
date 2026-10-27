@@ -18,6 +18,11 @@ class QualityDocument(Document):
         if self.doctype==REPORT:
             if not all(self.get(k) for k in ('content_json','content_digest','definition_json','definition_digest','result_json')):frappe.throw('质控原始量、定义、结果和摘要必须完整。')
             definition=json.loads(self.definition_json);value=normalize(self.content_json,definition)
+            if self.catalog:
+                from rehab.quality_version_rules import CATALOG,period_allowed
+                cat=frappe.db.get_value(CATALOG,self.catalog,['company','version','definition_digest'],as_dict=True)
+                if not cat or self.source_dataset or cat.company!=self.company or cat.version!=value['catalog_version'] or cat.definition_digest!=digest(definition) or not period_allowed(definition,value['start'],value['end']):
+                    frappe.throw('报表与审核指标版本或适用期间不一致。')
             if self.source_dataset:
                 from rehab.quality_data_rules import DATASET,report_content
                 raw=frappe.db.get_value(DATASET,self.source_dataset,['data_json','data_digest'],as_dict=True)
