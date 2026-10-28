@@ -1,5 +1,5 @@
 import unittest
-from rehab.patient_portal_rules import allowed_request,contact_change,expiry,consent,digest,POLICY,page,own_followup_answers
+from rehab.patient_portal_rules import allowed_request,contact_change,expiry,consent,digest,POLICY,page,own_followup_answers,received_days
 
 class PatientPortalRules(unittest.TestCase):
     def test_scopes_do_not_include_clinical_mutation(self):
@@ -28,6 +28,10 @@ class PatientPortalRules(unittest.TestCase):
         for v in [True,0,-1,'1.5',1.5,'01',10001,None]:
             with self.assertRaises(ValueError):page(v)
     def test_page_accepts_transport_integer(self):self.assertEqual(page('2'),2)
+    def test_received_days_validates_window(self):
+        self.assertEqual(received_days('7'),7)
+        for v in (True,0,31,1.5,'01','',None):
+            with self.subTest(v=v),self.assertRaises(ValueError):received_days(v)
     def test_portal_can_use_own_read_api(self):
         for method in ('get_dashboard','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail','get_followup_detail'):
             self.assertTrue(allowed_request('/api/method/rehab.patient_portal_api.'+method))

@@ -83,3 +83,11 @@ def own_followup_answers(doc, task_name, plan_name):
         return None
     return dict(performed_at=value['performed_at'], submitted_at=str(doc.get('submitted_at')),
                 answers=[dict(question=row['label'], kind=row['kind'], answer=value['answers'][row['key']]) for row in schema])
+
+
+def received_days(value):
+    if isinstance(value,bool):raise ValueError('查询天数须为1至30的整数。')
+    try:n=int(value)
+    except (TypeError,ValueError):raise ValueError('查询天数须为1至30的整数。') from None
+    if str(n)!=str(value) or not 1<=n<=30:raise ValueError('查询天数须为1至30的整数。')
+    return n

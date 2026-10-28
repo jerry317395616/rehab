@@ -1,5 +1,6 @@
 """Own-patient projections and explicit, revocable hospital-issued delegation."""
 from contextlib import contextmanager
+from datetime import timedelta
 import json
 import frappe
 from frappe.utils import now_datetime,today,getdate,get_system_timezone
@@ -11,7 +12,7 @@ from rehab.protocol_api import checked,actor_lock,request_key,version
 from rehab.protocol_permissions import fields_allowed
 from rehab.screening_api import atomic
 from rehab.screening_rules import screening_operation
-from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,text,consent,expiry,contact_change,page
+from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,text,consent,expiry,contact_change,page,received_days
 from rehab.patient_portal_permissions import portal_account,clinician,native_scope,permission
 
 AFIELDS=['name','patient','company','portal_user','care_contact','expires_on','status','granted_by','granted_at','identity_reference','consent_json','consent_digest','consented_at','revoked_by','revoked_at','revoke_reason','modified']
@@ -196,6 +197,40 @@ def staff_message_grant(name,lock=False):
     # access; these source field levels still apply to their delegated copies.
     if not grant_projection_allowed({'patient','company','care_contact','portal_user','status','expires_on'}):deny()
     return grant
+
+@frappe.whitelist(methods=['POST'])
+def get_received_messages(company,days=7,page_number=1):
+    """Recent actual messages addressed to the current clinical team member."""
+    if not clinician() or not frappe.has_permission(MESSAGE,'read'):deny()
+    required={'access','patient','company','direction','sender','recipient','sent_at','body','body_digest'}
+    if not fields_allowed(MESSAGE,required):deny('患者留言原始字段的当前读取权限不足。')
+    company=checked(text,company,'机构');p=checked(page,page_number)
+    if not _visible_link('Company',company):deny()
+    n=checked(received_days,days)
+    now=now_datetime();start=now-timedelta(days=n);user=frappe.session.user
+    rows=frappe.get_list(MESSAGE,filters={'company':company,'recipient':user,'direction':'Patient','sent_at':['between',[start,now]]},
+        fields=['name'],order_by='sent_at desc,name desc',limit_page_length=2001)
+    if len(rows)>2000:frappe.throw('当前时间范围的留言超过完整核验上限，请缩短查询天数。')
+    visible=[];grants={}
+    for row in rows:
+        if not _visible_link(MESSAGE,row.name,user):continue
+        doc=frappe.get_doc(MESSAGE,row.name)
+        if doc.access not in grants:
+            try:
+                grant=staff_message_grant(doc.access);live(grant,True);grants[doc.access]=grant
+            except (frappe.PermissionError,frappe.DoesNotExistError):grants[doc.access]=None
+        grant=grants[doc.access]
+        if grant is None:continue
+        if (doc.company!=company or doc.patient!=grant.patient or doc.company!=grant.company or
+            doc.sender!=grant.portal_user or doc.recipient!=user or doc.direction!='Patient'):
+            frappe.throw('患者留言来源关联不一致，请联系管理员核对。')
+        if digest(doc.body)!=doc.body_digest:frappe.throw('患者留言归档摘要不一致，请联系管理员核对。')
+        visible.append(dict(name=doc.name,access=grant.name,patient=grant.patient,
+            patient_name=frappe.db.get_value('Patient',grant.patient,'patient_name'),sent_at=doc.sent_at,body=doc.body))
+    offset=(p-1)*20
+    return dict(messages=visible[offset:offset+20],page=p,has_more=len(visible)>offset+20,
+        days=n,as_of=str(now),external_notifications_sent=False)
+
 
 @frappe.whitelist(methods=['POST'])
 @rate_limit(limit=12,seconds=60,user_based=True,ip_based=False)
