@@ -18,10 +18,12 @@ class AssessmentPermissionTests(unittest.TestCase):
                       "auditor": ["Rehab Auditor"], "stranger": ["Rehab Physician"], "Guest": ["Guest"]}
         self.allowed = {("Patient", "PATIENT"), ("Company", "COMPANY")}
         self.list_calls, self.document_calls = [], []
+        self.field_levels = {}
         self.frappe = types.ModuleType("frappe")
         self.frappe.session = types.SimpleNamespace(user="doctor")
         self.frappe.PermissionError = PermissionError
         self.frappe.get_roles = lambda user=None: self.roles.get(user or self.frappe.session.user, [])
+        self.frappe.get_meta = lambda dt: types.SimpleNamespace(get_permlevel_access=lambda **kw:[0],get_field=lambda k:types.SimpleNamespace(permlevel=self.field_levels.get((dt,k),0)))
         self.frappe.get_doc = lambda doctype, name: Record(name=name, doctype=doctype)
         self.frappe.whitelist = lambda **kw: lambda function: function
         self.frappe.db = types.SimpleNamespace(escape=lambda value: "'" + value.replace("'", "''") + "'")
@@ -95,6 +97,15 @@ class AssessmentPermissionTests(unittest.TestCase):
             self.assertIn(".company in (select name from `Company`", query)
             self.assertNotIn(".assigned_to=", query)
             self.assertIn("visible_to_" + user, query)
+
+    def test_v2_snapshot_cannot_bypass_child_criteria_field_revocation(self):
+        self.doc['score_algorithm']='sum-options-integer-v2'
+        self.assertTrue(self.api.task_permission(self.doc,'read',user='therapist'))
+        self.field_levels['Rehab Assessment Score','allowed_scores_json']=9
+        self.assertFalse(self.api.task_permission(self.doc,'read',user='therapist'))
+        self.assertIn("score_algorithm,'')!='sum-options-integer-v2'",self.api.task_query('therapist'))
+        self.doc['score_algorithm']='sum-integer-v1'
+        self.assertTrue(self.api.task_permission(self.doc,'read',user='therapist'))
 
     def test_ordinary_query_requires_assignment_as_well_as_links(self):
         query = self.api.task_query("therapist")

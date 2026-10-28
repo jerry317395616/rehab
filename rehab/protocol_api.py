@@ -98,9 +98,10 @@ def version(doc, expected):
 def template_info(name):
     if not _visible_link('Patient Assessment Template', name):
         deny('您没有所选量表的读取权限。')
-    snapshot = checked(build_snapshot, frappe.get_doc('Patient Assessment Template', name).as_dict())
-    return dict(name=name, template_digest=digest(snapshot), total_min=snapshot['scale_min'] * len(snapshot['parameters']),
-                total_max=snapshot['scale_max'] * len(snapshot['parameters']))
+    from rehab.assessment_profile_sources import source,resolved_snapshot
+    snapshot = checked(resolved_snapshot, source(name))
+    return dict(name=name, template_digest=digest(snapshot), total_min=sum(r['minimum_score'] for r in snapshot['parameters']),
+                total_max=sum(r['maximum_score'] for r in snapshot['parameters']))
 
 
 def validate_links(value, check_rule=True):
@@ -150,18 +151,21 @@ def get_options(company=None):
     access()
     if company and not _visible_link('Company', company):
         deny()
-    templates = []
+    templates = [];unavailable_templates=[]
     for row in frappe.get_list('Patient Assessment Template', fields=['name'], limit_page_length=500):
+        messages=list(getattr(frappe.local,'message_log',None) or [])
         try:
             templates.append(template_info(row.name))
-        except frappe.ValidationError:
+        except frappe.PermissionError:raise
+        except frappe.ValidationError as error:
+            frappe.local.message_log=messages;unavailable_templates.append(dict(name=row.name,reason=str(error)))
             continue
     reviewers = []
     if company and can_write():
         for row in frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name'], limit_page_length=5000):
             if reviewer(row.name) and _visible_link('Company', company, row.name):
                 reviewers.append(row)
-    return dict(companies=frappe.get_list('Company', fields=['name'], limit_page_length=500), templates=templates,
+    return dict(companies=frappe.get_list('Company', fields=['name'], limit_page_length=500), templates=templates,unavailable_templates=unavailable_templates,
                 therapies=frappe.get_list('Therapy Type', filters={'disabled': 0}, fields=['name'], limit_page_length=500),
                 reviewers=reviewers, can_create=can_write(), can_apply=can_apply())
 
@@ -297,6 +301,10 @@ def source_result(name, patient=None, company=None, lock=False):
     if patient and value['patient'] != patient or company and value['company'] != company:
         frappe.throw('来源评估的患者或机构不一致。')
     snapshot = snapshot_from_task(value)
+    from rehab.assessment_profile_rules import ALGORITHM as OPTIONS,PROFILE
+    if snapshot['algorithm']==OPTIONS:
+        frozen=snapshot['scoring_profile'];current=frappe.db.get_value(PROFILE,frozen['definition'],['status','content_digest'],as_dict=True)
+        if not current or current.status not in ('Published','Superseded') or current.content_digest!=frozen['content_digest']:frappe.throw('来源评估的评分规则已停用或不一致，不能用于新的治疗方案推荐；原始评估仍保留。')
     answers = [{k: r.get(k) for k in ('idx', 'answered', 'score')} for r in value['responses']]
     _, total = checked(score_responses, snapshot, answers, complete=True)
     if digest(snapshot) != value['template_digest'] or total != value['total_score']:

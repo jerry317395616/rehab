@@ -8,7 +8,7 @@ from rehab.quality_case_rules import PURPOSES
 MAP='Rehab Quality Scale Map'
 EVENT='Rehab Quality Scale Event'
 TEMPLATE='Patient Assessment Template'
-TEMPLATE_FIELDS={'scale_min','scale_max','assessment_description','parameters'}
+TEMPLATE_FIELDS={'scale_min','scale_max','assessment_description','parameters','rehab_scoring_profile_json'}
 
 
 def normalize(value):
@@ -38,9 +38,11 @@ def normalize(value):
         basis=text(value['basis'],'量表适用范围及临床依据',4000),purposes=sorted(purposes,key=lambda r:r['purpose']),adl=adl)
     if 'template_snapshot' in value:
         raw=value['template_snapshot']
-        try:rebuilt=build_snapshot(dict(name=out['template'],assessment_description=raw['description'],scale_min=raw['scale_min'],scale_max=raw['scale_max'],parameters=[dict(assessment_parameter=r['parameter']) for r in raw['parameters']]))
+        try:
+            from rehab.assessment_profile_rules import frozen_snapshot
+            rebuilt=frozen_snapshot(raw)
         except (KeyError,TypeError):raise ValueError('量表版本快照无效。')
-        if rebuilt!=raw or digest(raw)!=value['template_digest']:raise ValueError('量表版本与摘要不一致。')
+        if rebuilt!=raw or rebuilt['template']!=out['template'] or digest(raw)!=value['template_digest']:raise ValueError('量表版本与摘要不一致。')
         out.update(template_snapshot=rebuilt,template_digest=value['template_digest'])
     return out
 

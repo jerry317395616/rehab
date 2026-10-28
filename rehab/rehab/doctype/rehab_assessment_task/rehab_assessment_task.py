@@ -8,7 +8,7 @@ IMMUTABLE_FIELDS = ("patient", "patient_name", "company", "department", "care_se
     "assessment_template", "stage", "due_date", "assigned_to", "assigned_role", "assigned_by",
     "remarks", "template_name_snapshot", "template_description", "template_digest", "score_algorithm", "scale_min", "scale_max",
     "request_key", "request_payload_digest", "assignment_index", "assignment_key",
-    "inpatient_record", "patient_encounter", "context_schema")
+    "inpatient_record", "patient_encounter", "context_schema", "scoring_profile_json")
 
 
 class RehabAssessmentTask(Document):
@@ -57,8 +57,12 @@ class RehabAssessmentTask(Document):
         from rehab.assessment_context import validate_document
         validate_document(self, operation)
         snapshot = snapshot_from_task(self)
-        if self.score_algorithm != ALGORITHM or digest(snapshot) != self.template_digest:
+        from rehab.assessment_profile_rules import ALGORITHM as OPTIONS,frozen_snapshot
+        if self.score_algorithm not in (ALGORITHM,OPTIONS) or digest(snapshot) != self.template_digest:
             frappe.throw("评估量表快照校验失败。")
+        if self.score_algorithm==OPTIONS:
+            try:frozen_snapshot(snapshot)
+            except ValueError as error:frappe.throw(str(error))
         if self.signature_status != "Not Connected" or self.signature_verified:
             frappe.throw("CA 接口尚未接通，不能标记签章已验证。", frappe.PermissionError)
         responses = [{"idx": row.idx, "answered": row.answered,

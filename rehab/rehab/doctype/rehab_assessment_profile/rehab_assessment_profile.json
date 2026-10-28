@@ -1,0 +1,158 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assessment Profile",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "template",
+  "title",
+  "version",
+  "version_key",
+  "status",
+  "created_by",
+  "reviewer",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "content_json",
+  "content_digest",
+  "active_key",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "template",
+   "label": "原生评估量表",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "Patient Assessment Template",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "评分规则名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "version",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本唯一标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "Pending Review\nPublished\nRejected\nWithdrawn\nSuperseded",
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "制定人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定独立审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "实际审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "实际审核或停用依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "冻结评分定义",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "定义摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "当前生效标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

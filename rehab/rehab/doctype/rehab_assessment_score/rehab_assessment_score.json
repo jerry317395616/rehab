@@ -11,7 +11,8 @@
   "minimum_score",
   "maximum_score",
   "answered",
-  "score"
+  "score",
+  "allowed_scores_json"
  ],
  "fields": [
   {
@@ -54,6 +55,16 @@
    "fieldtype": "Int",
    "read_only": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "allowed_scores_json",
+   "label": "派工时有效分值及说明",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "no_copy": 1
   }
  ],
  "permissions": []

@@ -1,0 +1,72 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assessment Profile Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "profile",
+  "actor",
+  "event_time",
+  "action",
+  "reason",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "profile",
+   "label": "原评分版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "Rehab Assessment Profile",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "实际依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "定义摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

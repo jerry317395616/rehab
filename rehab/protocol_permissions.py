@@ -12,7 +12,7 @@ ORDER_FIELDS = {'patient', 'company', 'care_setting', 'clinical_department', 'th
 ASSIGNMENT_FIELDS = {'patient', 'company', 'care_setting', 'department', 'assessment_template', 'template_digest',
                      'stage', 'assigned_role', 'assigned_to', 'due_date'}
 SOURCE_FIELDS = {'patient', 'company', 'assessment_template', 'template_digest', 'total_score', 'status', 'submitted_at',
-                 'responses', 'scale_min', 'scale_max', 'template_name_snapshot', 'template_description', 'score_algorithm'}
+                 'responses', 'scale_min', 'scale_max', 'template_name_snapshot', 'template_description', 'score_algorithm', 'scoring_profile_json'}
 
 
 def fields_allowed(doctype, fields, user=None):

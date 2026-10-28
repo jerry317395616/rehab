@@ -18,8 +18,8 @@ LIST_FIELDS = ["name", "patient", "patient_name", "company", "department", "asse
 PUBLIC_FIELDS = (*LIST_FIELDS, "doctype", "creation", "owner", "modified_by", "care_setting", "remarks",
     "template_name_snapshot", "template_description", "score_algorithm", "scale_min", "scale_max", "conclusion", "recommendations",
     "submitted_by", "submitted_at", "signature_status", "signature_verified", "cancel_reason", "cancelled_by",
-    "cancelled_at", "inpatient_record", "patient_encounter", "assessed_at", "context_schema")
-SCORE_FIELDS = ("idx", "parameter", "description", "minimum_score", "maximum_score", "answered", "score")
+    "cancelled_at", "inpatient_record", "patient_encounter", "assessed_at", "context_schema", "scoring_profile_json")
+SCORE_FIELDS = ("idx", "parameter", "description", "minimum_score", "maximum_score", "answered", "score", "allowed_scores_json")
 
 
 def _deny(message="您没有该评估任务的操作权限。"):
@@ -59,6 +59,15 @@ def _query_for(doctype, user):
     return query.get_sql()
 
 
+def _scoring_fields_allowed(user=None):
+    user=user or frappe.session.user
+    if user=='Administrator':return True
+    meta=frappe.get_meta(TASK);levels=set(meta.get_permlevel_access(permission_type='read',user=user))
+    parent={'scoring_profile_json','score_algorithm','scale_min','scale_max','template_digest','template_description','responses'}
+    child=frappe.get_meta('Rehab Assessment Score')
+    return all(meta.get_field(k) and meta.get_field(k).permlevel in levels for k in parent) and all(child.get_field(k) and child.get_field(k).permlevel in levels for k in SCORE_FIELDS if k!='idx')
+
+
 def task_query(user=None):
     user = user or frappe.session.user
     if user == "Guest":
@@ -71,6 +80,7 @@ def task_query(user=None):
                    f"`tab{TASK}`.company in ({_query_for('Company', user)})"]
     except frappe.PermissionError:
         return "1=0"
+    if not _scoring_fields_allowed(user):clauses.append("coalesce(`tabRehab Assessment Task`.score_algorithm,'')!='sum-options-integer-v2'")
     if not is_manager(user) and "Rehab Auditor" not in roles:
         escaped = frappe.db.escape(user)
         clauses.append(f"(`tab{TASK}`.assigned_by={escaped} or `tab{TASK}`.assigned_to={escaped})")
@@ -85,6 +95,7 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     roles = set(frappe.get_roles(user))
     if not (is_manager(user) or roles.intersection(READ_ROLES)):
         return False
+    if doc.get('score_algorithm')=='sum-options-integer-v2' and not _scoring_fields_allowed(user):return False
     if not _visible_link("Patient", doc.get("patient"), user) or not _visible_link("Company", doc.get("company"), user):
         return False
     if action in ("write", "submit"):
@@ -116,11 +127,16 @@ def _capabilities(doc):
 
 def _public_task(doc):
     # Future custom fields are never implicitly exposed by this clinical API.
+    if doc.get('score_algorithm')=='sum-options-integer-v2' and not _scoring_fields_allowed():_deny('当前账号不能读取本评估的全部冻结评分规则。')
     doc.apply_fieldlevel_read_permissions()
     values = doc.as_dict()
     result = {field: values[field] for field in PUBLIC_FIELDS if field in values}
     result["responses"] = [{field: row[field] for field in SCORE_FIELDS if field in row}
                            for row in values.get("responses", [])]
+    from rehab.assessment_profile_rules import ALGORITHM as OPTIONS
+    if result.get('score_algorithm')!=OPTIONS:
+        result.pop('scoring_profile_json',None)
+        for row in result['responses']:row.pop('allowed_scores_json',None)
     # Frappe Int columns may store zero for SQL NULL. The explicit answered
     # flag is authoritative; publish an unanswered value as null, never 0 points.
     for row in result['responses']:
@@ -195,12 +211,16 @@ def get_assignment_options(patient):
     if not _can_assign():
         _deny("只有康复管理者或康复医生可以分派评估。")
     _check_links(patient)
-    templates = []
+    templates = [];unavailable_templates=[]
     for row in frappe.get_list("Patient Assessment Template", fields=["name"], limit_page_length=500):
-        template = frappe.get_doc("Patient Assessment Template", row.name)
+        from rehab.assessment_profile_sources import source,resolved_snapshot
+        template = source(row.name)
+        messages=list(getattr(frappe.local,'message_log',None) or [])
         try:
-            snapshot = build_snapshot(template.as_dict())
-        except ValueError:
+            snapshot = resolved_snapshot(template)
+        except frappe.PermissionError:raise
+        except (ValueError,frappe.ValidationError) as error:
+            frappe.local.message_log=messages;unavailable_templates.append(dict(name=row.name,reason=str(error)))
             continue
         templates.append({"name": row.name, "parameter_count": len(snapshot["parameters"]),
                           "scale_min": snapshot["scale_min"], "scale_max": snapshot["scale_max"]})
@@ -218,7 +238,7 @@ def get_assignment_options(patient):
             if role in roles:
                 assignees.append({"name": row.name, "full_name": row.full_name, "role": role})
     departments = frappe.get_list("Medical Department", fields=["name"], limit_page_length=500)
-    return {"templates": templates, "assignees": assignees, "companies": companies,
+    return {"templates": templates, "unavailable_templates":unavailable_templates,"assignees": assignees, "companies": companies,
             "departments": departments, "can_assign": True}
 
 
@@ -289,9 +309,10 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
         _assignee(assignment["assignee"], assignment["role"], patient, company)
         validate_binding(patient, company, care_setting, inpatient_record, patient_encounter,
                          user=assignment['assignee'], assigning=True)
-        template = frappe.get_doc("Patient Assessment Template", assignment["template"])
-        template.check_permission("read")
-        snapshot = _rule(build_snapshot, template.as_dict())
+        from rehab.assessment_profile_sources import source,resolved_snapshot
+        template = source(assignment["template"],lock=True)
+        snapshot = _rule(resolved_snapshot, template)
+        if snapshot['algorithm']=='sum-options-integer-v2' and not _scoring_fields_allowed(assignment['assignee']):_deny('指定执行人缺少冻结评分字段权限，不能分派该逐项评分量表。')
         episode_clause = ''
         episode_args = []
         if inpatient_record:
@@ -322,11 +343,12 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
                     "assigned_by": frappe.session.user, "status": "Assigned", "total_score": 0,
                     "template_name_snapshot": snapshot["template"],
                     "template_description": snapshot["description"], "score_algorithm": snapshot["algorithm"],
+                    "scoring_profile_json": json.dumps(snapshot['scoring_profile'],ensure_ascii=False,sort_keys=True,separators=(',',':')) if 'scoring_profile' in snapshot else None,
                     "scale_min": snapshot["scale_min"], "scale_max": snapshot["scale_max"],
                     "template_digest": digest(snapshot), "signature_status": "Not Connected", "signature_verified": 0,
                     "request_key": request_key, "request_payload_digest": payload_digest,
                     "assignment_index": index, "assignment_key": digest({"request": request_key, "index": index}),
-                    "responses": [{**row, "answered": 0, "score": None} for row in snapshot["parameters"]]})
+                    "responses": [{**{k:v for k,v in row.items() if k!='allowed_scores'}, **({'allowed_scores_json':json.dumps(row['allowed_scores'],ensure_ascii=False,sort_keys=True,separators=(',',':'))} if 'allowed_scores' in row else {}), "answered": 0, "score": None} for row in snapshot["parameters"]]})
                 task.insert(ignore_permissions=True)
                 tasks.append(_public_task(task))
     except Exception:

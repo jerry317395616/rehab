@@ -15,7 +15,7 @@ def assessment_allowed(user=None):
     if not fields_allowed('Rehab Assessment Task',ASSESSMENT_FIELDS,user):return False
     if user=='Administrator':return True
     levels=set(frappe.get_meta('Rehab Assessment Task').get_permlevel_access(permission_type='read',user=user))
-    return all(frappe.get_meta('Rehab Assessment Score').get_field(k).permlevel in levels for k in ('parameter','answered','score','minimum_score','maximum_score','description'))
+    return all(frappe.get_meta('Rehab Assessment Score').get_field(k).permlevel in levels for k in ('parameter','answered','score','minimum_score','maximum_score','description','allowed_scores_json'))
 
 def episode(name,lock=False):
     if not allowed() or not _visible_link('Inpatient Record',name):frappe.throw('缺少住院来源或其字段的当前读取权限。',frappe.PermissionError)

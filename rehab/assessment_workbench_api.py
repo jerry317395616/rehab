@@ -9,7 +9,7 @@ PAGE_SIZE = 20
 QUEUE_FIELDS = {'patient', 'patient_name', 'company', 'department', 'assigned_to', 'assigned_by',
                 'assessment_template', 'stage', 'due_date', 'status', 'docstatus', 'submitted_at'}
 DETAIL_FIELDS = {*QUEUE_FIELDS, 'responses', 'template_digest', 'total_score', 'conclusion',
-                 'recommendations', 'inpatient_record', 'patient_encounter', 'assessed_at'}
+                 'recommendations', 'inpatient_record', 'patient_encounter', 'assessed_at','scoring_profile_json'}
 
 
 def allowed(dt, fields):

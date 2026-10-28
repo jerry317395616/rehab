@@ -12,7 +12,7 @@ from rehab.treatment_signing_sources import TASK_FIELDS, scope as treatment_scop
 # Rehab Order is not submittable: native get_permitted_fields deliberately omits
 # its framework docstatus column. It is checked internally, never projected.
 ORDER_FIELDS = {'patient', 'company', 'therapy_type', 'sessions_planned', 'start_date', 'end_date', 'frequency', 'prescription_json', 'clinical_notes', 'order_digest', 'reviewed_at', 'status'}
-ASSESSMENT_FIELDS = {'patient', 'company', 'template_name_snapshot', 'stage', 'due_date', 'submitted_at', 'status', 'docstatus', 'responses', 'total_score', 'conclusion', 'recommendations'}
+ASSESSMENT_FIELDS = {'patient', 'company', 'template_name_snapshot', 'stage', 'due_date', 'submitted_at', 'status', 'docstatus', 'responses', 'total_score', 'conclusion', 'recommendations','score_algorithm','scoring_profile_json'}
 FIELDS = {'Rehab Order': ORDER_FIELDS, 'Rehab Assessment Task': ASSESSMENT_FIELDS, 'Rehab Treatment Task': TASK_FIELDS}
 
 
@@ -38,7 +38,7 @@ def field_scope(doctype, user):
         return False
     if doctype == 'Rehab Assessment Task' and user != 'Administrator':
         levels = set(frappe.get_meta(doctype).get_permlevel_access(permission_type='read', user=user))
-        if any(frappe.get_meta('Rehab Assessment Score').get_field(k).permlevel not in levels for k in ('parameter', 'description', 'answered', 'score', 'minimum_score', 'maximum_score')):
+        if any(frappe.get_meta('Rehab Assessment Score').get_field(k).permlevel not in levels for k in ('parameter', 'description', 'answered', 'score', 'minimum_score', 'maximum_score','allowed_scores_json')):
             return False
     return True
 
@@ -62,7 +62,7 @@ def source(doctype, name, user, lock=False, ready=True):
         elif doctype == 'Rehab Assessment Task':
             if ready and (doc.docstatus != 1 or doc.status != 'Completed'):
                 frappe.throw('评估多方签署须绑定已完成归档的评估。')
-            keys = ASSESSMENT_FIELDS - {'status', 'docstatus', 'responses'}
+            keys = ASSESSMENT_FIELDS - {'status', 'docstatus', 'responses','score_algorithm','scoring_profile_json'}
         else:
             if ready and (doc.docstatus != 0 or doc.status != 'Completed'):
                 frappe.throw('治疗签署须绑定已完成的治疗任务。')
@@ -71,6 +71,16 @@ def source(doctype, name, user, lock=False, ready=True):
         snapshot.update(doctype=doctype, name=doc.name)
         if doctype == 'Rehab Assessment Task':
             snapshot['responses'] = [{k: row.get(k) for k in ('parameter', 'description', 'answered', 'score', 'minimum_score', 'maximum_score')} for row in doc.responses]
+            from rehab.assessment_profile_rules import ALGORITHM as OPTIONS,score_options
+            if doc.score_algorithm==OPTIONS:
+                from rehab.assessment_rules import snapshot_from_task,score_responses,digest
+                template=snapshot_from_task(doc);answers=[dict(idx=r.idx,answered=r.answered,score=r.score if r.answered else None) for r in doc.responses]
+                _,total=score_responses(template,answers,complete=ready)
+                if digest(template)!=doc.template_digest or total!=doc.total_score:frappe.throw('评估评分版本或计分不一致。')
+                snapshot['scoring_profile_digest']=digest(template['scoring_profile'])
+                for row,original in zip(snapshot['responses'],doc.responses):
+                    choices=score_options(original)
+                    if choices:row['score_label']=next((c['label'] for c in choices if c['score']==row['score']),'未作答')
         return doc, snapshot
 
 

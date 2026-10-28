@@ -33,7 +33,8 @@ def template_snapshot(name,lock=False):
         frappe.db.sql('select name from `tabPatient Assessment Template` where name=%s for update nowait',(name,))
         child=frappe.get_meta(TEMPLATE).get_field('parameters').options
         frappe.db.sql(f"select name from `tab{child}` where parent=%s and parenttype=%s and parentfield='parameters' for update nowait",(name,TEMPLATE))
-    return checked(build_snapshot,frappe.get_doc(TEMPLATE,name,for_update=lock).as_dict())
+    from rehab.assessment_profile_sources import resolved_snapshot
+    return checked(resolved_snapshot,frappe.get_doc(TEMPLATE,name,for_update=lock))
 
 def template_current(doc,lock=False):
     try:return digest(template_snapshot(doc.template,lock))==json.loads(doc.definition_json)['template_digest']

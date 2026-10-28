@@ -123,13 +123,13 @@ def assessments_unchanged(metric,event):
     fields=['name','patient','company','department','stage','inpatient_record','patient_encounter','care_setting',
         'status','docstatus','assessed_at','submitted_at','assessment_template','template_name_snapshot',
         'template_description','score_algorithm','scale_min','scale_max','template_digest','total_score',
-        'conclusion','recommendations']
+        'conclusion','recommendations','scoring_profile_json']
     for i in range(0,len(names),50):
         chunk=names[i:i+50]
         tasks=frappe.get_all('Rehab Assessment Task',filters={'name':['in',chunk]},fields=fields,limit_page_length=0)
         if len(tasks)!=len(chunk):return False
         scores=frappe.get_all('Rehab Assessment Score',filters={'parent':['in',chunk],'parenttype':'Rehab Assessment Task','parentfield':'responses'},
-            fields=['parent','idx','parameter','description','minimum_score','maximum_score','answered','score'],
+            fields=['parent','idx','parameter','description','minimum_score','maximum_score','answered','score','allowed_scores_json'],
             order_by='parent asc,idx asc',limit_page_length=25001)
         if len(scores)>25000:return False
         by_parent={name:[] for name in chunk}

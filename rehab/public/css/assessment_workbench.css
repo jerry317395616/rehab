@@ -217,3 +217,4 @@
 [data-theme=dark] .aw-mini-task[aria-pressed=true] { background:#2a4541; }
 [data-theme=dark] .aw-score-choice[aria-checked=true] { background:#21453d; color:#c1eee0; }
 [data-theme=dark] .aw-count { background:#2a414b; color:#c0d9e5; }
+.aw-score-choice-labeled { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }

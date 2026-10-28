@@ -37,6 +37,7 @@ def after_migrate():
 def setup():
     ensure_roles()
     ensure_order_links()
+    ensure_assessment_scoring()
     ensure_master_permissions()
     ensure_equipment_indexes()
     from rehab.patient_search import configure
@@ -104,6 +105,16 @@ def ensure_roles():
             frappe.get_doc(
                 {"doctype": "Role", "role_name": role, "desk_access": 1}
             ).insert(ignore_permissions=True)
+
+
+def ensure_assessment_scoring():
+    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+    from rehab.assessment_profile_rules import NATIVE_FIELD
+    dt='Patient Assessment Template';field=frappe.get_meta(dt).get_field(NATIVE_FIELD)
+    if field:
+        if field.fieldtype!='Code' or field.options!='JSON' or not field.read_only or not field.no_copy:frappe.throw('原生量表的康复评分扩展字段存在冲突，请保留原配置并核对。')
+        return
+    create_custom_fields({dt:[dict(fieldname=NATIVE_FIELD,label='康复已审核逐项评分',fieldtype='Code',options='JSON',read_only=1,no_copy=1,hidden=1,ignore_xss_filter=1,insert_after='parameters',description='由康复量表规则的独立审核流程维护；不回填旧评估。')]},update=False)
 
 
 def ensure_order_links():

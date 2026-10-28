@@ -45,7 +45,7 @@ def integer(value, label="评分"):
     return value
 
 
-def build_snapshot(template):
+def base_snapshot(template):
     minimum = integer(template.get("scale_min"), "量表最低分")
     maximum = integer(template.get("scale_max"), "量表最高分")
     if minimum > maximum:
@@ -64,16 +64,29 @@ def build_snapshot(template):
             "algorithm": ALGORITHM, "scale_min": minimum, "scale_max": maximum, "parameters": rows}
 
 
+def build_snapshot(template):
+    base=base_snapshot(template)
+    from rehab.assessment_profile_rules import NATIVE_FIELD,apply_profile
+    return apply_profile(base,template[NATIVE_FIELD]) if template.get(NATIVE_FIELD) else base
+
+
 def snapshot_from_task(task):
-    return {"template": task.get("template_name_snapshot") or task.get("assessment_template"),
+    result = {"template": task.get("template_name_snapshot") or task.get("assessment_template"),
             "description": task.get("template_description") or "",
             "algorithm": task.get("score_algorithm"), "scale_min": task.get("scale_min"),
             "scale_max": task.get("scale_max"), "parameters": [
                 {key: row.get(key) for key in ("idx", "parameter", "description", "minimum_score", "maximum_score")}
                 for row in task.get("responses") or []]}
+    from rehab.assessment_profile_rules import ALGORITHM as OPTIONS,profile,score_options
+    if task.get('score_algorithm')==OPTIONS:
+        result['scoring_profile']=profile(task.get('scoring_profile_json'))
+        for out,row in zip(result['parameters'],task.get('responses') or []):out['allowed_scores']=score_options(row)
+    return result
 
 
 def score_responses(snapshot, responses, complete=False):
+    from rehab.assessment_profile_rules import ALGORITHM as OPTIONS,frozen_snapshot
+    if snapshot.get('algorithm')==OPTIONS:frozen_snapshot(snapshot)
     parameters = snapshot["parameters"]
     if not isinstance(responses, list) or len(responses) != len(parameters):
         raise ValueError("必须提供量表的全部评分项目，未填写项请标记为未答。")
@@ -104,6 +117,8 @@ def score_responses(snapshot, responses, complete=False):
         if response["answered"]:
             if not parameter["minimum_score"] <= response["score"] <= parameter["maximum_score"]:
                 raise ValueError(f"第 {parameter['idx']} 项评分不在量表范围内。")
+            if parameter.get('allowed_scores') and response['score'] not in {o['score'] for o in parameter['allowed_scores']}:
+                raise ValueError(f"第 {parameter['idx']} 项必须选择审核版本规定的有效分值。")
             total += response["score"]
         ordered.append(response)
     return ordered, total

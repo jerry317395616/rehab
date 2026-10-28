@@ -46,7 +46,8 @@
   "request_key",
   "request_payload_digest",
   "assignment_index",
-  "assignment_key"
+  "assignment_key",
+  "scoring_profile_json"
  ],
  "fields": [
   {
@@ -334,6 +335,16 @@
    "label": "评估就诊信息版本",
    "fieldtype": "Data",
    "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "scoring_profile_json",
+   "label": "派工时审核评分版本",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON",
    "hidden": 1,
    "no_copy": 1
   }

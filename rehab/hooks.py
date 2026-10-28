@@ -237,6 +237,9 @@ doctype_js.update({name:'public/js/quality_diagnosis_forms.js' for name in ('Reh
 
 permission_query_conditions.update({'Rehab Quality Scale Map':'rehab.quality_scale_permissions.query','Rehab Quality Scale Event':'rehab.quality_scale_permissions.event_query'})
 has_permission.update({name:'rehab.quality_scale_permissions.permission' for name in ('Rehab Quality Scale Map','Rehab Quality Scale Event')})
+permission_query_conditions.update({name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Assessment Profile','Rehab Assessment Profile Event')})
+has_permission.update({name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Assessment Profile','Rehab Assessment Profile Event')})
+doc_events['Patient Assessment Template']={'before_validate':'rehab.assessment_profile_sources.native_guard','before_rename':'rehab.assessment_profile_sources.prevent_template_rename'}
 doctype_js.update({name:'public/js/quality_scale_forms.js' for name in ('Rehab Quality Scale Map','Rehab Quality Scale Event')})
 
 permission_query_conditions['Rehab Quality Case Batch']='rehab.quality_case_batch_permissions.query'

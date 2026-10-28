@@ -148,6 +148,8 @@ def _assessment_detail(grant,name):
         if digest(snapshot)!=doc.template_digest or total!=doc.total_score:frappe.throw('归档量表版本或总分不一致，请联系医院核对。')
         items=[dict(idx=param['idx'],parameter=param['parameter'],minimum_score=param['minimum_score'],maximum_score=param['maximum_score'],score=answer['score'])
             for param,answer in zip(snapshot['parameters'],ordered)]
+        for item,param in zip(items,snapshot['parameters']):
+            if param.get('allowed_scores'):item['selected_label']=next(c['label'] for c in param['allowed_scores'] if c['score']==item['score'])
         value=dict(name=doc.name,template=doc.template_name_snapshot or doc.assessment_template,template_digest=doc.template_digest,
             stage=doc.stage,submitted_at=str(doc.submitted_at),assessed_at=str(doc.get('assessed_at') or ''),episode_kind=context['kind'],timezone=get_system_timezone(),total_score=total,items=items,
             notice='以下为本人已归档评估原始评分；实际时间未登记时不以归档时间代替。分数不自动解释为疗效或诊断，签章状态请向医院核对。')

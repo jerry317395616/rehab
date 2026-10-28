@@ -112,9 +112,9 @@ class InstallationTests(unittest.TestCase):
         self.installer.after_install()
         first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates))
         self.installer.after_migrate()
-        self.assertEqual(first, (8, 30, 1, 30))
+        self.assertEqual(first, (8, 30, 2, 30))
         self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates)))
-        self.assertEqual(len(self.fields), 4)
+        self.assertEqual(len(self.fields), 5)
 
     def test_patient_role_cannot_inherit_desk_or_clinical_permissions(self):
         self.installer.after_install()

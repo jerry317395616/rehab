@@ -11,7 +11,7 @@
       this.page_number = 1; this.view = 'pending'; this.selected_task = ''; this.expandedPatient = '';
       this.revision = 0; this.savedRevision = 0; this.dirty = false; this.pending = false;
       this.scope = frappe.user_roles.some(r => ['Rehab Manager','Rehab Physician','Rehab Auditor','System Manager'].includes(r)) ? 'visible' : 'mine';
-      this.build(); this.page.set_secondary_action('刷新', () => this.refresh(), 'refresh');
+      this.build(); this.page.add_inner_button('量表与逐项评分规则',()=>frappe.set_route('rehab-assessment-library')); this.page.set_secondary_action('刷新', () => this.refresh(), 'refresh');
       window.addEventListener('beforeunload', e => { if (this.dirty || this.savePromise) { e.preventDefault(); e.returnValue = ''; } });
       frappe.router.on('change', () => {
         if (!frappe.get_route().includes('rehab-assessments')) {
@@ -179,25 +179,28 @@
       const row=this.el('article','aw-question');row.dataset.idx=r.idx;const title=this.el('div','aw-question-title'),h=this.el('h4','',`${r.idx}. ${r.parameter}`),state=this.el('span','aw-answer-state');
       title.append(h,state);row.append(title);if(r.description&&r.description!==r.parameter)row.append(this.el('p','aw-score-description',r.description));
       const controls=this.el('div','aw-score-controls'),group=this.el('div','aw-score-choices');group.setAttribute('role','radiogroup');group.setAttribute('aria-label',`${r.parameter} 分值选项`);
-      const field=this.C.field(`${r.parameter} 得分`,{type:'number',value:r.answered?r.score:''});field.wrap.classList.add('aw-number');field.input.step='1';field.input.min=r.minimum_score;field.input.max=r.maximum_score;field.input.disabled=!editable;field.input.inputMode='numeric';
-      const entry={response:r,input:field.input,row,state,buttons:[]};
+      const options=r.allowed_scores_json?JSON.parse(r.allowed_scores_json):[];
+      if(!Array.isArray(options))throw Error('冻结评分选项异常，请联系量表维护人员核对。');
+      const field=this.C.field(`${r.parameter} 得分`,options.length?{options:[{value:'',label:'未作答'},...options.map(o=>({value:String(o.score),label:`${o.score}分 · ${o.label}`}))],value:r.answered?String(r.score):''}:{type:'number',value:r.answered?r.score:''});field.wrap.classList.add('aw-number');field.input.step='1';field.input.min=r.minimum_score;field.input.max=r.maximum_score;field.input.disabled=!editable;field.input.inputMode='numeric';
+      const entry={response:r,input:field.input,row,state,buttons:[],choices:options};
       const choose=value=>{if(!editable||this.pending)return;field.input.value=String(value);this.markDirty();this.preview();};
-      if(r.maximum_score-r.minimum_score<=10)for(let n=r.minimum_score;n<=r.maximum_score;n++){
-        const b=this.button(String(n),()=>choose(n));b.className='aw-score-choice';b.type='button';b.setAttribute('role','radio');b.setAttribute('aria-label',`${r.parameter} ${n}分`);b.disabled=!editable;b.dataset.score=n;
-        b.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const sign=['ArrowRight','ArrowDown'].includes(e.key)?1:-1;const v=e.key==='Home'?r.minimum_score:e.key==='End'?r.maximum_score:Math.min(r.maximum_score,Math.max(r.minimum_score,n+sign));choose(v);entry.buttons.find(b=>Number(b.dataset.score)===v)?.focus();});entry.buttons.push(b);group.append(b);
+      const buttons=options.length?options:r.maximum_score-r.minimum_score<=10?Array.from({length:r.maximum_score-r.minimum_score+1},(_,i)=>({score:r.minimum_score+i,label:''})):[];
+      for(const [index,o] of buttons.entries()){
+        const n=o.score,b=this.button(o.label?`${n}分 · ${o.label}`:String(n),()=>choose(n));b.className='aw-score-choice'+(o.label?' aw-score-choice-labeled':'');b.type='button';b.setAttribute('role','radio');b.setAttribute('aria-label',`${r.parameter} ${n}分`+(o.label?' '+o.label:''));b.disabled=!editable;b.dataset.score=n;
+        b.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const sign=['ArrowRight','ArrowDown'].includes(e.key)?1:-1;const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:Math.min(buttons.length-1,Math.max(0,index+sign));choose(buttons[next].score);entry.buttons[next]?.focus();});entry.buttons.push(b);group.append(b);
       }
       field.input.addEventListener('input',()=>{this.markDirty();this.preview();});
       const clear=this.button('清空',()=>{field.input.value='';this.markDirty();this.preview();});clear.disabled=!editable;
-      controls.append(group,field.wrap,clear);row.append(this.el('p','aw-score-range',`范围 ${r.minimum_score}～${r.maximum_score} 分`),controls);
+      controls.append(group,field.wrap,clear);row.append(this.el('p','aw-score-range',options.length?'仅可选择本次派工审核版本规定的分值及说明':`范围 ${r.minimum_score}～${r.maximum_score} 分`),controls);
       entry.error=this.el('p','aw-score-error');entry.error.setAttribute('role','status');row.append(entry.error);this.score_controls.push(entry);parent.append(row);
     }
     preview() {
       let total=0,answered=0,invalid=0;
-      for(const x of this.score_controls){const value=x.input.value,n=Number(value),filled=value!=='';const ok=filled&&Number.isInteger(n)&&n>=x.response.minimum_score&&n<=x.response.maximum_score;
+      for(const x of this.score_controls){const value=x.input.value,n=Number(value),filled=value!=='';const ok=filled&&this.validScore(x,n);
         if(ok){total+=n;answered++;}if(filled&&!ok)invalid++;
         x.state.textContent=ok?'已填写':filled?'请检查':'未填写';x.row.classList.toggle('aw-question-answered',ok);x.input.setAttribute('aria-invalid',String(filled&&!ok));
-        x.error.textContent=filled&&!ok?`请输入 ${x.response.minimum_score}～${x.response.maximum_score} 之间的整数。`:'';
-        for(const b of x.buttons){const selected=ok&&Number(b.dataset.score)===n;b.setAttribute('aria-checked',String(selected));b.tabIndex=selected||(!ok&&Number(b.dataset.score)===x.response.minimum_score)?0:-1;}
+        x.error.textContent=filled&&!ok?(x.choices.length?'请选择审核版本规定的有效选项。':`请输入 ${x.response.minimum_score}～${x.response.maximum_score} 之间的整数。`):'';
+        for(const b of x.buttons){const selected=ok&&Number(b.dataset.score)===n;b.setAttribute('aria-checked',String(selected));b.tabIndex=selected||(!ok&&b===x.buttons[0])?0:-1;}
       }
       this.answered=answered;this.invalid=invalid;this.currentTotal=total;
       this.progressText.textContent=`已完成 ${answered}/${this.score_controls.length} 项`;this.progressBar.max=this.score_controls.length;this.progressBar.value=answered;this.jumpButton.disabled=answered===this.score_controls.length;
@@ -244,8 +247,9 @@
     }
     markDirty() {if(!this.task_data?.capabilities.can_edit||this.pending)return;this.dirty=true;this.revision++;this.savedLabel.textContent=this.autosavePaused?'尚未保存，请手动保存或重新读取':'有修改，等待自动暂存…';this.scheduleSave();}
     scheduleSave(){clearTimeout(this.autosaveTimer);if(!this.autosavePaused&&this.dirty&&frappe.get_route().includes('rehab-assessments'))this.autosaveTimer=setTimeout(()=>this.save(false,true),1800);}
+    validScore(control,value){return Number.isInteger(value)&&value>=control.response.minimum_score&&value<=control.response.maximum_score&&(!control.choices.length||control.choices.some(o=>o.score===value));}
     payload(complete=false) {
-      const responses=this.score_controls.map(x=>{const v=x.input.value;if(v===''){if(complete)throw Error('请完成全部评分项目。');return {idx:x.response.idx,answered:0,score:null};}const n=Number(v);if(!Number.isInteger(n)||n<x.response.minimum_score||n>x.response.maximum_score)throw Error(`请检查第 ${x.response.idx} 项的整数评分范围。`);return{idx:x.response.idx,answered:1,score:n};});
+      const responses=this.score_controls.map(x=>{const v=x.input.value;if(v===''){if(complete)throw Error('请完成全部评分项目。');return {idx:x.response.idx,answered:0,score:null};}const n=Number(v);if(!this.validScore(x,n))throw Error(`请检查第 ${x.response.idx} 项的有效评分。`);return{idx:x.response.idx,answered:1,score:n};});
       const conclusion=this.conclusion.input.value.trim(),recommendations=this.recommendations.input.value.trim(),assessed_at=this.actualTime();
       if(complete&&!assessed_at)throw Error('请填写并确认实际评估时间（医院时间）。');if(complete&&!conclusion)throw Error('请填写评估结论。');
       return {name:this.task_data.task.name,responses:JSON.stringify(responses),conclusion,recommendations,assessed_at,expected_modified:this.task_data.task.modified};
@@ -290,7 +294,7 @@
     async assignmentOptions(dialog){
       const a=dialog.aw,patient=a.patient.get();if(a.submitting)return;if(!patient){a.notice.replaceChildren(this.C.notice('请先选择患者。',true));return;}const token=++a.loading;
       a.notice.replaceChildren(this.C.notice('正在读取可用量表、就诊和人员…'));
-      try{const data=await this.call('get_assignment_context',{patient});if(token!==a.loading)return;if(a.patient.get()!==patient){a.notice.replaceChildren(this.C.notice('患者已改变，请重新读取当前患者的量表与人员。'));return;}a.data=data;a.loadedPatient=patient;a.request=null;a.fieldsBody.replaceChildren();a.notice.replaceChildren();
+      try{const data=await this.call('get_assignment_context',{patient});if(token!==a.loading)return;if(a.patient.get()!==patient){a.notice.replaceChildren(this.C.notice('患者已改变，请重新读取当前患者的量表与人员。'));return;}a.data=data;a.loadedPatient=patient;a.request=null;a.fieldsBody.replaceChildren();a.notice.replaceChildren();if(data.unavailable_templates?.length)a.notice.append(this.C.notice('以下量表的评分定义待核对，未列入可派工项：'+data.unavailable_templates.map(r=>r.name+'（'+r.reason+'）').join('；')));
         const choices=(rows,label)=>[{value:'',label},...rows.map(r=>({value:r.name,label:r.name}))],grid=this.el('div','aw-assignment-grid');
         a.fields={company:this.C.field('机构 *',{options:choices(data.companies,'选择机构')}),department:this.C.field('科室 *',{options:choices(data.departments,'选择科室')}),care_setting:this.C.field('就诊场景 *',{options:['Outpatient','Inpatient','Bedside'].map(value=>({value,label:this.C.label(value)})),value:'Outpatient'}),episode:this.C.field('就诊关联',{options:[]}),stage:this.C.field('评估阶段 *',{options:['Initial','Interim','Final'].map(value=>({value,label:this.C.label(value)})),value:'Initial'}),due_date:this.C.field('截止日期 *',{type:'date',value:this.queueData.date}),remarks:this.C.field('派工备注',{type:'textarea'})};
         for(const v of Object.values(a.fields)){grid.append(v.wrap);v.input.addEventListener('input',()=>{a.dirty=true;});}
