@@ -38,7 +38,7 @@ def read(name,complete=True,mode=None,clock=None):
     if native:
         facts={k:str(native.get(k)) if native.get(k) is not None else None for k in sorted(EPISODE_FIELDS[native.doctype]|{'name','modified','docstatus'})}
         from rehab.assessment_rules import digest
-        value['episode_source']=dict(doctype=native.doctype,name=native.name,modified=str(native.modified),digest=digest(facts))
+        value['episode_source']=dict(doctype=native.doctype,name=native.name,modified=str(native.modified) if native.modified else None,digest=digest(facts))
     else:value['episode_source']=None
     return doc,value,snapshot,native
 

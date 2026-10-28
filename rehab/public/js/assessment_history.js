@@ -8,7 +8,7 @@
       this.close();
       this.owner.reportUI.closeAll();
       this.anchor=this.owner.task_data.task.name;this.dialog=new frappe.ui.Dialog({title:'历史评估与趋势',size:'extra-large',fields:[{fieldname:'content',fieldtype:'HTML'}]});
-      this.root=C.el('div','rehab-clinical ah-history');this.dialog.fields_dict.content.$wrapper[0].append(this.root);this.dialog.$wrapper.on('hidden.bs.modal',()=>{this.seq++;this.root.replaceChildren();});
+      this.root=C.el('div','rehab-clinical ah-history');this.dialog.fields_dict.content.$wrapper[0].append(this.root);const ownDialog=this.dialog,ownRoot=this.root;ownDialog.$wrapper.on('hidden.bs.modal',()=>{if(this.dialog===ownDialog)this.seq++;ownRoot.replaceChildren();});
       const bar=C.el('div','rc-toolbar');this.scope=C.field('历史比较范围',{options:[{value:'episode',label:'所选评估同一次明确就诊；未关联时仅本条'},{value:'patient',label:'该患者在本机构全部已授权就诊及未关联记录'}],value:'episode'});this.version=C.field('历史量表版本',{options:[{value:'current',label:'与所选评估相同的冻结版本'},{value:'all',label:'查看全部版本，分别比较'}],value:'current'});
       this.output=C.el('div');bar.append(this.scope.wrap,this.version.wrap,C.button('重新读取历史',()=>this.load()));this.root.append(bar,this.output);this.scope.input.addEventListener('change',()=>this.load());this.version.input.addEventListener('change',()=>this.load());this.dialog.show();await this.load();
     }

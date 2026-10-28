@@ -61,7 +61,7 @@ def snapshot(name,kind,scope,metric):
     for row in records:sources.append(dict(name=row['name'],template_digest=row['template_digest'],record_digest=row['record_digest'],episode_digest=digest(row.get('episode_source'))))
     selected=dict(idx=0,parameter='总分') if metric==0 else {k:definition['parameters'][metric-1][k] for k in ('idx','parameter','description','minimum_score','maximum_score')}
     values=[{k:r[k] for k in ('name','stage','assessed_at','submitted_at','submitted_by','total_score','episode','episode_source','scores','record_digest')} for r in records]
-    native_context=dict(kind=anchor['episode']['kind'],name=(native.name if native else None),modified=str(native.modified) if native else None)
+    native_context=dict(kind=anchor['episode']['kind'],name=(native.name if native else None),modified=str(native.modified) if native and native.modified else None)
     value=dict(schema='rehab.assessment-report.v1',report_kind=kind,scope=scope,timezone=get_system_timezone(),patient=dict(id=p.name,name=p.patient_name,name_at_assignment=doc.patient_name),company=doc.company,department=doc.department,template=dict(name=anchor['template'],digest=anchor['template_digest'],description=definition['description'],scoring_rule=anchor.get('scoring_rule')),anchor=anchor,context=native_context,metric=selected,records=values,differences=previous(records,metric),notice=WARNING,official_emr_archived=False,ca_signature_verified=False)
     return value,sources
 
