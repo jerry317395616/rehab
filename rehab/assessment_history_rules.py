@@ -50,6 +50,8 @@ def record(task,native,now,complete=True):
     selected=[]
     for item,answer in zip(snapshot['parameters'],ordered):
         row=dict(idx=item['idx'],parameter=item['parameter'],description=item['description'],minimum_score=item['minimum_score'],maximum_score=item['maximum_score'],score=answer['score'],answered=answer['answered'])
+        row['score_kind']='Choices' if item.get('allowed_scores') else 'Range'
+        if item.get('allowed_scores'):row['allowed_values']=[o['score'] for o in item['allowed_scores']]
         if answer['answered'] and item.get('allowed_scores'):row['selected_label']=next(o['label'] for o in item['allowed_scores'] if o['score']==answer['score'])
         selected.append(row)
     value=dict(name=task.get('name'),company=task.get('company'),template=task.get('template_name_snapshot') or task.get('assessment_template'),template_digest=task.get('template_digest'),stage=task.get('stage'),assessed_at=actual,submitted_at=str(task.get('submitted_at') or ''),submitted_by=task.get('submitted_by'),total_score=total,episode=episode,scores=[r['score'] for r in ordered],responses=selected,conclusion=task.get('conclusion') or '',recommendations=task.get('recommendations') or '')
