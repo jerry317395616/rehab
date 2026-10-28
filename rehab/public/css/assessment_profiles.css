@@ -7,3 +7,8 @@
 .rc-assessment-profiles .rap-check .rc-label { line-height: 1.7; }
 .rc-assessment-profiles .rc-table { min-width: 560px; table-layout: fixed; }
 .rc-assessment-profiles .rc-table td { overflow-wrap: anywhere; white-space: pre-line; }
+.rc-assessment-profiles .rap-items { display: grid; gap: 12px; margin: 18px 0; }
+.rc-assessment-profiles .rap-item { padding: 15px; border: 1px solid var(--rc-border); border-radius: 8px; overflow-wrap: anywhere; }
+.rc-assessment-profiles .rap-item h4 { font-size: 14px; line-height: 1.7; }
+.rc-assessment-profiles .rap-item p { margin-top: 8px; white-space: pre-line; line-height: 1.8; }
+.rc-assessment-profiles .rap-item ul { margin: 10px 0 0; padding-left: 20px; line-height: 1.9; white-space: pre-line; }

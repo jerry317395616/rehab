@@ -217,4 +217,8 @@
 [data-theme=dark] .aw-mini-task[aria-pressed=true] { background:#2a4541; }
 [data-theme=dark] .aw-score-choice[aria-checked=true] { background:#21453d; color:#c1eee0; }
 [data-theme=dark] .aw-count { background:#2a414b; color:#c0d9e5; }
-.aw-score-choice-labeled { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.aw-score-controls-options .aw-score-choices { flex: 1 0 100%; width: 100%; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(200px,100%),1fr)); }
+.aw .aw-score-choice-labeled { width: 100%; min-height: 44px; padding: 9px 12px; white-space: normal; overflow-wrap: anywhere; text-align: left; line-height: 1.7; }
+.aw-choice-select { flex: 1 1 200px; width: min(400px,100%); }
+.aw-choice-select .rc-label { max-width: none; white-space: normal; }
+.aw-choice-select select { width: 100%; }

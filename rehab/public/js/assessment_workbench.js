@@ -181,8 +181,10 @@
       const controls=this.el('div','aw-score-controls'),group=this.el('div','aw-score-choices');group.setAttribute('role','radiogroup');group.setAttribute('aria-label',`${r.parameter} 分值选项`);
       const options=r.allowed_scores_json?JSON.parse(r.allowed_scores_json):[];
       if(!Array.isArray(options))throw Error('冻结评分选项异常，请联系量表维护人员核对。');
+      if(options.length)controls.classList.add('aw-score-controls-options');
       const field=this.C.field(`${r.parameter} 得分`,options.length?{options:[{value:'',label:'未作答'},...options.map(o=>({value:String(o.score),label:`${o.score}分 · ${o.label}`}))],value:r.answered?String(r.score):''}:{type:'number',value:r.answered?r.score:''});field.wrap.classList.add('aw-number');field.input.step='1';field.input.min=r.minimum_score;field.input.max=r.maximum_score;field.input.disabled=!editable;field.input.inputMode='numeric';
       const entry={response:r,input:field.input,row,state,buttons:[],choices:options};
+      if(options.length)field.wrap.classList.add('aw-choice-select');
       const choose=value=>{if(!editable||this.pending)return;field.input.value=String(value);this.markDirty();this.preview();};
       const buttons=options.length?options:r.maximum_score-r.minimum_score<=10?Array.from({length:r.maximum_score-r.minimum_score+1},(_,i)=>({score:r.minimum_score+i,label:''})):[];
       for(const [index,o] of buttons.entries()){

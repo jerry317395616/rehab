@@ -28,7 +28,7 @@
       const load=async()=>{const d=await api('get_profiles',{template:this.template||null,page_number:this.p});if(!this.current(seq))return;
         versions.replaceChildren(table(['规则','原生量表','版本','状态','制定人','操作'],d.profiles,r=>[r.title,r.template,r.version,labels[r.status],C.userName(r.created_by),button('核对评分版本',()=>this.go('profile',r.name))]));if(!d.profiles.length)versions.append(notice('当前范围没有已提交的逐项评分版本；未扩展的原生量表沿用原评分。'));if(this.p>1)versions.append(button('上一页评分版本',()=>{this.p--;this.perform(load);}));if(d.has_more)versions.append(button('下一页评分版本',()=>{this.p++;this.perform(load);}));};await load();
     }
-    itemTable(content){return table(['项目','评分说明','有效分值及选项'],content.items,r=>[r.parameter,r.description,r.kind==='Range'?`${r.minimum}～${r.maximum}，整数求和`:r.options.map(o=>`${o.score}分：${o.label}`).join('；')]);}
+    itemTable(content){const area=el('div','rap-items');for(const r of content.items){const section=el('section','rap-item');section.append(el('h4','',`${r.idx}. ${r.parameter}`),el('p','rc-muted',r.description));if(r.kind==='Range')section.append(el('p','',`有效分值：${r.minimum}～${r.maximum}，整数求和`));else{const list=el('ul');for(const option of r.options)list.append(el('li','',`${option.score}分：${option.label}`));section.append(list);}area.append(section);}return area;}
     async detail(name,seq){
       const d=await api('get_profile',{name});if(!this.current(seq))return;const p=d.profile,c=d.content,box=panel(p.title,labels[p.status]);
       box.body.append(pairs([['原生量表',p.template],['版本',p.version],['制定人',C.userName(p.created_by)],['独立审核人',C.userName(p.reviewer)],['审核时间',p.reviewed_at],['审核或停用依据',p.review_note],['原生量表与冻结依据',d.source_current?'一致':'已变化，不能按旧定义发布']]),el('p','',c.source_reference),this.itemTable(c));
