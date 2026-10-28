@@ -2,7 +2,7 @@
 import json
 import frappe
 from frappe.utils import now_datetime,today
-from rehab.economics_rules import POLICY,CLOSE,EVENT,normalize_policy,normalize_close,request
+from rehab.economics_rules import POLICY,CLOSE,EVENT,normalize_policy,normalize_close,request,allocation_complete
 from rehab.economics_sources import access,Native,policy_sources,collect,deny
 from rehab.insurance_current import current_sources,read_all,read_doc,source_visible
 from rehab.insurance_sources import own_fields
@@ -90,6 +90,8 @@ def create(kind,content,request_id):
             if value['ends_on']>today():frappe.throw('不能确认未来期间费用已经完整归属。')
             query=checked(request,value['company'],value['starts_on'],value['ends_on'],['department']);data,frozen=checked(collect,query,True)
             if data['issues']:frappe.throw('本期间存在未配对治疗、未对平收费总账、退费关系或未归属费用；须处理完整后再提交核对。')
+            for axis,label in (('therapist','人员'),('therapy_type','治疗项目')):
+                if value.get(axis+'_costs_complete') and not allocation_complete(data,{axis}):frappe.throw('本期间仍有费用缺少'+label+'归属，不能确认该维度完整。')
         family=digest([kind,value['company'],*([value['starts_on'],value['ends_on']] if kind=='close' else [])]);versions=read_all(doctype,filters={'family':family},fields=['version'],limit_page_length=1001)
         if len(versions)>1000:frappe.throw('本核算系列超过完整版本范围。')
         number=max([int(r.version) for r in versions] or [0])+1
@@ -162,4 +164,5 @@ def certification(company,starts_on,ends_on,frozen):
     if d.status!='Verified' or d.source_digest!=digest(frozen):return None
     v=checked(normalize_close,json.loads(d.content_json))
     if (v['company'],v['starts_on'],v['ends_on'])!=(company,starts_on,ends_on) or canonical(v)!=d.content_json or digest(v)!=d.content_digest:frappe.throw('期间核对的冻结机构、日期或内容摘要不一致。')
-    return dict(name=d.name,department_costs_complete=v['department_costs_complete'],equipment_costs_complete=v['equipment_costs_complete'])
+    return dict(name=d.name,department_costs_complete=v['department_costs_complete'],equipment_costs_complete=v['equipment_costs_complete'],
+                therapist_costs_complete=v.get('therapist_costs_complete',False),therapy_type_costs_complete=v.get('therapy_type_costs_complete',False))

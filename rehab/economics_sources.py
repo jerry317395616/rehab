@@ -84,6 +84,10 @@ def policy_sources(v,reader=None):
             if target['equipment']:
                 equipment=reader.read('Rehab Resource',target['equipment'])
                 if (equipment['company'],equipment['department'],equipment['resource_type'])!=(v['company'],target['department'],'Equipment'):frappe.throw('费用归属设备、机构及临床科室不一致。')
+            if target.get('therapist'):
+                person=reader.read('User',target['therapist'],('name','enabled','user_type'))
+                if person['user_type']!='System User':frappe.throw('费用归属人员须为可核对的原生医院系统人员。')
+            if target.get('therapy_type'):reader.read('Therapy Type',target['therapy_type'])
     return dict(records=reader.records)
 
 

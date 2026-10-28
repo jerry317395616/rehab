@@ -6,7 +6,8 @@ from rehab.insurance_rules import obj,day,boolean,decimal,exact_arithmetic
 
 POLICY='Rehab Economics Policy';CLOSE='Rehab Economics Close';EVENT='Rehab Economics Event'
 DIMENSIONS=('department','therapist','therapy_type','equipment','care_setting','team','area','day','month')
-COST_DIMENSIONS={'department','equipment','day','month'}
+COST_DIMENSIONS={'department','equipment','therapist','therapy_type','day','month'}
+DETAILED_COST_DIMENSIONS={'therapist','therapy_type'}
 COST_KINDS=('Depreciation','Consumables','Maintenance','Staff','Other')
 
 
@@ -37,7 +38,7 @@ def dates(start,end):
 
 def normalize_policy(v):
     obj(v,('schema','company','title','valid_from','valid_to','review_due_on','reference','therapies','costs'))
-    if v['schema']!='rehab-economics-policy-v1':raise ValueError('运营核算口径版本无效。')
+    if v['schema'] not in ('rehab-economics-policy-v1','rehab-economics-policy-v2'):raise ValueError('运营核算口径版本无效。')
     a,b=dates(v['valid_from'],v['valid_to']);review=str(day(v['review_due_on']))
     if not a<=review<=b:raise ValueError('口径复核截止须位于本版适用期间内。')
     r=dict(schema=v['schema'],company=text(v['company'],'机构'),title=text(v['title'],'口径名称',200),valid_from=a,valid_to=b,review_due_on=review,reference=text(v['reference'],'院内核算依据',4000),therapies=[],costs=[])
@@ -62,20 +63,39 @@ def normalize_policy(v):
             if not isinstance(x['allocations'],list) or (outside and x['allocations']) or (not outside and not 1<=len(x['allocations'])<=100):raise ValueError('费用须明确分配对象，或经审核明确属于康复范围以外。')
             targets=set()
             for target in x['allocations']:
-                obj(target,('department','equipment','percent'));department=text(target['department'],'临床科室');equipment=text(target['equipment'],'康复设备',140,True);share=percent(target['percent'])
-                if number(share)<=0 or (department,equipment) in targets:raise ValueError('费用分配对象不能重复，比例须大于零。')
-                targets.add((department,equipment));allocations.append(dict(department=department,equipment=equipment,percent=share))
+                detailed=v['schema']=='rehab-economics-policy-v2'
+                obj(target,('department','equipment','therapist','therapy_type','percent') if detailed else ('department','equipment','percent'))
+                department=text(target['department'],'临床科室');equipment=text(target['equipment'],'康复设备',140,True);share=percent(target['percent'])
+                therapist=text(target['therapist'],'执行人员',140,True) if detailed else ''
+                therapy_type=text(target['therapy_type'],'治疗项目',140,True) if detailed else ''
+                if therapy_type and therapy_type not in {t['therapy_type'] for t in r['therapies']}:raise ValueError('费用归属项目须属于本版已登记的治疗项目。')
+                key=(department,equipment,therapist,therapy_type)
+                if number(share)<=0 or key in targets:raise ValueError('费用分配对象不能重复，比例须大于零。')
+                targets.add(key);allocation=dict(department=department,equipment=equipment,percent=share)
+                if detailed:allocation.update(therapist=therapist,therapy_type=therapy_type)
+                allocations.append(allocation)
             if not outside and sum((number(t['percent']) for t in allocations),Decimal(0))!=100:raise ValueError('每项费用的分配比例须精确合计100%。')
             r['costs'].append(dict(account=account,cost_center=center,cost_kind=x['cost_kind'],outside_rehab=outside,allocations=allocations,reference=text(x['reference'],'费用归属或排除依据',2000)))
     return r
 
 
 def normalize_close(v):
-    obj(v,('schema','company','starts_on','ends_on','reference','department_costs_complete','equipment_costs_complete'))
-    if v['schema']!='rehab-economics-close-v1':raise ValueError('期间核对结构版本无效。')
+    if not isinstance(v,dict) or v.get('schema') not in ('rehab-economics-close-v1','rehab-economics-close-v2'):raise ValueError('期间核对结构版本无效。')
+    detailed=v['schema']=='rehab-economics-close-v2'
+    obj(v,('schema','company','starts_on','ends_on','reference','department_costs_complete','equipment_costs_complete','therapist_costs_complete','therapy_type_costs_complete') if detailed else ('schema','company','starts_on','ends_on','reference','department_costs_complete','equipment_costs_complete'))
     a,b=dates(v['starts_on'],v['ends_on'])
     if not boolean(v['department_costs_complete']):raise ValueError('须由实际财务人员明确确认本期间科室费用完整归属。')
-    return dict(schema=v['schema'],company=text(v['company'],'机构'),starts_on=a,ends_on=b,reference=text(v['reference'],'期间完整性核对依据',4000),department_costs_complete=True,equipment_costs_complete=boolean(v['equipment_costs_complete']))
+    result=dict(schema=v['schema'],company=text(v['company'],'机构'),starts_on=a,ends_on=b,reference=text(v['reference'],'期间完整性核对依据',4000),department_costs_complete=True,equipment_costs_complete=boolean(v['equipment_costs_complete']))
+    if detailed:result.update(therapist_costs_complete=boolean(v['therapist_costs_complete']),therapy_type_costs_complete=boolean(v['therapy_type_costs_complete']))
+    return result
+
+
+def allocation_complete(dataset,axes):
+    # Unassigned public expenses are never silently treated as zero for a
+    # detailed personnel or project group, even if a user attests completion.
+    required=set(axes)&DETAILED_COST_DIMENSIONS
+    return all(all(all(a.get(k) for k in required) for a in row.get('allocations',[])) and bool(row.get('allocations'))
+               for row in dataset['costs'] if not row.get('outside_rehab')) if required else True
 
 
 def request(company,starts_on,ends_on,dimensions,filters=None):
@@ -106,7 +126,8 @@ def aggregate(dataset,query,financial=False,certified=None):
     not added again. Allocation is management accounting, not a GL write.
     """
     dimensions=query['dimensions'];filters=query['filters'];groups={};patients={};sources=[]
-    cost_supported=set(dimensions)<=COST_DIMENSIONS and set(filters)<=COST_DIMENSIONS
+    requested_axes=set(dimensions)|set(filters)
+    cost_supported=requested_axes<=COST_DIMENSIONS and allocation_complete(dataset,requested_axes)
     complete=not dataset['issues'];unknown_points=set();unknown_equipment=set()
     def group(values):
         if any(values.get(k)!=v for k,v in filters.items()):return None
@@ -137,7 +158,7 @@ def aggregate(dataset,query,financial=False,certified=None):
             if row.get('equipment'):
                 if row.get('rule'):g['equipment_income']+=amount*number(row['rule']['equipment_percent'])/100
                 else:unknown_equipment.add(key)
-        for row in dataset['costs']:
+        for row in dataset['costs'] if cost_supported else []:
             if row.get('outside_rehab'):continue
             for allocation in row.get('allocations',[]):
                 match=group(context(allocation,row['day']))
@@ -148,7 +169,9 @@ def aggregate(dataset,query,financial=False,certified=None):
         g['patients']=len(patients[key]);g['actual_minutes']=n(g['actual_minutes']);g['planned_minutes']=n(g['planned_minutes'])
         if financial:
             equipment='equipment' in dimensions or bool(filters.get('equipment'))
-            allowed=bool(complete and certified and cost_supported and (certified['equipment_costs_complete'] if equipment else certified['department_costs_complete']) and key not in unknown_equipment)
+            cert_axes=bool(certified and all(certified.get(axis+'_costs_complete',False) for axis in requested_axes&DETAILED_COST_DIMENSIONS))
+            valid_equipment=not ('equipment' in dimensions and not g['dimensions'].get('equipment'))
+            allowed=bool(complete and certified and cost_supported and cert_axes and valid_equipment and (certified['equipment_costs_complete'] if equipment else certified['department_costs_complete']) and key not in unknown_equipment)
             g['profit']=n((g['equipment_income'] if equipment else g['income'])-g['allocated_cost']) if allowed else None
             g['points']=None if key in unknown_points else n(g['points']);g['income']=n(g['income']);g['equipment_income']=None if key in unknown_equipment else n(g['equipment_income']);g['allocated_cost']=n(g['allocated_cost']) if cost_supported else None;g['cost_by_kind']={k:n(v) for k,v in g['cost_by_kind'].items()} if cost_supported else None
         else:

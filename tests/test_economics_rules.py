@@ -1,7 +1,7 @@
 import copy,json,unittest
 from pathlib import Path
 from decimal import localcontext
-from rehab.economics_rules import normalize_policy,normalize_close,request,aggregate,number,POLICY,CLOSE,EVENT
+from rehab.economics_rules import normalize_policy,normalize_close,request,aggregate,allocation_complete,number,POLICY,CLOSE,EVENT
 
 
 def policy():
@@ -9,6 +9,9 @@ def policy():
 
 
 def close():return dict(schema='rehab-economics-close-v1',company='C',starts_on='2026-10-01',ends_on='2026-10-31',reference='TEST actual period source check',department_costs_complete=True,equipment_costs_complete=True)
+def policy_v2():
+    p=policy();p['schema']='rehab-economics-policy-v2';p['costs'][0]['allocations']=[dict(department='D',equipment='E',therapist='STAFF',therapy_type='T',percent='50'),dict(department='D',equipment='E',therapist='STAFF2',therapy_type='T',percent='50')];return p
+def close_v2():return {**close(),'schema':'rehab-economics-close-v2','therapist_costs_complete':True,'therapy_type_costs_complete':True}
 def query(dimensions=None,filters=None):return request('C','2026-10-01','2026-10-31',dimensions or ['department'],filters)
 def data():
     scope=dict(department='D',therapist='STAFF',therapy_type='T',equipment='E',care_setting='Outpatient',team='TEAM',area='AREA')
@@ -54,6 +57,19 @@ class ReviewedAllocationContracts(unittest.TestCase):
             p=close();p['department_costs_complete']=value;self.assertRaises(ValueError,normalize_close,p)
     def test_equipment_complete_attestation_is_separate_from_department(self):
         p=close();p['equipment_costs_complete']=False;self.assertFalse(normalize_close(p)['equipment_costs_complete'])
+    def test_detailed_allocation_preserves_v1_and_requires_declared_projects(self):
+        self.assertEqual(normalize_policy(policy()),policy())
+        self.assertEqual(normalize_policy(policy_v2()),policy_v2())
+        p=policy_v2();p['costs'][0]['allocations'][0]['therapy_type']='OTHER'
+        with self.assertRaises(ValueError):normalize_policy(p)
+        p=policy_v2();del p['costs'][0]['allocations'][0]['therapist']
+        with self.assertRaises(ValueError):normalize_policy(p)
+    def test_detailed_close_requires_explicit_boolean_attestations(self):
+        self.assertEqual(normalize_close(close_v2()),close_v2())
+        for key in ('therapist_costs_complete','therapy_type_costs_complete'):
+            for invalid in (None,1,'true'):
+                c=close_v2();c[key]=invalid
+                with self.assertRaises(ValueError):normalize_close(c)
     def test_invented_source_totals_cannot_enter_closure(self):
         p=close();p['expense_total']='0';self.assertRaises(ValueError,normalize_close,p)
     def test_dates_allow_exactly_one_leap_year_and_reject_wider(self):
@@ -87,6 +103,25 @@ class ActualReportContracts(unittest.TestCase):
         g=next(x for x in self.result(q=query(['therapist']),cert=close())['rows'] if x['dimensions']['therapist']=='STAFF');self.assertEqual(g['income'],'70');self.assertIsNone(g['allocated_cost']);self.assertIsNone(g['profit'])
     def test_personnel_filter_cannot_convert_department_cost_to_zero(self):
         r=self.result(q=query(['department'],{'therapist':'STAFF'}),cert=close());self.assertIsNone(r['rows'][0]['allocated_cost']);self.assertIsNone(r['rows'][0]['profit'])
+    def test_reviewed_staff_and_project_costs_use_explicit_distribution(self):
+        d=data();d['costs'][0]['allocations']=policy_v2()['costs'][0]['allocations']
+        rows=self.result(d,q=query(['therapist','therapy_type']),cert=close_v2())['rows'];groups={(r['dimensions']['therapist'],r['dimensions']['therapy_type']):r for r in rows}
+        self.assertEqual((groups['STAFF','T']['income'],groups['STAFF','T']['allocated_cost'],groups['STAFF','T']['profit']),('70','10','60'))
+        self.assertEqual((groups['STAFF2','T']['income'],groups['STAFF2','T']['allocated_cost'],groups['STAFF2','T']['profit']),('0','10','-10'))
+        self.assertEqual(self.result(d,q=query(['department']),cert=close_v2())['rows'][0]['allocated_cost'],'20')
+    def test_partial_detailed_attribution_never_looks_complete(self):
+        d=data();d['costs'][0]['allocations']=policy_v2()['costs'][0]['allocations'];d['costs'][0]['allocations'][1]['therapist']=''
+        self.assertFalse(allocation_complete(d,{'therapist'}));r=self.result(d,q=query(['department'],{'therapist':'STAFF'}),cert=close_v2())
+        self.assertFalse(r['cost_dimensions_supported']);self.assertIsNone(r['rows'][0]['allocated_cost']);self.assertIsNone(r['rows'][0]['profit'])
+    def test_joint_dimensions_require_each_expense_to_have_both_targets(self):
+        d=data();d['costs'][0]['allocations']=policy_v2()['costs'][0]['allocations'];d['costs'][0]['allocations'][0]['therapy_type']='';d['costs'][0]['allocations'][1]['therapist']=''
+        self.assertFalse(allocation_complete(d,{'therapist','therapy_type'}))
+        r=self.result(d,q=query(['therapist','therapy_type']),cert=close_v2());self.assertFalse(r['cost_dimensions_supported']);self.assertTrue(all(g['profit'] is None for g in r['rows']))
+    def test_old_certification_cannot_authorize_detailed_profit(self):
+        d=data();d['costs'][0]['allocations']=policy_v2()['costs'][0]['allocations']
+        self.assertTrue(all(x['profit'] is None for x in self.result(d,q=query(['therapist']),cert=close())['rows']))
+        c=close_v2();c['therapy_type_costs_complete']=False
+        self.assertTrue(all(x['profit'] is None for x in self.result(d,q=query(['therapy_type']),cert=c)['rows']))
     def test_device_filter_uses_equipment_share_and_its_explicit_cost(self):
         g=self.result(q=query(['department'],{'equipment':'E'}),cert=close())['rows'][0];self.assertEqual(g['equipment_income'],'28');self.assertEqual(g['allocated_cost'],'20');self.assertEqual(g['profit'],'8')
     def test_posting_and_service_days_remain_distinct(self):
