@@ -2,7 +2,7 @@
   const C=window.rehab_clinical,R=window.RehabAssessmentCharts,api=(m,a)=>C.api('rehab.assessment_history_api.'+m,a);
   class History {
     constructor(owner){this.owner=owner;this.seq=0;}
-    alive(token){return this.dialog?.$wrapper.is(':visible')&&token===this.seq&&this.owner.task_data?.task.name===this.anchor&&frappe.get_route()[0]==='rehab-assessments';}
+    alive(token){return this.dialog?.is_visible&&token===this.seq&&this.owner.task_data?.task.name===this.anchor&&frappe.get_route()[0]==='rehab-assessments';}
     close(){this.seq++;this.dialog?.hide();this.root?.replaceChildren();}
     async open(){
       this.close();
