@@ -114,17 +114,23 @@ def dashboard(grant,person):
     return result
 
 
-def assessment_detail(grant,name):
+def _assessment_detail(grant,name):
     """Project only the patient's own complete, immutable assessment scores."""
     from rehab.assessment_rules import snapshot_from_task,score_responses,digest
     from rehab.protocol_api import checked
     from rehab.patient_portal_rules import text
+    from rehab.patient_portal_rules import assessment_episode
+    from rehab.assessment_context import validate_binding,validate_time
     if not available(grant,'assessments'):deny('医院评估来源及评分字段的当前读取权限不足。')
     name=checked(text,name,'评估编号',140)
     with as_user(grant.granted_by):
         if not _visible_link('Rehab Assessment Task',name,grant.granted_by):deny()
         doc=frappe.get_doc('Rehab Assessment Task',name)
         if doc.patient!=grant.patient or doc.company!=grant.company or doc.docstatus!=1 or doc.status!='Completed' or not doc.submitted_at:deny()
+        context=checked(assessment_episode,doc)
+        validate_binding(doc.patient,doc.company,doc.care_setting,context['inpatient_record'],context['patient_encounter'],user=grant.granted_by)
+        validate_time(doc)
+        if doc.get('assessed_at') and get_datetime(doc.assessed_at)>get_datetime(doc.submitted_at):frappe.throw('实际评估时间晚于归档时间，请联系医院核对。')
         snapshot=snapshot_from_task(doc)
         if not 1<=len(snapshot['parameters'])<=500:frappe.throw('归档评估项目数量异常，请联系医院核对。')
         responses=[dict(idx=r.idx,answered=r.answered,score=r.score if r.answered else None) for r in doc.responses]
@@ -133,26 +139,36 @@ def assessment_detail(grant,name):
         if digest(snapshot)!=doc.template_digest or total!=doc.total_score:frappe.throw('归档量表版本或总分不一致，请联系医院核对。')
         items=[dict(idx=param['idx'],parameter=param['parameter'],minimum_score=param['minimum_score'],maximum_score=param['maximum_score'],score=answer['score'])
             for param,answer in zip(snapshot['parameters'],ordered)]
-        return dict(name=doc.name,template=doc.template_name_snapshot or doc.assessment_template,template_digest=doc.template_digest,
-            stage=doc.stage,submitted_at=str(doc.submitted_at),total_score=total,items=items,
-            notice='以下为本人已归档评估原始评分；分数不自动解释为疗效或诊断，签章状态请向医院核对。')
+        value=dict(name=doc.name,template=doc.template_name_snapshot or doc.assessment_template,template_digest=doc.template_digest,
+            stage=doc.stage,submitted_at=str(doc.submitted_at),assessed_at=str(doc.get('assessed_at') or ''),episode_kind=context['kind'],timezone=get_system_timezone(),total_score=total,items=items,
+            notice='以下为本人已归档评估原始评分；实际时间未登记时不以归档时间代替。分数不自动解释为疗效或诊断，签章状态请向医院核对。')
+        return value,context
 
 
-def assessment_comparison(grant,name):
-    anchor=assessment_detail(grant,name)
+def assessment_detail(grant,name):
+    return _assessment_detail(grant,name)[0]
+
+
+def assessment_comparison(grant,name,scope='Encounter'):
+    from rehab.patient_portal_rules import assessment_comparison_scope,assessment_comparison_filters
+    from rehab.protocol_api import checked
+    scope=checked(assessment_comparison_scope,scope);anchor,context=_assessment_detail(grant,name)
     with as_user(grant.granted_by):
         names=frappe.get_list('Rehab Assessment Task',filters={'patient':grant.patient,'company':grant.company,
-            'template_digest':anchor['template_digest'],'docstatus':1,'status':'Completed'},pluck='name',
+            'template_digest':anchor['template_digest'],'docstatus':1,'status':'Completed',**assessment_comparison_filters(context,name,scope)},pluck='name',
             order_by='submitted_at desc,name desc',limit_page_length=501)
         if len(names)>500:frappe.throw('同版本评估超过完整对比范围，请联系医院核对。')
         rows=[]
         for candidate in names:
             if not _visible_link('Rehab Assessment Task',candidate,grant.granted_by):continue
-            detail=assessment_detail(grant,candidate)
+            detail,current_context=_assessment_detail(grant,candidate)
             if detail['template_digest']!=anchor['template_digest']:frappe.throw('量表版本已变化，请重新核对。')
-            rows.append({key:detail[key] for key in ('name','stage','submitted_at','total_score')})
-    return dict(template=anchor['template'],template_digest=anchor['template_digest'],rows=rows,
-        notice='仅对比当前授权范围内相同量表版本的归档总分；分数变化不自动解释为疗效。')
+            if scope=='Encounter' and current_context!=context:frappe.throw('评估就诊来源已变化，请重新核对。')
+            rows.append({key:detail[key] for key in ('name','stage','assessed_at','submitted_at','episode_kind','total_score')})
+    rows.sort(key=lambda r:(bool(r['assessed_at']),r['assessed_at'],r['submitted_at'],r['name']),reverse=True)
+    note='已主动选择全部已授权就诊，不同就诊的分数不能视为单次疗程变化。' if scope=='All' else '所选评估未关联就诊，默认只显示本条；不将其他未关联记录推定为同次就诊。' if context['kind']=='Unlinked' else '默认只对比所选评估同一次就诊。'
+    return dict(anchor=anchor['name'],scope=scope,timezone=anchor['timezone'],template=anchor['template'],template_digest=anchor['template_digest'],rows=rows,
+        notice=note+'仅显示当前授权范围内同一量表版本的归档总分；实际时间未登记时保留缺失，分数变化不自动解释为疗效。')
 
 
 def treatment_history_detail(grant,name):

@@ -27,6 +27,22 @@ PATIENT_METHODS |= frozenset('rehab.consent_patient_api.'+m for m in ('get_cases
 
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
 def digest(value):return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+def assessment_comparison_scope(value):
+    if value not in ('Encounter','All') or not isinstance(value,str):raise ValueError('请选择同次就诊或全部已授权就诊。')
+    return value
+
+def assessment_episode(doc):
+    """Keep missing historical association explicit; never group unlinked visits."""
+    ip=doc.get('inpatient_record') or '';pe=doc.get('patient_encounter') or '';setting=doc.get('care_setting')
+    if ip and pe or ip and setting not in ('Inpatient','Bedside') or pe and setting!='Outpatient':raise ValueError('评估就诊关联不一致，请联系医院核对。')
+    return dict(kind='Inpatient' if ip else 'Outpatient' if pe else 'Unlinked',inpatient_record=ip,patient_encounter=pe)
+
+def assessment_comparison_filters(context,name,scope):
+    assessment_comparison_scope(scope)
+    if scope=='All':return {}
+    if context['kind']=='Unlinked':return {'name':name}
+    return {'inpatient_record':context['inpatient_record'] or ['is','not set'],'patient_encounter':context['patient_encounter'] or ['is','not set']}
 def text(value,label,maximum=140,blank=False):
     if not isinstance(value,str) or len(value)>maximum or '\x00' in value or (not blank and not value.strip()):raise ValueError(label+'无效。')
     return value.strip()

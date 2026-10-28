@@ -366,9 +366,9 @@ def get_assessment_detail(name,assessment):
 
 
 @frappe.whitelist(methods=['POST'])
-def get_assessment_comparison(name,assessment):
+def get_assessment_comparison(name,assessment,scope='Encounter'):
     from rehab.patient_portal_sources import assessment_comparison
-    grant,_=own(name);return assessment_comparison(grant,assessment)
+    grant,_=own(name);return assessment_comparison(grant,assessment,scope)
 
 
 @frappe.whitelist(methods=['POST'])
