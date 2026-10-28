@@ -68,6 +68,13 @@ def get_options(inpatient_record=None):
 @frappe.whitelist()
 def get_case(name):return public(read(name))
 
+
+@frappe.whitelist(methods=['POST'])
+def get_clinical_events(inpatient_record):
+    access()
+    from rehab.quality_event_sources import candidates
+    return candidates(checked(text,inpatient_record,'住院记录编号',140))
+
 @frappe.whitelist()
 def get_cases(company=None,inpatient_record=None,page=1):
     access();page=checked(int,page)

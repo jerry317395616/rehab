@@ -1,0 +1,58 @@
+"""Visible, explicitly admission-linked clinical occurrences for human review."""
+import frappe
+from frappe.utils import get_datetime,now_datetime
+from rehab.assessment_api import _visible_link
+from rehab.protocol_permissions import fields_allowed
+from rehab.quality_case_sources import episode
+from rehab.quality_event_rules import session_time,assessment_time,classify,order_matches,assessment_matches
+
+MAX_ROWS=500
+SESSION_FIELDS={'patient','company','therapy_type','rehab_order','start_date','start_time'}
+ORDER_FIELDS={'patient','company','therapy_type','inpatient_record','care_setting','clinical_department'}
+ASSESSMENT_FIELDS={'patient','company','department','inpatient_record','patient_encounter','care_setting','status','assessed_at','submitted_at','template_name_snapshot','assessment_template'}
+
+
+def permitted(dt,fields):
+    return bool(frappe.has_permission(dt,'read') and fields_allowed(dt,fields))
+
+
+def candidates(inpatient_record):
+    admission=episode(inpatient_record)
+    from rehab.quality_permissions import scope
+    if not scope(admission['company'],admission['department']):
+        frappe.throw('无权读取此住院机构及科室的质控来源。',frappe.PermissionError)
+    now=now_datetime();start=get_datetime(admission['admitted_at']);end=get_datetime(admission['discharged_at']) if admission['discharged_at'] else now
+    if start>now or end<start or end>now:frappe.throw('实际入出院时间无效，请先核对住院资料。')
+    output=[];sources={}
+    session_ok=permitted('Therapy Session',SESSION_FIELDS) and permitted('Rehab Order',ORDER_FIELDS)
+    sources['treatment']=dict(available=session_ok)
+    if session_ok:
+        rows=frappe.get_list('Therapy Session',filters={'patient':admission['patient'],'company':admission['company'],'docstatus':1,
+            'start_date':['between',[str(start.date()),str(end.date())]]},fields=['name',*sorted(SESSION_FIELDS)],
+            order_by='start_date asc,start_time asc,name asc',limit_page_length=MAX_ROWS+1)
+        if len(rows)>MAX_ROWS:frappe.throw('本次住院时间范围内的治疗来源超过完整核对上限，请联系医院核对。')
+        for row in rows:
+            if not row.rehab_order or not _visible_link('Therapy Session',row.name) or not _visible_link('Rehab Order',row.rehab_order):continue
+            order=frappe.get_doc('Rehab Order',row.rehab_order)
+            if not order_matches(order,admission,row):continue
+            if order.clinical_department and not _visible_link('Medical Department',order.clinical_department):continue
+            try:at=session_time(row.start_date,row.start_time);state=classify(at,start,end)
+            except (ValueError,TypeError,OverflowError):at=None;state='Invalid'
+            output.append(dict(kind='Treatment',name=row.name,title=row.therapy_type or '',occurred_at=str(at) if at else '',time_status=state))
+    assessment_ok=permitted('Rehab Assessment Task',ASSESSMENT_FIELDS)
+    sources['assessment']=dict(available=assessment_ok)
+    if assessment_ok:
+        rows=frappe.get_list('Rehab Assessment Task',filters={'patient':admission['patient'],'company':admission['company'],
+            'inpatient_record':inpatient_record,'status':'Completed','docstatus':1},fields=['name','docstatus',*sorted(ASSESSMENT_FIELDS)],
+            order_by='assessed_at asc,name asc',limit_page_length=MAX_ROWS+1)
+        if len(rows)>MAX_ROWS:frappe.throw('本次住院的归档评估来源超过完整核对上限，请联系医院核对。')
+        for row in rows:
+            if not assessment_matches(row,admission) or not _visible_link('Rehab Assessment Task',row.name):continue
+            if row.department and not _visible_link('Medical Department',row.department):continue
+            try:
+                at=assessment_time(row.assessed_at);archived=assessment_time(row.submitted_at);state=classify(at,start,end)
+                if not archived or archived>now or (at and at>archived):state='Invalid'
+            except (ValueError,TypeError,OverflowError):at=None;state='Invalid'
+            output.append(dict(kind='Assessment',name=row.name,title=row.template_name_snapshot or row.assessment_template or '',occurred_at=str(at) if at else '',time_status=state))
+    output.sort(key=lambda r:(r['time_status']!='Within',r['occurred_at'] or '',r['kind'],r['name']))
+    return dict(rows=output,sources=sources,as_of=str(now),note='仅列当前权限下与该次住院明确关联的已提交治疗及归档评估；缺日期、未关联住院、其他医院系统或权限不可见的来源可能遗漏。实际时间须核对原始记录及全院范围，列表不自动认定首次诊疗。')

@@ -1,0 +1,57 @@
+"""Occurrence clocks for linked clinical source candidates; no inferred event times."""
+from datetime import date,datetime,time,timedelta
+
+
+def _date(value):
+    if isinstance(value,datetime):return value.date()
+    if isinstance(value,date):return value
+    return date.fromisoformat(str(value))
+
+
+def _clock(value):
+    if isinstance(value,timedelta):
+        if not timedelta(0)<=value<timedelta(days=1):raise ValueError('invalid time')
+        return value
+    if isinstance(value,time):
+        if value.tzinfo:raise ValueError('timezone is not hospital-local')
+        return timedelta(hours=value.hour,minutes=value.minute,seconds=value.second,microseconds=value.microsecond)
+    parsed=time.fromisoformat(str(value))
+    if parsed.tzinfo:raise ValueError('timezone is not hospital-local')
+    return timedelta(hours=parsed.hour,minutes=parsed.minute,seconds=parsed.second,microseconds=parsed.microsecond)
+
+
+def session_time(day,clock):
+    if day is None or clock is None or day=='' or clock=='':return None
+    return datetime.combine(_date(day),time.min)+_clock(clock)
+
+
+def assessment_time(value):
+    if value is None or value=='':return None
+    if isinstance(value,datetime):result=value
+    else:
+        # Date-only values do not establish the time of a clinical event.
+        text=str(value)
+        if ' ' not in text and 'T' not in text:raise ValueError('missing time')
+        result=datetime.fromisoformat(text)
+    if result.tzinfo:raise ValueError('timezone is not hospital-local')
+    return result
+
+
+def classify(value,start,end):
+    if value is None:return 'Missing'
+    if not isinstance(value,datetime) or value.tzinfo or not isinstance(start,datetime) or not isinstance(end,datetime) or start.tzinfo or end.tzinfo or end<start:
+        raise ValueError('invalid occurrence interval')
+    return 'Within' if start<=value<=end else 'Outside'
+
+
+def order_matches(order,admission,session):
+    return bool(order and order.get('patient')==admission['patient']==session.get('patient') and
+        order.get('company')==admission['company']==session.get('company') and
+        order.get('inpatient_record')==admission['name'] and order.get('care_setting') in ('Inpatient','Bedside') and
+        order.get('therapy_type')==session.get('therapy_type'))
+
+
+def assessment_matches(row,admission):
+    return bool(row.get('patient')==admission['patient'] and row.get('company')==admission['company'] and
+        row.get('inpatient_record')==admission['name'] and not row.get('patient_encounter') and
+        row.get('care_setting') in ('Inpatient','Bedside') and row.get('status')=='Completed' and row.get('docstatus')==1)

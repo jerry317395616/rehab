@@ -1,5 +1,5 @@
 frappe.pages['rehab-quality-cases'].on_page_load=wrapper=>{
  wrapper.quality_cases_ready=frappe.require(['/assets/rehab/js/clinical.js','/assets/rehab/css/clinical.css','/assets/rehab/css/knowledge.css','/assets/rehab/css/screening.css'])
- .then(()=>frappe.require('/assets/rehab/js/quality_cases.js')).then(()=>{wrapper.quality_cases=new window.RehabQualityCases(wrapper);});
+ .then(()=>frappe.require('/assets/rehab/js/quality_cases.js?v=0.67.0')).then(()=>{wrapper.quality_cases=new window.RehabQualityCases(wrapper);});
 };
 frappe.pages['rehab-quality-cases'].on_page_show=async wrapper=>{await wrapper.quality_cases_ready;await wrapper.quality_cases.show();};
