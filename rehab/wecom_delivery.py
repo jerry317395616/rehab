@@ -20,6 +20,7 @@ from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 from rehab.wecom_rules import profile,ConfigurationError,code_hash,message,Result
 from rehab import wecom_transport
+from rehab.alert_dispatch import serialized,run_batch
 
 VERIFICATION_FIELDS={'verification_profile','verified_at','challenge_id','challenge_hash','challenge_ciphertext','challenge_requested_at','challenge_expires_at','challenge_attempts','challenge_status'}
 
@@ -208,27 +209,18 @@ def recover_uncertain():
         except Exception:frappe.db.rollback()
 
 
+@serialized('WeCom')
 def tick():
     if frappe.session.user!='Administrator':deny()
     conf=get_site_config(cached=False)
     if not available() or conf.get('maintenance_mode') or conf.get('pause_scheduler'):return {'enabled':False,'attempted':0}
     recover_uncertain()
-    if not configuration():return {'enabled':False,'attempted':0}
-    started=time.monotonic();count=0
-    # Recover only unclaimed verification requests. Sending is never retried.
     config=configuration()
-    for row in frappe.get_all(BINDING,filters={'channel':'WeCom','company':config.company,'verification_profile':config.fingerprint,'status':'Active','challenge_status':'Queued','challenge_expires_at':['>',now_datetime()]},fields=['name','challenge_id'],order_by='challenge_requested_at,name',limit_page_length=5):
-        send_challenge(row.name,row.challenge_id)
-        if time.monotonic()-started>12:return {'enabled':True,'attempted':count,'more_possible':True}
-    config=configuration()
-    if not config:return {'enabled':False,'attempted':count}
-    for row in frappe.db.sql('''select d.name from `tabRehab Alert Delivery` d
+    if not config:return {'enabled':False,'attempted':0}
+    verifications=frappe.get_all(BINDING,filters={'channel':'WeCom','company':config.company,'verification_profile':config.fingerprint,'status':'Active','challenge_status':'Queued','challenge_expires_at':['>',now_datetime()]},fields=['name','challenge_id'],order_by='challenge_requested_at,name',limit_page_length=5)
+    deliveries=frappe.db.sql('''select d.name from `tabRehab Alert Delivery` d
         join `tabRehab Alert Delivery Binding` b on b.name=d.binding
         where d.channel='WeCom' and d.status='Waiting Configuration' and d.company=%s
           and b.status='Active' and b.challenge_status='Verified' and b.verified_at is not null
-          and b.verification_profile=%s order by d.created_at,d.name limit 5''',(config.company,config.fingerprint),as_dict=True):
-        try:deliver(row.name);count+=1
-        except Exception:
-            frappe.db.rollback();frappe.log_error(title='企业微信通知状态待核对',message='发送任务未正常结束；已登记的尝试没有自动重发。')
-        if time.monotonic()-started>12:break
-    return {'enabled':True,'attempted':count,'more_possible':count==5}
+          and b.verification_profile=%s order by d.created_at,d.name limit 5''',(config.company,config.fingerprint),as_dict=True)
+    return run_batch('WeCom',deliveries,verifications,configuration,deliver,lambda row:send_challenge(row.name,row.challenge_id))

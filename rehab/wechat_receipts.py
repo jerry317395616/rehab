@@ -106,16 +106,8 @@ def receive(**kwargs):
 
 
 def _subject(name):
-    from rehab.alert_delivery_api import access,deny
-    from rehab.alert_sources import visible
-    from rehab.protocol_api import checked
-    from rehab.patient_portal_rules import text
-    name=checked(text,name,'通知记录',140)
-    access();d=frappe.get_doc(DELIVERY,name)
-    if d.recipient!=frappe.session.user or d.channel!='WeChat Service Account':deny()
-    a=frappe.get_doc('Rehab Alert',d.alert)
-    if not visible(a.kind,a.source_name,frappe.session.user,a):deny()
-    return d
+    from rehab.alert_dispatch_views import subject
+    return subject(name,'WeChat Service Account')
 
 
 def _allowed(user):
@@ -155,18 +147,8 @@ def _projection(d):
 
 
 def projections(names):
-    if not names:return {}
-    from rehab.knowledge_api import fresh_authority
-    result={}
-    with fresh_authority():
-        for name in names:
-            try:d=_subject(name)
-            except (frappe.PermissionError,frappe.DoesNotExistError):continue
-            value={k:d.get(k) for k in ('name','channel','status','created_at','changed_at')}
-            if frappe.db.table_exists(R.RECEIPT):value['provider_receipt']=_projection(d)
-            else:value['provider_receipt']=dict(available=False,status=None,reason='not_installed')
-            result[name]=value
-    return result
+    from rehab.alert_dispatch_views import projections as current
+    return current(names,service_only=True)
 
 
 def _public(row):

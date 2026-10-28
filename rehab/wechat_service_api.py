@@ -13,6 +13,7 @@ from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 from rehab.wechat_service_rules import CHANNEL,CALLBACK,profile,openid,state,session_hash,authorization_url,message
 from rehab.wecom_rules import ConfigurationError,Result
+from rehab.alert_dispatch import serialized,run_batch
 from rehab import wechat_service_transport as transport
 
 OAUTH_FIELDS={'verification_profile','verified_at','oauth_state_hash','oauth_session_hash','oauth_requested_at','oauth_expires_at','oauth_status','oauth_code_ciphertext','oauth_attempt_id'}
@@ -186,25 +187,18 @@ def recover():
         except Exception:frappe.db.rollback()
 
 
+@serialized(CHANNEL)
 def tick():
     if frappe.session.user!='Administrator':deny()
     conf=get_site_config(cached=False)
     if not available() or conf.get('maintenance_mode') or conf.get('pause_scheduler'):return {'enabled':False,'attempted':0}
     recover();config=configuration()
     if not config:return {'enabled':False,'attempted':0}
-    started=time.monotonic();count=0
-    for row in frappe.get_all(BINDING,filters={'channel':CHANNEL,'company':config.company,'status':'Active','verification_profile':config.fingerprint,'oauth_status':'Queued','oauth_expires_at':['>',now_datetime()]},fields=['name','oauth_attempt_id'],order_by='oauth_requested_at,name',limit_page_length=5):
-        process_authorization(row.name,row.oauth_attempt_id)
-        if time.monotonic()-started>12:return {'enabled':True,'attempted':count,'more_possible':True}
-    config=configuration()
-    if not config:return {'enabled':False,'attempted':count}
-    for row in frappe.db.sql('''select d.name from `tabRehab Alert Delivery` d join `tabRehab Alert Delivery Binding` b on b.name=d.binding
+    verifications=frappe.get_all(BINDING,filters={'channel':CHANNEL,'company':config.company,'status':'Active','verification_profile':config.fingerprint,'oauth_status':'Queued','oauth_expires_at':['>',now_datetime()]},fields=['name','oauth_attempt_id'],order_by='oauth_requested_at,name',limit_page_length=5)
+    deliveries=frappe.db.sql('''select d.name from `tabRehab Alert Delivery` d join `tabRehab Alert Delivery Binding` b on b.name=d.binding
         where d.channel=%s and d.status='Waiting Configuration' and d.company=%s and b.status='Active'
-        and b.oauth_status='Verified' and b.verified_at is not null and b.verification_profile=%s order by d.created_at,d.name limit 5''',(CHANNEL,config.company,config.fingerprint),as_dict=True):
-        try:deliver(row.name);count+=1
-        except Exception:frappe.db.rollback();frappe.log_error(title='公众号通知状态待核对',message='发送任务未正常结束；已登记的尝试没有自动重发。')
-        if time.monotonic()-started>12:break
-    return {'enabled':True,'attempted':count,'more_possible':count==5}
+        and b.oauth_status='Verified' and b.verified_at is not null and b.verification_profile=%s order by d.created_at,d.name limit 5''',(CHANNEL,config.company,config.fingerprint),as_dict=True)
+    return run_batch(CHANNEL,deliveries,verifications,configuration,deliver,lambda row:process_authorization(row.name,row.oauth_attempt_id))
 
 
 def no_cache(response,request):

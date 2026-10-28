@@ -172,9 +172,9 @@ def get_my_deliveries(page=1):
     for row in rows[:30]:
         alert=frappe.get_doc('Rehab Alert',row.alert)
         if visible(alert.kind,alert.source_name,frappe.session.user,alert):values.append({k:row[k] for k in ('name','channel','status','created_at','changed_at')})
-    from rehab.wechat_receipts import projections
-    current=projections([v['name'] for v in values if v['channel']=='WeChat Service Account'])
-    values=[(current[v['name']] if v['channel']=='WeChat Service Account' else v) for v in values if v['channel']!='WeChat Service Account' or v['name'] in current]
+    from rehab.alert_dispatch_views import projections
+    current=projections([v['name'] for v in values])
+    values=[current[v['name']] for v in values if v['name'] in current]
     return dict(deliveries=values,page=page,has_more=len(rows)>30,provider_acceptance_is_not_delivery=True)
 
 def tick():

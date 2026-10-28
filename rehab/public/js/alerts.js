@@ -139,11 +139,22 @@
         }),true),button('查看该机构绑定',()=>this.perform(()=>renderBindings(company.get()))));this.body.append(config.root);
       }
       const queue=panel('我的外部通知记录','平台受理不证明已送达或已读。失败或结果不明均不自动重发；请继续在站内查看处理。');this.body.append(queue.root);
-      const status={'Waiting Configuration':'等待配置或本人验证',Sending:'发送尝试处理中',Accepted:'平台已受理',Unknown:'结果不明，未自动重发',Failed:'发送未通过',Suppressed:'已停止，未发送'};
+      const status={'Waiting Configuration':'等待派发条件核对',Sending:'发送尝试处理中',Accepted:'平台已受理',Unknown:'结果不明，未自动重发',Failed:'发送未通过',Suppressed:'已停止，未发送'};
       C.api('rehab.alert_delivery_api.get_my_deliveries').then(result=>{
         if(!queue.root.isConnected)return;
         for(const r of result.deliveries){
           const row=el('article','rc-stack');row.dataset.delivery=r.name;row.append(el('strong','',`${r.channel==='WeCom'?'企业微信':'微信公众号'} · ${status[r.status]||r.status}`),el('p','rc-muted',`建立时间：${when(r.created_at)} · 状态时间：${when(r.changed_at)}`));
+          const timing=r.dispatch_timing;
+          if(timing?.available){
+            const seconds=Math.ceil(timing.seconds),waiting=r.status==='Waiting Configuration';
+            const text=waiting?(timing.ready?`具备当前派发条件，已排队${seconds}秒。`:`尚未具备当前派发条件，已等待${seconds}秒。`):r.status==='Accepted'?`入队至平台受理耗时${seconds}秒；不表示送达或已读。`:`入队至当前状态耗时${seconds}秒。`;
+            row.append(el('p','rc-muted',text));
+            if(timing.over_30_seconds&&(timing.ready||r.status==='Accepted'))row.append(notice('本次排队或受理耗时已超过30秒，请核对处理；不会自动重复发送。',true));
+            if(waiting&&timing.ready){
+              const worker=timing.dispatcher;
+              row.append(notice(worker?.available?`最近派发检查：${when(worker.checked_at)}。${worker.state==='Failed'?'派发检查未正常完成，请核对。':worker.state==='Running'?'检查处理中。':'检查已运行；最终结果以通知状态为准。'}`:'暂时无法核实近期派发检查，请联系管理人员核对。',!worker?.available||worker.state==='Failed'));
+            }
+          }else row.append(notice('派发耗时暂不可核对，不推断为及时送达。'));
           if(r.channel==='WeChat Service Account'&&r.status==='Accepted'){
             const p=r.provider_receipt,labels={None:'尚无可关联平台回报',Delivered:'平台回报投递成功',Rejected:'平台回报接收人拒收',Failed:'平台回报投递失败',Unknown:'平台回报状态未知，待核对',Conflict:'平台回报不一致，待核对'};
             row.append(notice(p?.available?`${labels[p.status]||'平台回报待核对'}。平台回报不表示本人已读。`:p?.reason==='too_many_reports'?'回报数量较多，请分页核对；当前不汇总投递结果。':'平台回报暂不可核对；不推断为投递成功或失败。'));
