@@ -32,7 +32,7 @@ class MessageReceiptRulesTests(unittest.TestCase):
     def test_handling_requires_read_and_explicit_public_note(self):
         with self.assertRaises(ValueError):R.advance(R.initial(),'Handled','说明',self.clock,'Patient')
         read=R.advance(R.initial(),'Read','',self.clock,'Patient')
-        for note in ('','  ',None,True,[],{},'x'*1001):
+        for note in ('','  ',None,True,[],{},'x'*1001,'\x00'):
             with self.subTest(note=type(note).__name__),self.assertRaises(ValueError):R.advance(read,'Handled',note,self.clock,'Patient')
 
     def test_read_cannot_be_repeated_or_smuggle_a_note(self):

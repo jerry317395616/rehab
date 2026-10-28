@@ -136,6 +136,6 @@ def get_history(message,page_number=1):
     result=[]
     for row in records[:30]:
         checked(R.verify,row)
-        if row.source_digest!=fingerprint or row.recipient!=doc.recipient or row.actor!=doc.recipient:portal().deny()
+        if row.source_digest!=fingerprint or row.message!=doc.name or row.actor!=doc.recipient or any(row.get(k)!=doc.get(k) for k in ('access','patient','company','recipient')):portal().deny()
         result.append(dict(action=row.action,acted_at=row.acted_at,note=row.note or '',sequence=row.sequence))
     return dict(events=result,page=p,has_more=len(records)>30,timezone=get_system_timezone())

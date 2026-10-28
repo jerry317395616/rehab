@@ -21,15 +21,18 @@ def timestamp(value):
 def initial():
     return dict(state='Unread',sequence=0,read_at=None,handled_at=None,last_action=None,last_action_at=None,note='')
 
+def public_note(value):
+    if not isinstance(value,str) or len(value.strip())>1000 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]',value):raise ValueError('留言处理说明须为1000字以内、不含控制字符的文字。')
+    return value.strip()
+
 def command(action,note,version):
     if not isinstance(action,str) or action not in ACTIONS:raise ValueError('请选择有效的留言回执动作。')
-    if not isinstance(note,str) or len(note.strip())>1000:raise ValueError('留言处理说明须为1000字以内的文字。')
+    public_note(note)
     if not isinstance(version,str) or not re.fullmatch('[0-9a-f]{64}',version):raise ValueError('留言回执版本无效，请刷新后重试。')
 
 def advance(previous,action,note,when,direction):
     if action not in ACTIONS or direction not in ('Patient','Staff'):raise ValueError('请选择有效的留言回执动作。')
-    if not isinstance(note,str) or len(note.strip())>1000:raise ValueError('留言处理说明须为1000字以内的文字。')
-    note=note.strip();when=timestamp(when)
+    note=public_note(note);when=timestamp(when)
     if set(previous)!=SNAPSHOT_FIELDS or previous['state'] not in STATES or type(previous['sequence']) is not int or previous['sequence']<0:raise ValueError('留言回执来源状态无效。')
     if previous['last_action_at'] and when<timestamp(previous['last_action_at']):raise ValueError('留言回执时间不能早于前一次实际操作。')
     result=dict(previous,sequence=previous['sequence']+1,last_action=action,last_action_at=when,note=note)
