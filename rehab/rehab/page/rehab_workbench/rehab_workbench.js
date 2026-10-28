@@ -52,7 +52,7 @@
 			this.active_status = "";
 			this.query = "";
 			this.visible = false;
-			this.page.set_secondary_action("刷新", () => this.refresh(true), "refresh");
+			this.page.set_secondary_action("刷新", () => this.refresh(true), "refresh").attr("aria-label", "刷新");
 			this.root = node("div", "rehab-workbench");
 			this.page.body.append(this.root);
 			this.build();
