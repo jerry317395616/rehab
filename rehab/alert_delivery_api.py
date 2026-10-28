@@ -1,4 +1,4 @@
-"""Explicitly consented external-alert outbox; providers are not connected yet."""
+"""Explicitly consented external-alert outbox and private channel bindings."""
 import json
 from datetime import timedelta
 import frappe
@@ -30,6 +30,8 @@ def public(doc,include_company=True):
     result={k:doc.get(k) for k in ('name','recipient','channel','status','registered_at','consented_at','revoked_at','modified')}
     if include_company:result['company']=doc.company
     if doc.recipient==frappe.session.user and doc.status=='Pending Consent':result.update(consent=json.loads(doc.consent_json),consent_digest=doc.consent_digest)
+    from rehab.wecom_delivery import public_verification
+    result.update(public_verification(doc))
     return result
 def binding(name,lock=False,allow_lost_scope=False):
     access();name=checked(text,name,'通知绑定编号')
@@ -41,8 +43,10 @@ def binding(name,lock=False,allow_lost_scope=False):
 @frappe.whitelist()
 def get_options():
     access()
+    from rehab.wecom_delivery import configuration
+    config=configuration();ready=bool(config and _visible_link('Company',config.company))
     return dict(channels=[dict(value='WeChat Service Account',label='微信公众号（服务号）'),dict(value='WeCom',label='企业微信')],
-        can_register=is_manager(),configured=False,status='渠道尚未接通。本人同意后仅建立等待配置记录，不发送外部通知。',policy=POLICY,policy_digest=digest(POLICY))
+        can_register=is_manager(),configured=ready,status=('企业微信已配置；仅在本人同意并完成渠道验证码验证后，才尝试发送新的预警提示。平台受理不表示送达或已读。' if ready else '企业微信未启用或配置不可用；当前不发送外部消息。')+' 微信公众号（服务号）仍待接入。',policy=POLICY,policy_digest=digest(POLICY))
 
 @frappe.whitelist()
 def get_bindings(company=None,page=1):
@@ -121,7 +125,7 @@ def enqueue_one(alert,binding_doc,at):
     if frappe.db.exists(DELIVERY,{'delivery_key':key}):return None
     doc=save(frappe.get_doc(dict(doctype=DELIVERY,binding=binding_doc.name,alert=alert.name,company=alert.company,recipient=alert.recipient,
         channel=binding_doc.channel,delivery_key=key,status='Waiting Configuration',created_at=at,changed_at=at,attempts=0)),'queue')
-    event(doc,'queue','渠道未接通，未发送外部通知。')
+    event(doc,'queue','已进入外部通知等待队列；尚未尝试发送。')
     if not binding_current(binding_doc) or not visible(alert.kind,alert.source_name,alert.recipient,alert):
         doc.update(dict(status='Suppressed',changed_at=at,outcome_code='SOURCE_PERMISSION'));save(doc,'suppress');event(doc,'suppress','当前来源权限不足，停止该次通知。')
     return doc
@@ -158,7 +162,7 @@ def get_my_deliveries(page=1):
     for row in rows[:30]:
         alert=frappe.get_doc('Rehab Alert',row.alert)
         if visible(alert.kind,alert.source_name,frappe.session.user,alert):values.append({k:row[k] for k in ('name','channel','status','created_at','changed_at')})
-    return dict(deliveries=values,page=page,has_more=len(rows)>30,external_notifications_sent=False)
+    return dict(deliveries=values,page=page,has_more=len(rows)>30,provider_acceptance_is_not_delivery=True)
 
 def tick():
     """Recover missed outbox rows and suppress expired/revoked ones; never send."""

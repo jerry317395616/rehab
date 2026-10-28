@@ -167,10 +167,12 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
 @frappe.whitelist()
 def get_options():
     access()
+    from rehab.alert_delivery_api import get_options as delivery_options
+    delivery=delivery_options()
     users = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name'], limit_page_length=5000)
     return {'scenes': [{'kind': kind, 'label': data[3], 'unit': data[2], 'available': fields_allowed(kind, frappe.session.user)} for kind, data in SOURCES.items()],
             'users': [u for u in users if eligible(u.name)], 'can_create': can_manage(), 'user': frappe.session.user,
-            'wechat': {'configured': False, 'status': '未接通；当前仅创建站内预警，不发送微信、短信或邮件。'},
+            'wechat': {'configured': delivery['configured'], 'status': delivery['status']},
             'server_time': str(now_datetime())}
 
 

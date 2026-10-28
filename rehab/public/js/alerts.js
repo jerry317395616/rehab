@@ -49,11 +49,78 @@
     }
     scene(kind) { return this.options.scenes.find(s=>s.kind===kind)?.label || kind; }
     deliveryView(options,data) {
-      this.body.replaceChildren();const box=panel('外部通知设置','账号须经医院核对，并由接收人本人明确同意。当前渠道未接通，不发送外部消息。');box.body.append(notice(options.status));
-      const renderBindings=async(company='')=>{const result=company?await C.api('rehab.alert_delivery_api.get_bindings',{company}):await C.api('rehab.alert_delivery_api.get_bindings');list.replaceChildren();for(const b of result.bindings){const row=el('article','rc-stack');row.append(el('strong','',`${b.company||'机构权限不可用'} · ${C.userName(b.recipient)} · ${b.channel==='WeCom'?'企业微信':'微信公众号'}`),el('p','',`状态：${{ 'Pending Consent':'待本人同意',Active:'本人已同意',Revoked:'已撤回' }[b.status]||b.status}`));if(b.consent){row.append(el('p','',b.consent.text));const yes=field('本人已阅读并同意该渠道提示','checkbox');row.append(yes.wrap,button('本人确认',()=>this.perform(async()=>{if(!yes.input.checked)throw Error('请先阅读并勾选同意。');await C.api('rehab.alert_delivery_api.confirm',{name:b.name,expected_modified:b.modified,policy_digest:b.consent_digest,confirmed:true});await renderBindings(company);})));}if(b.status!=='Revoked'){const reason=field('撤回原因','textarea');row.append(reason.wrap,button('撤回绑定',()=>this.perform(async()=>{await C.api('rehab.alert_delivery_api.revoke',{name:b.name,expected_modified:b.modified,reason:reason.input.value});await renderBindings(company);})));}list.append(row);}if(!result.bindings.length)list.append(notice('当前范围没有通知绑定。'));if(result.has_more)list.append(notice('仅显示第一页，请缩小机构范围。'));};
-      const list=el('div','rc-stack');box.body.append(list);this.body.append(box.root);renderBindings().catch(e=>this.message.replaceChildren(notice(errorMessage(e),true)));
-      if(options.can_register){const config=panel('登记已核对的渠道账号','管理员登记实际核对依据；接收人须在自己的账号中确认，登记本身不发送通知。'),company=linkField('机构','Company'),recipient=linkField('接收人','User'),channel=field('渠道','select','WeChat Service Account',options.channels.map(x=>[x.value,x.label])),account=field('已核对的渠道账号','password'),evidence=field('账号核对依据','textarea');config.body.append(company.wrap,recipient.wrap,channel.wrap,account.wrap,evidence.wrap,button('登记并等待本人同意',()=>this.perform(async()=>{await C.api('rehab.alert_delivery_api.register',{company:company.get(),recipient:recipient.get(),channel_type:channel.input.value,provider_identity:account.input.value,verification_note:evidence.input.value,request_id:'alert_binding_'+crypto.randomUUID().replaceAll('-','')});account.input.value='';evidence.input.value='';await renderBindings(company.get());}),true),button('查看该机构绑定',()=>this.perform(()=>renderBindings(company.get()))));this.body.append(config.root);}
-      const queue=panel('我的外部通知记录','仅显示当前仍有来源权限的记录；等待配置不表示已发送。');this.body.append(queue.root);C.api('rehab.alert_delivery_api.get_my_deliveries').then(result=>{queue.body.append(table(['渠道','状态','建立时间'],result.deliveries,r=>[r.channel,r.status,r.created_at]));if(!result.deliveries.length)queue.body.append(notice('当前没有可查看的外部通知记录。'));}).catch(e=>queue.body.append(notice(errorMessage(e),true)));
+      this.body.replaceChildren();
+      const box=panel('外部通知设置','账号先经医院核对，再由本人同意并完成渠道验证。更换企业微信应用后须重新验证。');
+      box.body.append(notice(options.status));
+      const states={'Pending Consent':'待本人同意',Active:'本人已同意',Revoked:'已撤回',Queued:'等待发送验证码',Sending:'正在尝试发送',Accepted:'平台已受理验证码',Failed:'验证发送或校验未通过',Unknown:'发送结果不明',Verified:'本人已验证',Expired:'验证码已过期'};
+      const list=el('div','rc-stack');box.body.append(list);this.body.append(box.root);
+      const renderBindings=async(company='')=>{
+        const result=await C.api('rehab.alert_delivery_api.get_bindings',company?{company}:{});
+        if(!list.isConnected)return;
+        list.replaceChildren();
+        for(const b of result.bindings){
+          const row=el('article','rc-stack');
+          row.append(el('strong','',`${b.company||'机构权限不可用'} · ${C.userName(b.recipient)} · ${b.channel==='WeCom'?'企业微信':'微信公众号'}`),
+            el('p','',`状态：${states[b.status]||b.status}`));
+          if(b.consent){
+            row.append(el('p','',b.consent.text));
+            const yes=field('本人已阅读并同意该渠道提示','checkbox');
+            row.append(yes.wrap,button('本人确认',()=>this.perform(async()=>{
+              if(!yes.input.checked)throw Error('请先阅读并勾选同意。');
+              await C.api('rehab.alert_delivery_api.confirm',{name:b.name,expected_modified:b.modified,policy_digest:b.consent_digest,confirmed:true});await renderBindings(company);
+            })));
+          }
+          if(b.status==='Active'&&b.channel==='WeCom'){
+            row.append(el('p','',b.account_verified?`本人渠道验证时间：${b.verified_at}`:
+              (b.channel_ready?`渠道验证：${states[b.verification_status]||'尚未验证'}`:'企业微信未启用或配置不可用，当前不发送。')));
+            if(b.can_verify){
+              row.append(notice('只向已登记账号发送一次验证码。重新申请会使旧验证码和旧验证结果失效；仅验证完成后产生的新预警可发送。'));
+              const yes=field('本人要求发送一条企业微信验证码','checkbox');
+              row.append(yes.wrap,button(b.account_verified?'重新验证渠道':'申请验证码',()=>this.perform(async()=>{
+                if(!yes.input.checked)throw Error('请勾选本人发送要求。');
+                const r=await C.api('rehab.wecom_delivery.request_verification',{name:b.name,expected_modified:b.modified,confirmed_send:true});
+                await renderBindings(company);this.message.replaceChildren(notice(r.note));
+              })));
+              if(b.verification_status==='Accepted'&&!b.account_verified){
+                const code=field('收到的6位验证码','password');code.input.inputMode='numeric';code.input.maxLength=6;code.input.autocomplete='off';
+                row.append(code.wrap,el('p','rc-muted',`有效期至：${b.verification_expires_at}`),button('验证本人渠道',()=>this.perform(async()=>{
+                  const value=code.input.value;code.input.value='';
+                  const r=await C.api('rehab.wecom_delivery.verify_code',{name:b.name,expected_modified:b.modified,code:value});
+                  await renderBindings(company);this.message.replaceChildren(notice(r.verified?'本人渠道验证完成。':`验证码未通过，剩余 ${r.attempts_remaining} 次尝试。`,!r.verified));
+                })));
+              }
+            }
+          }
+          if(b.status!=='Revoked'){
+            const reason=field('撤回原因','textarea');row.append(reason.wrap,button('撤回绑定',()=>this.perform(async()=>{
+              await C.api('rehab.alert_delivery_api.revoke',{name:b.name,expected_modified:b.modified,reason:reason.input.value});await renderBindings(company);
+            })));
+          }
+          list.append(row);
+        }
+        if(!result.bindings.length)list.append(notice('当前范围没有通知绑定。'));
+        if(result.has_more)list.append(notice('仅显示第一页，请缩小机构范围。'));
+      };
+      renderBindings().catch(e=>this.message.replaceChildren(notice(errorMessage(e),true)));
+      if(options.can_register){
+        const config=panel('登记已核对的渠道账号','管理员登记实际核对依据；接收人须在自己的账号中确认并验证，登记本身不发送通知。'),
+          company=linkField('机构','Company'),recipient=linkField('接收人','User'),
+          channel=field('渠道','select','WeCom',options.channels.map(x=>[x.value,x.label])),
+          account=field('已核对的渠道账号','password'),evidence=field('账号核对依据','textarea');
+        config.body.append(company.wrap,recipient.wrap,channel.wrap,account.wrap,evidence.wrap,button('登记并等待本人同意',()=>this.perform(async()=>{
+          await Promise.all([company.ready,recipient.ready]);
+          await C.api('rehab.alert_delivery_api.register',{company:company.get(),recipient:recipient.get(),channel_type:channel.input.value,provider_identity:account.input.value,verification_note:evidence.input.value,request_id:'alert_binding_'+crypto.randomUUID().replaceAll('-','')});
+          account.input.value='';evidence.input.value='';await renderBindings(company.get());
+        }),true),button('查看该机构绑定',()=>this.perform(()=>renderBindings(company.get()))));this.body.append(config.root);
+      }
+      const queue=panel('我的外部通知记录','平台受理不证明已送达或已读。失败或结果不明均不自动重发；请继续在站内查看处理。');this.body.append(queue.root);
+      const status={'Waiting Configuration':'等待配置或本人验证',Sending:'发送尝试处理中',Accepted:'平台已受理',Unknown:'结果不明，未自动重发',Failed:'发送未通过',Suppressed:'已停止，未发送'};
+      C.api('rehab.alert_delivery_api.get_my_deliveries').then(result=>{
+        if(!queue.root.isConnected)return;
+        for(const r of result.deliveries){const row=el('article','rc-stack');row.append(el('strong','',`${r.channel==='WeCom'?'企业微信':'微信公众号'} · ${status[r.status]||r.status}`),el('p','rc-muted',`建立时间：${r.created_at} · 状态时间：${r.changed_at}`));queue.body.append(row);}
+        if(!result.deliveries.length)queue.body.append(notice('当前没有可查看的外部通知记录。'));
+        if(result.has_more)queue.body.append(notice('显示最近30条记录。'));
+      }).catch(e=>queue.body.append(notice(errorMessage(e),true)));
     }
     inbox(data) {
       this.body.replaceChildren();

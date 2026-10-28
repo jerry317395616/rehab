@@ -28,7 +28,16 @@
   "revoked_at",
   "revoke_reason",
   "request_key",
-  "request_digest"
+  "request_digest",
+  "verification_profile",
+  "verified_at",
+  "challenge_id",
+  "challenge_hash",
+  "challenge_ciphertext",
+  "challenge_requested_at",
+  "challenge_expires_at",
+  "challenge_attempts",
+  "challenge_status"
  ],
  "fields": [
   {
@@ -188,6 +197,80 @@
    "hidden": 1,
    "permlevel": 9,
    "unique": 1
+  },
+  {
+   "fieldname": "verification_profile",
+   "label": "verification profile",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "verified_at",
+   "label": "verified at",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "challenge_id",
+   "label": "challenge id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "challenge_hash",
+   "label": "challenge hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "challenge_ciphertext",
+   "label": "challenge ciphertext",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "challenge_requested_at",
+   "label": "challenge requested at",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "challenge_expires_at",
+   "label": "challenge expires at",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "challenge_attempts",
+   "label": "challenge attempts",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "challenge_status",
+   "label": "challenge status",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1,
+   "options": "\nQueued\nSending\nAccepted\nFailed\nUnknown\nVerified"
   }
  ],
  "permissions": [

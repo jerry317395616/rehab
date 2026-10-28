@@ -13,7 +13,7 @@ EVENT='Rehab Alert Delivery Event'
 
 class DeliveryDocument(Document):
     def guard(self):
-        allowed={BINDING:('register','consent','revoke'),DELIVERY:('queue','suppress'),EVENT:('event',)}
+        allowed={BINDING:('register','consent','revoke','challenge','challenge_send','challenge_result','challenge_verify'),DELIVERY:('queue','suppress','claim','finish'),EVENT:('event',)}
         if self.docstatus or operation() not in allowed.get(self.doctype,()):
             frappe.throw('外部通知资料须通过受控操作维护。',frappe.PermissionError)
     before_insert=guard
@@ -34,7 +34,11 @@ class DeliveryDocument(Document):
             if not old:
                 if action!='register' or self.status!='Pending Consent' or self.registered_by!=frappe.session.user or self.consented_at or consent!=POLICY:frappe.throw('须先完成账号核对并等待本人同意。')
             else:
-                same(self,old,{'status','binding_key','external_active_key','consented_at','revoked_by','revoked_at','revoke_reason'})
+                from rehab.wecom_delivery import VERIFICATION_FIELDS,validate_verification
+                mutable={'status','binding_key','external_active_key','consented_at','revoked_by','revoked_at','revoke_reason'}
+                if action in ('challenge','challenge_send','challenge_result','challenge_verify','revoke'):mutable.update(VERIFICATION_FIELDS)
+                same(self,old,mutable)
+                if action.startswith('challenge'):validate_verification(self,old,action)
                 if action=='consent' and (old.status!='Pending Consent' or self.status!='Active' or self.recipient!=frappe.session.user or not self.consented_at):frappe.throw('须由接收人本人明确同意。',frappe.PermissionError)
                 if action=='revoke' and (old.status not in ('Pending Consent','Active') or self.status!='Revoked' or not all((self.revoked_by,self.revoked_at,self.revoke_reason)) or self.revoked_by!=frappe.session.user):frappe.throw('撤回状态无效。')
                 if old.consented_at and str(old.consented_at)!=str(self.consented_at):frappe.throw('原同意时间不可改写。')
@@ -46,8 +50,11 @@ class DeliveryDocument(Document):
             if not old:
                 if action!='queue' or self.status!='Waiting Configuration' or self.attempts or self.outcome_code:frappe.throw('未接通渠道不能标记发送。')
             else:
-                same(self,old,{'status','changed_at','outcome_code'})
-                if action!='suppress' or old.status!='Waiting Configuration' or self.status!='Suppressed':frappe.throw('通知状态变更无效。')
+                same(self,old,{'status','changed_at','outcome_code','attempts','attempt_id','verification_profile','provider_message_id'})
+                valid=(action=='suppress' and old.status=='Waiting Configuration' and self.status=='Suppressed' and self.attempts==old.attempts)
+                if action=='claim':valid=(frappe.session.user=='Administrator' and old.status=='Waiting Configuration' and self.status=='Sending' and not old.attempts and self.attempts==1 and bool(self.attempt_id) and bool(self.verification_profile))
+                if action=='finish':valid=(frappe.session.user=='Administrator' and old.status=='Sending' and self.status in ('Accepted','Failed','Unknown','Suppressed') and self.attempts==old.attempts and self.attempt_id==old.attempt_id and self.verification_profile==old.verification_profile)
+                if not valid:frappe.throw('通知状态变更无效。')
             return
         if old or self.actor!=frappe.session.user:frappe.throw('通知事件只能追加。',frappe.PermissionError)
 

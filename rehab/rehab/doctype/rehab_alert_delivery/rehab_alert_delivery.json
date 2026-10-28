@@ -20,7 +20,10 @@
   "created_at",
   "changed_at",
   "attempts",
-  "outcome_code"
+  "outcome_code",
+  "attempt_id",
+  "verification_profile",
+  "provider_message_id"
  ],
  "fields": [
   {
@@ -115,6 +118,30 @@
    "fieldname": "outcome_code",
    "label": "结果代码",
    "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attempt_id",
+   "label": "attempt id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_profile",
+   "label": "verification profile",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "provider_message_id",
+   "label": "provider message id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
    "read_only": 1
   }
  ],
