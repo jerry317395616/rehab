@@ -1,0 +1,9 @@
+.rc-assessment-profiles .rc-panel-body > .rc-field { margin-bottom: 16px; }
+.rc-assessment-profiles .rc-panel-body > .rc-panel { margin: 18px 0; }
+.rc-assessment-profiles .rc-panel-body > button { margin: 8px 8px 8px 0; }
+.rc-assessment-profiles .rc-panel-body > .rc-pairs { margin-bottom: 18px; }
+.rc-assessment-profiles .rap-check { flex-direction: row; align-items: flex-start; gap: 9px; }
+.rc-assessment-profiles .rap-check input[type="checkbox"] { order: -1; flex: 0 0 16px; width: 16px; height: 16px; min-height: 16px; margin: 1px 0 0; padding: 0; accent-color: var(--rc-accent); }
+.rc-assessment-profiles .rap-check .rc-label { line-height: 1.7; }
+.rc-assessment-profiles .rc-table { min-width: 560px; table-layout: fixed; }
+.rc-assessment-profiles .rc-table td { overflow-wrap: anywhere; white-space: pre-line; }

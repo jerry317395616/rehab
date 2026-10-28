@@ -4,9 +4,9 @@
   const C=window.rehab_clinical,{el,field,button,panel,notice,table,pairs,errorMessage}=C;
   const labels={'Pending Review':'待独立审核',Published:'已发布',Rejected:'已拒绝',Withdrawn:'已停用',Superseded:'已被新版替代'};
   const api=(method,args={})=>C.api('rehab.assessment_profile_api.'+method,args);
-  const check=title=>field(title,{type:'checkbox'});
+  const check=title=>{const value=field(title,{type:'checkbox'});value.wrap.classList.add('rap-check');return value;};
   class Profiles {
-    constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'量表与逐项评分规则',single_column:true});this.root=el('div','rehab-clinical');this.page.main.append(this.root);this.seq=0;this.p=1;}
+    constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'量表与逐项评分规则',single_column:true});this.root=el('div','rehab-clinical rc-assessment-profiles');this.page.main.append(this.root);this.seq=0;this.p=1;}
     hide(){this.active=false;this.seq++;}
     current(seq){return this.active&&this.seq===seq&&frappe.get_route()[0]==='rehab-assessment-library';}
     async perform(fn){if(this.busy)return;this.busy=true;this.message.replaceChildren();try{await fn();}catch(e){if(this.active)this.message.replaceChildren(notice(errorMessage(e),true));}finally{this.busy=false;}}
