@@ -24,8 +24,10 @@ def _native_policy(doctype):
     if controller.__init__ is not Document.__init__ or controller.load_from_db is not Document.load_from_db:
         return False
     for hook, allowed in (
-            ('has_permission', {'rehab.display_scope.native_permission'}),
-            ('permission_query_conditions', {'rehab.display_scope.native_query'})):
+            ('has_permission', {'rehab.display_scope.native_permission',
+                'erpnext.stock.doctype.company_restriction.company_restriction.has_inherited_permission'}),
+            ('permission_query_conditions', {'rehab.display_scope.native_query',
+                'erpnext.stock.doctype.company_restriction.company_restriction.get_inherited_permission_query_conditions'})):
         hooks = frappe.get_hooks(hook) or {}
         for target in (doctype, '*'):
             values = hooks.get(target) or []

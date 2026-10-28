@@ -30,7 +30,9 @@ class ReadProjectionTests(unittest.TestCase):
         self.predicate = 'original'
         self.allowed = self.document_allowed = True
         self.current = False
-        self.hooks = {}
+        self.hooks = {
+            'has_permission': {'*': ['erpnext.stock.doctype.company_restriction.company_restriction.has_inherited_permission']},
+            'permission_query_conditions': {'*': ['erpnext.stock.doctype.company_restriction.company_restriction.get_inherited_permission_query_conditions']}}
         self.record = dict(name='A', current_value=1)
         self.controller = type('Document', (), {})
         self.db = self.database()
