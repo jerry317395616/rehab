@@ -1,5 +1,6 @@
 .qcb-table td { overflow-wrap:anywhere; }
 .qcb-table .btn { min-width:88px; white-space:normal; }
+.qcb-table input[type=checkbox] { width:18px; height:18px; min-height:18px; padding:0; margin:0; }
 @media(max-width:700px) {
  .qcb-table { margin:12px 0; overflow:visible; }
  .qcb-table .rc-table { display:block; min-width:0; }
