@@ -49,7 +49,8 @@ def subject(message,lock=False,active=False):
 def rows(message,limit=2,start=0):
     # A locking current read prevents a previously primed transaction from
     # borrowing an old receipt version after another session commits.
-    return frappe.get_all(R.EVENT,filters={'message':message},fields=['name',*sorted(FIELDS)],order_by='sequence desc',limit_start=start,limit_page_length=limit,for_update=True)
+    query=frappe.get_all(R.EVENT,filters={'message':message},fields=['name',*sorted(FIELDS)],order_by='sequence desc',limit_start=start,limit_page_length=limit,run=False)
+    return query.for_update(nowait=True).run(as_dict=True)
 
 def current(doc,fingerprint):
     values=rows(doc.name)
