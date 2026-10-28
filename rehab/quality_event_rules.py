@@ -80,3 +80,25 @@ def assessment_snapshot(task):
         inpatient_record=task.get('inpatient_record'),patient_encounter=task.get('patient_encounter') or '',care_setting=task.get('care_setting'),
         status=task.get('status'),docstatus=task.get('docstatus'),assessed_at=str(at),submitted_at=str(submitted),
         template_digest=task.get('template_digest'),total_score=total,score_digest=digest([template,answers]))
+
+
+def metric_assessment_snapshot(task):
+    """Reproduce the existing metric-binding evidence, including legacy optional context."""
+    from rehab.assessment_rules import snapshot_from_task,score_responses,digest
+    if (task.get('docstatus')!=1 or task.get('status')!='Completed' or not task.get('submitted_at') or
+        task.get('care_setting') not in ('Inpatient','Bedside') or task.get('patient_encounter')):
+        raise ValueError('须使用已归档且属于住院或床旁的实际评估。')
+    template=snapshot_from_task(task);responses=task.get('responses') or []
+    if not 1<=len(responses)<=500:raise ValueError('归档评估项目数量无效。')
+    answers=[dict(idx=r.get('idx'),answered=r.get('answered'),score=r.get('score') if r.get('answered') else None) for r in responses]
+    _,score=score_responses(template,answers,complete=True)
+    if digest(template)!=task.get('template_digest') or score!=task.get('total_score'):
+        raise ValueError('归档量表版本或评分摘要无效。')
+    content=[template,answers,task.get('conclusion'),task.get('recommendations'),str(task.get('submitted_at'))]
+    value=dict(name=task.get('name'),patient=task.get('patient'),company=task.get('company'),department=task.get('department'),
+        stage=task.get('stage'),template=task.get('template_name_snapshot'),template_digest=task.get('template_digest'),
+        score=score,submitted_at=str(task.get('submitted_at')),content_digest=digest(content))
+    if any(task.get(k) for k in ('inpatient_record','patient_encounter','assessed_at')):
+        context={key:str(task.get(key) or '') for key in ('inpatient_record','patient_encounter','assessed_at')}
+        value.update(context,content_digest=digest([*content,context]))
+    return value

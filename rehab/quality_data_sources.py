@@ -1,7 +1,5 @@
 """Bulk native population capture and bounded, current-source validation."""
-import json
 import frappe
-from frappe.utils import get_datetime
 from rehab.assessment_api import _query_for
 from rehab.assessment_rules import digest
 from rehab.quality_case_rules import CASE
@@ -51,21 +49,23 @@ def source_state(doc,data):
         current=cases.get(name);original=row.get('case_snapshot')
         if (current is None)!=(original is None):return 'Stale'
         if current and (current.name!=original['name'] or current.content_digest!=original['content_digest'] or current.source_digest!=original['source_digest']):return 'Stale'
-    # Submitted assessment records are immutable by model. Check the linked
-    # identities, version/total and archive status in bulk as well as live scope.
-    expected={}
+    # Every bound scale contributes its full frozen scoring and clinical
+    # context, even when it is not used as the first intervention event.
+    expected={};event_assessments={}
     for row in data['rows']:
-        for key,s in (row.get('case_snapshot') or {}).get('source',{}).get('assessments',{}).items():expected[key]=s
-    names=list(expected)
-    for i in range(0,len(names),500):
-        tasks=frappe.get_all('Rehab Assessment Task',filters={'name':['in',names[i:i+500]]},fields=['name','patient','company','department','stage','template_digest','total_score','submitted_at','docstatus','status'],limit_page_length=0)
-        if len(tasks)!=len(names[i:i+500]):return 'Stale'
-        for t in tasks:
-            s=expected[t.name]
-            if t.docstatus!=1 or t.status!='Completed' or any(t.get(k)!=s.get(k) for k in ('patient','company','department','stage','template_digest')) or t.total_score!=s['score'] or str(t.submitted_at)!=s['submitted_at']:return 'Stale'
+        source=(row.get('case_snapshot') or {}).get('source',{})
+        for key,value in source.get('assessments',{}).items():
+            if key in expected and expected[key]!=value:return 'Stale'
+            expected[key]=value
+        value=source.get('assessment_intervention')
+        if value:
+            key=value['name']
+            if key in event_assessments and event_assessments[key]!=value:return 'Stale'
+            event_assessments[key]=value
+    if not assessments_unchanged(expected,event_assessments):return 'Stale'
     # A linked treatment contributes a recorded clinical time to the frozen
     # case. Recheck both actual session and its admission-linked order in bulk.
-    from rehab.quality_event_rules import treatment_snapshot,assessment_snapshot
+    from rehab.quality_event_rules import treatment_snapshot
     interventions={}
     for row in data['rows']:
         value=(row.get('case_snapshot') or {}).get('source',{}).get('intervention')
@@ -85,28 +85,34 @@ def source_state(doc,data):
             try:
                 if session.rehab_order not in by_order or treatment_snapshot(session,by_order[session.rehab_order])!=interventions[session.name]:return 'Stale'
             except (ValueError,TypeError,KeyError,OverflowError):return 'Stale'
-    event_assessments={}
-    for row in data['rows']:
-        value=(row.get('case_snapshot') or {}).get('source',{}).get('assessment_intervention')
-        if value:
-            key=value['name']
-            if key in event_assessments and event_assessments[key]!=value:return 'Stale'
-            event_assessments[key]=value
-    names=list(event_assessments)
+    if doc.resource_ledger:
+        resource=read(LEDGER,doc.resource_ledger)
+        if resource.status!='Verified' or resource.content_digest!=data['resources']['content_digest']:return 'Stale'
+    return 'Current'
+
+
+def assessments_unchanged(metric,event):
+    """Read each bounded native scale and all scoring rows once for both source purposes."""
+    from rehab.quality_event_rules import metric_assessment_snapshot,assessment_snapshot
+    names=sorted(set(metric)|set(event))
+    fields=['name','patient','company','department','stage','inpatient_record','patient_encounter','care_setting',
+        'status','docstatus','assessed_at','submitted_at','assessment_template','template_name_snapshot',
+        'template_description','score_algorithm','scale_min','scale_max','template_digest','total_score',
+        'conclusion','recommendations']
     for i in range(0,len(names),50):
         chunk=names[i:i+50]
-        tasks=frappe.get_all('Rehab Assessment Task',filters={'name':['in',chunk]},fields=['name','patient','company','department','inpatient_record','patient_encounter','care_setting','status','docstatus','assessed_at','submitted_at','assessment_template','template_name_snapshot','template_description','score_algorithm','scale_min','scale_max','template_digest','total_score'],limit_page_length=0)
-        if len(tasks)!=len(chunk):return 'Stale'
-        scores=frappe.get_all('Rehab Assessment Score',filters={'parent':['in',chunk],'parenttype':'Rehab Assessment Task','parentfield':'responses'},fields=['parent','idx','parameter','description','minimum_score','maximum_score','answered','score'],order_by='parent asc,idx asc',limit_page_length=25001)
-        if len(scores)>25000:return 'Stale'
+        tasks=frappe.get_all('Rehab Assessment Task',filters={'name':['in',chunk]},fields=fields,limit_page_length=0)
+        if len(tasks)!=len(chunk):return False
+        scores=frappe.get_all('Rehab Assessment Score',filters={'parent':['in',chunk],'parenttype':'Rehab Assessment Task','parentfield':'responses'},
+            fields=['parent','idx','parameter','description','minimum_score','maximum_score','answered','score'],
+            order_by='parent asc,idx asc',limit_page_length=25001)
+        if len(scores)>25000:return False
         by_parent={name:[] for name in chunk}
         for score in scores:by_parent[score.parent].append(score)
         for task in tasks:
             task['responses']=by_parent[task.name]
             try:
-                if assessment_snapshot(task)!=event_assessments[task.name]:return 'Stale'
-            except (ValueError,TypeError,KeyError,OverflowError):return 'Stale'
-    if doc.resource_ledger:
-        resource=read(LEDGER,doc.resource_ledger)
-        if resource.status!='Verified' or resource.content_digest!=data['resources']['content_digest']:return 'Stale'
-    return 'Current'
+                if task.name in metric and metric_assessment_snapshot(task)!=metric[task.name]:return False
+                if task.name in event and assessment_snapshot(task)!=event[task.name]:return False
+            except (ValueError,TypeError,KeyError,OverflowError):return False
+    return True

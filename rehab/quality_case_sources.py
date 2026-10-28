@@ -2,11 +2,10 @@
 import frappe
 from frappe.utils import get_datetime,now_datetime
 from rehab.assessment_api import _visible_link
-from rehab.assessment_rules import snapshot_from_task,score_responses,digest
 from rehab.protocol_permissions import fields_allowed,SOURCE_FIELDS
 
 IP_FIELDS={'patient','company','medical_department','admitted_datetime','discharge_datetime','diagnosis','status'}
-ASSESSMENT_FIELDS=SOURCE_FIELDS|{'stage','department','care_setting','submitted_by','inpatient_record','patient_encounter','assessed_at'}
+ASSESSMENT_FIELDS=SOURCE_FIELDS|{'stage','department','care_setting','submitted_by','inpatient_record','patient_encounter','assessed_at','conclusion','recommendations'}
 
 def allowed(user=None):
     return fields_allowed('Inpatient Record',IP_FIELDS,user) and fields_allowed('Patient',{'patient_name'},user) and (user=='Administrator' or (user or frappe.session.user)=='Administrator' or not frappe.get_meta('Patient Encounter Diagnosis').get_field('diagnosis').permlevel)
@@ -42,22 +41,19 @@ def capture(ip,content,lock=False):
         name=row['task'];within(row['observed_at'])
         if name in sources:continue
         if not assessment_allowed() or not _visible_link('Rehab Assessment Task',name):frappe.throw('无法读取所绑定的归档评估来源及全部评分字段。',frappe.PermissionError)
-        doc=frappe.get_doc('Rehab Assessment Task',name)
+        if lock:
+            frappe.db.sql('select name from `tabRehab Assessment Task` where name=%s for update nowait',(name,))
+            frappe.db.sql("select name from `tabRehab Assessment Score` where parent=%s and parenttype='Rehab Assessment Task' and parentfield='responses' for update nowait",(name,))
+        doc=frappe.get_doc('Rehab Assessment Task',name,for_update=lock)
         if doc.patient!=current['patient'] or doc.company!=current['company'] or doc.care_setting not in ('Inpatient','Bedside'):frappe.throw('归档评估患者、机构或场景与本次住院不符。')
         if doc.get('inpatient_record') and doc.inpatient_record!=ip:frappe.throw('归档评估已明确关联另一次住院，不能用于本次住院证据。')
         if doc.get('patient_encounter'):frappe.throw('门诊接诊评估不能作为本次住院证据。')
         if doc.get('assessed_at') and get_datetime(doc.assessed_at)!=get_datetime(row['observed_at']):frappe.throw('证据发生时间须与来源已归档的实际评估时间一致。')
         if doc.department and not _visible_link('Medical Department',doc.department):frappe.throw('缺少评估发生科室的当前读取权限。',frappe.PermissionError)
         if doc.docstatus!=1 or doc.status!='Completed' or not doc.submitted_at or get_datetime(row['observed_at'])>get_datetime(doc.submitted_at):frappe.throw('须绑定已冻结归档的实际评估，发生时间不能晚于归档时间。')
-        snapshot=snapshot_from_task(doc);responses=[dict(idx=r.idx,answered=r.answered,score=r.score if r.answered else None) for r in doc.responses]
-        try:_,score=score_responses(snapshot,responses,complete=True)
+        from rehab.quality_event_rules import metric_assessment_snapshot
+        try:sources[name]=metric_assessment_snapshot(doc)
         except ValueError as error:frappe.throw(str(error))
-        if digest(snapshot)!=doc.template_digest or score!=doc.total_score:frappe.throw('归档量表版本或评分摘要无效。')
-        sources[name]=dict(name=name,patient=doc.patient,company=doc.company,department=doc.department,stage=doc.stage,template=doc.template_name_snapshot,
-            template_digest=doc.template_digest,score=score,submitted_at=str(doc.submitted_at),content_digest=digest([snapshot,responses,doc.conclusion,doc.recommendations,str(doc.submitted_at)]))
-        if doc.get('inpatient_record') or doc.get('patient_encounter') or doc.get('assessed_at'):
-            context={key:str(doc.get(key) or '') for key in ('inpatient_record','patient_encounter','assessed_at')}
-            sources[name].update(context,content_digest=digest([snapshot,responses,doc.conclusion,doc.recommendations,str(doc.submitted_at),context]))
         refs.append(dict(name=name,patient=doc.patient,company=doc.company,department=doc.department or ''))
     # Validate every purpose's occurrence time, including multiple uses of one task.
     for row in content['bindings']:

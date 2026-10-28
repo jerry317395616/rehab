@@ -125,7 +125,7 @@ def change_case(name,expected_modified,action,reason,assigned_reviewer=None,conf
                     frappe.db.sql(f'select name from `tab{dt}` where name=%s for update nowait',(key,))
             assessment=json.loads(doc.source_json).get('assessment_intervention')
             if assessment:frappe.db.sql('select name from `tabRehab Assessment Task` where name=%s for update nowait',(assessment['name'],))
-            if not current(doc,lock=bool(intervention or assessment)):frappe.throw('锁定住院及诊疗来源后依据已变化，不能核验过期病例。')
+            if not current(doc,lock=True):frappe.throw('锁定住院及诊疗来源后依据已变化，不能核验过期病例。')
             active=frappe.db.sql(f'select name from `tab{CASE}` where active_key=%s for update',(digest([doc.company,doc.inpatient_record]),),as_dict=True)
             if active:
                 if active[0].name!=doc.correction_of:frappe.throw('本次住院已有有效病例，须通过原版建立修订。')
