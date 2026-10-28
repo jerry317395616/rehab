@@ -1,0 +1,12 @@
+.qcb-table td { overflow-wrap:anywhere; }
+.qcb-table .btn { min-width:88px; white-space:normal; }
+@media(max-width:700px) {
+ .qcb-table { margin:12px 0; overflow:visible; }
+ .qcb-table .rc-table { display:block; min-width:0; }
+ .qcb-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+ .qcb-table tbody { display:block; }
+ .qcb-table tr { display:block; padding:12px; margin:12px 0; border:1px solid var(--rc-border); border-radius:8px; }
+ .qcb-table td { display:block; min-width:0; padding:6px 0; border:0; }
+ .qcb-table td[data-label]::before { content:attr(data-label); display:block; margin-bottom:3px; font-size:11px; color:var(--rc-muted); }
+ .qcb-table .btn { min-height:38px; }
+}

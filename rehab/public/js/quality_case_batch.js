@@ -1,6 +1,7 @@
 /* Batch extraction creates drafts; clinical verification remains a separate existing workflow. */
 (()=>{
- const C=window.rehab_clinical,{el,button,field,linkField,panel,notice,pairs,table}=C;
+ const C=window.rehab_clinical,{el,button,field,linkField,panel,notice,pairs}=C;
+ const table=(columns,rows,render)=>{const wrap=C.table(columns,rows,render);wrap.classList.add('qcb-table');for(const row of wrap.querySelectorAll('tbody tr'))for(const [i,cell] of [...row.cells].entries())if(row.cells.length===columns.length)cell.dataset.label=columns[i];return wrap;};
  const api=(m,a={})=>C.api('rehab.quality_case_batch_api.'+m,a),labels={Initial:'初期',Interim:'中期',Final:'末期',ADL:'ADL',Motor:'运动功能',Speech:'言语功能',Swallow:'吞咽功能',Joint:'关节功能',SpinalLevel:'神经损伤平面',ASIA:'ASIA',SpinalCombined:'神经平面与ASIA',Draft:'草稿','In Review':'待审核',Verified:'已核验',Withdrawn:'已撤回',Superseded:'已有修订版'};
  const B={
   async list(owner){const seq=owner.seq,value=await api('get_batches',{company:owner.company,page:owner.pageNo});if(seq!==owner.seq)return;const box=panel('病例采集批次','当前权限内的历史采集事实。草稿仍须补齐临床核对，并通过原有独立审核。');if(owner.options.can_create)box.body.append(button('新建病例采集批次',()=>owner.go('new-case-batch')));box.body.append(table(['采集时间','采集人','本批新建草稿','保留已有病例','操作'],value.batches,r=>[r.creation,C.userName(r.actor),r.created_count,r.skipped_count,button('查看病例采集批次',()=>owner.go('case-batch',r.name))]));if(value.page>1)box.body.append(button('采集批次上一页',()=>{owner.pageNo--;owner.show();}));if(value.has_more)box.body.append(button('采集批次下一页',()=>{owner.pageNo++;owner.show();}));owner.body.replaceChildren(box.root);},
