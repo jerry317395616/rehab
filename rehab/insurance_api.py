@@ -30,6 +30,28 @@ def get_options():
 
 
 @frappe.whitelist(methods=['POST'])
+def get_catalog_import_template(schema):
+    manager()
+    from rehab.insurance_import_rules import template,MAX_BYTES
+    return dict(csv=checked(template,schema),max_bytes=MAX_BYTES,max_rows=1000)
+
+
+@frappe.whitelist(methods=['POST'])
+def preview_catalog_import(company,payor,schema,content,existing_catalog=None):
+    """Read-only mapping preflight. Saving/reviewing still checks original sources."""
+    manager()
+    from rehab.insurance_import_rules import parse_catalog_csv,combine_catalog
+    if not own_fields(POLICY,COMMON|HEADER):deny()
+    company=checked(text,company,'本版机构');payor=checked(text,payor,'原生支付方')
+    rows=checked(parse_catalog_csv,content,schema)
+    combined=checked(combine_catalog,[] if existing_catalog is None else existing_catalog,rows,schema)
+    value=dict(schema=schema,company=company,payor=payor,catalog=combined,rules=[],excluded_items=[])
+    with current_sources():snapshot=policy_sources(value,active=True)
+    return dict(company=company,payor=payor,schema=schema,catalog=rows,count=len(rows),combined_count=len(combined),source_digest=digest(snapshot),writes_performed=False,
+                notice='仅核对目录映射及来源，不导入价格、报销比例、支付条件或临床规则。填入草稿后仍须核对实际政策依据、保存并独立审核；保存与审核时重新核查来源。')
+
+
+@frappe.whitelist(methods=['POST'])
 def search_source(kind,search='',page_number=1,code_system=None):
     require_staff();p=checked(page,page_number);kind=checked(text,kind,'医保来源类型')
     # An explicit allowlist prevents this source picker becoming a general

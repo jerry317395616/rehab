@@ -1,6 +1,6 @@
 frappe.pages['rehab-insurance'].on_page_load = wrapper => {
   wrapper.rehab_insurance_ready = frappe.require(['/assets/rehab/css/clinical.css', '/assets/rehab/js/clinical.js'])
-    .then(() => frappe.require('/assets/rehab/js/insurance.js'))
+    .then(() => frappe.require('/assets/rehab/js/insurance.js?v=0.85.0'))
     .then(() => { wrapper.rehab_insurance = new window.RehabInsurance(wrapper); });
 };
 frappe.pages['rehab-insurance'].on_page_show = async wrapper => {

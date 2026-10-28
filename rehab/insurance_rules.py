@@ -108,6 +108,20 @@ def period_params(value,version2=False):
     return result
 
 
+def normalize_catalog(rows,version2=False):
+    if not isinstance(rows,list) or not 1<=len(rows)<=1000:raise ValueError('每版本目录须为1至1000项，不能静默截断。')
+    catalog=[];keys=set();pairs=set()
+    for row in rows:
+        obj(row,('key','therapy_type','item_code','code_system','code_value','unit','unit_basis','units_per_basis','care_settings',*(['source_uom'] if version2 else [])))
+        k=key(row['key']);pair=(text(row['therapy_type'],'原生治疗项目'),text(row['item_code'],'原生收费项目'))
+        if k in keys or pair in pairs:raise ValueError('目录标识或治疗/收费映射重复，不能产生歧义。')
+        keys.add(k);pairs.add(pair)
+        if row['unit_basis'] not in ('Session','Minute','InvoiceQuantity'):raise ValueError('须明确目录计量依据。')
+        catalog.append(dict(key=k,therapy_type=pair[0],item_code=pair[1],code_system=text(row['code_system'],'原生编码系统'),code_value=text(row['code_value'],'原生标准编码'),unit=text(row['unit'],'医保计量单位',100),unit_basis=row['unit_basis'],units_per_basis=number(row['units_per_basis'],True),care_settings=strings(row['care_settings'],'适用场景',maximum=3,allowed=SETTINGS)))
+        if version2:catalog[-1]['source_uom']=text(row['source_uom'],'明确的原生计费单位',140)
+    return catalog
+
+
 def normalize_policy(value):
     if isinstance(value,str):
         if len(value)>2000000:raise ValueError('医保版本内容过大。')
@@ -119,16 +133,7 @@ def normalize_policy(value):
     first,last,review=map(day,(value['valid_from'],value['valid_to'],value['review_due_on']))
     if first>last or review<first:raise ValueError('须明确服务适用起止日期及院方复核日期。')
     result=dict(schema=value['schema'],title=text(value['title'],'医保版本名称',300),company=text(value['company'],'机构'),payor=text(value['payor'],'原生医保支付方'),jurisdiction=text(value['jurisdiction'],'统筹地区',200),source_reference=text(value['source_reference'],'实际政策依据及版本',2000),valid_from=str(first),valid_to=str(last),review_due_on=str(review))
-    if not isinstance(value['catalog'],list) or not 1<=len(value['catalog'])<=1000:raise ValueError('每版本目录须为1至1000项，不能静默截断。')
-    catalog=[];keys=set();pairs=set()
-    for row in value['catalog']:
-        obj(row,('key','therapy_type','item_code','code_system','code_value','unit','unit_basis','units_per_basis','care_settings',*(['source_uom'] if version2 else [])))
-        k=key(row['key']);pair=(text(row['therapy_type'],'原生治疗项目'),text(row['item_code'],'原生收费项目'))
-        if k in keys or pair in pairs:raise ValueError('目录标识或治疗/收费映射重复，不能产生歧义。')
-        keys.add(k);pairs.add(pair)
-        if row['unit_basis'] not in ('Session','Minute','InvoiceQuantity'):raise ValueError('须明确目录计量依据。')
-        catalog.append(dict(key=k,therapy_type=pair[0],item_code=pair[1],code_system=text(row['code_system'],'原生编码系统'),code_value=text(row['code_value'],'原生标准编码'),unit=text(row['unit'],'医保计量单位',100),unit_basis=row['unit_basis'],units_per_basis=number(row['units_per_basis'],True),care_settings=strings(row['care_settings'],'适用场景',maximum=3,allowed=SETTINGS)))
-        if version2:catalog[-1]['source_uom']=text(row['source_uom'],'明确的原生计费单位',140)
+    catalog=normalize_catalog(value['catalog'],version2);keys={r['key'] for r in catalog}
     if not isinstance(value['rules'],list) or not 1<=len(value['rules'])<=200:raise ValueError('每版本须明确配置1至200条规则。')
     rules=[];used=set()
     for row in value['rules']:

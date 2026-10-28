@@ -60,7 +60,7 @@
         bar.append(this.companyPicker.wrap, button('目录版本', () => this.go()));
         if (this.options.can_read_credentials) bar.append(button('资质核验档案', () => this.go('credentials')));
         if (this.options.can_create) bar.append(button('新建目录版本', () => this.go('new-policy')), button('登记资质核验', () => this.go('new-credential')));
-        this.root.prepend(bar, notice('配置中心开发验证中。发布配置仅保存院方审核结果，尚未启用实时诊疗校验或医保联网审批。'));
+        this.root.prepend(bar, notice('目录及规则按机构和支付方独立审核。院方发布配置不等于医保联网审批通过。'));
         const [, view, name] = frappe.get_route();
         if (view === 'new-policy' || view === 'new-credential') {
           if (!this.options.can_create) throw Error('当前岗位不能建立配置草稿。'); this.editor(view === 'new-policy' ? 'policy' : 'credential');
@@ -177,7 +177,9 @@
         put('review_due_on', '院方政策复核截止日', { type: 'date' });
         if (v2) put('excluded_items', '经独立审核的非康复费用物料编号（每行一项，可留空）', { type: 'textarea', value: (c.excluded_items || []).join('\n') });
         box.body.append(notice(v2 ? '二版须明确各项统计口径。非康复排除仅用于没有治疗或医嘱引用的历史费用，不能排除仍关联原生治疗的物料。' : '保留一版原审核语义。需要新口径时，请从版本列表建立二版替代规则并重新独立审核。'));
-        catalog = this.catalogEditor(box.body, c.catalog || [], v2); rules = this.rulesEditor(box.body, c.rules || [], v2);
+        catalog = this.catalogEditor(box.body, c.catalog || [], v2);
+        this.catalogImporter(box.body, c.schema, sources, catalog);
+        rules = this.rulesEditor(box.body, c.rules || [], v2);
       }
       if (data) {
         for (const key of kind === 'policy' ? ['company', 'payor'] : ['company', 'practitioner']) {
@@ -206,7 +208,53 @@
         wrap.append(button('移除这项目录', () => { rows.splice(rows.indexOf(r), 1); wrap.remove(); })); rows.push(r); list.append(wrap);
       };
       initial.forEach(add); block.body.append(list, button('增加目录项目', () => add())); parent.append(block.root);
-      return () => rows.map(r => ({ ...Object.fromEntries(Object.entries(r.f).map(([k, v]) => [k, v.input.value])), ...Object.fromEntries(Object.entries(r.p).map(([k, v]) => [k, v.get()])), care_settings: r.settings.filter(([, f]) => f.input.checked).map(([x]) => x) }));
+      const read = () => rows.map(r => ({ ...Object.fromEntries(Object.entries(r.f).map(([k, v]) => [k, v.input.value])), ...Object.fromEntries(Object.entries(r.p).map(([k, v]) => [k, v.get()])), care_settings: r.settings.filter(([, f]) => f.input.checked).map(([x]) => x) }));
+      read.append = values => values.forEach(add); return read;
+    }
+    catalogImporter(parent, schema, sources, catalog) {
+      const box = panel('批量导入目录映射', '下载本版CSV模板，填写实际系统记录编号。计量依据填写每次服务、每分钟或每单位原生计费数量；适用场景填写门诊、住院或床旁，多项用英文分号分隔。最多1000项、512000字节。');
+      const csv = field('目录CSV内容', { type: 'textarea' }), file = field('选择UTF-8目录CSV文件', { type: 'file' }), result = el('div');
+      file.input.accept = '.csv,text/csv'; let ticket = 0, preview = null, page = 1;
+      const seq = this.seq, scope = () => ({ company: sources.company.get(), payor: sources.payor.get(), schema });
+      const stamp = () => JSON.stringify({ ...scope(), content: csv.input.value, existing_catalog: catalog() });
+      const apply = button('将已核对目录追加到草稿', () => {
+        if (!preview || preview.stamp !== stamp()) { invalidate(); result.replaceChildren(notice('文件、机构、支付方或草稿目录已变化，请重新预检。', true)); return; }
+        const rows = preview.data.catalog; catalog.append(rows); csv.input.value = ''; file.input.value = ''; invalidate();
+        result.replaceChildren(notice('已将' + rows.length + '项追加到当前页面草稿。请核对规则和实际政策依据，再保存并提交独立审核。'));
+      });
+      apply.disabled = true;
+      const invalidate = () => { ticket++; preview = null; apply.disabled = true; result.replaceChildren(); };
+      csv.input.addEventListener('input', invalidate);
+      file.input.addEventListener('change', async () => {
+        invalidate(); const chosen = file.input.files?.[0], request = ticket;
+        try {
+          if (!chosen) return;
+          if (chosen.size > 512000) throw Error('目录文件不得超过512000字节。');
+          const value = new TextDecoder('utf-8', { fatal: true }).decode(await chosen.arrayBuffer());
+          if (!this.current(seq) || request !== ticket || !box.root.isConnected) return;
+          csv.input.value = value;
+        } catch (e) { if (this.current(seq) && request === ticket) result.replaceChildren(notice('无法读取文件：' + errorMessage(e), true)); }
+      });
+      const draw = () => {
+        if (!preview) return;
+        const data = preview.data; result.replaceChildren(notice('已核对' + data.count + '项；追加后共' + data.combined_count + '项。' + data.notice),
+          table(['目录标识', '治疗项目', '收费物料', '标准编码系统 / 记录', '计量', '原生计费单位', '适用场景'], data.catalog.slice((page - 1) * 20, page * 20), r => [r.key, r.therapy_type, r.item_code, r.code_system + ' / ' + r.code_value, label(r.unit_basis) + ' × ' + r.units_per_basis + ' ' + r.unit, r.source_uom || '一版未定义', r.care_settings.map(label).join('、')]));
+        result.append(el('p', 'rc-muted', '第' + page + '/' + Math.ceil(data.count / 20) + '页，共' + data.count + '项，全部已预检。'));
+        if (page > 1) result.append(button('上一页导入目录', () => { page--; draw(); }));
+        if (page * 20 < data.count) result.append(button('下一页导入目录', () => { page++; draw(); }));
+      };
+      box.body.append(button('下载本版空白CSV模板', () => this.perform(async () => {
+        const data = await api('get_catalog_import_template', { schema }); if (!this.current(seq)) return;
+        const url = URL.createObjectURL(new Blob(['\ufeff' + data.csv], { type: 'text/csv;charset=utf-8' })), link = el('a');
+        link.href = url; link.download = '康复医保目录映射模板.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      })), file.wrap, csv.wrap, button('预检目录及原生来源', () => this.perform(async () => {
+        invalidate(); const request = ticket, fingerprint = stamp();
+        const data = await api('preview_catalog_import', { ...scope(), content: csv.input.value, existing_catalog: catalog() });
+        if (!this.current(seq) || request !== ticket || !box.root.isConnected) return;
+        if (fingerprint !== stamp()) { result.replaceChildren(notice('预检期间草稿目录或适用范围已变化，请重新预检。', true)); return; }
+        preview = { data, stamp: fingerprint }; page = 1; apply.disabled = false; draw();
+      })), result, apply);
+      parent.append(box.root);
     }
     rulesEditor(parent, initial, v2 = false) {
       const block = panel('本版校验规则', '每行填写一个目录标识、资质类型或科室编号。全部阈值和周期按实际依据配置，本次拟提交服务始终参与核验。'), list = el('div'), rows = [];
