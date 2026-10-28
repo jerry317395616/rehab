@@ -73,7 +73,7 @@ def prepare(company,params,lock=False):
         if admission['company']!=company or not scope(company,admission['department']):frappe.throw('住院患者超出本机构或科室权限。',frappe.PermissionError)
         old=existing(admission);row=dict(admission=name,patient=admission['patient'],patient_name=admission['patient_name'],company=company,department=admission['department'],admission_snapshot=admission,existing=old)
         if old:row.update(action='Skip',case=old[0]['name'],content=None,analysis=[],warnings=['已有草稿、待审或核验病例；保留原版，需通过原病例编辑或修订。'],evidence={});proposals.append(row);continue
-        content=blank(p['note']);warnings=[]
+        content=blank('本次住院通过审核映射批量采集；共用批次说明仅保存在受控批次记录中。');warnings=[]
         if diag:
             c=diag['definition'];day=admission['admitted_at'][:10];found=matches(c,admission['diagnoses']) if c['valid_from']<=day<=c['valid_to'] else []
             if found:
