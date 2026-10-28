@@ -3,7 +3,7 @@ frappe.pages['rehab-patients'].on_page_load = wrapper => {
   wrapper.rehab_patients_ready = frappe.require([
     '/assets/rehab/js/clinical.js', '/assets/rehab/css/clinical.css',
     '/assets/rehab/css/patient_center.css?v=0.61.0'
-  ]).then(() => frappe.require(['/assets/rehab/js/case_notes.js?v=0.61.0','/assets/rehab/js/patient_center.js?v=0.61.0'])).then(() => {
+  ]).then(() => frappe.require(['/assets/rehab/js/case_notes.js?v=0.84.0','/assets/rehab/js/patient_center.js?v=0.61.0'])).then(() => {
     wrapper.rehab_patients = new window.RehabPatients(wrapper);
   });
 };

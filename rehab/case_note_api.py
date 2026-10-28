@@ -141,6 +141,28 @@ def get_sources(patient,company,encounter='all'):
             out.append(dict(section=key,name=row.name,modified=str(row.modified),scope=spec['scope'],title=spec['title'],scope_label=spec['scope_label']))
     return dict(sources=out,truncated=truncated)
 
+
+@frappe.whitelist(methods=['POST'])
+def preview_summary_sources(patient,company,encounter,sources):
+    from rehab.case_summary_rules import summary_facts
+    person,selected=context(patient,company,encounter)
+    if not can_write():deny()
+    sources=checked(json.loads,sources) if isinstance(sources,str) else sources
+    value=checked(parse,dict(title='来源事实整理',body='',summary={k:'' for k in SUMMARY_FIELDS},participants=[frappe.session.user],sources=sources))
+    rows=[];refs=[]
+    for item in sorted(value['sources'],key=lambda r:(r['section'],r['name'])):
+        live=source(person,selected,company,item)
+        if live['modified']!=item['modified']:frappe.throw('来源记录已发生变化，请重新核对并选择。')
+        spec=pc.section_scope(person,selected,item['section']);doc=frappe.get_doc(spec['doctype'],item['name'])
+        if str(doc.modified)!=live['modified']:frappe.throw('整理期间来源已变化，请重新核对。')
+        rows.append(dict(source=live,values={k:doc.get(k) for k in spec['fields']}));refs.append(live)
+    result=checked(summary_facts,rows)
+    # Recheck scope, permissions and each observed version after composing the excerpts.
+    context(patient,company,encounter)
+    for item in refs:
+        if source(person,selected,company,item)['modified']!=item['modified']:frappe.throw('整理期间来源已变化，请重新核对。')
+    return dict(**result,sources=refs,as_of=str(now_datetime()),timezone=get_system_timezone(),writes_performed=False)
+
 @frappe.whitelist(methods=['POST'])
 def get_notes(patient,encounter='all',page_number=1):
     access();person=pc.patient_doc(patient);p=checked(page,page_number)

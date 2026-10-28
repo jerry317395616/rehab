@@ -60,6 +60,14 @@
     const old=existing?.payload.sources||(kind==='Summary'&&parent?.payload.sources)||[],map=new Map(sources.sources.map(x=>[x.section+'|'+x.name,x]));
     for(const x of old)if(!map.has(x.section+'|'+x.name))map.set(x.section+'|'+x.name,{...x,title:x.section,scope_label:x.scope==='encounter'?'本次住院':'患者级记录'});
     for(const x of map.values()){const oldItem=old.find(y=>y.section===x.section&&y.name===x.name);const label=pc.el('label','pc-case-choice'),input=document.createElement('input');input.type='checkbox';input.value=x.name;input.checked=!!oldItem;input.dataset.source=JSON.stringify(cleanSource(oldItem||x));label.append(input,document.createTextNode(` ${x.title} · ${x.name} · ${x.scope_label}${oldItem?.changed?' · 来源已变化，须重新选择':''}`));if(oldItem?.changed)input.addEventListener('change',()=>{if(input.checked)input.dataset.source=JSON.stringify(cleanSource(x));});sourceBox.append(label);}
+    if(kind==='Summary'){
+     const assist=pc.el('div'),selected=()=>[...sourceBox.querySelectorAll('input:checked')].map(i=>JSON.parse(i.dataset.source));let assistSeq=0;
+     sourceBox.append(pc.button('预览已选来源事实',async()=>{const request=++assistSeq,chosen=selected(),fingerprint=JSON.stringify(chosen);assist.replaceChildren();
+      try{const data=await C.api('rehab.case_note_api.preview_summary_sources',{patient:this.patient,company,encounter:this.encounter,sources:chosen});if(!this.alive()||request!==assistSeq)return;if(fingerprint!==JSON.stringify(selected()))throw Error('所选来源已变化，请重新预览。');assist.append(C.notice(data.notice));for(const warning of data.warnings)assist.append(C.notice(warning));for(const [key,label] of FIELDS)if(data.summary[key])assist.append(pc.el('h4','',label+' 来源事实'),pc.el('p','pc-case-text',data.summary[key]));
+       assist.append(pc.button('填入空白小结字段',async()=>{if(!this.alive()||fingerprint!==JSON.stringify(selected())){frappe.msgprint('患者、就诊或来源选择已变化，请重新预览。');return;}let count=0;for(const [key] of FIELDS)if(data.summary[key]&&!String(d.get_value(key)||'').trim()){await d.set_value(key,data.summary[key]);count++;}assist.append(C.notice(count?'已填入'+count+'个空白字段，请核对并补充临床内容后保存。':'相关字段已有内容，已保留原文。'));}));
+      }catch(e){if(this.alive()&&request===assistSeq)assist.replaceChildren(C.notice(C.errorMessage(e),true));}
+     }),assist);
+    }
     d.show();
    }catch(e){frappe.msgprint(C.errorMessage(e));}
   }
