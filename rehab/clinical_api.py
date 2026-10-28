@@ -47,108 +47,16 @@ def _page(value):
     return int(value)
 
 
-def _scope_condition(care_setting, department, order_status):
-    if not (care_setting or department or order_status):
-        return None
-    conditions = []
-    patient = frappe.qb.DocType("Patient")
-    if _readable("Rehab Order"):
-        filters = {}
-        if care_setting:
-            filters["care_setting"] = care_setting
-        if department:
-            filters["clinical_department"] = department
-        if order_status:
-            filters["status"] = order_status
-        query = frappe.get_list("Rehab Order", fields=["patient"], filters=filters,
-                                order_by=None, limit_page_length=0, run=False)
-        conditions.append(patient.name.isin(query))
-    if not order_status and _readable("Rehab Assessment Task"):
-        filters = {key: value for key, value in (("care_setting", care_setting), ("department", department)) if value}
-        query = frappe.get_list("Rehab Assessment Task", fields=["patient"], filters=filters,
-                                order_by=None, limit_page_length=0, run=False)
-        conditions.append(patient.name.isin(query))
-    if not conditions:
-        return patient.name.isnull()  # primary keys cannot be null
-    result = conditions[0]
-    for condition in conditions[1:]:
-        result |= condition
-    return result
-
-
 @frappe.whitelist()
 def get_patient_list(search="", care_setting="", department="", order_status="", page=1):
-    _access()
-    page = _page(page)
-    search = _text(search, "搜索词")
-    care_setting = _text(care_setting, "就诊场景")
-    department = _text(department, "科室", 140)
-    order_status = _text(order_status, "医嘱状态")
-    if care_setting and care_setting not in CARE_SETTINGS:
-        frappe.throw("不支持的就诊场景。", frappe.ValidationError)
-    if order_status and order_status not in ORDER_STATUSES:
-        frappe.throw("不支持的医嘱状态。", frappe.ValidationError)
-    or_filters = {key: ["like", f"%{search}%"] for key in ("name", "patient_name")} if search else None
-    scope = _scope_condition(care_setting, department, order_status)
-
-    def query(fields, start=0, length=0, order_by=None):
-        q = frappe.get_list("Patient", fields=fields, or_filters=or_filters,
-                            start=start, limit_page_length=length, order_by=order_by, run=False)
-        if scope is not None:
-            q = q.where(scope)
-        return q.run(as_dict=True)
-
-    rows = query(PATIENT_FIELDS, (page - 1) * PAGE_SIZE, PAGE_SIZE, "patient_name asc, name asc")
-    totals = query([{"COUNT": "name", "as": "total"}])
-    for row in rows:
-        row.update(latest_order_status=None, care_setting=None, department=None)
-        if _readable("Rehab Order"):
-            orders = frappe.get_list("Rehab Order", filters={"patient": row.name}, fields=[
-                "status", "care_setting", "clinical_department"], order_by="modified desc", limit_page_length=1)
-            if orders:
-                row.update(latest_order_status=orders[0].status, care_setting=orders[0].care_setting,
-                           department=orders[0].clinical_department)
-        if not row.care_setting and _readable("Rehab Assessment Task"):
-            tasks = frappe.get_list("Rehab Assessment Task", filters={"patient": row.name},
-                                    fields=["care_setting", "department"], order_by="modified desc", limit_page_length=1)
-            if tasks:
-                row.update(care_setting=tasks[0].care_setting, department=tasks[0].department)
-    total = int(totals[0].total) if totals else 0
-    return {"patients": rows, "total": total, "page": page, "page_size": PAGE_SIZE,
-            "has_more": page * PAGE_SIZE < total}
-
-
-def _patient(patient):
-    name = _text(patient, "患者", 140)
-    if not name:
-        frappe.throw("请选择患者。", frappe.ValidationError)
-    rows = frappe.get_list("Patient", filters={"name": name}, fields=PATIENT_FIELDS + [
-        "mobile", "email", "blood_group", "inpatient_status"], limit_page_length=1)
-    if not rows:
-        frappe.throw("患者不存在或您没有访问权限。", frappe.PermissionError)
-    return rows[0]
-
-
-def _section(patient, doctype, fields):
-    if not _readable(doctype):
-        return {"doctype": doctype, "accessible": False, "rows": [], "truncated": False}
-    rows = frappe.get_list(doctype, filters={"patient": patient}, fields=["name", "modified"] + fields,
-                            order_by="modified desc", limit_page_length=PAGE_SIZE + 1)
-    return {"doctype": doctype, "accessible": True, "rows": rows[:PAGE_SIZE], "truncated": len(rows) > PAGE_SIZE}
+    from rehab.legacy_overview import listing
+    return listing(search, care_setting, department, order_status, page)
 
 
 @frappe.whitelist()
 def get_patient_overview(patient):
-    _access()
-    patient = _patient(patient)
-    return {
-        "patient": patient,
-        "sections": {key: _section(patient.name, *source) for key, source in SOURCES.items()},
-        "capabilities": {
-            "can_assign_assessment": bool(is_manager() or "Rehab Physician" in frappe.get_roles()),
-            "can_create_order": bool(frappe.has_permission("Rehab Order", "create")),
-        },
-    }
+    from rehab.legacy_overview import overview
+    return overview(patient)
 
 
 @frappe.whitelist()

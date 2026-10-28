@@ -226,12 +226,17 @@
 				this.render();
 				this.load_notice.hidden = true;
 			} catch (_error) {
+				this.data = null;
+				this.last_loaded = 0;
+				this.page.clear_primary_action();
+				for (const value of Object.values(this.metric_values)) value.textContent = "不可用";
+				this.activity.replaceChildren();
+				this.updated.textContent = "当前资料未能核对";
+				this.rows_hint.textContent = "当前医嘱列表与计数不可用";
 				this.personal.replaceChildren(node("p", "rehab-muted", "本人任务暂不可用，请刷新并核对当前权限。"));
 				this.load_notice.classList.add("rehab-load-error");
-				this.load_notice.textContent = this.data
-					? "更新失败，当前显示上次读取的数据。请点击刷新重试。"
-					: "暂时无法读取工作台。请检查网络和访问权限后，点击刷新重试。";
-				if (!this.data) this.render_empty("暂时无法加载医嘱", "连接恢复后点击右上角刷新。", false);
+				this.load_notice.textContent = "暂时无法读取工作台。请检查网络和访问权限后，点击刷新重试。";
+				this.render_empty("暂时无法加载医嘱", "连接恢复后点击右上角刷新。", false);
 			} finally {
 				this.loading = false;
 				this.root.setAttribute("aria-busy", "false");
@@ -240,8 +245,8 @@
 
 		render() {
 			for (const metric of metrics) {
-				const count = Number(this.data.counts[metric.key]);
-				this.metric_values[metric.key].textContent = Number.isFinite(count) ? count.toLocaleString() : "—";
+				const value = this.data.counts[metric.key];
+				this.metric_values[metric.key].textContent = typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "不可用";
 			}
 			if (this.data.capabilities?.can_create) {
 				this.page.set_primary_action("新建康复医嘱", () => frappe.new_doc("Rehab Order"), "add");
@@ -392,6 +397,11 @@
 
 		render_orders() {
 			if (!this.data) return;
+			if (this.data.orders_available === false) {
+				this.rows_hint.textContent = "当前医嘱列表与计数不可用";
+				this.render_empty("医嘱信息暂不可用", this.data.orders_reason || "请核对当前资料权限。", false);
+				return;
+			}
 			const orders = this.data.orders.filter((order) => {
 				const status_matches = !this.active_status || order.status === this.active_status;
 				const text = [order.name, order.patient, order.patient_name, order.therapy_type].filter(Boolean).join(" ").toLocaleLowerCase();

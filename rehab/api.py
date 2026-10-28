@@ -13,19 +13,11 @@ def _require_access():
 def get_dashboard():
     _require_access()
     from rehab.clinical_api import get_activity_summary
-    # get_list enforces both role/doc visibility and User Permissions.
-    counts = {}
-    for key, status in (("draft", "Draft"), ("pending_review", "Pending Review"),
-                        ("awaiting_signature", "Awaiting Signature"), ("authorized", "Authorized")):
-        rows = frappe.get_list("Rehab Order", filters={"status": status},
-                               fields=[{"COUNT": "name", "as": "total"}], order_by=None)
-        counts[key] = int(rows[0].total) if rows else 0
-    orders = frappe.get_list("Rehab Order", fields=[
-        "name", "patient", "patient_name", "therapy_type", "status", "clinical_reviewer", "modified"
-    ], order_by="modified desc", limit_page_length=30)
+    from rehab.overview_sources import order_overview
+    overview = order_overview()
     return {
-        "counts": counts, "orders": orders, "integrations": integration_status(),
-        "capabilities": {"can_create": frappe.has_permission("Rehab Order", "create"), "can_manage": is_manager()},
+        **overview, "integrations": integration_status(),
+        "capabilities": {"can_create": bool(overview['orders_available'] and frappe.has_permission("Rehab Order", "create")), "can_manage": is_manager()},
         "activity": get_activity_summary(),
         "phase": "Patient overview, assessment workflow and order authorization",
     }
@@ -63,9 +55,6 @@ def request_signature(name):
 @frappe.whitelist()
 def get_order_events(name):
     _require_access()
-    doc = frappe.get_doc("Rehab Order", name)
-    doc.check_permission("read")
-    return frappe.get_all("Rehab Order Event", filters={"rehab_order": name}, fields=[
-        "action", "from_status", "to_status", "actor", "event_time", "comment"
-    ], order_by="creation asc", limit_page_length=500)
+    from rehab.overview_sources import order_events
+    return order_events(name)
 
