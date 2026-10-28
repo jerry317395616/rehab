@@ -19,7 +19,7 @@
       while(Date.now()<deadline){
         await new Promise(resolve=>setTimeout(resolve,3000));const result=await call('get_verification',{name:request.name});
         if(result.verified){say('本人微信身份验证完成。仅验证之后的新预警可按配置发送，请返回预警中心。');return;}
-        if(!result.channel_ready||['Failed','Unknown','Expired','Cancelled'].includes(result.status)){say('微信身份验证未通过、已失效或结果不明。请回预警中心核对登记账号并重新发起。');return;}
+        if(!result.channel_ready||['Failed','Unknown','Expired','Cancelled','Configuration Changed'].includes(result.status)){say('微信身份验证未通过、已失效或结果不明。请回预警中心核对登记账号并重新发起。');return;}
       }
       say('后台仍在核对，请稍后回预警中心查看结果。请勿重复提交原授权链接。');
     }catch(error){say(error.message);}

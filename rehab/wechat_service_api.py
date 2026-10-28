@@ -33,10 +33,16 @@ def verified(doc,config):
 def public_verification(doc):
     config=configuration();owner=doc.recipient==frappe.session.user;ready=bool(config and config.company==doc.company and doc.channel==CHANNEL)
     status=doc.oauth_status
+    if status and config and doc.verification_profile and doc.verification_profile!=config.fingerprint:status='Configuration Changed'
     if status in ('Pending','Queued') and doc.oauth_expires_at and get_datetime(doc.oauth_expires_at)<=now_datetime():status='Expired'
     return dict(channel_ready=ready,account_verified=verified(doc,config),verified_at=doc.verified_at if verified(doc,config) else None,
-        can_authorize=bool(owner and ready and doc.status=='Active'),can_verify=False,verification_status=status if owner else None,
+        can_authorize=bool(owner and ready and doc.status=='Active' and _company_visible(doc.company)),can_verify=False,verification_status=status if owner else None,
         verification_expires_at=doc.oauth_expires_at if owner else None)
+
+
+def _company_visible(company):
+    from rehab.assessment_api import _visible_link
+    return _visible_link('Company',company)
 
 
 def validate_oauth(doc,old,action):

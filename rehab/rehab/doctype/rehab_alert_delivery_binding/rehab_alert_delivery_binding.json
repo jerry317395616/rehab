@@ -285,7 +285,8 @@
    "fieldtype": "Data",
    "hidden": 1,
    "permlevel": 9,
-   "read_only": 1
+   "read_only": 1,
+   "unique": 1
   },
   {
    "fieldname": "oauth_session_hash",

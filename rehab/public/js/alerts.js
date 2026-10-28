@@ -59,7 +59,7 @@
       this.body.replaceChildren();
       const box=panel('外部通知设置','账号先经医院核对，再由本人同意并完成渠道验证。更换应用、公众号凭证或模板配置后须重新验证。');
       box.body.append(notice(options.status));
-      const states={'Pending Consent':'待本人同意',Active:'本人已同意',Revoked:'已撤回',Queued:'等待发送验证码',Sending:'正在尝试发送',Accepted:'平台已受理验证码',Failed:'验证发送或校验未通过',Unknown:'发送结果不明',Verified:'本人已验证',Expired:'验证码已过期'};
+      const states={'Pending Consent':'待本人同意',Active:'本人已同意',Revoked:'已撤回',Queued:'等待发送验证码',Sending:'正在尝试发送',Accepted:'平台已受理验证码',Failed:'验证发送或校验未通过',Unknown:'发送结果不明',Verified:'本人已验证',Expired:'验证码已过期','Configuration Changed':'配置已变化，须重新验证'};
       const list=el('div','rc-stack');box.body.append(list);this.body.append(box.root);
       const renderBindings=async(company='')=>{
         const result=await C.api('rehab.alert_delivery_api.get_bindings',company?{company}:{});
@@ -99,7 +99,7 @@
             }
           }
           if(b.status==='Active'&&b.channel==='WeChat Service Account'){
-            const oauth={Pending:'等待本人继续微信验证',Queued:'等待后台核对微信身份',Exchanging:'后台正在核对微信身份',Verified:'本人微信已验证',Failed:'微信身份核对未通过',Unknown:'微信身份核对结果不明',Expired:'微信验证已过期',Cancelled:'微信验证已取消'};
+            const oauth={Pending:'等待本人继续微信验证',Queued:'等待后台核对微信身份',Exchanging:'后台正在核对微信身份',Verified:'本人微信已验证',Failed:'微信身份核对未通过',Unknown:'微信身份核对结果不明',Expired:'微信验证已过期',Cancelled:'微信验证已取消','Configuration Changed':'配置已变化，须重新验证'};
             row.append(el('p','',b.account_verified?`本人微信验证时间：${when(b.verified_at)}`:
               (b.channel_ready?`微信验证：${oauth[b.verification_status]||'尚未验证'}`:'微信公众号未启用或配置不可用，当前不发送。')));
             if(b.can_authorize){

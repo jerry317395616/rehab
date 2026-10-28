@@ -41,10 +41,16 @@ def public_verification(doc):
     config=configuration();owner=doc.recipient==frappe.session.user
     ready=bool(config and config.company==doc.company and doc.channel=='WeCom')
     state=doc.challenge_status
+    if state and config and doc.verification_profile and doc.verification_profile!=config.fingerprint:state='Configuration Changed'
     if state in ('Queued','Accepted') and doc.challenge_expires_at and get_datetime(doc.challenge_expires_at)<=now_datetime():state='Expired'
     return dict(channel_ready=ready,account_verified=verified(doc,config),verified_at=doc.verified_at if verified(doc,config) else None,
-        can_verify=bool(owner and ready and doc.status=='Active'),verification_status=state if owner else None,
+        can_verify=bool(owner and ready and doc.status=='Active' and _company_visible(doc.company)),verification_status=state if owner else None,
         verification_expires_at=doc.challenge_expires_at if owner else None)
+
+
+def _company_visible(company):
+    from rehab.assessment_api import _visible_link
+    return _visible_link('Company',company)
 
 
 def validate_verification(doc,old,action):
