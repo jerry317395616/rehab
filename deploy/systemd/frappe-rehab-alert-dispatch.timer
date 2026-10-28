@@ -1,0 +1,12 @@
+[Unit]
+Description=Frappe Rehab - Attempt in-app alert dispatch every 15 seconds
+After=frappe-rehab-redis-cache.service frappe-rehab-redis-queue.service
+PartOf=frappe-rehab.target
+
+[Timer]
+OnCalendar=*-*-* *:*:0/15
+AccuracySec=1s
+Unit=frappe-rehab-alert-dispatch.service
+
+[Install]
+WantedBy=timers.target

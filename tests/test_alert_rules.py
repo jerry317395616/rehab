@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 import unittest
-from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan
+from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan, overdue_window
 
 
 def rule(kind='AssessmentOverdue', **changes):
@@ -79,6 +79,25 @@ class AlertRulesTests(unittest.TestCase):
 
     def test_aware_timestamps_are_rejected_not_silently_reinterpreted(self):
         with self.assertRaises(ValueError): matches(normalize(rule()),{'status':'Assigned','due_date':'2026-10-24'},'2026-10-25T10:00:00+04:00')
+
+    def test_overdue_candidate_window_excludes_future_without_missing_due_boundary(self):
+        at=datetime(2028,3,1,0,0,0)
+        for kind,field,status in (('AssessmentOverdue','due_date','Assigned'),('FollowupOverdue','due_on','Pending')):
+            policy=normalize(rule(kind,threshold=1,lookback_days=30));lower,upper=overdue_window(policy,at)
+            self.assertEqual(str(upper),'2028-02-28')
+            for due in (upper-timedelta(days=1),upper,upper+timedelta(days=1)):
+                expected=matches(policy,{'status':status,field:str(due)},at)
+                self.assertEqual(expected,lower<=due<=upper)
+        for kind,field,status in (('TreatmentOverdue','ends_at','Scheduled'),('NursingOverdue','due_at','Mismatch'),('ClinicalDraftOverdue','creation','Draft')):
+            policy=normalize(rule(kind,threshold=5,lookback_days=1));lower,upper=overdue_window(policy,at)
+            for due in (upper-timedelta(seconds=1),upper,upper+timedelta(seconds=1)):
+                expected=matches(policy,{'status':status,field:str(due)},at)
+                self.assertEqual(expected,lower<=due<=upper)
+    def test_discovery_window_retains_explicit_lookback_and_can_be_empty(self):
+        at=datetime(2026,10,25,12,0,0);policy=normalize(rule('AssessmentOverdue',threshold=10,lookback_days=1))
+        lower,upper=overdue_window(policy,at);self.assertGreater(lower,upper)
+        self.assertIsNone(overdue_window(normalize(rule('ClinicalAdverse')),at))
+        self.assertIsNone(overdue_window(normalize(rule('PreDischarge')),at))
 
     def test_context_authorization_is_reset_even_after_errors(self):
         self.assertIsNone(operation())

@@ -1,0 +1,18 @@
+[Unit]
+Description=Frappe Rehab - Bounded in-app alert dispatch
+After=network.target frappe-rehab-redis-cache.service frappe-rehab-redis-queue.service
+Requires=frappe-rehab-redis-cache.service frappe-rehab-redis-queue.service
+PartOf=frappe-rehab.target
+
+[Service]
+Type=oneshot
+User=zyd
+Group=zyd
+WorkingDirectory=/home/zyd/frappe/rehab-bench
+Environment=HOME=/home/zyd
+Environment=PATH=/home/zyd/.local/opt/node24/bin:/home/zyd/.local/bin:/home/zyd/frappe/rehab-bench/env/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PYTHONUNBUFFERED=1
+UMask=0027
+Nice=10
+TimeoutStartSec=120
+ExecStart=/home/zyd/.local/bin/bench --site rehab.myyr.top execute rehab.alert_api.tick

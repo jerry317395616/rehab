@@ -7,12 +7,14 @@ from contextlib import contextmanager
 from datetime import timedelta
 import json
 import re
+import time
 import uuid
 import frappe
 from frappe.realtime import get_user_room
+from redis.exceptions import LockError
 from frappe.utils import now_datetime, get_datetime
 from rehab.alert_permissions import RULE, ALERT, EVENT, permission
-from rehab.alert_rules import SOURCES, alert_operation, canonical, normalize, matches
+from rehab.alert_rules import SOURCES, alert_operation, canonical, normalize, matches, overdue_window
 from rehab.alert_sources import eligible, fields_allowed, identity, visible
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
@@ -143,6 +145,9 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
         department_field = 'medical_department' if kind == 'PreDischarge' else 'department'
         if frappe.get_meta(dt).has_field(department_field):
             filters[department_field] = rules['department']
+    bounds=overdue_window(rules,at)
+    if bounds is not None:
+        filters[timefield]=['between',list(bounds)]
     if kind == 'PreDischarge':
         upper_day = (at + timedelta(days=rules['threshold'])).date()
         filters[timefield] = ['between', [at.date(), str(upper_day) + ' 23:59:59.999999']]
@@ -398,23 +403,34 @@ def handle_alert(name, expected_modified, action, note):
 
 
 def tick():
-    """CLI/scheduler entry. Each bounded rule is an independent transaction."""
+    """Bounded scheduler entry shared by periodic and faster site dispatchers."""
     if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler:
         return {'paused': True}
     if frappe.session.user != 'Administrator':
         deny()
-    names = frappe.get_all(RULE, filters={'status': 'Enabled'}, fields=['name'], order_by='last_scan_at asc, name asc', limit_page_length=10)
-    results = []
-    for item in names:
-        try:
-            result = scan_one(item.name); frappe.db.commit()
-            results.append({'rule': item.name, **result})
-        except Exception:
-            frappe.db.rollback()
-            # Do not log clinical payloads or exception strings containing source facts.
-            results.append({'rule': item.name, 'failed': True})
-            # Keep a bad/contended rule from starving every later rule. Only
-            # our own operational scan metadata is written on this error path.
-            frappe.db.set_value(RULE, item.name, {'last_scan_at': now_datetime(), 'last_scan_error': '扫描失败，待重试或复核'}, update_modified=False)
-            frappe.db.commit()
-    return {'rules': results, 'batch_rule_limit': 10, 'batch_source_limit': BATCH}
+    # The site scheduler and the faster timer must not repeatedly select the
+    # same first ten rules or compete for their family locks. Expiry prevents
+    # a crashed process from permanently stopping dispatch.
+    dispatch=frappe.cache.lock('rehab-alert-dispatch:'+frappe.local.site,timeout=180,blocking_timeout=0)
+    if not dispatch.acquire(blocking=False):return {'busy':True}
+    try:
+        if frappe.conf.maintenance_mode or frappe.conf.pause_scheduler:return {'paused':True}
+        names = frappe.get_all(RULE, filters={'status': 'Enabled'}, fields=['name'], order_by='last_scan_at asc, name asc', limit_page_length=10)
+        results=[];started=time.monotonic()
+        for item in names:
+            # Finish a started rule transaction, but do not start another one
+            # once this pass has already spent 40 seconds.
+            if time.monotonic()-started>=40:break
+            try:
+                result=scan_one(item.name);frappe.db.commit()
+                results.append({'rule':item.name,**result})
+            except Exception:
+                frappe.db.rollback()
+                results.append({'rule':item.name,'failed':True})
+                # Avoid letting a bad/contended rule starve later rules.
+                frappe.db.set_value(RULE,item.name,{'last_scan_at':now_datetime(),'last_scan_error':'扫描失败，待重试或复核'},update_modified=False)
+                frappe.db.commit()
+        return {'rules':results,'batch_rule_limit':10,'batch_source_limit':BATCH,'time_budget_seconds':40}
+    finally:
+        try:dispatch.release()
+        except LockError:pass

@@ -86,6 +86,17 @@ def instant(value):
     return result
 
 
+OVERDUE_KINDS=frozenset(('AssessmentOverdue','TreatmentOverdue','NursingOverdue','FollowupOverdue','ClinicalDraftOverdue'))
+
+def overdue_window(policy,at):
+    """Exact source-time bounds for overdue discovery, not alert clearing."""
+    if policy['kind'] not in OVERDUE_KINDS:return None
+    at=instant(at);since=at-timedelta(days=policy['lookback_days'])
+    if SOURCES[policy['kind']][2]=='days':
+        return since.date(),at.date()-timedelta(days=policy['threshold']+1)
+    return since,at-timedelta(minutes=policy['threshold'])
+
+
 def matches(policy, source, at):
     """No lookback here: an old open occurrence must not clear as time advances."""
     at = instant(at)
