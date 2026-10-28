@@ -56,6 +56,7 @@ def normalize(value):
         else:raise ValueError('逐项评分仅支持明确整数区间或指定选项。')
         rows.append(out)
     result=dict(schema=SCHEMA,title=text(value['title'],'评分规则名称',200),source_reference=text(value['source_reference'],'实际评分依据及权属',4000),base_snapshot=base,base_digest=digest(base),items=rows)
+    if any(c in result['title'] for c in '<>'):raise ValueError('评分规则名称不能包含尖括号。')
     if len(canonical(result))>MAX_CONTENT:raise ValueError('逐项评分定义过大，请减少说明内容。')
     return result
 
