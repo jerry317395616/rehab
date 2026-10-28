@@ -321,3 +321,9 @@ def get_assessment_comparison(name,assessment):
 def get_treatment_history_detail(name,treatment):
     from rehab.patient_portal_sources import treatment_history_detail
     grant,_=own(name);return treatment_history_detail(grant,treatment)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_followup_detail(name,followup):
+    from rehab.patient_portal_sources import followup_detail
+    grant,_=own(name);return followup_detail(grant,followup)

@@ -1,5 +1,5 @@
 import unittest
-from rehab.patient_portal_rules import allowed_request,contact_change,expiry,consent,digest,POLICY,page
+from rehab.patient_portal_rules import allowed_request,contact_change,expiry,consent,digest,POLICY,page,own_followup_answers
 
 class PatientPortalRules(unittest.TestCase):
     def test_scopes_do_not_include_clinical_mutation(self):
@@ -29,7 +29,7 @@ class PatientPortalRules(unittest.TestCase):
             with self.assertRaises(ValueError):page(v)
     def test_page_accepts_transport_integer(self):self.assertEqual(page('2'),2)
     def test_portal_can_use_own_read_api(self):
-        for method in ('get_dashboard','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail'):
+        for method in ('get_dashboard','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail','get_followup_detail'):
             self.assertTrue(allowed_request('/api/method/rehab.patient_portal_api.'+method))
         self.assertFalse(allowed_request('/api/method/rehab.assessment_api.get_task'))
     def test_portal_cannot_use_staff_reply_api(self):self.assertFalse(allowed_request('/api/method/rehab.patient_portal_api.reply_message'))
@@ -50,5 +50,29 @@ class PatientPortalRules(unittest.TestCase):
     def test_authenticated_web_pages_allowed(self):
         for p in ['/rehab-patient','/rehab-education','/login','/assets/rehab/js/patient_portal.js']:
             self.assertTrue(allowed_request(p))
+
+class OwnFollowupProjection(unittest.TestCase):
+    def fixture(self, **changes):
+        from rehab.followup_rules import canonical, record_digest
+        questions=[dict(key='q1',label='本人情况',kind='YesNo',required=True,choices=[]),dict(key='q2',label='其他情况',kind='Text',required=False,choices=[])]
+        answers=dict(performed_at='2026-10-25 10:00:00',method='Telephone',outcome='Completed',respondent='Patient',relationship='',identity_confirmed=True,answers={'q1':False,'q2':None},summary='医护内部结论',needs_action='No',action_plan='',early_reason='')
+        answers.update(changes)
+        d=dict(name='record',followup_plan='plan',followup_task='task',patient='patient',company='company',recorded_by='clinician',status='Submitted',submitted_at='2026-10-25 10:30:00',outcome=answers['outcome'],task_snapshot=canonical(dict(task='task',plan='plan',questions=questions)),record_json=canonical(answers))
+        d['content_digest']=record_digest(d)
+        return d
+    def test_only_answers_are_projected_and_false_is_not_missing(self):
+        value=own_followup_answers(self.fixture(),'task','plan')
+        self.assertEqual(value['answers'],[dict(question='本人情况',kind='YesNo',answer=False),dict(question='其他情况',kind='Text',answer=None)])
+        self.assertNotIn('医护内部结论',str(value))
+    def test_guardian_answers_are_not_disclosed_as_patient_answers(self):
+        self.assertIsNone(own_followup_answers(self.fixture(respondent='Guardian',relationship='家属'),'task','plan'))
+    def test_altered_record_or_wrong_task_rejected(self):
+        d=self.fixture();d['record_json']=d['record_json'].replace('医护内部结论','篡改')
+        with self.assertRaises(ValueError):own_followup_answers(d,'task','plan')
+        with self.assertRaises(ValueError):own_followup_answers(self.fixture(),'another','plan')
+    def test_outcome_and_archival_status_cannot_be_forged(self):
+        for key,value in [('outcome','NoAnswer'),('status','Draft'),('submitted_at',None)]:
+            d=self.fixture();d[key]=value
+            with self.subTest(key=key),self.assertRaises(ValueError):own_followup_answers(d,'task','plan')
 
 if __name__=='__main__':unittest.main()

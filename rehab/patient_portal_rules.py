@@ -15,7 +15,7 @@ POLICY={
  'scopes':['own_plans','own_tasks','own_progress','own_history','own_contact','care_team_messages'],
 }
 PATIENT_METHODS=frozenset('rehab.patient_portal_api.'+m for m in (
- 'get_portal','accept_consent','revoke_access','get_dashboard','get_timeline','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail','get_messages','send_message',
+ 'get_portal','accept_consent','revoke_access','get_dashboard','get_timeline','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail','get_followup_detail','get_messages','send_message',
  'get_contact_changes','request_contact_change','cancel_contact_change'))
 PUBLIC_METHODS=frozenset(('login','logout','web_logout','frappe.core.doctype.user.user.update_password',
  'rehab.knowledge_api.public_catalog','rehab.knowledge_api.public_article_detail','rehab.knowledge_api.media'))
@@ -62,3 +62,24 @@ def allowed_request(path,cmd=''):
     method=cmd or routed
     if method:return method in PATIENT_METHODS|PUBLIC_METHODS
     return path in ('/','/login','/logout','/update-password','/rehab-patient','/rehab-education','/rehab-live') or path.startswith(('/assets/','/files/'))
+
+
+def own_followup_answers(doc, task_name, plan_name):
+    """Verify the immutable contact before exposing only the patient's own answers."""
+    from rehab.followup_rules import questions, record, record_digest
+    try:
+        if doc.get('status') != 'Submitted' or not doc.get('submitted_at') or record_digest(doc) != doc.get('content_digest'):
+            raise ValueError('随访归档内容不一致。')
+        snapshot = json.loads(doc.get('task_snapshot'))
+        if not isinstance(snapshot, dict) or snapshot.get('task') != task_name or snapshot.get('plan') != plan_name:
+            raise ValueError('随访节点来源不一致。')
+        schema = questions(snapshot['questions'])
+        value = record(doc.get('record_json'), schema, complete=True)
+        if doc.get('outcome') != value['outcome']:
+            raise ValueError('随访联系结果不一致。')
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise ValueError('随访归档内容或来源异常，请联系医院核对。') from None
+    if value['outcome'] != 'Completed' or value['respondent'] != 'Patient' or value['identity_confirmed'] is not True:
+        return None
+    return dict(performed_at=value['performed_at'], submitted_at=str(doc.get('submitted_at')),
+                answers=[dict(question=row['label'], kind=row['kind'], answer=value['answers'][row['key']]) for row in schema])

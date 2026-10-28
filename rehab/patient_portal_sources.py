@@ -179,3 +179,26 @@ def treatment_history_detail(grant,name):
         return dict(name=doc.name,therapy_type=doc.therapy_type,start_date=str(doc.start_date or ''),
             start_time=str(doc.start_time or ''),duration=doc.duration,exercises=rows,
             notice='以下摘录本人已提交治疗记录，不自动解释疗效。次数为系统记录值，零值可能表示未录入，请向医院核对。')
+
+
+def followup_detail(grant, name):
+    """Project answers given by this patient in an actually archived follow-up."""
+    from rehab.patient_portal_rules import own_followup_answers, text
+    from rehab.protocol_api import checked
+    task_dt, record_dt = 'Rehab Followup Task', 'Rehab Followup Record'
+    task_fields = {'patient','company','followup_plan','status','completed_record'}
+    record_fields = {'patient','company','followup_plan','followup_task','status','submitted_at',
+                     'outcome','recorded_by','task_snapshot','record_json','content_digest'}
+    if not available(grant,'followups') or not fields_allowed(task_dt,task_fields,grant.granted_by) or not fields_allowed(record_dt,record_fields,grant.granted_by):
+        deny('医院随访来源或字段的当前读取权限不足。')
+    name=checked(text,name,'随访任务编号',140)
+    with as_user(grant.granted_by):
+        if not _visible_link(task_dt,name,grant.granted_by):deny()
+        task=frappe.get_doc(task_dt,name)
+        if task.patient!=grant.patient or task.company!=grant.company or task.status!='Completed' or not task.completed_record:deny()
+        if not _visible_link(record_dt,task.completed_record,grant.granted_by):deny()
+        doc=frappe.get_doc(record_dt,task.completed_record)
+        if doc.patient!=grant.patient or doc.company!=grant.company or doc.followup_plan!=task.followup_plan or doc.followup_task!=task.name:deny()
+        value=checked(own_followup_answers,doc,task.name,task.followup_plan)
+        if value is None:deny('该随访节点没有可供本人查看的本人回答。')
+        return dict(name=task.name,**value,notice='以下为本人已归档的随访回答摘录；不包含代答内容或医护内部结论。签章状态请向医院核对。')
