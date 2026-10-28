@@ -38,7 +38,7 @@ def read(name,lock=False):
 
 
 def result(doc):
-    return dict(profile={k:doc.get(k) for k in PUBLIC},content=json.loads(doc.content_json),source_current=digest(base_snapshot(source(doc.template).as_dict()))==json.loads(doc.content_json)['base_digest'],can_review=doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.created_by!=frappe.session.user and clinical_reviewer(),can_withdraw=writer() and doc.status in ('Pending Review','Published') and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),can_copy=writer())
+    return dict(profile={k:doc.get(k) for k in PUBLIC},content=json.loads(doc.content_json),source_current=digest(base_snapshot(source(doc.template).as_dict()))==json.loads(doc.content_json)['base_digest'],can_review=doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.created_by!=frappe.session.user and clinical_reviewer(),can_withdraw=writer() and doc.status in ('Pending Review','Published','Superseded') and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),can_copy=writer())
 
 
 @frappe.whitelist(methods=['POST'])
@@ -142,7 +142,7 @@ def review_profile(name,expected_modified,decision,reason,clinical_confirmed,rig
 def withdraw_profile(name,expected_modified,reason):
     if not writer():deny()
     actor_lock();doc=read(name);native=source(doc.template,lock=True);doc=read(name,True);version(doc,expected_modified)
-    if doc.status not in ('Pending Review','Published') or not (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)):deny()
+    if doc.status not in ('Pending Review','Published','Superseded') or not (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)):deny()
     reason=checked(text,reason,'停止使用评分规则的实际依据',2000)
     doc.status='Withdrawn';doc.active_key=None;doc.review_note=reason;save(doc)
     current=json.loads(native.get(NATIVE_FIELD)) if native.get(NATIVE_FIELD) else None

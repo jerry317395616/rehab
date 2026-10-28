@@ -24,7 +24,7 @@ class AssessmentProfileDocument(Document):
         if self.version_key!=digest([self.template,self.version]):frappe.throw('量表评分版本键不一致。')
         if old:
             same(self,old,{'status','reviewed_by','reviewed_at','review_note','active_key'})
-            if (old.status,self.status) not in {('Pending Review','Published'),('Pending Review','Rejected'),('Pending Review','Withdrawn'),('Published','Superseded'),('Published','Withdrawn')}:frappe.throw('评分规则状态变更无效。')
+            if (old.status,self.status) not in {('Pending Review','Published'),('Pending Review','Rejected'),('Pending Review','Withdrawn'),('Published','Superseded'),('Published','Withdrawn'),('Superseded','Withdrawn')}:frappe.throw('评分规则状态变更无效。')
         elif self.status!='Pending Review' or self.created_by!=frappe.session.user or self.active_key:frappe.throw('新评分定义须从本人待审版本建立。')
         if not self.reviewer or self.reviewer==self.created_by:frappe.throw('须指定另一位临床审核人员。')
         if self.status in ('Published','Rejected') and (self.reviewed_by!=self.reviewer or self.reviewed_by==self.created_by or not self.reviewed_at or not self.review_note):frappe.throw('评分规则须由指定独立审核人员核对。')
