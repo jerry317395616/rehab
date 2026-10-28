@@ -90,6 +90,7 @@
   {"type": "Link", "label": "随访规则与内容模板", "link_type": "DocType", "link_to": "Rehab Followup Template", "child": 1},
   {"type": "Link", "label": "中医技术分类", "link_type": "DocType", "link_to": "Rehab TCM Category", "child": 1},
   {"type": "Link", "label": "经络与穴位字典", "link_type": "DocType", "link_to": "Rehab Acupoint", "child": 1},
+  {"type": "Link", "label": "穴位字典临床核验", "link_type": "Page", "link_to": "rehab-acupoint-review", "child": 1},
   {"type": "Link", "label": "专项执行记录", "link_type": "DocType", "link_to": "Rehab Clinical Record", "child": 1},
   {"type": "Link", "label": "康复护理任务", "link_type": "DocType", "link_to": "Rehab Nursing Task", "child": 1},
   {"label": "评估快捷话术", "type": "Link", "link_type": "DocType", "link_to": "Rehab Assessment Phrase", "child": 1, "is_default_module": 1},
