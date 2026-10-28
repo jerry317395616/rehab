@@ -30,7 +30,9 @@ def render_manual(source,target,title,revision):
   style=doc.styles[name];style.font.name='Noto Sans CJK SC';style._element.get_or_add_rPr().rFonts.set(qn('w:eastAsia'),'Noto Sans CJK SC');style.font.color.rgb=RGBColor.from_string('000000')
  normal=doc.styles['Normal'];normal.font.size=Pt(10.5);normal.paragraph_format.line_spacing=1.25;normal.paragraph_format.space_after=Pt(7)
  doc.styles['Title'].font.size=Pt(20);doc.styles['Heading 1'].font.size=Pt(14);doc.styles['Heading 1'].paragraph_format.space_before=Pt(15)
- head=s.header.paragraphs[0];head.text=title+'  技术工作稿  rehab 0.82.0';head.style='Caption';head.runs[0].font.size=Pt(8)
+ for style in doc.styles:
+  for border in list(style.element.iter(qn('w:pBdr'))):border.getparent().remove(border)
+ head=s.header.paragraphs[0];head.text=title+'  技术工作稿  rehab 0.82.0';head.style='Caption';head.runs[0].font.size=Pt(8);head.runs[0].font.color.rgb=RGBColor.from_string('555555')
  foot=s.footer.paragraphs[0];foot.alignment=2;foot.add_run('源码基线 '+revision[:12]+'   第 ')
  fld=OxmlElement('w:fldSimple');fld.set(qn('w:instr'),'PAGE');foot._p.append(fld);foot.add_run(' 页')
  for block in source.read_text(encoding='utf-8').strip().split('\n\n'):
