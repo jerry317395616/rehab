@@ -34,6 +34,15 @@ class QualityCaseDocument(Document):
                 not assessment_matches(assessment,s['admission'])):frappe.throw('评估来源与病例身份或时间不一致。')
             refs['intervention_assessments']=[dict(name=assessment['name'],patient=assessment['patient'],company=assessment['company'],department=assessment['department'])]
         elif c['first_intervention'].get('assessment_task'):frappe.throw('评估来源快照缺失。')
+        mapping=s.get('diagnosis_mapping')
+        if mapping:
+            from rehab.quality_diagnosis_rules import normalize as mapping_definition,matches
+            definition=mapping_definition(mapping['definition'])
+            if (c.get('diagnosis_map')!=mapping['name'] or mapping['company']!=self.company or digest(definition)!=mapping['definition_digest'] or
+                matches(definition,s['admission']['diagnoses'])!=mapping['matches'] or not mapping['matches'] or
+                any(c['classification'][row['group']]['state']!='Yes' for row in mapping['matches'])):frappe.throw('病种映射快照与病例声明不一致。')
+            refs['diagnosis_maps']=[dict(name=mapping['name'],company=mapping['company'])]
+        elif c.get('diagnosis_map'):frappe.throw('病种映射来源快照缺失。')
         if digest(json.loads(self.refs_json))!=digest(refs):frappe.throw('评估来源索引不一致。')
         if digest(c)!=self.content_digest or digest(s)!=self.source_digest or canonical(r)!=self.result_json:frappe.throw('病例证据、归档来源或计算结果不一致。')
         if any(self.get(k)!=s['admission'][v] for k,v in (('patient','patient'),('company','company'),('department','department'),('inpatient_record','name'))):frappe.throw('病例住院身份与来源不一致。')

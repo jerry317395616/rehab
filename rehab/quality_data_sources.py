@@ -85,6 +85,20 @@ def source_state(doc,data):
             try:
                 if session.rehab_order not in by_order or treatment_snapshot(session,by_order[session.rehab_order])!=interventions[session.name]:return 'Stale'
             except (ValueError,TypeError,KeyError,OverflowError):return 'Stale'
+    mapping_docs={}
+    from rehab.quality_diagnosis_api import read as read_mapping,source_names
+    from rehab.quality_diagnosis_rules import snapshot as mapping_snapshot
+    for row in data['rows']:
+        original=(row.get('case_snapshot') or {}).get('source',{}).get('diagnosis_mapping')
+        if not original:continue
+        name=original['name']
+        try:
+            if name not in mapping_docs:
+                mapping_docs[name]=read_mapping(name)
+                if not source_names(mapping_docs[name]):return 'Stale'
+            if mapping_snapshot(mapping_docs[name],row['admission_snapshot'])!=original:return 'Stale'
+        except frappe.PermissionError:raise
+        except (frappe.ValidationError,ValueError,TypeError,KeyError,OverflowError):return 'Stale'
     if doc.resource_ledger:
         resource=read(LEDGER,doc.resource_ledger)
         if resource.status!='Verified' or resource.content_digest!=data['resources']['content_digest']:return 'Stale'

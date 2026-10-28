@@ -30,9 +30,10 @@ def declaration(row,states):
 
 def normalize(value):
     if isinstance(value,str):value=json.loads(value)
-    shape(value,('schema','classification','facts','times','assessments','bindings','adl','first_intervention','note'))
-    if value['schema'] not in ('rehab-quality-case-v1','rehab-quality-case-v2','rehab-quality-case-v3'):raise ValueError('病例证据版本无效。')
+    shape(value,('schema','classification','facts','times','assessments','bindings','adl','first_intervention','note')+(('diagnosis_map',) if isinstance(value,dict) and value.get('schema')=='rehab-quality-case-v4' else ()))
+    if value['schema'] not in ('rehab-quality-case-v1','rehab-quality-case-v2','rehab-quality-case-v3','rehab-quality-case-v4'):raise ValueError('病例证据版本无效。')
     out=dict(schema=value['schema'],note=text(value['note'],'抽取范围与病例依据',4000))
+    if value['schema']=='rehab-quality-case-v4':out['diagnosis_map']=text(value['diagnosis_map'],'病种映射版本',140,required=False)
     for key,labels,states in (('classification',CLASSIFICATIONS,('Yes','No','Unknown')),('facts',FACTS,('Yes','No','Unknown')),('assessments',ASSESSMENTS,('Done','NotDone','Unknown'))):
         shape(value[key],labels);out[key]={k:declaration(row,states) for k,row in value[key].items()}
     if out['classification']['spinal_bladder']['state']=='Yes' and out['classification']['spinal']['state']=='No':raise ValueError('神经源性膀胱亚组不能与脊髓损伤判定矛盾。')
@@ -52,16 +53,16 @@ def normalize(value):
     if adl['direction'] not in ('Unknown','Higher','Lower') or (minimum is not None and (type(minimum) is not int or not 1<=minimum<=100000)):raise ValueError('ADL改善方向及最小变化量无效；不能默认临床阈值。')
     out['adl']=dict(direction=adl['direction'],minimum_change=minimum,reference=text(adl['reference'],'ADL改善判据来源',2000,required=adl['direction']!='Unknown' or minimum is not None))
     first=value['first_intervention']
-    shape(first,('state','at','reference','therapy_session','assessment_task') if value['schema']=='rehab-quality-case-v3' else ('state','at','reference','therapy_session') if value['schema']=='rehab-quality-case-v2' else ('state','at','reference'))
+    shape(first,('state','at','reference','therapy_session','assessment_task') if value['schema'] in ('rehab-quality-case-v3','rehab-quality-case-v4') else ('state','at','reference','therapy_session') if value['schema']=='rehab-quality-case-v2' else ('state','at','reference'))
     if first['state'] not in ('Recorded','NotDone','Unknown'):raise ValueError('首次康复诊疗状态无效。')
     at=stamp(first['at']) if first['at'] else None
     if (first['state']=='Recorded')!=bool(at):raise ValueError('仅已记录的首次康复诊疗须填写实际发生时间。')
     out['first_intervention']=dict(state=first['state'],at=at,reference=text(first['reference'],'全院首次康复诊疗核对依据',2000,required=first['state']!='Unknown'))
-    if value['schema'] in ('rehab-quality-case-v2','rehab-quality-case-v3'):
+    if value['schema'] in ('rehab-quality-case-v2','rehab-quality-case-v3','rehab-quality-case-v4'):
         session=text(first['therapy_session'],'治疗来源编号',140,required=False)
         if session and first['state']!='Recorded':raise ValueError('仅已记录的首次诊疗可绑定治疗来源。')
         out['first_intervention']['therapy_session']=session
-        if value['schema']=='rehab-quality-case-v3':
+        if value['schema'] in ('rehab-quality-case-v3','rehab-quality-case-v4'):
             assessment=text(first['assessment_task'],'评估来源编号',140,required=False)
             if assessment and (first['state']!='Recorded' or session):raise ValueError('首次诊疗只能绑定一项已记录的治疗或评估来源。')
             out['first_intervention']['assessment_task']=assessment

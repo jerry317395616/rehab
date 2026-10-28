@@ -72,4 +72,10 @@ def capture(ip,content,lock=False):
         from rehab.quality_event_sources import bound_assessment
         observed=bound_assessment(current,selected_assessment,content['first_intervention']['at'],lock=lock);source['assessment_intervention']=observed
         index['intervention_assessments']=[dict(name=observed['name'],patient=observed['patient'],company=observed['company'],department=observed['department'])]
+    mapping=content.get('diagnosis_map')
+    if mapping:
+        from rehab.quality_diagnosis_api import bound
+        found=bound(current,mapping,lock=lock)
+        if any(content['classification'][row['group']]['state']!='Yes' for row in found['matches']):frappe.throw('已绑定映射匹配的病种须标为是；需要人工改判时先取消映射绑定。')
+        source['diagnosis_mapping']=found;index['diagnosis_maps']=[dict(name=found['name'],company=found['company'])]
     return source,index

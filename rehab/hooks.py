@@ -230,3 +230,7 @@ doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Qualit
 permission_query_conditions.update({'Rehab Quality Catalog Version':'rehab.quality_version_permissions.query','Rehab Quality Catalog Event':'rehab.quality_version_permissions.event_query'})
 has_permission.update({name:'rehab.quality_version_permissions.permission' for name in ('Rehab Quality Catalog Version','Rehab Quality Catalog Event')})
 doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Quality Catalog Version','Rehab Quality Catalog Event')})
+
+permission_query_conditions.update({'Rehab Quality Diagnosis Map':'rehab.quality_diagnosis_permissions.query','Rehab Quality Diagnosis Event':'rehab.quality_diagnosis_permissions.event_query'})
+has_permission.update({name:'rehab.quality_diagnosis_permissions.permission' for name in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event')})
+doctype_js.update({name:'public/js/quality_diagnosis_forms.js' for name in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event')})

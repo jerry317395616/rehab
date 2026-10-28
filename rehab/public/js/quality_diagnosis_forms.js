@@ -1,0 +1,1 @@
+for(const dt of ['Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event'])frappe.ui.form.on(dt,{refresh(frm){frm.disable_save();frm.add_custom_button('打开病种映射',()=>frappe.set_route('rehab-quality-cases','map',dt==='Rehab Quality Diagnosis Event'?frm.doc.mapping:frm.doc.name));}});
