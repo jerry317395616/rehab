@@ -101,15 +101,16 @@ def acknowledge(message,action,expected_version,request_id,note=''):
     else:
         if not clinician():P.deny()
         P.actor_lock()
-    doc,grant,reader,patient,fingerprint=subject(message,True,True)
-    if doc.recipient!=frappe.session.user or not allowed(reader):P.deny('只有当前实际接收人可以登记留言回执。')
-    if patient and action!='Read':P.deny('患者本人只能确认已阅团队回复。')
     # A primed transaction cannot borrow a withdrawn grant or old role. Read
-    # current committed authority separately without committing caller work.
+    # current authority before locking a possibly stale original grant row.
     from rehab.knowledge_api import fresh_authority
     with fresh_authority():
         actual=subject(message,False,True)
-        if actual[4]!=fingerprint or not allowed(actual[2]):P.deny()
+        if actual[0].recipient!=frappe.session.user or not allowed(actual[2]):P.deny('只有当前实际接收人可以登记留言回执。')
+        if actual[3] and action!='Read':P.deny('患者本人只能确认已阅团队回复。')
+        current_fingerprint=actual[4]
+    doc,grant,reader,patient,fingerprint=subject(message,True,True)
+    if fingerprint!=current_fingerprint or doc.recipient!=frappe.session.user or not allowed(reader):P.deny()
     value,version=current(doc,fingerprint)
     key=request_key('patient-message-receipt',request_id)
     request=R.digest([doc.name,action,expected_version,note])
