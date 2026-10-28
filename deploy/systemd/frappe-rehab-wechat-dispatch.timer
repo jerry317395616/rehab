@@ -1,0 +1,13 @@
+[Unit]
+Description=Frappe Rehab - Check WeChat service-account outbox every 5 seconds
+After=frappe-rehab-redis-cache.service frappe-rehab-redis-queue.service
+PartOf=frappe-rehab.target
+
+[Timer]
+OnCalendar=*-*-* *:*:0/5
+AccuracySec=100ms
+RandomizedDelaySec=0
+Unit=frappe-rehab-wechat-dispatch.service
+
+[Install]
+WantedBy=timers.target

@@ -32,6 +32,6 @@
 
 映射值仅允许 `notice`（固定康复业务提示）、`reference`（通知编号）、`detected_date`、`detected_datetime`、`detected_time` 及 `notification_count`（本条通知计数1）。不允许自由填写消息正文、患者字段、开头语或备注。当前单站点支持一个机构的一套服务号配置。医院还须配置网页授权域名、服务器可信IP、真实成员账号和模板权限。更换应用凭证、机构或模板映射会使旧验证失效，页面明确提示重新验证。
 
-使用稳定版接口调用凭据，普通获取不强制刷新其他有效令牌，服务器缓存提前60秒过期。平台域名固定、禁止重定向及代理，无自动网络重试，限制响应大小及等待时间；不保存原始平台错误或完整接口请求。维护模式、暂停调度或未配置均禁止发送。每分钟调度，业务发送单批最多5条并设时间预算，不能据此声称满足全院并发与30秒推送验收。
+使用稳定版接口调用凭据，普通获取不强制刷新其他有效令牌，服务器缓存提前60秒过期。平台域名固定、禁止重定向及代理，无自动网络重试，限制响应大小及等待时间；不保存原始平台错误或完整接口请求。维护模式、暂停调度或未配置均禁止发送。保留分钟恢复；0.94候选提供独立5秒派发、共用渠道锁、公平处理及本人耗时核对，详见[派发与时效核对](EXTERNAL_DISPATCH.md)。业务发送每批最多5条并设时间预算，不能据此声称满足全院并发与30秒推送验收。
 
 2026-10-29核对的官方依据：[网页授权](https://developers.weixin.qq.com/doc/service/guide/h5/auth.html)、[换取授权凭据](https://developers.weixin.qq.com/doc/service/api/webdev/access/api_snsaccesstoken.html)、[稳定版凭据](https://developers.weixin.qq.com/doc/service/api/base/api_getstableaccesstoken.html)、[模板发送接口](https://developers.weixin.qq.com/doc/service/api/notify/template/api_sendtemplatemessage.html)。
