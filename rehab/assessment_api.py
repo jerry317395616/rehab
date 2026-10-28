@@ -41,12 +41,15 @@ def _visible_link(doctype, name, user=None):
     if not isinstance(name, str) or not name or len(name) > 140:
         return False
     user = user or frappe.session.user
-    try:
-        visible = frappe.get_list(doctype, filters={"name": name}, fields=["name"],
-                                  user=user, limit_page_length=1)
-    except frappe.PermissionError:
-        return False
-    return bool(visible and frappe.has_permission(doctype, "read", doc=frappe.get_doc(doctype, name), user=user))
+    def ordinary():
+        try:
+            visible = frappe.get_list(doctype, filters={"name": name}, fields=["name"],
+                                      user=user, limit_page_length=1)
+        except frappe.PermissionError:
+            return False
+        return bool(visible and frappe.has_permission(doctype, "read", doc=frappe.get_doc(doctype, name), user=user))
+    from rehab.read_projection import linked
+    return linked(doctype, name, user, ordinary)
 
 
 def _check_links(patient, company=None, user=None):

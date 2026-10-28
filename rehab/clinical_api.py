@@ -1,6 +1,7 @@
 """Permission-preserving clinical overview and source-reconciled activity counts."""
 
 import frappe
+from rehab.read_projection import read_view
 from frappe.utils import add_days, getdate, nowdate
 
 from rehab.permissions import has_app_permission, is_manager
@@ -60,6 +61,7 @@ def get_patient_overview(patient):
 
 
 @frappe.whitelist()
+@read_view
 def get_activity_summary():
     """Counts only include source documents currently readable by this account."""
     _access()

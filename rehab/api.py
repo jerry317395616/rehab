@@ -1,4 +1,5 @@
 import frappe
+from rehab.read_projection import read_view
 from rehab import workflow
 from rehab.integrations import integration_status, request_ca_signature
 from rehab.permissions import has_app_permission, is_manager
@@ -10,6 +11,7 @@ def _require_access():
 
 
 @frappe.whitelist()
+@read_view
 def get_dashboard():
     _require_access()
     from rehab.clinical_api import get_activity_summary
