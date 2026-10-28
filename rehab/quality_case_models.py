@@ -43,6 +43,17 @@ class QualityCaseDocument(Document):
                 any(c['classification'][row['group']]['state']!='Yes' for row in mapping['matches'])):frappe.throw('病种映射快照与病例声明不一致。')
             refs['diagnosis_maps']=[dict(name=mapping['name'],company=mapping['company'])]
         elif c.get('diagnosis_map'):frappe.throw('病种映射来源快照缺失。')
+        scale_sources=s.get('scale_mappings',{})
+        bound_names={row.get('scale_map') for row in c['bindings'] if row.get('scale_map')}
+        if set(scale_sources)!=bound_names:frappe.throw('量表映射来源索引不一致。')
+        if scale_sources:
+            from rehab.quality_scale_rules import normalize as scale_definition,check_binding
+            for name,value in scale_sources.items():
+                definition=scale_definition(value['definition'])
+                if name!=value['name'] or value['company']!=self.company or digest(definition)!=value['definition_digest']:frappe.throw('量表映射版本摘要不一致。')
+            for row in c['bindings']:
+                if row.get('scale_map'):check_binding(scale_sources[row['scale_map']],s['assessments'][row['task']],row['purpose'],c['adl'])
+            refs['scale_maps']=[dict(name=name,company=value['company'],template=value['definition']['template']) for name,value in sorted(scale_sources.items())]
         if digest(json.loads(self.refs_json))!=digest(refs):frappe.throw('评估来源索引不一致。')
         if digest(c)!=self.content_digest or digest(s)!=self.source_digest or canonical(r)!=self.result_json:frappe.throw('病例证据、归档来源或计算结果不一致。')
         if any(self.get(k)!=s['admission'][v] for k,v in (('patient','patient'),('company','company'),('department','department'),('inpatient_record','name'))):frappe.throw('病例住院身份与来源不一致。')

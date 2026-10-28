@@ -234,3 +234,7 @@ doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Qualit
 permission_query_conditions.update({'Rehab Quality Diagnosis Map':'rehab.quality_diagnosis_permissions.query','Rehab Quality Diagnosis Event':'rehab.quality_diagnosis_permissions.event_query'})
 has_permission.update({name:'rehab.quality_diagnosis_permissions.permission' for name in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event')})
 doctype_js.update({name:'public/js/quality_diagnosis_forms.js' for name in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event')})
+
+permission_query_conditions.update({'Rehab Quality Scale Map':'rehab.quality_scale_permissions.query','Rehab Quality Scale Event':'rehab.quality_scale_permissions.event_query'})
+has_permission.update({name:'rehab.quality_scale_permissions.permission' for name in ('Rehab Quality Scale Map','Rehab Quality Scale Event')})
+doctype_js.update({name:'public/js/quality_scale_forms.js' for name in ('Rehab Quality Scale Map','Rehab Quality Scale Event')})

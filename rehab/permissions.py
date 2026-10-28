@@ -36,7 +36,7 @@ def validate_share(doc, method=None):
         frappe.throw('患者服务资料仅按本人授权及医院当前临床范围访问，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Quality Resource Ledger','Rehab Quality Dataset','Rehab Quality Data Event'):
         frappe.throw('资源核验及冻结队列须遵守原始范围权限，不支持额外分享。',frappe.PermissionError)
-    if doc.get('share_doctype') in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event'):
+    if doc.get('share_doctype') in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event','Rehab Quality Scale Map','Rehab Quality Scale Event'):
         frappe.throw('病种映射及审核记录仅按原生诊断与机构权限访问，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Quality Case','Rehab Quality Case Event'):
         frappe.throw('病例证据须遵守原始住院和归档量表当前权限，不能额外分享。',frappe.PermissionError)

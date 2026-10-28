@@ -99,6 +99,17 @@ def source_state(doc,data):
             if mapping_snapshot(mapping_docs[name],row['admission_snapshot'])!=original:return 'Stale'
         except frappe.PermissionError:raise
         except (frappe.ValidationError,ValueError,TypeError,KeyError,OverflowError):return 'Stale'
+    scale_docs={}
+    from rehab.quality_scale_api import read as read_scale
+    from rehab.quality_scale_rules import snapshot as scale_snapshot
+    for row in data['rows']:
+        source=(row.get('case_snapshot') or {}).get('source',{})
+        for name,original in source.get('scale_mappings',{}).items():
+            try:
+                if name not in scale_docs:scale_docs[name]=scale_snapshot(read_scale(name))
+                if scale_docs[name]!=original:return 'Stale'
+            except frappe.PermissionError:raise
+            except (frappe.ValidationError,ValueError,TypeError,KeyError,OverflowError):return 'Stale'
     if doc.resource_ledger:
         resource=read(LEDGER,doc.resource_ledger)
         if resource.status!='Verified' or resource.content_digest!=data['resources']['content_digest']:return 'Stale'

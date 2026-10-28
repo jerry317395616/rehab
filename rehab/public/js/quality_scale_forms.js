@@ -1,0 +1,1 @@
+for(const dt of ['Rehab Quality Scale Map','Rehab Quality Scale Event'])frappe.ui.form.on(dt,{refresh(frm){frm.disable_save();frm.add_custom_button('打开量表映射',()=>frappe.set_route('rehab-quality-cases','scale-map',dt==='Rehab Quality Scale Event'?frm.doc.mapping:frm.doc.name));}});

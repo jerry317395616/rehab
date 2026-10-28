@@ -1,0 +1,168 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Scale Map",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "field_order": [
+  "company",
+  "template",
+  "version",
+  "valid_from",
+  "valid_to",
+  "status",
+  "definition_json",
+  "definition_digest",
+  "created_by",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "active_key",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "template",
+   "label": "原生量表",
+   "fieldtype": "Link",
+   "options": "Patient Assessment Template",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "院内映射版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "适用评估日期起",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_to",
+   "label": "适用评估日期止",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Pending Review\nApproved\nRejected\nWithdrawn"
+  },
+  {
+   "fieldname": "definition_json",
+   "label": "量表映射定义",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "definition_digest",
+   "label": "定义摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "填报人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "独立审核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 0
+  },
+  {
+   "fieldname": "review_note",
+   "label": "审核说明",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 0
+  },
+  {
+   "fieldname": "active_key",
+   "label": "版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 0,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "title_field": "version",
+ "show_title_field_in_link": 1,
+ "search_fields": "version,template"
+}

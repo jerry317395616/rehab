@@ -78,4 +78,13 @@ def capture(ip,content,lock=False):
         found=bound(current,mapping,lock=lock)
         if any(content['classification'][row['group']]['state']!='Yes' for row in found['matches']):frappe.throw('已绑定映射匹配的病种须标为是；需要人工改判时先取消映射绑定。')
         source['diagnosis_mapping']=found;index['diagnosis_maps']=[dict(name=found['name'],company=found['company'])]
+    scale_maps={}
+    for row in content['bindings']:
+        if not row.get('scale_map'):continue
+        from rehab.quality_scale_api import bound as bound_scale
+        observed=bound_scale(current,row['scale_map'],sources[row['task']],row['purpose'],content['adl'],lock=lock)
+        scale_maps[observed['name']]=observed
+    if scale_maps:
+        source['scale_mappings']=scale_maps
+        index['scale_maps']=[dict(name=name,company=value['company'],template=value['definition']['template']) for name,value in sorted(scale_maps.items())]
     return source,index
