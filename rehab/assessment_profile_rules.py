@@ -96,6 +96,6 @@ def frozen_snapshot(value):
 
 def score_options(row):
     if row.get('allowed_scores_json') in (None,''):return []
-    value=unpack(row['allowed_scores_json'])
+    value=unpack(row.get('allowed_scores_json'))
     if not isinstance(value,list):raise ValueError('冻结评分选项格式无效。')
     return value

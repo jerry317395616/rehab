@@ -23,6 +23,11 @@ class ProfileScoringContracts(unittest.TestCase):
   for invalid in (0,4,True,1.5):self.assertRaises(ValueError,score_responses,snapshot(),answers(5,invalid),True)
  def test_immutable_task_round_trip_preserves_complete_definition(self):
   s=snapshot();task=dict(assessment_template=s['template'],template_description=s['description'],score_algorithm=s['algorithm'],scale_min=s['scale_min'],scale_max=s['scale_max'],scoring_profile_json=json.dumps(s['scoring_profile']),responses=[{**{k:v for k,v in p.items() if k!='allowed_scores'},'allowed_scores_json':json.dumps(p['allowed_scores'])} for p in s['parameters']]);self.assertEqual(snapshot_from_task(task),s);self.assertEqual(frozen_snapshot(snapshot_from_task(task)),s)
+ def test_native_child_document_with_get_only_preserves_options(self):
+  from rehab.assessment_profile_rules import score_options
+  class ChildDocument:
+   def get(self,key):return json.dumps(content()['items'][0]['options']) if key=='allowed_scores_json' else None
+  self.assertEqual(score_options(ChildDocument()),content()['items'][0]['options'])
  def test_changed_original_template_blocks_reusing_old_profile(self):
   native=template();native['parameters'][0]['assessment_parameter']='TEST_CHANGED';self.assertRaises(ValueError,apply_profile,base_snapshot(native),exported(content(),'TEST_PROFILE',1))
  def test_changed_labels_bounds_or_profile_id_change_semantic_digest(self):

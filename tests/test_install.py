@@ -174,6 +174,21 @@ class InstallationTests(unittest.TestCase):
         self.assertIs(self.fields[("Therapy Plan", "rehab_order")], original)
         self.assertNotIn("Therapy Plan", self.field_batches[0])
 
+    def test_scoring_pointer_field_conflict_preserves_existing_configuration(self):
+        key=('Patient Assessment Template','rehab_scoring_profile_json')
+        for values in (dict(fieldtype='Data',options='',read_only=1,no_copy=1),
+                       dict(fieldtype='Code',options='JSON',read_only=0,no_copy=1),
+                       dict(fieldtype='Code',options='JSON',read_only=1,no_copy=0)):
+            original=types.SimpleNamespace(**values);self.fields[key]=original
+            with self.assertRaisesRegex(ValueError,'冲突'):self.installer.ensure_assessment_scoring()
+            self.assertIs(self.fields[key],original);self.assertEqual(self.field_batches,[])
+
+    def test_compatible_scoring_pointer_field_is_not_rewritten(self):
+        key=('Patient Assessment Template','rehab_scoring_profile_json')
+        original=types.SimpleNamespace(fieldtype='Code',options='JSON',read_only=1,no_copy=1,label='Local label')
+        self.fields[key]=original;self.installer.ensure_assessment_scoring()
+        self.assertIs(self.fields[key],original);self.assertEqual(self.field_batches,[])
+
     def test_incompatible_field_stops_before_any_field_write(self):
         self.fields[("Sales Invoice Item", "rehab_order")] = types.SimpleNamespace(
             fieldtype="Data", options=""

@@ -223,7 +223,8 @@ def get_assignment_options(patient):
             frappe.local.message_log=messages;unavailable_templates.append(dict(name=row.name,reason=str(error)))
             continue
         templates.append({"name": row.name, "parameter_count": len(snapshot["parameters"]),
-                          "scale_min": snapshot["scale_min"], "scale_max": snapshot["scale_max"]})
+                          "scale_min": snapshot["scale_min"], "scale_max": snapshot["scale_max"],
+                          "score_algorithm":snapshot['algorithm']})
     companies = frappe.get_list("Company", fields=["name"], limit_page_length=500)
     assignees = []
     # This directory exposes only eligible clinical staff, after checking patient and company visibility.
