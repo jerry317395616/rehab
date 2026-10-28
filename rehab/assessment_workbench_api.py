@@ -162,26 +162,8 @@ def get_clock():
 
 @frappe.whitelist()
 def get_history(name, scope='episode'):
-    access(detail=True); source = A._read_task(name)
-    if scope not in ('episode', 'patient'): frappe.throw('历史比较范围无效。')
-    filters = {'patient': source.patient, 'company': source.company, 'assessment_template': source.assessment_template,
-               'status': 'Completed', 'docstatus': 1}
-    linked = source.get('inpatient_record') or source.get('patient_encounter')
-    if scope == 'episode':
-        filters.update(inpatient_record=source.get('inpatient_record') or ['is', 'not set'],
-                       patient_encounter=source.get('patient_encounter') or ['is', 'not set'])
-    rows = frappe.get_list(A.TASK, filters=filters, fields=['name'], order_by='submitted_at asc, name asc', limit_page_length=501)
-    if len(rows)>500: frappe.throw('历史记录超过500份，请缩小范围后查看。')
-    groups = {}
-    for row in rows:
-        value = A._public_task(A._read_task(row.name)); fingerprint = value.get('template_digest')
-        if not fingerprint: A._deny('量表版本信息不可读取。')
-        group = groups.setdefault(fingerprint, dict(template_digest=fingerprint, current=fingerprint==source.template_digest,
-                                  records=[], parameters=[{k:r[k] for k in ('idx','parameter')} for r in value['responses']]))
-        group['records'].append({key:value.get(key) for key in ('name','stage','total_score','assessed_at','submitted_at',
-            'submitted_by','conclusion','recommendations','responses','inpatient_record','patient_encounter')})
-    return dict(groups=list(groups.values()), scope=scope,
-                scope_label='本次就诊' if linked and scope=='episode' else '未关联就诊的患者级记录' if scope=='episode' else '该患者在本机构的全部就诊记录')
+    from rehab.assessment_history_sources import history
+    return history(name,scope,'full')
 
 
 @frappe.whitelist()

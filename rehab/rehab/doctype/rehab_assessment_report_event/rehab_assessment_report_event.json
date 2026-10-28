@@ -1,0 +1,126 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Assessment Report Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 1,
+ "field_order": [
+  "anchor",
+  "actor",
+  "prepared_at",
+  "report_kind",
+  "scope",
+  "metric",
+  "report_digest",
+  "identity_digest",
+  "sources_json",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "anchor",
+   "label": "评估来源",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "options": "Rehab Assessment Task",
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际准备人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "prepared_at",
+   "label": "实际准备时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "report_kind",
+   "label": "报告类型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "options": "single\ncomparison"
+  },
+  {
+   "fieldname": "scope",
+   "label": "范围",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "options": "episode\npatient"
+  },
+  {
+   "fieldname": "metric",
+   "label": "对比项目",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 0
+  },
+  {
+   "fieldname": "report_digest",
+   "label": "报告内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "identity_digest",
+   "label": "报告患者身份摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "sources_json",
+   "label": "来源版本与摘要",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "ignore_xss_filter": 1,
+   "reqd": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

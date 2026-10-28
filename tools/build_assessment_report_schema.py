@@ -1,0 +1,7 @@
+from pathlib import Path
+import json
+root=Path(__file__).resolve().parents[1]/'rehab/rehab/doctype/rehab_assessment_report_event';root.mkdir(exist_ok=True)
+def field(name,label,kind='Data',options=None,**kwargs):return {'fieldname':name,'label':label,'fieldtype':kind,'read_only':1,'ignore_xss_filter':1,'reqd':1,**({'options':options} if options else {}),**kwargs}
+fields=[field('anchor','评估来源','Link','Rehab Assessment Task',search_index=1),field('actor','实际准备人','Link','User'),field('prepared_at','实际准备时间','Datetime'),field('report_kind','报告类型','Select','single\ncomparison'),field('scope','范围','Select','episode\npatient'),field('metric','对比项目','Int',reqd=0),field('report_digest','报告内容摘要'),field('identity_digest','报告患者身份摘要',hidden=1),field('sources_json','来源版本与摘要','Code','JSON',hidden=1,no_copy=1),field('request_key','请求标识',unique=1,hidden=1),field('request_digest','请求内容摘要',hidden=1)]
+value=dict(doctype='DocType',name='Rehab Assessment Report Event',module='Rehab',custom=0,engine='InnoDB',autoname='hash',allow_rename=0,track_changes=1,field_order=[f['fieldname'] for f in fields],fields=fields,permissions=[])
+(root/'__init__.py').touch();(root/'rehab_assessment_report_event.json').write_text(json.dumps(value,ensure_ascii=False,indent=1)+'\n',encoding='utf-8');(root/'rehab_assessment_report_event.py').write_text('from rehab.assessment_report_models import AssessmentReportEvent\n\nclass RehabAssessmentReportEvent(AssessmentReportEvent):\n    pass\n',encoding='utf-8')

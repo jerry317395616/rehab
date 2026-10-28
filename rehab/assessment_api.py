@@ -428,20 +428,19 @@ def get_comparison(patient, template):
         order_by="submitted_at asc, name asc", limit_page_length=501)
     if len(rows) > 500:
         frappe.throw("该量表历史记录较多，请联系管理员导出分段记录。")
+    from rehab.assessment_history_sources import read
+    from rehab.assessment_history_rules import chronological
+    from rehab.protocol_permissions import fields_allowed
     groups = {}
     for row in rows:
-        doc = _read_task(row.name)
-        public = _public_task(doc)
-        fingerprint = public.get("template_digest")
-        if not fingerprint:
-            _deny("当前账号不能读取量表版本信息。")
-        if fingerprint not in groups:
-            snapshot = snapshot_from_task(public)
-            groups[fingerprint] = {"template_digest": fingerprint,
-                "score_algorithm": public.get("score_algorithm"), "scale_min": public.get("scale_min"),
-                "scale_max": public.get("scale_max"), "template_description": public.get("template_description"),
-                "parameters": snapshot["parameters"], "records": []}
-        groups[fingerprint]["records"].append({key: public.get(key) for key in (
-            "name", "stage", "submitted_at", "submitted_by", "total_score", "conclusion", "recommendations",
-            "responses", "signature_status")})
+        doc,value,snapshot,_=read(row.name)
+        key=(doc.company,value['template_digest'])
+        if key not in groups:
+            groups[key] = {"template_digest":value['template_digest'],"company":doc.company,
+                "score_algorithm":doc.score_algorithm,"scale_min":doc.scale_min,
+                "scale_max":doc.scale_max,"template_description":doc.template_description,
+                "parameters":snapshot['parameters'],"records":[]}
+        if fields_allowed(TASK,{'signature_status'}):value['signature_status']=doc.signature_status
+        groups[key]['records'].append(value)
+    for group in groups.values():group['records']=chronological(group['records'])
     return {"patient": patient, "template": template, "groups": list(groups.values())}

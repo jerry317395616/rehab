@@ -4,6 +4,7 @@
   class AssessmentWorkbench {
     constructor(wrapper) {
       this.C = window.rehab_clinical; this.wrapper = wrapper;
+      this.reportUI=new window.RehabAssessmentReports(this);this.historyUI=new window.RehabAssessmentHistory(this);
       wrapper.classList.add('assessment-workbench-page');
       this.page = frappe.ui.make_app_page({parent: wrapper, title: '康复评估工作台', single_column: true});
       this.root = this.C.el('div', 'rehab-clinical aw'); this.page.body.append(this.root);
@@ -15,6 +16,7 @@
       window.addEventListener('beforeunload', e => { if (this.dirty || this.savePromise) { e.preventDefault(); e.returnValue = ''; } });
       frappe.router.on('change', () => {
         if (!frappe.get_route().includes('rehab-assessments')) {
+          this.reportUI.closeAll();this.historyUI.close();
           clearTimeout(this.autosaveTimer);
           if (this.dirty) frappe.show_alert({message: '评估还有未保存修改，请返回评估工作台继续保存。', indicator: 'orange'}, 8);
         }
@@ -134,6 +136,7 @@
     async loadTask(name,force=false) {
       if(name===this.selected_task&&!force&&this.task_data){this.root.classList.add('aw-mobile-detail');return;}
       if(!await this.canLeave())return;
+      this.reportUI.closeAll();this.historyUI.close();
       const token=++this.taskRequest;++this.historyRequest;this.selected_task=name;this.task_data=null;
       this.root.classList.add('aw-mobile-detail');this.workspace.replaceChildren(this.C.notice('正在核对患者身份与评估任务…'));
       try{const d=await this.call('get_workspace',{name});if(token!==this.taskRequest)return;this.render(d);
@@ -217,6 +220,7 @@
       if(d.capabilities.can_cancel){const menu=this.el('details','aw-action-menu');menu.append(this.el('summary','','更多'));menu.append(this.button('取消任务',()=>this.cancelTask()));buttons.append(menu);}
       if(t.status==='Completed')buttons.append(this.button('四方签署',()=>{frappe.route_options={source_doctype:'Rehab Assessment Task',source_name:t.name,patient:t.patient,company:t.company};frappe.set_route('rehab-consents');}));
       if(t.status==='Completed')buttons.append(this.button('查看方案推荐',()=>frappe.set_route('rehab-protocols','recommend',t.name)));
+      if(t.status==='Completed'){const menu=this.el('details','aw-report-menu'),choices=this.el('div','aw-report-options');menu.append(this.el('summary','','报告'));choices.append(this.button('打印评估报告',()=>{menu.open=false;this.reportUI.open({name:t.name,kind:'single',scope:'episode',metric:0});}),this.button('报告输出记录',()=>{menu.open=false;this.reportUI.history();}));menu.append(choices);buttons.append(menu);}
       this.actions.append(left,buttons);this.workspace.append(this.actions);if(d.capabilities.can_edit)this.savedLabel.textContent=t.status==='Assigned'?'尚未开始填写':`上次保存 ${t.modified}`;
     }
     renderSupport() {
@@ -224,29 +228,11 @@
       const details=this.el('details','aw-task-details');details.append(this.el('summary','','任务详情与量表说明'),this.C.pairs([['任务编号',t.name],['机构 / 科室',`${t.company} / ${t.department}`],['派工人',this.C.userName(t.assigned_by)],['评估阶段',this.C.label(t.stage)],['量表版本',t.template_digest?.slice(0,12)],['派工备注',t.remarks],['归档时间',t.submitted_at]]));
       if(t.template_description)details.append(this.el('p','aw-scale-description',t.template_description));this.support.append(details);
       if(t.scoring_profile_json){const rule=typeof t.scoring_profile_json==='string'?JSON.parse(t.scoring_profile_json):t.scoring_profile_json;details.append(this.C.pairs([['逐项评分规则',rule.content.title],['评分规则版本',String(rule.version)],['评分依据及权属',rule.content.source_reference]]));}
-      const history=this.el('section','aw-history'),title=this.el('div','aw-support-head');title.append(this.el('h3','','历史评估'),this.button('读取历史',()=>this.loadHistory()));
-      this.historyScope=this.C.field('历史比较范围',{options:[{value:'episode',label:t.inpatient_record||t.patient_encounter?'本次就诊':'未关联就诊的记录'},{value:'patient',label:'本机构全部就诊'}],value:'episode'});this.historyScope.input.addEventListener('change',()=>this.loadHistory());
-      this.historyBody=this.el('div','aw-history-body');this.historyBody.append(this.el('p','aw-muted','按需读取同量表的归档结果，量表版本分别展示。'));history.append(title,this.historyScope.wrap,this.historyBody);this.support.append(history);
+      const history=this.el('section','aw-history');history.append(this.el('h3','','历史评估'),this.el('p','aw-muted','按实际评估时间比较同版本总分或分项，缺失时间单列，未关联记录不推定为同次就诊。'),this.button('查看历史评估与趋势',()=>this.loadHistory()));this.support.append(history);
     }
     toggleSupport(value){this.workspace.classList.toggle('aw-support-open',value??!this.workspace.classList.contains('aw-support-open'));}
     async loadHistory() {
-      const name=this.task_data?.task.name,token=++this.historyRequest,scope=this.historyScope.input.value;
-      this.historyBody.replaceChildren(this.C.notice('正在读取历史评估…'));
-      try{const d=await this.call('get_history',{name,scope});if(token!==this.historyRequest||this.task_data?.task.name!==name)return;
-        this.historyBody.replaceChildren(this.el('p','aw-muted',d.scope_label));
-        if(!d.groups.length)this.historyBody.append(this.el('p','aw-muted','当前范围暂无可见归档结果。'));
-        for(const group of d.groups){
-          const section=this.el('section','aw-history-version');section.append(this.el('h4','',`版本 ${group.template_digest.slice(0,12)}${group.current?' · 与当前量表一致':''}`));
-          const recent=group.records.slice(-10);for(let i=0;i<recent.length;i++){const r=recent[i],item=this.el('details','aw-history-record');const sameEpisode=(a,b)=>(a.inpatient_record||'')===(b.inpatient_record||'')&&(a.patient_encounter||'')===(b.patient_encounter||'');
-            const date=r.assessed_at?String(r.assessed_at).slice(0,16):'实际评估时间未登记';item.append(this.el('summary','',`${this.C.label(r.stage)} · ${r.total_score}分`),this.el('p','aw-muted',date),this.el('p','aw-muted',`归档 ${String(r.submitted_at).slice(0,16)} · ${this.C.userName(r.submitted_by)}`));
-            const prior=i>0?recent[i-1]:null;if(prior&&sameEpisode(prior,r)&&r.assessed_at&&prior.assessed_at&&r.assessed_at>prior.assessed_at){const delta=r.total_score-prior.total_score;item.append(this.el('p','aw-score-delta',`较前次 ${delta>0?'+':''}${delta} 分 · 变化含义由评估人核对`));}
-            item.append(this.el('p','aw-history-episode',r.inpatient_record||r.patient_encounter||'未关联就诊'));
-            for(const response of r.responses)item.append(this.el('div','aw-history-item',`${response.parameter}：${response.answered?response.score:'未填写'}`));
-            item.append(this.el('p','aw-history-narrative',`结论：${r.conclusion||'未填写'}\n建议：${r.recommendations||'未填写'}`));section.append(item);
-          }
-          if(group.records.length>10)section.append(this.el('p','aw-muted',`共 ${group.records.length} 份，此处显示最近10份。`));this.historyBody.append(section);
-        }
-      }catch(e){if(token===this.historyRequest)this.historyBody.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}
+      await this.historyUI.open();
     }
     markDirty() {if(!this.task_data?.capabilities.can_edit||this.pending)return;this.dirty=true;this.revision++;this.savedLabel.textContent=this.autosavePaused?'尚未保存，请手动保存或重新读取':'有修改，等待自动暂存…';this.scheduleSave();}
     scheduleSave(){clearTimeout(this.autosaveTimer);if(!this.autosavePaused&&this.dirty&&frappe.get_route().includes('rehab-assessments'))this.autosaveTimer=setTimeout(()=>this.save(false,true),1800);}
