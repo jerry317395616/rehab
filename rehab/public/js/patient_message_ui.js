@@ -10,7 +10,7 @@
   if(r.handled_at)root.append(o.el('p','', '登记处理时间：'+r.handled_at));
   if(r.last_action==='Reopened')root.append(o.el('p','','团队已重新登记为待处理。'));
   if(r.note){const note=o.el('p','',r.note);note.style.whiteSpace='pre-wrap';note.style.overflowWrap='anywhere';root.append(note);}
-  const controls=o.el('div',o.patient?'rp-actions':'rc-actions');root.append(controls);
+  const controls=o.el('div',o.patient?'rp-actions':'rc-actions');
   const command=(action,noteInput)=>{
    const request=crypto.randomUUID().replaceAll('-','');
    const b=o.button(actions[action],()=>o.perform(async()=>{
@@ -25,7 +25,7 @@
    const label=o.el('label',o.patient?'rp-field':'rc-field','患者可见的处理说明'),input=o.el('textarea');input.maxLength=1000;input.rows=3;input.setAttribute('aria-label','患者可见的处理说明');input.style.width='100%';label.append(input);root.append(label,o.el('p','','登记处理仅表示完成本次留言处理，不改变评估、治疗或收费状态。'));
    command(r.can_handle?'Handled':'Reopened',input);
   }
-  const history=o.el('div');root.append(history);
+  const history=o.el('div');root.append(controls,history);
   const load=async page=>{
    o.historyState?.set(row.name,page);
    history.replaceChildren(o.el('p','','正在核对回执历史…'));
