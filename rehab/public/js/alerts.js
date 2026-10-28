@@ -3,8 +3,15 @@
   if (window.RehabAlerts) return;
   const C = window.rehab_clinical;
   const {el, button, linkField, table, pairs, notice, errorMessage, panel} = C;
-  const field = (name, type, value, options) => C.field(name, {type, value,
-    ...(options ? {options:options.map(([value,label])=>({value,label}))} : {})});
+  const field = (name, type, value, options) => {
+    const f=C.field(name,{type,value,...(options?{options:options.map(([value,label])=>({value,label}))}:{})});
+    if(type==='checkbox'){
+      Object.assign(f.wrap.style,{flexDirection:'row',alignItems:'center',gap:'8px'});
+      f.input.classList.remove('form-control');Object.assign(f.input.style,{width:'18px',height:'18px',flex:'0 0 18px'});f.wrap.prepend(f.input);
+    }
+    return f;
+  };
+  const when=value=>value?String(value).replace('T',' ').split('.')[0]:'—';
   const call = (name, args = {}) => C.api(`rehab.alert_api.${name}`, args);
   const labels = {Draft:'草稿', Enabled:'已启用', Disabled:'已停用', Open:'待确认', Acknowledged:'已确认待处理', Resolved:'已处理',
     'Source Cleared':'来源条件已消退', Normal:'普通', Urgent:'紧急', Self:'本人', Assignee:'当前任务执行人', Selected:'指定人员',
@@ -71,7 +78,7 @@
             })));
           }
           if(b.status==='Active'&&b.channel==='WeCom'){
-            row.append(el('p','',b.account_verified?`本人渠道验证时间：${b.verified_at}`:
+            row.append(el('p','',b.account_verified?`本人渠道验证时间：${when(b.verified_at)}`:
               (b.channel_ready?`渠道验证：${states[b.verification_status]||'尚未验证'}`:'企业微信未启用或配置不可用，当前不发送。')));
             if(b.can_verify){
               row.append(notice('只向已登记账号发送一次验证码。重新申请会使旧验证码和旧验证结果失效；仅验证完成后产生的新预警可发送。'));
@@ -83,7 +90,7 @@
               })));
               if(b.verification_status==='Accepted'&&!b.account_verified){
                 const code=field('收到的6位验证码','password');code.input.inputMode='numeric';code.input.maxLength=6;code.input.autocomplete='off';
-                row.append(code.wrap,el('p','rc-muted',`有效期至：${b.verification_expires_at}`),button('验证本人渠道',()=>this.perform(async()=>{
+                row.append(code.wrap,el('p','rc-muted',`有效期至：${when(b.verification_expires_at)}`),button('验证本人渠道',()=>this.perform(async()=>{
                   const value=code.input.value;code.input.value='';
                   const r=await C.api('rehab.wecom_delivery.verify_code',{name:b.name,expected_modified:b.modified,code:value});
                   await renderBindings(company);this.message.replaceChildren(notice(r.verified?'本人渠道验证完成。':`验证码未通过，剩余 ${r.attempts_remaining} 次尝试。`,!r.verified));
@@ -117,7 +124,7 @@
       const status={'Waiting Configuration':'等待配置或本人验证',Sending:'发送尝试处理中',Accepted:'平台已受理',Unknown:'结果不明，未自动重发',Failed:'发送未通过',Suppressed:'已停止，未发送'};
       C.api('rehab.alert_delivery_api.get_my_deliveries').then(result=>{
         if(!queue.root.isConnected)return;
-        for(const r of result.deliveries){const row=el('article','rc-stack');row.append(el('strong','',`${r.channel==='WeCom'?'企业微信':'微信公众号'} · ${status[r.status]||r.status}`),el('p','rc-muted',`建立时间：${r.created_at} · 状态时间：${r.changed_at}`));queue.body.append(row);}
+        for(const r of result.deliveries){const row=el('article','rc-stack');row.append(el('strong','',`${r.channel==='WeCom'?'企业微信':'微信公众号'} · ${status[r.status]||r.status}`),el('p','rc-muted',`建立时间：${when(r.created_at)} · 状态时间：${when(r.changed_at)}`));queue.body.append(row);}
         if(!result.deliveries.length)queue.body.append(notice('当前没有可查看的外部通知记录。'));
         if(result.has_more)queue.body.append(notice('显示最近30条记录。'));
       }).catch(e=>queue.body.append(notice(errorMessage(e),true)));
