@@ -124,7 +124,10 @@ def _allowed(user):
 
 
 def _linked(d):
-    return bool(d.status=='Accepted' and d.attempts==1 and d.provider_message_id and d.provider_account_key and d.provider_recipient_digest and d.provider_claimed_epoch)
+    if not (d.status=='Accepted' and d.attempts==1 and d.provider_message_id and d.provider_account_key and d.provider_recipient_digest and d.provider_claimed_epoch):return False
+    matches=frappe.get_all(DELIVERY,filters={'status':'Accepted','channel':'WeChat Service Account','provider_account_key':d.provider_account_key,
+        'provider_recipient_digest':d.provider_recipient_digest,'provider_message_id':d.provider_message_id},fields=['name'],limit_page_length=2)
+    return len(matches)==1 and matches[0].name==d.name
 
 
 def _rows(d,start=0,limit=201):
