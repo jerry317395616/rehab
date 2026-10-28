@@ -12,10 +12,13 @@
   async show(){if(this.busy){this.reload=true;return;}const seq=++this.seq;this.root.replaceChildren();this.message=el('div');this.body=el('div');
    try{this.options=await api('get_options');if(seq!==this.seq)return;const preferred=frappe.defaults.get_user_default('Company');this.company=this.company||(this.options.companies.some(c=>c.name===preferred)?preferred:this.options.companies[0]?.name)||'';
     const company=field('病例机构',{options:this.options.companies.map(x=>({value:x.name,label:x.name})),value:this.company}),episode=linkField('实际住院记录','Inpatient Record',this.inpatient||''),bar=el('div','rc-actions');
-    company.input.addEventListener('change',()=>{this.company=company.input.value;});bar.append(company.wrap,episode.wrap,button('筛选病例',()=>this.perform(async()=>{await episode.ready;this.company=company.input.value;this.inpatient=episode.get();this.go();})),button('按期间查看病例队列',()=>this.go('cohort')),button('病种映射',()=>this.go('maps')),button('量表映射',()=>this.go('scale-maps')),button('返回统计与质控',()=>frappe.set_route('rehab-analysis')));
-    if(this.options.can_create)bar.append(button('建立住院病例证据',()=>this.perform(async()=>{await episode.ready;this.inpatient=episode.get();if(!this.inpatient)throw new Error('请先选择实际住院记录。');this.go('new',this.inpatient);}),true));
+    company.input.addEventListener('change',()=>{this.company=company.input.value;});bar.append(company.wrap,episode.wrap,button('筛选病例',()=>this.perform(async()=>{await episode.ready;this.company=company.input.value;this.inpatient=episode.get();this.go();})),button('按期间查看病例队列',()=>this.go('cohort')),button('病种映射',()=>this.go('maps')),button('量表映射',()=>this.go('scale-maps')),button('病例采集批次',()=>this.go('case-batches')),button('返回统计与质控',()=>frappe.set_route('rehab-analysis')));
+    if(this.options.can_create)bar.append(button('批量采集病例草稿',()=>this.go('new-case-batch')),button('建立住院病例证据',()=>this.perform(async()=>{await episode.ready;this.inpatient=episode.get();if(!this.inpatient)throw new Error('请先选择实际住院记录。');this.go('new',this.inpatient);}),true));
     this.root.append(bar,this.message,this.body);const [,view,name]=frappe.get_route();
-    if(view==='scale-maps')await window.RehabQualityScale.list(this);
+    if(view==='case-batches')await window.RehabQualityCaseBatch.list(this);
+    else if(view==='new-case-batch')await window.RehabQualityCaseBatch.editor(this);
+    else if(view==='case-batch')await window.RehabQualityCaseBatch.detail(this,name);
+    else if(view==='scale-maps')await window.RehabQualityScale.list(this);
     else if(view==='new-scale-map'||view==='copy-scale-map')await window.RehabQualityScale.editor(this,view==='copy-scale-map'?name:null);
     else if(view==='scale-map')await window.RehabQualityScale.detail(this,name);
     else if(view==='maps')await window.RehabQualityDiagnosis.list(this);

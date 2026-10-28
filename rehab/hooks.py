@@ -238,3 +238,7 @@ doctype_js.update({name:'public/js/quality_diagnosis_forms.js' for name in ('Reh
 permission_query_conditions.update({'Rehab Quality Scale Map':'rehab.quality_scale_permissions.query','Rehab Quality Scale Event':'rehab.quality_scale_permissions.event_query'})
 has_permission.update({name:'rehab.quality_scale_permissions.permission' for name in ('Rehab Quality Scale Map','Rehab Quality Scale Event')})
 doctype_js.update({name:'public/js/quality_scale_forms.js' for name in ('Rehab Quality Scale Map','Rehab Quality Scale Event')})
+
+permission_query_conditions['Rehab Quality Case Batch']='rehab.quality_case_batch_permissions.query'
+has_permission['Rehab Quality Case Batch']='rehab.quality_case_batch_permissions.permission'
+doctype_js['Rehab Quality Case Batch']='public/js/quality_case_batch_forms.js'

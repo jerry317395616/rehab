@@ -88,7 +88,10 @@ def get_cases(company=None,inpatient_record=None,page=1):
 def create_case(inpatient_record,content,request_id,correction_of=None):
     access();source=episode(inpatient_record)
     if not writer() or not scope(source['company'],source['department']):frappe.throw('无权在本次住院范围建立病例证据。',frappe.PermissionError)
-    actor_lock();c=checked(normalize,content);key=request_key('quality-case',request_id);payload=digest([inpatient_record,c,correction_of])
+    actor_lock();frappe.db.sql('select name from `tabInpatient Record` where name=%s for update nowait',(inpatient_record,))
+    source=episode(inpatient_record,lock=True)
+    if not scope(source['company'],source['department']):frappe.throw('住院机构或科室权限已变化。',frappe.PermissionError)
+    c=checked(normalize,content);key=request_key('quality-case',request_id);payload=digest([inpatient_record,c,correction_of])
     prior=frappe.db.get_value(CASE,dict(request_key=key),['name','request_digest'],as_dict=True)
     if prior:
         if prior.request_digest!=payload:frappe.throw('请求编号已用于其他病例内容。')
