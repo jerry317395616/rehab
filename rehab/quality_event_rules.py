@@ -55,3 +55,12 @@ def assessment_matches(row,admission):
     return bool(row.get('patient')==admission['patient'] and row.get('company')==admission['company'] and
         row.get('inpatient_record')==admission['name'] and not row.get('patient_encounter') and
         row.get('care_setting') in ('Inpatient','Bedside') and row.get('status')=='Completed' and row.get('docstatus')==1)
+
+
+def treatment_snapshot(session,order):
+    at=session_time(session.get('start_date'),session.get('start_time'))
+    if at is None:raise ValueError('治疗记录未登记实际时间。')
+    return dict(session=dict(name=session.get('name'),patient=session.get('patient'),company=session.get('company'),
+        therapy_type=session.get('therapy_type'),rehab_order=session.get('rehab_order'),docstatus=session.get('docstatus'),occurred_at=str(at)),
+        order=dict(name=order.get('name'),patient=order.get('patient'),company=order.get('company'),therapy_type=order.get('therapy_type'),
+        inpatient_record=order.get('inpatient_record'),care_setting=order.get('care_setting'),clinical_department=order.get('clinical_department'),status=order.get('status')))

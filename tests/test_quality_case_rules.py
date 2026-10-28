@@ -12,6 +12,15 @@ def pair():
     return c,{'a':dict(stage='Initial',template='TEST scale',template_digest='fixed',score=0),'b':dict(stage='Final',template='TEST scale',template_digest='fixed',score=3)}
 
 class QualityCaseTests(unittest.TestCase):
+    def test_versioned_treatment_source_keeps_legacy_shape(self):
+        old=normalize(content());self.assertNotIn('therapy_session',old['first_intervention'])
+        new=content();new['schema']='rehab-quality-case-v2';new['first_intervention']={'state':'Recorded','at':'2026-10-03 10:00:00','reference':'TEST scope checked','therapy_session':'TEST-SOURCE'}
+        self.assertEqual(normalize(new)['first_intervention']['therapy_session'],'TEST-SOURCE')
+        new['first_intervention']['state']='Unknown';new['first_intervention']['at']=None
+        with self.assertRaises(ValueError):normalize(new)
+        new['first_intervention']['therapy_session']='';self.assertEqual(normalize(new)['first_intervention']['therapy_session'],'')
+        new['schema']='rehab-quality-case-v1'
+        with self.assertRaises(ValueError):normalize(new)
     def test_unknown_is_not_no(self):self.assertIsNone(result(normalize(content()),{})['vte'])
     def test_unknown_adl_is_not_no_improvement(self):self.assertIsNone(result(normalize(content()),{})['adl_improved'])
     def test_explicit_negative_with_source(self):

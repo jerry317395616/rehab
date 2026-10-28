@@ -63,6 +63,28 @@ def source_state(doc,data):
         for t in tasks:
             s=expected[t.name]
             if t.docstatus!=1 or t.status!='Completed' or any(t.get(k)!=s.get(k) for k in ('patient','company','department','stage','template_digest')) or t.total_score!=s['score'] or str(t.submitted_at)!=s['submitted_at']:return 'Stale'
+    # A linked treatment contributes a recorded clinical time to the frozen
+    # case. Recheck both actual session and its admission-linked order in bulk.
+    from rehab.quality_event_rules import treatment_snapshot
+    interventions={}
+    for row in data['rows']:
+        value=(row.get('case_snapshot') or {}).get('source',{}).get('intervention')
+        if value:
+            key=value['session']['name']
+            if key in interventions and interventions[key]!=value:return 'Stale'
+            interventions[key]=value
+    names=list(interventions)
+    for i in range(0,len(names),500):
+        chunk=names[i:i+500]
+        sessions=frappe.get_all('Therapy Session',filters={'name':['in',chunk]},fields=['name','patient','company','therapy_type','rehab_order','start_date','start_time','docstatus'],limit_page_length=0)
+        if len(sessions)!=len(chunk):return 'Stale'
+        order_names=list({s.rehab_order for s in sessions if s.rehab_order})
+        orders=frappe.get_all('Rehab Order',filters={'name':['in',order_names]},fields=['name','patient','company','therapy_type','inpatient_record','care_setting','clinical_department','status'],limit_page_length=0) if order_names else []
+        by_order={o.name:o for o in orders}
+        for session in sessions:
+            try:
+                if session.rehab_order not in by_order or treatment_snapshot(session,by_order[session.rehab_order])!=interventions[session.name]:return 'Stale'
+            except (ValueError,TypeError,KeyError,OverflowError):return 'Stale'
     if doc.resource_ledger:
         resource=read(LEDGER,doc.resource_ledger)
         if resource.status!='Verified' or resource.content_digest!=data['resources']['content_digest']:return 'Stale'

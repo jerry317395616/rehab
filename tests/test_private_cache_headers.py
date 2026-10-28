@@ -22,7 +22,8 @@ class PrivateCacheHeadersTests(unittest.TestCase):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             for method in ('rehab.consent_api.get_case', 'rehab.consent_patient_api.get_case',
-                           'rehab.equipment_api.get_plan', 'rehab.equipment_workbench_api.get_context'):
+                           'rehab.equipment_api.get_plan', 'rehab.equipment_workbench_api.get_context',
+                           'rehab.quality_case_api.get_case', 'rehab.quality_data_api.get_dataset', 'rehab.quality_api.get_report'):
                 for prefix in ('/api/method/', '/api/v1/method/', '/api/v2/method/'):
                     response = types.SimpleNamespace(headers=Headers())
                     module.no_cache(response, types.SimpleNamespace(path=prefix + method))

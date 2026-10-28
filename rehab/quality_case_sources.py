@@ -18,9 +18,9 @@ def assessment_allowed(user=None):
     levels=set(frappe.get_meta('Rehab Assessment Task').get_permlevel_access(permission_type='read',user=user))
     return all(frappe.get_meta('Rehab Assessment Score').get_field(k).permlevel in levels for k in ('parameter','answered','score','minimum_score','maximum_score','description'))
 
-def episode(name):
+def episode(name,lock=False):
     if not allowed() or not _visible_link('Inpatient Record',name):frappe.throw('缺少住院来源或其字段的当前读取权限。',frappe.PermissionError)
-    doc=frappe.get_doc('Inpatient Record',name)
+    doc=frappe.get_doc('Inpatient Record',name,for_update=lock)
     if doc.docstatus==2 or not doc.admitted_datetime or doc.status not in ('Admitted','Discharge Scheduled','Discharged'):frappe.throw('仅支持已实际入院且未作废的住院记录。')
     for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','medical_department')):
         if doc.get(key) and not _visible_link(dt,doc.get(key)):frappe.throw('病例来源超出当前患者、机构或科室权限。',frappe.PermissionError)
@@ -28,8 +28,8 @@ def episode(name):
     return dict(name=doc.name,patient=doc.patient,company=doc.company,department=doc.medical_department,patient_name=frappe.db.get_value('Patient',doc.patient,'patient_name'),
         admitted_at=str(doc.admitted_datetime),discharged_at=str(doc.discharge_datetime or ''),status=doc.status,diagnoses=sorted({r.diagnosis for r in doc.get('diagnosis',[]) if r.diagnosis}))
 
-def capture(ip,content):
-    current=episode(ip);start=get_datetime(current['admitted_at']);end=get_datetime(current['discharged_at']) if current['discharged_at'] else now_datetime()
+def capture(ip,content,lock=False):
+    current=episode(ip,lock=lock);start=get_datetime(current['admitted_at']);end=get_datetime(current['discharged_at']) if current['discharged_at'] else now_datetime()
     if start>now_datetime() or end<start or current['discharged_at'] and end>now_datetime():frappe.throw('实际入出院时间无效。')
     def within(value):
         if value and not start<=get_datetime(value)<=min(end,now_datetime()):frappe.throw('病例证据发生时间须位于本次实际住院区间内，且不能在未来。')
@@ -64,4 +64,11 @@ def capture(ip,content):
         if get_datetime(row['observed_at'])>get_datetime(sources[row['task']]['submitted_at']):frappe.throw('实际评估时间不能晚于该评估归档时间。')
         actual=sources[row['task']].get('assessed_at')
         if actual and get_datetime(row['observed_at'])!=get_datetime(actual):frappe.throw('每项证据用途的发生时间均须与来源实际评估时间一致。')
-    return dict(admission=current,assessments=sources),dict(assessments=sorted(refs,key=lambda r:r['name']))
+    source=dict(admission=current,assessments=sources);index=dict(assessments=sorted(refs,key=lambda r:r['name']))
+    selected=content['first_intervention'].get('therapy_session')
+    if selected:
+        from rehab.quality_event_sources import bound_treatment
+        observed=bound_treatment(current,selected,content['first_intervention']['at'],lock=lock);source['intervention']=observed
+        index['interventions']=[dict(session=observed['session']['name'],order=observed['order']['name'],patient=observed['session']['patient'],
+                                     company=observed['session']['company'],department=observed['order']['clinical_department'] or '')]
+    return source,index

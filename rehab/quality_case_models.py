@@ -19,6 +19,14 @@ class QualityCaseDocument(Document):
         if not all(self.get(k) for k in ('content_json','source_json','refs_json','content_digest','source_digest','result_json')):frappe.throw('病例证据与来源快照必须完整。')
         c=normalize(self.content_json);s=json.loads(self.source_json);r=result(c,s['assessments'])
         refs=dict(assessments=sorted([dict(name=a['name'],patient=a['patient'],company=a['company'],department=a['department'] or '') for a in s['assessments'].values()],key=lambda r:r['name']))
+        intervention=s.get('intervention')
+        if intervention:
+            session=intervention['session'];order=intervention['order']
+            if c['first_intervention'].get('therapy_session')!=session['name'] or c['first_intervention']['at']!=session['occurred_at']:frappe.throw('治疗来源与病例时间不一致。')
+            from rehab.quality_event_rules import order_matches
+            if session['docstatus']!=1 or session['rehab_order']!=order['name'] or not order_matches(order,s['admission'],session):frappe.throw('治疗来源与住院身份不一致。')
+            refs['interventions']=[dict(session=session['name'],order=order['name'],patient=session['patient'],company=session['company'],department=order['clinical_department'] or '')]
+        elif c['first_intervention'].get('therapy_session'):frappe.throw('治疗来源快照缺失。')
         if digest(json.loads(self.refs_json))!=digest(refs):frappe.throw('评估来源索引不一致。')
         if digest(c)!=self.content_digest or digest(s)!=self.source_digest or canonical(r)!=self.result_json:frappe.throw('病例证据、归档来源或计算结果不一致。')
         if any(self.get(k)!=s['admission'][v] for k,v in (('patient','patient'),('company','company'),('department','department'),('inpatient_record','name'))):frappe.throw('病例住院身份与来源不一致。')

@@ -40,9 +40,9 @@ def assign(doc,content):
     c=checked(normalize,content);source,refs=capture(doc.inpatient_record,c);computed=checked(result,c,source['assessments'])
     doc.department=source['admission']['department'];doc.content_json=canonical(c);doc.content_digest=digest(c);doc.source_json=canonical(source);doc.source_digest=digest(source);doc.refs_json=canonical(refs);doc.result_json=canonical(computed)
 
-def current(doc):
+def current(doc,lock=False):
     try:
-        source,_=capture(doc.inpatient_record,json.loads(doc.content_json));return digest(source)==doc.source_digest
+        source,_=capture(doc.inpatient_record,json.loads(doc.content_json),lock=lock);return digest(source)==doc.source_digest
     except frappe.PermissionError:raise
     except frappe.ValidationError:return False
 
@@ -119,7 +119,11 @@ def change_case(name,expected_modified,action,reason,assigned_reviewer=None,conf
         if action=='verify':
             if caps['source_stale'] or not checked(confirmation,confirmed,'病例来源及实际时间核对'):frappe.throw('须明确核对当前病例依据、实际发生时间及全院首次诊疗；未知项不得替代为否。')
             frappe.db.sql('select name from `tabInpatient Record` where name=%s for update nowait',(doc.inpatient_record,))
-            if not current(doc):frappe.throw('锁定住院记录后来源已变化，不能核验过期病例。')
+            intervention=json.loads(doc.source_json).get('intervention')
+            if intervention:
+                for dt,key in (('Rehab Order',intervention['order']['name']),('Therapy Session',intervention['session']['name'])):
+                    frappe.db.sql(f'select name from `tab{dt}` where name=%s for update nowait',(key,))
+            if not current(doc,lock=bool(intervention)):frappe.throw('锁定住院及治疗来源后依据已变化，不能核验过期病例。')
             active=frappe.db.sql(f'select name from `tab{CASE}` where active_key=%s for update',(digest([doc.company,doc.inpatient_record]),),as_dict=True)
             if active:
                 if active[0].name!=doc.correction_of:frappe.throw('本次住院已有有效病例，须通过原版建立修订。')

@@ -4,16 +4,34 @@ from frappe.utils import get_datetime,now_datetime
 from rehab.assessment_api import _visible_link
 from rehab.protocol_permissions import fields_allowed
 from rehab.quality_case_sources import episode
-from rehab.quality_event_rules import session_time,assessment_time,classify,order_matches,assessment_matches
+from rehab.quality_event_rules import session_time,assessment_time,classify,order_matches,assessment_matches,treatment_snapshot
 
 MAX_ROWS=500
 SESSION_FIELDS={'patient','company','therapy_type','rehab_order','start_date','start_time'}
-ORDER_FIELDS={'patient','company','therapy_type','inpatient_record','care_setting','clinical_department'}
+ORDER_FIELDS={'patient','company','therapy_type','inpatient_record','care_setting','clinical_department','status'}
 ASSESSMENT_FIELDS={'patient','company','department','inpatient_record','patient_encounter','care_setting','status','assessed_at','submitted_at','template_name_snapshot','assessment_template'}
 
 
-def permitted(dt,fields):
-    return bool(frappe.has_permission(dt,'read') and fields_allowed(dt,fields))
+def permitted(dt,fields,user=None):
+    return bool(frappe.has_permission(dt,'read',user=user) and fields_allowed(dt,fields,user))
+
+
+def bound_treatment(admission,name,expected_at,lock=False):
+    if not permitted('Therapy Session',SESSION_FIELDS) or not permitted('Rehab Order',ORDER_FIELDS):
+        frappe.throw('缺少治疗来源或医嘱字段的当前读取权限。',frappe.PermissionError)
+    if not _visible_link('Therapy Session',name):frappe.throw('无权读取该治疗来源。',frappe.PermissionError)
+    if lock:frappe.db.sql('select name from `tabTherapy Session` where name=%s for update nowait',(name,))
+    session=frappe.get_doc('Therapy Session',name,for_update=lock);session.check_permission('read')
+    if not session.rehab_order or not _visible_link('Rehab Order',session.rehab_order):frappe.throw('无权读取该治疗医嘱。',frappe.PermissionError)
+    if lock:frappe.db.sql('select name from `tabRehab Order` where name=%s for update nowait',(session.rehab_order,))
+    order=frappe.get_doc('Rehab Order',session.rehab_order,for_update=lock);order.check_permission('read')
+    if order.clinical_department and not _visible_link('Medical Department',order.clinical_department):frappe.throw('无权读取治疗来源科室。',frappe.PermissionError)
+    if session.docstatus!=1 or not order_matches(order,admission,session):frappe.throw('所选治疗记录须已提交且明确关联同患者、机构、项目及本次住院。')
+    try:snapshot=treatment_snapshot(session,order);at=get_datetime(snapshot['session']['occurred_at'])
+    except (ValueError,TypeError,OverflowError):frappe.throw('治疗来源缺少有效的实际发生时间。')
+    now=now_datetime();start=get_datetime(admission['admitted_at']);end=get_datetime(admission['discharged_at']) if admission['discharged_at'] else now
+    if classify(at,start,end)!='Within' or at!=get_datetime(expected_at):frappe.throw('病例发生时间须与本次住院区间内的治疗来源一致。')
+    return snapshot
 
 
 def candidates(inpatient_record):

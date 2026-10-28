@@ -1,6 +1,6 @@
 import unittest
 from datetime import date,datetime,time,timedelta,timezone
-from rehab.quality_event_rules import session_time,assessment_time,classify,order_matches,assessment_matches
+from rehab.quality_event_rules import session_time,assessment_time,classify,order_matches,assessment_matches,treatment_snapshot
 
 
 class QualityClinicalEventTests(unittest.TestCase):
@@ -32,6 +32,16 @@ class QualityClinicalEventTests(unittest.TestCase):
         self.assertTrue(assessment_matches(row,admission))
         for patch in ({'inpatient_record':'OTHER'},{'patient_encounter':'E'},{'status':'Assigned'},{'docstatus':0},{'patient':'OTHER'}):
             self.assertFalse(assessment_matches({**row,**patch},admission))
+
+    def test_snapshot_changes_when_clinical_source_changes(self):
+        session=dict(name='S',patient='P',company='C',therapy_type='T',rehab_order='O',docstatus=1,start_date='2026-10-01',start_time='10:00:00')
+        order=dict(name='O',patient='P',company='C',therapy_type='T',inpatient_record='IP',care_setting='Inpatient',clinical_department='D',status='Authorized')
+        value=treatment_snapshot(session,order)
+        self.assertEqual(value['session']['occurred_at'],'2026-10-01 10:00:00')
+        self.assertNotEqual(value,treatment_snapshot({**session,'docstatus':2},order))
+        self.assertNotEqual(value,treatment_snapshot({**session,'start_time':'10:01:00'},order))
+        self.assertNotEqual(value,treatment_snapshot(session,{**order,'inpatient_record':'OTHER'}))
+        with self.assertRaises(ValueError):treatment_snapshot({**session,'start_time':None},order)
 
 
 if __name__=='__main__':unittest.main()
