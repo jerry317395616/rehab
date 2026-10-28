@@ -30,7 +30,8 @@ def public(doc,include_company=True):
     result={k:doc.get(k) for k in ('name','recipient','channel','status','registered_at','consented_at','revoked_at','modified')}
     if include_company:result['company']=doc.company
     if doc.recipient==frappe.session.user and doc.status=='Pending Consent':result.update(consent=json.loads(doc.consent_json),consent_digest=doc.consent_digest)
-    from rehab.wecom_delivery import public_verification
+    if doc.channel=='WeCom':from rehab.wecom_delivery import public_verification
+    else:from rehab.wechat_service_api import public_verification
     result.update(public_verification(doc))
     return result
 def binding(name,lock=False,allow_lost_scope=False):
@@ -45,8 +46,10 @@ def get_options():
     access()
     from rehab.wecom_delivery import configuration
     config=configuration();ready=bool(config and _visible_link('Company',config.company))
+    from rehab.wechat_service_api import configuration as service_configuration
+    service=service_configuration();service_ready=bool(service and _visible_link('Company',service.company))
     return dict(channels=[dict(value='WeChat Service Account',label='微信公众号（服务号）'),dict(value='WeCom',label='企业微信')],
-        can_register=is_manager(),configured=ready,status=('企业微信已配置；仅在本人同意并完成渠道验证码验证后，才尝试发送新的预警提示。平台受理不表示送达或已读。' if ready else '企业微信未启用或配置不可用；当前不发送外部消息。')+' 微信公众号（服务号）仍待接入。',policy=POLICY,policy_digest=digest(POLICY))
+        can_register=is_manager(),configured=ready or service_ready,status=('企业微信已配置，须由本人完成验证码验证。' if ready else '企业微信未启用或配置不可用。')+(' 微信公众号已配置，须由本人在微信中完成身份验证。' if service_ready else ' 微信公众号未启用或配置不可用。')+' 仅尝试发送验证后产生的新预警，平台受理不表示送达或已读。',policy=POLICY,policy_digest=digest(POLICY))
 
 @frappe.whitelist()
 def get_bindings(company=None,page=1):
@@ -76,6 +79,9 @@ def register(company,recipient,channel_type,provider_identity,verification_note,
     if not is_manager():deny('仅康复管理员可登记已核对的渠道账号。')
     company=checked(text,company,'机构');recipient=checked(text,recipient,'接收人');channel_type=checked(channel,channel_type)
     provider_identity=checked(external_id,provider_identity);verification_note=checked(text,verification_note,'账号核对依据',1000)
+    if channel_type=='WeChat Service Account':
+        from rehab.wechat_service_rules import openid
+        provider_identity=checked(openid,provider_identity)
     if not _visible_link('Company',company) or not eligible(recipient) or not _visible_link('Company',company,recipient):deny('接收人须当前可访问该机构。')
     frappe.db.sql('select name from `tabCompany` where name=%s for update nowait',(company,))
     frappe.db.sql('select name from tabUser where name=%s for update nowait',(recipient,))
@@ -110,7 +116,9 @@ def revoke(name,expected_modified,reason):
     doc=binding(name,True,True);actor_lock();version(doc,expected_modified)
     if doc.recipient!=frappe.session.user and not (is_manager() and _visible_link('Company',doc.company)):deny()
     if doc.status not in ('Pending Consent','Active'):frappe.throw('绑定已撤回。')
-    reason=checked(text,reason,'撤回说明',1000);doc.update(dict(status='Revoked',binding_key=None,external_active_key=None,revoked_by=frappe.session.user,revoked_at=now_datetime(),revoke_reason=reason));save(doc,'revoke')
+    reason=checked(text,reason,'撤回说明',1000);doc.update(dict(status='Revoked',binding_key=None,external_active_key=None,revoked_by=frappe.session.user,revoked_at=now_datetime(),revoke_reason=reason))
+    if doc.channel=='WeChat Service Account':doc.update(dict(oauth_state_hash=None,oauth_code_ciphertext=None,oauth_session_hash=None,oauth_status='Cancelled'))
+    save(doc,'revoke')
     event(doc,'revoke','绑定已撤回；不再发送新的外部通知。');return dict(binding=public(doc,_visible_link('Company',doc.company)),external_notifications_sent=False)
 
 def available():

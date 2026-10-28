@@ -1,6 +1,6 @@
 frappe.pages['rehab-alerts'].on_page_load = wrapper => {
   wrapper.rehab_alerts_ready = frappe.require(['/assets/rehab/js/clinical.js', '/assets/rehab/css/clinical.css'])
-    .then(() => frappe.require('/assets/rehab/js/alerts.js?v=0.91.0'))
+    .then(() => frappe.require('/assets/rehab/js/alerts.js?v=0.92.0'))
     .then(() => { wrapper.rehab_alerts = new window.RehabAlerts(wrapper); });
 };
 frappe.pages['rehab-alerts'].on_page_show = async wrapper => {

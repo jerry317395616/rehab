@@ -5,7 +5,7 @@ app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
 app_home = "/desk/rehab-home"
-after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache"]
+after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache"]
 before_request = ["rehab.patient_portal_guard.guard"]
 auth_hooks = ["rehab.patient_portal_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient"}
@@ -177,7 +177,7 @@ has_permission = {
     "Rehab Order Event": "rehab.permissions.event_permission",
 }
 
-scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick','rehab.alert_delivery_api.tick','rehab.wecom_delivery.tick','rehab.quality_auto_api.tick'], '0 3 * * *': ['rehab.quality_watch_api.tick'], '15 3 * * *': ['rehab.quality_sx_watch_api.tick']}}
+scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick','rehab.alert_delivery_api.tick','rehab.wecom_delivery.tick','rehab.wechat_service_api.tick','rehab.quality_auto_api.tick'], '0 3 * * *': ['rehab.quality_watch_api.tick'], '15 3 * * *': ['rehab.quality_sx_watch_api.tick']}}
 
 doc_events = {
     'Rehab Clinical Record':{'validate':'rehab.insurance_action_gate.gate','before_submit':'rehab.insurance_action_gate.gate',

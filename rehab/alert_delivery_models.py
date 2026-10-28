@@ -13,7 +13,7 @@ EVENT='Rehab Alert Delivery Event'
 
 class DeliveryDocument(Document):
     def guard(self):
-        allowed={BINDING:('register','consent','revoke','challenge','challenge_send','challenge_result','challenge_verify'),DELIVERY:('queue','suppress','claim','finish'),EVENT:('event',)}
+        allowed={BINDING:('register','consent','revoke','challenge','challenge_send','challenge_result','challenge_verify','oauth_begin','oauth_submit','oauth_claim','oauth_result','oauth_expire'),DELIVERY:('queue','suppress','claim','finish'),EVENT:('event',)}
         if self.docstatus or operation() not in allowed.get(self.doctype,()):
             frappe.throw('外部通知资料须通过受控操作维护。',frappe.PermissionError)
     before_insert=guard
@@ -35,10 +35,13 @@ class DeliveryDocument(Document):
                 if action!='register' or self.status!='Pending Consent' or self.registered_by!=frappe.session.user or self.consented_at or consent!=POLICY:frappe.throw('须先完成账号核对并等待本人同意。')
             else:
                 from rehab.wecom_delivery import VERIFICATION_FIELDS,validate_verification
+                from rehab.wechat_service_api import OAUTH_FIELDS,validate_oauth
                 mutable={'status','binding_key','external_active_key','consented_at','revoked_by','revoked_at','revoke_reason'}
                 if action in ('challenge','challenge_send','challenge_result','challenge_verify','revoke'):mutable.update(VERIFICATION_FIELDS)
+                if action.startswith('oauth_') or action=='revoke':mutable.update(OAUTH_FIELDS)
                 same(self,old,mutable)
                 if action.startswith('challenge'):validate_verification(self,old,action)
+                if action.startswith('oauth_'):validate_oauth(self,old,action)
                 if action=='consent' and (old.status!='Pending Consent' or self.status!='Active' or self.recipient!=frappe.session.user or not self.consented_at):frappe.throw('须由接收人本人明确同意。',frappe.PermissionError)
                 if action=='revoke' and (old.status not in ('Pending Consent','Active') or self.status!='Revoked' or not all((self.revoked_by,self.revoked_at,self.revoke_reason)) or self.revoked_by!=frappe.session.user):frappe.throw('撤回状态无效。')
                 if old.consented_at and str(old.consented_at)!=str(self.consented_at):frappe.throw('原同意时间不可改写。')

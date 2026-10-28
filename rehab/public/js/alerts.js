@@ -57,7 +57,7 @@
     scene(kind) { return this.options.scenes.find(s=>s.kind===kind)?.label || kind; }
     deliveryView(options,data) {
       this.body.replaceChildren();
-      const box=panel('外部通知设置','账号先经医院核对，再由本人同意并完成渠道验证。更换企业微信应用后须重新验证。');
+      const box=panel('外部通知设置','账号先经医院核对，再由本人同意并完成渠道验证。更换应用、公众号凭证或模板配置后须重新验证。');
       box.body.append(notice(options.status));
       const states={'Pending Consent':'待本人同意',Active:'本人已同意',Revoked:'已撤回',Queued:'等待发送验证码',Sending:'正在尝试发送',Accepted:'平台已受理验证码',Failed:'验证发送或校验未通过',Unknown:'发送结果不明',Verified:'本人已验证',Expired:'验证码已过期'};
       const list=el('div','rc-stack');box.body.append(list);this.body.append(box.root);
@@ -96,6 +96,24 @@
                   await renderBindings(company);this.message.replaceChildren(notice(r.verified?'本人渠道验证完成。':`验证码未通过，剩余 ${r.attempts_remaining} 次尝试。`,!r.verified));
                 })));
               }
+            }
+          }
+          if(b.status==='Active'&&b.channel==='WeChat Service Account'){
+            const oauth={Pending:'等待本人继续微信验证',Queued:'等待后台核对微信身份',Exchanging:'后台正在核对微信身份',Verified:'本人微信已验证',Failed:'微信身份核对未通过',Unknown:'微信身份核对结果不明',Expired:'微信验证已过期',Cancelled:'微信验证已取消'};
+            row.append(el('p','',b.account_verified?`本人微信验证时间：${when(b.verified_at)}`:
+              (b.channel_ready?`微信验证：${oauth[b.verification_status]||'尚未验证'}`:'微信公众号未启用或配置不可用，当前不发送。')));
+            if(b.can_authorize){
+              row.append(notice('请在微信内打开本站并登录，在同一登录会话中继续验证。仅核对微信账号，不读取昵称、头像或通讯录。重新发起会使旧验证失效。'));
+              const yes=field('本人同意核对当前微信身份','checkbox');
+              row.append(yes.wrap,button(b.account_verified?'重新验证本人微信':'发起本人微信验证',()=>this.perform(async()=>{
+                if(!yes.input.checked)throw Error('请勾选本人微信身份核对要求。');
+                const r=await C.api('rehab.wechat_service_api.begin_verification',{name:b.name,expected_modified:b.modified,confirmed_authorize:true});
+                const url=new URL(r.authorization_url);
+                if(url.protocol!=='https:'||url.hostname!=='open.weixin.qq.com'||url.pathname!=='/connect/oauth2/authorize')throw Error('微信授权地址无效，请重新读取配置。');
+                await renderBindings(company);
+                const next=el('a','rc-link','继续验证当前微信身份');next.href=url.href;next.rel='noreferrer';
+                this.message.replaceChildren(notice('验证请求已建立。请在当前微信登录会话中继续，5分钟内有效。'),next);
+              })));
             }
           }
           if(b.status!=='Revoked'){

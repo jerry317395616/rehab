@@ -1,0 +1,3 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="csrf-token" content="{{ csrf_token|e }}"><title>本人微信身份验证</title><link rel="stylesheet" href="/assets/rehab/css/wechat_verify.css?v=0.92.0"></head>
+<body><main id="wechat-verification" data-authenticated="{{ 'true' if authenticated else 'false' }}"><h1>本人微信身份验证</h1><p id="verification-status" role="status" aria-live="polite">正在核对验证请求…</p><p>身份验证不发送业务消息，也不代表预警已处理。平台受理通知不表示已读。</p><a href="/app/rehab-alerts/delivery">返回预警中心</a><noscript><p>请启用浏览器脚本，再从预警中心重新发起微信验证。</p></noscript></main><script src="/assets/rehab/js/wechat_verify.js?v=0.92.0"></script></body></html>

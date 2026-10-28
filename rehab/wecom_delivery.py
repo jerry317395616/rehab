@@ -145,12 +145,12 @@ def send_challenge(name,challenge_id):
         frappe.log_error(title='企业微信验证状态待核对',message='验证任务未正常结束；没有自动重发。')
 
 
-def source_current(doc,config):
+def source_current(doc,config,binding_verified=verified):
     from rehab.knowledge_api import fresh_authority
     with fresh_authority():
         b=frappe.get_doc(BINDING,doc.binding);a=frappe.get_doc('Rehab Alert',doc.alert)
         allowed=bool((doc.company,doc.recipient,doc.channel)==(b.company,b.recipient,b.channel) and
-            (a.company,a.recipient)==(b.company,b.recipient) and binding_current(b) and verified(b,config) and
+            (a.company,a.recipient)==(b.company,b.recipient) and binding_current(b) and binding_verified(b,config) and
             due(a.status,a.detected_at,b.consented_at,now_datetime()) and
             get_datetime(a.detected_at)>=get_datetime(b.verified_at) and visible(a.kind,a.source_name,a.recipient,a))
         if not allowed:return False

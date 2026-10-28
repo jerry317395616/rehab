@@ -37,7 +37,14 @@
   "challenge_requested_at",
   "challenge_expires_at",
   "challenge_attempts",
-  "challenge_status"
+  "challenge_status",
+  "oauth_state_hash",
+  "oauth_session_hash",
+  "oauth_requested_at",
+  "oauth_expires_at",
+  "oauth_status",
+  "oauth_code_ciphertext",
+  "oauth_attempt_id"
  ],
  "fields": [
   {
@@ -271,6 +278,63 @@
    "permlevel": 9,
    "read_only": 1,
    "options": "\nQueued\nSending\nAccepted\nFailed\nUnknown\nVerified"
+  },
+  {
+   "fieldname": "oauth_state_hash",
+   "label": "oauth state hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "oauth_session_hash",
+   "label": "oauth session hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "oauth_requested_at",
+   "label": "oauth requested at",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "oauth_expires_at",
+   "label": "oauth expires at",
+   "fieldtype": "Datetime",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "oauth_status",
+   "label": "oauth status",
+   "fieldtype": "Select",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1,
+   "options": "\nPending\nQueued\nExchanging\nVerified\nFailed\nUnknown\nCancelled"
+  },
+  {
+   "fieldname": "oauth_code_ciphertext",
+   "label": "oauth code ciphertext",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "oauth_attempt_id",
+   "label": "oauth attempt id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "permlevel": 9,
+   "read_only": 1
   }
  ],
  "permissions": [
