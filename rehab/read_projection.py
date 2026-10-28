@@ -38,6 +38,7 @@ class _Reads:
     def __init__(self):
         self.values = {}
         self.connection = None
+        self.physical = None
         self.writes = None
         self.rebind = True
         self.reprobe = True
@@ -53,11 +54,13 @@ class _Reads:
         import frappe
         db = getattr(frappe.local, 'db', None)
         writes = getattr(db, 'transaction_writes', None)
-        if db is None or writes is None:
+        physical = getattr(db, '_conn', None)
+        if db is None or writes is None or physical is None:
             return False
-        if self.connection is not db:
+        if self.connection is not db or self.physical is not physical:
             self.invalidate()
             self.connection = db
+            self.physical = physical
         if self.writes != writes:
             self.values.clear()
             self.writes = writes
@@ -83,6 +86,7 @@ class _Reads:
     def close(self):
         self.values.clear()
         self.connection = None
+        self.physical = None
 
 
 @contextmanager

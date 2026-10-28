@@ -56,7 +56,7 @@ class ReadProjectionTests(unittest.TestCase):
         self.addCleanup(self.modules.stop)
 
     def database(self, isolation='REPEATABLE-READ'):
-        return types.SimpleNamespace(transaction_writes=0, db_type='mariadb',
+        return types.SimpleNamespace(transaction_writes=0, db_type='mariadb', _conn=object(),
             after_commit=Callbacks(), after_rollback=Callbacks(), sql=lambda sql: [(isolation,)])
 
     def get_list(self, dt, **kwargs):
@@ -120,6 +120,14 @@ class ReadProjectionTests(unittest.TestCase):
         with self.module.projection():
             self.assertTrue(self.linked())
             self.frappe.local.db = self.database()
+            self.allowed = False
+            self.assertFalse(self.linked())
+            self.assertEqual(self.reads, 2)
+
+    def test_reconnected_physical_connection_does_not_borrow_old_snapshot(self):
+        with self.module.projection():
+            self.assertTrue(self.linked())
+            self.db._conn = object()
             self.allowed = False
             self.assertFalse(self.linked())
             self.assertEqual(self.reads, 2)
