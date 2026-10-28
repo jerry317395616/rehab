@@ -64,11 +64,22 @@ def current(doc,fingerprint):
     if latest.prior_digest!=prior or checked(R.advance,previous,latest.action,latest.note or '',latest.acted_at,doc.direction)!=value:frappe.throw('留言回执状态与原始历史不一致。')
     return value,latest.event_digest
 
-def projection(doc,grant,reader,patient=False):
+def committed_authority(message,fingerprint,active=False):
+    from rehab.knowledge_api import fresh_authority
+    with fresh_authority():
+        # Internal callers may read their own newly inserted, uncommitted
+        # message. It has no committed receipt authority yet: display unknown.
+        if not frappe.db.exists(MESSAGE,message):return None
+        actual=subject(message,False,active)
+        if actual[4]!=fingerprint:portal().deny('留言原始资料已变化，请刷新后重新核对。')
+        return dict(receipts_allowed=allowed(actual[2]),active=actual[1].status=='Active')
+
+def projection(doc,grant,reader,patient=False,active=False):
     fingerprint=validate_message(doc,grant,reader)
-    if not allowed(reader):return dict(available=False,state=None,can_acknowledge=False,can_handle=False,can_reopen=False)
+    authority=committed_authority(doc.name,fingerprint,active or patient)
+    if authority is None or not authority['receipts_allowed'] or not allowed(reader):return dict(available=False,state=None,can_acknowledge=False,can_handle=False,can_reopen=False)
     value,version=current(doc,fingerprint)
-    can_act=doc.recipient==frappe.session.user and grant.status=='Active'
+    can_act=doc.recipient==frappe.session.user and grant.status=='Active' and authority['active']
     if not patient:
         try:portal().live(grant,True)
         except frappe.PermissionError:can_act=False
@@ -116,7 +127,8 @@ def acknowledge(message,action,expected_version,request_id,note=''):
 @frappe.whitelist(methods=['POST'])
 def get_history(message,page_number=1):
     doc,grant,reader,patient,fingerprint=subject(message)
-    if not allowed(reader):portal().deny('留言回执字段的当前读取权限不足。')
+    authority=committed_authority(doc.name,fingerprint,patient)
+    if authority is None or not authority['receipts_allowed'] or not allowed(reader):portal().deny('留言回执字段或原始授权的当前读取权限不足。')
     current(doc,fingerprint);p=checked(page,page_number);records=rows(doc.name,31,(p-1)*30)
     result=[]
     for row in records[:30]:

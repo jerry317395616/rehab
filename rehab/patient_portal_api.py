@@ -176,7 +176,7 @@ def require_projection(grant,doctype,fields):
 
 @frappe.whitelist(methods=['POST'])
 def get_messages(name,page_number=1):
-    from rehab.patient_message_receipts import projection,MESSAGE_FIELDS
+    from rehab.patient_message_receipts import projection
     grant,_=own(name);require_projection(grant,MESSAGE,{'body','sender','recipient','sent_at','direction'})
     p=checked(page,page_number)
     rows=frappe.get_list(MESSAGE,user=grant.granted_by,filters={'access':grant.name},fields=['name','body','body_digest','direction','sent_at'],order_by='creation desc,name desc',limit_start=(p-1)*30,limit_page_length=31)
@@ -232,7 +232,7 @@ def received_messages(company,days,include_receipts=False):
             patient_name=frappe.db.get_value('Patient',grant.patient,'patient_name'),sent_at=doc.sent_at,body=doc.body))
         if include_receipts:
             from rehab.patient_message_receipts import projection
-            visible[-1]['receipt']=projection(doc,grant,user)
+            visible[-1]['receipt']=projection(doc,grant,user,active=True)
     return visible,n,now
 
 
