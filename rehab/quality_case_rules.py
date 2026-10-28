@@ -105,22 +105,28 @@ def result(value,sources):
         data['early_'+key]=early
     return data
 
+OPERAND_SPECS={
+  'inpatients':('rehab',),'stroke_hospital':('stroke',),'spinal_hospital':('spinal',),'replacement_hospital':('replacement',),
+  'stroke':('rehab','stroke'),'spinal':('rehab','spinal'),'replacement':('rehab','replacement'),'spinal_bladder':('rehab','spinal','spinal_bladder'),
+  'early_stroke':('stroke','early_stroke'),'early_spinal':('spinal','early_spinal'),'early_replacement':('replacement','early_replacement'),
+  'adl_all':('rehab','adl_improved'),'adl_stroke':('rehab','stroke','adl_improved'),'adl_spinal':('rehab','spinal','adl_improved'),
+  **{'eval_'+k:('rehab','stroke' if k in ('motor','speech','swallow') else 'spinal' if k=='spinal' else 'replacement','eval_'+k) for k in ('motor','speech','swallow','spinal','joint')},
+  **{k:('rehab',*({'shoulder_pain':('stroke',),'shoulder_prevent':('stroke',),'urinary_infection':('spinal',),'catheter':('spinal','spinal_bladder')}.get(k,())),k) for k in FACTS}}
+
+
+def episode_operand(row,keys):
+    vals=[row.get('values',{}).get(k) for k in keys]
+    return False if False in vals else None if None in vals else True
+
+
 def population_summary(rows):
     """One unit per patient; repeated episodes use OR with Unknown propagated."""
     from rehab.quality_catalog import VARIABLES
-    specs={
-      'inpatients':('rehab',),'stroke_hospital':('stroke',),'spinal_hospital':('spinal',),'replacement_hospital':('replacement',),
-      'stroke':('rehab','stroke'),'spinal':('rehab','spinal'),'replacement':('rehab','replacement'),'spinal_bladder':('rehab','spinal','spinal_bladder'),
-      'early_stroke':('stroke','early_stroke'),'early_spinal':('spinal','early_spinal'),'early_replacement':('replacement','early_replacement'),
-      'adl_all':('rehab','adl_improved'),'adl_stroke':('rehab','stroke','adl_improved'),'adl_spinal':('rehab','spinal','adl_improved'),
-      **{'eval_'+k:('rehab','stroke' if k in ('motor','speech','swallow') else 'spinal' if k=='spinal' else 'replacement','eval_'+k) for k in ('motor','speech','swallow','spinal','joint')},
-      **{k:('rehab',*({'shoulder_pain':('stroke',),'shoulder_prevent':('stroke',),'urinary_infection':('spinal',),'catheter':('spinal','spinal_bladder')}.get(k,())),k) for k in FACTS}}
     out={k:dict(value=None,confirmed=0,unknown=None) for k in VARIABLES}
-    for name,keys in specs.items():
+    for name,keys in OPERAND_SPECS.items():
         people={}
         for row in rows:
-            vals=[row.get('values',{}).get(k) for k in keys];state=False if False in vals else None if None in vals else True
-            people.setdefault(row['patient'],[]).append(state)
+            people.setdefault(row['patient'],[]).append(episode_operand(row,keys))
         known=unknown=0
         for values in people.values():
             if True in values:known+=1

@@ -1,5 +1,5 @@
 import copy,unittest
-from rehab.quality_data_rules import RESOURCES,resource_content,period,new_data,ready,report_content,snapshot_digest
+from rehab.quality_data_rules import RESOURCES,resource_content,period,new_data,ready,report_content,snapshot_digest,missing_operand_rows
 from rehab.quality_rules import normalize,calculate
 
 def resource(known=False):
@@ -46,5 +46,39 @@ class QualityDataTests(unittest.TestCase):
         d=dataset(res=resource_content(resource(True)));a=report_content(d,'n','a');d['mode']='Discharges';self.assertNotEqual(a['basis'],report_content(d,'n','a')['basis'])
     def test_frozen_definition_is_part_of_report(self):
         d=dataset(res=resource_content(resource(True)));self.assertEqual(report_content(d,'n','a')['catalog_version'],d['definition']['version'])
+
+class MissingOperandTests(unittest.TestCase):
+    def row(self,patient,admission,values,case='TEST case',stale=False):
+        return dict(patient=patient,admission=admission,admission_snapshot=dict(patient_name='TEST patient',department='TEST ward'),values=values,case_snapshot=dict(name=case) if case else None,source_stale=stale)
+    def test_unknown_is_counted_once_per_patient_and_explains_input(self):
+        rows=[self.row('p','a',dict(rehab=True,stroke=True,adl_improved=None)),self.row('p','b',dict(rehab=True,stroke=None,adl_improved=None))]
+        result=missing_operand_rows(rows,'adl_stroke')
+        self.assertEqual((result['patient_count'],result['episode_count']),(1,2))
+        self.assertEqual(result['rows'][0]['missing'],['ADL 改善结果及初末期依据'])
+        self.assertIn('脑卒中',result['rows'][1]['missing'])
+    def test_positive_any_episode_resolves_patient_regardless_of_order(self):
+        a=self.row('p','a',dict(rehab=True,stroke=True,adl_improved=None));b=self.row('p','b',dict(rehab=True,stroke=True,adl_improved=True))
+        for rows in ([a,b],[b,a]):self.assertEqual(missing_operand_rows(rows,'adl_stroke')['patient_count'],0)
+    def test_unknown_wins_over_negative_if_no_positive_regardless_of_order(self):
+        a=self.row('p','a',dict(rehab=False,stroke=True,adl_improved=None));b=self.row('p','b',dict(rehab=True,stroke=True,adl_improved=None))
+        for rows in ([a,b],[b,a]):
+            x=missing_operand_rows(rows,'adl_stroke');self.assertEqual((x['patient_count'],x['episode_count']),(1,1));self.assertEqual(x['rows'][0]['admission'],'b')
+    def test_negative_episode_never_adds_spurious_missing(self):
+        row=self.row('p','a',dict(rehab=False,adl_improved=None));self.assertEqual(missing_operand_rows([row],'adl_all')['episode_count'],0)
+    def test_absent_and_stale_case_are_not_claimed_as_current(self):
+        rows=[self.row('p','a',{},case=''),self.row('q','b',{},stale=True)]
+        result=missing_operand_rows(rows,'inpatients');self.assertEqual(result['rows'][0]['case'],'');self.assertTrue(result['rows'][1]['source_stale'])
+    def test_pages_preserve_all_matching_episodes_and_summary(self):
+        rows=[self.row('p'+str(i),'a'+str(i),{}) for i in range(31)]
+        a=missing_operand_rows(rows,'inpatients');b=missing_operand_rows(rows,'inpatients',2)
+        self.assertEqual((a['patient_count'],a['episode_count'],len(a['rows'])),(31,31,30));self.assertTrue(a['has_more']);self.assertEqual(len(b['rows']),1);self.assertFalse(b['has_more'])
+    def test_every_operand_matches_existing_patient_summary(self):
+        from rehab.quality_case_rules import population_summary,OPERAND_SPECS
+        rows=[self.row('p','a',dict(rehab=True,stroke=True,adl_improved=None)),self.row('p','b',dict(rehab=False)),self.row('q','c',{}),self.row('r','d',dict(rehab=True,stroke=True,adl_improved=True))]
+        summary=population_summary(rows)['variables']
+        for operand in OPERAND_SPECS:self.assertEqual(missing_operand_rows(rows,operand)['patient_count'],summary[operand]['unknown'],operand)
+    def test_resource_and_invalid_pages_rejected(self):
+        for metric,page in [('beds_rehab',1),('nonexistent',1),('inpatients',0),('inpatients',True)]:
+            with self.assertRaises(ValueError):missing_operand_rows([],metric,page)
 
 if __name__=='__main__':unittest.main()

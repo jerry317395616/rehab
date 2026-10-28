@@ -4,7 +4,7 @@ import json
 from rehab.assessment_rules import digest
 from rehab.knowledge_rules import text
 from rehab.quality_catalog import VARIABLES
-from rehab.quality_case_rules import population_summary
+from rehab.quality_case_rules import population_summary,OPERAND_SPECS,episode_operand,CLASSIFICATIONS,FACTS,ASSESSMENTS
 from rehab.quality_rules import frozen_definition
 
 LEDGER='Rehab Quality Resource Ledger'
@@ -56,3 +56,40 @@ def new_data(company,start,end,mode,department,as_of,rows,resource,coverage_refe
 
 def ready(data):
     return bool(not data['department'] and data['complete_scope'] and data['coverage_reference'] and not data['summary']['missing'])
+
+
+# Names are clinical input categories, not inferred diagnoses or clinical conclusions.
+INPUT_LABELS={**CLASSIFICATIONS,**FACTS,
+    **{'eval_'+key:value for key,value in ASSESSMENTS.items() if key!='adl'},
+    'adl_improved':'ADL 改善结果及初末期依据',
+    'early_stroke':'脑卒中首次诊疗及稳定时间',
+    'early_spinal':'脊髓损伤首次诊疗及专科处置时间',
+    'early_replacement':'关节置换首次诊疗及手术时间'}
+
+
+def missing_operand_rows(rows,operand,page=1,page_size=30):
+    """Reconcile unknown patients with the same per-episode AND and per-patient OR as the report."""
+    if operand not in OPERAND_SPECS:raise ValueError('请选择病例计算的质控原始量。')
+    if type(page) is not int or page<1 or page>10000:raise ValueError('页码无效。')
+    keys=OPERAND_SPECS[operand];states={};unknown=[]
+    for row in rows:
+        state=episode_operand(row,keys);patient=row['patient']
+        if state is True:states[patient]=True
+        elif state is None:
+            if states.get(patient) is not True:states[patient]=None
+            unknown.append(row)
+        else:states.setdefault(patient,False)
+    # A known positive on any episode resolves the patient's OR; an unknown
+    # episode only matters if no other episode is positive.
+    pending={patient for patient,state in states.items() if state is None}
+    matches=[row for row in unknown if row['patient'] in pending]
+    selected=matches[(page-1)*page_size:page*page_size];output=[]
+    for row in selected:
+        case=row.get('case_snapshot')
+        missing=[INPUT_LABELS[k] for k in keys if row.get('values',{}).get(k) is None]
+        output.append(dict(patient=row['patient'],admission=row['admission'],
+            patient_name=row['admission_snapshot'].get('patient_name',''),
+            department=row['admission_snapshot'].get('department',''),
+            case=case.get('name','') if case else '',source_stale=bool(row.get('source_stale')),missing=missing))
+    return dict(patient_count=len(pending),episode_count=len(matches),page=page,
+        has_more=len(matches)>page*page_size,rows=output)

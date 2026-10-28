@@ -186,6 +186,16 @@ def get_dataset(name,page=1):
         can_recall=doc.review_status=='In Review' and writer() and own,can_withdraw=doc.review_status=='Approved' and writer() and (own or doc.reviewed_by==frappe.session.user))
     return out
 
+@frappe.whitelist(methods=['POST'])
+def missing_operands(name,operand,page=1):
+    from rehab.quality_data_rules import missing_operand_rows
+    doc=read(DATASET,name);data=data_of(doc);page=checked(int,page)
+    result=checked(missing_operand_rows,data['rows'],operand,page)
+    if result['patient_count']!=data['summary']['variables'][operand]['unknown']:
+        frappe.throw('冻结数据集的缺失明细与汇总不一致，须重新采集核对。')
+    return dict(**result,data_digest=doc.data_digest,as_of=data['as_of'])
+
+
 @frappe.whitelist()
 def get_datasets(company=None,page=1):
     access();page=checked(int,page)
