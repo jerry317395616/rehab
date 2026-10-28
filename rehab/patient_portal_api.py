@@ -198,18 +198,19 @@ def staff_message_grant(name,lock=False):
     if not grant_projection_allowed({'patient','company','care_contact','portal_user','status','expires_on'}):deny()
     return grant
 
-@frappe.whitelist(methods=['POST'])
-def get_received_messages(company,days=7,page_number=1):
-    """Recent actual messages addressed to the current clinical team member."""
+def received_messages(company,days):
+    """Collect actual messages addressed to the current clinical team member."""
     if not clinician() or not frappe.has_permission(MESSAGE,'read'):deny()
     required={'access','patient','company','direction','sender','recipient','sent_at','body','body_digest'}
     if not fields_allowed(MESSAGE,required):deny('患者留言原始字段的当前读取权限不足。')
-    company=checked(text,company,'机构');p=checked(page,page_number)
-    if not _visible_link('Company',company):deny()
+    if company:
+        company=checked(text,company,'机构')
+        if not _visible_link('Company',company):deny()
     n=checked(received_days,days)
     now=now_datetime();start=now-timedelta(days=n);user=frappe.session.user
-    rows=frappe.get_list(MESSAGE,filters={'company':company,'recipient':user,'direction':'Patient','sent_at':['between',[start,now]]},
-        fields=['name'],order_by='sent_at desc,name desc',limit_page_length=2001)
+    filters={'recipient':user,'direction':'Patient','sent_at':['between',[start,now]]}
+    if company:filters['company']=company
+    rows=frappe.get_list(MESSAGE,filters=filters,fields=['name'],order_by='sent_at desc,name desc',limit_page_length=2001)
     if len(rows)>2000:frappe.throw('当前时间范围的留言超过完整核验上限，请缩短查询天数。')
     visible=[];grants={}
     for row in rows:
@@ -221,15 +222,30 @@ def get_received_messages(company,days=7,page_number=1):
             except (frappe.PermissionError,frappe.DoesNotExistError):grants[doc.access]=None
         grant=grants[doc.access]
         if grant is None:continue
-        if (doc.company!=company or doc.patient!=grant.patient or doc.company!=grant.company or
+        if ((company and doc.company!=company) or doc.patient!=grant.patient or doc.company!=grant.company or
             doc.sender!=grant.portal_user or doc.recipient!=user or doc.direction!='Patient'):
             frappe.throw('患者留言来源关联不一致，请联系管理员核对。')
         if digest(doc.body)!=doc.body_digest:frappe.throw('患者留言归档摘要不一致，请联系管理员核对。')
-        visible.append(dict(name=doc.name,access=grant.name,patient=grant.patient,
+        visible.append(dict(name=doc.name,access=grant.name,patient=grant.patient,company=grant.company,
             patient_name=frappe.db.get_value('Patient',grant.patient,'patient_name'),sent_at=doc.sent_at,body=doc.body))
-    offset=(p-1)*20
+    return visible,n,now
+
+
+@frappe.whitelist(methods=['POST'])
+def get_received_messages(company,days=7,page_number=1):
+    company=checked(text,company,'机构');p=checked(page,page_number)
+    visible,n,now=received_messages(company,days);offset=(p-1)*20
     return dict(messages=visible[offset:offset+20],page=p,has_more=len(visible)>offset+20,
         days=n,as_of=str(now),external_notifications_sent=False)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_received_summary():
+    if not clinician():return dict(applicable=False)
+    visible,_,now=received_messages(None,1)
+    rows=[{key:r[key] for key in ('access','company','patient_name','sent_at')} for r in visible[:5]]
+    return dict(applicable=True,count=len(visible),messages=rows,has_more=len(visible)>5,
+        as_of=str(now),external_notifications_sent=False)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -249,6 +265,9 @@ def append_message(grant,direction,recipient,body,request_id):
         return dict(name=old.name,reused=True,external_notifications_sent=False)
     doc=save(frappe.get_doc(dict(doctype=MESSAGE,access=grant.name,patient=grant.patient,company=grant.company,direction=direction,sender=frappe.session.user,recipient=recipient,sent_at=now_datetime(),body=body,body_digest=digest(body),request_key=key,request_digest=payload)))
     event(grant,'Message appended','患者服务保存一条实际'+('本人留言' if direction=='Patient' else '团队回复')+'；未自动发送外部通知。')
+    if direction=='Patient':
+        from rehab.patient_message_events import schedule_hint
+        schedule_hint(doc.name,recipient)
     return dict(name=doc.name,reused=False,external_notifications_sent=False)
 
 @frappe.whitelist(methods=['POST'])

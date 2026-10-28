@@ -11,7 +11,7 @@ auth_hooks = ["rehab.patient_portal_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
-app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=0.56.0']
+app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=0.73.0']
 extend_doctype_class = {
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
