@@ -20,6 +20,10 @@ class DispatchRules(unittest.TestCase):
         start=datetime(2026,10,29,12);r=timing(start,start+timedelta(seconds=9),'Accepted',start+timedelta(days=1))
         self.assertEqual((r['seconds'],r['basis'],r['ready']),(9,'queue_to_state',None));self.assertFalse(r['is_delivery_proof']);self.assertFalse(r['is_read_proof'])
 
+    def test_in_progress_attempt_age_keeps_growing_after_claim(self):
+        start=datetime(2026,10,29,12);r=timing(start,start+timedelta(seconds=1),'Sending',start+timedelta(seconds=31))
+        self.assertEqual((r['basis'],r['seconds'],r['ready'],r['over_30_seconds']),('queue_to_check',31,None,True))
+
     def test_exact_threshold_does_not_round_up_into_timely(self):
         start=datetime(2026,10,29)
         self.assertFalse(timing(start,start,'Waiting Configuration',start+timedelta(seconds=30))['over_30_seconds'])

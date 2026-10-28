@@ -147,12 +147,12 @@
           const timing=r.dispatch_timing;
           if(timing?.available){
             const seconds=Math.ceil(timing.seconds),waiting=r.status==='Waiting Configuration';
-            const text=waiting?(timing.ready?`具备当前派发条件，已排队${seconds}秒。`:`尚未具备当前派发条件，已等待${seconds}秒。`):r.status==='Accepted'?`入队至平台受理耗时${seconds}秒；不表示送达或已读。`:`入队至当前状态耗时${seconds}秒。`;
+            const text=waiting?(timing.ready?`具备当前派发条件，已排队${seconds}秒。`:`尚未具备当前派发条件，已等待${seconds}秒。`):r.status==='Sending'?`发送尝试处理中，距入队${seconds}秒。`:r.status==='Accepted'?`入队至平台受理耗时${seconds}秒；不表示送达或已读。`:`入队至当前状态耗时${seconds}秒。`;
             row.append(el('p','rc-muted',text));
-            if(timing.over_30_seconds&&(timing.ready||r.status==='Accepted'))row.append(notice('本次排队或受理耗时已超过30秒，请核对处理；不会自动重复发送。',true));
+            if(timing.over_30_seconds&&(timing.ready||r.status==='Accepted'||r.status==='Sending'))row.append(notice('本次排队、发送处理或受理耗时已超过30秒，请核对处理；不会自动重复发送。',true));
             if(waiting&&timing.ready){
               const worker=timing.dispatcher;
-              row.append(notice(worker?.available?`最近派发检查：${when(worker.checked_at)}。${worker.state==='Failed'?'派发检查未正常完成，请核对。':worker.state==='Running'?'检查处理中。':'检查已运行；最终结果以通知状态为准。'}`:'暂时无法核实近期派发检查，请联系管理人员核对。',!worker?.available||worker.state==='Failed'));
+              row.append(notice(worker?.available?`最近派发检查：${when(worker.checked_at)}。${worker.state==='Failed'?'派发检查未正常完成，请核对。':worker.state==='Running'?'检查处理中。':worker.state==='Disabled'?'上次检查时未启用，等待新一轮核对。':'检查已运行；最终结果以通知状态为准。'}`:'暂时无法核实近期派发检查，请联系管理人员核对。',!worker?.available||worker.state==='Failed'));
             }
           }else row.append(notice('派发耗时暂不可核对，不推断为及时送达。'));
           if(r.channel==='WeChat Service Account'&&r.status==='Accepted'){

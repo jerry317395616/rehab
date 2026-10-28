@@ -26,9 +26,9 @@ def timing(created,changed,status,now,ready=False):
         if status not in ('Waiting Configuration','Sending','Accepted','Unknown','Failed','Suppressed'):raise ValueError()
         start,end,at=map(_instant,(created,changed,now))
         if not start<=end<=at:raise ValueError()
-        waiting=status=='Waiting Configuration'
-        duration=(at if waiting else end)-start
-        return dict(available=True,basis='queue_to_check' if waiting else 'queue_to_state',
+        waiting=status=='Waiting Configuration';pending=waiting or status=='Sending'
+        duration=(at if pending else end)-start
+        return dict(available=True,basis='queue_to_check' if pending else 'queue_to_state',
             seconds=round(duration.total_seconds(),6),over_30_seconds=duration>timedelta(seconds=30),
             ready=bool(ready) if waiting else None,is_delivery_proof=False,is_read_proof=False)
     except (ValueError,TypeError,OverflowError):return dict(available=False,reason='unverifiable_time')
