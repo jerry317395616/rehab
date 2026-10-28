@@ -52,10 +52,24 @@ def visible_source(grant,kind,row):
     return bool(doc.has_permission('read',user=grant.granted_by) and doc.get('patient')==grant.patient and doc.get('company')==grant.company)
 
 
+def _assessment_episode(grant,doc):
+    from rehab.patient_portal_rules import assessment_episode
+    from rehab.protocol_api import checked
+    from rehab.assessment_context import validate_binding,validate_time
+    context=checked(assessment_episode,doc)
+    validate_binding(doc.patient,doc.company,doc.care_setting,context['inpatient_record'],context['patient_encounter'],user=grant.granted_by)
+    validate_time(doc)
+    if doc.get('assessed_at') and doc.get('submitted_at') and get_datetime(doc.assessed_at)>get_datetime(doc.submitted_at):frappe.throw('实际评估时间晚于归档时间，请联系医院核对。')
+    return context
+
+
 def project(grant,kind,row):
     if not visible_source(grant,kind,row):return None
     out={key:row.get(key) for key in OUTPUT[kind]}
-    if kind=='assessments' and (row.docstatus!=1 or row.status!='Completed'):out['total_score']=None;out['submitted_at']=None
+    if kind=='assessments':
+        try:_assessment_episode(grant,frappe.get_doc('Rehab Assessment Task',row.name));out['context_available']=True
+        except (frappe.PermissionError,frappe.ValidationError,ValueError,TypeError,OverflowError):out['context_available']=False
+        if not out['context_available'] or row.docstatus!=1 or row.status!='Completed':out['total_score']=None;out['submitted_at']=None
     if kind=='treatments':
         # Copying the patient's task must not reveal a reassigned parent order.
         if not _visible_link('Rehab Order',row.rehab_order,grant.granted_by):return None
@@ -119,18 +133,13 @@ def _assessment_detail(grant,name):
     from rehab.assessment_rules import snapshot_from_task,score_responses,digest
     from rehab.protocol_api import checked
     from rehab.patient_portal_rules import text
-    from rehab.patient_portal_rules import assessment_episode
-    from rehab.assessment_context import validate_binding,validate_time
     if not available(grant,'assessments'):deny('医院评估来源及评分字段的当前读取权限不足。')
     name=checked(text,name,'评估编号',140)
     with as_user(grant.granted_by):
         if not _visible_link('Rehab Assessment Task',name,grant.granted_by):deny()
         doc=frappe.get_doc('Rehab Assessment Task',name)
         if doc.patient!=grant.patient or doc.company!=grant.company or doc.docstatus!=1 or doc.status!='Completed' or not doc.submitted_at:deny()
-        context=checked(assessment_episode,doc)
-        validate_binding(doc.patient,doc.company,doc.care_setting,context['inpatient_record'],context['patient_encounter'],user=grant.granted_by)
-        validate_time(doc)
-        if doc.get('assessed_at') and get_datetime(doc.assessed_at)>get_datetime(doc.submitted_at):frappe.throw('实际评估时间晚于归档时间，请联系医院核对。')
+        context=_assessment_episode(grant,doc)
         snapshot=snapshot_from_task(doc)
         if not 1<=len(snapshot['parameters'])<=500:frappe.throw('归档评估项目数量异常，请联系医院核对。')
         responses=[dict(idx=r.idx,answered=r.answered,score=r.score if r.answered else None) for r in doc.responses]
