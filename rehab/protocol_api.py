@@ -303,8 +303,12 @@ def source_result(name, patient=None, company=None, lock=False):
     snapshot = snapshot_from_task(value)
     from rehab.assessment_profile_rules import ALGORITHM as OPTIONS,PROFILE
     if snapshot['algorithm']==OPTIONS:
-        frozen=snapshot['scoring_profile'];current=frappe.db.get_value(PROFILE,frozen['definition'],['status','content_digest'],as_dict=True)
-        if not current or current.status not in ('Published','Superseded') or current.content_digest!=frozen['content_digest']:frappe.throw('来源评估的评分规则已停用或不一致，不能用于新的治疗方案推荐；原始评估仍保留。')
+        from rehab.assessment_profile_sources import source
+        from rehab.insurance_current import current_sources,read_doc
+        source(doc.assessment_template)
+        frozen=snapshot['scoring_profile']
+        with current_sources():current=read_doc(PROFILE,frozen['definition'])
+        if current.status not in ('Published','Superseded') or current.content_digest!=frozen['content_digest']:frappe.throw('来源评估的评分规则已停用或不一致，不能用于新的治疗方案推荐；原始评估仍保留。')
     answers = [{k: r.get(k) for k in ('idx', 'answered', 'score')} for r in value['responses']]
     _, total = checked(score_responses, snapshot, answers, complete=True)
     if digest(snapshot) != value['template_digest'] or total != value['total_score']:
