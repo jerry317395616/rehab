@@ -64,3 +64,19 @@ def treatment_snapshot(session,order):
         therapy_type=session.get('therapy_type'),rehab_order=session.get('rehab_order'),docstatus=session.get('docstatus'),occurred_at=str(at)),
         order=dict(name=order.get('name'),patient=order.get('patient'),company=order.get('company'),therapy_type=order.get('therapy_type'),
         inpatient_record=order.get('inpatient_record'),care_setting=order.get('care_setting'),clinical_department=order.get('clinical_department'),status=order.get('status')))
+
+
+def assessment_snapshot(task):
+    """Freeze the archived event and a digest of its internally consistent score."""
+    from rehab.assessment_rules import snapshot_from_task,score_responses,digest
+    template=snapshot_from_task(task);responses=task.get('responses') or []
+    if not 1<=len(responses)<=500:raise ValueError('归档评估项目数量无效。')
+    answers=[dict(idx=r.get('idx'),answered=r.get('answered'),score=r.get('score') if r.get('answered') else None) for r in responses]
+    _,total=score_responses(template,answers,complete=True)
+    if digest(template)!=task.get('template_digest') or total!=task.get('total_score'):raise ValueError('归档量表版本或评分不一致。')
+    at=assessment_time(task.get('assessed_at'));submitted=assessment_time(task.get('submitted_at'))
+    if not at or not submitted or at>submitted:raise ValueError('归档评估实际发生或提交时间无效。')
+    return dict(name=task.get('name'),patient=task.get('patient'),company=task.get('company'),department=task.get('department') or '',
+        inpatient_record=task.get('inpatient_record'),patient_encounter=task.get('patient_encounter') or '',care_setting=task.get('care_setting'),
+        status=task.get('status'),docstatus=task.get('docstatus'),assessed_at=str(at),submitted_at=str(submitted),
+        template_digest=task.get('template_digest'),total_score=total,score_digest=digest([template,answers]))

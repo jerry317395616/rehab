@@ -71,4 +71,9 @@ def capture(ip,content,lock=False):
         observed=bound_treatment(current,selected,content['first_intervention']['at'],lock=lock);source['intervention']=observed
         index['interventions']=[dict(session=observed['session']['name'],order=observed['order']['name'],patient=observed['session']['patient'],
                                      company=observed['session']['company'],department=observed['order']['clinical_department'] or '')]
+    selected_assessment=content['first_intervention'].get('assessment_task')
+    if selected_assessment:
+        from rehab.quality_event_sources import bound_assessment
+        observed=bound_assessment(current,selected_assessment,content['first_intervention']['at'],lock=lock);source['assessment_intervention']=observed
+        index['intervention_assessments']=[dict(name=observed['name'],patient=observed['patient'],company=observed['company'],department=observed['department'])]
     return source,index

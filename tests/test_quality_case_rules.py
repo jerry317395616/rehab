@@ -21,6 +21,16 @@ class QualityCaseTests(unittest.TestCase):
         new['first_intervention']['therapy_session']='';self.assertEqual(normalize(new)['first_intervention']['therapy_session'],'')
         new['schema']='rehab-quality-case-v1'
         with self.assertRaises(ValueError):normalize(new)
+    def test_assessment_source_v3_is_exclusive_and_requires_recorded_time(self):
+        value=content();value['schema']='rehab-quality-case-v3'
+        value['first_intervention']={'state':'Recorded','at':'2026-10-03 10:00:00','reference':'TEST reviewed','therapy_session':'','assessment_task':'A'}
+        self.assertEqual(normalize(value)['first_intervention']['assessment_task'],'A')
+        value['first_intervention']['therapy_session']='S'
+        with self.assertRaises(ValueError):normalize(value)
+        value['first_intervention'].update(therapy_session='',state='Unknown',at=None)
+        with self.assertRaises(ValueError):normalize(value)
+        value['first_intervention']['assessment_task']=''
+        self.assertEqual(normalize(value)['first_intervention']['assessment_task'],'')
     def test_unknown_is_not_no(self):self.assertIsNone(result(normalize(content()),{})['vte'])
     def test_unknown_adl_is_not_no_improvement(self):self.assertIsNone(result(normalize(content()),{})['adl_improved'])
     def test_explicit_negative_with_source(self):

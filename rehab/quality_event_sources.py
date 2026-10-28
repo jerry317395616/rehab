@@ -4,7 +4,7 @@ from frappe.utils import get_datetime,now_datetime
 from rehab.assessment_api import _visible_link
 from rehab.protocol_permissions import fields_allowed
 from rehab.quality_case_sources import episode
-from rehab.quality_event_rules import session_time,assessment_time,classify,order_matches,assessment_matches,treatment_snapshot
+from rehab.quality_event_rules import session_time,assessment_time,classify,order_matches,assessment_matches,treatment_snapshot,assessment_snapshot
 
 MAX_ROWS=500
 SESSION_FIELDS={'patient','company','therapy_type','rehab_order','start_date','start_time'}
@@ -34,6 +34,24 @@ def bound_treatment(admission,name,expected_at,lock=False):
     return snapshot
 
 
+def bound_assessment(admission,name,expected_at,lock=False):
+    from rehab.quality_case_sources import assessment_allowed
+    if not permitted('Rehab Assessment Task',ASSESSMENT_FIELDS) or not assessment_allowed():
+        frappe.throw('缺少归档评估或评分字段的当前读取权限。',frappe.PermissionError)
+    if not _visible_link('Rehab Assessment Task',name):frappe.throw('无权读取该评估来源。',frappe.PermissionError)
+    if lock:
+        frappe.db.sql('select name from `tabRehab Assessment Task` where name=%s for update nowait',(name,))
+        frappe.db.sql("select name from `tabRehab Assessment Score` where parent=%s and parenttype='Rehab Assessment Task' and parentfield='responses' for update nowait",(name,))
+    doc=frappe.get_doc('Rehab Assessment Task',name,for_update=lock);doc.check_permission('read')
+    if not assessment_matches(doc,admission):frappe.throw('所选评估须已归档并明确关联同患者、机构及本次住院。')
+    if doc.department and not _visible_link('Medical Department',doc.department):frappe.throw('无权读取评估来源科室。',frappe.PermissionError)
+    try:value=assessment_snapshot(doc);at=get_datetime(value['assessed_at']);submitted=get_datetime(value['submitted_at'])
+    except (ValueError,TypeError,KeyError,OverflowError):frappe.throw('归档评估的时间、量表版本或评分不一致。')
+    now=now_datetime();start=get_datetime(admission['admitted_at']);end=get_datetime(admission['discharged_at']) if admission['discharged_at'] else now
+    if submitted>now or classify(at,start,end)!='Within' or at!=get_datetime(expected_at):frappe.throw('病例发生时间须与本次住院区间内的归档评估一致。')
+    return value
+
+
 def candidates(inpatient_record):
     admission=episode(inpatient_record)
     from rehab.quality_permissions import scope
@@ -58,7 +76,8 @@ def candidates(inpatient_record):
             except (ValueError,TypeError,OverflowError):at=None;state='Invalid'
             output.append(dict(kind='Treatment',name=row.name,title=row.therapy_type or '',occurred_at=str(at) if at else '',time_status=state))
     assessment_ok=permitted('Rehab Assessment Task',ASSESSMENT_FIELDS)
-    sources['assessment']=dict(available=assessment_ok)
+    from rehab.quality_case_sources import assessment_allowed
+    sources['assessment']=dict(available=assessment_ok,can_bind=bool(assessment_ok and assessment_allowed()))
     if assessment_ok:
         rows=frappe.get_list('Rehab Assessment Task',filters={'patient':admission['patient'],'company':admission['company'],
             'inpatient_record':inpatient_record,'status':'Completed','docstatus':1},fields=['name','docstatus',*sorted(ASSESSMENT_FIELDS)],

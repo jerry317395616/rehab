@@ -65,7 +65,7 @@ def source_state(doc,data):
             if t.docstatus!=1 or t.status!='Completed' or any(t.get(k)!=s.get(k) for k in ('patient','company','department','stage','template_digest')) or t.total_score!=s['score'] or str(t.submitted_at)!=s['submitted_at']:return 'Stale'
     # A linked treatment contributes a recorded clinical time to the frozen
     # case. Recheck both actual session and its admission-linked order in bulk.
-    from rehab.quality_event_rules import treatment_snapshot
+    from rehab.quality_event_rules import treatment_snapshot,assessment_snapshot
     interventions={}
     for row in data['rows']:
         value=(row.get('case_snapshot') or {}).get('source',{}).get('intervention')
@@ -84,6 +84,27 @@ def source_state(doc,data):
         for session in sessions:
             try:
                 if session.rehab_order not in by_order or treatment_snapshot(session,by_order[session.rehab_order])!=interventions[session.name]:return 'Stale'
+            except (ValueError,TypeError,KeyError,OverflowError):return 'Stale'
+    event_assessments={}
+    for row in data['rows']:
+        value=(row.get('case_snapshot') or {}).get('source',{}).get('assessment_intervention')
+        if value:
+            key=value['name']
+            if key in event_assessments and event_assessments[key]!=value:return 'Stale'
+            event_assessments[key]=value
+    names=list(event_assessments)
+    for i in range(0,len(names),50):
+        chunk=names[i:i+50]
+        tasks=frappe.get_all('Rehab Assessment Task',filters={'name':['in',chunk]},fields=['name','patient','company','department','inpatient_record','patient_encounter','care_setting','status','docstatus','assessed_at','submitted_at','assessment_template','template_name_snapshot','template_description','score_algorithm','scale_min','scale_max','template_digest','total_score'],limit_page_length=0)
+        if len(tasks)!=len(chunk):return 'Stale'
+        scores=frappe.get_all('Rehab Assessment Score',filters={'parent':['in',chunk],'parenttype':'Rehab Assessment Task','parentfield':'responses'},fields=['parent','idx','parameter','description','minimum_score','maximum_score','answered','score'],order_by='parent asc,idx asc',limit_page_length=25001)
+        if len(scores)>25000:return 'Stale'
+        by_parent={name:[] for name in chunk}
+        for score in scores:by_parent[score.parent].append(score)
+        for task in tasks:
+            task['responses']=by_parent[task.name]
+            try:
+                if assessment_snapshot(task)!=event_assessments[task.name]:return 'Stale'
             except (ValueError,TypeError,KeyError,OverflowError):return 'Stale'
     if doc.resource_ledger:
         resource=read(LEDGER,doc.resource_ledger)
