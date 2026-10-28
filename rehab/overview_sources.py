@@ -85,7 +85,7 @@ def order_events(name):
     name = _text(name, '医嘱', 140)
     if not name or not readable('Patient', {'patient_name'}):
         frappe.throw('当前账号不能读取此医嘱的事件记录。', frappe.PermissionError)
-    parents = visible('Rehab Order', {'patient', 'company'}, {'name': name})
+    parents = visible('Rehab Order', {'patient', 'patient_name', 'company', 'status'}, {'name': name})
     if not parents:
         frappe.throw('医嘱不存在或当前账号没有访问权限。', frappe.PermissionError)
     fields = ['action', 'from_status', 'to_status', 'actor', 'event_time', 'comment']
