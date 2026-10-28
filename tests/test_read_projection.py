@@ -150,6 +150,11 @@ class ReadProjectionTests(unittest.TestCase):
         with self.module.projection():
             self.hooks['has_permission'] = {'Patient': ['another_app.permission']}
             self.assertEqual(self.linked(), 'ordinary')
+            self.hooks['has_permission'] = {'*': ['another_app.global_permission']}
+            self.assertEqual(self.linked(), 'ordinary')
+            self.hooks.clear()
+            self.hooks['permission_query_conditions'] = {'*': ['another_app.global_query']}
+            self.assertEqual(self.linked(), 'ordinary')
             self.hooks.clear()
             self.controller = type('CustomPatient', (self.controller,), {'load_from_db': lambda doc: None})
             self.assertEqual(self.linked(), 'ordinary')

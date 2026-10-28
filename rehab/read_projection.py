@@ -26,11 +26,13 @@ def _native_policy(doctype):
     for hook, allowed in (
             ('has_permission', {'rehab.display_scope.native_permission'}),
             ('permission_query_conditions', {'rehab.display_scope.native_query'})):
-        values = (frappe.get_hooks(hook) or {}).get(doctype) or []
-        if isinstance(values, str):
-            values = [values]
-        if not set(values).issubset(allowed):
-            return False
+        hooks = frappe.get_hooks(hook) or {}
+        for target in (doctype, '*'):
+            values = hooks.get(target) or []
+            if isinstance(values, str):
+                values = [values]
+            if not set(values).issubset(allowed):
+                return False
     return True
 
 
