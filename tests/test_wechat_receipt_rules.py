@@ -37,7 +37,8 @@ class WeChatReceiptRulesTests(unittest.TestCase):
         import hashlib
         ts=str(NOW);nonce='fixture';sig=hashlib.sha1(''.join(sorted([SETTINGS['token'],ts,nonce])).encode()).hexdigest()
         R.check_signature(SETTINGS['token'],ts,nonce,sig,NOW)
-        for at,n,s in [(str(NOW-301),nonce,sig),(ts,'bad nonce',sig),(ts,nonce,'0'*40),(ts,nonce,True)]:
+        old=str(NOW-301);old_sig=hashlib.sha1(''.join(sorted([SETTINGS['token'],old,nonce])).encode()).hexdigest()
+        for at,n,s in [(old,nonce,old_sig),(ts,'bad nonce',sig),(ts,nonce,'0'*40),(ts,nonce,True)]:
             with self.assertRaises(ValueError):R.check_signature(SETTINGS['token'],at,n,s,NOW)
 
     def test_bad_signature_never_reaches_decryption(self):

@@ -146,8 +146,8 @@
           const row=el('article','rc-stack');row.append(el('strong','',`${r.channel==='WeCom'?'企业微信':'微信公众号'} · ${status[r.status]||r.status}`),el('p','rc-muted',`建立时间：${when(r.created_at)} · 状态时间：${when(r.changed_at)}`));
           if(r.channel==='WeChat Service Account'&&r.status==='Accepted'){
             const p=r.provider_receipt,labels={None:'尚无可关联平台回报',Delivered:'平台回报投递成功',Rejected:'平台回报接收人拒收',Failed:'平台回报投递失败',Unknown:'平台回报状态未知，待核对',Conflict:'平台回报不一致，待核对'};
-            row.append(notice(p?.available?`${labels[p.status]||'平台回报待核对'}。平台回报不表示本人已读。`:'平台回报暂不可核对；不推断为投递成功或失败。'));
-            if(p?.available&&p.has_history){
+            row.append(notice(p?.available?`${labels[p.status]||'平台回报待核对'}。平台回报不表示本人已读。`:p?.reason==='too_many_reports'?'回报数量较多，请分页核对；当前不汇总投递结果。':'平台回报暂不可核对；不推断为投递成功或失败。'));
+            if(p?.has_history&&(p.available||p.reason==='too_many_reports')){
               const history=el('div');let open=false;
               const load=async(page=1)=>{
                 history.replaceChildren(notice('正在核对平台回报…'));

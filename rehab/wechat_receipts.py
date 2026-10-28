@@ -70,7 +70,7 @@ def _capture(value,config,packet):
     point='wechat_receipt_'+uuid.uuid4().hex[:12];frappe.db.savepoint(point)
     try:
         with delivery_operation('provider_receive'):frappe.get_doc(value).insert(ignore_permissions=True)
-    except frappe.DuplicateEntryError:
+    except (frappe.DuplicateEntryError,frappe.UniqueValidationError):
         frappe.db.rollback(save_point=point)
         rows=frappe.db.sql('select name from `tabRehab Alert Provider Receipt` where receipt_key=%s for update nowait',(value['receipt_key'],))
         if not rows:raise
