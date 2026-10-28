@@ -152,7 +152,10 @@ def deliver(name):
         doc.update(dict(status='Suppressed',changed_at=now_datetime(),outcome_code='SOURCE_PERMISSION_OR_PRE_VERIFICATION'));save(doc,'suppress');event(doc,'suppress','来源已变化或预警早于本次微信身份验证；没有发送。');frappe.db.commit();return 'suppressed'
     alert=frappe.get_doc('Rehab Alert',doc.alert)
     payload=message(config,b.provider_identity,doc.delivery_key[:16],alert.detected_at);attempt=secrets.token_hex(16)
-    doc.update(dict(status='Sending',attempts=1,attempt_id=attempt,verification_profile=config.fingerprint,changed_at=now_datetime()));save(doc,'claim');event(doc,'claim','登记唯一公众号发送尝试；后续不自动重发。');frappe.db.commit()
+    from rehab.wechat_receipt_rules import account_key,recipient_key
+    account=account_key(frappe.local.site,doc.company,config.app_id)
+    doc.update(dict(status='Sending',attempts=1,attempt_id=attempt,verification_profile=config.fingerprint,changed_at=now_datetime(),
+        provider_account_key=account,provider_recipient_digest=recipient_key(account,b.provider_identity),provider_claimed_epoch=str(int(time.time()))));save(doc,'claim');event(doc,'claim','登记唯一公众号发送尝试；后续不自动重发。');frappe.db.commit()
     doc=frappe.get_doc(DELIVERY,name,for_update=True);frappe.get_doc(BINDING,doc.binding,for_update=True);alert=frappe.get_doc('Rehab Alert',doc.alert,for_update=True)
     frappe.get_doc('Rehab Alert Rule',alert.rule,for_update=True);frappe.get_doc(alert.source_doctype,alert.source_name,for_update=True)
     if doc.status!='Sending' or doc.attempt_id!=attempt:frappe.db.rollback();return 'changed'

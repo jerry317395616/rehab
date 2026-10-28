@@ -53,9 +53,20 @@ class DeliveryDocument(Document):
             if not old:
                 if action!='queue' or self.status!='Waiting Configuration' or self.attempts or self.outcome_code:frappe.throw('未接通渠道不能标记发送。')
             else:
-                same(self,old,{'status','changed_at','outcome_code','attempts','attempt_id','verification_profile','provider_message_id'})
+                snapshots={'provider_account_key','provider_recipient_digest','provider_claimed_epoch'}
+                same(self,old,{'status','changed_at','outcome_code','attempts','attempt_id','verification_profile','provider_message_id'}|snapshots)
                 valid=(action=='suppress' and old.status=='Waiting Configuration' and self.status=='Suppressed' and self.attempts==old.attempts)
                 if action=='claim':valid=(frappe.session.user=='Administrator' and old.status=='Waiting Configuration' and self.status=='Sending' and not old.attempts and self.attempts==1 and bool(self.attempt_id) and bool(self.verification_profile))
+                if action=='claim' and self.channel=='WeChat Service Account':
+                    from rehab.wechat_service_api import configuration
+                    from rehab.wechat_receipt_rules import account_key,recipient_key,epoch
+                    config=configuration()
+                    if not config or config.fingerprint!=self.verification_profile:frappe.throw('公众号配置已变化，未发送。')
+                    account=account_key(frappe.local.site,self.company,config.app_id)
+                    if self.provider_account_key!=account or self.provider_recipient_digest!=recipient_key(account,binding.provider_identity):frappe.throw('公众号发送身份快照不一致。')
+                    try:epoch(self.provider_claimed_epoch)
+                    except ValueError:frappe.throw('发送尝试时间无效。')
+                elif any(str(self.get(k) or '')!=str(old.get(k) or '') for k in snapshots):frappe.throw('发送身份快照不能改写。')
                 if action=='finish':valid=(frappe.session.user=='Administrator' and old.status=='Sending' and self.status in ('Accepted','Failed','Unknown','Suppressed') and self.attempts==old.attempts and self.attempt_id==old.attempt_id and self.verification_profile==old.verification_profile)
                 if not valid:frappe.throw('通知状态变更无效。')
             return

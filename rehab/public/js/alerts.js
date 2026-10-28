@@ -142,7 +142,29 @@
       const status={'Waiting Configuration':'等待配置或本人验证',Sending:'发送尝试处理中',Accepted:'平台已受理',Unknown:'结果不明，未自动重发',Failed:'发送未通过',Suppressed:'已停止，未发送'};
       C.api('rehab.alert_delivery_api.get_my_deliveries').then(result=>{
         if(!queue.root.isConnected)return;
-        for(const r of result.deliveries){const row=el('article','rc-stack');row.append(el('strong','',`${r.channel==='WeCom'?'企业微信':'微信公众号'} · ${status[r.status]||r.status}`),el('p','rc-muted',`建立时间：${when(r.created_at)} · 状态时间：${when(r.changed_at)}`));queue.body.append(row);}
+        for(const r of result.deliveries){
+          const row=el('article','rc-stack');row.append(el('strong','',`${r.channel==='WeCom'?'企业微信':'微信公众号'} · ${status[r.status]||r.status}`),el('p','rc-muted',`建立时间：${when(r.created_at)} · 状态时间：${when(r.changed_at)}`));
+          if(r.channel==='WeChat Service Account'&&r.status==='Accepted'){
+            const p=r.provider_receipt,labels={None:'尚无可关联平台回报',Delivered:'平台回报投递成功',Rejected:'平台回报接收人拒收',Failed:'平台回报投递失败',Unknown:'平台回报状态未知，待核对',Conflict:'平台回报不一致，待核对'};
+            row.append(notice(p?.available?`${labels[p.status]||'平台回报待核对'}。平台回报不表示本人已读。`:'平台回报暂不可核对；不推断为投递成功或失败。'));
+            if(p?.available&&p.has_history){
+              const history=el('div');let open=false;
+              const load=async(page=1)=>{
+                history.replaceChildren(notice('正在核对平台回报…'));
+                try{
+                  const data=await C.api('rehab.wechat_receipts.get_history',{name:r.name,page});
+                  if(!history.isConnected||!open)return;
+                  if(data.delivery!==r.name)throw Error('平台回报与当前通知不一致，请刷新。');
+                  history.replaceChildren(notice(data.note),table(['平台回报','平台报告时间','系统接收时间'],data.records,e=>[labels[e.status]||'未知状态',when(e.provider_at),when(e.received_at)]));
+                  const nav=el('div','rc-actions');if(data.page>1)nav.append(button('上一页回报',()=>this.perform(()=>load(data.page-1))));if(data.has_more)nav.append(button('下一页回报',()=>this.perform(()=>load(data.page+1))));history.append(nav);
+                }catch(error){if(history.isConnected)history.replaceChildren(notice(errorMessage(error),true));}
+              };
+              const toggle=button('查看平台回报',()=>this.perform(async()=>{open=!open;toggle.textContent=open?'收起平台回报':'查看平台回报';if(open)await load();else history.replaceChildren();}));
+              row.append(toggle,history);
+            }
+          }
+          queue.body.append(row);
+        }
         if(!result.deliveries.length)queue.body.append(notice('当前没有可查看的外部通知记录。'));
         if(result.has_more)queue.body.append(notice('显示最近30条记录。'));
       }).catch(e=>queue.body.append(notice(errorMessage(e),true)));

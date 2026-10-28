@@ -23,7 +23,10 @@
   "outcome_code",
   "attempt_id",
   "verification_profile",
-  "provider_message_id"
+  "provider_message_id",
+  "provider_account_key",
+  "provider_recipient_digest",
+  "provider_claimed_epoch"
  ],
  "fields": [
   {
@@ -143,6 +146,33 @@
    "hidden": 1,
    "permlevel": 9,
    "read_only": 1
+  },
+  {
+   "fieldname": "provider_account_key",
+   "label": "provider account key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "provider_recipient_digest",
+   "label": "provider recipient digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "provider_claimed_epoch",
+   "label": "provider claimed epoch",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1
   }
  ],
  "permissions": [

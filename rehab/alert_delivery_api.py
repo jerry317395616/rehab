@@ -48,8 +48,10 @@ def get_options():
     config=configuration();ready=bool(config and _visible_link('Company',config.company))
     from rehab.wechat_service_api import configuration as service_configuration
     service=service_configuration();service_ready=bool(service and _visible_link('Company',service.company))
+    from rehab.wechat_receipts import configuration as receipt_configuration
+    receiver=receipt_configuration();receipt_ready=bool(receiver and _visible_link('Company',receiver.company))
     return dict(channels=[dict(value='WeChat Service Account',label='微信公众号（服务号）'),dict(value='WeCom',label='企业微信')],
-        can_register=is_manager(),configured=ready or service_ready,status=('企业微信已配置，须由本人完成验证码验证。' if ready else '企业微信未启用或配置不可用。')+(' 微信公众号已配置，须由本人在微信中完成身份验证。' if service_ready else ' 微信公众号未启用或配置不可用。')+' 仅尝试发送验证后产生的新预警，平台受理不表示送达或已读。',policy=POLICY,policy_digest=digest(POLICY))
+        can_register=is_manager(),configured=ready or service_ready,status=('企业微信已配置，须由本人完成验证码验证。' if ready else '企业微信未启用或配置不可用。')+(' 微信公众号已配置，须由本人在微信中完成身份验证。' if service_ready else ' 微信公众号未启用或配置不可用。')+(' 平台回报接收已配置。' if receipt_ready else ' 平台回报接收未启用。')+' 仅尝试发送验证后产生的新预警，平台受理和投递回报不表示本人已读。',policy=POLICY,policy_digest=digest(POLICY))
 
 @frappe.whitelist()
 def get_bindings(company=None,page=1):
@@ -170,6 +172,9 @@ def get_my_deliveries(page=1):
     for row in rows[:30]:
         alert=frappe.get_doc('Rehab Alert',row.alert)
         if visible(alert.kind,alert.source_name,frappe.session.user,alert):values.append({k:row[k] for k in ('name','channel','status','created_at','changed_at')})
+    from rehab.wechat_receipts import projections
+    current=projections([v['name'] for v in values if v['channel']=='WeChat Service Account'])
+    values=[(current[v['name']] if v['channel']=='WeChat Service Account' else v) for v in values if v['channel']!='WeChat Service Account' or v['name'] in current]
     return dict(deliveries=values,page=page,has_more=len(rows)>30,provider_acceptance_is_not_delivery=True)
 
 def tick():

@@ -1,0 +1,155 @@
+{
+ "doctype": "DocType",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "sort_field": "received_at",
+ "sort_order": "DESC",
+ "name": "Rehab Alert Provider Receipt",
+ "field_order": [
+  "company",
+  "account_key",
+  "recipient_digest",
+  "message_id",
+  "status",
+  "provider_epoch",
+  "received_at",
+  "receipt_key",
+  "verifier_digest",
+  "packet_digest",
+  "status_digest",
+  "event_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "account_key",
+   "label": "account key",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient_digest",
+   "label": "recipient digest",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "message_id",
+   "label": "message id",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "status",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 0,
+   "no_copy": 1,
+   "options": "Delivered\nRejected\nFailed\nUnknown"
+  },
+  {
+   "fieldname": "provider_epoch",
+   "label": "provider epoch",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 0,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "received_at",
+   "label": "received at",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 0,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "receipt_key",
+   "label": "receipt key",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "verifier_digest",
+   "label": "verifier digest",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "packet_digest",
+   "label": "packet digest",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "status_digest",
+   "label": "status digest",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "event_digest",
+   "label": "event digest",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "no_copy": 1
+  }
+ ],
+ "permissions": []
+}
