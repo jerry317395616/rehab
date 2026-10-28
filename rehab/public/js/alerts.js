@@ -92,6 +92,8 @@
           this.message.replaceChildren(notice(`本批检查 ${result.checked} 个来源，新建 ${result.created} 条站内预警。${result.blocked?'规则权限已变化，请查看扫描问题。':''}${result.more_candidates_possible?'还有候选来源需要续扫。':''}`));
         })));
       }
+      const monitor=panel('站内预警检测时效','仅按当前可读的已生成预警计算距离触发时间阈值的延迟，不代表客户端展示或外部送达。规则后启用、来源补录及权限变化也可能影响结果。'),today=frappe.datetime.get_today(),from=field('检测开始日期','date',frappe.datetime.add_days(today,-6)),to=field('检测结束日期','date',today),results=el('div');
+      monitor.body.append(from.wrap,to.wrap,button('核对检测时效',()=>this.perform(async()=>{const value=await call('detection_monitor',{name:r.name,start:from.input.value,end:to.input.value}),m=value.summary;results.replaceChildren(notice(value.note),pairs([['权限内预警数',m.records],['可计算记录',m.measurable],['不能计算记录',m.unknown],['30秒内生成数',m.within_30_seconds],['中位延迟（秒）',m.p50_seconds],['95分位延迟（秒）',m.p95_seconds],['最大延迟（秒）',m.max_seconds],['最近扫描',value.last_scan_at||'尚无'],['扫描问题',value.last_scan_error||'未记录'],['扫描游标待续',value.scan_incomplete?'是':'否']]));})),results);box.body.append(monitor.root);
       box.body.append(notice('回查范围和分页上限会影响历史数据覆盖与发现时延。站内创建不等于已读；微信及实时性指标尚待接入验收。'));
       this.body.append(box.root);
     }

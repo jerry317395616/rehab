@@ -187,6 +187,31 @@ def get_rule(name):
     return {'rule': row(doc, RULE_FIELDS), 'policy': json.loads(doc.rule_json), 'can_manage': can_manage(doc)}
 
 
+@frappe.whitelist(methods=['POST'])
+def detection_monitor(name,start,end):
+    """Aggregate only alert records currently visible to this user."""
+    from rehab.alert_monitor_rules import period,detection_delay,summarize
+    from rehab.protocol_permissions import fields_allowed as permitted_fields
+    from rehab.protocol_api import checked
+    doc=read(RULE,name);first,after=checked(period,start,end)
+    required={'rule','kind','company','patient','department','source_doctype','source_name','recipient','detected_at','facts_json','rule_snapshot','rule_digest'}
+    if not frappe.has_permission(ALERT,'read') or not permitted_fields(ALERT,required):
+        deny('缺少预警事实及规则快照的当前读取权限。')
+    rows=frappe.get_list(ALERT,filters=[['rule','=',doc.name],['detected_at','>=',str(first)],['detected_at','<',str(after)]],
+        fields=['name'],order_by='detected_at asc,name asc',limit_page_length=1001)
+    if len(rows)>1000:frappe.throw('当前范围超过1000条预警，请缩短检测日期范围。')
+    values=[]
+    for item in rows:
+        if not _visible_link(ALERT,item.name):continue
+        alert=frappe.get_doc(ALERT,item.name);alert.check_permission('read')
+        if alert.rule!=doc.name:frappe.throw('预警来源与规则不一致。')
+        values.append(detection_delay(alert))
+    return dict(rule=doc.name,start=str(first),end=end,summary=summarize(values),as_of=str(now_datetime()),
+        last_scan_at=str(doc.last_scan_at or ''),last_scan_count=doc.last_scan_count,last_scan_error=doc.last_scan_error,
+        scan_incomplete=bool(doc.scan_cursor or doc.reconcile_cursor),
+        note='仅统计当前账号有权查看的已生成站内预警，按冻结的时间阈值计算至系统生成的延迟；规则后启用、来源补录或权限变化可能增加该值。不能代表全院覆盖、客户端展示时间、已读或外部渠道送达。')
+
+
 @frappe.whitelist()
 def preview(company, rules):
     access()
