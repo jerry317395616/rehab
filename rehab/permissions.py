@@ -32,7 +32,7 @@ def validate_share(doc, method=None):
         frappe.throw('医保版本及核验依据仅通过受控入口按当前机构和原生来源权限访问，不能额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Visit Code','Rehab Visit Checkin','Rehab Feedback Form','Rehab Feedback Response','Rehab Patient Service Event'):
         frappe.throw('本人签到与评价仅按当前服务来源和机构权限访问，不支持额外分享。',frappe.PermissionError)
-    if doc.get('share_doctype') in ('Rehab Patient Access','Rehab Patient Access Event','Rehab Patient Message','Rehab Patient Contact Change'):
+    if doc.get('share_doctype') in ('Rehab Patient Access','Rehab Patient Access Event','Rehab Patient Message','Rehab Patient Contact Change','Rehab Patient Message Receipt'):
         frappe.throw('患者服务资料仅按本人授权及医院当前临床范围访问，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Quality Resource Ledger','Rehab Quality Dataset','Rehab Quality Data Event'):
         frappe.throw('资源核验及冻结队列须遵守原始范围权限，不支持额外分享。',frappe.PermissionError)

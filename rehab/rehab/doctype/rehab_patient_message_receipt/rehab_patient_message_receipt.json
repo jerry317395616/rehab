@@ -1,0 +1,196 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Patient Message Receipt",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "message",
+  "access",
+  "patient",
+  "company",
+  "recipient",
+  "source_digest",
+  "sequence",
+  "sequence_key",
+  "action",
+  "actor",
+  "acted_at",
+  "note",
+  "snapshot_json",
+  "prior_digest",
+  "event_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "message",
+   "label": "原始留言",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "Rehab Patient Message",
+   "search_index": 1
+  },
+  {
+   "fieldname": "access",
+   "label": "患者服务授权",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "Rehab Patient Access",
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "recipient",
+   "label": "实际接收人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原始留言摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "sequence",
+   "label": "回执序号",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "sequence_key",
+   "label": "留言序号唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "实际动作",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "Read\nHandled\nReopened"
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "acted_at",
+   "label": "实际操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "note",
+   "label": "患者可见处理说明",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "snapshot_json",
+   "label": "回执状态快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "prior_digest",
+   "label": "前次回执摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "event_digest",
+   "label": "本次回执摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "本人请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "ignore_xss_filter": 1
+  }
+ ],
+ "permissions": []
+}

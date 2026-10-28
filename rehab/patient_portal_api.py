@@ -176,11 +176,13 @@ def require_projection(grant,doctype,fields):
 
 @frappe.whitelist(methods=['POST'])
 def get_messages(name,page_number=1):
+    from rehab.patient_message_receipts import projection,MESSAGE_FIELDS
     grant,_=own(name);require_projection(grant,MESSAGE,{'body','sender','recipient','sent_at','direction'})
     p=checked(page,page_number)
-    rows=frappe.get_all(MESSAGE,filters={'access':grant.name},fields=['name','body','body_digest','direction','sent_at'],order_by='creation desc,name desc',limit_start=(p-1)*30,limit_page_length=31)
+    rows=frappe.get_list(MESSAGE,user=grant.granted_by,filters={'access':grant.name},fields=['name','body','body_digest','direction','sent_at'],order_by='creation desc,name desc',limit_start=(p-1)*30,limit_page_length=31)
     for row in rows:
         if digest(row.body)!=row.body_digest:frappe.throw('留言归档摘要不一致。')
+        row['receipt']=projection(frappe.get_doc(MESSAGE,row.name),grant,grant.granted_by,True)
         row.pop('body_digest',None)
     return dict(messages=rows[:30],page=p,has_more=len(rows)>30,external_notifications_sent=False)
 
@@ -198,7 +200,7 @@ def staff_message_grant(name,lock=False):
     if not grant_projection_allowed({'patient','company','care_contact','portal_user','status','expires_on'}):deny()
     return grant
 
-def received_messages(company,days):
+def received_messages(company,days,include_receipts=False):
     """Collect actual messages addressed to the current clinical team member."""
     if not clinician() or not frappe.has_permission(MESSAGE,'read'):deny()
     required={'access','patient','company','direction','sender','recipient','sent_at','body','body_digest'}
@@ -228,15 +230,24 @@ def received_messages(company,days):
         if digest(doc.body)!=doc.body_digest:frappe.throw('患者留言归档摘要不一致，请联系管理员核对。')
         visible.append(dict(name=doc.name,access=grant.name,patient=grant.patient,company=grant.company,
             patient_name=frappe.db.get_value('Patient',grant.patient,'patient_name'),sent_at=doc.sent_at,body=doc.body))
+        if include_receipts:
+            from rehab.patient_message_receipts import projection
+            visible[-1]['receipt']=projection(doc,grant,user)
     return visible,n,now
 
 
 @frappe.whitelist(methods=['POST'])
-def get_received_messages(company,days=7,page_number=1):
+def get_received_messages(company,days=7,page_number=1,receipt_state='All'):
     company=checked(text,company,'机构');p=checked(page,page_number)
-    visible,n,now=received_messages(company,days);offset=(p-1)*20
+    if not isinstance(receipt_state,str) or receipt_state not in ('All','Unread','Read','Handled'):frappe.throw('请选择有效的留言处理状态。')
+    visible,n,now=received_messages(company,days,True);offset=(p-1)*20
+    complete=all(r['receipt']['available'] for r in visible)
+    counts={s:sum(r['receipt'].get('state')==s for r in visible) if complete else None for s in ('Unread','Read','Handled')}
+    if receipt_state!='All':
+        if not complete:deny('回执来源当前不可用，不能把未知状态当作待阅留言。')
+        visible=[r for r in visible if r['receipt']['state']==receipt_state]
     return dict(messages=visible[offset:offset+20],page=p,has_more=len(visible)>offset+20,
-        days=n,as_of=str(now),external_notifications_sent=False)
+        days=n,as_of=str(now),receipt_counts=counts,receipt_state=receipt_state,external_notifications_sent=False)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -281,8 +292,11 @@ def reply_message(name,body,request_id):
 
 @frappe.whitelist()
 def get_team_messages(name,page_number=1):
+    from rehab.patient_message_receipts import projection,MESSAGE_FIELDS
     grant=staff_message_grant(name);p=checked(page,page_number)
+    if not fields_allowed(MESSAGE,MESSAGE_FIELDS):deny()
     rows=frappe.get_list(MESSAGE,filters={'access':grant.name},fields=['name','direction','sender','recipient','body','sent_at'],order_by='creation desc,name desc',limit_start=(p-1)*30,limit_page_length=31)
+    for row in rows:row['receipt']=projection(frappe.get_doc(MESSAGE,row.name),grant,frappe.session.user)
     can_reply=False
     if clinician():
         try:live(grant,True);can_reply=True
