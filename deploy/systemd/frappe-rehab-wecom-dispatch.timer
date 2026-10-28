@@ -10,4 +10,4 @@ RandomizedDelaySec=0
 Unit=frappe-rehab-wecom-dispatch.service
 
 [Install]
-WantedBy=timers.target
+WantedBy=frappe-rehab.target timers.target
