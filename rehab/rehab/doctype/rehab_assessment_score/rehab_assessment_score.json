@@ -25,6 +25,7 @@
   },
   {
    "fieldname": "description",
+   "ignore_xss_filter": 1,
    "label": "项目说明",
    "fieldtype": "Small Text",
    "read_only": 1

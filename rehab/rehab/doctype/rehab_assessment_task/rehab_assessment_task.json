@@ -173,6 +173,7 @@
   },
   {
    "fieldname": "template_description",
+   "ignore_xss_filter": 1,
    "label": "量表说明快照",
    "fieldtype": "Small Text",
    "read_only": 1
