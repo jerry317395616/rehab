@@ -11,7 +11,10 @@ def fields_allowed(doctype,fields):
     # These private tables deliberately have no generic read grant. Project
     # only explicitly checked fields through this controller, while retaining
     # native field-level restrictions imposed by the hospital.
-    meta=frappe.get_meta(doctype);levels=set(meta.get_permlevel_access(permission_type='read',user=frappe.session.user))
+    meta=frappe.get_meta(doctype)
+    # Inherit the clinical workbench's read levels, as other private policy
+    # controllers do; the private table itself has no generic read grants.
+    levels=set(frappe.get_meta('Rehab Order').get_permlevel_access(permission_type='read',user=frappe.session.user))
     standard={'name','modified','creation','owner','modified_by'}
     return all((0 in levels if name in standard else bool(meta.get_field(name) and meta.get_field(name).permlevel in levels)) for name in fields)
 
