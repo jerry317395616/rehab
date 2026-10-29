@@ -117,7 +117,7 @@ def restore_files(archive,target,capacity):
     """Inspect the entire archive first; extract only regular files by exclusive opens."""
     target.mkdir(parents=True,mode=0o700,exist_ok=False)
     with tarfile.open(archive) as t:
-        members=t.getmembers();entries,total,count=inventory(members,capacity);lookup={e.path:e for e in entries}
+        entries,total,count=inventory(t,capacity);members=t.getmembers();lookup={e.path:e for e in entries}
         for entry in sorted(entries,key=lambda e:(len(Path(e.path).parts),e.path)):
             p=target/entry.path
             if entry.directory:p.mkdir(parents=True,mode=0o700,exist_ok=True)
@@ -162,7 +162,7 @@ def run(args):
         if cfg.get('db_name')!=source_db or not isinstance(cfg.get('encryption_key'),str) or len(cfg['encryption_key'])<32:raise ValueError('Backup configuration does not match the source database or encryption key is missing')
         archive_bytes=0
         for kind in ('public','private'):
-            with tarfile.open(inputs[kind]) as t:archive_bytes+=inventory(t.getmembers(),args.max_bytes)[1]
+            with tarfile.open(inputs[kind]) as t:archive_bytes+=inventory(t,args.max_bytes)[1]
         sql_hash=hashlib.sha256();sql_bytes=0
         with gzip.open(inputs['database'],'rb') as f:
             for block in iter(lambda:f.read(1024*1024),b''):

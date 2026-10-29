@@ -56,6 +56,9 @@ class RecoveryRules(unittest.TestCase):
     def test_exact_capacity_and_file_count_are_allowed(self):
         self.assertEqual(inventory([member('x',3),member('y',2)],5,2)[1:],(5,2))
 
+    def test_directory_and_root_entries_also_consume_the_entry_budget(self):
+        with self.assertRaises(ValueError):inventory([member('.',kind=tarfile.DIRTYPE),member('a',kind=tarfile.DIRTYPE),member('b',kind=tarfile.DIRTYPE)],0,2)
+
     def fixture(self,root):
         out={}
         for name in ('snapshot-database.sql.gz','snapshot-files.tar','snapshot-private-files.tar','snapshot-site_config_backup.json'):

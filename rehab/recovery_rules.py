@@ -43,7 +43,8 @@ def inventory(members,byte_limit,file_limit=200000):
     if not isinstance(byte_limit,int) or byte_limit<0 or not isinstance(file_limit,int) or file_limit<1:
         raise ValueError('An explicit nonnegative capacity is required')
     entries=[];seen={};total=0;files=0
-    for m in members:
+    for index,m in enumerate(members):
+        if index>=file_limit:raise ValueError('Archive entry count exceeds restore capacity')
         if not (m.isfile() or m.isdir()) or m.issym() or m.islnk():
             raise ValueError('Links and special archive entries cannot be restored')
         name=member_path(m.name,m.isdir())
