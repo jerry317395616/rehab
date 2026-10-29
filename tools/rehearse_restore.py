@@ -10,6 +10,7 @@ from pathlib import Path
 import argparse,gzip,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tarfile,time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from rehab.recovery_rules import digest,identifier,inventory,manifest_entries,quote
+ADMIN_JOURNAL=None
 
 
 def sha(path):
@@ -20,9 +21,19 @@ def sha(path):
 
 
 def admin(sql):
-    p=subprocess.run(['/usr/bin/mariadb','--protocol=socket','--user=root','--batch','--skip-column-names'],input=sql,text=True,capture_output=True)
-    if p.returncode:raise RuntimeError('Local database administration failed; no SQL or credential is printed')
-    return p.stdout.strip()
+    p=subprocess.Popen(['/usr/bin/mariadb','--protocol=socket','--user=root','--batch','--skip-column-names'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    try:
+        if ADMIN_JOURNAL:
+            root,journal=ADMIN_JOURNAL
+            journal['native_admin_process']=dict(pid=p.pid,process_start=process_start(p.pid));journal_write(root,journal)
+        # No privileged SQL is written before the child's identity is durable.
+        out,err=p.communicate(sql,timeout=60)
+        if p.returncode:raise RuntimeError('Local database administration failed; no SQL or credential is printed')
+        return out.strip()
+    finally:
+        if p.poll() is None:p.kill();p.wait()
+        if ADMIN_JOURNAL:
+            root,journal=ADMIN_JOURNAL;journal['native_admin_process']=None;journal_write(root,journal)
 
 
 def private_json(path,value):
@@ -52,7 +63,12 @@ def drop_temporary(database,account):
 
 
 def journal_write(root,value):
-    p=root/'journal.json';q=root/'journal.next';private_json(q,value);os.replace(q,p)
+    p=root/'journal.json';q=root/'journal.next'
+    if q.exists() or q.is_symlink():
+        s=q.lstat()
+        if not stat.S_ISREG(s.st_mode) or s.st_uid!=0 or s.st_mode&0o077:raise ValueError('Untrusted interrupted journal write')
+        q.unlink()
+    private_json(q,value);os.replace(q,p)
 
 
 def cleanup_interrupted(args):
@@ -68,6 +84,8 @@ def cleanup_interrupted(args):
     if j['tool']!='rehab.offline-restore.v1' or database==j['source_db'] or account!='rr'+database[7:]:raise ValueError('Rehearsal journal identity mismatch')
     current=process_start(j['pid'])
     if current is not None and current==j['process_start']:raise RuntimeError('The original rehearsal process is still live; cleanup is refused')
+    native=j.get('native_admin_process')
+    if native and process_start(native['pid']) is not None and process_start(native['pid'])==native['process_start']:raise RuntimeError('The recorded native database operation is still live; wait for that exact process before cleanup')
     before=source_state(Path(j['bench']),j['site'])
     if j['state']=='Cleaned':
         if (root/'data').exists():raise RuntimeError('Unexpected private data appeared after completed cleanup')
@@ -122,6 +140,7 @@ def restore_files(archive,target,capacity):
 
 
 def run(args):
+    global ADMIN_JOURNAL
     started=time.monotonic();report=dict(passed=False,production_database_writes=False,production_site_started=False,full_disaster_recovery_acceptance=False)
     if os.getuid()!=0:raise ValueError('Run only as the local server administrator')
     bench=Path(args.bench).resolve(strict=True)
@@ -156,11 +175,15 @@ def run(args):
         socket=admin("SELECT @@socket;")
         if not socket.startswith('/') or '\n' in socket:raise RuntimeError('A local database socket is required')
         journal=dict(tool='rehab.offline-restore.v1',database=temporary,account=account,source_db=source_db,bench=str(bench),site=args.site,pid=os.getpid(),process_start=process_start(os.getpid()),state='Allocation planned');journal_write(run_root,journal)
+        ADMIN_JOURNAL=(run_root,journal)
         print(json.dumps(dict(private_rehearsal_directory=str(run_root),pid=os.getpid())),flush=True)
         attempted=True
         admin('CREATE DATABASE '+quote(temporary)+" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER '"+account+"'@'localhost' IDENTIFIED BY '"+password+"'; GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES, CREATE VIEW, SHOW VIEW ON "+quote(temporary)+".* TO '"+account+"'@'localhost';")
         import pymysql
-        connection=pymysql.connect(unix_socket=socket,user=account,password=password,database=temporary,charset='utf8mb4',autocommit=True,local_infile=False,cursorclass=pymysql.cursors.DictCursor)
+        from frappe.database.mariadb.database import MariaDBDatabase
+        # Match the application's real decimal/datetime representation when
+        # checking its frozen hashes. Importing the driver initializes no site.
+        connection=pymysql.connect(unix_socket=socket,user=account,password=password,database=temporary,charset='utf8mb4',collation='utf8mb4_unicode_ci',conv=MariaDBDatabase.CONVERSION_MAP,autocommit=True,local_infile=False,cursorclass=pymysql.cursors.DictCursor)
         with connection.cursor() as c:
             c.execute('SELECT CURRENT_USER() AS actor,DATABASE() AS db');r=c.fetchone()
             if r['actor']!=account+'@localhost' or r['db']!=temporary:raise RuntimeError('Restore connection identity mismatch')
