@@ -36,8 +36,8 @@ def normalize(value):
     result={k:integer(value[k],label) for k,label in (('period_days','周期天数'),('period_limit','合计次数上限'),('gap_minutes','项目组相邻服务最少间隔分钟'))}
     if not 1<=result['period_days']<=366 or not 0<=result['period_limit']<=10000 or not 0<=result['gap_minutes']<=527040:raise ValueError('周期、次数或间隔超出支持范围；这些输入边界不是临床推荐值。')
     start,end,review=(_date(value[k],label) for k,label in (('valid_from','生效日期'),('valid_to','结束日期'),('review_due_on','复审日期')))
-    if end<start or not start<=review<=end:raise ValueError('结束和复审日期须位于有效期间内。')
-    return dict(schema=SCHEMA,company=_text(value['company'],'机构'),title=_text(value['title'],'规则名称',200),therapy_types=sorted(projects),
+    if end<start or not start<=review<=end or end==date.max:raise ValueError('结束和复审日期须位于有效期间内，且须保留可计算的次日边界。')
+    return dict(schema=SCHEMA,company=_text(value['company'],'机构'),title=_text(value['title'],'规则名称'),therapy_types=sorted(projects),
         period_kind=value['period_kind'],**result,valid_from=str(start),valid_to=str(end),review_due_on=str(review),basis=_text(value['basis'],'院内审核依据',4000),history_scope='LocalOnly')
 
 

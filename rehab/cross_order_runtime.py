@@ -30,7 +30,7 @@ class Ledger:
         self.patient=patient;self.company=company;self.projects=set(projects);self.tasks={};self.sessions={}
         suffix=' for update nowait' if lock else '';marks=','.join(['%s']*len(projects));args=[patient,company,*projects,end,start]
         tasks=frappe.db.sql('select '+TASK_FIELDS+' from `tabRehab Treatment Task` where patient=%s and company=%s and therapy_type in ('+marks+") and (starts_at is null or ends_at is null or (starts_at<%s and ends_at>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
-        sessions=frappe.db.sql('select '+SESSION_FIELDS+' from `tabTherapy Session` where patient=%s and company=%s and therapy_type in ('+marks+") and docstatus!=2 and (start_date is null or start_time is null or duration is null or duration<=0 or (timestamp(start_date,start_time)<%s and timestampadd(MINUTE,duration,timestamp(start_date,start_time))>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
+        sessions=frappe.db.sql('select '+SESSION_FIELDS+' from `tabTherapy Session` where patient=%s and company=%s and therapy_type in ('+marks+") and docstatus!=2 and (start_date is null or start_time is null or duration is null or duration<=0 or (timestamp(start_date,start_time)<%s and timestampadd(MICROSECOND,round(duration*60000000),timestamp(start_date,start_time))>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
         self.tasks={r.name:r for r in tasks};self.sessions={r.name:r for r in sessions}
         # Follow retained links beyond the date filter, then validate their full
         # identity. A missing/mismatched pair must not disappear from counting.

@@ -3,7 +3,7 @@ import json,uuid
 import frappe
 from frappe.utils import now_datetime,today
 from rehab.cross_order_rules import POLICY,EVENT,normalize
-from rehab.cross_order_policies import SEAL_FIELDS,seal,validate_record,fields_allowed
+from rehab.cross_order_policies import SEAL_FIELDS,seal,validate_record,fields_allowed,lock_sources
 from rehab.patient_portal_rules import canonical,digest,text,page
 from rehab.protocol_api import checked,actor_lock,request_key,version
 from rehab.assessment_api import _visible_link
@@ -106,7 +106,7 @@ def get_rule(name):return project(read(name))
 @atomic
 @controlled_write
 def create(value,request_id,base=None):
-    access(True);actor_lock();v=checked(normalize,value);sources(v);frappe.db.sql('select name from tabCompany where name=%s for update nowait',(v['company'],))
+    access(True);actor_lock();v=checked(normalize,value);sources(v);frappe.db.sql('select name from tabCompany where name=%s for update nowait',(v['company'],));lock_sources(v)
     old=read(base) if base else None
     if old and old.company!=v['company']:frappe.throw('新版本不能改换原机构。')
     key=request_key('cross-order-limit',request_id);fingerprint=digest([v,base or '']);existing=frappe.db.get_value(POLICY,{'request_key':key},['name','request_digest'],as_dict=True)
@@ -129,7 +129,7 @@ def save_draft(name,expected_modified,value):
     if d.status!='Draft' or (d.created_by!=frappe.session.user and not is_manager()):deny()
     v=checked(normalize,value)
     if v['company']!=d.company:frappe.throw('规则版本不能改换机构。')
-    frozen=sources(v);d.update(dict(title=v['title'],valid_from=v['valid_from'],valid_to=v['valid_to'],review_due_on=v['review_due_on'],content_json=canonical(v),content_digest=digest(v),source_json=canonical(frozen),source_digest=digest(frozen),last_edited_by=frappe.session.user));save(d)
+    lock_sources(v);frozen=sources(v);d.update(dict(title=v['title'],valid_from=v['valid_from'],valid_to=v['valid_to'],review_due_on=v['review_due_on'],content_json=canonical(v),content_digest=digest(v),source_json=canonical(frozen),source_digest=digest(frozen),last_edited_by=frappe.session.user));save(d)
     event(d,'DraftUpdated','修改尚未提交的组内项目、期间或限制。');return project(d)
 
 

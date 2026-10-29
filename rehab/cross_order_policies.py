@@ -63,5 +63,12 @@ def references(company,therapy_type):
 
 def protect_type(doc,*args,**kwargs):
     if not available():return
-    if frappe.db.sql("select name from `tabRehab Scheduling Limit` where JSON_CONTAINS(content_json,JSON_QUOTE(%s),'$.therapy_types') limit 1",(doc.name,)):
+    frappe.db.sql('select name from `tabTherapy Type` where name=%s for update nowait',(doc.name,))
+    if frappe.db.sql("select name from `tabRehab Scheduling Limit` where JSON_CONTAINS(content_json,JSON_QUOTE(%s),'$.therapy_types') limit 1 lock in share mode",(doc.name,)):
         frappe.throw('此治疗项目被跨医嘱规则版本引用，须保留原编号，不能删除或改名。',frappe.PermissionError)
+
+
+def lock_sources(value):
+    names=value['therapy_types']
+    rows=frappe.db.sql('select name from `tabTherapy Type` where name in ('+','.join(['%s']*len(names))+') order by name for update nowait',names)
+    if {r[0] for r in rows}!=set(names):frappe.throw('治疗项目来源已变动，请重新选择当前原生项目。')
