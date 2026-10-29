@@ -58,13 +58,14 @@ def register_station(content,request_id,confirmed=False):
  frappe.db.sql('select name from tabUser where name=%s for update nowait',(value['kiosk_user'],))
  key=request_key('kiosk-registration',request_id);payload=digest(value);old=previous(STATION,key,payload)
  if old:return dict(station=station_dto(old),reused=True)
- if frappe.db.count(STATION,{'company':value['company'],'status':'Active'})>=50:frappe.throw('每机构最多登记50个有效终端，请先停用旧登记。')
  if frappe.db.exists(STATION,{'active_key':digest(value['kiosk_user'])}):frappe.throw('此专用账号已有有效终端登记，请先停用旧登记。')
  d=save(frappe.get_doc(dict(doctype=STATION,**value,created_by=frappe.session.user,created_at=now_datetime(),status='Active',content_json=canonical(value),content_digest=payload,active_key=digest(value['kiosk_user']),request_key=key,request_digest=payload)),'register');event(d,'Registered')
  return dict(station=station_dto(d),reused=False)
 
 def station_dto(d):
- if not _visible_link('User',d.kiosk_user) or not _visible_link('User',d.created_by):deny()
+ # The registration actor is our own audit identifier; no User profile fields
+ # are copied. Native visibility of the assigned terminal account is required.
+ if not _visible_link('User',d.kiosk_user):deny()
  return {k:d.get(k) for k in ('name',*sorted(STATION_FIELDS),'modified')}
 
 @frappe.whitelist(methods=['POST'])

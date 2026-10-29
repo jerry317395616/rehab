@@ -22,8 +22,8 @@ def eligible_station(s,g,source):
  if not may_issue(g,delegated,s.created_by) or digest(source)!=digest(delegated):deny()
 
 @frappe.whitelist(methods=['POST'])
-def get_options(name,page_number=1):
- g,_=own(name);p=checked(page,page_number)
+def get_options(name,page_number=1,station_page=1,station_search=''):
+ g,_=own(name);p=checked(page,page_number);sp=checked(page,station_page);term=checked(text,station_search,'终端名称或位置关键词',100,True)
  require_fields('Rehab Treatment Task',TASK_FIELDS,g.granted_by);require_fields('Rehab Order',ORDER_FIELDS,g.granted_by)
  with as_user(g.granted_by):rows=frappe.get_list('Rehab Treatment Task',filters={'patient':g.patient,'company':g.company,'status':['in',['Scheduled','Accepted']],'starts_at':['between',[today()+' 00:00:00',today()+' 23:59:59.999999']]},fields=['name'],order_by='starts_at,name',limit_start=(p-1)*20,limit_page_length=21)
  tasks=[]
@@ -32,14 +32,14 @@ def get_options(name,page_number=1):
   try:visit_ready(source,now_datetime())
   except ValueError:continue
   if not frappe.db.exists(CHECKIN,{'service_key':digest([g.patient,g.company,row.name])}):tasks.append(task_view(source))
- stations=[];candidates=frappe.get_all(STATION,filters={'company':g.company,'status':'Active'},pluck='name',limit_page_length=51)
- if len(candidates)>50:frappe.throw('终端登记超过在线范围，请医院核对。')
- for n in candidates:
+ stations=[];term=term.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
+ candidates=frappe.get_all(STATION,filters={'company':g.company,'status':'Active','expires_on':['>=',today()]},or_filters={key:['like','%'+term+'%'] for key in ('title','location')} if term else None,pluck='name',order_by='title,name',limit_start=(sp-1)*20,limit_page_length=21)
+ for n in candidates[:20]:
   s=frappe.get_doc(STATION,n)
   try:active_station(s)
   except frappe.PermissionError:continue
   stations.append(dict(name=s.name,title=s.title,location=s.location))
- return dict(tasks=tasks,stations=stations,page=p,has_more=len(rows)>20,policy=POLICY,policy_digest=digest(POLICY),valid_for_seconds=SECONDS)
+ return dict(tasks=tasks,stations=stations,page=p,has_more=len(rows)>20,station_page=sp,station_has_more=len(candidates)>20,policy=POLICY,policy_digest=digest(POLICY),valid_for_seconds=SECONDS)
 
 def result(p,g):
  s=active_station(frappe.get_doc(STATION,p.station));validate_pass(p);source=current_sources(p,s,g)
