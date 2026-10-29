@@ -50,7 +50,9 @@ def page_render(page,value,inputs,deadline):
         if time.monotonic()>deadline:raise BrandRenderError('本次排版超过处理期限，请减少画板、图片或图层。')
         surface=Image.new('RGBA',(w,h));draw=ImageDraw.Draw(surface);kind=layer['type'];opacity=layer['opacity'];group=SubElement(svg,'{'+NS+'}g',dict(id='layer-'+layer['id'],opacity=str(opacity/100)));SubElement(group,'{'+NS+'}title').text=layer['name']
         if kind=='Text':
-            font=ImageFont.truetype(BOLD if layer['bold'] else FONT,layer['font_size']);parts=lines(text_value(layer,value),font,layer['width']);ascent,descent=font.getmetrics();step=math.ceil((ascent+descent)*layer['line_height']/100)
+            font=ImageFont.truetype(BOLD if layer['bold'] else FONT,layer['font_size'],index=2)
+            if font.getname()[0]!='Noto Sans CJK SC':raise BrandRenderError('排版所需的简体中文字体版本不匹配。')
+            parts=lines(text_value(layer,value),font,layer['width']);ascent,descent=font.getmetrics();step=math.ceil((ascent+descent)*layer['line_height']/100)
             if (len(parts)-1)*step+ascent+descent>layer['height']:raise BrandRenderError('文字超出文本框高度，请扩大文本框、缩小字号或减少文字。')
             fill=resolve(layer['color'],palette)
             for i,line in enumerate(parts):
