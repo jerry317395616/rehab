@@ -32,27 +32,32 @@ def asset_checked(name,w,p,verify_bytes=False):
     if verify_bytes:bytes_checked(a,False)
     return a
 
-def snapshot(w,p,value,verify_bytes=False):
-    from rehab.video_edit_sources import bounded
-    with bounded():
-        rows={}
-        for name in image_names(value):
-            a=asset_checked(name,w,p,verify_bytes);rows[name]={k:a.get(k) for k in ('name','sha256','byte_size','media_kind','mime_type','width','height','rights_basis','rights_note','no_patient_information')}
-            if value['rights_basis']=='Original' and a.rights_basis!='Original':frappe.throw('含授权图片的设计不能登记为全部原创。')
-        refs=[]
-        if p.native_project:refs.append(native('Project',p.native_project,p.company))
-        if w.native_task:refs.append(native('Task',w.native_task,p.company,p.native_project))
-        return dict(company=p.company,project=p.name,work=w.name,work_digest=w.content_digest,assets=rows,references=refs)
+def snapshot(w,p,value,verify_bytes=False,reserve=False):
+    from rehab.video_edit_sources import bounded,TRAIL
+    token=TRAIL.set((*TRAIL.get(),('brand_pending',w.name))) if reserve else None
+    try:
+        with bounded() as budget:
+            if reserve:budget['nodes'].add(('brand_pending',w.name))
+            rows={}
+            for name in image_names(value):
+                a=asset_checked(name,w,p,verify_bytes);rows[name]={k:a.get(k) for k in ('name','sha256','byte_size','media_kind','mime_type','width','height','rights_basis','rights_note','no_patient_information')}
+                if value['rights_basis']=='Original' and a.rights_basis!='Original':frappe.throw('含授权图片的设计不能登记为全部原创。')
+            refs=[]
+            if p.native_project:refs.append(native('Project',p.native_project,p.company))
+            if w.native_task:refs.append(native('Task',w.native_task,p.company,p.native_project))
+            return dict(company=p.company,project=p.name,work=w.name,work_digest=w.content_digest,assets=rows,references=refs)
+    finally:
+        if token is not None:TRAIL.reset(token)
 
-def current(d,write=False,verify_bytes=False):
+def current(d,write=False,verify_bytes=False,reserve=False):
     value,frozen,outputs=validate_record(d);w,p=scope(d.work,write)
     if (d.company,d.project)!=(p.company,p.name):deny()
     for ref in frozen.get('references',[]):native(ref['doctype'],ref['name'],d.company)
-    actual=snapshot(w,p,value,verify_bytes);return value,w,p,digest(actual)==d.source_digest
+    actual=snapshot(w,p,value,verify_bytes,reserve);return value,w,p,digest(actual)==d.source_digest
 
-def read(name,write=False,verify_bytes=False):
+def read(name,write=False,verify_bytes=False,reserve=False):
     d=frappe.get_doc(DESIGN,checked(text,name,'品牌设计编号'))
-    with fresh_authority():value,w,p,unchanged=current(d,write,verify_bytes)
+    with fresh_authority():value,w,p,unchanged=current(d,write,verify_bytes,reserve)
     return d,value,w,p,unchanged
 
 def guard(a,budget,verify_bytes=False):
@@ -70,7 +75,7 @@ def guard(a,budget,verify_bytes=False):
     if node in trail or len(trail)>=5:frappe.throw('设计素材派生来源循环或超过5层，请缩小范围。')
     budget['nodes'].add(node)
     if len(budget['nodes'])>128:frappe.throw('完整派生来源超过128版，请缩小范围。')
-    marker=(a.name,frappe.session.user,verify_bytes)
+    marker=(a.name,frappe.session.user,verify_bytes,len(trail))
     if marker in budget['derived']:return
     token=TRAIL.set((*trail,node))
     try:

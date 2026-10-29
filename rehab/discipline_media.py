@@ -24,6 +24,13 @@ def physical_pointer(value):
     path=posixpath.normpath('/'+path.lstrip('/'))
     return path=='/private/files/rehab-discipline' or path.startswith('/private/files/rehab-discipline/')
 
+class DisciplineFileMixin:
+    def before_insert(self):
+        # Native File ingestion can copy/normalize its URL before doc-event
+        # hooks run. Check the supplied reference before reading any blob.
+        file_guard(self,'before_insert')
+        return super().before_insert()
+
 def storage_path(key):
     if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9]{32}\.(png|jpg|webp|pdf|mp4|webm|svg)',key):frappe.throw('运营素材存储键无效。')
     return Path(frappe.get_site_path('private','files','rehab-discipline'))/key

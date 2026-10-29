@@ -77,7 +77,7 @@ def publish(name,token,output,info):
     if d.status!='Running' or d.attempt_key!=token:raise RenderError('claim_ended')
     if d.cancel_requested:raise RenderCancelled('requested')
     if not d.lease_until or get_datetime(d.lease_until)<now_datetime():raise RenderError('interrupted')
-    with fresh_authority():value,_,_,unchanged=current(d,True,True)
+    with fresh_authority():value,_,_,unchanged=current(d,True,True,True)
     if not unchanged:raise RenderError('source_changed')
     # The work/company locks already serialize every asset insertion. A
     # current shared capacity read preserves the source rows for the final
@@ -94,7 +94,7 @@ def publish(name,token,output,info):
             f=frappe.get_doc(dict(doctype='File',file_name='rehab-discipline-'+a.name+'.mp4',owner='Administrator',is_private=1,file_url=ENDPOINT+a.name,file_size=values['byte_size'],attached_to_doctype=ASSET,attached_to_name=a.name,attached_to_field='file')).insert(ignore_permissions=True)
         a.reload();a.update({**values,'status':'Ready','file':f.name});asset_save(a,'asset')
     if get_datetime(d.lease_until)<now_datetime():raise RenderError('interrupted')
-    with fresh_authority():_,_,_,unchanged=current(d,True,True)
+    with fresh_authority():_,_,_,unchanged=current(d,True,True,True)
     if not unchanged:raise RenderError('source_changed')
     # File, asset and completion are one transaction. The reserved path was
     # committed at claim time so an interrupted final write remains recoverable.
@@ -109,7 +109,7 @@ def run(edit_name):
     token=d.attempt_key;last_pulse=0;last_authority=0;latest=0
     try:
         frappe.set_user(d.queued_by)
-        with fresh_authority():value,w,p,unchanged=current(d,True,True)
+        with fresh_authority():value,w,p,unchanged=current(d,True,True,True)
         if not unchanged:raise RenderError('source_changed')
         from rehab.knowledge_media import maximum
         limit=maximum()

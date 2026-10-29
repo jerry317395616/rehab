@@ -92,9 +92,9 @@ def get_edits(work_name,page_number=1):
 @controlled_write
 def create_edit(work_name,content,request_id,base_edit=None):
     value=checked(normalize,content)
-    with fresh_authority():w,p=scope(work_name,True);frozen=snapshot(w,p,value,True)
+    with fresh_authority():w,p=scope(work_name,True);frozen=snapshot(w,p,value,True,True)
     actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(p.company,));w,p=read_work(w.name,True)
-    with fresh_authority():scope(w.name,True);frozen=snapshot(w,p,value,True)
+    with fresh_authority():scope(w.name,True);frozen=snapshot(w,p,value,True,True)
     if base_edit:
         base,*_=read(base_edit)
         if base.work!=w.name:frappe.throw('复制的视频版本必须属于当前任务。')
@@ -122,7 +122,7 @@ def queue_export(name,expected_modified):
     d,w,p=locked(name);version(d,expected_modified)
     if d.status!='Draft':frappe.throw('只有尚未排队的视频版本可以开始导出。')
     if not render_configured():frappe.throw('视频处理队列尚未完成配置；已保存的剪辑版本保留。')
-    with fresh_authority():value,_,_,unchanged=current(d,True,True)
+    with fresh_authority():value,_,_,unchanged=current(d,True,True,True)
     if not unchanged:frappe.throw('任务要求或素材依据已变化，请另存当前来源的新版本。')
     pending=frappe.db.sql("select name,work from `tabRehab Video Edit` where company=%s and status in ('Queued','Running') order by name limit 9 for update nowait",(d.company,),as_dict=True)
     if len(pending)>=8:frappe.throw('本机构已有8个排队或处理中的导出，请等待完成后再提交。')

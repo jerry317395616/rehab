@@ -13,6 +13,7 @@ get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
 app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=0.73.0']
 extend_doctype_class = {
+    'File':['rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Sales Invoice':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],

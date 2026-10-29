@@ -63,9 +63,9 @@ def get_designs(work_name,page_number=1):
 @controlled
 def create_design(work_name,content,request_id,base_design=None):
     value=checked(normalize,content)
-    with fresh_authority():w,p=scope(work_name,True);frozen=snapshot(w,p,value,True)
+    with fresh_authority():w,p=scope(work_name,True);frozen=snapshot(w,p,value,True,True)
     actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(p.company,));w,p=read_work(w.name,True)
-    with fresh_authority():scope(w.name,True);frozen=snapshot(w,p,value,True)
+    with fresh_authority():scope(w.name,True);frozen=snapshot(w,p,value,True,True)
     if base_design:
         base,*_=read(base_design)
         if base.work!=w.name:frappe.throw('复制来源必须是当前任务的设计。')
@@ -106,7 +106,7 @@ def preview(work_name,content,page_id):
 @controlled
 def export_design(name):
     with fresh_authority():
-        initial,value,w,p,unchanged=read(name,True,True);frozen=json.loads(initial.source_json);inputs=inputs_for(frozen)
+        initial,value,w,p,unchanged=read(name,True,True,True);frozen=json.loads(initial.source_json);inputs=inputs_for(frozen)
     if initial.status=='Exported':return dict(**dto(initial,value,w,p,unchanged),reused=True)
     if not unchanged:frappe.throw('任务要求或图片依据已变化，请核对后另存设计版本。')
     if not renderer_available():frappe.throw('品牌导出工具或中文字体尚未就绪，已保存的设计仍保留。')
@@ -119,7 +119,7 @@ def export_design(name):
     # Render outside the shared company/work write locks. Original authority,
     # source bytes and the immutable version are checked again before publish.
     actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(initial.company,));w,p=read_work(initial.work,True);d=frappe.get_doc(DESIGN,initial.name,for_update=True)
-    with fresh_authority():value,_,_,unchanged=current(d,True,True)
+    with fresh_authority():value,_,_,unchanged=current(d,True,True,True)
     if d.status=='Exported':return dict(**dto(d,value,w,p,unchanged),reused=True)
     if not unchanged or (initial.content_digest,initial.source_digest)!=(d.content_digest,d.source_digest):frappe.throw('排版期间设计或原始依据已变化，本次没有登记成品。')
     count=frappe.db.sql('select name from `tabRehab Discipline Asset` where work=%s limit 101 lock in share mode',(w.name,))
@@ -145,7 +145,7 @@ def export_design(name):
                 f=frappe.get_doc(dict(doctype='File',file_name='rehab-discipline-'+a.name+'.'+values['extension'],owner='Administrator',is_private=1,file_url=ENDPOINT+a.name,file_size=values['byte_size'],attached_to_doctype=ASSET,attached_to_name=a.name,attached_to_field='file')).insert(ignore_permissions=True)
             a.reload();a.update({**values,'status':'Ready','file':f.name});asset_save(a,'asset');o=dict(page=row['page'],format=row['format'],asset=a.name,sha256=a.sha256,byte_size=a.byte_size);outputs.append(o);views.append(dict(page=row['page'],format=row['format'],**asset_dto(a)))
             save(frappe.get_doc(dict(doctype=OUTPUT,design=d.name,asset=a.name,company=p.company,work=w.name,page=row['page'],format=row['format'],sha256=a.sha256,byte_size=a.byte_size,output_key=digest([d.name,row['page'],row['format']]))),'output')
-        with fresh_authority():_,_,_,unchanged=current(d,True,True)
+        with fresh_authority():_,_,_,unchanged=current(d,True,True,True)
         if not unchanged:frappe.throw('导出期间任务或图片依据已变化，本次生成文件已回滚。')
         d.update(dict(status='Exported',exported_by=frappe.session.user,exported_at=now_datetime(),outputs_json=canonical(outputs),output_digest=digest(outputs)));save(d,'export');event(d,'Exported');discipline_event(p,'BrandExported','品牌设计已实际导出为私有素材，须另建成果版本独立审核。',w)
         return dict(**dto(d,value,w,p,True,views),reused=False)

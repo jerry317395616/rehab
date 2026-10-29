@@ -69,8 +69,14 @@ def asset_checked(name,w,p):
     derivative_guard(a);return a
 
 
-def snapshot(w,p,value,verify_bytes=False):
-    with bounded():return _snapshot(w,p,value,verify_bytes)
+def snapshot(w,p,value,verify_bytes=False,reserve=False):
+    token=TRAIL.set((*TRAIL.get(),('video_pending',w.name))) if reserve else None
+    try:
+        with bounded() as budget:
+            if reserve:budget['nodes'].add(('video_pending',w.name))
+            return _snapshot(w,p,value,verify_bytes)
+    finally:
+        if token is not None:TRAIL.reset(token)
 
 
 def _snapshot(w,p,value,verify_bytes=False):
@@ -89,13 +95,13 @@ def _snapshot(w,p,value,verify_bytes=False):
     return dict(company=p.company,project=p.name,work=w.name,work_digest=w.content_digest,assets=rows,references=refs)
 
 
-def current(d,write=False,verify_bytes=False):
+def current(d,write=False,verify_bytes=False,reserve=False):
     value,frozen=validate_record(d);w,p=scope(d.work,write)
     if (d.company,d.project)!=(p.company,p.name):deny()
     # Frozen references retain their own authority even after the task is
     # reassociated; removal cannot broaden access to an earlier private copy.
     for ref in frozen.get('references',[]):native(ref['doctype'],ref['name'],d.company)
-    actual=snapshot(w,p,value,verify_bytes)
+    actual=snapshot(w,p,value,verify_bytes,reserve)
     return value,w,p,digest(actual)==d.source_digest
 
 
@@ -131,7 +137,7 @@ def _derivative_guard(a,budget,verify_bytes):
     if node in trail or len(trail)>=5:frappe.throw('视频派生来源循环或超过5层，须缩小来源范围。')
     budget['nodes'].add(node)
     if len(budget['nodes'])>128:frappe.throw('视频派生版本来源超过完整核对范围，须缩小范围。')
-    marker=(a.name,frappe.session.user,verify_bytes)
+    marker=(a.name,frappe.session.user,verify_bytes,len(trail))
     if marker in budget['derived']:return
     token=TRAIL.set((*trail,node))
     try:
