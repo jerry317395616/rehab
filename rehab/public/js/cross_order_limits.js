@@ -49,7 +49,8 @@
       box.body.append(notice('固定周期从生效日期起划分，滚动周期不在午夜重置。同一患者组内不同医嘱与项目共同计数。发布前的服务按当时版本核对，停止后不会回退旧版。'));
       const request='shared_limit_'+crypto.randomUUID().replaceAll('-','');box.body.append(button('保存规则草稿',()=>this.act(async()=>{
         await company.ready;const payload={schema:'rehab-cross-order-limit-v1',company:company.get(),title:title.input.value,therapy_types:[...selected],period_kind:kind.input.value,period_days:days.input.value,period_limit:limit.input.value,gap_minutes:gap.input.value,valid_from:from.input.value,valid_to:to.input.value,review_due_on:review.input.value,basis:basis.input.value,history_scope:'LocalOnly'};
-        const data=draft?await api('save_draft',{name:draft.name,expected_modified:draft.modified,value:payload}):await api('create',{value:payload,request_id:request,base});this.detail(data);if(frappe.get_route()[1]!==data.rule.name)this.go(data.rule.name);
+        const data=draft?await api('save_draft',{name:draft.name,expected_modified:draft.modified,value:payload}):await api('create',{value:payload,request_id:request,base});
+        if(frappe.get_route()[1]!==data.rule.name)this.go(data.rule.name);else this.detail(data);
       }),true));
     }
     detail(data){
