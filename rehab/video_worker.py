@@ -15,7 +15,7 @@ from rehab.patient_portal_rules import digest
 
 
 def temporary_root():
-    private=Path(frappe.get_site_path('private','files')).resolve();root=private/'rehab-video-jobs'
+    private=Path(frappe.get_site_path('private')).resolve();root=private/'rehab-video-jobs'
     if root.is_symlink() or root.resolve().parent!=private:raise RenderError('invalid_local_path')
     root.mkdir(mode=0o700,parents=True,exist_ok=True);root.chmod(0o700);return root
 
@@ -90,6 +90,9 @@ def publish(name,token,output,info):
         with operation('asset'):
             f=frappe.get_doc(dict(doctype='File',file_name='rehab-discipline-'+a.name+'.mp4',owner='Administrator',is_private=1,file_url=ENDPOINT+a.name,file_size=values['byte_size'],attached_to_doctype=ASSET,attached_to_name=a.name,attached_to_field='file')).insert(ignore_permissions=True)
         a.reload();a.update({**values,'status':'Ready','file':f.name});asset_save(a,'asset')
+    if get_datetime(d.lease_until)<now_datetime():raise RenderError('interrupted')
+    with fresh_authority():_,_,_,unchanged=current(d,True,True)
+    if not unchanged:raise RenderError('source_changed')
     # File, asset and completion are one transaction. The reserved path was
     # committed at claim time so an interrupted final write remains recoverable.
     d.update(dict(status='Ready',progress=1000,output_asset=a.name,output_ms=info['duration_ms'],output_sha256=values['sha256'],output_bytes=values['byte_size'],finished_at=now_datetime(),lease_until=None,error_code=''));save(d,'finish');event(d,'Ready','实际成片已通过字节、编码、画幅和时长检查；尚未进行成果独立审核。');discipline_event(p,'VideoRendered','视频剪辑已导出为本任务私有素材，须另建成果版本独立审核。',w);frappe.db.commit()
