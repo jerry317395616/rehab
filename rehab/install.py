@@ -50,6 +50,9 @@ def ensure_equipment_indexes():
     # lock unrelated devices' maintenance rows. Native fields/data/perms stay
     # unchanged; add_index is idempotent by index name.
     for doctype, fields, name in (
+        ('Rehab Checkin Station',['company','status'],'rehab_kiosk_company'),
+        ('Rehab Arrival Pass',['created_by','status'],'rehab_arrival_owner'),
+        ('Rehab Checkin Station Event',['reference_doctype','reference_name','creation'],'rehab_kiosk_events'),
         ('Rehab Brand Design',['work','version'],'rehab_brand_versions'),
         ('Rehab Brand Design',['status','name'],'rehab_brand_cleanup'),
         ('Rehab Brand Output',['design','creation'],'rehab_brand_outputs'),
@@ -110,6 +113,9 @@ def ensure_equipment_indexes():
 
 
 def ensure_roles():
+    from rehab.kiosk_rules import ROLE as KIOSK_ROLE
+    if not frappe.db.exists('Role',KIOSK_ROLE):frappe.get_doc(dict(doctype='Role',role_name=KIOSK_ROLE,desk_access=0)).insert(ignore_permissions=True)
+    elif frappe.db.get_value('Role',KIOSK_ROLE,'desk_access'):frappe.throw('签到终端专用角色不得拥有Desk访问权。')
     from rehab.patient_portal_rules import ROLE
     if not frappe.db.exists('Role',ROLE):frappe.get_doc(dict(doctype='Role',role_name=ROLE,desk_access=0)).insert(ignore_permissions=True)
     elif frappe.db.get_value('Role',ROLE,'desk_access'):frappe.throw('康复患者门户角色不得拥有Desk访问权。')

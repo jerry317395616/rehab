@@ -25,7 +25,11 @@
   "policy_json",
   "policy_digest",
   "request_key",
-  "request_digest"
+  "request_digest",
+  "kiosk_pass",
+  "kiosk_station",
+  "processed_by",
+  "patient_consented_at"
  ],
  "fields": [
   {
@@ -70,7 +74,7 @@
    "fieldtype": "Link",
    "read_only": 1,
    "options": "Rehab Visit Code",
-   "reqd": 1,
+   "reqd": 0,
    "unique": 1
   },
   {
@@ -165,6 +169,38 @@
    "fieldtype": "Data",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "kiosk_pass",
+   "label": "本人手机到诊码",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Arrival Pass",
+   "unique": 1
+  },
+  {
+   "fieldname": "kiosk_station",
+   "label": "指定现场终端",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Checkin Station"
+  },
+  {
+   "fieldname": "processed_by",
+   "label": "实际终端账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "patient_consented_at",
+   "label": "本人手机明确同意时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [

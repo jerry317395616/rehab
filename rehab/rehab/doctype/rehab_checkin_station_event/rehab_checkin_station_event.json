@@ -1,0 +1,74 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Checkin Station Event",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "reference_doctype",
+  "reference_name",
+  "company",
+  "actor",
+  "event_time",
+  "action"
+ ],
+ "fields": [
+  {
+   "fieldname": "reference_doctype",
+   "label": "来源类型",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "label": "原始编号",
+   "fieldtype": "Dynamic Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "reference_doctype",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "事件",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Registered\nRevoked\nIssued\nReplaced\nCancelled\nRedeemed",
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

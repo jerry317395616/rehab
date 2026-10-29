@@ -35,6 +35,7 @@
   {"label": "质控取数与资源", "type": "Link", "link_type": "Page", "link_to": "rehab-quality-data", "child": 0, "is_default_module": 1},
   {"label": "患者服务与授权", "type": "Link", "link_type": "Page", "link_to": "rehab-patient-services", "child": 0, "is_default_module": 1},
   {"label": "就诊签到与服务评价", "type": "Link", "link_type": "Page", "link_to": "rehab-service-experience", "child": 0, "is_default_module": 1},
+  {"label": "现场签到终端", "type": "Link", "link_type": "Page", "link_to": "rehab-checkin-stations", "child": 0, "is_default_module": 1},
   {"label": "医保目录与资质核验", "type": "Link", "link_type": "Page", "link_to": "rehab-insurance", "child": 0, "is_default_module": 1},
   {"label": "医保适用与患者分类", "type": "Link", "link_type": "Page", "link_to": "rehab-insurance-cases", "child": 0, "is_default_module": 1},
   {"label": "医保证据审计", "type": "Link", "link_type": "Page", "link_to": "rehab-insurance-audit", "child": 0, "is_default_module": 1},

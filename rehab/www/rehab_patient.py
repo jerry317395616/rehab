@@ -2,7 +2,7 @@ import hashlib
 from pathlib import Path
 
 no_cache=1
-PORTAL_ASSETS=('css/patient_portal.css','js/patient_actions.js','js/patient_portal.js','js/patient_message_ui.js',
+PORTAL_ASSETS=('js/arrival_pass.js','css/patient_portal.css','js/patient_actions.js','js/patient_portal.js','js/patient_message_ui.js',
                'css/consent.css','js/consent_document.js','js/consent_patient.js',
                'css/assistant.css','js/assistant_ui.js','js/assistant_widget.js')
 

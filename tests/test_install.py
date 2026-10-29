@@ -103,7 +103,8 @@ class InstallationTests(unittest.TestCase):
 
     def test_before_install_creates_roles_only(self):
         self.installer.before_install()
-        self.assertEqual(set(self.roles), set(self.installer.REHAB_ROLES)|{self.installer.DISPLAY_ROLE,'Rehab Patient Portal'})
+        self.assertEqual(set(self.roles), set(self.installer.REHAB_ROLES)|{self.installer.DISPLAY_ROLE,'Rehab Patient Portal','Rehab Checkin Terminal'})
+        self.assertEqual(self.roles['Rehab Checkin Terminal']['desk_access'],0)
         self.assertEqual(self.roles['Rehab Patient Portal']['desk_access'],0)
         self.assertEqual(self.fields, {})
         self.assertEqual(self.permission_calls, [])
@@ -112,7 +113,7 @@ class InstallationTests(unittest.TestCase):
         self.installer.after_install()
         first = (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates))
         self.installer.after_migrate()
-        self.assertEqual(first, (8, 30, 2, 30))
+        self.assertEqual(first, (9, 30, 2, 30))
         self.assertEqual(first, (len(self.role_inserts), len(self.permission_calls), len(self.field_batches), len(self.permission_updates)))
         self.assertEqual(len(self.fields), 5)
 
@@ -120,6 +121,16 @@ class InstallationTests(unittest.TestCase):
         self.installer.after_install()
         self.assertEqual(self.roles['Rehab Patient Portal']['desk_access'],0)
         self.assertFalse(any(row[1]=='Rehab Patient Portal' for row in self.permission_calls))
+
+    def test_terminal_role_has_no_desk_or_native_clinical_grants(self):
+        self.installer.after_install()
+        self.assertEqual(self.roles['Rehab Checkin Terminal']['desk_access'],0)
+        self.assertFalse(any(row[1]=='Rehab Checkin Terminal' for row in self.permission_calls))
+
+    def test_existing_terminal_desk_role_conflict_is_not_overwritten(self):
+        self.roles['Rehab Checkin Terminal']={'desk_access':1}
+        with self.assertRaises(ValueError):self.installer.ensure_roles()
+        self.assertEqual(self.roles['Rehab Checkin Terminal'],{'desk_access':1})
 
     def test_conflicting_existing_patient_role_is_not_silently_changed(self):
         self.roles['Rehab Patient Portal']={'desk_access':1}

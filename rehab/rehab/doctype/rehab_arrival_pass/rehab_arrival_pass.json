@@ -1,0 +1,256 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Arrival Pass",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "station",
+  "access",
+  "patient",
+  "company",
+  "treatment_task",
+  "created_by",
+  "issued_at",
+  "expires_at",
+  "status",
+  "nonce",
+  "token_hash",
+  "active_key",
+  "source_json",
+  "station_json",
+  "policy_json",
+  "source_digest",
+  "station_digest",
+  "policy_digest",
+  "redeemed_by",
+  "redeemed_at",
+  "checkin",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "station",
+   "label": "指定现场终端",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Checkin Station",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "access",
+   "label": "本人授权",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Patient Access",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "treatment_task",
+   "label": "当天安排",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Treatment Task",
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "本人确认账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "issued_at",
+   "label": "本人同意及生成时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "label": "到期时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Issued\nRedeemed\nCancelled\nExpired",
+   "reqd": 1
+  },
+  {
+   "fieldname": "nonce",
+   "label": "私有随机源",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "token_hash",
+   "label": "凭据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "本次安排有效码索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "source_json",
+   "label": "原始安排",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "station_json",
+   "label": "原始终端",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "policy_json",
+   "label": "本人明确同意文本",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "安排摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "station_digest",
+   "label": "终端摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "policy_digest",
+   "label": "同意摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "redeemed_by",
+   "label": "实际处理终端账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "redeemed_at",
+   "label": "实际终端登记时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "checkin",
+   "label": "签到事实",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Visit Checkin"
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

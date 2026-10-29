@@ -1,0 +1,174 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Checkin Station",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "title",
+  "company",
+  "kiosk_user",
+  "location",
+  "expires_on",
+  "created_by",
+  "created_at",
+  "status",
+  "active_key",
+  "content_json",
+  "content_digest",
+  "revoked_by",
+  "revoked_at",
+  "revoke_reason",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "终端名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "kiosk_user",
+   "label": "终端专用账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "location",
+   "label": "现场位置",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "expires_on",
+   "label": "明确有效日期",
+   "fieldtype": "Date",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "登记管理人员",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_at",
+   "label": "登记时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Active\nRevoked",
+   "reqd": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "有效专用账号索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "content_json",
+   "label": "固定配置",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "配置摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "revoked_by",
+   "label": "停用人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "revoked_at",
+   "label": "停用时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "revoke_reason",
+   "label": "停用依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

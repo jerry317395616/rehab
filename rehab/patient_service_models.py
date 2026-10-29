@@ -68,6 +68,13 @@ class PatientServiceDocument(Document):
             if (self.active_key or None) != expected:
                 frappe.throw('有效就诊码键不一致。')
             return
+        if self.doctype == CHECKIN:
+            if self.get('kiosk_pass'):
+                from rehab.kiosk_models import validate_checkin
+                validate_checkin(self,old)
+                return
+            if self.get('kiosk_station') or self.get('processed_by') or self.get('patient_consented_at'):
+                frappe.throw('医院就诊码签到不能混入终端代办来源。')
         policy = VISIT_POLICY if self.doctype == CHECKIN else FEEDBACK_POLICY
         if self.policy_json != canonical(policy) or self.policy_digest != digest(policy):
             frappe.throw('本次本人同意文本摘要不一致。')

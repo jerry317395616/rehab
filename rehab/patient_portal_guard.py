@@ -3,6 +3,8 @@ import frappe
 from rehab.patient_portal_rules import ROLE,allowed_request
 
 def home_page(user):
+    from rehab.kiosk_guard import enrolled
+    if enrolled(user):return '/rehab-kiosk'
     if user not in ('Guest','Administrator') and ROLE in frappe.get_roles(user):return '/rehab-patient'
     # Preserve an existing application's homepage hook for every other identity.
     own='rehab.patient_portal_guard.home_page'
@@ -38,7 +40,7 @@ def no_cache(response,request):
     path = request.path
     routes = ('/api/method/rehab.', '/api/v1/method/rehab.', '/api/v2/method/rehab.')
     command = str((getattr(frappe.local, 'form_dict', None) or {}).get('cmd') or '')
-    if path in ('/rehab-patient', '/rehab-live') or path.startswith(routes) or command.startswith('rehab.'):
+    if path in ('/rehab-patient', '/rehab-live','/rehab-kiosk') or path.startswith(routes) or command.startswith('rehab.'):
         response.headers['Cache-Control']='private, no-store'
         response.headers['Pragma']='no-cache'
         response.headers.add('Vary','Cookie, Authorization')
