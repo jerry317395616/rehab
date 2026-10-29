@@ -238,6 +238,31 @@ def run(args):
                 report.update(frozen_business_tables_matched=len(baseline['tables']),frozen_business_rows_matched=row_count,accounts_roles_and_assignments_matched=True)
         assets={}
         for kind in ('public','private'):assets[kind]=restore_files(inputs[kind],data/'restored'/kind/'files',args.max_bytes)
+        physical=hashed=custom=0
+        from rehab.recovery_rules import member_path
+        from urllib.parse import unquote
+        with connection.cursor() as c:
+            c.execute('SELECT file_url,content_hash,is_folder FROM `tabFile`')
+            for row in c.fetchall():
+                if row['is_folder']:continue
+                url=row['file_url'] or '';kind=prefix=None
+                for k,prefix_value in (('private','/private/files/'),('public','/files/')):
+                    if url.startswith(prefix_value):kind,prefix=k,prefix_value;break
+                if not kind:
+                    if url.startswith('/api/method/rehab.'):custom+=1
+                    continue
+                relative=member_path(url[len(prefix):]);base=data/'restored'/kind/'files';path=base/relative
+                if not path.is_file():path=base/member_path(unquote(relative))
+                if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(base.resolve()):raise RuntimeError('A registered attachment is missing from the restored files')
+                physical+=1
+                expected=row['content_hash'] or ''
+                if re.fullmatch('[0-9a-f]{32}',expected):
+                    h=hashlib.md5(usedforsecurity=False)
+                    with path.open('rb') as inp:
+                        for block in iter(lambda:inp.read(1024*1024),b''):h.update(block)
+                    if h.hexdigest()!=expected:raise RuntimeError('A restored attachment differs from the database file hash')
+                    hashed+=1
+        report.update(registered_physical_files_found=physical,registered_native_file_hashes_matched=hashed,custom_api_file_references_requiring_application_smoke_test=custom)
         recovered_config=data/'restored/site_config.original.private.json';recovered_config.write_bytes(inputs['configuration'].read_bytes());recovered_config.chmod(0o600)
         if sha(recovered_config)!=sha(inputs['configuration']):raise RuntimeError('Original configuration bytes did not recover exactly')
         manifest_entries(manifest,bench/'sites'/args.site/'private/backups')
