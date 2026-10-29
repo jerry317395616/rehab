@@ -1,6 +1,21 @@
 (() => {
   if(window.RehabSchedulingLimits)return;
-  const C=window.rehab_clinical,{el,button,field,linkField,notice,panel,pairs,table,errorMessage}=C;
+  const C=window.rehab_clinical,{el,button,field,linkField:nativeLinkField,notice,panel,pairs,table,errorMessage}=C;
+  const linkField=(label,doctype,value='')=>{
+    const f=nativeLinkField(label,doctype,value);let selected=null;
+    // Native Link formats an account as its display name asynchronously.
+    // Retain the selected source identity until the user actually changes it;
+    // a fast blur must never submit the display name as the account identifier.
+    f.control.$input.on('input',()=>selected=null);
+    f.control.$input.on('awesomplete-select',event=>{
+      const item=f.control.awesomplete?.get_item?.(event.originalEvent?.text?.value);
+      if(item&&typeof item.value==='string'&&!item.action&&!item.value.includes('__link_option'))selected={id:item.value,label:f.control.get_translated(item.label||item.value)};
+    });
+    const get=f.get;f.get=()=>{
+      const visible=f.control.get_label_value();
+      return selected&&(visible===selected.id||visible===selected.label)?selected.id:get();
+    };return f;
+  };
   const api=(name,args={})=>C.api('rehab.cross_order_api.'+name,args);
   const labels={Draft:'草稿','Pending Review':'待独立审核',Published:'已审核发布',Rejected:'已退回',Withdrawn:'已停止'};
   const f=(label,type,value='',options)=>field(label,{type,value,options});
