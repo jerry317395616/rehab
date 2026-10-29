@@ -79,15 +79,17 @@ def publish(name,token,output,info):
     if not d.lease_until or get_datetime(d.lease_until)<now_datetime():raise RenderError('interrupted')
     with fresh_authority():value,_,_,unchanged=current(d,True,True)
     if not unchanged:raise RenderError('source_changed')
-    if frappe.db.count(ASSET,{'work':w.name})>=100:raise RenderError('asset_capacity')
+    if len(frappe.db.sql('select name from `tabRehab Discipline Asset` where work=%s limit 101 for update nowait',(w.name,)))>=100:raise RenderError('asset_capacity')
     raw=Path(output).read_bytes()
     if len(raw)>maximum():raise RenderError('output_too_large')
     data,values=inspect(raw,'render.mp4')
-    a=frappe.get_doc(dict(doctype=ASSET,company=p.company,project=p.name,work=w.name,title=value['title']+'.mp4',created_by=frappe.session.user,status='Uploading',rights_basis=value['rights_basis'],rights_note=value['rights_note'],no_patient_information=1,request_key=digest(['video-render-asset',d.name]),request_digest=digest([d.content_digest,d.source_digest,d.attempt_key])))
-    asset_save(a,'asset');values=store(data,values,storage=lambda ignored:storage_path(d.reserved_output_key))
-    with operation('asset'):
-        f=frappe.get_doc(dict(doctype='File',file_name='rehab-discipline-'+a.name+'.mp4',owner='Administrator',is_private=1,file_url=ENDPOINT+a.name,file_size=values['byte_size'],attached_to_doctype=ASSET,attached_to_name=a.name,attached_to_field='file')).insert(ignore_permissions=True)
-    a.reload();a.update({**values,'status':'Ready','file':f.name});asset_save(a,'asset')
+    a=frappe.get_doc(dict(doctype=ASSET,company=p.company,project=p.name,work=w.name,title=value['title']+'.mp4',created_by=frappe.session.user,status='Uploading',rights_basis=value['rights_basis'],rights_note=value['rights_note'],no_patient_information=1,request_key=digest(['video-render-asset',d.name]),request_digest=digest([d.content_digest,d.source_digest,d.attempt_key]),derived_video_edit=d.name))
+    from rehab.video_edit_sources import generated
+    with generated(d):
+        asset_save(a,'asset');values=store(data,values,storage=lambda ignored:storage_path(d.reserved_output_key))
+        with operation('asset'):
+            f=frappe.get_doc(dict(doctype='File',file_name='rehab-discipline-'+a.name+'.mp4',owner='Administrator',is_private=1,file_url=ENDPOINT+a.name,file_size=values['byte_size'],attached_to_doctype=ASSET,attached_to_name=a.name,attached_to_field='file')).insert(ignore_permissions=True)
+        a.reload();a.update({**values,'status':'Ready','file':f.name});asset_save(a,'asset')
     # File, asset and completion are one transaction. The reserved path was
     # committed at claim time so an interrupted final write remains recoverable.
     d.update(dict(status='Ready',progress=1000,output_asset=a.name,output_ms=info['duration_ms'],output_sha256=values['sha256'],output_bytes=values['byte_size'],finished_at=now_datetime(),lease_until=None,error_code=''));save(d,'finish');event(d,'Ready','实际成片已通过字节、编码、画幅和时长检查；尚未进行成果独立审核。');discipline_event(p,'VideoRendered','视频剪辑已导出为本任务私有素材，须另建成果版本独立审核。',w);frappe.db.commit()

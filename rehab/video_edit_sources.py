@@ -17,6 +17,7 @@ from rehab.patient_portal_rules import text,digest
 
 TRAIL=ContextVar('rehab_video_source_trail',default=())
 BUDGET=ContextVar('rehab_video_source_budget',default=None)
+GENERATED=ContextVar('rehab_generated_video_asset',default=None)
 FIELDS={'name','company','project','work','title','version','base_edit','status','created_by','content_json','content_digest','source_json','source_digest','state_digest','queued_by','queued_at','started_at','finished_at','progress','cancel_requested','output_asset','output_ms','error_code','modified'}
 
 
@@ -107,12 +108,20 @@ def read(name,write=False,verify_bytes=False):
 
 def derivative_guard(a,verify_bytes=False):
     if not frappe.db.table_exists(EDIT):return
-    with bounded() as budget:return _derivative_guard(a,budget,verify_bytes)
+    columns=('company','project','work','status','derived_video_edit','sha256','byte_size','storage_key','mime_type','extension','media_kind','width','height','duration','rights_basis','rights_note','no_patient_information','file')
+    rows=frappe.db.sql('select '+','.join(columns)+' from `tabRehab Discipline Asset` where name=%s lock in share mode',(a.name,),as_dict=True)
+    if len(rows)!=1 or any((Decimal(str(rows[0].get(k) or 0))!=Decimal(str(a.get(k) or 0))) if k=='duration' else str(rows[0].get(k) or '')!=str(a.get(k) or '') for k in columns):frappe.throw('视频素材当前登记与所读来源不一致，请刷新核对。')
+    with fresh_authority():
+        w,p=read_work(a.work);access_fields(ASSET)
+        if (a.company,a.project)!=(p.company,p.name) or a.status!='Ready':deny()
+        with bounded() as budget:return _derivative_guard(a,budget,verify_bytes)
 
 
 def _derivative_guard(a,budget,verify_bytes):
     names=frappe.db.sql('select name from `tabRehab Video Edit` where output_asset=%s limit 2',(a.name,))
-    if not names:return
+    parent=a.get('derived_video_edit')
+    if not names and not parent:return
+    if not parent or not names or names[0][0]!=parent:frappe.throw('成片与原导出版本的双向关联不一致。')
     if len(names)!=1:frappe.throw('成片处理来源不唯一，须先核对。')
     name=names[0][0];trail=TRAIL.get()
     if name in trail or len(trail)>=5:frappe.throw('视频派生来源循环或超过5层，须缩小来源范围。')
@@ -138,3 +147,18 @@ def _derivative_guard(a,budget,verify_bytes):
         if verify_bytes:bytes_checked(a,False)
         budget['derived'].add(marker)
     finally:TRAIL.reset(token)
+
+
+@contextmanager
+def generated(d):
+    token=GENERATED.set((d.name,d.attempt_key))
+    try:yield
+    finally:GENERATED.reset(token)
+
+
+def validate_generated_asset(a):
+    d=frappe.get_doc(EDIT,a.derived_video_edit);value,_=validate_record(d)
+    if GENERATED.get()!=(d.name,d.attempt_key) or d.status!='Running' or d.cancel_requested or d.queued_by!=frappe.session.user or (d.company,d.project,d.work)!=(a.company,a.project,a.work):deny('派生成片只能由实际导出过程登记。')
+    if a.status=='Ready':
+        from rehab.video_edit_rules import CANVASES
+        if a.storage_key!=d.reserved_output_key or (a.mime_type,a.extension,a.media_kind)!=('video/mp4','mp4','Video') or (a.width,a.height)!=CANVASES[value['canvas']] or not a.no_patient_information or (a.rights_basis,a.rights_note)!=(value['rights_basis'],value['rights_note']):frappe.throw('生成素材与已领取视频版本的编码、画幅或权属不一致。')

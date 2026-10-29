@@ -1,6 +1,8 @@
 """Team-authorized, immutable video timelines and explicit render requests."""
 import hashlib,json
+from functools import wraps
 import frappe
+from frappe.exceptions import QueryDeadlockError,QueryTimeoutError
 from frappe.utils import now_datetime
 from rehab.video_edit_rules import EDIT,EVENT,normalize,CANVASES,total_ms
 from rehab.video_edit_models import operation,seal,validate_record
@@ -10,7 +12,15 @@ from rehab.knowledge_api import fresh_authority
 from rehab.patient_portal_rules import canonical,digest,text,page
 from rehab.protocol_api import actor_lock,checked,request_key,version
 from rehab.screening_api import atomic
-from rehab.scheduling_writes import controlled_write
+
+
+def controlled_write(fn):
+    @wraps(fn)
+    def wrapped(*args,**kwargs):
+        try:return fn(*args,**kwargs)
+        except (QueryDeadlockError,QueryTimeoutError):
+            frappe.db.rollback();frappe.throw('视频来源正在由其他操作更新，本次操作未保存。请刷新后重试。')
+    return wrapped
 
 
 def queue_name(site=None):return 'rehab-video-'+hashlib.sha256((site or frappe.local.site).encode()).hexdigest()[:12]
@@ -80,11 +90,11 @@ def create_edit(work_name,content,request_id,base_edit=None):
     if base_edit:
         base,*_=read(base_edit)
         if base.work!=w.name:frappe.throw('复制的视频版本必须属于当前任务。')
-    key=request_key('video-edit',request_id);fingerprint=digest([w.name,value,base_edit or '']);old=frappe.db.get_value(EDIT,{'request_key':key},['name','request_digest'],as_dict=True)
+    key=request_key('video-edit',request_id);fingerprint=digest([w.name,value,base_edit or '']);rows=frappe.db.sql('select name,request_digest from `tabRehab Video Edit` where request_key=%s limit 1 for update nowait',(key,),as_dict=True);old=rows[0] if rows else None
     if old:
         if old.request_digest!=fingerprint:frappe.throw('同一保存请求不能更换视频内容。')
         return dict(**get_edit(old.name),reused=True)
-    number=int(frappe.db.sql('select max(version) from `tabRehab Video Edit` where work=%s',(w.name,))[0][0] or 0)+1
+    rows=frappe.db.sql('select version from `tabRehab Video Edit` where work=%s order by version desc limit 1 for update nowait',(w.name,));number=int(rows[0][0] if rows else 0)+1
     if number>500:frappe.throw('本任务已达到500个完整视频版本，请分期建立新运营任务。')
     d=save(frappe.get_doc(dict(doctype=EDIT,company=p.company,project=p.name,work=w.name,title=value['title'],version=number,version_key=digest([w.name,number]),base_edit=base_edit,status='Draft',created_by=frappe.session.user,content_json=canonical(value),content_digest=digest(value),source_json=canonical(frozen),source_digest=digest(frozen),request_key=key,request_digest=fingerprint,error_code='')),'create');event(d,'Created','保存不可覆盖的明确视频剪辑版本。')
     return dict(**dto(d,value,w,p,True),reused=False)
@@ -105,9 +115,10 @@ def queue_export(name,expected_modified):
     if d.status!='Draft':frappe.throw('只有尚未排队的视频版本可以开始导出。')
     with fresh_authority():value,_,_,unchanged=current(d,True,True)
     if not unchanged:frappe.throw('任务要求或素材依据已变化，请另存当前来源的新版本。')
-    if frappe.db.count(EDIT,dict(company=d.company,status=['in',['Queued','Running']]))>=8:frappe.throw('本机构已有8个排队或处理中的导出，请等待完成后再提交。')
-    if frappe.db.count(EDIT,dict(work=d.work,status=['in',['Queued','Running']])):frappe.throw('本任务已有正在导出的版本，请等待完成或先取消。')
-    if frappe.db.count('Rehab Discipline Asset',{'work':w.name})>=100:frappe.throw('本任务已达到100份素材上限，请分期建立新任务。')
+    pending=frappe.db.sql("select name,work from `tabRehab Video Edit` where company=%s and status in ('Queued','Running') order by name limit 9 for update nowait",(d.company,),as_dict=True)
+    if len(pending)>=8:frappe.throw('本机构已有8个排队或处理中的导出，请等待完成后再提交。')
+    if any(row.work==d.work for row in pending):frappe.throw('本任务已有正在导出的版本，请等待完成或先取消。')
+    if len(frappe.db.sql('select name from `tabRehab Discipline Asset` where work=%s limit 101 for update nowait',(w.name,)))>=100:frappe.throw('本任务已达到100份素材上限，请分期建立新任务。')
     d.update(dict(status='Queued',queued_by=frappe.session.user,queued_at=now_datetime()));save(d,'queue');event(d,'Queued','显式申请后台导出，成片仍须另建成果版本独立审核。')
     frappe.db.after_commit.add(lambda:enqueue_pending(d.name));return dto(d,value,w,p,True)
 

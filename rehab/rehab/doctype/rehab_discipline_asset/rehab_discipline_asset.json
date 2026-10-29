@@ -28,7 +28,8 @@
   "media_kind",
   "width",
   "height",
-  "duration"
+  "duration",
+  "derived_video_edit"
  ],
  "fields": [
   {
@@ -175,6 +176,15 @@
    "label": "duration",
    "fieldtype": "Float",
    "read_only": 1
+  },
+  {
+   "fieldname": "derived_video_edit",
+   "label": "视频剪辑来源版本",
+   "fieldtype": "Link",
+   "options": "Rehab Video Edit",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1
   }
  ],
  "permissions": []

@@ -14,6 +14,9 @@ class DisciplineDocument(Document):
 
     def validate(self):
         self.allowed();old=self.get_doc_before_save();action=OPERATION.get()
+        if self.doctype==ASSET and self.get('derived_video_edit'):
+            from rehab.video_edit_sources import validate_generated_asset
+            validate_generated_asset(self)
         if self.doctype in (PROJECT,WORK,REVISION):
             fn={PROJECT:project,WORK:work,REVISION:revision}[self.doctype];v=fn(self.content_json)
             if self.content_json!=canonical(v) or self.content_digest!=digest(v):frappe.throw('运营正文摘要不一致。')
