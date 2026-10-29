@@ -8,6 +8,7 @@
     // a fast blur must never submit the display name as the account identifier.
     f.control.$input.on('input',()=>selected=null);
     f.control.$input.on('awesomplete-select',event=>{
+      selected=null;
       const item=f.control.awesomplete?.get_item?.(event.originalEvent?.text?.value);
       if(item&&typeof item.value==='string'&&!item.action&&!item.value.includes('__link_option'))selected={id:item.value,label:f.control.get_translated(item.label||item.value)};
     });
