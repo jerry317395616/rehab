@@ -59,13 +59,19 @@ def after_request(response, request):
     users = referenced_users(data["message"])
     if not users:
         return
-    # The originating API has already enforced source-record visibility. Resolve only
-    # identities in that result; expose no directory, email field, roles or contacts.
-    names = {}
     ordered = sorted(users)
-    for start in range(0, len(ordered), 500):
-        for row in frappe.get_all("User", filters={"name": ["in", ordered[start:start + 500]]},
-                                  fields=["name", "full_name"], limit_page_length=500):
-            names[row.name] = row.full_name or ""
+    if method.startswith("rehab.knowledge_api."):
+        # Knowledge responses must not recover restricted User fields through
+        # this presentation hook or retain an older authorized name in the UI.
+        from rehab.knowledge_sources import authorized_user_names
+        names = authorized_user_names(ordered)
+        data["_rehab_user_name_ids"] = ordered
+    else:
+        # Other Rehab APIs retain their existing minimal identity policy.
+        names = {}
+        for start in range(0, len(ordered), 500):
+            for row in frappe.get_all("User", filters={"name": ["in", ordered[start:start + 500]]},
+                                      fields=["name", "full_name"], limit_page_length=500):
+                names[row.name] = row.full_name or ""
     data["_rehab_user_names"] = names
     response.set_data(frappe.as_json(data))

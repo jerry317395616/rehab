@@ -16,6 +16,8 @@ from rehab.knowledge_permissions import staff,reviewer,permission,public_article
 from rehab.knowledge_media import inspect,store,maximum,storage_path,ENDPOINT
 from rehab.permissions import is_manager
 from rehab.scheduling_writes import controlled_write
+from rehab import knowledge_sources as sources
+from rehab.read_projection import read_view
 
 FIELDS=('name','title','company','family','version','status','audience','category','impairment','public_access','review_due_on','content_digest',
  'created_by','last_edited_by','last_edited_at','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','published_at','withdrawn_by','withdrawn_at','withdraw_reason','modified')
@@ -73,6 +75,8 @@ def checked(fn,*args,**kwargs):
 
 def can_write(doc=None):
     access()
+    try:sources.require_fields(ARTICLE,sources.ARTICLE_SCOPE|sources.CONTENT_FIELDS|sources.REVIEW_FIELDS)
+    except frappe.PermissionError:return False
     return bool((is_manager() or set(frappe.get_roles()).intersection({'Rehab Physician','Rehab Therapist','Rehab Nurse','Rehab Clinical Reviewer'})) and
                 (doc is None or doc.created_by==frappe.session.user or is_manager()))
 
@@ -81,8 +85,7 @@ def read(dt,name,lock=False):
     access();name=checked(text,name,'知识编号',140)
     if lock:frappe.db.sql(f'select name from `tab{dt}` where name=%s for update nowait',(name,))
     doc=frappe.get_doc(dt,name,for_update=lock);doc.check_permission('read')
-    if not permission(doc,'read'):deny()
-    return doc
+    return sources.row(doc)
 
 
 def save(doc,action):
@@ -112,17 +115,19 @@ def family_lock(doc):
 
 
 def event(doc,action,reason='',before=None):
+    sources.require_fields(EVENT,sources.EVENT_FIELDS)
     save(frappe.get_doc(dict(doctype=EVENT,article=doc.name,action=action,actor=frappe.session.user,event_time=now_datetime(),reason=reason,
         before_status=before,after_status=doc.status,content_digest=doc.content_digest)),'event')
 
 
 def assign_content(doc,value):
+    sources.require_fields(ARTICLE,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS|sources.ARTICLE_SCOPE);sources.links_allowed()
     value=checked(normalize,value)
     doc.update({key:value[key] for key in ('title','audience','category','impairment','public_access','review_due_on')})
     doc.content_json=canonical(value);doc.content_digest=digest(value);doc.search_text=plain(value)
     doc.set('media',[])
     for name in media_names(value):
-        media=read(MEDIA,name)
+        media=sources.row(read(MEDIA,name),set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
         if media.status!='Ready' or media.company!=doc.company or media.family!=doc.family:frappe.throw('只能使用本知识系列的完整素材。')
         if value['public_access'] and media.contains_patient_information!='No':frappe.throw('公开宣教不能包含可识别患者资料。')
         doc.append('media',dict(media=name,sha256=media.sha256))
@@ -136,14 +141,16 @@ def public_media_values(doc):
 
 
 def article_result(doc):
+    sources.row(doc,set(FIELDS)|sources.CONTENT_FIELDS|sources.REVIEW_FIELDS);sources.links_allowed()
+    content=sources.content(doc)
     medias=[]
     for item in doc.media:
-        media=read(MEDIA,item.media)
+        media=sources.row(read(MEDIA,item.media),set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
         if media.sha256!=item.sha256:frappe.throw('知识素材摘要不一致。')
         medias.append({**{key:media.get(key) for key in MEDIA_FIELDS},'url':ENDPOINT+media.name})
-    history=frappe.get_list(EVENT,filters={'article':doc.name},fields=['action','actor','event_time','reason','before_status','after_status'],order_by='creation desc,name desc',limit_page_length=51)
+    history=event_rows(doc)
     history_more=len(history)>50;history=list(reversed(history[:50]))
-    return {'article':{key:doc.get(key) for key in FIELDS},'content':json.loads(doc.content_json),'media':medias,'history':history,'history_has_earlier':history_more,
+    return {'article':{key:doc.get(key) for key in FIELDS},'content':content,'media':medias,'history':history,'history_has_earlier':history_more,
         'can_edit':doc.status=='Draft' and can_write(doc),'can_copy':can_write() and (doc.status in ('Published','Superseded','Withdrawn') or can_write(doc)),
         'can_review':doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
         'can_withdraw':doc.status=='Published' and (is_manager() or doc.created_by==frappe.session.user or doc.reviewed_by==frappe.session.user),
@@ -151,13 +158,10 @@ def article_result(doc):
 
 
 @frappe.whitelist()
-def get_options(company=None):
-    access();people=[]
-    if company:
-        if not _visible_link('Company',company):deny()
-        for user in frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],limit_page_length=5000):
-            if user.name!=frappe.session.user and reviewer(user.name) and _visible_link('Company',company,user.name):people.append(user)
-    return {'can_create':can_write(),'reviewers':people,'max_file_bytes':maximum(),'media_types':['PNG','JPEG','WebP','MP4 (H.264)','WebM','PDF'],
+@read_view
+def get_options(company=None,reviewer_page=1,reviewer_search=''):
+    access();page=page_number(reviewer_page);term=checked(text,reviewer_search,'审核人关键词',100,False)
+    return {'can_create':can_write(),**sources.reviewer_rows(company,page,term),'max_file_bytes':maximum(),'media_types':['PNG','JPEG','WebP','MP4 (H.264)','WebM','PDF'],
         'public_url':'/rehab-education','server_date':today(),'self':frappe.session.user,'ocr_available':ocr_available()}
 
 
@@ -174,17 +178,20 @@ def search_filters(audience=None,category=None,impairment=None,status=None,compa
 
 
 @frappe.whitelist()
+@read_view
 def get_catalog(search='',audience=None,category=None,impairment=None,status='Published',company=None,page=1):
     access();page=page_number(page);filters,or_filters=search_filters(audience,category,impairment,status,company,search)
-    rows=frappe.get_list(ARTICLE,filters=filters,or_filters=or_filters,fields=list(FIELDS),order_by='modified desc,name desc',limit_start=(page-1)*20,limit_page_length=21)
-    counters={}
-    for audience in ('Professional','Education'):
-        count_filters={'audience':audience,'status':'Published','review_due_on':['>=',today()]}
-        if company:count_filters['company']=company
-        result=frappe.get_list(ARTICLE,filters=count_filters,
-            fields=[{'COUNT':'name','as':'total'}],order_by=None,limit_page_length=1)
-        counters[audience]=int(result[0].total) if result else 0
-    return {'articles':rows[:20],'page':page,'has_more':len(rows)>20,'valid_published_counts':counters,'can_create':can_write()}
+    if company and not _visible_link('Company',company):deny()
+    try:docs=sources.visible(ARTICLE,FIELDS,filters,or_filters)
+    except OverflowError as e:frappe.throw(str(e))
+    start=(page-1)*20;rows=[{k:d.get(k) for k in FIELDS} for d in docs[start:start+20]]
+    counters={kind:None for kind in ('Professional','Education')};counts_available=False;counts_reason=''
+    try:
+        candidates=sources.visible(ARTICLE,sources.COUNT_FIELDS,{'status':'Published','review_due_on':['>=',today()],**({'company':company} if company else {})})
+        counters={kind:sum(d.audience==kind and sources.published(d) for d in candidates) for kind in counters};counts_available=True
+    except frappe.PermissionError:counts_reason='当前原生字段或来源权限不足，无法核定有效发布数量；未知数量不显示为零。'
+    except OverflowError as e:counts_reason=str(e)
+    return {'articles':rows,'page':page,'has_more':len(docs)>start+20,'valid_published_counts':counters,'counts_available':counts_available,'counts_reason':counts_reason,'can_create':can_write()}
 
 
 def page_number(value):
@@ -196,29 +203,57 @@ def page_number(value):
 
 
 @frappe.whitelist()
+@read_view
 def get_article(name):
     return article_result(read(ARTICLE,name))
 
 
 @frappe.whitelist()
+@read_view
 def get_materials(name):
-    doc=read(ARTICLE,name)
-    rows=frappe.get_list(MEDIA,filters={'family':doc.family,'status':'Ready'},fields=list(MEDIA_FIELDS),order_by='creation asc',limit_page_length=101)
-    return {'media':[{**row,'url':ENDPOINT+row.name} for row in rows[:100]],'has_more':len(rows)>100}
+    doc=read(ARTICLE,name);sources.row(doc,{'family'})
+    try:docs=sources.visible(MEDIA,set(MEDIA_FIELDS)|sources.MEDIA_BYTES,{'family':doc.family,'status':'Ready'},order='creation asc,name asc')
+    except OverflowError as e:frappe.throw(str(e))
+    if len(docs)>100:frappe.throw('素材系列超过完整范围，请先由管理人员核对；不能截断后使用。')
+    return {'media':[{**{k:d.get(k) for k in MEDIA_FIELDS},'url':ENDPOINT+d.name} for d in docs],'has_more':False}
 
 
 @frappe.whitelist()
+@read_view
 def get_history(name,page=1):
-    doc=read(ARTICLE,name);page=page_number(page)
-    rows=frappe.get_list(EVENT,filters={'article':doc.name},fields=['action','actor','event_time','reason','before_status','after_status'],
-        order_by='creation desc,name desc',limit_start=(page-1)*50,limit_page_length=51)
+    doc=read(ARTICLE,name);page=page_number(page);rows=event_rows(doc,page)
     return {'events':rows[:50],'page':page,'has_more':len(rows)>50}
+
+
+def event_rows(doc,page=1):
+    sources.row(doc,sources.REVIEW_FIELDS);sources.require_fields(EVENT,sources.EVENT_FIELDS)
+    rows=frappe.get_list(EVENT,filters={'article':doc.name},fields=['name'],order_by='creation desc,name desc',limit_start=(page-1)*50,limit_page_length=51)
+    docs=[sources.history_event(frappe.get_doc(EVENT,row.name),doc) for row in rows]
+    return [{k:d.get(k) for k in ('action','actor','event_time','reason','before_status','after_status')} for d in docs]
+
+
+def write_fields(company,reviewing=False,assigned=None,doc=None,withdrawing=False,pending=False):
+    access();sources.require_fields(ARTICLE,sources.ARTICLE_SCOPE|sources.CONTENT_FIELDS|sources.REVIEW_FIELDS)
+    sources.require_fields(EVENT,sources.EVENT_FIELDS);sources.links_allowed()
+    if not _visible_link('Company',company):deny()
+    if reviewing:
+        if not reviewer():deny()
+    elif withdrawing:
+        if doc is None or not (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)):deny()
+    elif not can_write(doc):deny()
+    if doc is not None:
+        if not frappe.has_permission(ARTICLE,'read',doc=doc) or not permission(doc,'read'):deny()
+        # A fresh connection sees the committed source. New Article inserts
+        # are still private to the caller transaction and must not be queried
+        # on that connection; their native row scope is checked before return.
+        if not pending:sources.row(frappe.get_doc(ARTICLE,doc.name),sources.CONTENT_FIELDS|sources.REVIEW_FIELDS)
+    if assigned:sources.assigned_reviewer(assigned,company)
 
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
 def create_article(company,content,request_id,copy_from=None):
-    access()
+    access();write_fields(company)
     if not can_write() or not _visible_link('Company',company):deny()
     value=checked(normalize,content);key=request('create',request_id);payload=digest([company,value,copy_from]);actor_lock()
     existing=frappe.db.sql(f'select name,request_payload_digest from `tab{ARTICLE}` where request_key=%s for update',(key,),as_dict=True)
@@ -236,27 +271,31 @@ def create_article(company,content,request_id,copy_from=None):
     doc=frappe.get_doc(dict(doctype=ARTICLE,company=company,family=family,version=number,version_key=digest([family,number]),status='Draft',
         created_by=frappe.session.user,last_edited_by=frappe.session.user,last_edited_at=now_datetime(),request_key=key,request_payload_digest=payload))
     assign_content(doc,value);save(doc,'create');event(doc,'created','建立知识草稿')
+    with fresh_authority():write_fields(company,doc=doc,pending=True)
     return {**get_article(doc.name),'reused':False}
 
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
 def update_article(name,expected_modified,content):
-    doc=read(ARTICLE,name,True);version(doc,expected_modified)
+    actor_lock();doc=read(ARTICLE,name,True);write_fields(doc.company,doc=doc);sources.content(doc);version(doc,expected_modified)
     if doc.status!='Draft' or not can_write(doc):deny()
     assign_content(doc,content);doc.update(dict(last_edited_by=frappe.session.user,last_edited_at=now_datetime()));save(doc,'edit');event(doc,'edited','保存知识草稿')
+    with fresh_authority():write_fields(doc.company,doc=doc)
     return get_article(name)
 
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
 def change_article(name,expected_modified,action,reason,assigned_reviewer=None,rights_confirmed=None,clinical_confirmed=None,public_confirmed=None):
-    doc=read(ARTICLE,name);family_lock(doc);doc=read(ARTICLE,name,True);version(doc,expected_modified)
+    actor_lock();doc=read(ARTICLE,name);sources.row(doc,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS);sources.content(doc)
+    sources.require_fields(EVENT,sources.EVENT_FIELDS);family_lock(doc);doc=read(ARTICLE,name,True);version(doc,expected_modified)
     reason=checked(text,reason,'审核或变更说明',2000);previous=doc.status
     if action=='submit':
         if doc.status!='Draft' or not can_write(doc):deny()
-        if not assigned_reviewer or assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not _visible_link('Company',doc.company,assigned_reviewer):
+        if not assigned_reviewer or assigned_reviewer in (doc.created_by,doc.last_edited_by):
             frappe.throw('须指定具有机构权限、不同于作者的启用临床审核人。')
+        sources.assigned_reviewer(assigned_reviewer,doc.company)
         if str(doc.review_due_on)<today():frappe.throw('复审日期已过，不能送审。')
         assign_content_check(doc,json.loads(doc.content_json))
         doc.update(dict(status='In Review',reviewer=assigned_reviewer,submitted_at=now_datetime()));operation='request_review'
@@ -284,24 +323,31 @@ def change_article(name,expected_modified,action,reason,assigned_reviewer=None,r
         doc.update(dict(status='Discarded',withdrawn_by=frappe.session.user,withdrawn_at=now_datetime(),withdraw_reason=reason));operation='discard'
     else:frappe.throw('知识操作无效。')
     save(doc,operation);event(doc,action,reason,previous)
+    with fresh_authority():
+        write_fields(doc.company,reviewing=action in ('publish','return'),withdrawing=action=='withdraw',assigned=assigned_reviewer if action=='submit' else None,doc=doc)
     return get_article(name)
 
 
 def assign_content_check(doc,value):
+    sources.row(doc,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS);sources.links_allowed()
     if digest(checked(normalize,value))!=doc.content_digest:frappe.throw('审核内容摘要不一致。')
     for link in doc.media:
-        item=frappe.get_doc(MEDIA,link.media)
+        item=sources.row(read(MEDIA,link.media),set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
         if item.family!=doc.family or item.company!=doc.company or item.status!='Ready' or item.sha256!=link.sha256:
             frappe.throw('审核素材已变化。')
         if value['public_access'] and item.contains_patient_information!='No':frappe.throw('公开素材不能含可识别患者资料。')
         data=storage_path(item.storage_key).read_bytes()
         if hashlib.sha256(data).hexdigest()!=item.sha256 or len(data)!=item.byte_size:frappe.throw('素材原始字节已变化。')
+        with fresh_authority():
+            current=sources.row(read(MEDIA,item.name),set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
+            if sources.media_identity(current)!=sources.media_identity(item):deny('审核素材的当前来源已变化。')
 
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
 def upload_media(name,expected_modified,rights_basis,rights_note,contains_patient_information,consent_reference,request_id):
-    doc=read(ARTICLE,name,True);version(doc,expected_modified)
+    actor_lock();doc=read(ARTICLE,name,True);write_fields(doc.company,doc=doc);version(doc,expected_modified)
+    sources.require_fields(MEDIA,set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
     if doc.status!='Draft' or not can_write(doc):deny()
     rights_note=checked(text,rights_note,'素材权属依据',2000);consent_reference=checked(text,consent_reference,'患者资料使用授权',2000,False)
     if rights_basis not in ('Original','Permission') or contains_patient_information not in ('Yes','No'):frappe.throw('素材权属或患者资料声明无效。')
@@ -313,17 +359,31 @@ def upload_media(name,expected_modified,rights_basis,rights_note,contains_patien
     existing=frappe.db.sql(f'select name,request_payload_digest from `tab{MEDIA}` where request_key=%s for update',(key,),as_dict=True)
     if existing:
         if existing[0].request_payload_digest!=payload:frappe.throw('相同上传请求不能替换内容。')
-        return {'media':public_media_values(read(MEDIA,existing[0].name)),'reused':True}
+        prior=sources.row(read(MEDIA,existing[0].name),set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
+        with fresh_authority():
+            write_fields(doc.company,doc=doc)
+            current=sources.row(read(MEDIA,prior.name),set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
+            if sources.media_identity(current)!=sources.media_identity(prior):deny('素材当前来源已变化，请重新读取。')
+        return {'media':public_media_values(prior),'reused':True}
     if frappe.db.count(MEDIA,{'family':doc.family})>=100:frappe.throw('每个知识系列最多保留 100 个素材。')
     data,values=inspect(original,filename)
     item=save(frappe.get_doc(dict(doctype=MEDIA,company=doc.company,family=doc.family,title=filename,created_by=frappe.session.user,status='Uploading',
         rights_basis=rights_basis,rights_note=rights_note,contains_patient_information=contains_patient_information,consent_reference=consent_reference,
         original_sha256=original_sha,request_key=key,request_payload_digest=payload)),'upload')
     values=store(data,values)
+    with fresh_authority():
+        write_fields(doc.company,doc=doc);sources.require_fields(MEDIA,set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
+        current=sources.row(read(ARTICLE,doc.name),sources.CONTENT_FIELDS|sources.REVIEW_FIELDS)
+        version(current,expected_modified)
+        if current.status!='Draft' or not can_write(current):deny()
     with knowledge_operation('upload'):
         file=frappe.get_doc(dict(doctype='File',file_name='rehab-knowledge-'+item.name+'.'+values['extension'],is_private=1,owner='Administrator',
             file_url=ENDPOINT+item.name,file_size=values['byte_size'],attached_to_doctype=MEDIA,attached_to_name=item.name,attached_to_field='file')).insert(ignore_permissions=True)
     item.reload();item.update({**values,'status':'Ready','file':file.name});save(item,'ready');event(doc,'media_uploaded','上传私有素材 '+item.name)
+    sources.row(item,set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
+    with fresh_authority():
+        write_fields(doc.company,doc=doc);sources.require_fields(MEDIA,set(MEDIA_FIELDS)|sources.MEDIA_BYTES)
+        if not frappe.has_permission(MEDIA,'read',doc=item) or not permission(item,'read'):deny()
     return {'media':public_media_values(item),'reused':False}
 
 
@@ -333,14 +393,14 @@ def preview_pdf_text(name, expected_modified, media_name, first_page, last_page,
     from rehab.protocol_permissions import fields_allowed
     if mode not in ('text','ocr'):frappe.throw('PDF 提取方式无效。')
     article_fields={'company','family','status','created_by'}
-    media_fields={'company','family','status','rights_basis','rights_note','contains_patient_information','byte_size','sha256','title','mime_type','media_kind'}
+    media_fields=sources.MEDIA_BYTES|{'rights_basis','rights_note','title'}
     def require_fields():
         if not fields_allowed(ARTICLE,article_fields) or not fields_allowed(MEDIA,media_fields):deny('PDF 来源字段权限不足。')
     if not checked(confirmation,rights_confirmed,'所选页提取及使用授权'):frappe.throw('请先核对所选页允许提取、编辑和用于知识草稿。')
     require_fields()
     doc=read(ARTICLE,name);version(doc,expected_modified)
     if doc.status!='Draft' or not can_write(doc):deny()
-    item=read(MEDIA,media_name)
+    item=sources.row(read(MEDIA,media_name),media_fields);identity=sources.media_identity(item)
     if (item.status!='Ready' or item.family!=doc.family or item.company!=doc.company or
         item.media_kind!='Document' or item.mime_type!='application/pdf' or
         item.rights_basis not in ('Original','Permission') or not (item.rights_note or '').strip() or
@@ -372,9 +432,10 @@ def preview_pdf_text(name, expected_modified, media_name, first_page, last_page,
         require_fields()
         current=read(ARTICLE,name);version(current,expected_modified)
         if current.status!='Draft' or not can_write(current):deny()
-        again=read(MEDIA,media_name)
+        again=sources.row(read(MEDIA,media_name),media_fields)
         if (again.family!=current.family or again.company!=current.company or again.status!='Ready' or
-            any(again.get(key)!=item.get(key) for key in ('sha256','byte_size','title','mime_type','media_kind','rights_basis','rights_note','contains_patient_information'))):deny()
+            sources.media_identity(again)!=identity or
+            any(again.get(key)!=item.get(key) for key in ('title','rights_basis','rights_note'))):deny()
     return {'source':{'name':item.name,'title':item.title,'sha256':item.sha256},**result,'method':mode,
         'note':('扫描识别可能漏字或错字，须逐页核对原文、版权和临床适用性；保存后仍须独立审核。' if mode=='ocr' else
                 ('提取内容需人工核对页码、版权、完整性与临床适用性；扫描页可选择本地 OCR，保存后仍须独立审核。' if ocr_available() else
@@ -385,10 +446,19 @@ def preview_pdf_text(name, expected_modified, media_name, first_page, last_page,
 def media(name):
     name=checked(text,name,'素材编号',140)
     item=frappe.get_doc(MEDIA,name)
-    if not (permission(item,'read') or public_media(name)):deny('素材尚未公开或当前账号没有读取权限。')
+    public_source=None
+    if public_media(name):public_source=sources.public_parent(item)
+    else:sources.row(item,sources.MEDIA_BYTES)
     if item.status!='Ready':deny()
+    identity=sources.media_identity(item)
     data=storage_path(item.storage_key).read_bytes()
     if len(data)!=item.byte_size or hashlib.sha256(data).hexdigest()!=item.sha256:frappe.throw('素材字节校验失败。')
+    with fresh_authority():
+        current=frappe.get_doc(MEDIA,name)
+        if public_source:
+            if sources.public_parent(current)!=public_source:deny('素材当前公开版本已变化，请重新读取。')
+        else:sources.row(current,sources.MEDIA_BYTES)
+        if sources.media_identity(current)!=identity:deny('素材来源已变化，请重新核对。')
     headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Vary':'Cookie, Authorization'}
     disposition='attachment' if item.media_kind=='Document' else 'inline'
     headers['Content-Disposition']=f'{disposition}; filename="{item.name}.{item.extension}"'
@@ -414,14 +484,21 @@ def public_catalog(search='',category=None,page=1):
 @frappe.whitelist(allow_guest=True,methods=['GET'])
 def public_article_detail(name):
     name=checked(text,name,'宣教编号',140);doc=frappe.get_doc(ARTICLE,name)
-    if not public_article(doc):deny('这份宣教尚未公开、已撤回或已到复审日期。')
-    content=json.loads(doc.content_json)
-    if digest(content)!=doc.content_digest:frappe.throw('宣教内容校验失败。')
+    if not public_article(doc) or not sources.published(doc):deny('这份宣教尚未公开、已撤回或已到复审日期。')
+    content=sources.content(doc,False)
     medias=[]
     for link in doc.media:
         item=frappe.get_doc(MEDIA,link.media)
-        if not public_media(item.name) or item.sha256!=link.sha256:deny()
+        source=sources.public_parent(item)
+        if source['name']!=doc.name or item.sha256!=link.sha256:deny()
         medias.append(public_media_values(item))
+    with fresh_authority():
+        current=frappe.get_doc(ARTICLE,name)
+        if not public_article(current) or not sources.published(current) or current.content_digest!=doc.content_digest or str(current.modified)!=str(doc.modified):deny('宣教当前公开版本已变化，请重新读取。')
+        sources.content(current,False)
+        for link in current.media:
+            item=frappe.get_doc(MEDIA,link.media)
+            if sources.public_parent(item)['name']!=name or item.sha256!=link.sha256:deny()
     return {'article':{key:doc.get(key) for key in ('name','title','category','impairment','version','published_at','review_due_on','reviewed_at')},
         'content':{key:content[key] for key in ('summary','blocks','tags')},'references':[{'title':r['title'],'url':r['url']} for r in content['references']],
         'media':medias,'review_status':'已临床审核','individual_prescription':False}
