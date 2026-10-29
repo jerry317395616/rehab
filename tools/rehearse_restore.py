@@ -7,7 +7,7 @@ Only an aggregate, patient-free report remains. No production write connection
 is handed to the dump loader, and no Frappe worker, scheduler or HTTP is started.
 """
 from pathlib import Path
-import argparse,gzip,hashlib,json,os,re,secrets,shutil,stat,subprocess,sys,tarfile,time
+import argparse,gzip,hashlib,json,os,re,secrets,shutil,signal,stat,subprocess,sys,tarfile,time
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from rehab.recovery_rules import digest,identifier,inventory,manifest_entries,quote
 
@@ -28,6 +28,61 @@ def admin(sql):
 def private_json(path,value):
     with path.open('x',encoding='utf-8') as f:
         os.fchmod(f.fileno(),0o600);json.dump(value,f,ensure_ascii=False,indent=2,default=str)
+
+
+def process_start(pid):
+    try:return Path('/proc/'+str(int(pid))+'/stat').read_text().rsplit(') ',1)[1].split()[19]
+    except FileNotFoundError:return None
+
+
+def drop_temporary(database,account):
+    identifier(database)
+    if account!='rr'+database[7:]:raise ValueError('Temporary account does not match the generated database')
+    # Withdraw authentication first, terminate only that unique rehearsal user's
+    # existing connections, then drop only its explicitly generated database.
+    admin("DROP USER IF EXISTS '"+account+"'@'localhost';")
+    ids=admin("SELECT ID FROM information_schema.PROCESSLIST WHERE USER='"+account+"';").splitlines()
+    for raw in ids:
+        if not raw.isdecimal():raise RuntimeError('Unexpected connection identifier')
+        try:admin('KILL CONNECTION '+raw+';')
+        except RuntimeError:
+            if admin("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER='"+account+"' AND ID="+raw+';')!='0':raise
+    admin('DROP DATABASE IF EXISTS '+quote(database)+';')
+    return admin("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='"+database+"'; SELECT COUNT(*) FROM mysql.user WHERE User='"+account+"';").splitlines()==['0','0']
+
+
+def journal_write(root,value):
+    p=root/'journal.json';q=root/'journal.next';private_json(q,value);os.replace(q,p)
+
+
+def cleanup_interrupted(args):
+    if os.getuid()!=0:raise ValueError('Only the local administrator can clean a rehearsal')
+    root=Path(args.cleanup_run)
+    if not root.is_absolute() or root.is_symlink() or not root.resolve().is_relative_to(Path('/root')) or not re.fullmatch('[0-9a-f]{24}',root.name):raise ValueError('An exact private rehearsal directory is required')
+    for p in (root,*[p for p in root.parents if p!=Path('/')]):
+        s=p.lstat()
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o077:raise ValueError('Rehearsal path is not root-owned and private')
+    journal=root/'journal.json';s=journal.lstat()
+    if not stat.S_ISREG(s.st_mode) or s.st_uid!=0 or s.st_mode&0o077:raise ValueError('Untrusted rehearsal journal')
+    j=json.loads(journal.read_text());database=identifier(j['database']);account=j['account']
+    if j['tool']!='rehab.offline-restore.v1' or database==j['source_db'] or account!='rr'+database[7:]:raise ValueError('Rehearsal journal identity mismatch')
+    current=process_start(j['pid'])
+    if current is not None and current==j['process_start']:raise RuntimeError('The original rehearsal process is still live; cleanup is refused')
+    before=source_state(Path(j['bench']),j['site'])
+    if j['state']=='Cleaned':
+        if (root/'data').exists():raise RuntimeError('Unexpected private data appeared after completed cleanup')
+        removed=admin("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='"+database+"'; SELECT COUNT(*) FROM mysql.user WHERE User='"+account+"';").splitlines()==['0','0']
+    elif j['state']=='Allocation planned':removed=drop_temporary(database,account)
+    else:raise ValueError('Journal does not authorize database cleanup')
+    data=root/'data'
+    if data.exists():
+        if data.is_symlink() or data.resolve().parent!=root.resolve():raise ValueError('Unexpected private cleanup path')
+        shutil.rmtree(data)
+    preserved=source_state(Path(j['bench']),j['site'])==before
+    if not removed or not preserved:raise RuntimeError('Interrupted-run cleanup could not be fully verified')
+    j['state']='Cleaned';journal_write(root,j)
+    result=dict(passed=True,interrupted_rehearsal_cleanup_verified=True,temporary_database_and_account_removed=removed,restored_patient_bytes_and_temporary_credentials_removed=not data.exists(),production_test_common_configs_and_existing_services_preserved=preserved)
+    path=root/('cleanup-'+secrets.token_hex(6)+'.json');private_json(path,result);print(json.dumps(dict(report=str(path),passed=True)),flush=True)
 
 
 def source_state(bench,site):
@@ -80,7 +135,7 @@ def run(args):
         s=p.lstat()
         if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or s.st_mode&0o077:raise ValueError('All private work-root ancestors must be root-owned and private')
     run_root=work_root/secrets.token_hex(12);run_root.mkdir(mode=0o700);data=run_root/'data';data.mkdir(mode=0o700)
-    temporary=identifier('rehabrr'+secrets.token_hex(8));account='rr'+temporary[7:];password=secrets.token_hex(32);attempted=False;connection=None;before=None
+    temporary=identifier('rehabrr'+secrets.token_hex(8));account='rr'+temporary[7:];password=secrets.token_hex(32);attempted=False;connection=None;before=None;journal=None
     try:
         before=source_state(bench,args.site)
         manifest=json.loads(Path(args.manifest).read_text());inputs=manifest_entries(manifest,bench/'sites'/args.site/'private/backups')
@@ -100,6 +155,8 @@ def run(args):
         if admin("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='"+temporary+"'; SELECT COUNT(*) FROM mysql.user WHERE User='"+account+"';").splitlines()!=['0','0']:raise RuntimeError('Temporary identities already exist; no existing object may be reused')
         socket=admin("SELECT @@socket;")
         if not socket.startswith('/') or '\n' in socket:raise RuntimeError('A local database socket is required')
+        journal=dict(tool='rehab.offline-restore.v1',database=temporary,account=account,source_db=source_db,bench=str(bench),site=args.site,pid=os.getpid(),process_start=process_start(os.getpid()),state='Allocation planned');journal_write(run_root,journal)
+        print(json.dumps(dict(private_rehearsal_directory=str(run_root),pid=os.getpid())),flush=True)
         attempted=True
         admin('CREATE DATABASE '+quote(temporary)+" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER '"+account+"'@'localhost' IDENTIFIED BY '"+password+"'; GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, LOCK TABLES, REFERENCES, CREATE VIEW, SHOW VIEW ON "+quote(temporary)+".* TO '"+account+"'@'localhost';")
         import pymysql
@@ -127,7 +184,10 @@ def run(args):
                 decompressor=subprocess.Popen(['/usr/bin/gzip','-dc','--',str(inputs['database'])],stdout=subprocess.PIPE,stderr=err)
                 loader=subprocess.Popen(loader_args,stdin=decompressor.stdout,stdout=subprocess.DEVNULL,stderr=err)
                 decompressor.stdout.close()
-                if loader.wait(timeout=args.timeout)!=0 or decompressor.wait(timeout=30)!=0:raise RuntimeError('Database load failed; private diagnostic retained only until cleanup')
+                if loader.wait(timeout=args.timeout)!=0 or decompressor.wait(timeout=30)!=0:
+                    err.flush()
+                    report['database_import_error_codes']=re.findall(r'ERROR \d+ \([A-Z0-9]+\)(?: at line \d+)?',errors.read_text(errors='replace'))
+                    raise RuntimeError('Database load failed; only error codes and line numbers remain after private cleanup')
             finally:
                 for p in (loader,decompressor):
                     if p and p.poll() is None:p.kill();p.wait()
@@ -164,8 +224,7 @@ def run(args):
             if attempted:
                 identifier(temporary)
                 if temporary==source_db:raise RuntimeError('Cleanup target cannot be the source database')
-                admin('DROP DATABASE IF EXISTS '+quote(temporary)+"; DROP USER IF EXISTS '"+account+"'@'localhost';")
-                gone=admin("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='"+temporary+"'; SELECT COUNT(*) FROM mysql.user WHERE User='"+account+"';").splitlines()==['0','0']
+                gone=drop_temporary(temporary,account)
                 report['temporary_database_and_account_removed']=gone
                 if not gone:cleanup_errors.append('Temporary database identity removal was not confirmed')
         except Exception as e:cleanup_errors.append('Database cleanup: '+type(e).__name__)
@@ -181,6 +240,7 @@ def run(args):
                 report['production_test_common_configs_and_existing_services_preserved']=False;cleanup_errors.append('Service/configuration verification: '+type(e).__name__)
             if not report['production_test_common_configs_and_existing_services_preserved']:report['passed']=False
         if cleanup_errors:report['cleanup_errors']=cleanup_errors;report['passed']=False
+        if journal and not cleanup_errors:journal['state']='Cleaned';journal_write(run_root,journal)
         report['elapsed_seconds']=round(time.monotonic()-started,3)
         private_json(run_root/'report.json',report)
         print(json.dumps(dict(report=str(run_root/'report.json'),passed=report['passed'],temporary_data_removed=not data.exists()),ensure_ascii=False),flush=True)
@@ -189,10 +249,14 @@ def run(args):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--bench',required=True);p.add_argument('--site',required=True);p.add_argument('--manifest',required=True)
+    p.add_argument('--bench');p.add_argument('--site');p.add_argument('--manifest');p.add_argument('--cleanup-run')
     p.add_argument('--baseline');p.add_argument('--work-root',default='/root/rehab-recovery');p.add_argument('--timeout',type=int,default=300);p.add_argument('--max-bytes',type=int,default=10*1024**3)
     a=p.parse_args()
+    if a.cleanup_run:return cleanup_interrupted(a)
+    if not all((a.bench,a.site,a.manifest)):p.error('An explicit bench, source site and backup manifest are required')
     if a.timeout<1 or a.max_bytes<1:p.error('Positive timeout and complete-rehearsal capacity are required')
+    def terminate(signum,frame):raise KeyboardInterrupt('Restore interrupted; the normal cleanup path will run')
+    signal.signal(signal.SIGTERM,terminate)
     run(a)
 
 
