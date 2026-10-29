@@ -38,6 +38,9 @@ def no_cache(response,request):
     # Every app method may carry sensitive source data, including future and
     # compatibility endpoints. Static assets keep their normal caching policy.
     path = request.path
+    if path=='/rehab-kiosk':
+        response.headers['X-Frame-Options']='DENY'
+        response.headers['Referrer-Policy']='no-referrer'
     routes = ('/api/method/rehab.', '/api/v1/method/rehab.', '/api/v2/method/rehab.')
     command = str((getattr(frappe.local, 'form_dict', None) or {}).get('cmd') or '')
     if path in ('/rehab-patient', '/rehab-live','/rehab-kiosk') or path.startswith(routes) or command.startswith('rehab.'):

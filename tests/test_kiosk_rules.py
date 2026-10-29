@@ -32,7 +32,7 @@ class KioskRules(unittest.TestCase):
  def test_conflicting_dispatcher_and_query_method_are_rejected(self):
   self.assertFalse(allowed_request('/api/method/rehab.kiosk_api.preview','logout'));self.assertFalse(allowed_request('/api/resource/Patient','logout'));self.assertFalse(allowed_request('/assets/harmless.js','frappe.client.get'))
  def test_patient_can_issue_own_pass_but_cannot_consume_as_a_terminal(self):
-  for method in ('get_options','create_pass','cancel_pass'):self.assertTrue(patient_request('/api/method/rehab.arrival_pass_api.'+method))
+  for method in ('get_options','create_pass','get_state','cancel_pass'):self.assertTrue(patient_request('/api/method/rehab.arrival_pass_api.'+method))
   self.assertFalse(patient_request('/api/method/rehab.kiosk_api.confirm'));self.assertFalse(allowed_request('/api/method/rehab.arrival_pass_api.create_pass'))
 
 if __name__=='__main__':unittest.main()

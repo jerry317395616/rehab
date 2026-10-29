@@ -7,8 +7,8 @@ from frappe.rate_limiter import rate_limit
 from rehab.screening_api import atomic
 from rehab.protocol_api import request_key,checked
 from rehab.patient_portal_api import own,patient_lock,as_user,deny
-from rehab.patient_service_api import lock,previous,policy_check
-from rehab.patient_service_sources import patient_source,task_source,may_issue,task_view
+from rehab.patient_service_api import lock,previous,policy_check,require_fields
+from rehab.patient_service_sources import patient_source,task_source,may_issue,task_view,TASK_FIELDS,ORDER_FIELDS
 from rehab.patient_service_rules import CHECKIN,visit_ready
 from rehab.patient_portal_rules import page
 from rehab.kiosk_rules import STATION,PASS,POLICY,SECONDS,canonical,digest,text,token_hash,valid_window
@@ -24,7 +24,8 @@ def eligible_station(s,g,source):
 @frappe.whitelist(methods=['POST'])
 def get_options(name,page_number=1):
  g,_=own(name);p=checked(page,page_number)
- with as_user(g.granted_by):rows=frappe.get_list('Rehab Treatment Task',filters={'patient':g.patient,'company':g.company,'starts_at':['between',[today()+' 00:00:00',today()+' 23:59:59.999999']]},fields=['name'],order_by='starts_at,name',limit_start=(p-1)*20,limit_page_length=21)
+ require_fields('Rehab Treatment Task',TASK_FIELDS,g.granted_by);require_fields('Rehab Order',ORDER_FIELDS,g.granted_by)
+ with as_user(g.granted_by):rows=frappe.get_list('Rehab Treatment Task',filters={'patient':g.patient,'company':g.company,'status':['in',['Scheduled','Accepted']],'starts_at':['between',[today()+' 00:00:00',today()+' 23:59:59.999999']]},fields=['name'],order_by='starts_at,name',limit_start=(p-1)*20,limit_page_length=21)
  tasks=[]
  for row in rows[:20]:
   source=patient_source(g,'task',row.name)
@@ -65,6 +66,17 @@ def create_pass(name,treatment_task,station,policy_digest,request_id,confirmed=F
  now=now_datetime();expires=min(now+timedelta(seconds=SECONDS),get_datetime(source['task']['ends_at']))
  d=frappe.get_doc(dict(doctype=PASS,station=s.name,access=g.name,patient=g.patient,company=g.company,treatment_task=treatment_task,created_by=frappe.session.user,issued_at=now,expires_at=expires,status='Issued',nonce=secrets.token_hex(32),active_key=active,source_json=canonical(source),source_digest=digest(source),station_json=canonical(station_snapshot(s)),station_digest=digest(station_snapshot(s)),policy_json=canonical(POLICY),policy_digest=digest(POLICY),request_key=key,request_digest=payload));d.token_hash=token_hash(pass_value(d));save(d,'issue');event(d,'Issued')
  return {**result(d,g),'reused':False}
+
+@frappe.whitelist(methods=['POST'])
+@rate_limit(limit=60,seconds=60,user_based=True,ip_based=False)
+def get_state(name):
+ name=checked(text,name,'本人到诊码编号');row=frappe.db.get_value(PASS,{'name':name,'created_by':frappe.session.user},'access')
+ if not row:deny()
+ g,_=own(row);p=frappe.get_doc(PASS,name);s=active_station(frappe.get_doc(STATION,p.station));validate_pass(p,p.status=='Issued');source=current_sources(p,s,g)
+ if p.status!='Issued':return dict(active=False,status=p.status)
+ try:valid_window(p.issued_at,p.expires_at,now_datetime(),source['task']['ends_at'])
+ except ValueError:return dict(active=False,status='Expired')
+ return dict(active=True,status='Issued',valid_for_seconds=max(0,int((get_datetime(p.expires_at)-now_datetime()).total_seconds())))
 
 @frappe.whitelist(methods=['POST'])
 @atomic
