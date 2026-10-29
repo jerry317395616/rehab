@@ -142,7 +142,12 @@ def run(edit_name):
     except RenderError as error:
         codes={'source_changed':'SourceChanged','output_too_large':'OutputTooLarge','render_timeout':'Timeout','font_unavailable':'Unavailable','asset_capacity':'Unavailable','interrupted':'Interrupted','claim_ended':'Interrupted'}
         finish(d.name,token,'Failed',codes.get(str(error),'EncoderFailed'))
-    except Exception:
+    except Exception as error:
+        # Keep diagnostics actionable without logging authored text, source
+        # identifiers, SQL values or exception messages.
+        import traceback
+        frames=[dict(file=Path(f.filename).name,line=f.lineno,function=f.name) for f in traceback.extract_tb(error.__traceback__)]
+        frappe.logger('rehab_video').error(json.dumps(dict(error=type(error).__name__,frames=frames)))
         finish(d.name,token,'Failed','EncoderFailed')
     finally:frappe.db.rollback();frappe.set_user(previous)
 
