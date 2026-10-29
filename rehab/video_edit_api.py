@@ -26,6 +26,11 @@ def controlled_write(fn):
 def queue_name(site=None):return 'rehab-video-'+hashlib.sha256((site or frappe.local.site).encode()).hexdigest()[:12]
 
 
+def render_configured():
+    from frappe.utils.background_jobs import get_queues_timeout
+    return queue_name() in get_queues_timeout() and all(__import__('os').access(n,__import__('os').X_OK) for n in ('/usr/bin/ffmpeg','/usr/bin/ffprobe','/usr/bin/prlimit'))
+
+
 def save(d,action):
     if d.doctype==EDIT:d.state_digest=seal(d)
     with operation(action):d.insert(ignore_permissions=True) if d.is_new() else d.save(ignore_permissions=True)
@@ -59,7 +64,7 @@ def get_editor(work_name):
         from rehab.discipline_media import get_assets
         from rehab.knowledge_media import maximum
         assets=get_assets(w.name)
-        return dict(work=dict(name=w.name,title=w.title,project=p.name,company=p.company,status=w.status),assets=[a for a in assets['rows'] if a['media_kind']=='Video'],can_edit=can_write(w,p) and w.status=='Open' and p.status=='Active',max_file_bytes=maximum(),canvases=list(CANVASES),max_clips=12,max_duration_ms=1200000,render_available=all(__import__('os').access(n,__import__('os').X_OK) for n in ('/usr/bin/ffmpeg','/usr/bin/ffprobe','/usr/bin/prlimit')))
+        return dict(work=dict(name=w.name,title=w.title,project=p.name,company=p.company,status=w.status),assets=[a for a in assets['rows'] if a['media_kind']=='Video'],can_edit=can_write(w,p) and w.status=='Open' and p.status=='Active',max_file_bytes=maximum(),canvases=list(CANVASES),max_clips=12,max_duration_ms=1200000,render_available=render_configured())
 
 
 @frappe.whitelist(methods=['POST'])
@@ -113,6 +118,7 @@ def enqueue_pending(name):
 def queue_export(name,expected_modified):
     d,w,p=locked(name);version(d,expected_modified)
     if d.status!='Draft':frappe.throw('只有尚未排队的视频版本可以开始导出。')
+    if not render_configured():frappe.throw('视频处理队列尚未完成配置；已保存的剪辑版本保留。')
     with fresh_authority():value,_,_,unchanged=current(d,True,True)
     if not unchanged:frappe.throw('任务要求或素材依据已变化，请另存当前来源的新版本。')
     pending=frappe.db.sql("select name,work from `tabRehab Video Edit` where company=%s and status in ('Queued','Running') order by name limit 9 for update nowait",(d.company,),as_dict=True)
