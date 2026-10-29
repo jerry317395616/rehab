@@ -16,7 +16,7 @@
  const shape={Landscape720:[1280,720],Portrait720:[720,1280],Square720:[720,720],Landscape360:[640,360],Portrait360:[360,640]};
  const id=()=>crypto.randomUUID().replaceAll('-','');
  class Editor {
-  constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'运营视频剪辑',single_column:true});this.root=el('main','rehab-clinical rc-stack rc-video-editor');this.page.main.append(this.root);this.generation=0;this.busy=false;this.active=false;this.historyPage=1;this.index=0;this.epoch=0;}
+  constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'运营视频剪辑',single_column:true});this.root=el('main','rehab-clinical rc-stack rc-video-editor');this.page.main.append(this.root);this.generation=0;this.busy=false;this.active=false;this.historyPage=1;this.index=0;this.epoch=0;frappe.router.on('change',()=>{if(frappe.get_route()[0]!=='rehab-video-editor'&&this.active)this.hide();});window.addEventListener('beforeunload',e=>{if(this.active&&(this.dirty||this.busy)){e.preventDefault();e.returnValue='';}});}
   stopVideo(){for(const video of this.root.querySelectorAll('video')){video.pause();video.removeAttribute('src');video.load();}this.video=null;this.previewing=false;}
   hide(){this.active=false;this.generation++;clearInterval(this.timer);this.timer=null;this.stopVideo();this.root.replaceChildren();this.model=null;this.data=null;this.job=null;this.rangeFields=null;this.assets=new Map();}
   clearError(error){this.stopVideo();this.root.replaceChildren(notice(errorMessage(error),true));this.model=null;this.data=null;this.job=null;this.assets=new Map();this.allowed=false;}
