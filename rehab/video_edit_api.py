@@ -42,7 +42,10 @@ def event(d,action,reason=''):
 
 
 def locked(name):
-    d,*_=read(name,True);actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(d.company,));w,p=read_work(d.work,True)
+    # Resolve authority without opening an old video-row snapshot on the
+    # writing connection while the worker is updating its real progress.
+    with fresh_authority():d,*_=read(name,True)
+    actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(d.company,));w,p=read_work(d.work,True)
     d=frappe.get_doc(EDIT,d.name,for_update=True)
     with fresh_authority():current(d,True)
     return d,w,p
@@ -132,9 +135,13 @@ def queue_export(name,expected_modified):
 @frappe.whitelist(methods=['POST'])
 @atomic
 @controlled_write
-def cancel_export(name,expected_modified):
-    d,w,p=locked(name);version(d,expected_modified)
+def cancel_export(name,expected_modified=None):
+    # Cancellation addresses this immutable version, never a mutable draft.
+    # A progress heartbeat must not invalidate an already explicit request.
+    d,w,p=locked(name)
     if d.status not in ('Draft','Queued','Running'):frappe.throw('当前视频版本已经结束。')
+    if d.cancel_requested:
+        value,_=validate_record(d);return dto(d,value,w,p,True)
     d.cancel_requested=1
     if d.status!='Running':d.status='Cancelled';d.finished_at=now_datetime()
     save(d,'cancel');event(d,'CancelRequested' if d.status=='Running' else 'Cancelled','当前操作者明确登记取消导出。')
