@@ -79,7 +79,10 @@ def publish(name,token,output,info):
     if not d.lease_until or get_datetime(d.lease_until)<now_datetime():raise RenderError('interrupted')
     with fresh_authority():value,_,_,unchanged=current(d,True,True)
     if not unchanged:raise RenderError('source_changed')
-    if len(frappe.db.sql('select name from `tabRehab Discipline Asset` where work=%s limit 101 for update nowait',(w.name,)))>=100:raise RenderError('asset_capacity')
+    # The work/company locks already serialize every asset insertion. A
+    # current shared capacity read preserves the source rows for the final
+    # independent authority check without self-blocking that new connection.
+    if len(frappe.db.sql('select name from `tabRehab Discipline Asset` where work=%s limit 101 lock in share mode',(w.name,)))>=100:raise RenderError('asset_capacity')
     raw=Path(output).read_bytes()
     if len(raw)>maximum():raise RenderError('output_too_large')
     data,values=inspect(raw,'render.mp4')
