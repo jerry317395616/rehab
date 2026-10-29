@@ -34,7 +34,7 @@
     actorName(id){return !id?'—':this.userNames.get(id)||(id===this.options?.self?'本人':id==='Administrator'?'系统管理员':'账号：'+id);}
     clearPrivate(){
       for(const media of this.root.querySelectorAll('video,audio,img')){if(media.pause)media.pause();media.removeAttribute('src');if(media.load)media.load();}
-      this.body?.replaceChildren();this.userNames.clear();this.materials=[];
+      this.body?.replaceChildren();this.userNames.clear();this.materials=[];this.options=null;
     }
     hide(){this.active=false;this.seq++;this.refreshAfterBusy=false;this.clearPrivate();this.root.replaceChildren();this.options=null;}
     go(...parts){const next=['rehab-knowledge',...parts];if(JSON.stringify(next)===JSON.stringify(frappe.get_route()))this.show();else frappe.set_route(...next);}
@@ -84,7 +84,7 @@
       box.body.append(pairs([['权属方式',label(c.rights_basis)],['权属及使用说明',c.rights_note],['最近审核意见',a.review_note],['撤回或弃用原因',a.withdraw_reason]]));
       if(data.can_edit||data.can_review||data.can_withdraw){
         const reason=field('审核、撤回或弃用说明',{type:'textarea'});box.body.append(reason.wrap);
-        const run=(action,extra={})=>this.perform(async()=>{const result=await this.api('change_article',{name:a.name,expected_modified:a.modified,action,reason:reason.input.value,...extra});this.detail(result);});
+        const run=(action,extra={})=>this.perform(async()=>{const result=await this.api('change_article',{name:a.name,expected_modified:a.modified,action,reason:reason.input.value,...extra});this.go('article',result.article.name);});
         if(data.can_edit){const reviewers=this.reviewerPicker(a.company);box.body.append(reviewers.root);
           const submit=button('送临床审核',()=>run('submit',{assigned_reviewer:reviewers.get()}));reviewers.bindSubmit(submit);
           box.body.append(submit,button('弃用草稿',()=>run('discard')));}
