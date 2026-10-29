@@ -191,6 +191,8 @@ def confirm_checkin(name, value, policy_digest, request_id, confirmed=False):
     doc.status = 'Redeemed'; doc.active_key = None; save(doc)
     event(result, 'Arrival confirmed', '患者本人确认行政到诊签到；未变更医嘱、接单、治疗、签章或费用。')
     event(doc, 'Code redeemed', '单次就诊码已由绑定患者本人确认使用。')
+    from rehab.kiosk_actions import stop_pending
+    stop_pending(grant.patient,grant.company,doc.treatment_task)
     return dict(name=result.name, status=result.status, confirmed_at=result.confirmed_at, reused=False, clinical_execution_changed=False)
 
 

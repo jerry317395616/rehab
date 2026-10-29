@@ -51,6 +51,8 @@ def ensure_equipment_indexes():
     # unchanged; add_index is idempotent by index name.
     for doctype, fields, name in (
         ('Rehab Checkin Station',['company','status'],'rehab_kiosk_company'),
+        ('Rehab Arrival Pass',['patient','company','treatment_task','status'],'rehab_arrival_task'),
+        ('Rehab Visit Code',['patient','company','treatment_task','status'],'rehab_visit_pending'),
         ('Rehab Arrival Pass',['created_by','status'],'rehab_arrival_owner'),
         ('Rehab Checkin Station Event',['reference_doctype','reference_name','creation'],'rehab_kiosk_events'),
         ('Rehab Brand Design',['work','version'],'rehab_brand_versions'),

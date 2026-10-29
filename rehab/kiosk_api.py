@@ -131,6 +131,8 @@ def confirm(value,preview_digest,request_id,confirmed=False):
  with operation('confirm'):
   d=save_checkin(frappe.get_doc(dict(doctype=CHECKIN,access=g.name,patient=g.patient,company=g.company,treatment_task=p.treatment_task,kiosk_pass=p.name,kiosk_station=s.name,processed_by=frappe.session.user,patient_consented_at=p.issued_at,confirmed_by=p.created_by,confirmed_at=now,status='Confirmed',service_key=digest([g.patient,g.company,p.treatment_task]),source_json=p.source_json,source_digest=p.source_digest,policy_json=p.policy_json,policy_digest=p.policy_digest,request_key=key,request_digest=payload)))
   p.update(dict(status='Redeemed',active_key=None,redeemed_by=frappe.session.user,redeemed_at=now,checkin=d.name));save(p,'redeem');service_event(d,'Arrival confirmed','患者本人在手机明确同意后，由所选专用终端扫描并现场确认行政到诊；未更改治疗、签章或费用。');event(p,'Redeemed')
+  from rehab.kiosk_actions import stop_pending
+  stop_pending(g.patient,g.company,p.treatment_task)
  with fresh_authority():active_station(frappe.get_doc(STATION,s.name));current_sources(p,s,frappe.get_doc('Rehab Patient Access',g.name))
  checked(valid_window,p.issued_at,p.expires_at,now_datetime(),source['task']['ends_at'])
  return dict(status='Confirmed',confirmed_at=str(now),reused=False,administrative_only=True)
