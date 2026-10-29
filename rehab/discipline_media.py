@@ -22,7 +22,7 @@ def physical_pointer(value):
     except ValueError:return False
     for _ in range(3):path=unquote(path)
     path=posixpath.normpath('/'+path.lstrip('/'))
-    return path=='/private/files/rehab-discipline' or path.startswith('/private/files/rehab-discipline/')
+    return any(path==root or path.startswith(root+'/') for root in ('/private/files/rehab-discipline','/private/files/rehab-knowledge'))
 
 class DisciplineFileMixin:
     def before_insert(self):
@@ -102,7 +102,7 @@ def file_query(user=None):
 def file_guard(doc,method=None):
     from rehab.knowledge_media import file_guard as original
     original(doc,method);old=doc.get_doc_before_save() if not doc.is_new() else None
-    if physical_pointer(doc.get('file_url')) or (old and physical_pointer(old.get('file_url'))):frappe.throw('运营私有素材只能使用当前权限核验后的工作台入口，不能另建物理文件链接。',frappe.PermissionError)
+    if physical_pointer(doc.get('file_url')) or (old and physical_pointer(old.get('file_url'))):frappe.throw('康复私有素材只能使用当前权限核验后的入口，不能另建物理文件链接。',frappe.PermissionError)
     owned=doc.get('attached_to_doctype')==ASSET or (old and old.get('attached_to_doctype')==ASSET)
     pointer=str(doc.get('file_url') or '').startswith(ENDPOINT)
     if not owned and not pointer:return

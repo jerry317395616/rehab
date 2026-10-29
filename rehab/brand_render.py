@@ -70,8 +70,8 @@ def page_render(page,value,inputs,deadline):
                 SubElement(group,'{'+NS+'}polygon',dict(points=' '.join(str(x)+','+str(y) for x,y in points),**common))
             else:
                 x,y,a,b=layer['x'],layer['y'],layer['width'],layer['height'];bounds=(x,y,x+a-1,y+b-1);fn=draw.rectangle if kind=='Rectangle' else draw.ellipse;fn(bounds,fill=rgba(fill,100),outline=rgba(stroke,100) if thickness else None,width=thickness or 1)
-                if kind=='Rectangle':SubElement(group,'{'+NS+'}rect',dict(x=str(x),y=str(y),width=str(a),height=str(b),**common))
-                else:SubElement(group,'{'+NS+'}ellipse',dict(cx=str(x+a/2),cy=str(y+b/2),rx=str(a/2),ry=str(b/2),**common))
+                if kind=='Rectangle':SubElement(group,'{'+NS+'}rect',dict(x=str(x+thickness/2),y=str(y+thickness/2),width=str(a-thickness),height=str(b-thickness),**common))
+                else:SubElement(group,'{'+NS+'}ellipse',dict(cx=str(x+a/2),cy=str(y+b/2),rx=str((a-thickness)/2),ry=str((b-thickness)/2),**common))
         if opacity!=100:surface.putalpha(surface.getchannel('A').point(lambda a:round(a*opacity/100)))
         canvas.alpha_composite(surface);surface.close()
     raw=BytesIO();canvas.save(raw,format='PNG',dpi=(page['dpi'],page['dpi']));svg_bytes=tostring(svg,encoding='utf-8',xml_declaration=True)

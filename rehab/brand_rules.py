@@ -77,7 +77,10 @@ def normalize(value,confirm=True):
                 if type(a['bold']) is not bool or a['align'] not in ('Left','Center','Right'):raise ValueError('文字样式或对齐无效。')
                 out.update(text=a['text'],binding=binding,font_size=integer(a['font_size'],'字号',8,300),bold=a['bold'],align=a['align'],line_height=integer(a['line_height'],'行高百分比',100,220),color=color(a['color'],palette))
             elif kind=='Image':out['asset']=string(a['asset'],'本任务图片编号')
-            else:out.update(fill=color(a['fill'],palette),stroke=color(a['stroke'],palette),stroke_width=integer(a['stroke_width'],'描边宽度',0,60))
+            else:
+                thickness=integer(a['stroke_width'],'描边宽度',0,60)
+                if kind!='Polygon' and thickness*2>min(out['width'],out['height']):raise ValueError('描边过宽，请减小描边或扩大图形。')
+                out.update(fill=color(a['fill'],palette),stroke=color(a['stroke'],palette),stroke_width=thickness)
             layers.append(out)
         if confirm and not any(a['opacity']>0 and (a['type']!='Text' or text_value(a,v).strip()) for a in layers):raise ValueError('每个正式画板须至少有一项可见的文字、图形或图片。')
         pages.append(dict(id=key,name=string(p['name'],'画板名称',80),width=w,height=h,dpi=integer(p['dpi'],'印刷分辨率',72,600),background=color(p['background'],palette),layers=layers))
