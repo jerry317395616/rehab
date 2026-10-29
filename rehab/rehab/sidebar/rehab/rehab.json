@@ -16,6 +16,7 @@
   {"label":"知情同意与多方签署","type":"Link","link_type":"Page","link_to":"rehab-consents","child":0,"is_default_module":1},
   {"label": "治疗排程", "type": "Link", "link_type": "Page", "link_to": "rehab-schedule", "child": 0, "is_default_module": 1},
   {"label": "智能排程方案", "type": "Link", "link_type": "Page", "link_to": "rehab-optimizer", "child": 0, "is_default_module": 1},
+  {"label":"跨医嘱频次规则","type":"Link","link_type":"Page","link_to":"rehab-scheduling-limits","child":0,"is_default_module":1},
   {"label": "分区资源大屏", "type": "Link", "link_type": "Page", "link_to": "rehab-resource-board", "child": 0, "is_default_module": 1},
   {"label": "中医治疗记录", "type": "Link", "link_type": "Page", "link_to": "rehab-care", "child": 0, "is_default_module": 1},
   {"label": "疗程与节点评估", "type": "Link", "link_type": "Page", "link_to": "rehab-courses", "child": 0, "is_default_module": 1},

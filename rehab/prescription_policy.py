@@ -71,6 +71,8 @@ class Ledger:
 def assert_slot(order,start,end,equipment=None,exclude=None,lock=False):
     ledger=Ledger(order,lock)
     if ledger.rules:validate(order,[*ledger.occurrences(exclude),{'key':'proposed','start':get_datetime(start),'end':get_datetime(end),'equipment':bool(equipment)}])
+    from rehab.cross_order_runtime import assert_order_slot
+    assert_order_slot(order,start,end,exclude_tasks=exclude,lock=lock)
 
 
 def assert_plan(order,assignments,lock=False):
@@ -126,6 +128,8 @@ def assert_session(doc,order):
     if others:frappe.throw('每个治疗任务只能关联一份未撤销的原生治疗记录。')
     ledger=Ledger(order,True)
     validate(order,[*ledger.occurrences(task.name,doc.name),{'key':doc.name or 'actual','start':start,'end':end,'equipment':bool(task.equipment)}])
+    from rehab.cross_order_runtime import assert_order_slot
+    assert_order_slot(order,start,end,exclude_tasks=task.name,exclude_session=doc.name,lock=True)
 
 
 def microseconds(value,anchor):

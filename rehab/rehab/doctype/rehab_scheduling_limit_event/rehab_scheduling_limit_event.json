@@ -1,0 +1,93 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Scheduling Limit Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "policy",
+  "company",
+  "actor",
+  "event_time",
+  "action",
+  "reason",
+  "content_digest",
+  "state_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "policy",
+   "label": "规则版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Scheduling Limit",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Created\nDraftUpdated\nSubmitted\nPublished\nRejected\nWithdrawn",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state_digest",
+   "label": "状态摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

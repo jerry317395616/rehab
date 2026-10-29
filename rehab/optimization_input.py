@@ -17,6 +17,9 @@ def risk_digest(order):
     from rehab.assignment_api import history, token
     rows = history(order)
     if rows: value['assignment_token'] = token(rows)
+    from rehab.cross_order_policies import references
+    limits=references(order.company,order.therapy_type)
+    if limits:value['cross_order_limits']=limits
     return digest(value)
 
 
@@ -288,5 +291,8 @@ class InputBuilder:
                     priority=row['priority'],ordinal=ordinal,daily_limit=row['daily_limit'],gap_days=row['gap_days'],gap_minutes=row['gap_minutes'],variants=variants))
                 jobs[key]={'rehab_order':order.name,'patient':order.patient,'ordinal':ordinal,'duration':row['duration']}
         used={v['therapist'] for j in payload['jobs'] for v in j['variants']}|{v['therapist'] for v in payload.get('appointments',{}).values()};payload['staff']={k:v for k,v in staff.items() if k in used} or {'t0':{'capacity':1,'baseline':0}}
+        from rehab.cross_order_runtime import compile_limits
+        shared=compile_limits(self.orders,self.order_alias,self.anchor,self.end)
+        if shared:payload['group_limits']=shared
         self.tick()
         return payload,{'variants':mapping,'jobs':jobs,'anchor':str(self.anchor),'diagnostics':self.diagnostics}

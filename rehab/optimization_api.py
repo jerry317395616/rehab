@@ -164,6 +164,8 @@ def validate_plan(assignments,requests,policy,orders,lock=False):
         for a,b in zip(rows,rows[1:]):
             if get_datetime(b['starts_at'])<get_datetime(a['ends_at'])+timedelta(minutes=source['gap_minutes']) or (getdate(b['starts_at'])-getdate(a['starts_at'])).days<source['gap_days']:
                 frappe.throw('同一医嘱的顺序或间隔不符合本次申请。')
+    from rehab.cross_order_runtime import assert_batch
+    assert_batch(orders,assignments,lock)
 
 
 @frappe.whitelist(methods=['POST'])

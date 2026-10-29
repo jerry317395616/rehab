@@ -1,0 +1,129 @@
+"""Shared patient/group reservation ledger; identifiers never enter CP-SAT."""
+from datetime import datetime,timedelta,date
+from decimal import Decimal,InvalidOperation
+import frappe
+from frappe.utils import get_datetime
+from rehab.cross_order_rules import MAX_HISTORY,validate
+from rehab.cross_order_policies import current_segments
+
+TASK='Rehab Treatment Task'
+TASK_FIELDS='name,rehab_order,patient,company,therapy_type,status,starts_at,ends_at,therapy_session'
+SESSION_FIELDS='name,rehab_order,patient,company,therapy_type,docstatus,start_date,start_time,duration,rehab_treatment_task'
+ACTIVE={'Scheduled','Accepted','Completed'}
+
+
+def fail():frappe.throw('跨医嘱项目组的排程与实际记录不完整或关联不一致，须先核对；不会按零历史放行。')
+
+
+def _actual(row):
+    try:
+        if row.start_date is None or row.start_time is None:fail()
+        duration=Decimal(str(row.duration));micro=duration*60000000
+        if not duration.is_finite() or duration<=0 or micro!=int(micro):fail()
+        start=get_datetime(str(row.start_date)+' '+str(row.start_time));end=start+timedelta(microseconds=int(micro))
+        return start,end
+    except (ValueError,TypeError,InvalidOperation,OverflowError):fail()
+
+
+class Ledger:
+    def __init__(self,patient,company,projects,start,end,lock=False):
+        self.patient=patient;self.company=company;self.projects=set(projects);self.tasks={};self.sessions={}
+        suffix=' for update nowait' if lock else '';marks=','.join(['%s']*len(projects));args=[patient,company,*projects,end,start]
+        tasks=frappe.db.sql('select '+TASK_FIELDS+' from `tabRehab Treatment Task` where patient=%s and company=%s and therapy_type in ('+marks+") and (starts_at is null or ends_at is null or (starts_at<%s and ends_at>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
+        sessions=frappe.db.sql('select '+SESSION_FIELDS+' from `tabTherapy Session` where patient=%s and company=%s and therapy_type in ('+marks+") and docstatus!=2 and (start_date is null or start_time is null or duration is null or duration<=0 or (timestamp(start_date,start_time)<%s and timestampadd(MINUTE,duration,timestamp(start_date,start_time))>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
+        self.tasks={r.name:r for r in tasks};self.sessions={r.name:r for r in sessions}
+        # Follow retained links beyond the date filter, then validate their full
+        # identity. A missing/mismatched pair must not disappear from counting.
+        linked_tasks={r.rehab_treatment_task for r in sessions if r.rehab_treatment_task}-set(self.tasks)
+        if linked_tasks:
+            rows=frappe.db.sql('select '+TASK_FIELDS+' from `tabRehab Treatment Task` where name in ('+','.join(['%s']*len(linked_tasks))+') order by name limit '+str(MAX_HISTORY+1)+suffix,sorted(linked_tasks),as_dict=True)
+            self.tasks.update({r.name:r for r in rows})
+            if not linked_tasks.issubset(self.tasks):fail()
+        names=set(self.tasks);linked_sessions={r.therapy_session for r in self.tasks.values() if r.therapy_session}
+        if names or linked_sessions:
+            clauses=[];params=[]
+            for field,values in (('rehab_treatment_task',names),('name',linked_sessions)):
+                if values:clauses.append(field+' in ('+','.join(['%s']*len(values))+')');params.extend(sorted(values))
+            rows=frappe.db.sql('select '+SESSION_FIELDS+' from `tabTherapy Session` where docstatus!=2 and ('+' or '.join(clauses)+') order by name limit '+str(MAX_HISTORY+1)+suffix,params,as_dict=True)
+            self.sessions.update({r.name:r for r in rows})
+        if len(self.tasks)>MAX_HISTORY or len(self.sessions)>MAX_HISTORY:frappe.throw('本次跨医嘱来源范围过大，须缩小期间或核对来源，不能截断数据。')
+
+    def occurrences(self,exclude_tasks=(),exclude_session=None):
+        excluded={exclude_tasks} if isinstance(exclude_tasks,str) else set(exclude_tasks or ());by_task={};used=set();result=[]
+        for row in self.tasks.values():
+            if (row.patient,row.company)!=(self.patient,self.company) or row.therapy_type not in self.projects:fail()
+        for session in self.sessions.values():
+            if (session.patient,session.company)!=(self.patient,self.company) or session.therapy_type not in self.projects:fail()
+            _actual(session)
+            if session.rehab_treatment_task:
+                task=self.tasks.get(session.rehab_treatment_task)
+                if not task or task.status not in ACTIVE or any(session.get(k)!=task.get(k) for k in ('patient','company','therapy_type','rehab_order')):fail()
+                if session.rehab_treatment_task in by_task:fail()
+                if task.therapy_session and task.therapy_session!=session.name:fail()
+                by_task[task.name]=session
+        for task in self.tasks.values():
+            if task.status not in ACTIVE:continue
+            session=by_task.get(task.name) or self.sessions.get(task.therapy_session)
+            if task.status=='Completed' and (not session or session.docstatus!=1 or task.therapy_session!=session.name):fail()
+            if task.therapy_session and not session:fail()
+            if session:used.add(session.name)
+            if task.name in excluded:continue
+            try:start,end=get_datetime(task.starts_at),get_datetime(task.ends_at)
+            except (ValueError,TypeError):fail()
+            if task.starts_at is None or task.ends_at is None or end<=start:fail()
+            if session and task.status=='Completed':start,end=_actual(session)
+            result.append(dict(key='task:'+task.name,start=start,end=end,therapy_type=task.therapy_type))
+        for session in self.sessions.values():
+            if session.name in used or session.name==exclude_session or session.rehab_treatment_task in excluded:continue
+            start,end=_actual(session);result.append(dict(key='session:'+session.name,start=start,end=end,therapy_type=session.therapy_type))
+        return result
+
+
+def _bounds(value,start,end):
+    margin=timedelta(days=value['period_days'],minutes=value['gap_minutes']+1440)
+    try:return start-margin,end+margin
+    except OverflowError:frappe.throw('服务日期超出可核对范围。')
+
+
+def assert_proposals(patient,company,proposals,exclude_tasks=(),exclude_session=None,lock=False):
+    if not proposals:return
+    if lock:frappe.db.sql('select name from tabPatient where name=%s for update nowait',(patient,))
+    start=min(r['start'] for r in proposals);end=max(r['end'] for r in proposals);projects={r['therapy_type'] for r in proposals}
+    for rule in current_segments(company):
+        value=rule['value']
+        if not projects.intersection(value['therapy_types']) or rule['active_to']<=start or rule['active_from']>max(r['start'] for r in proposals):continue
+        left,right=_bounds(value,start,end);ledger=Ledger(patient,company,value['therapy_types'],left,right,lock)
+        history=ledger.occurrences(exclude_tasks,exclude_session)
+        try:validate(value,history,proposals,rule['active_from'],rule['active_to'])
+        except (ValueError,TypeError,KeyError) as error:frappe.throw(str(error) if isinstance(error,ValueError) else '跨医嘱频次来源无效，须核对后继续。')
+
+
+def assert_order_slot(order,start,end,exclude_tasks=(),exclude_session=None,lock=False):
+    return assert_proposals(order.patient,order.company,[dict(key='proposed',therapy_type=order.therapy_type,start=get_datetime(start),end=get_datetime(end))],exclude_tasks,exclude_session,lock)
+
+
+def assert_batch(orders,assignments,lock=False):
+    groups={}
+    for row in assignments:
+        order=orders[row['rehab_order']];groups.setdefault((order.patient,order.company),[]).append(dict(key=row['job'],therapy_type=order.therapy_type,start=get_datetime(row['starts_at']),end=get_datetime(row['ends_at'])))
+    for (patient,company),rows in sorted(groups.items()):assert_proposals(patient,company,rows,lock=lock)
+
+
+def _us(at,anchor):
+    d=at-anchor;return d.days*86400000000+d.seconds*1000000+d.microseconds
+
+
+def compile_limits(orders,order_alias,anchor,end):
+    groups={};result={}
+    for order in orders.values():groups.setdefault((order.patient,order.company),[]).append(order)
+    for (patient,company),members in sorted(groups.items()):
+        projects={o.therapy_type for o in members}
+        for rule in current_segments(company):
+            value=rule['value'];chosen=[o for o in members if o.therapy_type in value['therapy_types']]
+            if not chosen or rule['active_to']<=anchor or rule['active_from']>=end:continue
+            left,right=_bounds(value,anchor,end);history=Ledger(patient,company,value['therapy_types'],left,right).occurrences()
+            if len(result)>=100:frappe.throw('本次完整项目组合限额模型超过100组，请缩小范围。')
+            key='g'+str(len(result));result[key]=dict(schema='rehab-group-limits-v1',orders=sorted(order_alias[o.name] for o in chosen),period_kind=value['period_kind'],period_days=value['period_days'],period_limit=value['period_limit'],gap_minutes=value['gap_minutes'],
+                anchor_phase_days=(anchor.date()-date.fromisoformat(value['valid_from'])).days%value['period_days'],active_start_us=_us(rule['active_from'],anchor),active_end_us=_us(rule['active_to'],anchor),
+                review_end_us=_us(datetime.combine(date.fromisoformat(value['review_due_on'])+timedelta(days=1),datetime.min.time()),anchor),history=[dict(start_us=_us(r['start'],anchor),end_us=_us(r['end'],anchor)) for r in history])
+    return result

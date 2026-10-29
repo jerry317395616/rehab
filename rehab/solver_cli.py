@@ -35,7 +35,7 @@ def solve(payload):
     if ortools.__version__ != '9.15.6755':raise ValueError('Unpinned solver runtime')
     if not isinstance(payload, dict) or payload.get('schema') != 'rehab-solver-v1':
         raise ValueError('Invalid model protocol')
-    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs','prescriptions','units','appointments'))
+    fields(payload,('schema','horizon','grid','seconds','time_weight','load_weight','staff','jobs','prescriptions','units','appointments','group_limits'))
     horizon = number(payload.get('horizon'), 'horizon', 5, 31 * 1440)
     grid = number(payload.get('grid'), 'grid', 1, 60)
     seconds = number(payload.get('seconds', 10), 'seconds', 1, 15)
@@ -85,11 +85,12 @@ def solve(payload):
             if cursor==right:break
         if cursor!=right:raise ValueError('Appointment is not represented in occupied unit capacity')
         appointment_choices[key]=[]
-    delays = []; choices = []; count = 0; priorities = 0; duration_sum = 0; seen_variants = set()
+    delays = []; choices = []; count = 0; priorities = 0; duration_sum = 0; seen_variants = set();order_patients={}
     for job in jobs:
         fields(job,('id','patient','order','duration','earliest','priority','ordinal','daily_limit','gap_days','gap_minutes','variants'))
         if not isinstance(job, dict):raise ValueError('Invalid job')
         key = alias(job.get('id')); patient = alias(job.get('patient')); order = alias(job.get('order'))
+        if order_patients.setdefault(order,patient)!=patient:raise ValueError('One order cannot mix patients')
         if key in selected:raise ValueError('Duplicate job')
         duration = number(job.get('duration'), 'duration', 5, 720)
         earliest = number(job.get('earliest'), 'earliest', 0, horizon - 1)
@@ -167,6 +168,9 @@ def solve(payload):
     else:
         from solver_prescriptions import add_constraints
     add_constraints(model,payload.get('prescriptions'),order_jobs,horizon,alias,number,fields)
+    if __package__:from .solver_group_limits import add_group_constraints
+    else:from solver_group_limits import add_group_constraints
+    add_group_constraints(model,payload.get('group_limits'),order_jobs,order_patients,horizon,alias,number,fields)
     utilizations = []
     for key, data in staff.items():
         load = model.new_int_var(0, data['capacity'], key + '_load')
