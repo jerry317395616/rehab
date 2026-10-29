@@ -34,7 +34,7 @@ def active_station(d):
  content=json.loads(d.content_json)
  if canonical(content)!=d.content_json or digest(content)!=d.content_digest or any(str(d.get(k))!=str(v) for k,v in content.items()):deny()
  if d.status!='Active' or getdate(d.expires_on)<getdate(today()) or d.active_key!=digest(d.kiosk_user) or not account(d.kiosk_user):deny('签到终端已停用、到期或专用身份已变化。')
- if not staff(d.created_by) or not is_manager(d.created_by) or not _visible_link('Company',d.company,d.created_by) or not projection_allowed(STATION,STATION_FIELDS,d.created_by):deny('终端登记人的当前岗位或机构权限已变化。')
+ if not staff(d.created_by) or not is_manager(d.created_by) or not _visible_link('Company',d.company,d.created_by) or not _visible_link('User',d.kiosk_user,d.created_by) or not projection_allowed(STATION,STATION_FIELDS,d.created_by):deny('终端登记人的当前岗位、账号查看或机构权限已变化。')
  return d
 
 def station_for_user(for_update=False):
