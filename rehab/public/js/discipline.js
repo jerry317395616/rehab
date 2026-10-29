@@ -10,7 +10,7 @@
    this.header=el('div','','rdp-actions');this.body=el('div','','rdp-stack');this.message=el('p','','rdp-message');
    this.company=frappe.ui.form.make_control({parent:$(this.header),render_input:true,df:{fieldtype:'Link',fieldname:'rdp_company',options:'Company',label:'机构',change:()=>this.refresh()}});
    this.company.$input.attr('aria-label','运营机构');this.header.append(this.button('项目列表',()=>this.projects()),this.button('刷新',()=>this.refresh()));
-   this.root.append(this.header,this.message,this.body);this.perform(async()=>{this.options=await this.api('get_options');this.body.append(el('p','先选择机构，再进入学科运营项目。','rdp-note'));});
+   this.root.append(this.header,this.message,this.body);this.ready=this.perform(async()=>{this.options=await this.api('get_options');this.body.append(el('p','先选择机构，再进入学科运营项目。','rdp-note'));});
   }
   button(label,fn){const b=el('button',label);b.type='button';b.addEventListener('click',()=>{if(!this.busy)fn();});return b;}
   api(method,args={}){return frappe.call({method:'rehab.discipline_api.'+method,args}).then(r=>r.message);}
@@ -75,7 +75,7 @@
    const w=await this.api('get_work',{name}),p=await this.api('get_project',{name:w.work.project}),assets=await this.media('get_assets',{work_name:name}),versions=await this.api('get_revisions',{work_name:name});this.project=p;this.work=w;this.assets=assets;this.body.replaceChildren(this.notice());
    const c=this.card(w.work.title);c.append(el('p',`${this.options.kinds[w.work.kind]} · ${states[w.work.status]} · ${w.work.assigned_to} · 截止 ${w.work.due_on}`),el('p',w.content.brief,'rdp-prose'));const a=el('div','','rdp-actions');a.append(this.button('返回项目',()=>this.board(p.project.name)));
    if(p.can_manage&&w.work.status==='Open'&&p.project.status==='Active')a.append(this.button('调整任务',()=>this.workForm(w)),this.button('关闭任务',()=>this.workAction('close')),this.button('取消任务',()=>this.workAction('cancel')));
-   if(w.can_edit)a.append(this.button('建立成果版本',()=>this.revisionForm()));if(assets.can_upload)a.append(this.button('上传成果素材',()=>this.uploadForm()));c.append(a);this.body.append(c);
+   if(w.can_edit)a.append(this.button('建立成果版本',()=>this.revisionForm()));if(assets.can_upload)a.append(this.button('上传成果素材',()=>this.uploadForm()));a.append(this.button('视频剪辑',()=>frappe.set_route('rehab-video-editor',w.work.name)));c.append(a);this.body.append(c);
    const materials=this.card('任务素材');for(const m of assets.rows){const item=el('div','','rdp-asset');item.append(el('strong',m.title),el('p',`${m.media_kind} · ${m.byte_size} 字节`));if(m.media_kind==='Video'){const video=el('video');video.controls=true;video.preload='none';video.src=m.url;item.append(video);}else if(m.media_kind==='Image'){const image=el('img');image.alt=m.title;image.loading='lazy';image.src=m.url;item.append(image);}else{const link=el('a','下载 PDF');link.href=m.url;link.rel='noopener';item.append(link);}materials.append(item);}if(!assets.rows.length)materials.append(el('p','尚无素材。'));this.body.append(materials);this.renderVersions(versions,1);
   });}
   renderVersions(r,page){const c=this.card('成果版本与审核');for(const v of r.rows)c.append(this.button(`第${v.version}版 · ${states[v.status]} · ${v.created_by}`,()=>this.openRevision(v.name)));if(!r.rows.length)c.append(el('p','尚未建立成果版本。'));const paging=el('div','','rdp-actions');if(page>1)paging.append(this.button('上一页版本',()=>this.versionPage(page-1)));if(r.has_more)paging.append(this.button('下一页版本',()=>this.versionPage(page+1)));c.append(paging);this.versionsPanel?.remove();this.versionsPanel=c;this.body.append(c);}

@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),R=require('../rehab/public/js/video_editor.js');let checks=0;const check=fn=>{fn();checks++;};
+const clip=()=>({id:'a'.repeat(16),asset:'private',start_ms:500,end_ms:3500,volume_percent:0,captions:[{start_ms:0,end_ms:1000,text:'first'},{start_ms:1000,end_ms:3000,text:'中文字幕 %{not code}'}]});
+check(()=>assert.equal(R.milliseconds('1.234'),1234));
+check(()=>assert.equal(R.milliseconds('0'),0));
+check(()=>assert.throws(()=>R.milliseconds(''),/秒数/));
+check(()=>assert.throws(()=>R.milliseconds('-1'),/秒数/));
+check(()=>assert.equal(R.seconds(10100),'10.1'));
+check(()=>assert.equal(R.seconds(1000000),'1000'));
+check(()=>{const c=clip(),[a,b]=R.split(c,2000,'b'.repeat(16));assert.equal(a.end_ms,b.start_ms);assert.deepEqual(b.captions,[{start_ms:0,end_ms:1500,text:'中文字幕 %{not code}'}]);assert.equal(c.end_ms,3500);});
+check(()=>{const [a,b]=R.split(clip(),1500,'b'.repeat(16));assert.equal(a.captions.length,1);assert.equal(b.captions[0].start_ms,0);});
+check(()=>assert.throws(()=>R.split(clip(),501,'b'.repeat(16)),/半秒/));
+check(()=>{const a=R.trim(clip(),1500,3000);assert.equal(a.volume_percent,0);assert.deepEqual(a.captions,[{start_ms:0,end_ms:1500,text:'中文字幕 %{not code}'}]);});
+check(()=>assert.throws(()=>R.trim(clip(),-1,3000),/剪辑点/));
+check(()=>{const c=clip();c.captions[0].start_ms=null;assert.throws(()=>R.trim(c,1000,3000),/字幕/);});
+check(()=>{const a=[{id:'a'},{id:'b'},{id:'c'}];assert.deepEqual(R.move(a,0,2).map(x=>x.id),['b','c','a']);assert.equal(a[0].id,'a');});
+check(()=>assert.throws(()=>R.move([{}],0,1),/位置/));
+console.log(JSON.stringify({passed:true,checks,synthetic_only:true}));
