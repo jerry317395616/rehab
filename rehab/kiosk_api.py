@@ -69,10 +69,16 @@ def station_dto(d):
  return {k:d.get(k) for k in ('name',*sorted(STATION_FIELDS),'modified')}
 
 @frappe.whitelist(methods=['POST'])
-def get_stations(company,page_number=1):
+def get_stations(company,page_number=1,status='',search=''):
  from rehab.patient_portal_rules import page
  company=checked(text,company,'机构');manager(company);page_number=checked(page,page_number)
- rows=frappe.get_all(STATION,filters={'company':company},fields=['name'],order_by='creation desc,name desc',limit_start=(page_number-1)*20,limit_page_length=21)
+ filters={'company':company}
+ if status:
+  if status not in ('Active','Revoked'):frappe.throw('请选择有效登记状态。')
+  filters['status']=status
+ search=checked(text,search,'检索词',160) if search else ''
+ literal='%'+search.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+ rows=frappe.get_all(STATION,filters=filters,or_filters=[[STATION,f,'like',literal] for f in ('title','location','kiosk_user')] if search else None,fields=['name'],order_by='creation desc,name desc',limit_start=(page_number-1)*20,limit_page_length=21)
  return dict(stations=[station_dto(frappe.get_doc(STATION,r.name)) for r in rows[:20]],page=page_number,has_more=len(rows)>20,role=ROLE)
 
 @frappe.whitelist(methods=['POST'])
