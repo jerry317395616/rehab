@@ -1,0 +1,314 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Video Edit",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "company",
+  "project",
+  "work",
+  "title",
+  "version",
+  "version_key",
+  "base_edit",
+  "status",
+  "created_by",
+  "content_json",
+  "content_digest",
+  "source_json",
+  "source_digest",
+  "state_digest",
+  "request_key",
+  "request_digest",
+  "queued_by",
+  "queued_at",
+  "started_at",
+  "finished_at",
+  "progress",
+  "cancel_requested",
+  "output_asset",
+  "output_ms",
+  "error_code",
+  "output_sha256",
+  "output_bytes",
+  "attempt_key",
+  "lease_until",
+  "reserved_output_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "project",
+   "label": "运营项目",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Project",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work",
+   "label": "运营任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Work",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "视频版本名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "base_edit",
+   "label": "原视频版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Video Edit"
+  },
+  {
+   "fieldname": "status",
+   "label": "处理状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Draft\nQueued\nRunning\nReady\nFailed\nCancelled",
+   "default": "Draft",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "建立人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "明确剪辑内容",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "options": "JSON",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "剪辑内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "原始素材及权限依据",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "options": "JSON",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原始来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "state_digest",
+   "label": "处理状态摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "保存请求",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "保存请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "queued_by",
+   "label": "导出申请人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "queued_at",
+   "label": "实际申请时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "started_at",
+   "label": "实际领取时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "finished_at",
+   "label": "实际结束时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "progress",
+   "label": "实际处理进度千分比",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1,
+   "default": 0
+  },
+  {
+   "fieldname": "cancel_requested",
+   "label": "实际申请取消",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "no_copy": 1,
+   "default": 0
+  },
+  {
+   "fieldname": "output_asset",
+   "label": "已验证成片",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Asset",
+   "unique": 1
+  },
+  {
+   "fieldname": "output_ms",
+   "label": "实际成片毫秒",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1,
+   "default": 0
+  },
+  {
+   "fieldname": "error_code",
+   "label": "处理结果原因",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "\nUnavailable\nSourceChanged\nAccessChanged\nOutputTooLarge\nTimeout\nEncoderFailed\nInterrupted",
+   "default": ""
+  },
+  {
+   "fieldname": "output_sha256",
+   "label": "实际成片摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "output_bytes",
+   "label": "实际成片字节",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "attempt_key",
+   "label": "本次后台领取",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "unique": 1
+  },
+  {
+   "fieldname": "lease_until",
+   "label": "后台处理依据期限",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9
+  },
+  {
+   "fieldname": "reserved_output_key",
+   "label": "本次保留存储键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "unique": 1
+  }
+ ],
+ "permissions": []
+}

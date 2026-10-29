@@ -18,15 +18,22 @@ def storage_path(key):
     if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9]{32}\.(png|jpg|webp|pdf|mp4|webm)',key):frappe.throw('运营素材存储键无效。')
     return Path(frappe.get_site_path('private','files','rehab-discipline'))/key
 
-def asset(name):
+def asset(name,verify_bytes=False):
     a=frappe.get_doc(ASSET,checked(text,name,'运营素材编号'));w,p=read_work(a.work);access_fields(ASSET)
     if a.project!=p.name or a.company!=p.company or a.status!='Ready':deny()
+    from rehab.video_edit_sources import derivative_guard
+    derivative_guard(a,verify_bytes)
     return a,w,p
 
 def dto(a):return {**{k:a.get(k) for k in ('name','title','media_kind','mime_type','byte_size','duration','width','height','rights_basis','rights_note','created_by')},'url':ENDPOINT+a.name}
 
 @frappe.whitelist()
 def get_assets(work_name):
+    from rehab.video_edit_sources import bounded
+    with bounded():return _get_assets(work_name)
+
+
+def _get_assets(work_name):
     w,p=read_work(work_name);access_fields(ASSET)
     rows=frappe.get_all(ASSET,filters={'work':w.name,'status':'Ready'},pluck='name',order_by='creation asc',limit_page_length=101)
     if len(rows)>100:frappe.throw('素材超过在线完整范围。')
@@ -56,7 +63,7 @@ def upload(work_name,rights_basis,rights_note,no_patient_information,request_id)
 
 @frappe.whitelist(methods=['GET','HEAD'])
 def media(name):
-    a,_,_=asset(name);data=storage_path(a.storage_key).read_bytes()
+    a,_,_=asset(name,True);data=storage_path(a.storage_key).read_bytes()
     if len(data)!=a.byte_size or hashlib.sha256(data).hexdigest()!=a.sha256:frappe.throw('运营素材字节校验失败。')
     headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Vary':'Cookie, Authorization','Content-Disposition':('attachment' if a.media_kind=='Document' else 'inline')+'; filename="'+a.name+'.'+a.extension+'"'}
     try:start,end,partial=byte_range(frappe.request.headers.get('Range'),len(data))

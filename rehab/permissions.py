@@ -4,6 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
+    if doc.get('share_doctype') in ('Rehab Video Edit','Rehab Video Edit Event'):
+        frappe.throw('视频版本及处理历史按当前项目和原始素材权限读取，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Scheduling Limit','Rehab Scheduling Limit Event'):
         frappe.throw('跨医嘱规则及审核事件按当前机构权限读取，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Alert Delivery Binding','Rehab Alert Delivery','Rehab Alert Delivery Event','Rehab Alert Provider Receipt'):

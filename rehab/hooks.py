@@ -255,3 +255,8 @@ doctype_js.update({name:'public/js/quality_scale_forms.js' for name in ('Rehab Q
 permission_query_conditions['Rehab Quality Case Batch']='rehab.quality_case_batch_permissions.query'
 has_permission['Rehab Quality Case Batch']='rehab.quality_case_batch_permissions.permission'
 doctype_js['Rehab Quality Case Batch']='public/js/quality_case_batch_forms.js'
+
+for _video_type in ('Rehab Video Edit','Rehab Video Edit Event'):
+    permission_query_conditions[_video_type]='rehab.insurance_sources.no_generic_query'
+    has_permission[_video_type]='rehab.insurance_sources.no_generic_permission'
+scheduler_events['cron']['* * * * *'].append('rehab.video_worker.tick')

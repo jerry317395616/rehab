@@ -58,10 +58,17 @@ def native(dt,name,company,parent_project=''):
     return value
 
 def source(w,value):
+    from rehab.video_edit_sources import bounded
+    with bounded():return _source(w,value)
+
+
+def _source(w,value):
     p=read_project(w.project);assets=[]
     for name in value['assets']:
         a=frappe.get_doc(ASSET,name);access_fields(ASSET)
         if a.work!=w.name or a.project!=p.name or a.company!=p.company or a.status!='Ready' or not a.no_patient_information:deny('只能引用本任务的完整、已核对素材。')
+        from rehab.video_edit_sources import derivative_guard
+        derivative_guard(a,True)
         assets.append({k:str(a.get(k) or '') for k in ('name','sha256','byte_size','mime_type','media_kind','rights_basis','rights_note')})
     references=[native(r['doctype'],r['name'],w.company,p.native_project if r['doctype']=='Task' else '') for r in value['references']]
     if w.native_task:references.append(native('Task',w.native_task,w.company,p.native_project))

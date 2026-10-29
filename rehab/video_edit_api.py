@@ -1,0 +1,132 @@
+"""Team-authorized, immutable video timelines and explicit render requests."""
+import hashlib,json
+import frappe
+from frappe.utils import now_datetime
+from rehab.video_edit_rules import EDIT,EVENT,normalize,CANVASES,total_ms
+from rehab.video_edit_models import operation,seal,validate_record
+from rehab.video_edit_sources import scope,snapshot,read,current,FIELDS,deny
+from rehab.discipline_sources import read_work,can_write
+from rehab.knowledge_api import fresh_authority
+from rehab.patient_portal_rules import canonical,digest,text,page
+from rehab.protocol_api import actor_lock,checked,request_key,version
+from rehab.screening_api import atomic
+from rehab.scheduling_writes import controlled_write
+
+
+def queue_name(site=None):return 'rehab-video-'+hashlib.sha256((site or frappe.local.site).encode()).hexdigest()[:12]
+
+
+def save(d,action):
+    if d.doctype==EDIT:d.state_digest=seal(d)
+    with operation(action):d.insert(ignore_permissions=True) if d.is_new() else d.save(ignore_permissions=True)
+    return d
+
+
+def event(d,action,reason=''):
+    return save(frappe.get_doc(dict(doctype=EVENT,edit=d.name,work=d.work,company=d.company,actor=frappe.session.user,event_time=now_datetime(),action=action,reason=reason,content_digest=d.content_digest,state_digest=d.state_digest)),'event')
+
+
+def locked(name):
+    d,*_=read(name,True);actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(d.company,));w,p=read_work(d.work,True)
+    d=frappe.get_doc(EDIT,d.name,for_update=True)
+    with fresh_authority():current(d,True)
+    return d,w,p
+
+
+def dto(d,value,w,p,unchanged):
+    fields=('name','company','project','work','title','version','base_edit','status','created_by','queued_by','queued_at','started_at','finished_at','progress','cancel_requested','output_ms','error_code','modified')
+    answer=dict(edit={k:d.get(k) for k in fields},content=value,source_current=unchanged,can_queue=d.status=='Draft' and unchanged and can_write(w,p) and w.status=='Open' and p.status=='Active',can_cancel=d.status in ('Draft','Queued','Running') and can_write(w,p) and w.status=='Open' and p.status=='Active',can_copy=can_write(w,p) and w.status=='Open' and p.status=='Active',output=None,service_accepted=False)
+    if d.status=='Ready':
+        from rehab.discipline_media import asset,dto as asset_dto
+        answer['output']=asset_dto(asset(d.output_asset)[0])
+    return answer
+
+
+@frappe.whitelist(methods=['POST'])
+def get_editor(work_name):
+    with fresh_authority():
+        w,p=scope(work_name)
+        from rehab.discipline_media import get_assets
+        from rehab.knowledge_media import maximum
+        assets=get_assets(w.name)
+        return dict(work=dict(name=w.name,title=w.title,project=p.name,company=p.company,status=w.status),assets=[a for a in assets['rows'] if a['media_kind']=='Video'],can_edit=can_write(w,p) and w.status=='Open' and p.status=='Active',max_file_bytes=maximum(),canvases=list(CANVASES),max_clips=12,max_duration_ms=1200000,render_available=all(__import__('os').access(n,__import__('os').X_OK) for n in ('/usr/bin/ffmpeg','/usr/bin/ffprobe','/usr/bin/prlimit')))
+
+
+@frappe.whitelist(methods=['POST'])
+def get_edit(name):
+    d,value,w,p,unchanged=read(name)
+    return dto(d,value,w,p,unchanged)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_edits(work_name,page_number=1):
+    n=checked(page,page_number)
+    with fresh_authority():w,p=scope(work_name)
+    rows=frappe.get_all(EDIT,filters={'work':w.name},fields=['name'],order_by='version desc',limit_start=(n-1)*20,limit_page_length=21);values=[]
+    for row in rows[:20]:
+        d,*_=read(row.name)
+        values.append({k:d.get(k) for k in ('name','title','version','status','progress','cancel_requested','created_by','modified','error_code')})
+    return dict(edits=values,page=n,has_more=len(rows)>20)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+@controlled_write
+def create_edit(work_name,content,request_id,base_edit=None):
+    value=checked(normalize,content)
+    with fresh_authority():w,p=scope(work_name,True);frozen=snapshot(w,p,value,True)
+    actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(p.company,));w,p=read_work(w.name,True)
+    with fresh_authority():scope(w.name,True);frozen=snapshot(w,p,value,True)
+    if base_edit:
+        base,*_=read(base_edit)
+        if base.work!=w.name:frappe.throw('复制的视频版本必须属于当前任务。')
+    key=request_key('video-edit',request_id);fingerprint=digest([w.name,value,base_edit or '']);old=frappe.db.get_value(EDIT,{'request_key':key},['name','request_digest'],as_dict=True)
+    if old:
+        if old.request_digest!=fingerprint:frappe.throw('同一保存请求不能更换视频内容。')
+        return dict(**get_edit(old.name),reused=True)
+    number=int(frappe.db.sql('select max(version) from `tabRehab Video Edit` where work=%s',(w.name,))[0][0] or 0)+1
+    if number>500:frappe.throw('本任务已达到500个完整视频版本，请分期建立新运营任务。')
+    d=save(frappe.get_doc(dict(doctype=EDIT,company=p.company,project=p.name,work=w.name,title=value['title'],version=number,version_key=digest([w.name,number]),base_edit=base_edit,status='Draft',created_by=frappe.session.user,content_json=canonical(value),content_digest=digest(value),source_json=canonical(frozen),source_digest=digest(frozen),request_key=key,request_digest=fingerprint,error_code='')),'create');event(d,'Created','保存不可覆盖的明确视频剪辑版本。')
+    return dict(**dto(d,value,w,p,True),reused=False)
+
+
+def enqueue_pending(name):
+    # A committed Queued record remains visible if the broker is unavailable;
+    # the regular recovery pass can enqueue that same identity later.
+    try:frappe.enqueue('rehab.video_worker.run',queue=queue_name(),timeout=720,job_id='rehab-video-'+name,deduplicate=True,edit_name=name)
+    except Exception:frappe.log_error(title='Rehab video enqueue unavailable',message='A retained queued edit awaits the next recovery pass.')
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+@controlled_write
+def queue_export(name,expected_modified):
+    d,w,p=locked(name);version(d,expected_modified)
+    if d.status!='Draft':frappe.throw('只有尚未排队的视频版本可以开始导出。')
+    with fresh_authority():value,_,_,unchanged=current(d,True,True)
+    if not unchanged:frappe.throw('任务要求或素材依据已变化，请另存当前来源的新版本。')
+    if frappe.db.count(EDIT,dict(company=d.company,status=['in',['Queued','Running']]))>=8:frappe.throw('本机构已有8个排队或处理中的导出，请等待完成后再提交。')
+    if frappe.db.count(EDIT,dict(work=d.work,status=['in',['Queued','Running']])):frappe.throw('本任务已有正在导出的版本，请等待完成或先取消。')
+    if frappe.db.count('Rehab Discipline Asset',{'work':w.name})>=100:frappe.throw('本任务已达到100份素材上限，请分期建立新任务。')
+    d.update(dict(status='Queued',queued_by=frappe.session.user,queued_at=now_datetime()));save(d,'queue');event(d,'Queued','显式申请后台导出，成片仍须另建成果版本独立审核。')
+    frappe.db.after_commit.add(lambda:enqueue_pending(d.name));return dto(d,value,w,p,True)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+@controlled_write
+def cancel_export(name,expected_modified):
+    d,w,p=locked(name);version(d,expected_modified)
+    if d.status not in ('Draft','Queued','Running'):frappe.throw('当前视频版本已经结束。')
+    d.cancel_requested=1
+    if d.status!='Running':d.status='Cancelled';d.finished_at=now_datetime()
+    save(d,'cancel');event(d,'CancelRequested' if d.status=='Running' else 'Cancelled','当前操作者明确登记取消导出。')
+    value,_=validate_record(d);return dto(d,value,w,p,True)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_events(name,page_number=1):
+    d,*_=read(name);n=checked(page,page_number)
+    if not __import__('rehab.insurance_sources',fromlist=['own_fields']).own_fields(EVENT,{'edit','work','company','actor','event_time','action','reason'}):deny()
+    rows=frappe.get_all(EVENT,filters={'edit':d.name},fields=['actor','event_time','action','reason'],order_by='creation asc,name asc',limit_start=(n-1)*30,limit_page_length=31)
+    return dict(events=rows[:30],page=n,has_more=len(rows)>30)

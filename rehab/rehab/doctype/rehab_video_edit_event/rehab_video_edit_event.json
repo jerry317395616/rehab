@@ -1,0 +1,104 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Video Edit Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "edit",
+  "company",
+  "work",
+  "actor",
+  "event_time",
+  "action",
+  "reason",
+  "content_digest",
+  "state_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "edit",
+   "label": "视频版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Video Edit",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work",
+   "label": "运营任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Work",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "实际操作",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Created\nQueued\nStarted\nCancelRequested\nReady\nFailed\nCancelled\nRecovered",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "操作说明",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "明确剪辑摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "state_digest",
+   "label": "当时处理状态摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}
