@@ -90,7 +90,7 @@ def get_rules(company=None,page_number=1):
         if not _visible_link('Company',company):deny()
         extra=' and company=%s';params.append(company)
     from rehab.assessment_api import _query_for
-    rows=frappe.db.sql('select name,company from `tabRehab Scheduling Limit` where company in ('+_query_for('Company')+')'+extra+' order by creation desc,name limit 21 offset '+str((p-1)*20),params,as_dict=True)
+    rows=frappe.db.sql('select name,company from `tabRehab Scheduling Limit` where company in ('+_query_for('Company',frappe.session.user)+')'+extra+' order by creation desc,name limit 21 offset '+str((p-1)*20),params,as_dict=True)
     values=[]
     for row in rows[:20]:
         if _visible_link('Company',row.company):
