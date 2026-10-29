@@ -1,0 +1,4 @@
+.rc-cross-order-limits { min-width:0; }
+.rc-cross-order-limits .rc-table { min-width:680px; }
+.rc-cross-order-limits p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.rc-cross-order-limits .rc-panel-body > .rc-actions { margin:12px 0; }

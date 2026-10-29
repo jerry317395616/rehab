@@ -5,7 +5,7 @@
   const labels={Draft:'草稿','Pending Review':'待独立审核',Published:'已审核发布',Rejected:'已退回',Withdrawn:'已停止'};
   const f=(label,type,value='',options)=>field(label,{type,value,options});
   class Limits {
-    constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'跨医嘱频次规则',single_column:true});this.root=el('div','rc-stack');this.page.main.append(this.root);this.generation=0;this.pageNumber=1;}
+    constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'跨医嘱频次规则',single_column:true});this.root=el('div','rehab-clinical rc-stack rc-cross-order-limits');this.page.main.append(this.root);this.generation=0;this.pageNumber=1;}
     hide(){this.generation++;this.root.replaceChildren();}
     go(name=''){frappe.set_route('rehab-scheduling-limits',...(name?[name]:[]));}
     async show(){
@@ -62,7 +62,7 @@
       if(data.can_withdraw){const reason=f('停止当前版本的依据','textarea');box.body.append(reason.wrap,button('停止当前版本',()=>this.act(async()=>this.detail(await api('withdraw',{name:d.name,expected_modified:d.modified,reason:reason.input.value})))));}
       if(this.options.can_create)actions.append(button('复制为新版本',()=>this.editor(v,null,d.name)));
       if(d.review_note)box.body.append(el('p','',`审核结论：${d.review_note}`));if(d.withdraw_reason)box.body.append(el('p','',`停止依据：${d.withdraw_reason}`));
-      const history=panel('版本操作记录','仅保留实际操作人、时间与依据，历史不覆盖。');box.body.append(history.root);this.history(d.name,history.body,1);
+      const history=panel('版本操作记录','保留实际操作人、时间与依据，历史不覆盖；手机可横向滑动表格。');box.body.append(history.root);this.history(d.name,history.body,1);
     }
     async history(name,root,page){
       root.replaceChildren(notice('正在读取记录…'));try{const data=await api('get_events',{name,page_number:page});if(!root.isConnected)return;
