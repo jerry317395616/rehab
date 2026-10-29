@@ -169,6 +169,11 @@ def run(args):
                 sql_bytes+=len(block);sql_hash.update(block)
                 if sql_bytes+archive_bytes>args.max_bytes:raise ValueError('Full restore exceeds the explicit rehearsal byte budget')
         if shutil.disk_usage(data).free<archive_bytes*2+sql_bytes*2+256*1024*1024:raise ValueError('Insufficient free disk for a complete rehearsal')
+        database_directory=Path(admin('SELECT @@datadir;')).resolve(strict=True)
+        source_capacity=admin("SELECT COUNT(*),COALESCE(SUM(DATA_LENGTH+INDEX_LENGTH),0) FROM information_schema.TABLES WHERE TABLE_SCHEMA='"+source_db+"';").split('\t')
+        if len(source_capacity)!=2 or not all(s.isdecimal() for s in source_capacity):raise RuntimeError('Source database storage cannot be checked')
+        required=max(sql_bytes*4,int(source_capacity[1])*2)+int(source_capacity[0])*256*1024+512*1024*1024
+        if shutil.disk_usage(database_directory).free<required:raise ValueError('Insufficient free space on the database filesystem; the production reserve must remain available')
         metadata=admin("SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='"+source_db.replace("'","''")+"'; SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='"+source_db.replace("'","''")+"'; SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='"+source_db.replace("'","''")+"';")
         if metadata.splitlines()!=['0','0','0']:raise ValueError('DBA review is required for triggers, routines or scheduled database events; this tool never activates them')
         if admin("SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='"+temporary+"'; SELECT COUNT(*) FROM mysql.user WHERE User='"+account+"';").splitlines()!=['0','0']:raise RuntimeError('Temporary identities already exist; no existing object may be reused')
