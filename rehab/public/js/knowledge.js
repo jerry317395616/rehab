@@ -79,7 +79,12 @@
       if(data.review_overdue)box.body.append(notice('已到复审期限：公开宣教页已停止展示，请建立新版本并完成复审。',true));
       if(a.status==='Superseded'||a.status==='Withdrawn'||a.status==='Discarded')box.body.append(notice('此版本用于历史追溯，请查阅当前有效发布版本。'));
       const actions=el('div','rc-actions');if(data.can_edit)actions.append(button('编辑草稿',()=>this.go('edit',a.name)));
-      if(data.can_copy)actions.append(button('复制为新版本',()=>this.perform(async()=>{const material=await this.api('get_materials',{name:a.name});this.editor(data,true,material.media);})));
+      if(data.can_copy)actions.append(button('复制为新版本',()=>this.perform(async()=>{
+        const current=await this.api('get_article',{name:a.name});
+        if(!current.can_copy)throw Error('当前版本已不允许复制，请刷新资料。');
+        this.options=await this.api('get_options',{company:current.article.company});
+        const material=await this.api('get_materials',{name:a.name});this.editor(current,true,material.media);
+      })));
       box.body.append(actions);window.RehabKnowledgeView.render(box.body,c,data.media,c.references);
       box.body.append(pairs([['权属方式',label(c.rights_basis)],['权属及使用说明',c.rights_note],['最近审核意见',a.review_note],['撤回或弃用原因',a.withdraw_reason]]));
       if(data.can_edit||data.can_review||data.can_withdraw){
@@ -99,7 +104,10 @@
     reviewerPicker(company){
       const root=el('section','rk-reviewers'),search=field('审核人姓名或账号关键词'),select=field('临床审核人',{options:[]}),message=el('div'),nav=el('div','rc-actions');
       let submit=null,available=false,loadedSearch='';const selection=()=>{if(submit)submit.disabled=!available||select.input.disabled||!select.input.value;};
-      const clearSelection=()=>{select.input.value='';select.input.disabled=true;selection();};
+      const clearSelection=()=>{
+        const blank=el('option','','请重新检索并选择独立审核人');blank.value='';select.input.replaceChildren(blank);select.input.disabled=true;available=false;
+        this.options={...this.options,reviewers:[],reviewers_available:false,reviewers_reason:'请按当前关键词重新读取审核人目录。'};nav.replaceChildren();selection();
+      };
       const draw=data=>{
         this.options={...this.options,...data};available=!!data.reviewers_available;loadedSearch=data.reviewers_search||'';
         select.input.replaceChildren();for(const item of [{name:'',full_name:'请选择独立审核人'},...(data.reviewers||[])]){const o=el('option','',item.full_name||item.name);o.value=item.name;select.input.append(o);}
@@ -113,6 +121,7 @@
       };
       const load=page=>this.perform(async()=>{clearSelection();nav.replaceChildren();const term=search.input.value.trim();if(term!==loadedSearch)page=1;
         const data=await this.api('get_options',{company,reviewer_page:page,reviewer_search:term});
+        if(!data.reviewers_available){draw(data);return;}
         if(search.input.value.trim()!==term){message.replaceChildren(notice('关键词已变化，请重新检索审核人。'));return;}draw(data);});
       search.input.addEventListener('input',clearSelection);search.input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();load(1);}});select.input.addEventListener('change',selection);
       root.append(search.wrap,button('检索审核人',()=>load(1)),select.wrap,message,nav);draw(this.options);
