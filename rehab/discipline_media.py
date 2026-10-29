@@ -15,7 +15,7 @@ from rehab.patient_portal_rules import text
 ENDPOINT='/api/method/rehab.discipline_media.media?name='
 
 def storage_path(key):
-    if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9]{32}\.(png|jpg|webp|pdf|mp4|webm)',key):frappe.throw('运营素材存储键无效。')
+    if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9]{32}\.(png|jpg|webp|pdf|mp4|webm|svg)',key):frappe.throw('运营素材存储键无效。')
     return Path(frappe.get_site_path('private','files','rehab-discipline'))/key
 
 def asset(name,verify_bytes=False):
@@ -66,6 +66,7 @@ def media(name):
     a,_,_=asset(name,True);data=storage_path(a.storage_key).read_bytes()
     if len(data)!=a.byte_size or hashlib.sha256(data).hexdigest()!=a.sha256:frappe.throw('运营素材字节校验失败。')
     headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Accept-Ranges':'bytes','Vary':'Cookie, Authorization','Content-Disposition':('attachment' if a.media_kind=='Document' else 'inline')+'; filename="'+a.name+'.'+a.extension+'"'}
+    if a.extension=='svg':headers['Content-Security-Policy']="sandbox; default-src 'none'; img-src data:; style-src 'none'"
     try:start,end,partial=byte_range(frappe.request.headers.get('Range'),len(data))
     except ValueError:return Response(status=416,headers={**headers,'Content-Range':f'bytes */{len(data)}'})
     if partial:headers['Content-Range']=f'bytes {start}-{end}/{len(data)}'

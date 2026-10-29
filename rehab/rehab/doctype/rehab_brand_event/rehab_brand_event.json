@@ -1,0 +1,94 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Brand Event",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "design",
+  "work",
+  "company",
+  "actor",
+  "event_time",
+  "action",
+  "content_digest",
+  "state_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "design",
+   "label": "设计",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Brand Design",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "work",
+   "label": "任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Work",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际人员",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Created\nExported",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "正文摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state_digest",
+   "label": "状态摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

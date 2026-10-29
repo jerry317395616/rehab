@@ -1,0 +1,219 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Brand Design",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "company",
+  "project",
+  "work",
+  "title",
+  "version",
+  "version_key",
+  "base_design",
+  "created_by",
+  "status",
+  "content_json",
+  "content_digest",
+  "source_json",
+  "source_digest",
+  "state_digest",
+  "request_key",
+  "request_digest",
+  "exported_by",
+  "exported_at",
+  "outputs_json",
+  "output_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "project",
+   "label": "运营项目",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Project",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work",
+   "label": "运营任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Work",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "设计名称",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "base_design",
+   "label": "复制来源",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Brand Design"
+  },
+  {
+   "fieldname": "created_by",
+   "label": "建立人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Saved\nExported",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "设计正文",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "正文摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "原始依据",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原始依据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state_digest",
+   "label": "状态摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求索引",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "exported_by",
+   "label": "实际导出人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "exported_at",
+   "label": "实际导出时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "outputs_json",
+   "label": "实际导出文件",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "JSON",
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "output_digest",
+   "label": "导出摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

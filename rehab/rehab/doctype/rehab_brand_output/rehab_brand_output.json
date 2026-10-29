@@ -1,0 +1,103 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Brand Output",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "design",
+  "asset",
+  "page",
+  "format",
+  "company",
+  "work",
+  "sha256",
+  "byte_size",
+  "output_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "design",
+   "label": "设计",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Brand Design",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "asset",
+   "label": "实际素材",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Asset",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "page",
+   "label": "画板",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "format",
+   "label": "格式",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "PNG\nSVG\nPDF",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work",
+   "label": "任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Discipline Work",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sha256",
+   "label": "实际字节摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "byte_size",
+   "label": "实际大小",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "output_key",
+   "label": "导出身份",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "unique": 1
+  }
+ ],
+ "permissions": []
+}

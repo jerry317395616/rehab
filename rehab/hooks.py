@@ -259,4 +259,8 @@ doctype_js['Rehab Quality Case Batch']='public/js/quality_case_batch_forms.js'
 for _video_type in ('Rehab Video Edit','Rehab Video Edit Event'):
     permission_query_conditions[_video_type]='rehab.insurance_sources.no_generic_query'
     has_permission[_video_type]='rehab.insurance_sources.no_generic_permission'
+
+for _brand_type in ('Rehab Brand Design','Rehab Brand Event','Rehab Brand Output'):
+    permission_query_conditions[_brand_type]='rehab.insurance_sources.no_generic_query'
+    has_permission[_brand_type]='rehab.insurance_sources.no_generic_permission'
 scheduler_events['cron']['* * * * *'].append('rehab.video_worker.tick')

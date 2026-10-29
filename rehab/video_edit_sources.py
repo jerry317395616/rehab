@@ -108,13 +108,17 @@ def read(name,write=False,verify_bytes=False):
 
 def derivative_guard(a,verify_bytes=False):
     if not frappe.db.table_exists(EDIT):return
-    columns=('company','project','work','status','derived_video_edit','sha256','byte_size','storage_key','mime_type','extension','media_kind','width','height','duration','rights_basis','rights_note','no_patient_information','file')
+    columns=('company','project','work','status','derived_video_edit','derived_brand_design','sha256','byte_size','storage_key','mime_type','extension','media_kind','width','height','duration','rights_basis','rights_note','no_patient_information','file')
     rows=frappe.db.sql('select '+','.join(columns)+' from `tabRehab Discipline Asset` where name=%s lock in share mode',(a.name,),as_dict=True)
     if len(rows)!=1 or any((Decimal(str(rows[0].get(k) or 0))!=Decimal(str(a.get(k) or 0))) if k=='duration' else str(rows[0].get(k) or '')!=str(a.get(k) or '') for k in columns):frappe.throw('视频素材当前登记与所读来源不一致，请刷新核对。')
     with fresh_authority():
         w,p=read_work(a.work);access_fields(ASSET)
         if (a.company,a.project)!=(p.company,p.name) or a.status!='Ready':deny()
-        with bounded() as budget:return _derivative_guard(a,budget,verify_bytes)
+        with bounded() as budget:
+            if a.get('derived_video_edit') and a.get('derived_brand_design'):frappe.throw('素材不能同时属于不同的生成来源。')
+            _derivative_guard(a,budget,verify_bytes)
+            from rehab.brand_sources import guard
+            return guard(a,budget,verify_bytes)
 
 
 def _derivative_guard(a,budget,verify_bytes):
@@ -123,13 +127,13 @@ def _derivative_guard(a,budget,verify_bytes):
     if not names and not parent:return
     if not parent or not names or names[0][0]!=parent:frappe.throw('成片与原导出版本的双向关联不一致。')
     if len(names)!=1:frappe.throw('成片处理来源不唯一，须先核对。')
-    name=names[0][0];trail=TRAIL.get()
-    if name in trail or len(trail)>=5:frappe.throw('视频派生来源循环或超过5层，须缩小来源范围。')
-    budget['nodes'].add(name)
+    name=names[0][0];node=('video',name);trail=TRAIL.get()
+    if node in trail or len(trail)>=5:frappe.throw('视频派生来源循环或超过5层，须缩小来源范围。')
+    budget['nodes'].add(node)
     if len(budget['nodes'])>128:frappe.throw('视频派生版本来源超过完整核对范围，须缩小范围。')
     marker=(a.name,frappe.session.user,verify_bytes)
     if marker in budget['derived']:return
-    token=TRAIL.set((*trail,name))
+    token=TRAIL.set((*trail,node))
     try:
         d=frappe.get_doc(EDIT,name);value,frozen=validate_record(d);w,p=scope(d.work)
         if d.status!='Ready' or d.output_asset!=a.name or (d.company,d.project,d.work)!=(a.company,a.project,a.work):deny()

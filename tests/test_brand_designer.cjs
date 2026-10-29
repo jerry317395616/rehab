@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),R=require('../rehab/public/js/brand_designer.js');let checks=0;const check=fn=>{fn();checks++;};
+check(()=>assert.deepEqual(R.bounds({type:'Rectangle',x:20,y:30,width:200,height:100}),{x:20,y:30,width:200,height:100}));
+const a={type:'Polygon',points:[{x:20,y:20},{x:100,y:20},{x:20,y:100}]};
+check(()=>assert.deepEqual(R.bounds(a),{x:20,y:20,width:80,height:80}));
+check(()=>{const q=R.translate(a,1000,1000,{width:200,height:200});assert.equal(Math.max(...q.points.map(p=>p.x)),199);assert.equal(Math.max(...q.points.map(p=>p.y)),199);assert.equal(a.points[0].x,20);});
+check(()=>{const q=R.translate(a,-1000,-1000,{width:200,height:200});assert.equal(Math.min(...q.points.map(p=>p.x)),0);});
+check(()=>{const q=R.translate({type:'Image',x:20,y:20,width:100,height:100},1000,1000,{width:300,height:300});assert.equal(q.x,200);assert.equal(q.y,200);});
+check(()=>assert.deepEqual(R.reorder([{id:'a'},{id:'b'},{id:'c'}],0,2).map(a=>a.id),['b','c','a']));
+check(()=>assert.throws(()=>R.reorder([1],0,1),/图层/));
+const m={brand_name:'当前品牌',palette:[{id:'primary1',name:'主色',color:'#123456'}]};
+check(()=>assert.equal(R.textValue({text:'literal <script>',binding:'Literal'},m),'literal <script>'));
+check(()=>assert.equal(R.textValue({text:'',binding:'BrandName'},m),'当前品牌'));
+check(()=>assert.equal(R.textValue({text:'',binding:'PaletteName:primary1'},m),'主色'));
+check(()=>assert.equal(R.textValue({text:'',binding:'PaletteHex:primary1'},m),'#123456'));
+check(()=>assert.equal(R.paint('@primary1',m),'#123456'));
+console.log(JSON.stringify({passed:true,checks,synthetic_only:true}));

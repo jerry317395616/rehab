@@ -29,7 +29,8 @@
   "width",
   "height",
   "duration",
-  "derived_video_edit"
+  "derived_video_edit",
+  "derived_brand_design"
  ],
  "fields": [
   {
@@ -184,6 +185,15 @@
    "options": "Rehab Video Edit",
    "read_only": 1,
    "no_copy": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "derived_brand_design",
+   "label": "品牌设计来源版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "no_copy": 1,
+   "options": "Rehab Brand Design",
    "hidden": 1
   }
  ],

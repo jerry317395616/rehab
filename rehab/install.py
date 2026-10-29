@@ -50,6 +50,9 @@ def ensure_equipment_indexes():
     # lock unrelated devices' maintenance rows. Native fields/data/perms stay
     # unchanged; add_index is idempotent by index name.
     for doctype, fields, name in (
+        ('Rehab Brand Design',['work','version'],'rehab_brand_versions'),
+        ('Rehab Brand Output',['design','creation'],'rehab_brand_outputs'),
+        ('Rehab Brand Event',['design','creation'],'rehab_brand_events'),
         ('Rehab Consent Case',['company','patient','creation'],'rehab_consent_patient'),
         ('Rehab Consent Case',['portal_user','access','status'],'rehab_consent_owner'),
         ('Rehab Consent Signature',['consent_case','party'],'rehab_consent_captures'),
