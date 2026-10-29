@@ -35,6 +35,7 @@ def tick():
         try:
             # The active publisher keeps this same lock until commit. No age
             # guess or modified clock is used to decide whether it has ended.
+            frappe.db.sql('select name from `tabRehab Brand Design` where name=%s for update nowait',(row[0],))
             d=frappe.get_doc(DESIGN,row[0],for_update=True);validate_record(d);checked+=1
             removed=discard_unregistered(d)
             if removed:
