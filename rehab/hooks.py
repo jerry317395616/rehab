@@ -264,3 +264,4 @@ for _brand_type in ('Rehab Brand Design','Rehab Brand Event','Rehab Brand Output
     permission_query_conditions[_brand_type]='rehab.insurance_sources.no_generic_query'
     has_permission[_brand_type]='rehab.insurance_sources.no_generic_permission'
 scheduler_events['cron']['* * * * *'].append('rehab.video_worker.tick')
+scheduler_events['cron']['* * * * *'].append('rehab.brand_recovery.tick')

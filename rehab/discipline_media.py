@@ -14,6 +14,16 @@ from rehab.screening_api import atomic
 from rehab.patient_portal_rules import text
 ENDPOINT='/api/method/rehab.discipline_media.media?name='
 
+def physical_pointer(value):
+    from urllib.parse import unquote,urlsplit
+    import posixpath
+    if not isinstance(value,str):return False
+    try:path=urlsplit(value.replace('\\','/')).path
+    except ValueError:return False
+    for _ in range(3):path=unquote(path)
+    path=posixpath.normpath('/'+path.lstrip('/'))
+    return path=='/private/files/rehab-discipline' or path.startswith('/private/files/rehab-discipline/')
+
 def storage_path(key):
     if not isinstance(key,str) or not re.fullmatch(r'[a-f0-9]{32}\.(png|jpg|webp|pdf|mp4|webm|svg)',key):frappe.throw('运营素材存储键无效。')
     return Path(frappe.get_site_path('private','files','rehab-discipline'))/key
@@ -73,7 +83,7 @@ def media(name):
     r=Response(data[start:end+1] if frappe.request.method!='HEAD' else b'',status=206 if partial else 200,mimetype=a.mime_type,headers=headers);r.headers['Content-Length']=str(end-start+1);return r
 
 def file_permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
-    if doc.get('attached_to_doctype')==ASSET or str(doc.get('file_url') or '').startswith(ENDPOINT):return False
+    if doc.get('attached_to_doctype')==ASSET or str(doc.get('file_url') or '').startswith(ENDPOINT) or physical_pointer(doc.get('file_url')):return False
     from rehab.knowledge_permissions import file_permission as original
     return original(doc,ptype,user,permission_type,**kwargs)
 
@@ -85,6 +95,7 @@ def file_query(user=None):
 def file_guard(doc,method=None):
     from rehab.knowledge_media import file_guard as original
     original(doc,method);old=doc.get_doc_before_save() if not doc.is_new() else None
+    if physical_pointer(doc.get('file_url')) or (old and physical_pointer(old.get('file_url'))):frappe.throw('运营私有素材只能使用当前权限核验后的工作台入口，不能另建物理文件链接。',frappe.PermissionError)
     owned=doc.get('attached_to_doctype')==ASSET or (old and old.get('attached_to_doctype')==ASSET)
     pointer=str(doc.get('file_url') or '').startswith(ENDPOINT)
     if not owned and not pointer:return

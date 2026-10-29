@@ -10,7 +10,7 @@ from rehab.followup_models import same
 
 OPERATION=ContextVar('rehab_brand_operation',default=None)
 GENERATED=ContextVar('rehab_brand_generated',default=None)
-SEAL=('company','project','work','title','version','version_key','base_design','created_by','content_digest','source_digest','request_key','request_digest','status','exported_by','exported_at','output_digest')
+SEAL=('company','project','work','title','version','version_key','base_design','created_by','content_digest','source_digest','request_key','request_digest','status','exported_by','exported_at','output_digest','storage_seed')
 
 @contextmanager
 def operation(action):
@@ -22,6 +22,7 @@ def seal(d):return digest({k:str(d.get(k) or '') for k in SEAL})
 
 def validate_record(d):
     value=normalize(d.content_json);source=json.loads(d.source_json);outputs=json.loads(d.outputs_json)
+    if not isinstance(d.storage_seed,str) or not __import__('re').fullmatch('[a-f0-9]{32}',d.storage_seed):frappe.throw('设计缺少服务器私有存储身份。')
     if canonical(value)!=d.content_json or digest(value)!=d.content_digest or canonical(source)!=d.source_json or digest(source)!=d.source_digest or canonical(outputs)!=d.outputs_json or digest(outputs)!=d.output_digest or seal(d)!=d.state_digest:frappe.throw('品牌设计内容、来源或实际导出摘要不一致。')
     if value['title']!=d.title or any(source.get(k)!=d.get(k) for k in ('company','project','work')) or d.version_key!=digest([d.work,d.version]):frappe.throw('品牌设计身份与原始依据不一致。')
     if d.status not in ('Saved','Exported') or not isinstance(outputs,list):frappe.throw('品牌设计状态无效。')
@@ -47,7 +48,7 @@ class BrandDocument(Document):
             if old or action!='output' or not context or context[:2]!=(self.design,frappe.session.user) or self.output_key!=digest([self.design,self.page or '',self.get('format')]) or a.derived_brand_design!=self.design or a.status!='Ready' or (a.company,a.work,a.sha256,a.byte_size)!=(self.company,self.work,self.sha256,self.byte_size):frappe.throw('品牌导出关联只能由实际处理追加保留。')
             return
         if self.doctype==EVENT:
-            if old or action!='event' or self.actor!=frappe.session.user or self.action not in ('Created','Exported'):frappe.throw('品牌事件只能按实际操作追加。')
+            if old or action!='event' or self.actor!=frappe.session.user or self.action not in ('Created','Exported','Recovered'):frappe.throw('品牌事件只能按实际操作追加。')
             d=frappe.get_doc(DESIGN,self.design)
             if (d.company,d.work,d.content_digest,d.state_digest)!=(self.company,self.work,self.content_digest,self.state_digest):frappe.throw('品牌事件与实际设计不一致。')
             return

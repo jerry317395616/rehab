@@ -26,7 +26,8 @@
   "exported_by",
   "exported_at",
   "outputs_json",
-  "output_digest"
+  "output_digest",
+  "storage_seed"
  ],
  "fields": [
   {
@@ -207,6 +208,16 @@
   {
    "fieldname": "output_digest",
    "label": "导出摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1,
+   "hidden": 1,
+   "permlevel": 9,
+   "reqd": 1
+  },
+  {
+   "fieldname": "storage_seed",
+   "label": "服务器存储随机源",
    "fieldtype": "Data",
    "read_only": 1,
    "no_copy": 1,

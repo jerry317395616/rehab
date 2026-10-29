@@ -68,7 +68,7 @@
    "fieldtype": "Select",
    "read_only": 1,
    "no_copy": 1,
-   "options": "Created\nExported",
+   "options": "Created\nExported\nRecovered",
    "reqd": 1
   },
   {

@@ -75,7 +75,7 @@ def create_design(work_name,content,request_id,base_design=None):
         return dict(**get_design(old[0].name),reused=True)
     previous=frappe.db.sql('select version from `tabRehab Brand Design` where work=%s order by version desc limit 1 for update nowait',(w.name,));number=int(previous[0][0] if previous else 0)+1
     if number>500:frappe.throw('本任务已有500版设计，请分期建立新运营任务。')
-    d=save(frappe.get_doc(dict(doctype=DESIGN,company=p.company,project=p.name,work=w.name,title=value['title'],version=number,version_key=digest([w.name,number]),base_design=base_design,status='Saved',created_by=frappe.session.user,content_json=canonical(value),content_digest=digest(value),source_json=canonical(frozen),source_digest=digest(frozen),outputs_json='[]',output_digest=digest([]),request_key=key,request_digest=sig)),'create');event(d,'Created');return dict(**dto(d,value,w,p,True),reused=False)
+    d=save(frappe.get_doc(dict(doctype=DESIGN,company=p.company,project=p.name,work=w.name,title=value['title'],version=number,version_key=digest([w.name,number]),base_design=base_design,status='Saved',created_by=frappe.session.user,content_json=canonical(value),content_digest=digest(value),source_json=canonical(frozen),source_digest=digest(frozen),outputs_json='[]',output_digest=digest([]),request_key=key,request_digest=sig,storage_seed=__import__('uuid').uuid4().hex)),'create');event(d,'Created');return dict(**dto(d,value,w,p,True),reused=False)
 
 def inputs_for(frozen):
     from rehab.video_edit_sources import bytes_checked
@@ -105,20 +105,28 @@ def preview(work_name,content,page_id):
 @atomic
 @controlled
 def export_design(name):
-    with fresh_authority():initial,*_=read(name,True,True)
-    actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(initial.company,));w,p=read_work(initial.work,True);d=frappe.get_doc(DESIGN,initial.name,for_update=True)
-    with fresh_authority():value,_,_,unchanged=current(d,True,True);frozen=json.loads(d.source_json);inputs=inputs_for(frozen)
-    if d.status=='Exported':return dict(**dto(d,value,w,p,unchanged),reused=True)
+    with fresh_authority():
+        initial,value,w,p,unchanged=read(name,True,True);frozen=json.loads(initial.source_json);inputs=inputs_for(frozen)
+    if initial.status=='Exported':return dict(**dto(initial,value,w,p,unchanged),reused=True)
     if not unchanged:frappe.throw('任务要求或图片依据已变化，请核对后另存设计版本。')
     if not renderer_available():frappe.throw('品牌导出工具或中文字体尚未就绪，已保存的设计仍保留。')
     # Work/company locks serialize insertion. Shared current reads do not
     # block our final independent source/authority check.
-    count=frappe.db.sql('select name from `tabRehab Discipline Asset` where work=%s limit 101 lock in share mode',(w.name,))
-    if len(count)+len(output_slots(value))>100:frappe.throw('本次全部导出将超过100份任务素材，请分期建立新任务。')
     from rehab.knowledge_media import maximum,inspect,store
     from rehab.brand_render import render,BrandRenderError
     try:rendered=render(value,inputs,maximum())
     except BrandRenderError as e:frappe.throw(str(e))
+    # Render outside the shared company/work write locks. Original authority,
+    # source bytes and the immutable version are checked again before publish.
+    actor_lock();frappe.db.sql('select name from tabCompany where name=%s for update nowait',(initial.company,));w,p=read_work(initial.work,True);d=frappe.get_doc(DESIGN,initial.name,for_update=True)
+    with fresh_authority():value,_,_,unchanged=current(d,True,True)
+    if d.status=='Exported':return dict(**dto(d,value,w,p,unchanged),reused=True)
+    if not unchanged or (initial.content_digest,initial.source_digest)!=(d.content_digest,d.source_digest):frappe.throw('排版期间设计或原始依据已变化，本次没有登记成品。')
+    count=frappe.db.sql('select name from `tabRehab Discipline Asset` where work=%s limit 101 lock in share mode',(w.name,))
+    if len(count)+len(output_slots(value))>100:frappe.throw('本次全部导出将超过100份任务素材，请分期建立新任务。')
+    from rehab.brand_recovery import keys,discard_unregistered
+    if discard_unregistered(d):event(d,'Recovered')
+    reserved=list(keys(d));written=[]
     from rehab.discipline_rules import ASSET,operation as asset_operation
     from rehab.discipline_api import save as asset_save,event as discipline_event
     from rehab.discipline_media import storage_path,ENDPOINT,dto as asset_dto
@@ -132,7 +140,7 @@ def export_design(name):
             if row['extension'] in ('svg','png'):data=row['data'];values={k:row[k] for k in ('extension','mime_type','media_kind','width','height')};values['duration']=0
             else:
                 data,values=inspect(row['data'],'brand.'+row['extension']);values.update(width=row['width'],height=row['height'],duration=0)
-            values=store(data,values,storage=storage_path);expected[a.name]=dict(values)
+            values=store(data,values,storage=lambda ignored:storage_path(reserved[index]));written.append(storage_path(values['storage_key']));expected[a.name]=dict(values)
             with asset_operation('asset'):
                 f=frappe.get_doc(dict(doctype='File',file_name='rehab-discipline-'+a.name+'.'+values['extension'],owner='Administrator',is_private=1,file_url=ENDPOINT+a.name,file_size=values['byte_size'],attached_to_doctype=ASSET,attached_to_name=a.name,attached_to_field='file')).insert(ignore_permissions=True)
             a.reload();a.update({**values,'status':'Ready','file':f.name});asset_save(a,'asset');o=dict(page=row['page'],format=row['format'],asset=a.name,sha256=a.sha256,byte_size=a.byte_size);outputs.append(o);views.append(dict(page=row['page'],format=row['format'],**asset_dto(a)))
@@ -141,6 +149,9 @@ def export_design(name):
         if not unchanged:frappe.throw('导出期间任务或图片依据已变化，本次生成文件已回滚。')
         d.update(dict(status='Exported',exported_by=frappe.session.user,exported_at=now_datetime(),outputs_json=canonical(outputs),output_digest=digest(outputs)));save(d,'export');event(d,'Exported');discipline_event(p,'BrandExported','品牌设计已实际导出为私有素材，须另建成果版本独立审核。',w)
         return dict(**dto(d,value,w,p,True,views),reused=False)
+    except Exception:
+        for path in written:path.unlink(missing_ok=True)
+        raise
     finally:GENERATED.reset(token)
 
 @frappe.whitelist(methods=['POST'])

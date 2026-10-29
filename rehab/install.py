@@ -51,6 +51,7 @@ def ensure_equipment_indexes():
     # unchanged; add_index is idempotent by index name.
     for doctype, fields, name in (
         ('Rehab Brand Design',['work','version'],'rehab_brand_versions'),
+        ('Rehab Brand Design',['status','name'],'rehab_brand_cleanup'),
         ('Rehab Brand Output',['design','creation'],'rehab_brand_outputs'),
         ('Rehab Brand Event',['design','creation'],'rehab_brand_events'),
         ('Rehab Consent Case',['company','patient','creation'],'rehab_consent_patient'),
