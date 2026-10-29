@@ -203,13 +203,13 @@ doc_events = {
         for name in ("Asset", "Asset Repair", "Asset Maintenance", "Asset Maintenance Log", "Asset Movement")},
     "DocShare": {"validate": "rehab.permissions.validate_share"},
     "Therapy Session": {
-        "before_insert": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
-        "validate": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate",'rehab.insurance_action_gate.gate'],
+        "before_insert": ["rehab.guards.validate_therapy_session", "rehab.cross_order_runtime.session_gate", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate"],
+        "validate": ["rehab.guards.validate_therapy_session", "rehab.cross_order_runtime.session_gate", "rehab.scheduling_api.protect_completed_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate",'rehab.insurance_action_gate.gate'],
         "before_cancel": "rehab.scheduling_api.protect_completed_session",
         "before_update_after_submit": "rehab.scheduling_api.protect_completed_session",
         "on_trash": "rehab.scheduling_api.protect_completed_session",
         "before_rename": "rehab.scheduling_api.protect_completed_session",
-        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate",'rehab.insurance_action_gate.gate'],
+        "before_submit": ["rehab.guards.validate_therapy_session", "rehab.cross_order_runtime.session_gate", "rehab.scheduling_api.validate_native_reservations", "rehab.care_api.validate_native_clinical_form", "rehab.insurance_reservation.session_gate",'rehab.insurance_action_gate.gate'],
     },
     "Journal Entry": {"before_validate":"rehab.billing_returns.classify_native_insurance_credit"},
     "Sales Invoice": {

@@ -57,7 +57,9 @@ class Ledger:
             _actual(session)
             if session.rehab_treatment_task:
                 task=self.tasks.get(session.rehab_treatment_task)
-                if not task or task.status not in ACTIVE or any(session.get(k)!=task.get(k) for k in ('patient','company','therapy_type','rehab_order')):fail()
+                if not task or task.status not in ('Accepted','Completed') or any(session.get(k)!=task.get(k) for k in ('patient','company','therapy_type','rehab_order')):fail()
+                a,b=_actual(session)
+                if not task.starts_at or not task.ends_at or a<get_datetime(task.starts_at) or b>get_datetime(task.ends_at):fail()
                 if session.rehab_treatment_task in by_task:fail()
                 if task.therapy_session and task.therapy_session!=session.name:fail()
                 by_task[task.name]=session
@@ -100,6 +102,18 @@ def assert_proposals(patient,company,proposals,exclude_tasks=(),exclude_session=
 
 def assert_order_slot(order,start,end,exclude_tasks=(),exclude_session=None,lock=False):
     return assert_proposals(order.patient,order.company,[dict(key='proposed',therapy_type=order.therapy_type,start=get_datetime(start),end=get_datetime(end))],exclude_tasks,exclude_session,lock)
+
+
+def session_gate(doc,method=None):
+    # The original native session hook runs first and retains its CA gate.
+    # Its structured v3 path already calls assert_order_slot. Older signed
+    # orders must also respect a currently approved hospital-wide group rule.
+    if not doc.get('rehab_order'):return
+    order=frappe.get_doc('Rehab Order',doc.rehab_order)
+    if order.get('content_schema')=='rehab-order-v3':return
+    if not any(order.therapy_type in r['value']['therapy_types'] for r in current_segments(order.company)):return
+    start,end=_actual(doc)
+    assert_order_slot(order,start,end,exclude_session=doc.name,lock=True)
 
 
 def assert_batch(orders,assignments,lock=False):

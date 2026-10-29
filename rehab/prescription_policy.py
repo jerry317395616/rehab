@@ -82,7 +82,6 @@ def assert_plan(order,assignments,lock=False):
 
 def assert_task(task,start=None,end=None,lock=True):
     order=frappe.get_doc('Rehab Order',task.rehab_order)
-    if not rules(order):return
     if lock:order=frappe.get_doc('Rehab Order',task.rehab_order,for_update=True)
     assert_slot(order,start or task.starts_at,end or task.ends_at,task.equipment,task.name,lock)
 
@@ -97,7 +96,9 @@ def assert_unrecorded(task):
 def assert_clinical_record(task,start,end):
     """Apply the same signed dose and current shift to the real specialty form."""
     order=frappe.get_doc('Rehab Order',task.rehab_order,for_update=True)
-    if not rules(order):return
+    if not rules(order):
+        assert_task(task,start,end,True)
+        return
     start,end=get_datetime(start),get_datetime(end)
     if not task.accepted_at or get_datetime(task.accepted_at)>start:frappe.throw('专项实际开始时间不能早于本任务接单时间。')
     from rehab.scheduling_api import _therapist
