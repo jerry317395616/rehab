@@ -39,7 +39,7 @@
     hide(){this.active=false;this.seq++;this.refreshAfterBusy=false;this.reviewSelection.clear();this.clearPrivate();this.root.replaceChildren();this.options=null;}
     go(...parts){const next=['rehab-knowledge',...parts];if(JSON.stringify(next)===JSON.stringify(frappe.get_route()))this.show();else frappe.set_route(...next);}
     async perform(fn){if(this.busy||!this.active)return;const seq=this.seq;this.busy=true;this.message.replaceChildren();try{await fn(seq);}catch(e){
-      if(!e?.stale&&this.active&&seq===this.seq){if(denied(e))this.clearPrivate();this.message.replaceChildren(notice(denied(e)?'当前读取或操作权限已变化，页面内容已清除。请刷新后重试。':errorMessage(e),true));}}
+      if(!e?.stale&&this.active&&seq===this.seq){if(denied(e)){this.reviewSelection.clear();this.clearPrivate();}this.message.replaceChildren(notice(denied(e)?'当前读取或操作权限已变化，页面内容已清除。请刷新后重试。':errorMessage(e),true));}}
       finally{this.busy=false;if(this.refreshAfterBusy&&this.active){this.refreshAfterBusy=false;this.show();}}}
     async show(){
       this.active=true;const seq=++this.seq;this.clearPrivate();this.root.replaceChildren();const bar=el('div','rc-actions');
@@ -54,7 +54,7 @@
           else this.detail(data);
         }else if(view==='history'){const data=await this.api('get_history',{name,page:this.historyPage||1});if(seq===this.seq)this.history(name,data);}
         else {const data=await this.api('get_catalog',{...this.filters,page:this.pageNumber});if(seq===this.seq)this.catalog(data);}
-      }catch(e){if(!e?.stale&&this.active&&seq===this.seq){this.clearPrivate();this.body.replaceChildren(notice(denied(e)?'当前读取权限不足，未展示知识内容。':errorMessage(e),true));}}
+      }catch(e){if(!e?.stale&&this.active&&seq===this.seq){this.reviewSelection.clear();this.clearPrivate();this.body.replaceChildren(notice(denied(e)?'当前读取权限不足，未展示知识内容。':errorMessage(e),true));}}
     }
     catalog(data){
       this.body.replaceChildren();const box=panel('专业资料与患者宣教','按类型、功能障碍、分类或正文检索。有效发布数量仅统计当前发布且尚未到复审日期的版本。');
