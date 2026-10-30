@@ -237,6 +237,10 @@ permission_query_conditions.update({'Rehab Quality Operand Mapping':'rehab.quali
 has_permission.update({name:'rehab.quality_mapping_permissions.permission' for name in ('Rehab Quality Operand Mapping','Rehab Quality Operand Mapping Event')})
 doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Quality Operand Mapping','Rehab Quality Operand Mapping Event')})
 
+permission_query_conditions.update({'Rehab Quality Exchange Format':'rehab.quality_exchange_permissions.query','Rehab Quality Exchange Event':'rehab.quality_exchange_permissions.event_query','Rehab Quality Exchange Package':'rehab.quality_exchange_permissions.package_query'})
+has_permission.update({name:'rehab.quality_exchange_permissions.permission' for name in ('Rehab Quality Exchange Format','Rehab Quality Exchange Event','Rehab Quality Exchange Package')})
+doctype_js.update({name:'public/js/quality_exchange_forms.js' for name in ('Rehab Quality Exchange Format','Rehab Quality Exchange Event','Rehab Quality Exchange Package')})
+
 permission_query_conditions.update({'Rehab Quality Diagnosis Map':'rehab.quality_diagnosis_permissions.query','Rehab Quality Diagnosis Event':'rehab.quality_diagnosis_permissions.event_query'})
 has_permission.update({name:'rehab.quality_diagnosis_permissions.permission' for name in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event')})
 doctype_js.update({name:'public/js/quality_diagnosis_forms.js' for name in ('Rehab Quality Diagnosis Map','Rehab Quality Diagnosis Event')})

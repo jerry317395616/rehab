@@ -1,0 +1,1 @@
+for(const dt of ['Rehab Quality Exchange Format','Rehab Quality Exchange Event','Rehab Quality Exchange Package'])frappe.ui.form.on(dt,{refresh(frm){frm.disable_save();frm.add_custom_button('打开质控交换工作台',()=>frappe.set_route('rehab-analysis','exchange'));}});
