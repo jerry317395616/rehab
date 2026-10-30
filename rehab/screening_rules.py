@@ -4,6 +4,7 @@ from contextvars import ContextVar
 from datetime import date, datetime
 import json
 import math
+import re
 
 RULE = 'Rehab Screening Rule'
 CASE = 'Rehab Screening Case'
@@ -48,6 +49,32 @@ def number(value, label, low, high, integer=False):
 def closed(value, keys):
     if not isinstance(value, dict) or set(value) != set(keys.split()):
         raise ValueError('筛查内容存在缺失或额外字段。')
+
+
+def normalize_screen_batch(value):
+    """Validate a bounded set of distinct admission/rule source snapshots."""
+    if isinstance(value, str):
+        if len(value) > 20000:
+            raise ValueError('筛查批次内容过长。')
+        value = json.loads(value)
+    if not isinstance(value, list) or not 1 <= len(value) <= 20:
+        raise ValueError('每批请选择 1 至 20 条患者与规则匹配。')
+    result, seen = [], set()
+    for item in value:
+        closed(item, 'admission rule source_digest')
+        admission = text(item['admission'], '住院号')
+        rule = text(item['rule'], '规则编号')
+        if any(ord(c) < 32 or ord(c) == 127 for c in admission + rule):
+            raise ValueError('筛查编号无效。')
+        source_digest = item['source_digest']
+        if not isinstance(source_digest, str) or not re.fullmatch(r'[0-9a-f]{64}', source_digest):
+            raise ValueError('筛查来源摘要无效。')
+        key = (rule, admission)
+        if key in seen:
+            raise ValueError('同一住院记录与规则不能重复选择。')
+        seen.add(key)
+        result.append(dict(admission=admission, rule=rule, source_digest=source_digest))
+    return sorted(result, key=lambda item: (item['rule'], item['admission']))
 
 
 def normalize(value):

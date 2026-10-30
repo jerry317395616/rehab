@@ -1,7 +1,7 @@
 from datetime import datetime
 import copy
 import unittest
-from rehab.screening_rules import normalize,evaluate
+from rehab.screening_rules import normalize,evaluate,normalize_screen_batch
 
 
 def rule(**changes):
@@ -63,6 +63,19 @@ class ScreeningTests(unittest.TestCase):
             with self.assertRaises(ValueError):normalize(rule(**{key:''}))
     def test_date_exact(self):
         with self.assertRaises(ValueError):normalize(rule(review_due_on='2026-2-1'))
+
+    def test_batch_is_bounded_and_deterministic(self):
+        item=lambda admission, rule:dict(admission=admission,rule=rule,source_digest='a'*64)
+        result=normalize_screen_batch([item('A','R2'),item('B','R1'),item('A','R1')])
+        self.assertEqual([(x['rule'],x['admission']) for x in result],[('R1','A'),('R1','B'),('R2','A')])
+        for value in ([],[item(str(i),'R') for i in range(21)],[item('A','R'),item('A','R')], 'x'*20001):
+            with self.assertRaises(ValueError):normalize_screen_batch(value)
+
+    def test_batch_rejects_untrusted_payloads(self):
+        good=dict(admission='A',rule='R',source_digest='a'*64)
+        for changes in (dict(source_digest='A'*64),dict(source_digest='a'*63),dict(admission='A\nB'),dict(rule=None),dict(extra=1)):
+            with self.assertRaises(ValueError):normalize_screen_batch([good|changes])
+        with self.assertRaises(ValueError):normalize_screen_batch([{'admission':'A'}])
 
 
 if __name__=='__main__':unittest.main()

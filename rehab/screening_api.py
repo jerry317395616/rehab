@@ -14,7 +14,7 @@ from rehab.knowledge_permissions import staff, reviewer
 from rehab.permissions import is_manager
 from rehab.protocol_api import checked, actor_lock, request_key, version
 from rehab.protocol_permissions import fields_allowed, ASSIGNMENT_FIELDS
-from rehab.screening_rules import RULE, CASE, EVENT, BATCH, normalize, canonical, text, evaluate, screening_operation
+from rehab.screening_rules import RULE, CASE, EVENT, BATCH, normalize, normalize_screen_batch, canonical, text, evaluate, screening_operation
 from rehab.screening_sources import facts, allowed, admission_scope
 from rehab.screening_permissions import permission
 
@@ -288,6 +288,20 @@ def screen_admission(admission,rule):
     source=current['source'];case=save(frappe.get_doc(dict(doctype=CASE,rule=doc.name,patient=source['patient'],company=source['company'],
         inpatient_record=admission,recipient=doc.recipient,status='New',source_digest=current['source_digest'],source_vital=(source.get('vital') or {}).get('name'),case_key=key)),'screen')
     event(doc,'Matched','来源匹配，已进入指定医护的站内筛查收件箱。',case,current['source_digest'],current['source']);return case_result(case)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def screen_batch(items):
+    access()
+    if not can_screen():frappe.throw('仅康复医护或管理者可以建立筛查通知。',frappe.PermissionError)
+    selected=checked(normalize_screen_batch,items);actor_lock();cases=[]
+    for item in selected:
+        result=screen_admission(item['admission'],item['rule'])
+        if result['current']['source_digest']!=item['source_digest']:
+            frappe.throw('临床来源已变化，整批未处理，请刷新后重新选择。',frappe.TimestampMismatchError)
+        cases.append(dict(name=result['case']['name'],status=result['case']['status']))
+    return dict(cases=cases,count=len(cases))
 
 
 def case_result(case):
