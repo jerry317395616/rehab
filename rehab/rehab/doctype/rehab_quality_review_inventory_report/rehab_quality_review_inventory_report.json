@@ -1,0 +1,39 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Quality Review Inventory Report",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "report",
+  "content_digest",
+  "definition_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "report",
+   "label": "来源报表",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Quality Report",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "报表内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "definition_digest",
+   "label": "报表定义摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "istable": 1
+}

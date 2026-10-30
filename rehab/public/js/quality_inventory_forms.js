@@ -1,0 +1,1 @@
+for(const dt of ['Rehab Quality Review Inventory','Rehab Quality Review Inventory Event'])frappe.ui.form.on(dt,{refresh(frm){frm.disable_save();frm.add_custom_button('打开评审材料工作台',()=>frappe.set_route('rehab-analysis','review-pack'));}});

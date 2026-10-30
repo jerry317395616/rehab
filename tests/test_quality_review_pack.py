@@ -94,4 +94,13 @@ class ReviewPackTests(unittest.TestCase):
         for value in variants:
             with self.subTest(value=value),self.assertRaises(ValueError):build('TEST-HOSPITAL',[self.report],'TEST USER','2026-02-02','TEST purpose',value)
 
+    def test_independently_reviewed_inventory_provenance_in_manifest(self):
+        criteria=dict(standard_title='TEST standard',standard_version='2026',standard_reference='TEST source',criteria=[dict(code='A1',title='A',reference='page 1',report_names=['TEST-R1'],note='')])
+        review=dict(name='TEST inventory',content_digest='a'*64,created_by='TEST author',reviewed_by='TEST reviewer',reviewed_at='2026-02-01',note='TEST review only')
+        archive,manifest=build('TEST-HOSPITAL',[self.report],'TEST USER','2026-02-02','TEST purpose',criteria,review)
+        self.assertEqual(manifest['criteria_inventory']['independent_review'],review)
+        with zipfile.ZipFile(io.BytesIO(archive)) as z:self.assertEqual(json.loads(z.read('manifest.json'))['criteria_inventory']['independent_review'],review)
+        review['reviewed_by']=review['created_by']
+        with self.assertRaises(ValueError):build('TEST-HOSPITAL',[self.report],'TEST USER','2026-02-02','TEST purpose',criteria,review)
+
 if __name__=='__main__':unittest.main()

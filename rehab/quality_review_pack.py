@@ -68,13 +68,16 @@ def _csv_value(value):
 
 def _utf8(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8')
 
-def build(company,records,actor,generated_at,purpose,criteria=None):
+def build(company,records,actor,generated_at,purpose,criteria=None,inventory_review=None):
     if not isinstance(company,str) or not company.strip() or not isinstance(actor,str) or not actor.strip():raise ValueError('机构或导出人员无效。')
     if not isinstance(generated_at,str) or not generated_at:raise ValueError('导出时间无效。')
     if not isinstance(purpose,str) or not purpose.strip() or len(purpose)>300:raise ValueError('请填写评审材料用途。')
     if not isinstance(records,list) or not 1<=len(records)<=MAX_REPORTS:raise ValueError('报表数量无效。')
     names=selected_names([r.get('name') if isinstance(r,dict) else None for r in records])
     criteria=normalize_criteria(criteria,names)
+    if inventory_review is not None:
+        if criteria is None or not isinstance(inventory_review,dict) or set(inventory_review)!={'name','content_digest','created_by','reviewed_by','reviewed_at','note'} or any(not isinstance(v,str) or not v.strip() or len(v)>500 for v in inventory_review.values()) or inventory_review['created_by']==inventory_review['reviewed_by']:
+            raise ValueError('审核清单信息无效。')
     ordered=sorted(records,key=lambda x:x['name'])
     rows=[];summaries=[]
     for record in ordered:
@@ -112,6 +115,7 @@ def build(company,records,actor,generated_at,purpose,criteria=None):
         manifest['criteria_inventory']=dict(total=len(criteria['criteria']),linked=sum(bool(r['report_names']) for r in criteria['criteria']),
             unlinked=sum(not r['report_names'] for r in criteria['criteria']),note='由编制人填写；关联报表仅为核验线索，不证明材料完整、条款达标或标准适用。')
         manifest['files'].update({name:hashlib.sha256(data).hexdigest() for name,data in extra})
+        if inventory_review is not None:manifest['criteria_inventory']['independent_review']=inventory_review
     manifest_bytes=_utf8(manifest)
     out=io.BytesIO()
     with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
