@@ -265,6 +265,7 @@
 			const data = this.data.personal_tasks;
 			const box = node("section", "rehab-panel rehab-activity-panel");
 			box.append(node("h3", "", "我的今日任务与工作量"));
+			box.append(button("查看本人历史工作台账", "btn btn-default btn-sm", () => frappe.set_route("rehab-personal-ledger")));
 			if (!data) {
 				box.append(node("p", "rehab-muted", "本人任务暂不可用，请刷新并核对当前权限。"));
 				this.personal.append(box); return;
