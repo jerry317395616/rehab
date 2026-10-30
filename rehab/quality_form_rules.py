@@ -27,7 +27,8 @@ def exact_reference(source,reference):
     try:
         content=dict(version='PREFILL-VERIFY',valid_from='2000-01-01',valid_to='2000-12-31',
                      variables=copy.deepcopy(reference['variables']),metrics=copy.deepcopy(reference['metrics']))
+        if reference.get('decimal_variables'):content['decimal_variables']=copy.deepcopy(reference['decimal_variables'])
     except (KeyError,TypeError) as exc:raise ValueError('参考定义不完整。') from exc
     checked=normalize_definition(content,source)
-    return dict(variables=checked['variables'],metrics=checked['metrics'],subsets=checked['subsets'],
+    return dict(variables=checked['variables'],metrics=checked['metrics'],subsets=checked['subsets'],decimal_variables=checked.get('decimal_variables',[]),
                 note='仅复制相同文件摘要的已登记定义；适用日期和版本编号须填写，仍须独立审核。')

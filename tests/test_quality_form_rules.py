@@ -38,6 +38,11 @@ class QualityFormRulesTests(unittest.TestCase):
         result['variables']['stroke'] = 'changed'; self.assertEqual(VARIABLES['stroke'], '康复医学科同期脑卒中住院患者数')
         with self.assertRaises(ValueError): exact_reference({**source, 'sha256': 'f' * 64}, frozen_definition())
 
+    def test_exact_reference_preserves_reviewed_decimal_metadata(self):
+        source=dict(name='TEST',sha256='a'*64,source_url='https://example.invalid/source.pdf',total_pages=1)
+        draft=dict(version='TEST',valid_from='2027-01-01',valid_to='2027-12-31',variables={'days':'TEST days','people':'TEST people'},decimal_variables=['days'],metrics=[dict(code='TEST-01',title='TEST average',numerator='days',denominator='people',unit='天/人',page=1)])
+        definition=normalize_definition(draft,source);result=exact_reference(source,definition)
+        self.assertEqual(result['decimal_variables'],['days']);self.assertEqual(result['metrics'][0]['unit'],'天/人')
     def test_builtin_cross_population_constraints_only_for_matching_source_and_labels(self):
         value = dict(version='TEST', valid_from='2027-01-01', valid_to='2027-12-31', variables=copy.deepcopy(VARIABLES), metrics=copy.deepcopy(METRICS))
         source = dict(name='TEST', sha256=PDF_SHA, source_url='https://example.invalid/source.pdf', total_pages=11)

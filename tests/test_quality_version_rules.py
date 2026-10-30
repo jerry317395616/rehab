@@ -33,6 +33,32 @@ class QualityVersionTests(unittest.TestCase):
     def test_unrecognized_unit_never_falls_back_to_ratio(self):
         d=normalize_definition(sample(),SOURCE);d['metrics'][0]['unit']='小时'
         with self.assertRaises(ValueError):calculate(content(d),d)
+    def test_decimal_days_are_exact_reviewed_and_canonical(self):
+        v=sample();v['metrics'][0]['unit']='天/人';v['decimal_variables']=['count']
+        d=normalize_definition(v,SOURCE);self.assertEqual(d['decimal_variables'],['count'])
+        c=content(d);c['variables']['count']['value']='00011.250000000';c['variables']['total']['value']=4
+        result=normalize(c,d);self.assertEqual(result['variables']['count']['value'],'11.25')
+        row=calculate(result,d)[0];self.assertEqual((row['n'],row['d'],row['result']),('11.25',4,'2.8125'))
+        for x in (True,1.25,-1,'-0.1','1e2','NaN','1.0000000001','100000000.1',' 1.2 ','','0x10'):
+            c['variables']['count']['value']=x
+            with self.subTest(x=x),self.assertRaises(ValueError):normalize(c,d)
+        c['variables']['count']['value']='0.000000001';self.assertEqual(normalize(c,d)['variables']['count']['value'],'0.000000001')
+        c['variables']['count']['value']='0.000';self.assertEqual(normalize(c,d)['variables']['count']['value'],'0')
+        c['variables']['count']['value']=None;self.assertEqual(calculate(normalize(c,d),d)[0]['state'],'Missing')
+        c['variables']['count']['value']='1.5';c['variables']['total']['value']=0;self.assertEqual(calculate(normalize(c,d),d)[0]['state'],'NoBase')
+    def test_decimal_metadata_cannot_be_used_for_counts_or_percent(self):
+        for unit,key in [('%','count'),('次/人','count'),('天/人','total')]:
+            v=sample();v['metrics'][0]['unit']=unit;v['decimal_variables']=[key]
+            with self.subTest(unit=unit,key=key),self.assertRaises(ValueError):normalize_definition(v,SOURCE)
+        v=sample();v['metrics'][0]['unit']='天/人'
+        for keys in (['unknown'],['count','count'],[{}],'count'):
+            v['decimal_variables']=keys
+            with self.subTest(keys=keys),self.assertRaises(ValueError):normalize_definition(v,SOURCE)
+        d=normalize_definition(sample(),SOURCE);c=content(d);c['variables']['count']['value']='1.5'
+        with self.assertRaises(ValueError):normalize(c,d)
+    def test_forged_decimal_metadata_cannot_reinterpret_denominator(self):
+        d=normalize_definition(sample(),SOURCE);d['decimal_variables']=['total'];c=content(d);c['variables']['total']['value']='0'
+        with self.assertRaises(ValueError):normalize(c,d)
     def test_period_is_inclusive_and_cannot_cross_version(self):
         d=normalize_definition(sample(),SOURCE)
         self.assertTrue(period_allowed(d,'2027-01-01','2027-12-31'))

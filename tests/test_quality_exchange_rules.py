@@ -33,6 +33,23 @@ class QualityExchangeTests(unittest.TestCase):
                     data_rows=list(csv.DictReader(io.StringIO(z.read('metrics.csv').decode('utf-8-sig'))))
                 self.assertEqual((data_rows[0]['结果'],data_rows[0]['单位']),('2.7500',unit))
                 self.assertEqual(manifest['metric_rows'],1)
+    def test_decimal_days_are_exact_in_exchange_and_review_snapshot(self):
+        import zipfile,json
+        from rehab.quality_version_rules import normalize_definition
+        from rehab.quality_rules import normalize as normalize_content,calculate
+        from rehab.quality_review_pack import build
+        from tests.test_quality_version_rules import sample,content,SOURCE
+        source=sample();source['metrics'][0]['unit']='天/人';source['decimal_variables']=['count'];definition=normalize_definition(source,SOURCE)
+        data=content(definition);data['variables']['count']['value']='11.250000000';data['variables']['total']['value']=4;data=normalize_content(data,definition)
+        report=copy.deepcopy(self.report);report.update(catalog_version=definition['version'],period_start=data['start'],period_end=data['end'],content=data,definition=definition,metrics=calculate(data,definition),content_digest=digest(data),definition_digest=digest(definition))
+        draft=copy.deepcopy(self.draft);draft['valid_from']='2027-01-01';draft['valid_to']='2027-12-31';draft['metric_map']={'TEST-01':'TEST-DEC'}
+        raw,_=render(normalize(draft,'TEST-HOSPITAL','TEST-R1',definition),'TEST-HOSPITAL','TEST-R1',definition,report)
+        self.assertEqual(list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))[1],['TEST-DEC','11.25','4','2.8125'])
+        package,_=build('TEST-HOSPITAL',[report],'TEST','2027-02-01','TEST')
+        with zipfile.ZipFile(io.BytesIO(package)) as z:
+            row=next(csv.DictReader(io.StringIO(z.read('metrics.csv').decode('utf-8-sig'))));snapshot=json.loads(z.read('report-snapshots.json'))
+        self.assertEqual((row['分子'],row['结果'],row['单位']),('11.25','2.8125','天/人'))
+        self.assertEqual(snapshot['reports'][0]['content']['variables']['count']['value'],'11.25')
     def test_exact_definition_and_snapshot_are_bound(self):
         original=self.profile()
         for key in ('definition_digest','company','reference_report'):

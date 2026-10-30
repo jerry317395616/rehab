@@ -28,6 +28,7 @@ def normalize_mapping(value,company,catalog_name,catalog,source_definition):
     """Bind a complete, manually explained mapping to exact definition bytes."""
     company=text(company,'机构',140);catalog_name=text(catalog_name,'指标版本',140)
     catalog=_definition(catalog,'指标版本');source_definition=_definition(source_definition,'冻结数据集')
+    if catalog.get('decimal_variables'):raise ValueError('当前冻结数据集仅提供整数病例计数，不能映射为小数总天数；请使用人工核验汇总。')
     if not isinstance(catalog.get('version'),str) or not catalog['version']:
         raise ValueError('指标版本编号无效。')
     if isinstance(value,str):value=json.loads(value)

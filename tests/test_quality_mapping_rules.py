@@ -72,6 +72,10 @@ class QualityMappingTests(unittest.TestCase):
             if mutation=='bad_digest':argument='not-a-digest'
             with self.subTest(mutation=mutation),self.assertRaises(ValueError):mapped_report_content(data,'TEST-DATA',argument,'TEST-MAP',self.mapping(),'TEST-CATALOG',self.catalog)
 
+    def test_integer_count_dataset_cannot_be_mapped_to_decimal_total_days(self):
+        candidate=dict(name='TEST-CANDIDATE',sha256='a'*64,source_url='https://example.invalid/source.pdf',total_pages=1)
+        catalog=normalize_definition(dict(version='TEST-NEW',valid_from='2027-01-01',valid_to='2027-12-31',variables={'numerator':'测试总天数','denominator':'测试人数'},decimal_variables=['numerator'],metrics=[dict(code='TEST-01',title='测试平均天数',numerator='numerator',denominator='denominator',unit='天/人',page=1)]),candidate)
+        with self.assertRaises(ValueError):normalize_mapping(self.draft,'TEST-COMPANY','TEST-CATALOG',catalog,self.source)
     def test_clinical_subset_constraints_are_not_bypassed(self):
         self.data['summary']['variables']['beds_rehab']['value']=11
         with self.assertRaises(ValueError):self.render()
