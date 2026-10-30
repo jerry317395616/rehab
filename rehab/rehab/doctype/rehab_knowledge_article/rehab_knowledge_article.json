@@ -28,6 +28,7 @@
   "created_by",
   "last_edited_by",
   "last_edited_at",
+  "draft_editor",
   "reviewer",
   "submitted_at",
   "reviewed_by",
@@ -181,6 +182,13 @@
    "label": "最近编辑时间",
    "fieldtype": "Datetime",
    "read_only": 1
+  },
+  {
+   "fieldname": "draft_editor",
+   "label": "草稿编辑负责人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
   },
   {
    "fieldname": "reviewer",

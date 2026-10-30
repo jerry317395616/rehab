@@ -7,7 +7,7 @@ from rehab.knowledge_rules import ARTICLE,MEDIA,canonical,normalize,plain,media_
 
 def event_references(action,reason):
     """Explicit identities copied into server-authored knowledge event text."""
-    if action in ('created','edited','submit','return','publish','withdraw','discard'):return []
+    if action in ('created','edited','assign_editor','submit','return','publish','withdraw','discard'):return []
     patterns={'media_uploaded':(MEDIA,r'上传私有素材 ([A-Za-z0-9_-]{1,140})'),
               'superseded':(ARTICLE,r'新版本 ([A-Za-z0-9_-]{1,140}) 经临床审核发布')}
     if action not in patterns or not isinstance(reason,str):raise ValueError('知识历史来源无法核定。')
@@ -34,7 +34,7 @@ def valid_publication(header,on):
     except (ValueError,TypeError):return False
     actor=header.get('reviewed_by');note=header.get('review_note')
     return bool(header.get('status')=='Published' and due>=current and actor
-        and actor not in (header.get('created_by'),header.get('last_edited_by'))
+        and actor not in (header.get('created_by'),header.get('last_edited_by'),header.get('draft_editor'))
         and header.get('reviewed_at') and isinstance(note,str) and note.strip() and header.get('published_at')
         and header.get('company') and header.get('family')
         and header.get('active_key')==digest([header.get('company'),header.get('family')]))

@@ -20,7 +20,7 @@ from rehab import knowledge_sources as sources
 from rehab.read_projection import read_view
 
 FIELDS=('name','title','company','family','version','status','audience','category','impairment','public_access','review_due_on','content_digest',
- 'created_by','last_edited_by','last_edited_at','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','published_at','withdrawn_by','withdrawn_at','withdraw_reason','modified')
+ 'created_by','last_edited_by','last_edited_at','draft_editor','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','published_at','withdrawn_by','withdrawn_at','withdraw_reason','modified')
 MEDIA_FIELDS=('name','title','status','created_by','rights_basis','rights_note','contains_patient_information','consent_reference','mime_type','media_kind','byte_size','width','height','duration','sha256')
 
 
@@ -78,7 +78,19 @@ def can_write(doc=None):
     try:sources.require_fields(ARTICLE,sources.ARTICLE_SCOPE|sources.CONTENT_FIELDS|sources.REVIEW_FIELDS)
     except frappe.PermissionError:return False
     return bool((is_manager() or set(frappe.get_roles()).intersection({'Rehab Physician','Rehab Therapist','Rehab Nurse','Rehab Clinical Reviewer'})) and
-                (doc is None or doc.created_by==frappe.session.user or is_manager()))
+                (doc is None or doc.created_by==frappe.session.user or doc.draft_editor==frappe.session.user or is_manager()))
+
+
+def can_assign_editor(doc):
+    return bool(doc.status=='Draft' and can_write(doc) and (is_manager() or doc.created_by==frappe.session.user))
+
+
+def check_draft_editor(doc,user):
+    """Only existing clinical reviewers with native access can receive a draft."""
+    sources.assigned_reviewer(user,doc.company)
+    sources.row(doc,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS,user=user)
+    sources.require_fields(EVENT,sources.EVENT_FIELDS,user=user)
+    sources.links_allowed(user=user)
 
 
 def read(dt,name,lock=False):
@@ -151,8 +163,8 @@ def article_result(doc):
     history=event_rows(doc)
     history_more=len(history)>50;history=list(reversed(history[:50]))
     return {'article':{key:doc.get(key) for key in FIELDS},'content':content,'media':medias,'history':history,'history_has_earlier':history_more,
-        'can_edit':doc.status=='Draft' and can_write(doc),'can_copy':can_write() and (doc.status in ('Published','Superseded','Withdrawn') or can_write(doc)),
-        'can_review':doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
+        'can_edit':doc.status=='Draft' and can_write(doc),'can_assign_editor':can_assign_editor(doc),'can_copy':can_write() and (doc.status in ('Published','Superseded','Withdrawn') or can_write(doc)),
+        'can_review':doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by,doc.draft_editor),
         'can_withdraw':doc.status=='Published' and (is_manager() or doc.created_by==frappe.session.user or doc.reviewed_by==frappe.session.user),
         'review_overdue':str(doc.review_due_on)<today()}
 
@@ -287,20 +299,32 @@ def update_article(name,expected_modified,content):
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
-def change_article(name,expected_modified,action,reason,assigned_reviewer=None,rights_confirmed=None,clinical_confirmed=None,public_confirmed=None):
+def change_article(name,expected_modified,action,reason,assigned_reviewer=None,rights_confirmed=None,clinical_confirmed=None,public_confirmed=None,assigned_editor=None):
     actor_lock();doc=read(ARTICLE,name);sources.row(doc,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS);sources.content(doc)
     sources.require_fields(EVENT,sources.EVENT_FIELDS);family_lock(doc);doc=read(ARTICLE,name,True);version(doc,expected_modified)
     reason=checked(text,reason,'审核或变更说明',2000);previous=doc.status
-    if action=='submit':
+    if action=='assign_editor':
+        if not can_assign_editor(doc):deny()
+        if assigned_editor:
+            assigned_editor=checked(text,assigned_editor,'草稿编辑负责人',140)
+            if assigned_editor==doc.created_by:frappe.throw('作者已有编辑权限，请选择其他编辑负责人。')
+            check_draft_editor(doc,assigned_editor)
+        else:assigned_editor=None
+        if (doc.draft_editor or None)==assigned_editor:frappe.throw('草稿编辑负责人没有变化。')
+        old_editor=doc.draft_editor or '未指定'
+        doc.draft_editor=assigned_editor
+        reason='编辑负责人：'+old_editor+' → '+(assigned_editor or '未指定')+'；'+reason
+        operation='assign_editor'
+    elif action=='submit':
         if doc.status!='Draft' or not can_write(doc):deny()
-        if not assigned_reviewer or assigned_reviewer in (doc.created_by,doc.last_edited_by):
-            frappe.throw('须指定具有机构权限、不同于作者的启用临床审核人。')
+        if not assigned_reviewer or assigned_reviewer in (doc.created_by,doc.last_edited_by,doc.draft_editor):
+            frappe.throw('须指定具有机构权限、不同于作者、最近编辑人和当前编辑负责人的启用临床审核人。')
         sources.assigned_reviewer(assigned_reviewer,doc.company)
         if str(doc.review_due_on)<today():frappe.throw('复审日期已过，不能送审。')
         assign_content_check(doc,json.loads(doc.content_json))
         doc.update(dict(status='In Review',reviewer=assigned_reviewer,submitted_at=now_datetime()));operation='request_review'
     elif action in ('return','publish'):
-        if doc.status!='In Review' or doc.reviewer!=frappe.session.user or not reviewer() or frappe.session.user in (doc.created_by,doc.last_edited_by):deny()
+        if doc.status!='In Review' or doc.reviewer!=frappe.session.user or not reviewer() or frappe.session.user in (doc.created_by,doc.last_edited_by,doc.draft_editor):deny()
         if action=='return':
             doc.update(dict(status='Draft',review_note=reason));operation='return'
         else:
@@ -325,6 +349,7 @@ def change_article(name,expected_modified,action,reason,assigned_reviewer=None,r
     save(doc,operation);event(doc,action,reason,previous)
     with fresh_authority():
         write_fields(doc.company,reviewing=action in ('publish','return'),withdrawing=action=='withdraw',assigned=assigned_reviewer if action=='submit' else None,doc=doc)
+        if action=='assign_editor' and assigned_editor:check_draft_editor(doc,assigned_editor)
     return get_article(name)
 
 

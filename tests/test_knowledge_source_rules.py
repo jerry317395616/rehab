@@ -12,7 +12,7 @@ class KnowledgeSourceRules(unittest.TestCase):
     def test_history_system_references_preserve_exact_current_source_identity(self):
         self.assertEqual(event_references('media_uploaded','上传私有素材 TEST_media-1'),[('Rehab Knowledge Media','TEST_media-1')])
         self.assertEqual(event_references('superseded','新版本 TEST_article-2 经临床审核发布'),[('Rehab Knowledge Article','TEST_article-2')])
-        for action in ('created','edited','submit','return','publish','withdraw','discard'):
+        for action in ('created','edited','assign_editor','submit','return','publish','withdraw','discard'):
             self.assertEqual(event_references(action,'TEST audit note'),[])
 
     def test_unrecognized_or_ambiguous_history_references_fail_closed(self):
@@ -50,7 +50,7 @@ class KnowledgeSourceRules(unittest.TestCase):
         self.assertTrue(self.published());self.assertTrue(self.published(review_due_on='2026-10-29'))
 
     def test_self_review_missing_review_or_changed_active_version_is_not_valid(self):
-        for change in ({'reviewed_by':'author'},{'reviewed_by':'editor'},{'reviewed_at':None},{'review_note':'  '},{'published_at':None},{'active_key':'changed'},{'family':'other'},{'status':'Superseded'}):
+        for change in ({'reviewed_by':'author'},{'reviewed_by':'editor'},{'draft_editor':'reviewer'},{'reviewed_at':None},{'review_note':'  '},{'published_at':None},{'active_key':'changed'},{'family':'other'},{'status':'Superseded'}):
             with self.subTest(change=change):self.assertFalse(self.published(**change))
 
     def test_expired_or_invalid_dates_do_not_count_as_current_publication(self):

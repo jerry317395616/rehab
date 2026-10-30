@@ -15,7 +15,7 @@ class KnowledgeDocument(Document):
         self.allowed()
 
     def allowed(self):
-        actions={ARTICLE:('create','edit','request_review','return','publish','supersede','withdraw','discard'), MEDIA:('upload','ready'), EVENT:('event',)}
+        actions={ARTICLE:('create','edit','assign_editor','request_review','return','publish','supersede','withdraw','discard'), MEDIA:('upload','ready'), EVENT:('event',)}
         if self.docstatus or operation() not in actions.get(self.doctype,()):
             frappe.throw('知识资料须通过知识库工作台编辑、审核和发布。',frappe.PermissionError)
 
@@ -34,13 +34,13 @@ class KnowledgeDocument(Document):
                 if action!='create' or self.status!='Draft' or self.created_by!=frappe.session.user:
                     frappe.throw('知识建立操作无效。')
             else:
-                fields={'content_json','content_digest','search_text','title','audience','category','impairment','public_access','review_due_on','media','last_edited_by','last_edited_at'} if action=='edit' else {
+                fields={'draft_editor'} if action=='assign_editor' else {'content_json','content_digest','search_text','title','audience','category','impairment','public_access','review_due_on','media','last_edited_by','last_edited_at'} if action=='edit' else {
                     'status','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','published_at','withdrawn_by','withdrawn_at','withdraw_reason','active_key'}
                 same(self,old,fields)
-                expected={'edit':'Draft','request_review':'Draft','return':'In Review','publish':'In Review','supersede':'Published','withdraw':'Published','discard':'Draft'}
+                expected={'edit':'Draft','assign_editor':'Draft','request_review':'Draft','return':'In Review','publish':'In Review','supersede':'Published','withdraw':'Published','discard':'Draft'}
                 if old.status!=expected.get(action):
                     frappe.throw('知识状态已变化，请刷新。')
-            if self.status=='Published' and (not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.reviewed_at or not self.review_note or not self.published_at):
+            if self.status=='Published' and (not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by,self.draft_editor) or not self.reviewed_at or not self.review_note or not self.published_at):
                 frappe.throw('发布须有不同于作者的临床审核人及完整审核记录。')
             if (self.active_key or None)!=(digest([self.company,self.family]) if self.status=='Published' else None):
                 frappe.throw('当前发布版本唯一键无效。')

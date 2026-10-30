@@ -7,7 +7,7 @@ import frappe
 
 USER_FIELDS = frozenset({
     "assigned_to", "assigned_by", "clinical_reviewer", "reviewer", "assigned_reviewer",
-    "requested_by", "reviewed_by", "recorded_by", "last_edited_by", "created_by",
+    "requested_by", "reviewed_by", "recorded_by", "last_edited_by", "created_by", "draft_editor",
     "actor", "performed_by", "recipient", "accepted_by", "completed_by", "verified_by",
     "submitted_by", "owner", "user", "therapist", "prepared_by", "updated_by", "changed_by",
     "activated_by", "checked_by", "closed_by", "granted_by", "care_contact",
