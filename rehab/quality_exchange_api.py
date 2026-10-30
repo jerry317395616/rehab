@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import json
+import zipfile
 import frappe
 from frappe.utils import now_datetime
 from rehab import quality_api as qa
@@ -20,7 +21,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.quality_discovery_api import check_company
 from rehab.quality_exchange_models import package_value,report_snapshot
 from rehab.quality_exchange_permissions import permission,sources_readable
-from rehab.quality_exchange_rules import PROFILE,EVENT,PACKAGE,normalize,render,validate
+from rehab.quality_exchange_rules import PROFILE,EVENT,PACKAGE,normalize,normalize_batch,normalize_packages,render,validate
 from rehab.quality_permissions import reader,writer
 from rehab.quality_rules import REPORT
 from rehab.screening_api import atomic
@@ -162,6 +163,17 @@ def generate(format,report,expected_preview_digest,confirmed,request_id):
         report_digest=source.content_digest,data_json=encoded,data_digest=digest(value),created_by=frappe.session.user,generated_at=now_datetime(),request_key=key,request_digest=payload)))
     event(fmt,'Generated','仅生成院内交换数据；未发送或取得外部回执。',doc);return get_package(doc.name)
 
+@frappe.whitelist(methods=['POST'])
+@atomic
+def generate_batch(format,items,confirmed):
+    if not writer():frappe.throw('当前账号不能生成交换包。',frappe.PermissionError)
+    if not checked(confirmation,confirmed,'交换格式和未映射范围'):frappe.throw('须确认每份报表的目标格式、编码和未映射范围。')
+    selected=checked(normalize_batch,items);actor_lock();packages=[]
+    for item in selected:
+        result=generate(format,item['report'],item['expected_preview_digest'],True,item['request_id'])
+        packages.append(result['package'])
+    return dict(packages=packages,count=len(packages),note='整批已生成或复用院内交换包；未发送至监管平台。')
+
 @frappe.whitelist()
 def get_package(name):
     doc=read(PACKAGE,name);fmt=read(PROFILE,doc.format)
@@ -182,3 +194,22 @@ def download(name):
         frappe.throw('交换包或其当前来源摘要不一致。')
     view=preview_data(fmt,source,value);event(fmt,'Downloaded','下载院内交换数据；未发送或取得外部回执。',doc)
     return dict(filename='rehab-quality-exchange.csv',content=value['csv_base64'],sha256=view['sha256'],omitted=view['omitted'],note=view['note'])
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def download_batch(packages):
+    names=checked(normalize_packages,packages);actor_lock();files=[];total=0;expected=None
+    for name in names:
+        doc=read(PACKAGE,name,True);identity=(doc.company,doc.format)
+        if expected is not None and identity!=expected:frappe.throw('同一批下载须属于同一机构和已审核交换格式。')
+        expected=identity;result=download(name);raw=base64.b64decode(result['content'],validate=True);total+=len(raw)
+        if total>8*1024*1024:frappe.throw('批量交换数据超过8 MiB，请分批下载。')
+        files.append(dict(package=name,report=doc.report,format=doc.format,filename=f'quality-{len(files)+1:02d}.csv',sha256=result['sha256'],omitted=result['omitted'],raw=raw))
+    manifest=dict(schema='rehab-quality-exchange-batch-v1',note='院内数据包，未发送或取得监管平台回执。',files=[{k:v for k,v in item.items() if k!='raw'} for item in files])
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as archive:
+        for item in files:archive.writestr(item['filename'],item['raw'])
+        archive.writestr('manifest.json',canonical(manifest).encode('utf-8'))
+    raw=out.getvalue()
+    if len(raw)>10*1024*1024:frappe.throw('批量交换压缩包超过10 MiB，请分批下载。')
+    return dict(filename='rehab-quality-exchange-batch.zip',content=base64.b64encode(raw).decode('ascii'),sha256=hashlib.sha256(raw).hexdigest(),files=manifest['files'],note=manifest['note'])

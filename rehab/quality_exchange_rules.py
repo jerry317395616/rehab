@@ -19,6 +19,31 @@ SCHEMA='rehab-quality-exchange-format-v1'
 SOURCES=('indicator_code','indicator_title','numerator','denominator','result','unit','state','period_start','period_end','company','department','definition_version','numerator_reference','denominator_reference','constant')
 MAX_COLUMNS=40
 MAX_METRICS=100
+MAX_BATCH=10
+
+def normalize_batch(value):
+    if isinstance(value,str):
+        if len(value)>12000:raise ValueError('批量交换请求过长。')
+        value=json.loads(value)
+    if not isinstance(value,list) or not 1<=len(value)<=MAX_BATCH:raise ValueError('请选择1至10份报表。')
+    reports=set();requests=set();result=[]
+    for row in value:
+        if not isinstance(row,dict) or set(row)!={'report','expected_preview_digest','request_id'}:raise ValueError('批量预览信息无效。')
+        report=_plain(row['report'],'报表编号',140);preview=row['expected_preview_digest'];request=row['request_id']
+        if not isinstance(preview,str) or not re.fullmatch('[0-9a-f]{64}',preview):raise ValueError('预览摘要无效。')
+        if not isinstance(request,str) or not re.fullmatch('[A-Za-z0-9_-]{8,128}',request):raise ValueError('请求编号无效。')
+        if report in reports or request in requests:raise ValueError('报表和请求编号均不能重复。')
+        reports.add(report);requests.add(request);result.append(dict(report=report,expected_preview_digest=preview,request_id=request))
+    return sorted(result,key=lambda x:x['report'])
+
+def normalize_packages(value):
+    if isinstance(value,str):
+        if len(value)>3000:raise ValueError('交换包列表过长。')
+        value=json.loads(value)
+    if not isinstance(value,list) or not 1<=len(value)<=MAX_BATCH:raise ValueError('请选择1至10份交换包。')
+    result=[_plain(x,'交换包编号',140) for x in value]
+    if len(set(result))!=len(result):raise ValueError('交换包不能重复选择。')
+    return sorted(result)
 
 def _day(value):
     if not isinstance(value,str):raise ValueError('适用日期无效。')

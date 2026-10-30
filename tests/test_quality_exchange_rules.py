@@ -1,6 +1,6 @@
 import copy,csv,io,json,unittest
 from rehab.assessment_rules import digest
-from rehab.quality_exchange_rules import SCHEMA,normalize,validate,render
+from rehab.quality_exchange_rules import SCHEMA,normalize,validate,render,normalize_batch,normalize_packages
 import tests.test_quality_review_pack as fixtures
 
 class QualityExchangeTests(unittest.TestCase):
@@ -59,5 +59,17 @@ class QualityExchangeTests(unittest.TestCase):
         value=normalize(draft,'TEST-HOSPITAL','TEST-R1',self.definition);self.assertEqual(value['spec_reference'],'第一行\n第二行')
         draft['scope_note']='范围\x01无效'
         with self.assertRaises(ValueError):normalize(draft,'TEST-HOSPITAL','TEST-R1',self.definition)
+
+    def test_batch_inputs_are_bounded_closed_and_sorted(self):
+        row=lambda report,request:dict(report=report,expected_preview_digest='a'*64,request_id=request)
+        value=[row('B','request_1'),row('A','request_2')]
+        self.assertEqual([x['report'] for x in normalize_batch(json.dumps(value))],['A','B'])
+        for bad in ([],[row(str(i),'request_'+str(i)) for i in range(11)],[row('A','request_1'),row('A','request_2')],
+                    [row('A','request_1'),row('B','request_1')],[row('A','request_1')|{'extra':1}],
+                    [row('A\nB','request_1')],[row('A','short')],[row('A','request_1')|{'expected_preview_digest':'A'*64}]):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):normalize_batch(bad)
+        self.assertEqual(normalize_packages('["B","A"]'),['A','B'])
+        for bad in ([],['A','A'],['B\nC'],[str(i) for i in range(11)]):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):normalize_packages(bad)
 
 if __name__=='__main__':unittest.main()
