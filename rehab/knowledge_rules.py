@@ -51,6 +51,20 @@ def confirmation(value,label):
     return boolean(value,label)
 
 
+def submit_batch_items(value):
+    if isinstance(value,str):
+        if len(value)>12000:raise ValueError('批量送审请求过长。')
+        value=json.loads(value)
+    if not isinstance(value,list) or not 1<=len(value)<=20:raise ValueError('请选择1至20份知识草稿。')
+    seen=set();result=[]
+    for item in value:
+        if not isinstance(item,dict) or set(item)!={'name','modified'}:raise ValueError('草稿版本信息无效。')
+        name=text(item['name'],'知识编号',140);modified=text(item['modified'],'草稿版本',80)
+        if any(ord(c)<32 or ord(c)==127 for c in name+modified) or name in seen:raise ValueError('知识编号或版本无效，草稿不能重复选择。')
+        seen.add(name);result.append(dict(name=name,modified=modified))
+    return sorted(result,key=lambda item:item['name'])
+
+
 def url(value):
     value = text(value, '来源链接', 2000)
     parsed = urlsplit(value)

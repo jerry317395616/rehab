@@ -16,7 +16,7 @@
   class RehabKnowledge {
     constructor(wrapper){
       this.page=frappe.ui.make_app_page({parent:wrapper,title:'康复知识库',single_column:true});
-      this.root=el('div','rehab-clinical rc-knowledge');this.page.main.append(this.root);this.seq=0;this.busy=false;this.active=false;this.userNames=new Map();this.filters={status:'Published'};this.pageNumber=1;
+      this.root=el('div','rehab-clinical rc-knowledge');this.page.main.append(this.root);this.seq=0;this.busy=false;this.active=false;this.userNames=new Map();this.reviewSelection=new Map();this.filters={status:'Published'};this.pageNumber=1;
     }
     current(seq){if(!this.active||seq!==this.seq)throw stale();}
     async api(method,args={}){
@@ -36,14 +36,14 @@
       for(const media of this.root.querySelectorAll('video,audio,img')){if(media.pause)media.pause();media.removeAttribute('src');if(media.load)media.load();}
       this.body?.replaceChildren();this.userNames.clear();this.materials=[];this.options=null;
     }
-    hide(){this.active=false;this.seq++;this.refreshAfterBusy=false;this.clearPrivate();this.root.replaceChildren();this.options=null;}
+    hide(){this.active=false;this.seq++;this.refreshAfterBusy=false;this.reviewSelection.clear();this.clearPrivate();this.root.replaceChildren();this.options=null;}
     go(...parts){const next=['rehab-knowledge',...parts];if(JSON.stringify(next)===JSON.stringify(frappe.get_route()))this.show();else frappe.set_route(...next);}
     async perform(fn){if(this.busy||!this.active)return;const seq=this.seq;this.busy=true;this.message.replaceChildren();try{await fn(seq);}catch(e){
       if(!e?.stale&&this.active&&seq===this.seq){if(denied(e))this.clearPrivate();this.message.replaceChildren(notice(denied(e)?'当前读取或操作权限已变化，页面内容已清除。请刷新后重试。':errorMessage(e),true));}}
       finally{this.busy=false;if(this.refreshAfterBusy&&this.active){this.refreshAfterBusy=false;this.show();}}}
     async show(){
       this.active=true;const seq=++this.seq;this.clearPrivate();this.root.replaceChildren();const bar=el('div','rc-actions');
-      bar.append(button('知识目录',()=>this.go()),button('患者宣教页',()=>window.open('/rehab-education','_blank','noopener')),button('刷新',()=>this.show()));
+      bar.append(button('知识目录',()=>this.go()),button('我的待审核',()=>{this.reviewSelection.clear();this.filters={status:'In Review',only_my_reviews:true};this.pageNumber=1;this.go();}),button('患者宣教页',()=>window.open('/rehab-education','_blank','noopener')),button('刷新',()=>this.show()));
       this.message=el('div');this.body=el('div');this.root.append(bar,this.message,this.body);this.body.append(notice('正在读取知识资料…'));
       if(this.busy){this.refreshAfterBusy=true;return;}
       try{this.options=await this.api('get_options');if(seq!==this.seq)return;const [,view,name]=frappe.get_route();
@@ -61,17 +61,22 @@
       const toolbar=el('div','rk-form-grid');
       const search=field('知识检索',{value:this.filters.search||''}),audience=field('资料用途',{options:[{value:'',label:'全部用途'},...choices(['Professional','Education'],false)],value:this.filters.audience||''});
       const status=field('发布状态',{options:[{value:'',label:'全部状态'},...choices(['Draft','In Review','Published','Superseded','Withdrawn','Discarded'],false)],value:this.filters.status||''});
-      const category=field('资料分类',{value:this.filters.category||''}),impairment=field('功能障碍分类',{value:this.filters.impairment||''}),company=linkField('机构（可选）','Company',this.filters.company||'');
-      toolbar.append(search.wrap,audience.wrap,status.wrap,category.wrap,impairment.wrap,company.wrap);box.body.append(toolbar);
-      const actions=el('div','rc-actions');actions.append(button('检索',()=>{this.filters={search:search.input.value,audience:audience.input.value,status:status.input.value,category:category.input.value,impairment:impairment.input.value,company:company.get()};this.pageNumber=1;this.show();}));
+      const category=field('资料分类',{value:this.filters.category||''}),impairment=field('功能障碍分类',{value:this.filters.impairment||''}),company=linkField('机构（可选）','Company',this.filters.company||''),mine=checkbox('仅我负责的待审核',!!this.filters.only_my_reviews);
+      mine.input.addEventListener('change',()=>{if(mine.input.checked)status.input.value='In Review';});toolbar.append(search.wrap,audience.wrap,status.wrap,category.wrap,impairment.wrap,company.wrap,mine.wrap);box.body.append(toolbar);
+      const actions=el('div','rc-actions');actions.append(button('检索',()=>{if(mine.input.checked&&status.input.value!=='In Review'){this.message.replaceChildren(notice('本人待审核筛选须选择待临床审核状态。',true));return;}this.reviewSelection.clear();this.filters={search:search.input.value,audience:audience.input.value,status:status.input.value,category:category.input.value,impairment:impairment.input.value,company:company.get(),only_my_reviews:mine.input.checked};this.pageNumber=1;this.show();}));
       if(data.can_create)actions.append(button('新建知识',()=>this.go('new')));box.body.append(actions);
       const count=kind=>Number.isInteger(data.valid_published_counts?.[kind])?data.valid_published_counts[kind]:'无法核定';
       box.body.append(pairs([['专业资料有效发布',count('Professional')],['患者宣教有效发布',count('Education')]]));
       if(!data.counts_available&&data.counts_reason)box.body.append(notice(data.counts_reason));
-      box.body.append(table(['标题','用途','分类','功能障碍','状态','版本','复审日期','操作'],data.articles,r=>[r.title,label(r.audience),r.category,r.impairment,label(r.status),r.version,r.review_due_on,button('查看资料',()=>this.go('article',r.name))]));
+      let changed=false;for(const r of data.articles){const old=this.reviewSelection.get(r.name);if(old&&(!r.can_submit||old.modified!==r.modified||old.content_digest!==r.content_digest||old.company!==r.company)){this.reviewSelection.delete(r.name);changed=true;}}
+      if(changed)box.body.append(notice('部分所选草稿状态或内容已变化，已取消这些选择，请重新核对。',true));
+      const selectionCount=el('span'),update=()=>{selectionCount.textContent=`已选择 ${this.reviewSelection.size} / 20 份草稿`;};update();
+      if(data.can_create)box.body.append(selectionCount,button('清空草稿选择',()=>{this.reviewSelection.clear();this.catalog(data);}),button('批量准备送审',()=>this.perform(async()=>{if(!this.reviewSelection.size)throw Error('请先选择同一机构的知识草稿。');const selected=[];for(const old of this.reviewSelection.values()){const current=await this.api('get_article',{name:old.name});if(!current.can_edit||current.article.status!=='Draft'||current.article.modified!==old.modified||current.article.content_digest!==old.content_digest){this.reviewSelection.delete(old.name);throw Error('所选草稿或编辑权限已变化，请刷新并重新选择。');}selected.push(current);}this.options=await this.api('get_options',{company:selected[0].article.company});this.batchReviewEditor(selected);})));
+      box.body.append(table(['选择送审','标题','用途','分类','功能障碍','状态','版本','复审日期','操作'],data.articles,r=>{const pick=checkbox('选择草稿 '+r.name,this.reviewSelection.has(r.name));pick.input.disabled=!r.can_submit;pick.input.addEventListener('change',()=>{if(pick.input.checked){if(this.reviewSelection.size>=20){pick.input.checked=false;this.message.replaceChildren(notice('每批最多选择20份草稿。',true));return;}if([...this.reviewSelection.values()].some(x=>x.company!==r.company)){pick.input.checked=false;this.message.replaceChildren(notice('同一批草稿须属于同一机构。',true));return;}this.reviewSelection.set(r.name,{name:r.name,company:r.company,modified:r.modified,content_digest:r.content_digest});}else this.reviewSelection.delete(r.name);update();});return[pick.wrap,r.title,label(r.audience),r.category,r.impairment,label(r.status),r.version,r.review_due_on,button('查看资料',()=>this.go('article',r.name))];}));
       if(!data.articles.length)box.body.append(notice('当前权限和筛选范围内没有知识资料。'));
       const nav=el('div','rc-actions');if(data.page>1)nav.append(button('上一页',()=>{this.pageNumber--;this.show();}));if(data.has_more)nav.append(button('下一页',()=>{this.pageNumber++;this.show();}));box.body.append(nav);this.body.append(box.root);
     }
+    batchReviewEditor(selected){const box=panel('批量准备临床审核','请逐份核对来源与使用范围。此次只送审，审核人仍须逐篇阅读并独立审核。'),reviewers=this.reviewerPicker(selected[0].article.company),reason=field('共同送审说明',{type:'textarea'}),confirmed=checkbox('已核对所选草稿及指定审核人');box.body.append(table(['标题','用途','复审日期','权属依据','专业来源'],selected,d=>[d.article.title,label(d.article.audience),d.article.review_due_on,d.content.rights_note,d.content.references.map(r=>r.title+' · '+r.url+' · '+r.note).join('；')||'未填写专业来源']),notice('临床内容及素材权属仍须指定审核人独立核对；未填写专业来源的专业资料不能发布。'),reviewers.root,reason.wrap,confirmed.wrap);const submit=button('确认批量送审',()=>this.perform(async()=>{const result=await this.api('submit_for_review_batch',{items:selected.map(d=>({name:d.article.name,modified:d.article.modified})),assigned_reviewer:reviewers.get(),reason:reason.input.value,confirmed:confirmed.input.checked});this.reviewSelection.clear();const done=panel('已提交独立审核',result.note);done.body.append(table(['资料','状态','操作'],result.articles,r=>[r.title,label(r.status),button('查看资料',()=>this.go('article',r.name))]),button('返回知识目录',()=>this.go()));this.body.replaceChildren(done.root);}),true);reviewers.bindSubmit(submit);box.body.append(submit,button('返回知识目录',()=>this.go()));this.body.replaceChildren(box.root);}
     detail(data){
       this.body.replaceChildren();const a=data.article,c=data.content,box=panel(a.title,'知识资料按版本审核。用于个人诊疗时，仍须结合当前评估、医嘱和临床判断。');
       box.body.append(pairs([['用途',label(a.audience)],['机构',a.company],['版本',a.version],['状态',label(a.status)],['分类',a.category],['功能障碍',a.impairment],

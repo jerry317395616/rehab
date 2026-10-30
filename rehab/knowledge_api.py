@@ -11,7 +11,7 @@ from werkzeug.wrappers import Response
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
 from rehab.care_catalog import check_version
-from rehab.knowledge_rules import ARTICLE,MEDIA,EVENT,knowledge_operation,canonical,normalize,media_names,plain,text,byte_range,confirmation
+from rehab.knowledge_rules import ARTICLE,MEDIA,EVENT,knowledge_operation,canonical,normalize,media_names,plain,text,byte_range,confirmation,submit_batch_items
 from rehab.knowledge_permissions import staff,reviewer,permission,public_article,public_media
 from rehab.knowledge_media import inspect,store,maximum,storage_path,ENDPOINT
 from rehab.permissions import is_manager
@@ -193,19 +193,23 @@ def search_filters(audience=None,category=None,impairment=None,status=None,compa
 
 @frappe.whitelist()
 @read_view
-def get_catalog(search='',audience=None,category=None,impairment=None,status='Published',company=None,page=1):
+def get_catalog(search='',audience=None,category=None,impairment=None,status='Published',company=None,page=1,only_my_reviews=False):
     access();page=page_number(page);filters,or_filters=search_filters(audience,category,impairment,status,company,search)
+    if checked(confirmation,only_my_reviews,'仅查看本人待审核'):
+        if status not in (None,'','In Review'):frappe.throw('本人待审核筛选仅适用于待临床审核状态。')
+        filters.update(status='In Review',reviewer=frappe.session.user)
     if company and not _visible_link('Company',company):deny()
     try:docs=sources.visible(ARTICLE,FIELDS,filters,or_filters)
     except OverflowError as e:frappe.throw(str(e))
-    start=(page-1)*20;rows=[{k:d.get(k) for k in FIELDS} for d in docs[start:start+20]]
+    can_create=can_write();manager=is_manager();start=(page-1)*20
+    rows=[{**{k:d.get(k) for k in FIELDS},'can_submit':bool(can_create and d.status=='Draft' and (manager or frappe.session.user in (d.created_by,d.draft_editor)))} for d in docs[start:start+20]]
     counters={kind:None for kind in ('Professional','Education')};counts_available=False;counts_reason=''
     try:
         candidates=sources.visible(ARTICLE,sources.COUNT_FIELDS,{'status':'Published','review_due_on':['>=',today()],**({'company':company} if company else {})})
         counters={kind:sum(d.audience==kind and sources.published(d) for d in candidates) for kind in counters};counts_available=True
     except frappe.PermissionError:counts_reason='当前原生字段或来源权限不足，无法核定有效发布数量；未知数量不显示为零。'
     except OverflowError as e:counts_reason=str(e)
-    return {'articles':rows,'page':page,'has_more':len(docs)>start+20,'valid_published_counts':counters,'counts_available':counts_available,'counts_reason':counts_reason,'can_create':can_write()}
+    return {'articles':rows,'page':page,'has_more':len(docs)>start+20,'valid_published_counts':counters,'counts_available':counts_available,'counts_reason':counts_reason,'can_create':can_create}
 
 
 def page_number(value):
@@ -356,6 +360,29 @@ def change_article(name,expected_modified,action,reason,assigned_reviewer=None,r
         write_fields(doc.company,reviewing=action in ('publish','return'),withdrawing=action=='withdraw',assigned=assigned_reviewer if action=='submit' else None,doc=doc)
         if action=='assign_editor' and assigned_editor:check_draft_editor(doc,assigned_editor,visible=False)
     return get_article(name)
+
+
+@frappe.whitelist(methods=['POST'])
+@controlled_write
+def submit_for_review_batch(items,assigned_reviewer,reason,confirmed=False):
+    from rehab.screening_api import atomic
+    @atomic
+    def run():
+        access()
+        if not checked(confirmation,confirmed,'批量送审确认'):frappe.throw('须确认所选草稿和独立审核人。')
+        selected=checked(submit_batch_items,items);person=checked(text,assigned_reviewer,'临床审核人',140);note=checked(text,reason,'送审说明',2000)
+        actor_lock();company=None
+        for item in selected:
+            doc=read(ARTICLE,item['name']);version(doc,item['modified'])
+            if doc.status!='Draft' or not can_write(doc):deny('所选草稿状态或当前编辑权限已变化。')
+            if company is not None and doc.company!=company:frappe.throw('同一批草稿须属于同一机构。')
+            company=doc.company
+        rows=[]
+        for item in selected:
+            result=change_article(item['name'],item['modified'],'submit',note,assigned_reviewer=person)
+            rows.append({key:result['article'][key] for key in ('name','title','company','status','reviewer','modified')})
+        return dict(articles=rows,count=len(rows),note='仅提交独立临床审核；未审核发布，也不授予治疗或签章许可。')
+    return run()
 
 
 def assign_content_check(doc,value):

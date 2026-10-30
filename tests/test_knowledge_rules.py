@@ -1,6 +1,6 @@
 import copy
 import unittest
-from rehab.knowledge_rules import normalize,canonical,plain,media_names,byte_range,knowledge_operation,operation,confirmation
+from rehab.knowledge_rules import normalize,canonical,plain,media_names,byte_range,knowledge_operation,operation,confirmation,submit_batch_items
 
 
 def content(**changes):
@@ -11,6 +11,14 @@ def content(**changes):
 
 
 class KnowledgeRulesTests(unittest.TestCase):
+    def test_batch_submission_is_closed_bounded_and_deterministic(self):
+        import json
+        row=lambda name:dict(name=name,modified='2026-10-30 12:00:00.123456')
+        self.assertEqual([x['name'] for x in submit_batch_items(json.dumps([row('B'),row('A')]))],['A','B'])
+        for value in ([],[row(str(i)) for i in range(21)],[row('A'),row('A')],[row('A')|{'other':1}],
+                      [row('A\nB')],[dict(name='A',modified='')],[dict(name=None,modified='x')],'x'*12001):
+            with self.subTest(value=value),self.assertRaises(ValueError):submit_batch_items(value)
+
     def test_complete_document_is_canonical_and_searchable(self):
         value=normalize(content());self.assertEqual(normalize(canonical(value)),value)
         self.assertIn('TEST impairment',plain(value));self.assertIn('TEST synthetic content',plain(value))
