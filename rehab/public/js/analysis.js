@@ -10,13 +10,13 @@
   return (states[entry?.state]||'待核对')+(entry?.clues?.length?'\n'+entry.clues.map(c=>'第 '+c.page+' 页：'+c.text).join('\n'):'')+(entry?.truncated?'\n线索过多，仅显示前 10 条':'');
  };
  const renderFieldComparisons=items=>{
-  const box=el('div');box.append(el('h5','','分子、分母与单位的原文单行线索'),notice('仅比较提取到的单行文字，可能缺少后续内容；须对照原文，不代表公式或政策一致。'));
+  const box=el('div');box.append(el('h5','','分子、分母与单位的原文单行线索'),notice('仅比较提取到的单行文字，可能缺少后续内容；须对照原文，不代表公式或政策一致。表格较宽时可横向滑动。'));
   if(!Array.isArray(items))return box;
-  box.append(table(['字段','线索对照','来源 A','来源 B'],items,r=>{const a=el('div'),b=el('div');a.style.whiteSpace=b.style.whiteSpace='pre-wrap';a.textContent=clueText(r.left);b.textContent=clueText(r.right);return [r.label,({Equal:'单行文字相同',Changed:'单行文字不同',Uncertain:'无法可靠对照'})[r.state]||'待核对',a,b];}));return box;
+  const grid=table(['字段','线索对照','来源 A','来源 B'],items,r=>{const a=el('div'),b=el('div');a.style.whiteSpace=b.style.whiteSpace='pre-wrap';a.textContent=clueText(r.left);b.textContent=clueText(r.right);return [r.label,({Equal:'单行文字相同',Changed:'单行文字不同',Uncertain:'无法可靠对照'})[r.state]||'待核对',a,b];});grid.classList.add('rc-quality-clue-comparison');box.append(grid);return box;
  };
  const renderSourceClues=row=>{
   const box=el('div');box.append(notice('以下仅为原文单行线索，须核对原文件和上下文，不会自动填入公式。'));
-  box.append(table(['字段','原文线索'],Object.entries({numerator:'分子',denominator:'分母',unit:'单位'}),([key,title])=>{const text=el('div');text.style.whiteSpace='pre-wrap';text.textContent=clueText(row.field_clues?.[key]);return [title,text];}));return box;
+  const grid=table(['字段','原文线索'],Object.entries({numerator:'分子',denominator:'分母',unit:'单位'}),([key,title])=>{const text=el('div');text.style.whiteSpace='pre-wrap';text.textContent=clueText(row.field_clues?.[key]);return [title,text];});grid.classList.add('rc-quality-source-clues');box.append(grid);return box;
  };
  const check=t=>{const f=field(t,{type:'checkbox'});f.input.checked=false;return f;};
  const download=(text,name)=>{const u=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'})),a=el('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
@@ -89,8 +89,9 @@
     })));
     box.body.append(button('从来源提取指标行线索',()=>this.perform(async()=>{
      const value=await qfa('suggest',{company:this.company,candidate:this.versionCandidate});
-     const clueDetail=el('div');hintsBox.replaceChildren(notice(value.note),notice(value.blank_pages.length?'存在空白页：'+value.blank_pages.join('、')+'；未识别内容须人工补充。':'请对照原文核对每个标题和页码。'),
-      table(['代码','标题线索','页码线索','原文标题行','操作'],value.rows,r=>{const actions=el('div');actions.append(button('添加此指标',()=>this.perform(async()=>{addHint(r);})),button('查看原文线索',()=>{clueDetail.replaceChildren(el('h5','',r.code),renderSourceClues(r));clueDetail.scrollIntoView({block:'nearest'});}));return [r.code,r.title||'待人工填写',r.page||'待人工填写',r.header||'未可靠提取',actions];}),clueDetail,
+     const clueDetail=el('div'),hintTable=table(['代码','标题线索','页码线索','原文标题行','操作'],value.rows,r=>{const actions=el('div');actions.append(button('添加此指标',()=>this.perform(async()=>{addHint(r);})),button('查看原文线索',()=>{clueDetail.replaceChildren(el('h5','',r.code),renderSourceClues(r));clueDetail.scrollIntoView({block:'nearest'});}));return [r.code,r.title||'待人工填写',r.page||'待人工填写',r.header||'未可靠提取',actions];});hintTable.classList.add('rc-quality-hint-table');
+     hintsBox.replaceChildren(notice(value.note),notice(value.blank_pages.length?'存在空白页：'+value.blank_pages.join('、')+'；未识别内容须人工补充。':'请对照原文核对每个标题和页码。'),
+      notice('表格较宽时可横向滑动查看操作。'),hintTable,clueDetail,
       button('添加全部已识别代码',()=>this.perform(async()=>{
        const codes=new Set(items.filter(x=>x.row.isConnected&&x.code.input.value.trim()).map(x=>x.code.input.value.trim()));
        const additions=value.rows.filter(x=>!codes.has(x.code));const blank=items.filter(x=>x.row.isConnected&&isEmptyMetric(x)).length;
