@@ -179,7 +179,7 @@ has_permission = {
     "Rehab Order Event": "rehab.permissions.event_permission",
 }
 
-scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick','rehab.alert_delivery_api.tick','rehab.wecom_delivery.tick','rehab.wechat_service_api.tick','rehab.quality_auto_api.tick'], '0 3 * * *': ['rehab.quality_watch_api.tick'], '15 3 * * *': ['rehab.quality_sx_watch_api.tick']}}
+scheduler_events = {'cron': {'* * * * *': ['rehab.alert_api.tick','rehab.screening_api.tick','rehab.alert_delivery_api.tick','rehab.wecom_delivery.tick','rehab.wechat_service_api.tick','rehab.quality_auto_api.tick'], '0 3 * * *': ['rehab.quality_watch_api.tick'], '15 3 * * *': ['rehab.quality_sx_watch_api.tick'], '30 3 * * *': ['rehab.quality_national_watch_api.tick']}}
 
 doc_events = {
     'Rehab Clinical Record':{'validate':'rehab.insurance_action_gate.gate','before_submit':'rehab.insurance_action_gate.gate',

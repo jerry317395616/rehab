@@ -12,6 +12,7 @@
  "field_order": [
   "watch_run",
   "regional_watch_run",
+  "national_watch_run",
   "status",
   "state_json",
   "state_digest",
@@ -34,6 +35,15 @@
    "read_only": 1,
    "reqd": 0,
    "options": "Rehab Quality Regional Watch Run",
+   "unique": 1
+  },
+  {
+   "fieldname": "national_watch_run",
+   "label": "国家公告观察",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "Rehab Quality National Watch Run",
    "unique": 1
   },
   {

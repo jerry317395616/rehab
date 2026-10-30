@@ -1,6 +1,7 @@
 """Bounded task list for unreviewed public PDF extraction."""
 from rehab.quality_notice_rules import notice_url as xinjiang_notice_url, safe_title
 from rehab.quality_sx_notice_rules import notice_url as shaanxi_notice_url,section_of
+from rehab.quality_national_notice_rules import notice_url as national_notice_url
 from rehab.quality_discovery_rules import SX_SECTIONS
 from rehab.quality_discovery_rules import source_url
 from urllib.parse import urlsplit
@@ -12,16 +13,20 @@ MAX_ATTEMPTS=3
 
 def notice_url(value):
     try:return xinjiang_notice_url(value)
-    except ValueError:return shaanxi_notice_url(value)
+    except ValueError:
+        try:return shaanxi_notice_url(value)
+        except ValueError:return national_notice_url(value)
 
-def initial(notices):
+def initial(notices,source_incomplete=False):
     if not isinstance(notices,list) or len(notices)>MAX_NOTICES:raise ValueError('观察通知范围过大。')
     tasks=[];seen=set()
     for row in notices:
         url=notice_url(row['url']);title=safe_title(row['title'])
         if not title or url in seen:raise ValueError('观察通知不完整或重复。')
         seen.add(url);tasks.append(dict(kind='Notice',url=url,title=title,status='Pending',attempts=0,error='',evidence=''))
-    return dict(schema=SCHEMA,tasks=tasks,omitted=0)
+    result=dict(schema=SCHEMA,tasks=tasks,omitted=0)
+    if source_incomplete:result['source_incomplete']=True
+    return result
 
 def add_attachments(state,notice,rows):
     if not isinstance(rows,list) or len(rows)>50:raise ValueError('附件列表超过范围。')
@@ -32,9 +37,14 @@ def add_attachments(state,notice,rows):
         if notice_parts.netloc=='wjw.xinjiang.gov.cn':
             prefix=notice_parts.path.removesuffix('.shtml')+'/files/'
             if parts.netloc!='wjw.xinjiang.gov.cn' or not parts.path.startswith(prefix):raise ValueError('附件不属于该通知。')
-        else:
+        elif notice_parts.netloc=='sxwjw.shaanxi.gov.cn':
             section=section_of(parent);directory=notice_parts.path.rsplit('/',1)[0]+'/'
             if parts.netloc!='sxwjw.shaanxi.gov.cn' or not (parts.path.startswith(directory) or parts.path.rsplit('/',1)[0]+'/'==SX_SECTIONS[section]):raise ValueError('附件不属于该通知。')
+        else:
+            import re
+            prefix=notice_parts.path.removesuffix('.shtml')+'/files/'
+            legacy=re.fullmatch(r'/cms-search/downFiles/[a-f0-9]{32}\.pdf',parts.path)
+            if parts.netloc!='www.nhc.gov.cn' or not (parts.path.startswith(prefix) or legacy):raise ValueError('附件不属于该通知。')
         if not title:raise ValueError('附件标题无效。')
         if url in known:continue
         known.add(url)
@@ -44,7 +54,7 @@ def add_attachments(state,notice,rows):
 
 def final_status(state):
     if any(t['status']=='Pending' for t in state['tasks']):return 'Processing'
-    return 'Partial' if state['omitted'] or any(t['status']=='Failed' for t in state['tasks']) else 'Completed'
+    return 'Partial' if state.get('source_incomplete') or state['omitted'] or any(t['status']=='Failed' for t in state['tasks']) else 'Completed'
 
 def outcome(task,success,error='',evidence='',started=False):
     if not started:task['attempts']+=1

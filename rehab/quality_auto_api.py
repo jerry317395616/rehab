@@ -9,6 +9,7 @@ from rehab.quality_discovery_api import check_company,fetch,fetch_notice
 from rehab.quality_discovery_rules import parse_pdf,source_url
 from rehab.quality_notice_rules import attachments as xinjiang_attachments
 from rehab.quality_sx_notice_rules import attachments as shaanxi_attachments
+from rehab.quality_national_notice_rules import attachments as national_attachments
 from urllib.parse import urlsplit
 from rehab.quality_watch_api import RUN,verified as verify_run
 from rehab.quality_auto_rules import SCHEMA,MAX_ATTEMPTS,initial,add_attachments,final_status,outcome
@@ -41,16 +42,21 @@ def ensure_batch():
       select 'xinjiang' as source,r.name,r.creation from `tab{RUN}` r left join `tab{BATCH}` b on b.watch_run=r.name where r.status='Completed' and b.name is null
       union all
       select 'shaanxi' as source,r.name,r.creation from `tabRehab Quality Regional Watch Run` r left join `tab{BATCH}` b on b.regional_watch_run=r.name where r.status='Completed' and b.name is null
+      union all
+      select 'national' as source,r.name,r.creation from `tabRehab Quality National Watch Run` r left join `tab{BATCH}` b on b.national_watch_run=r.name where r.status in ('Completed','Partial') and b.name is null
     ) observed order by creation asc,name asc limit 1""",as_dict=True)
     if not rows:return None
     row=rows[0]
-    if row.source=='shaanxi':
+    if row.source=='national':
+        from rehab.quality_national_watch_api import verified as verify_national
+        run,value=verify_national(row.name);binding={'national_watch_run':run.name}
+    elif row.source=='shaanxi':
         from rehab.quality_sx_watch_api import verified as verify_regional
         run,value=verify_regional(row.name);binding={'regional_watch_run':run.name}
     else:run,value=verify_run(row.name);binding={'watch_run':run.name}
-    state=initial(value['notices'])
+    state=initial(value['notices'],row.source=='national' and run.status!='Completed')
     with screening_operation('quality_auto'):
-        doc=frappe.get_doc(dict(doctype=BATCH,**binding,status='Queued' if state['tasks'] else 'Completed',
+        doc=frappe.get_doc(dict(doctype=BATCH,**binding,status='Queued' if state['tasks'] else final_status(state),
                                 state_json=canonical(state),state_digest=digest(state))).insert(ignore_permissions=True)
     frappe.db.commit();return doc.name
 
@@ -90,7 +96,8 @@ def process_batch(name):
     payload=None;sha=None;error=''
     try:
         if task['kind']=='Notice':
-            parser=shaanxi_attachments if urlsplit(task['url']).netloc=='sxwjw.shaanxi.gov.cn' else xinjiang_attachments
+            host=urlsplit(task['url']).netloc
+            parser=shaanxi_attachments if host=='sxwjw.shaanxi.gov.cn' else national_attachments if host=='www.nhc.gov.cn' else xinjiang_attachments
             payload=parser(fetch_notice(task['url']),task['url'])
         elif task['kind']=='PDF':
             raw=fetch(task['url']);sha=hashlib.sha256(raw).hexdigest()
@@ -139,6 +146,7 @@ def has_work():
     rows=frappe.db.sql(f"""select name from (
       select r.name from `tab{RUN}` r left join `tab{BATCH}` b on b.watch_run=r.name where r.status='Completed' and b.name is null
       union all select r.name from `tabRehab Quality Regional Watch Run` r left join `tab{BATCH}` b on b.regional_watch_run=r.name where r.status='Completed' and b.name is null
+      union all select r.name from `tabRehab Quality National Watch Run` r left join `tab{BATCH}` b on b.national_watch_run=r.name where r.status in ('Completed','Partial') and b.name is null
     ) pending limit 1""")
     return bool(rows)
 
@@ -167,6 +175,13 @@ def get_evidence(company,name):
     return dict(name=doc.name,source_url=doc.source_url,sha256=doc.sha256,observed_at=doc.observed_at,extraction=value,
                 note='逐页文本、候选代码均未经临床复核，不代表最新版。')
 
+@frappe.whitelist(methods=['POST'])
+def same_content_sources(company,name):
+    check_company(company);doc,_=evidence(name)
+    rows=frappe.get_all(EVIDENCE,filters={'sha256':doc.sha256},fields=['name','source_url','sha256','observed_at'],order_by='observed_at desc,name desc',limit_page_length=51)
+    return dict(sources=rows[:50],has_more=len(rows)>50,sha256=doc.sha256,
+        note='仅按文件字节 SHA-256 一致分组；不同摘要可能仍是同一文件的不同版本，不自动合并或确认政策适用。')
+
 
 @frappe.whitelist(methods=['POST'])
 def get_regional_batch(company,watch_run):
@@ -178,3 +193,14 @@ def get_regional_batch(company,watch_run):
     doc,value=batch(name)
     return dict(available=True,name=doc.name,status=doc.status,last_step_at=doc.last_step_at,state=value,
         note='陕西公开附件为未审核线索；必须核对原文、适用性并独立复核。')
+
+@frappe.whitelist(methods=['POST'])
+def get_national_batch(company,watch_run):
+    check_company(company)
+    from rehab.quality_national_watch_api import verified as verify_national
+    run,_=verify_national(watch_run)
+    name=frappe.db.get_value(BATCH,{'national_watch_run':run.name},'name')
+    if not name:return dict(available=False,note='国家来源自动提取尚未开始。')
+    doc,value=batch(name)
+    return dict(available=True,name=doc.name,status=doc.status,last_step_at=doc.last_step_at,state=value,
+        note='国家公开附件为未审核线索；观察范围不完整或访问受限时不能据此判断是否存在更新。')
