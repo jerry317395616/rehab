@@ -14,7 +14,7 @@
   const when=value=>value?String(value).replace('T',' ').split('.')[0]:'—';
   const call = (name, args = {}) => C.api(`rehab.alert_api.${name}`, args);
   const labels = {Draft:'草稿', Enabled:'已启用', Disabled:'已停用', Open:'待确认', Acknowledged:'已确认待处理', Resolved:'已处理',
-    'Source Cleared':'来源条件已消退', Normal:'普通', Urgent:'紧急', Self:'本人', Assignee:'当前任务执行人', Selected:'指定人员',
+    'Source Cleared':'来源条件已消退', Normal:'普通', Urgent:'紧急', Self:'本人', Assignee:'任务执行人或医嘱确认人', Selected:'指定人员',
     detect:'建立预警', acknowledge:'确认收到', resolve:'登记处理结果', clear:'条件不再匹配', Assigned:'待执行', 'In Progress':'评估中',
     Scheduled:'已排程', Accepted:'已接单', Pending:'待执行', Admitted:'已入院', Submitted:'已归档'};
   const label = value => labels[value] || value || '—';
@@ -230,9 +230,9 @@
       const title=field('规则名称','text',data?.rule.title || '');
       const kind=field('预警场景','select',p.kind,this.options.scenes.filter(s=>s.available).map(s=>[s.kind,s.label]));
       const threshold=field('阈值','number',p.threshold);threshold.input.min=0;threshold.input.step=1;
-      const unit=el('p','rc-muted');const updateUnit=()=>{ const scene=this.options.scenes.find(s=>s.kind===kind.input.value);unit.textContent=scene?.unit==='days'?'单位：天（日期型规则）':scene?.unit==='event'?'明确事件：阈值必须为 0':'单位：分钟';};updateUnit();kind.input.addEventListener('change',updateUnit);
+      const unit=el('p','rc-muted');const updateUnit=()=>{ const scene=this.options.scenes.find(s=>s.kind===kind.input.value);unit.textContent=(scene?.unit==='days'?'单位：天（日期型规则）':scene?.unit==='event'?'明确事件：阈值必须为 0':'单位：分钟')+(scene?.kind==='OrderReviewOverdue'?'；选择执行人时接收者为医嘱指定临床确认人。':scene?.kind==='OrderSignatureOverdue'?'；接收方式请选本人或指定人员，CA 未接入时也可能持续待签章。':'');};updateUnit();kind.input.addEventListener('change',updateUnit);
       const lookback=field('回查范围（天，1–366）','number',p.lookback_days);lookback.input.min=1;lookback.input.max=366;lookback.input.step=1;
-      const mode=field('接收方式','select',p.recipient_mode,[['Self','本人'],['Assignee','当前任务执行人'],['Selected','指定人员']]);
+      const mode=field('接收方式','select',p.recipient_mode,[['Self','本人'],['Assignee','任务执行人或医嘱确认人'],['Selected','指定人员']]);
       const priority=field('优先级','select',p.priority,[['Normal','普通'],['Urgent','紧急']]);
       const chosen=new Set(p.recipients);const user=field('选择接收人','select','',[['','请选择'],...this.options.users.map(u=>[u.name,u.full_name || C.userName(u.name)])]);
       const chips=el('div','rc-actions');const draw=()=>{chips.replaceChildren();for(const name of chosen) chips.append(button(`${C.userName(name)} ×`,()=>{chosen.delete(name);draw();}));};draw();

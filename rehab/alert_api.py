@@ -120,7 +120,10 @@ def notify(recipient):
 
 
 def recipients(rule, rules, source):
-    users = [rule.created_by] if rules['recipient_mode'] == 'Self' else ([source.get('assigned_to')] if rules['recipient_mode'] == 'Assignee' else rules['recipients'])
+    assignee = source.get('clinical_reviewer') if rules['kind']=='OrderReviewOverdue' else source.get('assigned_to')
+    users = [rule.created_by] if rules['recipient_mode'] == 'Self' else ([assignee] if rules['recipient_mode'] == 'Assignee' else rules['recipients'])
+    if rules['recipient_mode']=='Assignee' and rules['kind']=='OrderReviewOverdue':
+        users=[u for u in users if u and (u=='Administrator' or 'Rehab Clinical Reviewer' in frappe.get_roles(u))]
     return [user for user in users if user and visible(rules['kind'], source.name, user)]
 
 
@@ -142,7 +145,7 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
     since = at - timedelta(days=rules['lookback_days'])
     filters = {'company': rule.company, timefield: ['>=', since.date() if unit == 'days' else since]}
     if rules['department']:
-        department_field = 'medical_department' if kind == 'PreDischarge' else 'department'
+        department_field = 'medical_department' if kind == 'PreDischarge' else 'clinical_department' if dt == 'Rehab Order' else 'department'
         if frappe.get_meta(dt).has_field(department_field):
             filters[department_field] = rules['department']
     bounds=overdue_window(rules,at)
@@ -155,7 +158,8 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
     elif kind in ('ClinicalAdverse', 'EvaluationAdverse', 'FollowupAction'):
         filters['status'] = 'Submitted'
     else:
-        states = {'AssessmentOverdue': ['Assigned', 'In Progress'], 'TreatmentOverdue': ['Scheduled', 'Accepted'],
+        states = {'OrderReviewOverdue': ['Pending Review'], 'OrderSignatureOverdue': ['Awaiting Signature'],
+                  'AssessmentOverdue': ['Assigned', 'In Progress'], 'TreatmentOverdue': ['Scheduled', 'Accepted'],
                   'NursingOverdue': ['Assigned', 'Verified', 'Mismatch'], 'FollowupOverdue': ['Pending'], 'ClinicalDraftOverdue': ['Draft']}
         filters['status'] = ['in', states[kind]]
     if cursor:

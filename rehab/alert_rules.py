@@ -6,6 +6,8 @@ import json
 
 SOURCES = {
     'PreDischarge': ('Inpatient Record', 'expected_discharge', 'days', '预出院'),
+    'OrderReviewOverdue': ('Rehab Order', 'submitted_at', 'minutes', '医嘱待临床确认超时'),
+    'OrderSignatureOverdue': ('Rehab Order', 'reviewed_at', 'minutes', '已确认医嘱待签章提醒'),
     'AssessmentOverdue': ('Rehab Assessment Task', 'due_date', 'days', '评估逾期'),
     'TreatmentOverdue': ('Rehab Treatment Task', 'ends_at', 'minutes', '治疗逾期'),
     'NursingOverdue': ('Rehab Nursing Task', 'due_at', 'minutes', '护理逾期'),
@@ -70,7 +72,7 @@ def normalize(value):
         raise ValueError('最多选择 20 名不同的接收人。')
     if (value['recipient_mode'] == 'Selected') != bool(users):
         raise ValueError('指定接收人模式须选择人员，其他模式不接受额外人员。')
-    if value['recipient_mode'] == 'Assignee' and value['kind'] not in ('AssessmentOverdue', 'TreatmentOverdue', 'NursingOverdue', 'FollowupOverdue'):
+    if value['recipient_mode'] == 'Assignee' and value['kind'] not in ('AssessmentOverdue', 'TreatmentOverdue', 'NursingOverdue', 'FollowupOverdue', 'OrderReviewOverdue'):
         raise ValueError('该场景没有明确任务执行人，请选择本人或指定人员。')
     result['recipients'] = sorted(users)
     return result
@@ -86,7 +88,7 @@ def instant(value):
     return result
 
 
-OVERDUE_KINDS=frozenset(('AssessmentOverdue','TreatmentOverdue','NursingOverdue','FollowupOverdue','ClinicalDraftOverdue'))
+OVERDUE_KINDS=frozenset(('AssessmentOverdue','TreatmentOverdue','NursingOverdue','FollowupOverdue','ClinicalDraftOverdue','OrderReviewOverdue','OrderSignatureOverdue'))
 
 def overdue_window(policy,at):
     """Exact source-time bounds for overdue discovery, not alert clearing."""
@@ -107,7 +109,8 @@ def matches(policy, source, at):
     if kind == 'PreDischarge':
         due = source.get('expected_discharge')
         return bool(status == 'Admitted' and due and at.date() <= instant(due).date() <= (at + timedelta(days=policy['threshold'])).date())
-    states = {'AssessmentOverdue': ('Assigned', 'In Progress'), 'TreatmentOverdue': ('Scheduled', 'Accepted'),
+    states = {'OrderReviewOverdue': ('Pending Review',), 'OrderSignatureOverdue': ('Awaiting Signature',),
+              'AssessmentOverdue': ('Assigned', 'In Progress'), 'TreatmentOverdue': ('Scheduled', 'Accepted'),
               'NursingOverdue': ('Assigned', 'Verified', 'Mismatch'), 'FollowupOverdue': ('Pending',), 'ClinicalDraftOverdue': ('Draft',)}
     if kind in states:
         value = source.get(SOURCES[kind][1])

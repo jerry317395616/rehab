@@ -30,6 +30,18 @@ class AlertRulesTests(unittest.TestCase):
     def test_assignee_only_on_assigned_tasks(self):
         with self.assertRaises(ValueError): normalize(rule('ClinicalAdverse',recipient_mode='Assignee'))
         normalize(rule('TreatmentOverdue',recipient_mode='Assignee',threshold=43200))
+        normalize(rule('OrderReviewOverdue',recipient_mode='Assignee',threshold=60))
+        with self.assertRaises(ValueError): normalize(rule('OrderSignatureOverdue',recipient_mode='Assignee'))
+
+    def test_order_alerts_follow_actual_state_and_timestamp(self):
+        at=datetime(2026,10,25,10)
+        for kind,field,state in (('OrderReviewOverdue','submitted_at','Pending Review'),('OrderSignatureOverdue','reviewed_at','Awaiting Signature')):
+            policy=normalize(rule(kind,threshold=10,lookback_days=1));source={'status':state,field:'2026-10-25 09:50:00','docstatus':0}
+            self.assertFalse(matches(policy,source,at-timedelta(seconds=1)))
+            self.assertTrue(matches(policy,source,at))
+            for changes in ({'status':'Draft'},{'status':'Cancelled'},{'status':'Authorized'},{field:None},{'docstatus':2}):
+                self.assertFalse(matches(policy,source|changes,at))
+            self.assertEqual(overdue_window(policy,at),(at-timedelta(days=1),at-timedelta(minutes=10)))
 
     def test_clear_adverse_event_has_no_invented_threshold(self):
         with self.assertRaises(ValueError): normalize(rule('EvaluationAdverse',threshold=1))

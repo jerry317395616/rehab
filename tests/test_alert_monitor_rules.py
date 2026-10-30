@@ -13,6 +13,8 @@ class DetectionMonitor(unittest.TestCase):
     def test_date_and_minute_boundaries_and_event_clock(self):
         self.assertEqual(detection_delay(fixture('AssessmentOverdue','2028-02-28','2028-03-01 00:00:30',threshold=1)),timedelta(seconds=30))
         self.assertEqual(detection_delay(fixture('TreatmentOverdue','2026-10-25 10:00:00','2026-10-25 10:05:30.001',threshold=5)),timedelta(seconds=30,milliseconds=1))
+        for kind in ('OrderReviewOverdue','OrderSignatureOverdue'):
+            self.assertEqual(detection_delay(fixture(kind,'2026-10-25 10:00:00','2026-10-25 10:10:30',threshold=10)),timedelta(seconds=30))
         self.assertEqual(detection_delay(fixture('ClinicalAdverse','2026-10-25 10:00:00','2026-10-25 10:00:01')),timedelta(seconds=1))
     def test_unknown_when_clock_or_frozen_evidence_is_invalid(self):
         for d in (fixture('PreDischarge','2026-10-25','2026-10-25 10:00:00'),

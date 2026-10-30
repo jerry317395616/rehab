@@ -7,6 +7,8 @@ from rehab.permissions import ROLES
 
 EXTRA = {
     'PreDischarge': {'medical_department', 'expected_discharge'},
+    'OrderReviewOverdue': {'clinical_department', 'clinical_reviewer', 'submitted_at'},
+    'OrderSignatureOverdue': {'clinical_department', 'reviewed_at'},
     'AssessmentOverdue': {'department', 'assigned_to', 'due_date'},
     'TreatmentOverdue': {'department', 'assigned_to', 'ends_at'},
     'NursingOverdue': {'department', 'assigned_to', 'due_at'},
@@ -32,7 +34,7 @@ def fields_allowed(kind, user):
 
 
 def identity(doc):
-    department = doc.get('medical_department') if doc.doctype == 'Inpatient Record' else doc.get('department')
+    department = doc.get('medical_department') if doc.doctype == 'Inpatient Record' else doc.get('clinical_department') if doc.doctype == 'Rehab Order' else doc.get('department')
     if doc.doctype in ('Rehab Course Evaluation', 'Rehab Followup Record'):
         dt, field = ('Rehab Care Course', 'care_course') if doc.doctype == 'Rehab Course Evaluation' else ('Rehab Followup Plan', 'followup_plan')
         department = frappe.db.get_value(dt, doc.get(field), 'department')
@@ -69,7 +71,7 @@ def source_query(kind, user, alert_table):
         parent, link = ('Rehab Care Course', 'care_course') if dt == 'Rehab Course Evaluation' else ('Rehab Followup Plan', 'followup_plan')
         current_department = f"(select department from `tab{parent}` ap where ap.name=als.{link})"
     else:
-        current_department = 'als.medical_department' if dt == 'Inpatient Record' else 'als.department'
+        current_department = 'als.medical_department' if dt == 'Inpatient Record' else 'als.clinical_department' if dt == 'Rehab Order' else 'als.department'
     return (f"({alert_table}.kind={frappe.db.escape(kind)} and {alert_table}.source_name in ({native}) "
             f"and {alert_table}.patient in ({patient}) and {alert_table}.company in ({company}) and {dept} "
             f"and exists (select 1 from `tab{dt}` als where als.name={alert_table}.source_name "
