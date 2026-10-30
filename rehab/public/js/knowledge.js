@@ -6,7 +6,7 @@
   const denied=e=>[401,403].includes(e?.status)||['PermissionError','AuthenticationError','AuthorizationError'].includes((e?.responseJSON||e)?.exc_type);
   const labels={Draft:'草稿','In Review':'待临床审核',Published:'已发布',Superseded:'已有新版本',Withdrawn:'已撤回',Discarded:'已弃用',
     Professional:'专业资料',Education:'患者宣教',Original:'原创',Permission:'已获授权',Reference:'引用资料',Heading:'标题',Paragraph:'正文',Bullets:'要点',Media:'图片、视频或附件',
-    created:'建立草稿',edited:'编辑内容',assign_editor:'调整编辑负责人',submit:'送审',return:'退回修改',publish:'审核发布',superseded:'新版本替代',withdraw:'撤回',discard:'弃用草稿',media_uploaded:'上传素材'};
+    created:'建立草稿',edited:'编辑内容',assign_editor:'调整编辑负责人',submit:'送审',return:'退回修改',publish:'审核发布',superseded:'新版本替代',withdraw:'撤回',discard:'弃用草稿',media_uploaded:'上传素材',restricted:'受限记录'};
   const label=x=>labels[x]||x||'—';
   const choices=(items,blank=true)=>[...(blank?[{value:'',label:'请选择'}]:[]),...items.map(x=>({value:x,label:label(x)}))];
   const uuid=()=>crypto.randomUUID().replaceAll('-','');

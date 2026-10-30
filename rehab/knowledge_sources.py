@@ -79,7 +79,7 @@ def published(doc):
     return valid_publication(doc,today())
 
 
-def history_event(doc,parent):
+def history_event(doc,parent,redact_inaccessible=False):
     # The append-only reason/actor/time can copy an older review or withdrawal
     # field. Current Event permission cannot grant access to a hidden source.
     row(parent,REVIEW_FIELDS);row(doc,EVENT_FIELDS)
@@ -87,7 +87,13 @@ def history_event(doc,parent):
     try:references=event_references(doc.action,doc.reason)
     except ValueError:deny('知识历史的当前来源无法核定，请先由管理人员核对。')
     for doctype,name in references:
-        source=row(frappe.get_doc(doctype,name))
+        source=frappe.get_doc(doctype,name)
+        # A draft can contain an earlier upload that the new editor cannot
+        # read. Never reveal its event details or block the entire article.
+        # Parent and Event rights were independently checked above.
+        if redact_inaccessible and (not frappe.has_permission(doctype,'read',doc=source) or not permission(source,'read')):
+            return None
+        source=row(source)
         if (source.company,source.family)!=(parent.company,parent.family):deny()
     return doc
 
