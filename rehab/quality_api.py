@@ -16,7 +16,7 @@ from rehab.quality_catalog import VERSION,VARIABLES,METRICS,PDF_URL,PDF_SHA,SOUR
 from rehab.quality_rules import REPORT,EVENT,CHECK,normalize,calculate,frozen_definition
 from rehab.quality_permissions import reader,writer,scope,permission
 
-FIELDS=['name','title','company','department','period_start','period_end','catalog_version','catalog','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','correction_of','source_dataset','modified']
+FIELDS=['name','title','company','department','period_start','period_end','catalog_version','catalog','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','correction_of','source_dataset','operand_mapping','modified']
 
 
 def access():
@@ -29,6 +29,7 @@ def read(dt,name,lock=False):
     if not permission(doc,'read'):frappe.throw('无权读取当前机构或科室的质控记录。',frappe.PermissionError)
     required={REPORT:set(FIELDS)-{'name','modified'}|{'content_json','definition_json','result_json'},EVENT:{'actor','action','reason','event_time'},CHECK:{'source','status','checked_at','observed_sha256','note'}}[dt]
     if not fields_allowed(dt,required):frappe.throw('缺少质控工作台所需的记录字段读取权限。',frappe.PermissionError)
+    if dt==REPORT and doc.get('operand_mapping') and not fields_allowed(REPORT,{'mapping_json','mapping_digest'}):frappe.throw('缺少映射快照字段读取权限。',frappe.PermissionError)
     return doc
 
 
@@ -48,6 +49,11 @@ def result(doc):
         from rehab.quality_version_api import current_state
         catalog_state=current_state(doc.catalog)
     usable_version=catalog_state in ('Built-in','Approved')
+    mapping_state='Not used'
+    if doc.get('operand_mapping'):
+        from rehab.quality_mapping_api import read as read_mapping
+        mapping_state=read_mapping(doc.operand_mapping).status
+        usable_version=usable_version and mapping_state=='Approved'
     author=doc.status=='Draft' and writer() and (doc.created_by==frappe.session.user or is_manager())
     source_state='Manual'
     if doc.source_dataset:
@@ -60,7 +66,17 @@ def result(doc):
         can_review=usable_version and doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
         can_withdraw=doc.status=='Approved' and writer() and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),
         can_recall=doc.status=='In Review' and writer() and (is_manager() or doc.created_by==frappe.session.user),
-        can_copy=usable_version and writer() and not doc.source_dataset and doc.status in ('Approved','Superseded','Withdrawn'),catalog_state=catalog_state,data_mode='Frozen native cohort and verified resources' if doc.source_dataset else 'Hospital verified aggregates',source_state=source_state,regulatory_connection='Not Configured')
+        can_copy=usable_version and writer() and not doc.source_dataset and doc.status in ('Approved','Superseded','Withdrawn'),catalog_state=catalog_state,mapping_state=mapping_state,data_mode='Frozen native cohort and verified resources' if doc.source_dataset else 'Hospital verified aggregates',source_state=source_state,regulatory_connection='Not Configured')
+
+
+def require_current_mapping(doc):
+    if not doc.get('operand_mapping'):return
+    from rehab.quality_data_api import require_ready
+    from rehab.quality_mapping_api import require_usable
+    _,data=require_ready(doc.source_dataset)
+    mapping,catalog,definition,value=require_usable(doc.operand_mapping,doc.company,str(doc.period_start),str(doc.period_end),data,True)
+    if catalog.name!=doc.catalog or digest(definition)!=doc.definition_digest or mapping.mapping_digest!=doc.mapping_digest or digest(value)!=doc.mapping_digest:
+        frappe.throw('报表的映射或指标版本快照已变化。')
 
 
 @frappe.whitelist()
@@ -148,6 +164,7 @@ def update_report(name,expected_modified,content):
 @atomic
 def change_report(name,expected_modified,action,reason,assigned_reviewer=None,data_confirmed=False,version_confirmed=False):
     actor_lock();doc=read(REPORT,name,True);version(doc,expected_modified);reason=checked(text,reason,'审核说明',2000);caps=result(doc)
+    if action in ('submit','approve'):require_current_mapping(doc)
     if action in ('submit','approve') and doc.catalog:
         from rehab.quality_version_api import usable
         if usable(doc.catalog,doc.company,doc.period_start,doc.period_end,True).definition_digest!=doc.definition_digest:frappe.throw('指标版本摘要不一致。')
@@ -188,6 +205,7 @@ def get_history(name):
 def export_report(name):
     doc=read(REPORT,name)
     if doc.status!='Approved':frappe.throw('仅当前审核版可以导出正式院内核验文件。')
+    require_current_mapping(doc)
     if doc.source_dataset:
         from rehab.quality_data_api import require_ready
         require_ready(doc.source_dataset)
@@ -220,7 +238,7 @@ def get_trend(company,metric,department=None,from_date=None,to_date=None,catalog
         doc=read(REPORT,row.name);content=json.loads(doc.content_json);value=next((x for x in json.loads(doc.result_json) if x['code']==metric),None)
         if value is None:continue
         state=result(doc)
-        rows.append(dict(name=doc.name,start=content['start'],end=content['end'],scope=content['scope'],basis=content['basis'],version=doc.catalog_version,source_state=state['source_state'],catalog_state=state['catalog_state'],**value))
+        rows.append(dict(name=doc.name,start=content['start'],end=content['end'],scope=content['scope'],basis=content['basis'],version=doc.catalog_version,source_state=state['source_state'],catalog_state=state['catalog_state'],mapping_state=state['mapping_state'],**value))
     return dict(rows=rows,note='仅展示所选定义版本；期间或人群可能交叉，不合并分子分母、不平均百分比。')
 
 

@@ -251,20 +251,28 @@ def export_dataset_page(name,page=1):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def create_report_from_dataset(name,request_id,correction_of=None):
+def create_report_from_dataset(name,request_id,correction_of=None,operand_mapping=None):
     from rehab import quality_api as qa
     from rehab.quality_rules import REPORT
     access()
     if not writer():frappe.throw('审计只读账号不能建立报表。',frappe.PermissionError)
-    actor_lock();dataset,data=require_ready(name);key=request_key('quality-source-report',request_id);payload=digest([name,correction_of])
+    actor_lock();dataset,data=require_ready(name);key=request_key('quality-source-report',request_id);payload=digest([name,correction_of,operand_mapping] if operand_mapping else [name,correction_of])
     prior=frappe.db.get_value(REPORT,{'request_key':key},['name','request_digest'],as_dict=True)
     if prior:
         if prior.request_digest!=payload:frappe.throw('该请求编号已用于其他来源。')
         return qa.get_report(prior.name)
-    content=report_content(data,name,dataset.data_digest)
+    mapping_doc=None;catalog_doc=None;definition=data['definition'];mapping_value=None
+    if operand_mapping:
+        from rehab.quality_mapping_api import require_usable
+        from rehab.quality_mapping_rules import mapped_report_content
+        mapping_doc,catalog_doc,definition,mapping_value=require_usable(operand_mapping,dataset.company,str(dataset.period_start),str(dataset.period_end),data,True)
+        content=checked(mapped_report_content,data,name,dataset.data_digest,mapping_doc.name,mapping_value,catalog_doc.name,definition)
+    else:content=report_content(data,name,dataset.data_digest)
     if correction_of:
         original=qa.read(REPORT,correction_of);before=json.loads(original.content_json)
-        if not original.source_dataset or original.company!=dataset.company or original.status not in ('Approved','Superseded','Withdrawn') or any(before[k]!=content[k] for k in ('start','end','scope','basis','catalog_version')):frappe.throw('须使用同机构、期间及口径的新冻结数据集修订原来源报表。')
+        if not original.source_dataset or original.company!=dataset.company or original.status not in ('Approved','Superseded','Withdrawn') or (original.operand_mapping or '')!=(operand_mapping or '') or any(before[k]!=content[k] for k in ('start','end','scope','basis','catalog_version')):frappe.throw('须使用同机构、期间、映射及口径的新冻结数据集修订原来源报表。')
     doc=frappe.get_doc(dict(doctype=REPORT,company=dataset.company,department=None,status='Draft',created_by=frappe.session.user,last_edited_by=frappe.session.user,
-        source_dataset=name,correction_of=correction_of,definition_json=canonical(data['definition']),definition_digest=digest(data['definition']),request_key=key,request_digest=payload))
-    qa.assign_content(doc,content);qa.save(doc);qa.event(doc,'Created','从核验冻结数据集建立，原始量不可手工覆盖。');return qa.get_report(doc.name)
+        source_dataset=name,correction_of=correction_of,catalog=catalog_doc.name if catalog_doc else None,operand_mapping=mapping_doc.name if mapping_doc else None,
+        mapping_json=canonical(mapping_value) if mapping_value else None,mapping_digest=digest(mapping_value) if mapping_value else None,
+        definition_json=canonical(definition),definition_digest=digest(definition),request_key=key,request_digest=payload))
+    qa.assign_content(doc,content);qa.save(doc);qa.event(doc,'Created','从核验冻结数据集及已审核映射建立，原始量不可手工覆盖。' if mapping_doc else '从核验冻结数据集建立，原始量不可手工覆盖。');return qa.get_report(doc.name)

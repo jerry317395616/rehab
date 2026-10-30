@@ -21,14 +21,25 @@ class QualityDocument(Document):
             if self.catalog:
                 from rehab.quality_version_rules import CATALOG,period_allowed
                 cat=frappe.db.get_value(CATALOG,self.catalog,['company','version','definition_digest'],as_dict=True)
-                if not cat or self.source_dataset or cat.company!=self.company or cat.version!=value['catalog_version'] or cat.definition_digest!=digest(definition) or not period_allowed(definition,value['start'],value['end']):
+                if not cat or (self.source_dataset and not self.operand_mapping) or cat.company!=self.company or cat.version!=value['catalog_version'] or cat.definition_digest!=digest(definition) or not period_allowed(definition,value['start'],value['end']):
                     frappe.throw('报表与审核指标版本或适用期间不一致。')
+            if self.operand_mapping and (not self.source_dataset or not self.catalog):frappe.throw('审核映射须同时绑定冻结数据集和指标版本。')
+            if not self.operand_mapping and (self.mapping_json or self.mapping_digest):frappe.throw('没有映射时不能保存映射快照。')
             if self.source_dataset:
-                from rehab.quality_data_rules import DATASET,report_content
-                raw=frappe.db.get_value(DATASET,self.source_dataset,['data_json','data_digest'],as_dict=True)
+                from rehab.quality_data_rules import DATASET,report_content,snapshot_digest
+                raw=frappe.db.get_value(DATASET,self.source_dataset,['data_json','refs_json','data_digest'],as_dict=True)
                 if not raw:frappe.throw('报表取数数据集不存在。')
                 data=json.loads(raw.data_json)
-                if canonical(value)!=canonical(report_content(data,self.source_dataset,raw.data_digest)) or digest(definition)!=digest(data['definition']):frappe.throw('来源绑定报表的原始量、定义或统计口径不能手工覆盖。')
+                if self.operand_mapping:
+                    from rehab.quality_mapping_rules import MAPPING,mapped_report_content
+                    mapping=frappe.db.get_value(MAPPING,self.operand_mapping,['company','catalog','status','mapping_json','mapping_digest'],as_dict=True)
+                    if not mapping or mapping.company!=self.company or mapping.catalog!=self.catalog or (not old and mapping.status!='Approved') or not self.mapping_json or self.mapping_json!=mapping.mapping_json or self.mapping_digest!=mapping.mapping_digest or digest(json.loads(self.mapping_json))!=self.mapping_digest:
+                        frappe.throw('来源映射未审核、快照不一致或不属于当前指标版本。')
+                    if snapshot_digest(data,json.loads(raw.refs_json))!=raw.data_digest:frappe.throw('冻结数据集摘要不一致。')
+                    try:expected=mapped_report_content(data,self.source_dataset,raw.data_digest,self.operand_mapping,json.loads(self.mapping_json),self.catalog,definition)
+                    except (ValueError,KeyError,TypeError) as exc:frappe.throw(str(exc) or '来源映射无效。')
+                    if canonical(value)!=canonical(expected):frappe.throw('映射报表的原始量和来源不能手工覆盖。')
+                elif canonical(value)!=canonical(report_content(data,self.source_dataset,raw.data_digest)) or digest(definition)!=digest(data['definition']):frappe.throw('来源绑定报表的原始量、定义或统计口径不能手工覆盖。')
             if canonical(value)!=self.content_json or digest(value)!=self.content_digest:frappe.throw('质控原始数据摘要不一致。')
             if digest(json.loads(self.definition_json))!=self.definition_digest:frappe.throw('质控定义摘要不一致。')
             if digest(json.loads(self.result_json))!=digest(calculate(value,definition)):frappe.throw('质控结果与原始量不一致。')

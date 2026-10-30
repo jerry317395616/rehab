@@ -19,6 +19,9 @@
   "catalog",
   "status",
   "source_dataset",
+  "operand_mapping",
+  "mapping_json",
+  "mapping_digest",
   "content_json",
   "content_digest",
   "definition_json",
@@ -222,6 +225,25 @@
    "read_only": 1,
    "reqd": 0,
    "options": "Rehab Quality Catalog Version"
+  },
+  {
+   "fieldname": "operand_mapping",
+   "label": "已审核原始量映射",
+   "fieldtype": "Link",
+   "options": "Rehab Quality Operand Mapping",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mapping_json",
+   "label": "映射冻结快照",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mapping_digest",
+   "label": "映射摘要",
+   "fieldtype": "Data",
+   "read_only": 1
   }
  ],
  "permissions": [
