@@ -30,7 +30,8 @@
       this.orderPage = 1;
       this.orderSeq = 0;
       this.statSeq = 0;
-      this.selected = new Set();
+      this.selected = new Map();
+      this.orderCriteria = null;
       this.views = [];
       this.taskFilters(taskFilters);
     }
@@ -194,17 +195,18 @@
             );
             return;
           }
-          window.rehab_nursing_print.openSheet([...this.selected]);
+          if (this.criteria(this.orderArgs()) !== this.orderCriteria) {
+            this.clearOrders();
+            this.orderMessage.replaceChildren(C.notice("查询条件已变化，请重新查询并选择医嘱。", true));
+            return;
+          }
+          window.rehab_nursing_print.openSheet([...this.selected.keys()]);
         }),
         C.button("清空医嘱选择", () => {
-          this.selected.clear();
-          this.orderResults
-            .querySelectorAll('input[type="checkbox"]')
-            .forEach((input) => (input.checked = false));
-          this.selectionCount.textContent = "已选择 0 条长期医嘱";
+          this.clearOrders();
         }),
       );
-      this.selectionCount = C.el("span", "rc-muted", "已选择 0 条长期医嘱");
+      this.selectionCount = C.el("span", "rc-muted", "已选择 0 / 50 条长期医嘱");
       actions.append(this.selectionCount);
       p.body.append(
         form,
@@ -238,18 +240,48 @@
         page: this.orderPage,
       };
     }
+    criteria(args) {
+      const {page,...filters} = args;
+      return JSON.stringify(filters);
+    }
+    clearOrders() {
+      this.selected.clear();
+      this.orderResults.querySelectorAll('input[type="checkbox"]').forEach((input) => (input.checked = false));
+      this.selectionCount.textContent = "已选择 0 / 50 条长期医嘱";
+    }
     async loadOrders() {
       const C = this.C,
         seq = ++this.orderSeq;
+      let args = this.orderArgs(), criteria = this.criteria(args);
+      if (criteria !== this.orderCriteria) {
+        this.clearOrders();
+        this.orderPage = 1;
+        args.page = 1;
+      }
+      this.orderResults.replaceChildren();
+      this.orderPager.replaceChildren();
       this.orderMessage.replaceChildren(C.notice("正在查询医嘱…"));
       try {
         const data = await C.api(
           "rehab.nursing_queries.get_orders",
-          this.orderArgs(),
+          args,
         );
         if (seq !== this.orderSeq) return;
-        this.selected.clear();
-        this.selectionCount.textContent = "已选择 0 条长期医嘱";
+        if (criteria !== this.criteria(this.orderArgs())) {
+          this.clearOrders();this.orderCriteria = null;
+          this.orderMessage.replaceChildren(C.notice("查询条件已变化，请重新查询并选择医嘱。", true));
+          return;
+        }
+        this.orderCriteria = criteria;
+        let invalidated = false;
+        for (const r of data.orders) {
+          const previous = this.selected.get(r.name);
+          const cohort = JSON.stringify([r.patient,r.company,r.inpatient_record || ""]);
+          if (previous && (previous !== cohort || r.order_term !== "Long Term" || !['rehab-order-v2','rehab-order-v3'].includes(r.content_schema))) {
+            this.selected.delete(r.name);invalidated = true;
+          }
+        }
+        this.selectionCount.textContent = `已选择 ${this.selected.size} / 50 条长期医嘱`;
         this.orderResults.replaceChildren(
           C.table(
             [
@@ -271,11 +303,19 @@
               check.disabled =
                 r.order_term !== "Long Term" ||
                 !['rehab-order-v2','rehab-order-v3'].includes(r.content_schema);
+              check.checked = this.selected.has(r.name);
               check.addEventListener("change", () => {
-                check.checked
-                  ? this.selected.add(r.name)
-                  : this.selected.delete(r.name);
-                this.selectionCount.textContent = `已选择 ${this.selected.size} 条长期医嘱`;
+                if (check.checked) {
+                  const cohort=JSON.stringify([r.patient,r.company,r.inpatient_record || ""]);
+                  if (this.selected.size >= 50) {
+                    check.checked=false;this.orderMessage.replaceChildren(C.notice("一张医嘱单最多选择 50 条，请分批打印。",true));return;
+                  }
+                  if ([...this.selected.values()].some(value=>value!==cohort)) {
+                    check.checked=false;this.orderMessage.replaceChildren(C.notice("同一张长期医嘱单须属于同一患者、机构和同一次住院。",true));return;
+                  }
+                  this.selected.set(r.name,cohort);
+                } else this.selected.delete(r.name);
+                this.selectionCount.textContent = `已选择 ${this.selected.size} / 50 条长期医嘱`;
               });
               const actions = C.el("div", "rc-actions");
               actions.append(
@@ -321,9 +361,10 @@
           prev,
           next,
         );
-        this.orderMessage.replaceChildren(C.notice(data.bed_basis));
+        this.orderMessage.replaceChildren(C.notice(invalidated?"部分所选医嘱的患者、机构、住院或期限已变化，已取消这些选择，请重新核对。":data.bed_basis,invalidated));
       } catch (error) {
         if (seq === this.orderSeq) {
+          this.clearOrders();this.orderCriteria = null;
           this.orderMessage.replaceChildren(
             C.notice(C.errorMessage(error), true),
           );
