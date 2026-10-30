@@ -17,7 +17,7 @@ def detection_delay(doc):
     try:
         raw=doc.get('rule_snapshot');policy=json.loads(raw) if isinstance(raw,str) else raw
         facts=doc.get('facts_json');facts=json.loads(facts) if isinstance(facts,str) else facts
-        if not isinstance(policy,dict) or not isinstance(facts,dict) or normalize(policy)!=policy or digest(policy)!=doc.get('rule_digest'):
+        if not isinstance(policy,dict) or not isinstance(facts,dict) or facts.get('escalation') is True or normalize(policy)!=policy or digest(policy)!=doc.get('rule_digest'):
             return None
         kind=doc.get('kind')
         if kind!=policy['kind'] or kind not in SOURCES or facts.get('time_field')!=SOURCES[kind][1]:return None

@@ -16,6 +16,7 @@
   "company",
   "patient",
   "department",
+  "escalated_from",
   "source_doctype",
   "source_name",
   "recipient",
@@ -83,6 +84,14 @@
    "fieldtype": "Link",
    "read_only": 1,
    "options": "Medical Department"
+  },
+  {
+   "fieldname": "escalated_from",
+   "label": "升级来源预警",
+   "fieldtype": "Link",
+   "options": "Rehab Alert",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "source_doctype",

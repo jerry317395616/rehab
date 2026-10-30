@@ -52,7 +52,7 @@ def normalize(value):
     if isinstance(value, str):
         value = json.loads(value)
     keys = {'kind', 'threshold', 'lookback_days', 'department', 'recipient_mode', 'recipients', 'priority'}
-    if not isinstance(value, dict) or set(value) != keys:
+    if not isinstance(value, dict) or set(value) not in (keys, keys | {'escalation'}):
         raise ValueError('预警规则字段不完整或包含不支持的条件。')
     result = dict(value)
     if value['kind'] not in SOURCES:
@@ -75,6 +75,13 @@ def normalize(value):
     if value['recipient_mode'] == 'Assignee' and value['kind'] not in ('AssessmentOverdue', 'TreatmentOverdue', 'NursingOverdue', 'FollowupOverdue', 'OrderReviewOverdue'):
         raise ValueError('该场景没有明确任务执行人，请选择本人或指定人员。')
     result['recipients'] = sorted(users)
+    if 'escalation' in value:
+        e=value['escalation']
+        if not isinstance(e,dict) or set(e)!={'after_minutes','recipients'}:raise ValueError('升级规则字段无效。')
+        minutes=e['after_minutes'];targets=e['recipients']
+        if type(minutes) is not int or not 1<=minutes<=43200:raise ValueError('升级等待时间须为1至43200分钟。')
+        if not isinstance(targets,list) or not 1<=len(targets)<=10 or any(not isinstance(u,str) or not u or len(u)>140 for u in targets) or len(set(targets))!=len(targets):raise ValueError('升级须指定1至10名不同接收人。')
+        result['escalation']=dict(after_minutes=minutes,recipients=sorted(targets))
     return result
 
 
@@ -86,6 +93,14 @@ def instant(value):
     if result.tzinfo is not None:
         raise ValueError('预警时间必须使用站点本地时间。')
     return result
+
+
+def escalation_due(policy,alert,at):
+    """An original must remain open until the exact opt-in deadline."""
+    escalation=policy.get('escalation')
+    if not escalation or alert.get('status')!='Open' or not alert.get('active_key') or alert.get('escalated_from') or not alert.get('detected_at'):
+        return False
+    return instant(alert['detected_at'])+timedelta(minutes=escalation['after_minutes'])<=instant(at)
 
 
 OVERDUE_KINDS=frozenset(('AssessmentOverdue','TreatmentOverdue','NursingOverdue','FollowupOverdue','ClinicalDraftOverdue','OrderReviewOverdue','OrderSignatureOverdue'))

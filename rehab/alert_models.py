@@ -38,6 +38,11 @@ class AlertDocument(Document):
         elif self.doctype == 'Rehab Alert':
             if self.kind not in SOURCES or self.source_doctype != SOURCES[self.kind][0] or digest(json.loads(self.rule_snapshot)) != self.rule_digest:
                 frappe.throw('预警来源或冻结规则不一致。')
+            if not old and self.escalated_from:
+                parent=frappe.get_doc('Rehab Alert',self.escalated_from,for_update=True)
+                fields=('family','kind','company','patient','department','source_doctype','source_name')
+                if parent.escalated_from or parent.status!='Open' or not parent.active_key or any(str(parent.get(k) or '')!=str(self.get(k) or '') for k in fields) or parent.recipient==self.recipient:
+                    frappe.throw('升级预警须关联同一来源、仍待确认的原始预警。')
             if old:
                 same(self, old, {'status', 'acknowledged_by', 'acknowledged_at', 'resolved_by', 'resolved_at', 'resolution_note', 'cleared_at', 'active_key'})
             elif operation() != 'detect' or self.status != 'Open':

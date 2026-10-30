@@ -23,6 +23,10 @@ class DetectionMonitor(unittest.TestCase):
             self.assertIsNone(detection_delay(d))
         d=fixture('ClinicalAdverse','2026-10-25 10:00:00','2026-10-25 10:00:01');d['rule_digest']='forged';self.assertIsNone(detection_delay(d))
         d=fixture('ClinicalAdverse','2026-10-25 10:00:00','2026-10-25 10:00:01');d['facts_json']['detected_at']='2026-10-25 10:00:02';self.assertIsNone(detection_delay(d))
+    def test_escalation_is_not_counted_as_initial_source_detection_latency(self):
+        d=fixture('TreatmentOverdue','2026-10-25 10:00:00','2026-10-25 10:05:00')
+        d['facts_json']['escalation']=True
+        self.assertIsNone(detection_delay(d))
     def test_summary_keeps_unknown_and_precise_30_second_boundary(self):
         r=summarize([timedelta(seconds=1),timedelta(seconds=30),timedelta(seconds=30,microseconds=1),None])
         self.assertEqual((r['records'],r['measurable'],r['unknown'],r['within_30_seconds']),(4,3,1,2))

@@ -14,7 +14,7 @@ from frappe.realtime import get_user_room
 from redis.exceptions import LockError
 from frappe.utils import now_datetime, get_datetime
 from rehab.alert_permissions import RULE, ALERT, EVENT, permission
-from rehab.alert_rules import SOURCES, alert_operation, canonical, normalize, matches, overdue_window
+from rehab.alert_rules import SOURCES, alert_operation, canonical, normalize, matches, overdue_window, escalation_due
 from rehab.alert_sources import eligible, fields_allowed, identity, visible
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
@@ -100,7 +100,7 @@ def check_policy(company, rules, user=None):
         deny('须有机构、来源单据及该场景所需字段的当前读取权限。')
     if rules['department'] and not _visible_link('Medical Department', rules['department'], user):
         deny('没有所选科室的读取权限。')
-    for recipient in rules['recipients']:
+    for recipient in rules['recipients'] + rules.get('escalation',{}).get('recipients',[]):
         if not eligible(recipient):
             frappe.throw('指定接收人须为已启用并具有康复角色的系统用户。')
 
@@ -311,27 +311,62 @@ def detect(rule, rules, source, at):
     return created
 
 
+def escalate(rule, rules, parent, source, at):
+    """Create one bounded reminder per open original and eligible recipient."""
+    if not escalation_due(rules,parent.as_dict(),at):return 0
+    targets=rules['escalation']['recipients'];direct=set(recipients(rule,rules,source));created=0
+    for user in targets:
+        if user==parent.recipient or user in direct or not visible(parent.kind,parent.source_name,user,parent):continue
+        key=digest(['escalation',rule.family,parent.name,user])
+        if frappe.db.exists(ALERT,{'active_key':key}):continue
+        facts={'status':source.status,'time_field':SOURCES[parent.kind][1],
+               'source_time':str(source.get(SOURCES[parent.kind][1]) or ''),'detected_at':str(at),
+               'escalation':True,'unconfirmed_after_minutes':rules['escalation']['after_minutes']}
+        child=save(frappe.get_doc(dict(doctype=ALERT,rule=rule.name,family=rule.family,kind=parent.kind,
+            company=parent.company,patient=parent.patient,department=parent.department,source_doctype=parent.source_doctype,
+            source_name=parent.source_name,recipient=user,priority=rules['priority'],status='Open',detected_at=at,
+            escalated_from=parent.name,facts_json=canonical(facts),rule_snapshot=rule.rule_json,
+            rule_digest=rule.rule_digest,active_key=key,in_app_status='Created')),'detect')
+        event(child,'detect','原预警在设定时间内未确认，已建立站内升级提醒；不代表临床处理或外部送达。')
+        from rehab.alert_delivery_api import safe_queue_for_alert
+        safe_queue_for_alert(child);notify(user);created+=1
+    return created
+
+
 def reconcile(rule, rules, at):
     filters = {'family': rule.family, 'active_key': ['is', 'set']}
     if rule.reconcile_cursor:
         filters['name'] = ['>', rule.reconcile_cursor]
     rows = frappe.get_all(ALERT, filters=filters, fields=['name'], order_by='name asc', limit_page_length=BATCH)
+    escalated=0
     for item in rows:
         doc = lock(ALERT, item.name)
         # Loss of access is never represented as clinical/source resolution.
         if not visible(doc.kind, doc.source_name, rule.created_by, doc):
             continue
         source = frappe.get_doc(doc.source_doctype, doc.source_name)
-        still = rules['kind'] == doc.kind and scoped(rule, rules, source, at) and doc.recipient in recipients(rule, rules, source)
+        source_matches = rules['kind'] == doc.kind and scoped(rule, rules, source, at)
+        if doc.escalated_from:
+            parent=lock(ALERT,doc.escalated_from)
+            if source_matches and escalation_due(rules,parent.as_dict(),at) and doc.recipient in rules['escalation']['recipients'] and not visible(doc.kind,doc.source_name,doc.recipient,doc):
+                continue  # Lost recipient access is not source resolution.
+            still=(source_matches and escalation_due(rules,parent.as_dict(),at) and
+                   parent.family==doc.family and parent.source_name==doc.source_name and parent.source_doctype==doc.source_doctype and
+                   parent.recipient in recipients(rule,rules,source) and doc.recipient in rules['escalation']['recipients'] and
+                   doc.recipient not in recipients(rule,rules,source) and visible(doc.kind,doc.source_name,doc.recipient,doc))
+        else:
+            still=source_matches and doc.recipient in recipients(rule,rules,source)
+            if still:escalated+=escalate(rule,rules,doc,source,at)
         if not still:
             before = doc.status
             doc.active_key = None; doc.cleared_at = at
             if doc.status != 'Resolved':
                 doc.status = 'Source Cleared'
             save(doc, 'clear')
-            event(doc, 'clear', '来源状态、当前规则条件或接收配置不再匹配；不代表临床处置已完成。', before)
+            event(doc, 'clear', '原预警已确认或处理、来源条件或当前升级配置不再匹配；不代表临床处置已完成。' if doc.escalated_from else '来源状态、当前规则条件或接收配置不再匹配；不代表临床处置已完成。', before)
             notify(doc.recipient)
     rule.reconcile_cursor = rows[-1].name if len(rows) == BATCH else None
+    return escalated
 
 
 def scan_one(name):
@@ -350,12 +385,12 @@ def scan_one(name):
         if rules['department'] and not _visible_link('Medical Department', rules['department']):
             rule.update(dict(last_scan_at=at, last_scan_count=0, last_scan_error='规则责任人已失去科室权限')); save(rule, 'scan')
             return {'checked': 0, 'created': 0, 'blocked': True}
-        reconcile(rule, rules, at)
+        escalated=reconcile(rule, rules, at)
         sources = candidates(rule, rules, at, rule.scan_cursor or '')
         created = sum(detect(rule, rules, source, at) for source in sources if scoped(rule, rules, source, at))
         rule.update(dict(last_scan_at=at, last_scan_count=len(sources), last_scan_error=None, scan_cursor=sources[-1].name if len(sources) == BATCH else None))
         save(rule, 'scan')
-    return {'checked': len(sources), 'created': created, 'more_candidates_possible': len(sources) == BATCH, 'at': str(at)}
+    return {'checked': len(sources), 'created': created, 'escalated': escalated, 'more_candidates_possible': len(sources) == BATCH, 'at': str(at)}
 
 
 @frappe.whitelist(methods=['POST'])

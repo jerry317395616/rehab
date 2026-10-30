@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 import unittest
-from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan, overdue_window
+from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan, overdue_window, escalation_due
 
 
 def rule(kind='AssessmentOverdue', **changes):
@@ -27,6 +27,20 @@ class AlertRulesTests(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError): normalize(rule(**changes))
         self.assertEqual(normalize(rule(recipient_mode='Selected',recipients=['z','a']))['recipients'],['a','z'])
 
+    def test_optional_escalation_is_closed_bounded_and_preserves_old_rules(self):
+        base=rule();self.assertEqual(normalize(base),base)
+        policy=normalize(base|{'escalation':{'after_minutes':10,'recipients':['z','a']}})
+        self.assertEqual(policy['escalation'],{'after_minutes':10,'recipients':['a','z']})
+        for invalid in (None,{}, {'after_minutes':True,'recipients':['a']}, {'after_minutes':0,'recipients':['a']}, {'after_minutes':43201,'recipients':['a']}, {'after_minutes':10,'recipients':[]}, {'after_minutes':10,'recipients':['a','a']}, {'after_minutes':10,'recipients':['a']*11}, {'after_minutes':1,'recipients':['a'],'extra':1}):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):normalize(base|{'escalation':invalid})
+    def test_escalation_requires_original_open_active_and_due(self):
+        policy=normalize(rule(escalation={'after_minutes':10,'recipients':['a']}))
+        original=dict(status='Open',active_key='test',detected_at='2026-10-25 10:00:00',escalated_from=None)
+        self.assertFalse(escalation_due(policy,original,'2026-10-25 10:09:59'))
+        self.assertTrue(escalation_due(policy,original,'2026-10-25 10:10:00'))
+        for changes in ({'status':'Acknowledged'},{'status':'Resolved'},{'active_key':None},{'detected_at':None},{'escalated_from':'parent'}):
+            self.assertFalse(escalation_due(policy,original|changes,'2026-10-25 10:10:00'))
+        self.assertFalse(escalation_due(normalize(rule()),original,'2026-10-25 10:10:00'))
     def test_assignee_only_on_assigned_tasks(self):
         with self.assertRaises(ValueError): normalize(rule('ClinicalAdverse',recipient_mode='Assignee'))
         normalize(rule('TreatmentOverdue',recipient_mode='Assignee',threshold=43200))

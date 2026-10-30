@@ -202,7 +202,7 @@
       this.body.replaceChildren(); const r=data.rule, p=data.policy;
       const box=panel(r.title, '启用后的规则版本被冻结。调整阈值或接收人时建立新版本，历史预警保留触发时的规则。');
       box.body.append(pairs([['机构',r.company],['场景',this.scene(r.kind)],['版本',r.version],['状态',label(r.status)],['责任人',C.userName(r.created_by)],['阈值',p.threshold],
-        ['回查天数',p.lookback_days],['科室',p.department || '该机构内本人有权查看的科室'],['接收方式',label(p.recipient_mode)],['指定人员',p.recipients.map(C.userName).join('、')],
+        ['未确认升级',p.escalation ? p.escalation.after_minutes+' 分钟后，通知 '+p.escalation.recipients.map(C.userName).join('、') : '未启用'],['回查天数',p.lookback_days],['科室',p.department || '该机构内本人有权查看的科室'],['接收方式',label(p.recipient_mode)],['指定人员',p.recipients.map(C.userName).join('、')],
         ['最近扫描',r.last_scan_at],['本批检查数',r.last_scan_count],['扫描问题',r.last_scan_error],['仍需续扫',r.scan_cursor || r.reconcile_cursor ? '是' : '否']]));
       if(data.can_manage) {
         box.body.append(button('复制为新版本',()=>this.ruleEditor(data)));
@@ -214,7 +214,7 @@
         }
         if(r.status==='Enabled') box.body.append(button('立即扫描一批',()=>this.perform(async()=>{
           const result=await call('scan_rule',{name:r.name}); const updated=await call('get_rule',{name:r.name}); this.ruleView(updated);
-          this.message.replaceChildren(notice(`本批检查 ${result.checked} 个来源，新建 ${result.created} 条站内预警。${result.blocked?'规则权限已变化，请查看扫描问题。':''}${result.more_candidates_possible?'还有候选来源需要续扫。':''}`));
+          this.message.replaceChildren(notice(`本批检查 ${result.checked} 个来源，新建 ${result.created} 条站内预警，升级 ${result.escalated||0} 条。${result.blocked?'规则权限已变化，请查看扫描问题。':''}${result.more_candidates_possible?'还有候选来源需要续扫。':''}`));
         })));
       }
       const monitor=panel('站内预警检测时效','仅按当前可读的已生成预警计算距离触发时间阈值的延迟，不代表客户端展示或外部送达。规则后启用、来源补录及权限变化也可能影响结果。'),today=frappe.datetime.get_today(),from=field('检测开始日期','date',frappe.datetime.add_days(today,-6)),to=field('检测结束日期','date',today),results=el('div');
@@ -238,8 +238,14 @@
       const chips=el('div','rc-actions');const draw=()=>{chips.replaceChildren();for(const name of chosen) chips.append(button(`${C.userName(name)} ×`,()=>{chosen.delete(name);draw();}));};draw();
       user.input.addEventListener('change',()=>{if(user.input.value){chosen.add(user.input.value);draw();user.input.value='';}});
       const picks=el('div');picks.append(user.wrap,chips); const updateMode=()=>{picks.hidden=mode.input.value!=='Selected';};updateMode();mode.input.addEventListener('change',updateMode);
-      const values=()=>({kind:kind.input.value,threshold:threshold.input.value===''?null:Number(threshold.input.value),lookback_days:lookback.input.value===''?null:Number(lookback.input.value),department:department.get(),recipient_mode:mode.input.value,recipients:mode.input.value==='Selected'?[...chosen]:[],priority:priority.input.value});
-      const preview=el('div');box.body.append(title.wrap,company.wrap,kind.wrap,threshold.wrap,unit,lookback.wrap,department.wrap,mode.wrap,picks,priority.wrap);
+      const escalation=field('启用未确认升级','checkbox','');escalation.input.checked=!!p.escalation;
+      const wait=field('未确认后升级等待分钟数','number',p.escalation?.after_minutes??'');wait.input.min=1;wait.input.max=43200;wait.input.step=1;
+      const escalationUsers=new Set(p.escalation?.recipients||[]),escalationUser=field('选择升级接收人','select','',[['','请选择'],...this.options.users.map(u=>[u.name,u.full_name||C.userName(u.name)])]),escalationChips=el('div','rc-actions');
+      const drawEscalation=()=>{escalationChips.replaceChildren();for(const name of escalationUsers)escalationChips.append(button(`${C.userName(name)} ×`,()=>{escalationUsers.delete(name);drawEscalation();}));};drawEscalation();
+      escalationUser.input.addEventListener('change',()=>{if(escalationUser.input.value){escalationUsers.add(escalationUser.input.value);drawEscalation();escalationUser.input.value='';}});
+      const escalationBox=el('div');escalationBox.append(wait.wrap,escalationUser.wrap,escalationChips,notice('仅原预警持续待确认、来源仍匹配且接收人具有当前来源权限时升级；无需重复选择已有原始接收人。'));const updateEscalation=()=>{escalationBox.hidden=!escalation.input.checked;};escalation.input.addEventListener('change',updateEscalation);updateEscalation();
+      const values=()=>({kind:kind.input.value,threshold:threshold.input.value===''?null:Number(threshold.input.value),lookback_days:lookback.input.value===''?null:Number(lookback.input.value),department:department.get(),recipient_mode:mode.input.value,recipients:mode.input.value==='Selected'?[...chosen]:[],priority:priority.input.value,...(escalation.input.checked?{escalation:{after_minutes:wait.input.value===''?null:Number(wait.input.value),recipients:[...escalationUsers]}}:{})});
+      const preview=el('div');box.body.append(title.wrap,company.wrap,kind.wrap,threshold.wrap,unit,lookback.wrap,department.wrap,mode.wrap,picks,priority.wrap,escalation.wrap,escalationBox);
       const ready=Promise.all([company.ready,department.ready]);
       box.body.append(button('预览一批（不保存）',()=>this.perform(async()=>{
         await ready;const result=await call('preview',{company:company.get(),rules:values()});
@@ -254,6 +260,7 @@
     }
     alertView(data) {
       this.body.replaceChildren();const a=data.alert; const box=panel(this.scene(a.kind),'预警依据是明确状态和配置阈值。处理预警不修改来源业务记录，也不证明临床问题已经解决。');
+      if(data.facts.escalation)box.body.append(notice('升级提醒：原预警在 '+data.facts.unconfirmed_after_minutes+' 分钟内未确认。确认或处理此提醒不会自动处理原预警或临床任务。'));
       box.body.append(pairs([['状态',label(a.status)],['优先级',label(a.priority)],['患者编号',a.patient],['机构',a.company],['接收人',C.userName(a.recipient)],['检测时间',a.detected_at],
         ['触发时来源状态',label(data.facts.status)],['触发时日期/时间',data.facts.source_time],['已处理说明',a.resolution_note]]));
       box.body.append(button('查看来源单据',()=>frappe.set_route('Form',a.source_doctype,a.source_name)));
