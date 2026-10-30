@@ -162,7 +162,7 @@ def source_current(doc,config,binding_verified=verified):
             get_datetime(a.detected_at)>=get_datetime(b.verified_at) and visible(a.kind,a.source_name,a.recipient,a))
         if not allowed:return False
         from rehab.alert_api import as_user,scoped,recipients
-        from rehab.alert_rules import normalize,delivery_recipient_allowed
+        from rehab.alert_rules import normalize,delivery_recipient_allowed,same_occurrence
         from rehab.alert_sources import eligible
         rule=frappe.get_doc('Rehab Alert Rule',a.rule)
         if rule.status!='Enabled' or rule.rule_digest!=a.rule_digest or rule.company!=a.company or not eligible(rule.created_by) or not visible(a.kind,a.source_name,rule.created_by,a):return False
@@ -172,7 +172,7 @@ def source_current(doc,config,binding_verified=verified):
             parent=frappe.get_doc('Rehab Alert',a.escalated_from).as_dict() if a.escalated_from else None
         except (ValueError,TypeError,KeyError,frappe.DoesNotExistError):return False
         with as_user(rule.created_by):
-            return bool(scoped(rule,rules,source,now_datetime()) and delivery_recipient_allowed(rules,a.as_dict(),parent,recipients(rule,rules,source),now_datetime()))
+            return bool(scoped(rule,rules,source,now_datetime()) and same_occurrence(a.kind,a.facts_json,source.as_dict()) and (not parent or same_occurrence(a.kind,parent['facts_json'],source.as_dict())) and delivery_recipient_allowed(rules,a.as_dict(),parent,recipients(rule,rules,source),now_datetime()))
 
 
 def lock_delivery_context(name):

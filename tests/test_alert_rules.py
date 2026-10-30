@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 import unittest
-from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan, overdue_window, escalation_due, delivery_recipient_allowed
+from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan, overdue_window, escalation_due, delivery_recipient_allowed, same_occurrence
 
 
 def rule(kind='AssessmentOverdue', **changes):
@@ -70,6 +70,25 @@ class AlertRulesTests(unittest.TestCase):
             for changes in ({'status':'Draft'},{'status':'Cancelled'},{'status':'Authorized'},{field:None},{'docstatus':2}):
                 self.assertFalse(matches(policy,source|changes,at))
             self.assertEqual(overdue_window(policy,at),(at-timedelta(days=1),at-timedelta(minutes=10)))
+
+    def test_quality_review_uses_actual_new_submission_and_explicit_assignee(self):
+        p=normalize(rule('QualityCaseReviewOverdue',threshold=10,recipient_mode='Assignee'))
+        source={'status':'In Review','review_requested_at':'2026-10-25 09:50:00','review_cycle':'a','docstatus':0}
+        self.assertFalse(matches(p,source,'2026-10-25 09:59:59'))
+        self.assertTrue(matches(p,source,'2026-10-25 10:00:00'))
+        for change in ({'status':'Draft'},{'status':'Verified'},{'status':'Withdrawn'},{'review_requested_at':None},{'review_cycle':None},{'docstatus':2}):
+            self.assertFalse(matches(p,source|change,'2026-10-25 10:00:00'))
+        self.assertEqual(overdue_window(p,datetime(2026,10,25,10)),(datetime(2026,9,25,10),datetime(2026,10,25,9,50)))
+
+    def test_quality_resubmission_invalidates_old_direct_and_escalated_facts(self):
+        source={'review_requested_at':'2026-10-25 09:50:00','review_cycle':'new'}
+        facts={'source_time':'2026-10-25 09:50:00','review_cycle':'new'}
+        self.assertTrue(same_occurrence('QualityCaseReviewOverdue',facts,source))
+        for change in ({'review_cycle':'old'},{'source_time':'2026-10-25 09:49:59'},{'review_cycle':None},{'source_time':None}):
+            self.assertFalse(same_occurrence('QualityCaseReviewOverdue',facts|change,source))
+        for invalid in ('not json',None,{}, {'source_time':'bad','review_cycle':'new'}):
+            self.assertFalse(same_occurrence('QualityCaseReviewOverdue',invalid,source))
+        self.assertTrue(same_occurrence('AssessmentOverdue',{},{}))
 
     def test_clear_adverse_event_has_no_invented_threshold(self):
         with self.assertRaises(ValueError): normalize(rule('EvaluationAdverse',threshold=1))

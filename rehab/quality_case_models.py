@@ -58,10 +58,12 @@ class QualityCaseDocument(Document):
         if digest(c)!=self.content_digest or digest(s)!=self.source_digest or canonical(r)!=self.result_json:frappe.throw('病例证据、归档来源或计算结果不一致。')
         if any(self.get(k)!=s['admission'][v] for k,v in (('patient','patient'),('company','company'),('department','department'),('inpatient_record','name'))):frappe.throw('病例住院身份与来源不一致。')
         if old:
-            same(self,old,{'content_json','content_digest','source_json','source_digest','refs_json','result_json','last_edited_by','status','reviewer','reviewed_by','reviewed_at','review_note','active_key'}|({'department'} if old.status=='Draft' else set()))
+            submitting=old.status=='Draft' and self.status=='In Review'
+            same(self,old,{'content_json','content_digest','source_json','source_digest','refs_json','result_json','last_edited_by','status','reviewer','reviewed_by','reviewed_at','review_note','active_key'}|({'department'} if old.status=='Draft' else set())|({'review_requested_at','review_cycle'} if submitting else set()))
+            if submitting and (not self.review_requested_at or not self.review_cycle or self.review_cycle==old.get('review_cycle')):frappe.throw('每次送审须记录实际时间及新的送审批次。')
             if old.status not in ('Draft','In Review','Verified'):frappe.throw('已归档病例版本不可改写。')
             if old.status!='Draft' and (self.content_digest!=old.content_digest or self.source_digest!=old.source_digest):frappe.throw('提交后不能改写病例事实与依据。')
-        elif self.status!='Draft' or self.created_by!=frappe.session.user:frappe.throw('病例证据须从本人草稿建立。')
+        elif self.status!='Draft' or self.created_by!=frappe.session.user or self.review_requested_at or self.review_cycle:frappe.throw('病例证据须从本人未送审草稿建立。')
         if self.status=='Verified' and (not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.reviewed_at or not self.review_note):frappe.throw('病例须经独立临床审核。')
         if (self.active_key or None)!=(digest([self.company,self.inpatient_record]) if self.status=='Verified' else None):frappe.throw('病例有效版本键不一致。')
     def on_trash(self,*args,**kwargs):frappe.throw('病例证据及事件须保留，请使用撤回或修订。',frappe.PermissionError)

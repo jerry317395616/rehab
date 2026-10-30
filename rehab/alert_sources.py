@@ -9,6 +9,7 @@ EXTRA = {
     'PreDischarge': {'medical_department', 'expected_discharge'},
     'OrderReviewOverdue': {'clinical_department', 'clinical_reviewer', 'submitted_at'},
     'OrderSignatureOverdue': {'clinical_department', 'reviewed_at'},
+    'QualityCaseReviewOverdue': {'department', 'inpatient_record', 'reviewer', 'review_cycle'},
     'AssessmentOverdue': {'department', 'assigned_to', 'due_date'},
     'TreatmentOverdue': {'department', 'assigned_to', 'ends_at'},
     'NursingOverdue': {'department', 'assigned_to', 'due_at'},

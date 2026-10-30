@@ -1,6 +1,6 @@
 """Audited episode abstractions and patient-deduplicated native cohort analysis."""
 from datetime import date,timedelta
-import json
+import json,uuid
 import frappe
 from frappe.utils import now_datetime,get_system_timezone
 from rehab.assessment_api import _visible_link,_query_for
@@ -18,7 +18,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.screening_api import atomic
 from rehab.screening_rules import canonical,screening_operation,text
 
-FIELDS=['name','inpatient_record','patient','company','department','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','correction_of','content_digest','source_digest','modified']
+FIELDS=['name','inpatient_record','patient','company','department','status','created_by','last_edited_by','reviewer','review_requested_at','reviewed_by','reviewed_at','review_note','correction_of','content_digest','source_digest','modified']
 
 def access():
     if not reader():frappe.throw('仅授权质控人员可读取病例证据。',frappe.PermissionError)
@@ -117,7 +117,7 @@ def change_case(name,expected_modified,action,reason,assigned_reviewer=None,conf
     if action=='submit' and caps['can_edit']:
         if caps['source_stale']:frappe.throw('住院或评估依据已变化，须先刷新草稿。')
         if assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not _visible_link(CASE,name,assigned_reviewer):frappe.throw('须指定独立且可读取全部来源的临床审核人。')
-        doc.status='In Review';doc.reviewer=assigned_reviewer
+        doc.status='In Review';doc.reviewer=assigned_reviewer;doc.review_requested_at=now_datetime();doc.review_cycle=uuid.uuid4().hex
     elif action in ('verify','return') and doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by):
         if action=='verify':
             if caps['source_stale'] or not checked(confirmation,confirmed,'病例来源及实际时间核对'):frappe.throw('须明确核对当前病例依据、实际发生时间及全院首次诊疗；未知项不得替代为否。')
