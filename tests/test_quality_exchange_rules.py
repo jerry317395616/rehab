@@ -54,5 +54,10 @@ class QualityExchangeTests(unittest.TestCase):
             with self.subTest(change=change),self.assertRaises(ValueError):self.render(report=report)
     def test_user_spec_can_be_json_without_code_execution(self):
         self.assertEqual(normalize(json.dumps(self.draft),'TEST-HOSPITAL','TEST-R1',self.definition),self.profile())
+    def test_evidence_explanation_allows_multiline_but_rejects_control_characters(self):
+        draft=copy.deepcopy(self.draft);draft['spec_reference']='第一行\n第二行';draft['scope_note']='范围一\n范围二'
+        value=normalize(draft,'TEST-HOSPITAL','TEST-R1',self.definition);self.assertEqual(value['spec_reference'],'第一行\n第二行')
+        draft['scope_note']='范围\x01无效'
+        with self.assertRaises(ValueError):normalize(draft,'TEST-HOSPITAL','TEST-R1',self.definition)
 
 if __name__=='__main__':unittest.main()

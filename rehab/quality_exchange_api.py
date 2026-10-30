@@ -52,7 +52,7 @@ def read(dt,name,lock=False):
     if dt==PROFILE:
         reference=qa.read(REPORT,doc.reference_report)
         definition=json.loads(reference.definition_json);value=json.loads(doc.format_json)
-        if digest(definition)!=doc.definition_digest or digest(value)!=doc.format_digest or checked(validate,value,doc.company,doc.reference_report,definition)!=value:
+        if digest(definition)!=doc.definition_digest or digest(value)!=doc.format_digest or canonical(value)!=doc.format_json or checked(validate,value,doc.company,doc.reference_report,definition)!=value:
             frappe.throw('交换格式或参考指标定义摘要不一致。')
     return doc
 

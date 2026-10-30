@@ -32,6 +32,11 @@ def _plain(value,label,maximum):
     if any(ord(c)<32 or ord(c)==127 for c in value):raise ValueError(label+'不能包含控制字符。')
     return value
 
+def _multiline(value,label,maximum):
+    value=text(value,label,maximum)
+    if any((ord(c)<32 and c not in ('\n','\r','\t')) or ord(c)==127 for c in value):raise ValueError(label+'包含无效控制字符。')
+    return value
+
 def _safe_cell(value,label):
     value=str(value)
     # Do not prefix or otherwise change a format-defined value. Reject it so
@@ -76,8 +81,8 @@ def normalize(value,company,reference_report,definition):
         if target.casefold() in targets:raise ValueError('目标指标代码不能重复。')
         targets.add(target.casefold());mapped[code]=dict(target=target,title=metrics[code]['title'],unit=metrics[code]['unit'])
     return dict(schema=SCHEMA,company=company,reference_report=reference_report,catalog_version=definition['version'],definition_digest=digest(definition),
-        title=_plain(value['title'],'格式名称',200),destination=_plain(value['destination'],'目标平台',200),spec_reference=_plain(value['spec_reference'],'格式及来源依据',2000),
-        valid_from=start,valid_to=end,scope_note=_plain(value['scope_note'],'指标选择和未映射范围说明',2000),columns=output,metric_map=mapped)
+        title=_plain(value['title'],'格式名称',200),destination=_plain(value['destination'],'目标平台',200),spec_reference=_multiline(value['spec_reference'],'格式及来源依据',2000),
+        valid_from=start,valid_to=end,scope_note=_multiline(value['scope_note'],'指标选择和未映射范围说明',2000),columns=output,metric_map=mapped)
 
 def validate(snapshot,company,reference_report,definition):
     if not isinstance(snapshot,dict) or not isinstance(snapshot.get('metric_map'),dict):raise ValueError('交换格式快照无效。')
