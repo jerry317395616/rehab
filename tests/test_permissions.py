@@ -149,7 +149,7 @@ class PermissionPolicyTests(unittest.TestCase):
         self.assertEqual(self.list_calls[0][1]["user"], "doctor")
 
     def test_sharing_cannot_override_the_clinical_access_policy(self):
-        for doctype in ("Rehab Order", "Rehab Order Event"):
+        for doctype in ("Rehab Order", "Rehab Order Event", "Rehab Quality Operand Mapping", "Rehab Quality Operand Mapping Event", "Rehab Quality Exchange Format", "Rehab Quality Exchange Event", "Rehab Quality Exchange Package"):
             with self.subTest(doctype=doctype), self.assertRaises(PermissionDenied):
                 self.permissions.validate_share(Record(share_doctype=doctype))
 
