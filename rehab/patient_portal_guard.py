@@ -30,9 +30,23 @@ def validate_user(doc,method=None):
         if frappe.db.count('Patient',{'user_id':doc.name})>1:frappe.throw('同一患者门户账号不可关联多个患者档案。')
 
 def validate_patient(doc,method=None):
-    if not doc.user_id or doc.user_id=='Administrator' or ROLE not in frappe.get_roles(doc.user_id):return
-    frappe.db.sql('select name from tabUser where name=%s for update nowait',(doc.user_id,))
-    if frappe.db.exists('Patient',{'user_id':doc.user_id,'name':['!=',doc.name or '']}):frappe.throw('专用患者门户账号只能关联唯一的本人档案。')
+    old=doc.get_doc_before_save()
+    before=(old.user_id or '') if old else ''
+    after=doc.user_id or ''
+    if old and before!=after:
+        # Grant creation locks this same patient before insertion. A current
+        # read prevents changing the identity while any old consent could later
+        # become effective again if the previous association is restored.
+        current=frappe.db.sql('select user_id from `tabPatient` where name=%s for update nowait',(doc.name,),as_dict=True)
+        if not current or (current[0].user_id or '')!=before:frappe.throw('患者账号关联已变化，请刷新后重新核对。')
+        if frappe.db.table_exists('Rehab Patient Access') and frappe.db.sql("select name from `tabRehab Patient Access` where patient=%s and status in ('Pending Consent','Active') limit 1 for update nowait",(doc.name,)):
+            frappe.throw('患者仍有待同意或未撤回的患者服务授权。请先由本人或各授权机构撤回，再更换账号关联。')
+        if after and frappe.db.table_exists('Rehab Patient Access') and frappe.db.sql("select name from `tabRehab Patient Access` where portal_user=%s and status in ('Pending Consent','Active') limit 1 for update nowait",(after,)):
+            frappe.throw('新账号仍有待同意或未撤回的患者服务授权，请先核对并撤回。')
+    if not after or after=='Administrator' or ROLE not in frappe.get_roles(after):return
+    frappe.db.sql('select name from tabUser where name=%s for update nowait',(after,))
+    if frappe.db.sql('select name from `tabPatient` where user_id=%s and name!=%s limit 1 for update nowait',(after,doc.name or '')):
+        frappe.throw('专用患者门户账号只能关联唯一的本人档案。')
 
 def no_cache(response,request):
     # Every app method may carry sensitive source data, including future and
