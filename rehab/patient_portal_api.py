@@ -12,11 +12,11 @@ from rehab.protocol_api import checked,actor_lock,request_key,version
 from rehab.protocol_permissions import fields_allowed
 from rehab.screening_api import atomic
 from rehab.screening_rules import screening_operation
-from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,text,consent,expiry,contact_change,page,received_days
+from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,text,consent,expiry,contact_change,contact_feedback,page,received_days
 from rehab.patient_portal_permissions import portal_account,clinician,native_scope,permission
 
 AFIELDS=['name','patient','company','portal_user','care_contact','expires_on','status','granted_by','granted_at','identity_reference','consent_json','consent_digest','consented_at','revoked_by','revoked_at','revoke_reason','modified']
-CFIELDS={'name','patient','company','access','requested_by','requested_at','status','content_json','content_digest','patient_modified','reviewed_by','reviewed_at','review_note','modified'}
+CFIELDS={'name','patient','company','access','requested_by','requested_at','status','content_json','content_digest','patient_modified','reviewed_by','reviewed_at','review_note','patient_feedback','modified'}
 
 def deny(message='没有此患者服务资料的当前访问权限。'):frappe.throw(message,frappe.PermissionError)
 def grant_projection_allowed(fields):
@@ -318,10 +318,10 @@ def request_contact_change(name,content,request_id):
 
 @frappe.whitelist(methods=['POST'])
 def get_contact_changes(name,page_number=1):
-    grant,_=own(name);require_projection(grant,'Patient',{'mobile','phone'});require_projection(grant,CHANGE,{'content_json','status','review_note','reviewed_at'})
-    p=checked(page,page_number);rows=frappe.get_all(CHANGE,filters={'access':grant.name},fields=['name','content_json','status','requested_at','reviewed_at','review_note'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
+    grant,_=own(name);require_projection(grant,'Patient',{'mobile','phone'});require_projection(grant,CHANGE,{'content_json','status','patient_feedback','reviewed_at'})
+    p=checked(page,page_number);rows=frappe.get_all(CHANGE,filters={'access':grant.name},fields=['name','content_json','status','requested_at','reviewed_at','patient_feedback'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
     # Internal staff reasons may contain verification references; patients see outcome only.
-    for row in rows:row['content']=json.loads(row.pop('content_json'));row.pop('review_note',None)
+    for row in rows:row['content']=json.loads(row.pop('content_json'));row['patient_feedback']=row['patient_feedback'] or ''
     return dict(changes=rows[:20],page=p,has_more=len(rows)>20)
 
 @frappe.whitelist(methods=['POST'])
@@ -362,19 +362,20 @@ def get_team_contact_changes(company=None,page_number=1):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def resolve_contact_change(name,expected_modified,action,reason,confirmed=False):
+def resolve_contact_change(name,expected_modified,action,reason,confirmed=False,patient_feedback=''):
     actor_lock()
     if not clinician():deny()
     initial=read(CHANGE,name);grant=lock_grant(initial.access)
     doc=read(CHANGE,name,True);version(doc,expected_modified)
     if doc.status!='Submitted' or action not in ('apply','reject'):frappe.throw('申请状态或处理动作无效。')
     reason=checked(text,reason,'核对处理依据',1000)
+    feedback=checked(contact_feedback,action,patient_feedback)
     if action=='apply':
         checked(consent,confirmed);person=live(grant,True,True);person.check_permission('write')
         from frappe.model import get_permitted_fields
         if not {'mobile','phone'}.issubset(set(get_permitted_fields('Patient',user=frappe.session.user,permission_type='write'))):deny('没有原生患者联系方式字段的修改权限。')
         version(person,str(doc.patient_modified));c=json.loads(doc.content_json);person.mobile=c['mobile'];person.phone=c['phone'];person.save()
-    doc.update(dict(status='Applied' if action=='apply' else 'Rejected',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason));save(doc);event(grant,'Contact '+doc.status,'医护按原生患者权限核对处理联系方式申请。');return dict(name=doc.name,status=doc.status)
+    doc.update(dict(status='Applied' if action=='apply' else 'Rejected',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason,patient_feedback=feedback));save(doc);event(grant,'Contact '+doc.status,'医护按原生患者权限核对处理联系方式申请。');return dict(name=doc.name,status=doc.status)
 
 @frappe.whitelist(methods=['POST'])
 def get_dashboard(name):

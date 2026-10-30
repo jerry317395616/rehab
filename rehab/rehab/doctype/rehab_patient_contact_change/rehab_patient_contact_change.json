@@ -20,6 +20,7 @@
   "reviewed_by",
   "reviewed_at",
   "review_note",
+  "patient_feedback",
   "request_key",
   "request_digest"
  ],
@@ -113,6 +114,12 @@
    "fieldname": "review_note",
    "label": "处理依据",
    "fieldtype": "Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "patient_feedback",
+   "label": "给患者的处理说明",
+   "fieldtype": "Small Text",
    "read_only": 1
   },
   {

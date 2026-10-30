@@ -3,7 +3,7 @@ import frappe
 from frappe.model.document import Document
 from rehab.followup_models import same
 from rehab.screening_rules import operation
-from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,contact_change
+from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,contact_change,contact_feedback
 
 class PatientPortalDocument(Document):
     def guard(self):
@@ -36,9 +36,11 @@ class PatientPortalDocument(Document):
         c=contact_change(self.content_json)
         if canonical(c)!=self.content_json or digest(c)!=self.content_digest:frappe.throw('联系方式申请摘要不一致。')
         if old:
-            same(self,old,{'status','reviewed_by','reviewed_at','review_note'})
+            same(self,old,{'status','reviewed_by','reviewed_at','review_note','patient_feedback'})
+            if self.status in ('Applied','Rejected') and contact_feedback('apply' if self.status=='Applied' else 'reject',self.patient_feedback or '')!=(self.patient_feedback or ''):frappe.throw('患者处理说明无效。')
+            if self.status=='Cancelled' and self.patient_feedback:frappe.throw('患者撤销不能填写医院处理说明。')
             if old.status!='Submitted' or self.status not in ('Applied','Rejected','Cancelled') or not all((self.reviewed_by,self.reviewed_at,self.review_note)):frappe.throw('仅未处理申请可留痕处理。')
-        elif self.status!='Submitted' or self.requested_by!=frappe.session.user:frappe.throw('联系方式变更须由本人提出。')
+        elif self.patient_feedback or self.status!='Submitted' or self.requested_by!=frappe.session.user:frappe.throw('联系方式变更须由本人提出。')
     def on_trash(self,*args,**kw):frappe.throw('患者授权、实际留言、申请及事件须保留，不能删除或重命名。',frappe.PermissionError)
     before_rename=on_trash
     before_cancel=on_trash

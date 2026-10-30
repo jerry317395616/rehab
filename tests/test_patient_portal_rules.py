@@ -1,5 +1,5 @@
 import unittest
-from rehab.patient_portal_rules import allowed_request,contact_change,expiry,consent,digest,POLICY,page,own_followup_answers,received_days
+from rehab.patient_portal_rules import allowed_request,contact_change,contact_feedback,expiry,consent,digest,POLICY,page,own_followup_answers,received_days
 
 class PatientPortalRules(unittest.TestCase):
     def test_scopes_do_not_include_clinical_mutation(self):
@@ -21,6 +21,12 @@ class PatientPortalRules(unittest.TestCase):
     def test_identity_rebinding_is_not_a_contact_change(self):
         for key in ['user_id','email','patient','company','dob','first_name','status']:
             with self.subTest(key=key),self.assertRaises(ValueError):contact_change(dict(mobile='12345',phone='',reason='x',**{key:'forged'}))
+    def test_patient_feedback_is_separate_and_bounded(self):
+        self.assertEqual(contact_feedback('reject','  请联系医院核对  '),'请联系医院核对')
+        self.assertEqual(contact_feedback('reject',''),'')
+        self.assertEqual(contact_feedback('apply',''),'')
+        for action,value in [('apply','不应保存'),('reject','x'*1001),('reject','x\x00y'),('invalid',''),('reject',None)]:
+            with self.subTest(action=action,value=value),self.assertRaises(ValueError):contact_feedback(action,value)
     def test_phone_is_not_html(self):
         for v in ['<img src=x>','javascript:alert(1)','++','+()-','1\x0023','@evil']:
             with self.assertRaises(ValueError):contact_change(dict(mobile=v,phone='',reason='x'))

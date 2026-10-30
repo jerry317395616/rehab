@@ -64,6 +64,13 @@ def contact_change(value):
     if isinstance(value,str):value=json.loads(value)
     if not isinstance(value,dict) or set(value)!={'mobile','phone','reason'}:raise ValueError('仅支持患者档案的手机、电话及变更说明。')
     return dict(mobile=phone(value['mobile'],'手机'),phone=phone(value['phone'],'电话'),reason=text(value['reason'],'变更说明',1000))
+def contact_feedback(action,value):
+    """A separate, explicitly patient-facing note; never expose internal review evidence."""
+    if action not in ('apply','reject'):raise ValueError('申请处理动作无效。')
+    value=text(value,'给患者的处理说明',1000,True)
+    if action=='apply' and value:raise ValueError('采纳申请不支持填写未采纳说明。')
+    return value
+
 def page(value):
     if type(value) is bool:raise ValueError('页码无效。')
     try:n=int(value)
