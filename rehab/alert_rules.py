@@ -103,6 +103,17 @@ def escalation_due(policy,alert,at):
     return instant(alert['detected_at'])+timedelta(minutes=escalation['after_minutes'])<=instant(at)
 
 
+def delivery_recipient_allowed(policy,alert,parent,direct,at):
+    """Evaluate the explicitly configured recipient, including a live escalation parent."""
+    if not alert.get('escalated_from'):
+        return alert.get('recipient') in direct
+    if not isinstance(parent,dict) or parent.get('name')!=alert.get('escalated_from') or not escalation_due(policy,parent,at):return False
+    fields=('family','kind','company','patient','department','source_doctype','source_name')
+    if any(str(parent.get(k) or '')!=str(alert.get(k) or '') for k in fields):return False
+    recipient=alert.get('recipient')
+    return bool(parent.get('recipient') in direct and recipient!=parent.get('recipient') and recipient not in direct and recipient in policy['escalation']['recipients'])
+
+
 OVERDUE_KINDS=frozenset(('AssessmentOverdue','TreatmentOverdue','NursingOverdue','FollowupOverdue','ClinicalDraftOverdue','OrderReviewOverdue','OrderSignatureOverdue'))
 
 def overdue_window(policy,at):

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 import unittest
-from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan, overdue_window, escalation_due
+from rehab.alert_rules import normalize, matches, alert_operation, operation, submitted_for_fast_scan, overdue_window, escalation_due, delivery_recipient_allowed
 
 
 def rule(kind='AssessmentOverdue', **changes):
@@ -41,6 +41,20 @@ class AlertRulesTests(unittest.TestCase):
         for changes in ({'status':'Acknowledged'},{'status':'Resolved'},{'active_key':None},{'detected_at':None},{'escalated_from':'parent'}):
             self.assertFalse(escalation_due(policy,original|changes,'2026-10-25 10:10:00'))
         self.assertFalse(escalation_due(normalize(rule()),original,'2026-10-25 10:10:00'))
+    def test_escalation_delivery_requires_live_matching_parent_and_current_recipients(self):
+        policy=normalize(rule(escalation={'after_minutes':10,'recipients':['supervisor']}))
+        parent=dict(name='A',status='Open',active_key='active',detected_at='2026-10-25 10:00:00',escalated_from=None,recipient='doctor',family='F',kind='AssessmentOverdue',company='C',patient='P',department='D',source_doctype='Rehab Assessment Task',source_name='S')
+        child=dict(parent, name='B',escalated_from='A',recipient='supervisor')
+        at='2026-10-25 10:10:00'
+        self.assertTrue(delivery_recipient_allowed(policy,child,parent,['doctor'],at))
+        self.assertFalse(delivery_recipient_allowed(policy,child,parent,['doctor'],'2026-10-25 10:09:59'))
+        for change in ({'status':'Acknowledged'},{'status':'Resolved'},{'active_key':None},{'patient':'other'},{'source_name':'other'},{'recipient':'other'},{'escalated_from':'nested'}):
+            with self.subTest(change=change):self.assertFalse(delivery_recipient_allowed(policy,child,parent|change,['doctor'],at))
+        self.assertFalse(delivery_recipient_allowed(policy,child,None,['doctor'],at))
+        self.assertFalse(delivery_recipient_allowed(policy,child,parent,['doctor','supervisor'],at))
+        self.assertFalse(delivery_recipient_allowed(normalize(rule()),child,parent,['doctor'],at))
+        self.assertTrue(delivery_recipient_allowed(policy,parent,None,['doctor'],at))
+        self.assertFalse(delivery_recipient_allowed(policy,parent,None,['other'],at))
     def test_assignee_only_on_assigned_tasks(self):
         with self.assertRaises(ValueError): normalize(rule('ClinicalAdverse',recipient_mode='Assignee'))
         normalize(rule('TreatmentOverdue',recipient_mode='Assignee',threshold=43200))

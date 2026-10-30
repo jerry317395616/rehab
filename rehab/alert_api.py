@@ -14,7 +14,7 @@ from frappe.realtime import get_user_room
 from redis.exceptions import LockError
 from frappe.utils import now_datetime, get_datetime
 from rehab.alert_permissions import RULE, ALERT, EVENT, permission
-from rehab.alert_rules import SOURCES, alert_operation, canonical, normalize, matches, overdue_window, escalation_due
+from rehab.alert_rules import SOURCES, alert_operation, canonical, normalize, matches, overdue_window, escalation_due, delivery_recipient_allowed
 from rehab.alert_sources import eligible, fields_allowed, identity, visible
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
@@ -337,25 +337,25 @@ def reconcile(rule, rules, at):
     filters = {'family': rule.family, 'active_key': ['is', 'set']}
     if rule.reconcile_cursor:
         filters['name'] = ['>', rule.reconcile_cursor]
-    rows = frappe.get_all(ALERT, filters=filters, fields=['name'], order_by='name asc', limit_page_length=BATCH)
+    rows = frappe.get_all(ALERT, filters=filters, fields=['name','escalated_from'], order_by='name asc', limit_page_length=BATCH)
     escalated=0
     for item in rows:
+        parent=lock(ALERT,item.escalated_from) if item.escalated_from else None
         doc = lock(ALERT, item.name)
         # Loss of access is never represented as clinical/source resolution.
         if not visible(doc.kind, doc.source_name, rule.created_by, doc):
             continue
         source = frappe.get_doc(doc.source_doctype, doc.source_name)
         source_matches = rules['kind'] == doc.kind and scoped(rule, rules, source, at)
+        direct=recipients(rule,rules,source)
         if doc.escalated_from:
-            parent=lock(ALERT,doc.escalated_from)
-            if source_matches and escalation_due(rules,parent.as_dict(),at) and doc.recipient in rules['escalation']['recipients'] and not visible(doc.kind,doc.source_name,doc.recipient,doc):
+            if not parent or doc.escalated_from!=parent.name:frappe.throw('升级预警的来源关系已变化。')
+            assigned=source_matches and delivery_recipient_allowed(rules,doc.as_dict(),parent.as_dict(),direct,at)
+            if assigned and not visible(doc.kind,doc.source_name,doc.recipient,doc):
                 continue  # Lost recipient access is not source resolution.
-            still=(source_matches and escalation_due(rules,parent.as_dict(),at) and
-                   parent.family==doc.family and parent.source_name==doc.source_name and parent.source_doctype==doc.source_doctype and
-                   parent.recipient in recipients(rule,rules,source) and doc.recipient in rules['escalation']['recipients'] and
-                   doc.recipient not in recipients(rule,rules,source) and visible(doc.kind,doc.source_name,doc.recipient,doc))
+            still=assigned and visible(doc.kind,doc.source_name,doc.recipient,doc)
         else:
-            still=source_matches and doc.recipient in recipients(rule,rules,source)
+            still=source_matches and doc.recipient in direct
             if still:escalated+=escalate(rule,rules,doc,source,at)
         if not still:
             before = doc.status

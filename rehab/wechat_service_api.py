@@ -144,7 +144,7 @@ def provider_send(config,payload):
 
 def deliver(name):
     if frappe.session.user!='Administrator':deny()
-    from rehab.wecom_delivery import source_current
+    from rehab.wecom_delivery import source_current,lock_delivery_context
     doc=frappe.get_doc(DELIVERY,name,for_update=True);config=configuration()
     if doc.status!='Waiting Configuration' or doc.channel!=CHANNEL or not config or doc.company!=config.company:frappe.db.rollback();return 'waiting'
     b=frappe.get_doc(BINDING,doc.binding,for_update=True)
@@ -157,8 +157,7 @@ def deliver(name):
     account=account_key(frappe.local.site,doc.company,config.app_id)
     doc.update(dict(status='Sending',attempts=1,attempt_id=attempt,verification_profile=config.fingerprint,changed_at=now_datetime(),
         provider_account_key=account,provider_recipient_digest=recipient_key(account,b.provider_identity),provider_claimed_epoch=str(int(time.time()))));save(doc,'claim');event(doc,'claim','登记唯一公众号发送尝试；后续不自动重发。');frappe.db.commit()
-    doc=frappe.get_doc(DELIVERY,name,for_update=True);frappe.get_doc(BINDING,doc.binding,for_update=True);alert=frappe.get_doc('Rehab Alert',doc.alert,for_update=True)
-    frappe.get_doc('Rehab Alert Rule',alert.rule,for_update=True);frappe.get_doc(alert.source_doctype,alert.source_name,for_update=True)
+    doc=frappe.get_doc(DELIVERY,name,for_update=True);frappe.get_doc(BINDING,doc.binding,for_update=True);alert=lock_delivery_context(doc.alert)
     if doc.status!='Sending' or doc.attempt_id!=attempt:frappe.db.rollback();return 'changed'
     result=provider_send(config,payload) if configuration()==config and source_current(doc,config,verified) else Result('Suppressed','AUTHORITY_CHANGED')
     doc.update(dict(status=result.status,outcome_code=result.code,provider_message_id=result.message_id or None,changed_at=now_datetime()));save(doc,'finish');event(doc,'finish',result.code);frappe.db.commit();return result.status
