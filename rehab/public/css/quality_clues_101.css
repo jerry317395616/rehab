@@ -1,0 +1,4 @@
+.rc-quality-hint-table .rc-table { min-width:680px; }
+.rc-quality-clue-comparison .rc-table { min-width:660px; }
+.rc-quality-source-clues td:first-child { white-space:nowrap; }
+.rc-quality-source-clues td:last-child,.rc-quality-clue-comparison td { overflow-wrap:anywhere; }
