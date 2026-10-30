@@ -18,6 +18,11 @@ def reviewer(user=None):
     return staff(user) and (user == 'Administrator' or bool({'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(frappe.get_roles(user))))
 
 
+def editor(user=None):
+    user = user or frappe.session.user
+    return staff(user) and bool({'Rehab Physician','Rehab Therapist','Rehab Nurse','Rehab Clinical Reviewer'}.intersection(frappe.get_roles(user)))
+
+
 def article_query(user=None):
     user = user or frappe.session.user
     if not staff(user):
@@ -28,7 +33,8 @@ def article_query(user=None):
         return '1=0'
     if not (is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user)):
         actor = frappe.db.escape(user)
-        scope += f" and (`tab{ARTICLE}`.status in ('Published','Superseded','Withdrawn') or `tab{ARTICLE}`.created_by={actor})"
+        assigned = f" or (`tab{ARTICLE}`.status in ('Draft','In Review') and `tab{ARTICLE}`.draft_editor={actor})" if editor(user) else ''
+        scope += f" and (`tab{ARTICLE}`.status in ('Published','Superseded','Withdrawn') or `tab{ARTICLE}`.created_by={actor}{assigned})"
     return scope
 
 
@@ -63,7 +69,8 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if doc.doctype == ARTICLE:
         return bool(_visible_link('Company',doc.company,user) and
                     (is_manager(user) or reviewer(user) or 'Rehab Auditor' in frappe.get_roles(user) or
-                     doc.created_by == user or doc.status in ('Published','Superseded','Withdrawn')))
+                     doc.created_by == user or doc.status in ('Published','Superseded','Withdrawn') or
+                     (editor(user) and doc.status in ('Draft','In Review') and doc.draft_editor==user)))
     if doc.doctype == MEDIA:
         if not _visible_link('Company',doc.company,user):
             return False

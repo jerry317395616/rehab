@@ -85,12 +85,14 @@ def can_assign_editor(doc):
     return bool(doc.status=='Draft' and can_write(doc) and (is_manager() or doc.created_by==frappe.session.user))
 
 
-def check_draft_editor(doc,user):
-    """Only existing clinical reviewers with native access can receive a draft."""
-    sources.assigned_reviewer(user,doc.company)
-    sources.row(doc,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS,user=user)
+def check_draft_editor(doc,user,visible=True):
+    """Recheck eligible identity, native fields and row scope without granting DocPerm."""
+    sources.assigned_editor(user,doc.company)
+    sources.require_fields(ARTICLE,sources.ARTICLE_SCOPE|sources.CONTENT_FIELDS|sources.REVIEW_FIELDS,user=user)
     sources.require_fields(EVENT,sources.EVENT_FIELDS,user=user)
     sources.links_allowed(user=user)
+    if not frappe.has_permission(ARTICLE,'read',doc=doc,user=user) or not permission(doc,'read',user=user):deny()
+    if visible:sources.row(doc,sources.CONTENT_FIELDS|sources.REVIEW_FIELDS,user=user)
 
 
 def read(dt,name,lock=False):
@@ -171,9 +173,9 @@ def article_result(doc):
 
 @frappe.whitelist()
 @read_view
-def get_options(company=None,reviewer_page=1,reviewer_search=''):
+def get_options(company=None,reviewer_page=1,reviewer_search='',directory='reviewer'):
     access();page=page_number(reviewer_page);term=checked(text,reviewer_search,'审核人关键词',100,False)
-    return {'can_create':can_write(),**sources.reviewer_rows(company,page,term),'max_file_bytes':maximum(),'media_types':['PNG','JPEG','WebP','MP4 (H.264)','WebM','PDF'],
+    return {'can_create':can_write(),**sources.reviewer_rows(company,page,term,directory),'max_file_bytes':maximum(),'media_types':['PNG','JPEG','WebP','MP4 (H.264)','WebM','PDF'],
         'public_url':'/rehab-education','server_date':today(),'self':frappe.session.user,'ocr_available':ocr_available()}
 
 
@@ -308,11 +310,12 @@ def change_article(name,expected_modified,action,reason,assigned_reviewer=None,r
         if assigned_editor:
             assigned_editor=checked(text,assigned_editor,'草稿编辑负责人',140)
             if assigned_editor==doc.created_by:frappe.throw('作者已有编辑权限，请选择其他编辑负责人。')
-            check_draft_editor(doc,assigned_editor)
+            sources.assigned_editor(assigned_editor,doc.company)
         else:assigned_editor=None
         if (doc.draft_editor or None)==assigned_editor:frappe.throw('草稿编辑负责人没有变化。')
         old_editor=doc.draft_editor or '未指定'
         doc.draft_editor=assigned_editor
+        if assigned_editor:check_draft_editor(doc,assigned_editor,visible=False)
         reason='编辑负责人：'+old_editor+' → '+(assigned_editor or '未指定')+'；'+reason
         operation='assign_editor'
     elif action=='submit':
@@ -347,9 +350,10 @@ def change_article(name,expected_modified,action,reason,assigned_reviewer=None,r
         doc.update(dict(status='Discarded',withdrawn_by=frappe.session.user,withdrawn_at=now_datetime(),withdraw_reason=reason));operation='discard'
     else:frappe.throw('知识操作无效。')
     save(doc,operation);event(doc,action,reason,previous)
+    if action=='assign_editor' and assigned_editor:check_draft_editor(doc,assigned_editor)
     with fresh_authority():
         write_fields(doc.company,reviewing=action in ('publish','return'),withdrawing=action=='withdraw',assigned=assigned_reviewer if action=='submit' else None,doc=doc)
-        if action=='assign_editor' and assigned_editor:check_draft_editor(doc,assigned_editor)
+        if action=='assign_editor' and assigned_editor:check_draft_editor(doc,assigned_editor,visible=False)
     return get_article(name)
 
 

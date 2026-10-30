@@ -91,7 +91,7 @@
         const reason=field('审核、撤回或弃用说明',{type:'textarea'});box.body.append(reason.wrap);
         const run=(action,extra={})=>this.perform(async()=>{const result=await this.api('change_article',{name:a.name,expected_modified:a.modified,action,reason:reason.input.value,...extra});this.go('article',result.article.name);});
         if(data.can_assign_editor){const editors=this.reviewerPicker(a.company,'编辑负责人');
-          box.body.append(notice('可交接给已有本机构权限的临床医生或临床审核人员；作者、最近编辑人和当前编辑负责人不能审核发布本版。'),editors.root);
+          box.body.append(notice('可交接给已有本机构权限的医生、治疗师、护士或临床审核人员；作者、最近编辑人和当前编辑负责人不能审核发布本版。'),editors.root);
           const assign=button('指定草稿编辑负责人',()=>run('assign_editor',{assigned_editor:editors.get()}));editors.bindSubmit(assign);box.body.append(assign);
           if(a.draft_editor)box.body.append(button('清除编辑负责人',()=>run('assign_editor',{assigned_editor:null})));}
         if(data.can_edit){const reviewers=this.reviewerPicker(a.company);box.body.append(reviewers.root);
@@ -107,13 +107,14 @@
     }
     reviewerPicker(company,kind='临床审核人'){
       const root=el('section','rk-reviewers'),search=field(kind+'姓名或账号关键词'),select=field(kind,{options:[]}),message=el('div'),nav=el('div','rc-actions');
+      const directory=kind==='编辑负责人'?'editor':'reviewer';
       let submit=null,available=false,loadedSearch='';const selection=()=>{if(submit)submit.disabled=!available||select.input.disabled||!select.input.value;};
       const clearSelection=()=>{
         const blank=el('option','','请重新检索并选择'+kind);blank.value='';select.input.replaceChildren(blank);select.input.disabled=true;available=false;
-        this.options={...this.options,reviewers:[],reviewers_available:false,reviewers_reason:'请按当前关键词重新读取人员目录。'};nav.replaceChildren();selection();
+        nav.replaceChildren();selection();
       };
       const draw=data=>{
-        this.options={...this.options,...data};available=!!data.reviewers_available;loadedSearch=data.reviewers_search||'';
+        available=!!data.reviewers_available;loadedSearch=data.reviewers_search||'';
         select.input.replaceChildren();for(const item of [{name:'',full_name:'请选择'+kind},...(data.reviewers||[])]){const o=el('option','',item.full_name||item.name);o.value=item.name;select.input.append(o);}
         select.input.value='';select.input.disabled=!available;message.replaceChildren();nav.replaceChildren();
         if(!available)message.append(notice(data.reviewers_reason||'当前权限不能读取人员目录。'));
@@ -124,11 +125,12 @@
         selection();
       };
       const load=page=>this.perform(async()=>{clearSelection();nav.replaceChildren();const term=search.input.value.trim();if(term!==loadedSearch)page=1;
-        const data=await this.api('get_options',{company,reviewer_page:page,reviewer_search:term});
+        const data=await this.api('get_options',{company,reviewer_page:page,reviewer_search:term,directory});
         if(!data.reviewers_available){draw(data);return;}
         if(search.input.value.trim()!==term){message.replaceChildren(notice('关键词已变化，请重新检索人员。'));return;}draw(data);});
       search.input.addEventListener('input',clearSelection);search.input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();load(1);}});select.input.addEventListener('change',selection);
-      root.append(search.wrap,button('检索'+kind,()=>load(1)),select.wrap,message,nav);draw(this.options);
+      root.append(search.wrap,button('检索'+kind,()=>load(1)),select.wrap,message,nav);
+      draw(directory==='editor'?{reviewers:[],reviewers_available:false,reviewers_reason:'请检索可接手的人员。',reviewers_page:1,reviewers_search:'',reviewers_has_more:false}:this.options);
       return {root,get:()=>select.input.value,bindSubmit:button=>{submit=button;selection();}};
     }
     events(rows){return table(['操作','人员','时间','说明'],rows,r=>[label(r.action),this.actorName(r.actor),r.event_time,r.reason]);}

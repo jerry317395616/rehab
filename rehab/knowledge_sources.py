@@ -7,14 +7,14 @@ import frappe
 from frappe.utils import today
 from rehab.assessment_api import _visible_link
 from rehab.knowledge_rules import ARTICLE,MEDIA,EVENT,LINK
-from rehab.knowledge_permissions import permission,reviewer,public_article
+from rehab.knowledge_permissions import permission,reviewer,editor,public_article
 from rehab.protocol_permissions import fields_allowed
 from rehab.knowledge_source_rules import verified_content,valid_publication,event_references
 from rehab.permissions import is_manager
 
 STANDARD={'name','modified','creation','owner','modified_by','docstatus','idx','doctype'}
 MAX_CANDIDATES=3000
-ARTICLE_SCOPE={'company','family','status','created_by'}
+ARTICLE_SCOPE={'company','family','status','created_by','draft_editor'}
 CONTENT_FIELDS={'content_json','content_digest','search_text','title','audience','category','impairment','public_access','review_due_on','media'}
 REVIEW_FIELDS={'created_by','last_edited_by','last_edited_at','draft_editor','reviewer','submitted_at','reviewed_by','reviewed_at','review_note','published_at','withdrawn_by','withdrawn_at','withdraw_reason'}
 MEDIA_SCOPE={'company','family','status','created_by'}
@@ -108,22 +108,25 @@ def visible(doctype,fields,filters=None,or_filters=None,order='modified desc,nam
     return result
 
 
-def reviewer_rows(company,page=1,search=''):
-    blank=dict(reviewers=[],reviewers_available=False,reviewers_reason='请先选择机构，再核对可读取的临床审核人。',reviewers_page=page,reviewers_has_more=False,reviewers_search=search)
+def reviewer_rows(company,page=1,search='',directory='reviewer'):
+    if directory not in ('reviewer','editor'):frappe.throw('人员目录类型无效。')
+    eligible=reviewer if directory=='reviewer' else editor
+    label='临床审核人' if directory=='reviewer' else '编辑人员'
+    blank=dict(reviewers=[],reviewers_available=False,reviewers_reason='请先选择机构，再核对可读取的'+label+'。',reviewers_page=page,reviewers_has_more=False,reviewers_search=search)
     if not company:return blank
     if not _visible_link('Company',company):deny()
     try:
         require_fields('User',USER_FIELDS)
         term=search.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
         candidates=frappe.get_list('User',filters={'enabled':1,'user_type':'System User','name':['!=',frappe.session.user]},or_filters={k:['like','%'+term+'%'] for k in ('name','full_name')} if term else None,fields=['name'],order_by='full_name,name',limit_page_length=MAX_CANDIDATES+1)
-        if len(candidates)>MAX_CANDIDATES:raise OverflowError('审核人范围过大，请输入姓名或账号关键词后重新核对。')
+        if len(candidates)>MAX_CANDIDATES:raise OverflowError('人员范围过大，请输入姓名或账号关键词后重新核对。')
         result=[]
         for candidate in candidates:
             if not _visible_link('User',candidate.name):continue
             doc=frappe.get_doc('User',candidate.name)
-            if doc.enabled and doc.user_type=='System User' and reviewer(doc.name) and _visible_link('Company',company,doc.name):result.append(dict(name=doc.name,full_name=doc.full_name))
+            if doc.enabled and doc.user_type=='System User' and eligible(doc.name) and _visible_link('Company',company,doc.name):result.append(dict(name=doc.name,full_name=doc.full_name))
         start=(page-1)*20
-        return dict(reviewers=result[start:start+20],reviewers_available=True,reviewers_reason='' if result else '当前可读取的本机构临床审核人范围内没有匹配账号，不代表医院未配置审核人。',reviewers_page=page,reviewers_has_more=len(result)>start+20,reviewers_search=search)
+        return dict(reviewers=result[start:start+20],reviewers_available=True,reviewers_reason='' if result else '当前可读取的本机构'+label+'范围内没有匹配账号，不代表医院未配置人员。',reviewers_page=page,reviewers_has_more=len(result)>start+20,reviewers_search=search)
     except frappe.PermissionError:
         blank['reviewers_reason']='当前账号没有完整的原生User目录或姓名字段读取权限，请由已有相应权限的人员办理；系统不会自动扩大权限。'
     except OverflowError as e:blank['reviewers_reason']=str(e)
@@ -133,6 +136,11 @@ def reviewer_rows(company,page=1,search=''):
 def assigned_reviewer(name,company):
     require_fields('User',USER_FIELDS)
     if not _visible_link('User',name) or not reviewer(name) or not _visible_link('Company',company,name):deny('不能使用当前原生目录不可读、未启用或不具本机构临床审核资格的账号。')
+
+
+def assigned_editor(name,company):
+    require_fields('User',USER_FIELDS)
+    if not _visible_link('User',name) or not editor(name) or not _visible_link('Company',company,name):deny('不能使用当前原生目录不可读、未启用或不具本机构编辑资格的账号。')
 
 
 def authorized_user_names(ids):
