@@ -20,6 +20,38 @@ LIMITATION=('本包为院内评审准备材料，未接入监管平台，也不�
             '是否适用2025年三级医院标准、地方细则、指标口径、周期完整性及报送格式须由医院核对。'
             '各报告分别列示，不合并分子分母，不计算评级、分数或达标结论。')
 
+def normalize_criteria(value, report_names):
+    """Validate a preparer's explicit inventory, without asserting standard applicability.
+
+    A linked report is a lead for human review, never proof that a criterion is met.
+    No network lookups or free-form paths are performed on the reference field.
+    """
+    if value in (None, ''):return None
+    if isinstance(value, str):
+        if len(value)>200000:raise ValueError('评审条款资料过大。')
+        value=json.loads(value)
+    if not isinstance(value,dict) or set(value)!={'standard_title','standard_version','standard_reference','criteria'}:raise ValueError('评审条款资料格式无效。')
+    def clean(v,label,limit,required=True):
+        if not isinstance(v,str) or len(v)>limit or any(ord(c)<32 and c not in '\n\t' for c in v):raise ValueError(label+'无效。')
+        v=v.strip()
+        if required and not v:raise ValueError('请填写'+label+'。')
+        return v
+    result={key:clean(value[key],label,limit) for key,label,limit in (
+        ('standard_title','标准名称',200),('standard_version','标准版本',100),('standard_reference','标准来源及适用依据',500))}
+    rows=value['criteria']
+    if not isinstance(rows,list) or not 1<=len(rows)<=100:raise ValueError('请填写1至100条评审条款。')
+    result['criteria']=[];seen=set();allowed=set(report_names)
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={'code','title','reference','report_names','note'}:raise ValueError('评审条款格式无效。')
+        code=clean(row['code'],'条款编号',100);title=clean(row['title'],'条款名称',300)
+        reference=clean(row['reference'],'条款来源位置',300);note=clean(row['note'],'材料说明',500,False)
+        if code.casefold() in seen:raise ValueError('同一标准的条款编号不能重复。')
+        seen.add(code.casefold())
+        links=row['report_names']
+        if not isinstance(links,list) or len(links)>MAX_REPORTS or any(not isinstance(x,str) or x not in allowed for x in links) or len(set(links))!=len(links):raise ValueError('条款关联的报表必须属于本次选择，且不能重复。')
+        result['criteria'].append(dict(code=code,title=title,reference=reference,report_names=sorted(links),note=note))
+    return result
+
 def selected_names(value):
     if isinstance(value,str):value=json.loads(value)
     if not isinstance(value,list) or not 1<=len(value)<=MAX_REPORTS:raise ValueError('请选择1至20份审核版报表。')
@@ -36,12 +68,13 @@ def _csv_value(value):
 
 def _utf8(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8')
 
-def build(company,records,actor,generated_at,purpose):
+def build(company,records,actor,generated_at,purpose,criteria=None):
     if not isinstance(company,str) or not company.strip() or not isinstance(actor,str) or not actor.strip():raise ValueError('机构或导出人员无效。')
     if not isinstance(generated_at,str) or not generated_at:raise ValueError('导出时间无效。')
     if not isinstance(purpose,str) or not purpose.strip() or len(purpose)>300:raise ValueError('请填写评审材料用途。')
     if not isinstance(records,list) or not 1<=len(records)<=MAX_REPORTS:raise ValueError('报表数量无效。')
     names=selected_names([r.get('name') if isinstance(r,dict) else None for r in records])
+    criteria=normalize_criteria(criteria,names)
     ordered=sorted(records,key=lambda x:x['name'])
     rows=[];summaries=[]
     for record in ordered:
@@ -67,12 +100,24 @@ def build(company,records,actor,generated_at,purpose):
         national_reference=dict(title='三级医院评审标准（2025年版）通知',url=NOTICE_URL,published='2025-06-10',applicability='需医院确认三级医院及本地实施细则是否适用'),
         limitation=LIMITATION,report_count=len(names),metric_rows=len(rows),reports=summaries,
         files={'metrics.csv':hashlib.sha256(csv_bytes).hexdigest(),'report-snapshots.json':hashlib.sha256(reports_bytes).hexdigest()})
+    extra=[]
+    if criteria is not None:
+        csv_criteria=io.StringIO(newline='');writer=csv.writer(csv_criteria,lineterminator='\r\n')
+        writer.writerow(['标准名称','标准版本','标准来源及适用依据','条款编号','条款名称','条款来源位置','关联报表编号','关联状态','材料说明'])
+        for row in criteria['criteria']:
+            writer.writerow([_csv_value(v) for v in (criteria['standard_title'],criteria['standard_version'],criteria['standard_reference'],row['code'],row['title'],row['reference'],'; '.join(row['report_names']),'已关联报表，仍需核验' if row['report_names'] else '未关联报表',row['note'])])
+        criteria_csv=('\ufeff'+csv_criteria.getvalue()).encode('utf-8')
+        criteria_json=_utf8(criteria)
+        extra=[('criteria.csv',criteria_csv),('criteria.json',criteria_json)]
+        manifest['criteria_inventory']=dict(total=len(criteria['criteria']),linked=sum(bool(r['report_names']) for r in criteria['criteria']),
+            unlinked=sum(not r['report_names'] for r in criteria['criteria']),note='由编制人填写；关联报表仅为核验线索，不证明材料完整、条款达标或标准适用。')
+        manifest['files'].update({name:hashlib.sha256(data).hexdigest() for name,data in extra})
     manifest_bytes=_utf8(manifest)
     out=io.BytesIO()
     with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
-        for name,value in (('manifest.json',manifest_bytes),('metrics.csv',csv_bytes),('report-snapshots.json',reports_bytes)):
+        for name,value in [('manifest.json',manifest_bytes),('metrics.csv',csv_bytes),('report-snapshots.json',reports_bytes)]+extra:
             info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED;info.external_attr=0o600<<16
             archive.writestr(info,value)
     result=out.getvalue()
-    if len(result)>MAX_ARCHIVE_BYTES or len(csv_bytes)+len(reports_bytes)+len(manifest_bytes)>24*1024*1024:raise ValueError('材料超过大小限制，请减少所选报表。')
+    if len(result)>MAX_ARCHIVE_BYTES or len(csv_bytes)+len(reports_bytes)+len(manifest_bytes)+sum(len(v) for _,v in extra)>24*1024*1024:raise ValueError('材料超过大小限制，请减少所选报表。')
     return result,manifest

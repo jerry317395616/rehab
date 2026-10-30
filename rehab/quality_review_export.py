@@ -21,7 +21,7 @@ from rehab.screening_rules import text
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def export(company,reports,purpose,confirmed=False):
+def export(company,reports,purpose,confirmed=False,criteria=None):
     qa.access();company=checked(text,company,'机构',140);purpose=checked(text,purpose,'材料用途',300)
     if not checked(confirmation,confirmed,'材料适用范围及限制'):frappe.throw('请确认材料适用范围及未上报的限制。')
     names=checked(selected_names,reports)
@@ -39,8 +39,8 @@ def export(company,reports,purpose,confirmed=False):
         record.update(period_start=str(doc.period_start),period_end=str(doc.period_end),reviewed_at=str(doc.reviewed_at or ''),
                       content=json.loads(doc.content_json),definition=json.loads(doc.definition_json),metrics=json.loads(doc.result_json))
         records.append(record);documents.append(doc)
-    generated_at=str(now_datetime());archive,manifest=checked(build,company,records,frappe.session.user,generated_at,purpose)
+    generated_at=str(now_datetime());archive,manifest=checked(build,company,records,frappe.session.user,generated_at,purpose,criteria)
     archive_sha=hashlib.sha256(archive).hexdigest()
     for doc in documents:qa.event(doc,'Review Pack Generated','院内评审材料 '+archive_sha[:16]+'；'+purpose[:70])
     return dict(filename='rehab-quality-review-pack.zip',content=base64.b64encode(archive).decode('ascii'),sha256=archive_sha,
-                report_count=manifest['report_count'],metric_rows=manifest['metric_rows'],limitation=manifest['limitation'])
+                report_count=manifest['report_count'],metric_rows=manifest['metric_rows'],criteria_inventory=manifest.get('criteria_inventory'),limitation=manifest['limitation'])

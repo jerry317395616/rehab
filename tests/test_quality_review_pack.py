@@ -66,4 +66,32 @@ class ReviewPackTests(unittest.TestCase):
         self.assertEqual(selected_names('["b","a"]'),['a','b'])
     def test_zip_is_deterministic_for_identical_inputs(self):self.assertEqual(self.package()[0],self.package()[0])
 
+    def test_inventory_preserves_linked_and_unlinked_without_claiming_compliance(self):
+        criteria=dict(standard_title='TEST standard',standard_version='2026',standard_reference='TEST hospital source',criteria=[
+            dict(code='A1',title='=TEST criterion',reference='page 1',report_names=['TEST-R1'],note='TEST evidence'),
+            dict(code='A2',title='TEST other',reference='page 2',report_names=[],note='')])
+        archive,manifest=build('TEST-HOSPITAL',[self.report],'TEST USER','2026-02-02','TEST purpose',json.dumps(criteria))
+        self.assertEqual((manifest['criteria_inventory']['total'],manifest['criteria_inventory']['linked'],manifest['criteria_inventory']['unlinked']),(2,1,1))
+        self.assertIn('不证明',manifest['criteria_inventory']['note'])
+        with zipfile.ZipFile(io.BytesIO(archive)) as z:
+            for name,expected in manifest['files'].items():self.assertEqual(hashlib.sha256(z.read(name)).hexdigest(),expected)
+            self.assertEqual(json.loads(z.read('criteria.json')),criteria)
+            rows=list(csv.DictReader(io.StringIO(z.read('criteria.csv').decode('utf-8-sig'))))
+        self.assertEqual(rows[0]['条款名称'],"'=TEST criterion")
+        self.assertEqual(rows[0]['关联状态'],'已关联报表，仍需核验')
+        self.assertEqual(rows[1]['关联状态'],'未关联报表')
+
+    def test_inventory_cannot_reference_unselected_duplicate_or_invalid_reports(self):
+        base=dict(standard_title='TEST standard',standard_version='2026',standard_reference='TEST source',criteria=[dict(code='A1',title='A',reference='page 1',report_names=['TEST-R1'],note='')])
+        variants=[]
+        for names in (['NOT-SELECTED'],['TEST-R1','TEST-R1'],[None]):
+            v=copy.deepcopy(base);v['criteria'][0]['report_names']=names;variants.append(v)
+        v=copy.deepcopy(base);v['criteria'].append(dict(v['criteria'][0],code='a1'));variants.append(v)
+        v=copy.deepcopy(base);v['criteria'][0]['reference']='';variants.append(v)
+        v=copy.deepcopy(base);v['criteria'][0]['note']='\x00';variants.append(v)
+        v=copy.deepcopy(base);v['criteria']=[];variants.append(v)
+        v=copy.deepcopy(base);v['standard_reference']='';variants.append(v)
+        for value in variants:
+            with self.subTest(value=value),self.assertRaises(ValueError):build('TEST-HOSPITAL',[self.report],'TEST USER','2026-02-02','TEST purpose',value)
+
 if __name__=='__main__':unittest.main()
