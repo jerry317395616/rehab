@@ -6,7 +6,10 @@ from rehab.quality_mapping_rules import MAPPING,EVENT
 from rehab.protocol_permissions import fields_allowed
 
 def sources_readable(user):
-    return fields_allowed('Rehab Quality Catalog Version',{'company','definition_json','definition_digest','status','candidate'},user) and fields_allowed('Rehab Quality Dataset',{'data_json','refs_json','data_digest','company','status','review_status'},user)
+    # Raw dataset JSON is deliberately private (permlevel 1). Its patient rows
+    # are never exposed here: dataset_query/permission check every underlying
+    # patient, admission, assessment, case and ledger field on the user's behalf.
+    return fields_allowed('Rehab Quality Catalog Version',{'company','definition_json','definition_digest','status','candidate'},user) and fields_allowed('Rehab Quality Dataset',{'data_digest','company','status','review_status'},user)
 
 def query(user=None):
     user=user or frappe.session.user
