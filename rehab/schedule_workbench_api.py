@@ -90,11 +90,13 @@ def execution(order,status=None):
 
 
 @frappe.whitelist()
-def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan=''):
+def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
     if scope not in ('visible','mine'):frappe.throw('调度范围无效。')
     if group_by not in GROUPS or not allowed(S.TASK,{group_by}):frappe.throw('资源视图不可用。')
     if status and status not in (*S.ACTIVE,*S.CLOSED):frappe.throw('治疗任务状态无效。')
+    if include_beds not in (0,1,'0','1'):frappe.throw('床位展示选项无效。')
+    include_beds=include_beds in (1,'1')
     start=get_datetime(day);end=start+timedelta(days=1)
     filters.update(starts_at=['<',str(end)],ends_at=['>',str(start)])
     if plan:
@@ -123,6 +125,21 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
         task['needs_review']=task.status in S.ACTIVE and get_datetime(task.ends_at)<now_datetime()
     all_counts=Counter(r.status for r in tasks)
     visible=[r for r in tasks if not status or r.status==status]
+    if include_beds:
+        from rehab.inpatient_context import current_admission
+        beds={}
+        for task in visible:
+            order=orders.get(task.rehab_order)
+            if not order or order.patient!=task.patient or order.company!=task.company:
+                task['bed_context']=dict(state='unavailable',message='医嘱来源待核对。')
+            elif order.care_setting in ('Inpatient','Bedside'):
+                key=(task.patient,task.company,order.get('inpatient_record') or '')
+                if key not in beds:
+                    source=current_admission(task.patient,task.company,order.get('inpatient_record'))
+                    beds[key]={k:source.get(k) for k in ('state','bed_name','message','occupancy_checked_at')}
+                task['bed_context']=beds[key]
+            else:
+                task['bed_context']=None
     rowmap={};shift_rows=[];shift_fields={'therapist','company','department','therapy_type','starts_at','ends_at','enabled','verified_by','credential_reference'}
     shifts_available=allowed('Rehab Staff Shift',shift_fields)
     if group_by=='assigned_to' and shifts_available:
