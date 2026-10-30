@@ -16,7 +16,7 @@ POLICY={
 }
 PATIENT_METHODS=frozenset('rehab.patient_portal_api.'+m for m in (
  'get_portal','accept_consent','revoke_access','get_dashboard','get_timeline','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail','get_followup_detail','get_messages','send_message',
- 'get_contact_changes','request_contact_change','cancel_contact_change'))
+ 'get_contact_changes','request_contact_change','get_owned_contact_change_handles','cancel_contact_change'))
 PUBLIC_METHODS=frozenset(('login','logout','web_logout','frappe.core.doctype.user.user.update_password',
  'rehab.knowledge_api.public_catalog','rehab.knowledge_api.public_article_detail','rehab.knowledge_api.media'))
 PUBLIC_METHODS |= frozenset('rehab.live_public.'+m for m in ('catalog','course','playlist','segment'))

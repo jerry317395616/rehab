@@ -325,11 +325,25 @@ def get_contact_changes(name,page_number=1):
     return dict(changes=rows[:20],page=p,has_more=len(rows)>20)
 
 @frappe.whitelist(methods=['POST'])
+def get_owned_contact_change_handles(page_number=1):
+    if not portal_account():deny()
+    p=checked(page,page_number)
+    # These handles remain usable without revealing the revoked source data.
+    rows=frappe.get_all(CHANGE,filters={'requested_by':frappe.session.user,'status':'Submitted'},fields=['name','requested_at'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
+    return dict(handles=rows[:20],page=p,has_more=len(rows)>20)
+
+@frappe.whitelist(methods=['POST'])
 @atomic
 def cancel_contact_change(name):
     patient_lock();name=checked(text,name,'申请编号');row=frappe.db.get_value(CHANGE,{'name':name,'requested_by':frappe.session.user},['name','access'],as_dict=True)
     if not row:deny()
-    grant,_=own(row.access,True,True);frappe.db.sql(f'select name from `tab{CHANGE}` where name=%s for update nowait',(name,));doc=frappe.get_doc(CHANGE,name,for_update=True)
+    # Withdrawing an outstanding request must remain possible after the grant
+    # expires or is revoked.  Only the opaque record owned by this account is
+    # involved; no patient or company projection is returned.
+    grant=lock_grant(row.access)
+    if grant.portal_user!=frappe.session.user:deny()
+    frappe.db.sql(f'select name from `tab{CHANGE}` where name=%s for update nowait',(name,));doc=frappe.get_doc(CHANGE,name,for_update=True)
+    if doc.requested_by!=frappe.session.user or doc.access!=grant.name or doc.patient!=grant.patient or doc.company!=grant.company:deny()
     if doc.status!='Submitted':frappe.throw('该申请已经处理，不能撤销。')
     doc.update(dict(status='Cancelled',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note='患者本人撤销未处理申请。'));save(doc);event(grant,'Contact cancelled','患者撤销未处理的联系方式申请。');return dict(name=name,status=doc.status)
 

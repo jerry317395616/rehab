@@ -36,6 +36,9 @@ class PatientPortalRules(unittest.TestCase):
         for method in ('get_dashboard','get_assessment_detail','get_assessment_comparison','get_treatment_history_detail','get_followup_detail'):
             self.assertTrue(allowed_request('/api/method/rehab.patient_portal_api.'+method))
         self.assertFalse(allowed_request('/api/method/rehab.assessment_api.get_task'))
+    def test_contact_withdrawal_handles_are_explicitly_allowed(self):
+        for method in ('get_owned_contact_change_handles','cancel_contact_change'):
+            self.assertTrue(allowed_request('/api/method/rehab.patient_portal_api.'+method))
     def test_portal_cannot_use_staff_reply_api(self):self.assertFalse(allowed_request('/api/method/rehab.patient_portal_api.reply_message'))
     def test_portal_cannot_use_native_unsafe_booking(self):self.assertFalse(allowed_request('/api/method/healthcare.healthcare.api.patient_portal.make_appointment'))
     def test_portal_cannot_use_generic_rpc(self):self.assertFalse(allowed_request('/api/method/frappe.client.get'))
