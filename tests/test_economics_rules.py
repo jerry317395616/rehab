@@ -77,7 +77,7 @@ class ReviewedAllocationContracts(unittest.TestCase):
     def test_arbitrary_and_duplicate_dimensions_are_rejected(self):
         for dimensions in ([],['sql'],['day','day'],[{}],['day','month','equipment','department']):self.assertRaises(ValueError,request,'C','2026-10-01','2026-10-31',dimensions)
     def test_server_query_never_accepts_history_or_permission_flags(self):
-        for filters in ({'history':[]},{'ignore_permissions':'yes'}):self.assertRaises(ValueError,request,'C','2026-10-01','2026-10-31',['day'],filters)
+        for filters in ({'history':[]},{'ignore_permissions':'yes'},{'week':'2026-W01'},{'year':'2026'}):self.assertRaises(ValueError,request,'C','2026-10-01','2026-10-31',['day'],filters)
     def test_own_models_have_no_generic_roles_or_default_private_identity(self):
         root=Path(__file__).resolve().parents[1]/'rehab/rehab/doctype'
         for name in (POLICY,CLOSE,EVENT):
@@ -88,6 +88,21 @@ class ReviewedAllocationContracts(unittest.TestCase):
 
 class ActualReportContracts(unittest.TestCase):
     def result(self,d=None,q=None,cert=None):return aggregate(d or data(),q or query(),True,cert)
+    def test_iso_week_crosses_calendar_year_but_calendar_year_does_not(self):
+        d=data();d['reservations']=[];d['charges']=[];d['costs']=[]
+        d['services']=[dict(d['services'][0],id='S'+str(i),patient='P'+str(i),day=on) for i,on in enumerate(('2020-12-31','2021-01-01','2021-01-04'))]
+        q=request('C','2020-12-31','2021-01-04',['week','year','therapist'])
+        result=aggregate(d,q,False);groups={(x['dimensions']['week'],x['dimensions']['year']):x['completed'] for x in result['rows']}
+        self.assertEqual(groups,{('2020-W53','2020'):1,('2020-W53','2021'):1,('2021-W01','2021'):1})
+        self.assertEqual(result['totals']['completed'],3);self.assertIn('边界分组可能不完整',result['basis'])
+
+    def test_week_and_year_keep_service_invoice_and_cost_dates_distinct(self):
+        d=data();d['reservations']=[];d['services'][0]['day']='2020-12-31';d['charges'][0]['day']='2021-01-04';d['charges']=d['charges'][:1];d['costs'][0]['day']='2021-01-04'
+        q=request('C','2020-12-31','2021-01-04',['week'])
+        result=aggregate(d,q,True);rows={x['dimensions']['week']:x for x in result['rows']}
+        self.assertEqual((rows['2020-W53']['completed'],rows['2020-W53']['income'],rows['2020-W53']['allocated_cost']),(1,'0','0'))
+        self.assertEqual((rows['2021-W01']['completed'],rows['2021-W01']['income'],rows['2021-W01']['allocated_cost']),(0,'100','20'))
+        self.assertTrue(result['cost_dimensions_supported']);self.assertTrue(all(r['profit'] is None for r in rows.values()))
     def test_credit_changes_income_but_never_reverses_actual_work(self):
         g=self.result()['rows'][0];self.assertEqual((g['completed'],g['actual_minutes'],g['income'],g['equipment_income'],g['points']),(1,'30','70','28','2'))
     def test_plans_never_create_a_performed_service_or_points(self):

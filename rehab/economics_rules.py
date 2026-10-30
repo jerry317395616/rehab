@@ -5,8 +5,9 @@ from rehab.patient_portal_rules import text,digest
 from rehab.insurance_rules import obj,day,boolean,decimal,exact_arithmetic
 
 POLICY='Rehab Economics Policy';CLOSE='Rehab Economics Close';EVENT='Rehab Economics Event'
-DIMENSIONS=('department','therapist','therapy_type','equipment','care_setting','team','area','day','month')
-COST_DIMENSIONS={'department','equipment','therapist','therapy_type','day','month'}
+TIME_DIMENSIONS={'day','week','month','year'}
+DIMENSIONS=('department','therapist','therapy_type','equipment','care_setting','team','area','day','week','month','year')
+COST_DIMENSIONS={'department','equipment','therapist','therapy_type'}|TIME_DIMENSIONS
 DETAILED_COST_DIMENSIONS={'therapist','therapy_type'}
 COST_KINDS=('Depreciation','Consumables','Maintenance','Staff','Other')
 
@@ -108,13 +109,14 @@ def request(company,starts_on,ends_on,dimensions,filters=None):
     if isinstance(filters,str):
         try:filters=json.loads(filters)
         except ValueError:raise ValueError('筛选条件无效。') from None
-    if not isinstance(filters,dict) or not set(filters)<=set(DIMENSIONS)-{'day','month'}:raise ValueError('筛选条件包含未支持字段。')
+    if not isinstance(filters,dict) or not set(filters)<=set(DIMENSIONS)-TIME_DIMENSIONS:raise ValueError('筛选条件包含未支持字段。')
     a,b=dates(starts_on,ends_on)
     return dict(company=text(company,'机构'),starts_on=a,ends_on=b,dimensions=dimensions,filters={k:text(v,'筛选值') for k,v in filters.items() if v})
 
 
 def context(row,on):
-    return {k:row.get(k) or '' for k in DIMENSIONS if k not in ('day','month')}|dict(day=on,month=on[:7])
+    actual=day(on);iso=actual.isocalendar()
+    return {k:row.get(k) or '' for k in DIMENSIONS if k not in TIME_DIMENSIONS}|dict(day=on,week=f'{iso.year:04d}-W{iso.week:02d}',month=on[:7],year=on[:4])
 
 
 @exact_arithmetic
@@ -183,4 +185,6 @@ def aggregate(dataset,query,financial=False,certified=None):
         for field in ('income','equipment_income','allocated_cost','points'):
             totals[field]=None if any(g[field] is None for g in result) or field=='allocated_cost' and not cost_supported else n(sum((number(g[field]) for g in result),Decimal(0)))
         totals['profit']=n(sum((number(g['profit']) for g in result),Decimal(0))) if result and all(g['profit'] is not None for g in result) else None
-    return dict(rows=result,totals=totals,dimensions=dimensions,source_complete=complete,issues=dataset['issues'],cost_dimensions_supported=cost_supported if financial else None,certified=bool(certified),basis='实际服务按实际开始日归期；预约分钟按与查询期间交集统计。收费按已提交原生发票过账日及本位币未税净额归期，退费只冲减收入。费用按已过账原生总账借方减贷方归期，不含期初和期间结转，不重复加计维修单或资本化金额。' if financial else '仅当前原生任务及关联治疗的授权范围；实际工作量只计身份及唯一关联已核对的已完成任务与已提交治疗，不含计划、草稿或取消的治疗。')
+    basis='实际服务按实际开始日归期；预约分钟按与查询期间交集统计。收费按已提交原生发票过账日及本位币未税净额归期，退费只冲减收入。费用按已过账原生总账借方减贷方归期，不含期初和期间结转，不重复加计维修单或资本化金额。' if financial else '仅当前原生任务及关联治疗的授权范围；实际工作量只计身份及唯一关联已核对的已完成任务与已提交治疗，不含计划、草稿或取消的治疗。'
+    if set(dimensions)&{'week','year'}:basis+='周按 ISO 周年与周数（周一至周日）；周、年分组仅含所选查询日期范围，边界分组可能不完整。'
+    return dict(rows=result,totals=totals,dimensions=dimensions,source_complete=complete,issues=dataset['issues'],cost_dimensions_supported=cost_supported if financial else None,certified=bool(certified),basis=basis)
