@@ -7,6 +7,7 @@ from rehab.quality_discovery_api import check_company,read_candidate
 from rehab.quality_discovery_rules import valid_locator
 from rehab.quality_auto_api import EVIDENCE,evidence
 from rehab.quality_compare_rules import compare as compare_text,section as get_text_section
+from rehab.quality_field_evidence import compare_fields
 
 def source(company,kind,name):
     name=checked(text,name,'来源编号')
@@ -39,7 +40,7 @@ def compare(company,kind,left,right):
 @frappe.whitelist(methods=['POST'])
 def section(company,kind,left,right,code):
     meta_a,a,meta_b,b=pair(company,kind,left,right)
-    return dict(left=meta_a,right=meta_b,section=checked(get_text_section,a,b,code),
+    return dict(left=meta_a,right=meta_b,section=checked(get_text_section,a,b,code),field_clues=checked(compare_fields,a,b,code),
                 note='区段为自动提取线索，请对照两个原文件和完整上下文核对。')
 
 @frappe.whitelist(methods=['POST'])

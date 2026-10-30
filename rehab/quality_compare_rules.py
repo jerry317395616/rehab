@@ -7,7 +7,7 @@ MAX_CODES=300
 MAX_SECTION=20000
 MAX_TEXT=180000
 
-def index(value):
+def index(value, *, include_lines=False):
     if not isinstance(value,dict) or type(value.get('total_pages')) is not int or not 1<=value['total_pages']<=60:
         raise ValueError('来源页数无效。')
     pages=value.get('pages')
@@ -43,7 +43,9 @@ def index(value):
             result[code]=dict(available=False,reason='BlankPage',pages=page_numbers,text=None)
         elif len(content)>MAX_SECTION:
             result[code]=dict(available=False,reason='SectionTooLong',pages=page_numbers,text=None)
-        else:result[code]=dict(available=True,reason='',pages=page_numbers,text=content)
+        else:
+            result[code]=dict(available=True,reason='',pages=page_numbers,text=content)
+            if include_lines:result[code]['source_lines']=[dict(page=page,text=line) for page,line in selected]
     return dict(sections=result,blank_pages=blank)
 
 def compare(left,right):

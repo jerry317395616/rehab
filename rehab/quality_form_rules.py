@@ -2,11 +2,12 @@
 import copy,re
 from rehab.quality_compare_rules import index,HEADER
 from rehab.quality_version_rules import normalize_definition
+from rehab.quality_field_evidence import extract as field_evidence
 
 ORDINAL=re.compile(r'^\s*(?:(?:[一二三四五六七八九十百]+|[0-9]+)[、.．]|[（(][一二三四五六七八九十百0-9]+[）)])\s*')
 
 def hints(extraction):
-    indexed=index(extraction);rows=[]
+    indexed=index(extraction);structured=field_evidence(extraction)['fields'];rows=[]
     for code,item in indexed['sections'].items():
         title='';header='';page=None;reason=item['reason']
         if item['available']:
@@ -17,8 +18,8 @@ def hints(extraction):
                     title=proposed;page=item['pages'][0];reason=''
                 else:reason='TitleNeedsReview'
             else:reason='AmbiguousHeader'
-        rows.append(dict(code=code,title=title,page=page,header=header,reason=reason))
-    return dict(rows=rows,blank_pages=indexed['blank_pages'],note='仅提取代码、标题行及页码线索；分子、分母、单位、口径与适用时间须人工逐项核对。')
+        rows.append(dict(code=code,title=title,page=page,header=header,reason=reason,field_clues=structured[code]))
+    return dict(rows=rows,blank_pages=indexed['blank_pages'],note='标题与分子、分母、单位均为原文单行线索，可能不完整；须对照原文件逐项审核，不能直接作为公式。')
 
 def exact_reference(source,reference):
     if not isinstance(source,dict) or not isinstance(reference,dict) or not source.get('sha256') or source['sha256']!=reference.get('source_sha256'):
