@@ -1,6 +1,6 @@
 """Clinical projections contain no financial values or free policy text."""
 TYPES={'check':'Rehab Insurance Action Check','ack':'Rehab Insurance Action Ack','use':'Rehab Insurance Action Use'}
-LABELS={'qualification':'岗位资质条件','department':'临床科室条件','order_total':'医嘱计划总次数条件','max_units':'数量条件','max_amount':'费用条件','min_gap':'服务间隔条件','combination':'项目组合条件','catalog':'项目目录与场景','source':'来源完整性'}
+LABELS={'qualification':'岗位资质条件','department':'临床科室条件','order_total':'医嘱计划总次数条件','max_units':'数量条件','max_days':'治疗日期条件','max_amount':'费用条件','min_gap':'服务间隔条件','combination':'项目组合条件','catalog':'项目目录与场景','source':'来源完整性'}
 
 
 def fingerprint(value):

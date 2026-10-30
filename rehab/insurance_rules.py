@@ -139,7 +139,7 @@ def normalize_policy(value):
     for row in value['rules']:
         obj(row,('key','title','kind','entries','stages','severity','params'))
         k=key(row['key']);kind=row['kind']
-        if k in used or kind not in (*KINDS,*(['order_total'] if version2 else [])):raise ValueError('规则标识重复或条件类型不受支持。')
+        if k in used or kind not in (*KINDS,*(['order_total','max_days'] if version2 else [])):raise ValueError('规则标识重复或条件类型不受支持。')
         used.add(k);entries=strings(row['entries'],'规则目录项',maximum=1000)
         if not set(entries)<=keys:raise ValueError('规则只能引用本版本已登记目录项。')
         stages=strings(row['stages'],'触发环节',maximum=4,allowed=STAGES)
@@ -158,6 +158,11 @@ def normalize_policy(value):
             if version2:
                 if p['gap_basis'] not in ('StartToStart','EndToStart'):raise ValueError('须明确开始至开始或结束至下次开始的间隔口径。')
                 q['gap_basis']=p['gap_basis']
+        elif kind=='max_days':
+            if not isinstance(p,dict) or 'maximum' not in p:raise ValueError('须明确周期内不同治疗日期上限。')
+            q=period_params({k:v for k,v in p.items() if k!='maximum'},True)
+            q['maximum']=integer(p['maximum'],1,10000)
+            if q['time_basis']!='Service' or 'Order' in stages:raise ValueError('治疗日期上限须按实际或拟执行服务时间核验，不能使用过账日期或医嘱日期。')
         else:
             if not isinstance(p,dict):raise ValueError('规则条件无效。')
             extra={'maximum'} if kind in ('max_units','max_amount') else {'mode'}

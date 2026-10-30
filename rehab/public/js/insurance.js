@@ -12,7 +12,7 @@
     AllTogether: '同时包含全部所选项目', AnyPair: '包含任意两个所选项目',
     'Policy drafted': '建立目录草稿', 'Credential drafted': '登记资质草稿', 'Draft updated': '修改草稿', 'Review requested': '提交独立审核',
     'Review approve': '审核通过', 'Review reject': '审核拒绝',
-    order_total: '医嘱计划总次数上限', RollingCalendarDays: '本日及此前 N−1 个自然日',
+    order_total: '医嘱计划总次数上限', max_days: '周期内不同治疗日期上限', RollingCalendarDays: '本日及此前 N−1 个自然日',
     GrossDebits: '正向计费累计（退费不冲减）', NetCharges: '净计费累计（原退费冲减）', NotApplicable: '纯治疗计量，不涉及财务',
     LineNetAmount: '原明细未税净额', InsuranceAmount: '原明细医保承担金额', StartToStart: '开始至开始', EndToStart: '结束至下次开始',
     PerformedServices: '治疗发生（退费不撤销治疗）', GrossBilled: '正向计费发生', NetBilled: '逐治疗发生的净计费数量大于零',
@@ -261,7 +261,7 @@
       const add = (v = {}) => {
         const wrap = el('section', 'rc-record'), f = {}, r = { wrap, f }, params = el('div');
         const put = (key, title, config = {}) => { f[key] = field(title, { value: v[key] || '', ...config }); wrap.append(f[key].wrap); };
-        put('key', '规则标识', { value: v.key || 'r_' + id() }); put('title', '规则名称'); put('kind', '条件类型', { options: choices(['qualification', 'department', 'max_units', 'max_amount', 'min_gap', 'combination', ...(v2 ? ['order_total'] : [])]) });
+        put('key', '规则标识', { value: v.key || 'r_' + id() }); put('title', '规则名称'); put('kind', '条件类型', { options: choices(['qualification', 'department', 'max_units', 'max_amount', 'min_gap', 'combination', ...(v2 ? ['order_total', 'max_days'] : [])]) });
         put('entries', '本规则目录标识（每行一项）', { type: 'textarea', value: (v.entries || []).join('\n') }); put('severity', '处理级别', { options: choices(['Block', 'Warn']) });
         r.stages = ['Order', 'Schedule', 'Execution', 'Billing'].map(x => { const f = check('本规则环节：' + label(x), v.stages?.includes(x)); wrap.append(f.wrap); return [x, f]; });
         const draw = p => {
@@ -275,17 +275,17 @@
           } else if (kind === 'department') put('departments', '允许的原生科室编号（每行一项）', { type: 'textarea', value: (p.departments || []).join('\n') });
           else if (kind === 'order_total') put('maximum', '本医嘱计划总次数上限');
           else if (kind === 'min_gap') { put('minutes', '至少间隔分钟', { type: 'number' }); yesno(); if (v2) put('gap_basis', '间隔起止口径', { options: choices(['StartToStart', 'EndToStart']) }); }
-          else if (['max_units', 'max_amount', 'combination'].includes(kind)) {
+          else if (['max_units', 'max_amount', 'combination', 'max_days'].includes(kind)) {
             put('period', '统计周期', { options: choices(['CalendarDay', 'CalendarWeek', 'CalendarMonth', 'RollingDays', ...(v2 ? ['RollingCalendarDays'] : [])]) });
-            put('time_basis', '统计时间依据', { options: choices(['Service', 'Posting']) }); yesno();
+            put('time_basis', '统计时间依据', { options: choices(kind === 'max_days' ? ['Service'] : ['Service', 'Posting']) }); yesno();
             put('week_starts_on', '自然周起点（仅自然周填写）', { options: [{ value: '', label: '请选择' }, ...[...'一二三四五六日'].map((x, i) => ({ value: String(i), label: '星期' + x }))] });
             put('days', '滚动天数（仅滚动周期填写）', { type: 'number' });
             if (kind === 'combination') put('mode', '禁止组合条件', { options: choices(['AllTogether', 'AnyPair']) });
-            else put('maximum', kind === 'max_units' ? '周期医保数量上限' : '周期金额上限', { placeholder: '填写精确十进制值' });
+            else put('maximum', kind === 'max_days' ? '周期内不同治疗日期上限（整数）' : kind === 'max_units' ? '周期医保数量上限' : '周期金额上限', { placeholder: kind === 'max_days' ? '填写正整数' : '填写精确十进制值' });
             if (kind === 'max_amount') put('currency', '原生三位币种编号');
             if (v2) {
               if (kind === 'combination') put('presence_basis', '组合发生依据', { options: choices(['PerformedServices', 'GrossBilled', 'NetBilled']) });
-              else put('financial_basis', '退费是否冲减（治疗次数或分钟选不涉及财务）', { options: choices(kind === 'max_amount' ? ['GrossDebits', 'NetCharges'] : ['NotApplicable', 'GrossDebits', 'NetCharges']) });
+              else if (kind !== 'max_days') put('financial_basis', '退费是否冲减（治疗次数或分钟选不涉及财务）', { options: choices(kind === 'max_amount' ? ['GrossDebits', 'NetCharges'] : ['NotApplicable', 'GrossDebits', 'NetCharges']) });
               if (kind === 'max_amount') put('amount_basis', '原生金额字段口径', { options: choices(['LineNetAmount', 'InsuranceAmount']) });
             }
           }
@@ -295,6 +295,7 @@
             if (kind === 'department') return { departments: lines(value.departments) };
             if (kind === 'order_total') return { maximum: value.maximum };
             if (kind === 'min_gap') return { minutes: numeric(f.minutes), include_planned: bool(f.include_planned), ...(v2 ? { gap_basis: value.gap_basis } : {}) };
+            if (kind === 'max_days') value.maximum = numeric(f.maximum);
             delete value.week_starts_on; delete value.days;
             if (value.period === 'CalendarWeek') value.week_starts_on = numeric(f.week_starts_on);
             if (['RollingDays', 'RollingCalendarDays'].includes(value.period)) value.days = numeric(f.days);

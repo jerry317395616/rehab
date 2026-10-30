@@ -129,5 +129,49 @@ class ExplicitMeasures(unittest.TestCase):
     def test_credentials_are_source_evidence_not_role_names(self):
         p=policy('qualification',params=dict(roles=['therapist'],codes=['TEST_LICENSE'],match='All'));s=service();s['actors']={'therapist':dict(active=True,complete=True,qualification_codes=['Rehab Therapist'])};self.assertEqual(self.result(p,facts([s]))['status'],'Blocked');s['actors']['therapist']['qualification_codes']=['TEST_LICENSE'];self.assertEqual(self.result(p,facts([s]))['status'],'Pass')
 
+    def test_distinct_service_days_count_dates_not_visits_or_refunds(self):
+        p=policy('max_days',params=dict(period='CalendarMonth',time_basis='Service',include_planned=False,maximum=2))
+        old_time=dict(service_at='2026-10-24 09:00:00',ends_at='2026-10-24 09:30:00')
+        f=facts([service(),charge()],[service('same',start='2026-10-25 08:00:00'),service('old',start='2026-10-24 09:00:00'),charge('old',**old_time),credit('refund',original='old',**old_time)])
+        r=self.result(p,f);self.assertEqual(r['status'],'Pass');self.assertEqual(self.observed(r),'2')
+        f['history'].append(service('earlier',start='2026-10-23 09:00:00'));r=self.result(p,f);self.assertEqual(r['status'],'Blocked');self.assertEqual(self.observed(r),'3')
+
+    def test_distinct_days_respects_calendar_and_rolling_boundaries(self):
+        p=policy('max_days',params=dict(period='RollingCalendarDays',days=2,time_basis='Service',include_planned=False,maximum=1))
+        f=facts(history=[service('outside',start='2026-10-23 23:59:00')]);self.assertEqual(self.result(p,f)['status'],'Pass')
+        f['history'].append(service('inside',start='2026-10-24 00:00:00'));self.assertEqual(self.result(p,f)['status'],'Blocked')
+        p['rules'][0]['params'].update(period='RollingDays',days=1)
+        f=facts(history=[service('boundary',start='2026-10-24 10:00:00')]);self.assertEqual(self.result(p,f)['status'],'Pass')
+        f['history'].append(service('inside',start='2026-10-24 10:01:00'));self.assertEqual(self.result(p,f)['status'],'Blocked')
+
+    def test_distinct_days_handles_plans_and_missing_sources(self):
+        p=policy('max_days',params=dict(period='CalendarMonth',time_basis='Service',include_planned=False,maximum=1),stage='Schedule')
+        f=facts([service(planned=True)],[service('other',start='2026-10-24 09:00:00',planned=True)],stage='Schedule')
+        self.assertEqual(self.result(p,f)['status'],'Pass');p['rules'][0]['params']['include_planned']=True;self.assertEqual(self.result(p,f)['status'],'Blocked')
+        p['rules'][0]['stages']=['Billing'];self.assertEqual(self.result(p,facts([charge()]))['status'],'Blocked')
+        self.assertEqual(self.result(p,facts(history_complete=False))['status'],'Blocked')
+
+    def test_distinct_days_requires_explicit_service_scope_and_integer(self):
+        p=policy('max_days',params=dict(period='CalendarMonth',time_basis='Service',include_planned=False,maximum=2))
+        for value in (0,-1,1.5,'2',True,10001):
+            invalid=copy.deepcopy(p);invalid['rules'][0]['params']['maximum']=value
+            with self.assertRaises(ValueError):normalize_policy(invalid)
+        for change in ({'time_basis':'Posting'},{'extra':'not allowed'}):
+            invalid=copy.deepcopy(p);invalid['rules'][0]['params'].update(change)
+            with self.assertRaises(ValueError):normalize_policy(invalid)
+        p['rules'][0]['stages']=['Order'];self.assertRaises(ValueError,normalize_policy,p)
+
+    def test_distinct_days_checks_all_same_batch_peers_and_redacts_threshold(self):
+        from rehab.insurance_v2_rules import evaluate_v2
+        from rehab.insurance_action_rules import clinical_result
+        p=policy('max_days',params=dict(period='CalendarMonth',time_basis='Service',include_planned=False,maximum=1),stage='Schedule')
+        f=facts([service('one',planned=True),service('two',start='2026-10-24 09:00:00',planned=True)],stage='Schedule')
+        result=evaluate_v2(p,f,['service:one']);self.assertEqual(result['status'],'Blocked');self.assertEqual(result['applied_checks'],1)
+        view=clinical_result(dict(result=result,policy_content=p,facts=f));self.assertEqual(view['findings'][-1]['condition'],'治疗日期条件');self.assertNotIn('observed',view['findings'][-1]);self.assertNotIn('maximum',view['findings'][-1])
+
+    def test_distinct_days_does_not_hide_unknown_in_period_project(self):
+        p=policy('max_days',params=dict(period='CalendarMonth',time_basis='Service',include_planned=False,maximum=2))
+        self.assertEqual(self.result(p,facts(history=[service('unknown',k='unknown')]))['status'],'Blocked')
+
 
 if __name__=='__main__':unittest.main()

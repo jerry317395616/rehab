@@ -154,7 +154,10 @@ def evaluate_v2(policy,facts,target_ids=None):
                             if reference is None or not in_period(q,timestamp,reference):continue
                             if not mc:issue='本统计周期内的原始来源缺少本版映射。';continue
                             if mc['key'] in entries:eligible.append(x)
-                        if kind=='combination':
+                        if kind=='max_days':
+                            observed=len({x['service_at'].date() for x in eligible})
+                            failed=observed>q['maximum'];values=dict(observed=str(observed),maximum=str(q['maximum']))
+                        elif kind=='combination':
                             if q['presence_basis']=='PerformedServices':present={mapping(x)['key'] for x in eligible}
                             else:
                                 amounts={}
