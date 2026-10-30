@@ -14,6 +14,8 @@
   "document_id",
   "source_url",
   "source_type",
+  "capture_method",
+  "source_note",
   "sha256",
   "created_by",
   "captured_at",
@@ -102,6 +104,20 @@
    "read_only": 1,
    "reqd": 0,
    "options": "Unclassified\nIndicator Standard\nAnnual Goal\nOther"
+  },
+  {
+   "fieldname": "capture_method",
+   "label": "获取方式",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Fetched\nProvided Copy",
+   "default": "Fetched"
+  },
+  {
+   "fieldname": "source_note",
+   "label": "副本来源说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
   }
  ],
  "permissions": [

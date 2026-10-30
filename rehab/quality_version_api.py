@@ -40,17 +40,18 @@ def event(doc,action,reason):
     save(frappe.get_doc(dict(doctype=EVENT,catalog=doc.name,actor=frappe.session.user,event_time=now_datetime(),action=action,reason=reason,definition_digest=doc.definition_digest)))
 
 def source_relevant(candidate, lock=False):
-    require(REVIEW,{'candidate','actor','reviewed_at','verdict','note'})
-    rows=frappe.db.sql(f'select verdict from `tab{REVIEW}` where candidate=%s order by creation desc, name desc limit 1' + (' for update' if lock else ''), (candidate.name,), as_dict=True)
+    require(REVIEW,{'candidate','actor','reviewed_at','verdict','note','manual_verified'})
+    rows=frappe.db.sql(f'select verdict,manual_verified from `tab{REVIEW}` where candidate=%s order by creation desc, name desc limit 1' + (' for update' if lock else ''), (candidate.name,), as_dict=True)
     if not rows or rows[0].verdict!='Relevant':frappe.throw('来源候选的最新独立复核须确认与康复质控相关。')
+    if (candidate.capture_method or 'Fetched')=='Provided Copy' and not rows[0].manual_verified:frappe.throw('用户提供的副本须经独立人工来源核对。')
 
 def current_state(name):
     doc=read(name)
     if doc.status!='Approved':return doc.status
     source=read_candidate(doc.candidate)
-    require(REVIEW,{'candidate','actor','reviewed_at','verdict','note'})
-    rows=frappe.db.sql(f'select verdict from `tab{REVIEW}` where candidate=%s order by creation desc, name desc limit 1',(source.name,),as_dict=True)
-    return 'Approved' if rows and rows[0].verdict=='Relevant' else 'Source Review Needed'
+    require(REVIEW,{'candidate','actor','reviewed_at','verdict','note','manual_verified'})
+    rows=frappe.db.sql(f'select verdict,manual_verified from `tab{REVIEW}` where candidate=%s order by creation desc, name desc limit 1',(source.name,),as_dict=True)
+    return 'Approved' if rows and rows[0].verdict=='Relevant' and ((source.capture_method or 'Fetched')!='Provided Copy' or rows[0].manual_verified) else 'Source Review Needed'
 
 def usable(name,company,start,end,lock=False):
     doc=read(name,lock)

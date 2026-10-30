@@ -14,7 +14,8 @@
   "actor",
   "reviewed_at",
   "verdict",
-  "note"
+  "note",
+  "manual_verified"
  ],
  "fields": [
   {
@@ -54,6 +55,13 @@
    "fieldtype": "Small Text",
    "read_only": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "manual_verified",
+   "label": "人工核对副本",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "default": "0"
   }
  ],
  "permissions": [
