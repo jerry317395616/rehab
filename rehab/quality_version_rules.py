@@ -4,6 +4,7 @@ import json
 import re
 from rehab.quality_catalog import VERSION, VARIABLES, SUBSETS, PDF_SHA
 from rehab.screening_rules import text
+from rehab.quality_rules import UNIT_MULTIPLIERS
 
 CATALOG = 'Rehab Quality Catalog Version'
 EVENT = 'Rehab Quality Catalog Event'
@@ -34,7 +35,7 @@ def normalize_definition(value, candidate):
         if not re.fullmatch(r'[A-Z][A-Z0-9-]{0,59}',code) or code in seen: raise ValueError('指标代码无效或重复。')
         seen.add(code)
         if m['numerator'] not in output_vars or m['denominator'] not in output_vars: raise ValueError('指标分子和分母须引用已登记原始量。')
-        if m['unit'] not in ('%','X:1'): raise ValueError('当前仅支持百分比和每床配比。')
+        if not isinstance(m['unit'],str) or m['unit'] not in UNIT_MULTIPLIERS: raise ValueError('请选择受支持的百分比、床位配比、人均次数或平均天数。')
         if type(m['page']) is not int or not 1 <= m['page'] <= candidate['total_pages']: raise ValueError('指标原文页码无效。')
         used.update((m['numerator'],m['denominator']))
         if m['unit']=='%': subsets.append([m['numerator'],m['denominator']])

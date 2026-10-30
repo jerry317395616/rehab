@@ -17,6 +17,22 @@ class QualityVersionTests(unittest.TestCase):
     def test_ratio_per_bed_can_exceed_denominator(self):
         v=sample();v['metrics'][0]['unit']='X:1';d=normalize_definition(v,SOURCE);c=content(d);c['variables']['count']['value']=5
         self.assertEqual(calculate(normalize(c,d),d)[0]['result'],'1.2500')
+    def test_average_totals_are_not_percentage_subsets(self):
+        for unit in ('次/人','天/人'):
+            with self.subTest(unit=unit):
+                v=sample();v['metrics'][0]['unit']=unit;d=normalize_definition(v,SOURCE);c=content(d)
+                c['variables']['count']['value']=11;c['variables']['total']['value']=4
+                self.assertEqual(d['subsets'],[])
+                self.assertEqual(calculate(normalize(c,d),d)[0]['result'],'2.7500')
+                c['variables']['count']['value']=0
+                self.assertEqual(calculate(normalize(c,d),d)[0]['result'],'0.0000')
+                c['variables']['total']['value']=0
+                self.assertEqual(calculate(normalize(c,d),d)[0]['state'],'NoBase')
+                c['variables']['total']={'value':None,'reference':''}
+                self.assertEqual(calculate(normalize(c,d),d)[0]['state'],'Missing')
+    def test_unrecognized_unit_never_falls_back_to_ratio(self):
+        d=normalize_definition(sample(),SOURCE);d['metrics'][0]['unit']='小时'
+        with self.assertRaises(ValueError):calculate(content(d),d)
     def test_period_is_inclusive_and_cannot_cross_version(self):
         d=normalize_definition(sample(),SOURCE)
         self.assertTrue(period_allowed(d,'2027-01-01','2027-12-31'))

@@ -9,7 +9,7 @@ import json
 import re
 from datetime import date
 from rehab.assessment_rules import digest
-from rehab.quality_rules import calculate,normalize as normalize_report
+from rehab.quality_rules import calculate,normalize as normalize_report,UNIT_MULTIPLIERS
 from rehab.screening_rules import text
 
 PROFILE='Rehab Quality Exchange Format'
@@ -74,7 +74,7 @@ def _metrics(definition):
         raise ValueError('指标定义无效。')
     rows={}
     for item in definition['metrics']:
-        if not isinstance(item,dict) or not isinstance(item.get('code'),str) or not item['code'] or item.get('unit') not in ('%','X:1') or item['code'] in rows:raise ValueError('指标定义存在重复代码或不支持的单位。')
+        if not isinstance(item,dict) or not isinstance(item.get('code'),str) or not item['code'] or not isinstance(item.get('unit'),str) or item['unit'] not in UNIT_MULTIPLIERS or item['code'] in rows:raise ValueError('指标定义存在重复代码或不支持的单位。')
         rows[item['code']]=item
     return rows
 

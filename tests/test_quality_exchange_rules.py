@@ -13,6 +13,26 @@ class QualityExchangeTests(unittest.TestCase):
         raw,manifest=self.render();rows=list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
         self.assertEqual(rows[0],['指标','分子','分母','值']);self.assertEqual(rows[1],['TEST-EXTERNAL-001','0','100','0.0000'])
         self.assertEqual(manifest['mapped'],1);self.assertEqual(len(manifest['omitted']),len(self.metrics)-1);self.assertNotIn(self.code,manifest['omitted'])
+    def test_reviewed_average_units_keep_formula_in_exchange_and_review_pack(self):
+        from rehab.quality_version_rules import normalize_definition
+        from rehab.quality_rules import normalize as normalize_content,calculate
+        from rehab.quality_review_pack import build
+        from tests.test_quality_version_rules import sample,content,SOURCE
+        for unit in ('次/人','天/人'):
+            with self.subTest(unit=unit):
+                source=sample();source['metrics'][0]['unit']=unit;definition=normalize_definition(source,SOURCE)
+                data=content(definition);data['variables']['count']['value']=11;data['variables']['total']['value']=4;data=normalize_content(data,definition)
+                report=copy.deepcopy(self.report);report.update(catalog_version=definition['version'],period_start=data['start'],period_end=data['end'],content=data,definition=definition,metrics=calculate(data,definition),content_digest=digest(data),definition_digest=digest(definition))
+                draft=copy.deepcopy(self.draft);draft['valid_from']='2027-01-01';draft['valid_to']='2027-12-31';draft['metric_map']={'TEST-01':'TEST-AVG'}
+                raw,_=render(normalize(draft,'TEST-HOSPITAL','TEST-R1',definition),'TEST-HOSPITAL','TEST-R1',definition,report)
+                row=list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))[1]
+                self.assertEqual(row,['TEST-AVG','11','4','2.7500'])
+                package,manifest=build('TEST-HOSPITAL',[report],'TEST','2027-02-01','TEST')
+                import zipfile
+                with zipfile.ZipFile(io.BytesIO(package)) as z:
+                    data_rows=list(csv.DictReader(io.StringIO(z.read('metrics.csv').decode('utf-8-sig'))))
+                self.assertEqual((data_rows[0]['结果'],data_rows[0]['单位']),('2.7500',unit))
+                self.assertEqual(manifest['metric_rows'],1)
     def test_exact_definition_and_snapshot_are_bound(self):
         original=self.profile()
         for key in ('definition_digest','company','reference_report'):

@@ -7,6 +7,10 @@ REPORT='Rehab Quality Report'
 EVENT='Rehab Quality Event'
 CHECK='Rehab Quality Source Check'
 
+# Closed, explicit units: averages divide two nonnegative integer totals.
+# A percent alone denotes a subset; averages may exceed one.
+UNIT_MULTIPLIERS={'%':Decimal(100),'X:1':Decimal(1),'次/人':Decimal(1),'天/人':Decimal(1)}
+
 
 def normalize(value,definition=None):
     definition=definition or frozen_definition();variables=definition['variables']
@@ -36,9 +40,11 @@ def normalize(value,definition=None):
 def calculate(value,definition=None):
     rows=[]
     for m in (definition or frozen_definition())['metrics']:
+        unit=m.get('unit')
+        if not isinstance(unit,str) or unit not in UNIT_MULTIPLIERS:raise ValueError('质控指标单位或计算类型无效。')
         n=value['variables'][m['numerator']]['value'];d=value['variables'][m['denominator']]['value'];result=None
         state='Missing' if n is None or d is None else 'NoBase' if d==0 else 'Calculated'
-        if state=='Calculated':result=str((Decimal(n)/Decimal(d)*(100 if m['unit']=='%' else 1)).quantize(Decimal('.0001'),rounding=ROUND_HALF_UP))
+        if state=='Calculated':result=str((Decimal(n)/Decimal(d)*UNIT_MULTIPLIERS[unit]).quantize(Decimal('.0001'),rounding=ROUND_HALF_UP))
         rows.append(dict(**m,n=n,d=d,result=result,state=state))
     return rows
 
