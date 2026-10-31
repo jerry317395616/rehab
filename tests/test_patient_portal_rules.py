@@ -1,5 +1,5 @@
 import unittest
-from rehab.patient_portal_rules import allowed_request,contact_change,contact_feedback,expiry,consent,digest,POLICY,page,own_followup_answers,received_days
+from rehab.patient_portal_rules import allowed_request,contact_change,contact_fields,contact_feedback,expiry,consent,digest,POLICY,page,own_followup_answers,received_days
 
 class PatientPortalRules(unittest.TestCase):
     def test_scopes_do_not_include_clinical_mutation(self):
@@ -21,6 +21,20 @@ class PatientPortalRules(unittest.TestCase):
     def test_identity_rebinding_is_not_a_contact_change(self):
         for key in ['user_id','email','patient','company','dob','first_name','status']:
             with self.subTest(key=key),self.assertRaises(ValueError):contact_change(dict(mobile='12345',phone='',reason='x',**{key:'forged'}))
+    def test_v2_email_is_explicit_and_legacy_fields_stay_unchanged(self):
+        old=contact_change(dict(mobile='12345',phone='',reason='x'))
+        value=contact_change(dict(schema='rehab-patient-contact-v2',mobile='12345',phone='',email='Patient.Example+test@example.org',reason='x'))
+        self.assertEqual(value['email'],'Patient.Example+test@example.org')
+        self.assertEqual(contact_fields(value),{'mobile','phone','email'})
+        self.assertEqual(contact_fields(old),{'mobile','phone'})
+        self.assertNotIn('email',old)
+        self.assertEqual(contact_change({**value,'email':''})['email'],'')
+    def test_v2_email_rejects_header_injection_and_invalid_addresses(self):
+        base=dict(schema='rehab-patient-contact-v2',mobile='',phone='',reason='x')
+        for address in ('abc','a@','@example.org','Patient <a@example.org>','a@example.org\nCc:evil@example.org','a@example.org\x00evil'):
+            with self.subTest(address=address),self.assertRaises(ValueError):contact_change({**base,'email':address})
+        for change in ({'schema':'unknown'},{'user_id':'other'},{'extra':1}):
+            with self.subTest(change=change),self.assertRaises(ValueError):contact_change({**base,'email':'a@example.org',**change})
     def test_patient_feedback_is_separate_and_bounded(self):
         self.assertEqual(contact_feedback('reject','  请联系医院核对  '),'请联系医院核对')
         self.assertEqual(contact_feedback('reject',''),'')

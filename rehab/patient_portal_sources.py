@@ -104,7 +104,9 @@ def timeline(grant,kind,page_number):
 
 def dashboard(grant,person):
     profile=None
-    if fields_allowed('Patient',{'patient_name','mobile','phone'},grant.granted_by):profile=dict(patient_name=person.patient_name,mobile=person.mobile or '',phone=person.phone or '')
+    if fields_allowed('Patient',{'patient_name','mobile','phone'},grant.granted_by):
+        profile=dict(patient_name=person.patient_name,mobile=person.mobile or '',phone=person.phone or '')
+        if fields_allowed('Patient',{'email'},grant.granted_by):profile['email']=person.email or ''
     result=dict(profile=profile,company=grant.company,timezone=get_system_timezone(),as_of=str(now_datetime()),sources={},today=[],progress=None,external_notifications_sent=False)
     day=getdate(today())
     with as_user(grant.granted_by):

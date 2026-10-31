@@ -1,3 +1,4 @@
+import json
 import frappe
 from rehab.assessment_api import _query_for,_visible_link
 from rehab.knowledge_permissions import staff
@@ -34,7 +35,10 @@ def event_query(user=None):
     except frappe.PermissionError:return '1=0'
 def contact_query(user=None):
     user=user or frappe.session.user
-    return base_query(user,CHANGE) if (clinician(user) or (staff(user) and 'Rehab Auditor' in frappe.get_roles(user))) and fields_allowed('Patient',{'mobile','phone'},user) else '1=0'
+    if not ((clinician(user) or (staff(user) and 'Rehab Auditor' in frappe.get_roles(user))) and fields_allowed('Patient',{'mobile','phone'},user)):return '1=0'
+    scope=base_query(user,CHANGE)
+    if not fields_allowed('Patient',{'email'},user):scope+=f" and coalesce(JSON_CONTAINS_PATH(`tab{CHANGE}`.content_json,'one','$.email'),1)=0"
+    return scope
 def message_query(user=None):
     user=user or frappe.session.user
     q=base_query(user,MESSAGE)
@@ -48,5 +52,9 @@ def permission(doc,ptype=None,user=None,permission_type=None,**kw):
     if doc.doctype==EVENT:return bool(frappe.db.sql(f'select name from `tab{ACCESS}` where name=%s and ({access_query(user)})',(doc.access,)))
     if not native_scope(doc.patient,doc.company,user,doc.doctype==CHANGE):return False
     if doc.doctype==ACCESS:return bool(is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user))
-    if doc.doctype==CHANGE:return bool(clinician(user) or 'Rehab Auditor' in frappe.get_roles(user))
+    if doc.doctype==CHANGE:
+        try:content=json.loads(doc.content_json)
+        except (ValueError,TypeError):return False
+        if not isinstance(content,dict) or ('email' in content and not fields_allowed('Patient',{'email'},user)):return False
+        return bool(clinician(user) or 'Rehab Auditor' in frappe.get_roles(user))
     return doc.doctype==MESSAGE and bool(is_manager(user) or 'Rehab Auditor' in frappe.get_roles(user) or (clinician(user) and user in (doc.sender,doc.recipient)))

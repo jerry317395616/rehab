@@ -12,7 +12,7 @@ from rehab.protocol_api import checked,actor_lock,request_key,version
 from rehab.protocol_permissions import fields_allowed
 from rehab.screening_api import atomic
 from rehab.screening_rules import screening_operation
-from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,text,consent,expiry,contact_change,contact_feedback,page,received_days
+from rehab.patient_portal_rules import ACCESS,EVENT,MESSAGE,CHANGE,POLICY,canonical,digest,text,consent,expiry,contact_change,contact_fields,contact_feedback,page,received_days
 from rehab.patient_portal_permissions import portal_account,clinician,native_scope,permission
 
 AFIELDS=['name','patient','company','portal_user','care_contact','expires_on','status','granted_by','granted_at','identity_reference','consent_json','consent_digest','consented_at','revoked_by','revoked_at','revoke_reason','modified']
@@ -174,6 +174,11 @@ def revoke_by_hospital(name,expected_modified,reason):
 def require_projection(grant,doctype,fields):
     if not fields_allowed(doctype,set(fields),grant.granted_by):deny('原始资料的当前字段权限已变化。')
 
+def verified_contact_content(raw,expected):
+    value=checked(contact_change,raw)
+    if canonical(value)!=raw or digest(value)!=expected:frappe.throw('联系方式申请内容或摘要不一致，请联系医院核对。')
+    return value
+
 @frappe.whitelist(methods=['POST'])
 def get_messages(name,page_number=1):
     from rehab.patient_message_receipts import projection
@@ -307,21 +312,24 @@ def get_team_messages(name,page_number=1):
 @atomic
 def request_contact_change(name,content,request_id):
     patient_lock();grant,person=own(name,True,True);require_projection(grant,'Patient',{'mobile','phone','modified'})
-    c=checked(contact_change,content);key=request_key('patient-contact',request_id);payload=digest([grant.name,c]);old=frappe.db.get_value(CHANGE,{'request_key':key},['name','request_digest'],as_dict=True)
+    c=checked(contact_change,content);require_projection(grant,'Patient',contact_fields(c));key=request_key('patient-contact',request_id);payload=digest([grant.name,c]);old=frappe.db.get_value(CHANGE,{'request_key':key},['name','request_digest'],as_dict=True)
     if old:
         if old.request_digest!=payload:frappe.throw('该申请请求已用于其他联系方式。')
         return dict(name=old.name,status=frappe.db.get_value(CHANGE,old.name,'status'))
-    if (c['mobile'],c['phone'])==(person.mobile or '',person.phone or ''):frappe.throw('联系方式未变化。')
+    if all(c[k]==(person.get(k) or '') for k in contact_fields(c)):frappe.throw('联系方式未变化。')
     if frappe.db.exists(CHANGE,{'access':grant.name,'status':'Submitted'}):frappe.throw('已有未处理的联系方式申请，请等待处理或先撤销。')
     doc=save(frappe.get_doc(dict(doctype=CHANGE,access=grant.name,patient=grant.patient,company=grant.company,requested_by=frappe.session.user,requested_at=now_datetime(),status='Submitted',content_json=canonical(c),content_digest=digest(c),patient_modified=person.modified,request_key=key,request_digest=payload)))
     event(grant,'Contact requested','本人提出联系方式申请；不修改登录账号或身份关联。');return dict(name=doc.name,status=doc.status)
 
 @frappe.whitelist(methods=['POST'])
 def get_contact_changes(name,page_number=1):
-    grant,_=own(name);require_projection(grant,'Patient',{'mobile','phone'});require_projection(grant,CHANGE,{'content_json','status','patient_feedback','reviewed_at'})
-    p=checked(page,page_number);rows=frappe.get_all(CHANGE,filters={'access':grant.name},fields=['name','content_json','status','requested_at','reviewed_at','patient_feedback'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
+    grant,_=own(name);require_projection(grant,'Patient',{'mobile','phone'});require_projection(grant,CHANGE,{'content_json','content_digest','status','patient_feedback','reviewed_at'})
+    p=checked(page,page_number);rows=frappe.get_all(CHANGE,filters={'access':grant.name},fields=['name','content_json','content_digest','status','requested_at','reviewed_at','patient_feedback'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
     # Internal staff reasons may contain verification references; patients see outcome only.
-    for row in rows:row['content']=json.loads(row.pop('content_json'));row['patient_feedback']=row['patient_feedback'] or ''
+    for row in rows:
+        row['content']=verified_contact_content(row.pop('content_json'),row.pop('content_digest'));row['patient_feedback']=row['patient_feedback'] or ''
+        if 'email' in row['content'] and not fields_allowed('Patient',{'email'},grant.granted_by):
+            row['content'].pop('email');row['email_hidden']=True
     return dict(changes=rows[:20],page=p,has_more=len(rows)>20)
 
 @frappe.whitelist(methods=['POST'])
@@ -350,12 +358,13 @@ def cancel_contact_change(name):
 @frappe.whitelist()
 def get_team_contact_changes(company=None,page_number=1):
     if not (clinician() or (staff() and 'Rehab Auditor' in frappe.get_roles())):deny()
-    p=checked(page,page_number);rows=frappe.get_list(CHANGE,filters={'company':company} if company else {},fields=['name','access','patient','company','status','content_json','requested_at','modified'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
+    p=checked(page,page_number);rows=frappe.get_list(CHANGE,filters={'company':company} if company else {},fields=['name','access','patient','company','status','content_json','content_digest','requested_at','modified'],order_by='creation desc,name desc',limit_start=(p-1)*20,limit_page_length=21)
     from frappe.model import get_permitted_fields
     can_resolve=clinician();write_fields=set(get_permitted_fields('Patient',user=frappe.session.user,permission_type='write'))
     for row in rows[:20]:
         row['can_apply']=False
-        if can_resolve and {'mobile','phone'}.issubset(write_fields) and frappe.has_permission('Patient','write',doc=frappe.get_doc('Patient',row.patient)):
+        content=verified_contact_content(row.content_json,row.pop('content_digest',None))
+        if can_resolve and contact_fields(content).issubset(write_fields) and frappe.has_permission('Patient','write',doc=frappe.get_doc('Patient',row.patient)):
             try:live(frappe.get_doc(ACCESS,row.access),True);row['can_apply']=True
             except frappe.PermissionError:pass
     return dict(changes=rows[:20],page=p,has_more=len(rows)>20,can_resolve=can_resolve)
@@ -373,8 +382,12 @@ def resolve_contact_change(name,expected_modified,action,reason,confirmed=False,
     if action=='apply':
         checked(consent,confirmed);person=live(grant,True,True);person.check_permission('write')
         from frappe.model import get_permitted_fields
-        if not {'mobile','phone'}.issubset(set(get_permitted_fields('Patient',user=frappe.session.user,permission_type='write'))):deny('没有原生患者联系方式字段的修改权限。')
-        version(person,str(doc.patient_modified));c=json.loads(doc.content_json);person.mobile=c['mobile'];person.phone=c['phone'];person.save()
+        c=verified_contact_content(doc.content_json,doc.content_digest)
+        require_projection(grant,'Patient',contact_fields(c))
+        if not contact_fields(c).issubset(set(get_permitted_fields('Patient',user=frappe.session.user,permission_type='write'))):deny('没有本次申请所需的原生患者联系方式字段修改权限。')
+        version(person,str(doc.patient_modified))
+        for field in contact_fields(c):person.set(field,c[field])
+        person.save()
     doc.update(dict(status='Applied' if action=='apply' else 'Rejected',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason,patient_feedback=feedback));save(doc);event(grant,'Contact '+doc.status,'医护按原生患者权限核对处理联系方式申请。');return dict(name=doc.name,status=doc.status)
 
 @frappe.whitelist(methods=['POST'])

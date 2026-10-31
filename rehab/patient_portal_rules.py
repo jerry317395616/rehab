@@ -1,5 +1,7 @@
 """Patient portal contracts; no patient identity is inferred from a supplied ID."""
 from datetime import date
+from email.headerregistry import Address
+from email.errors import MessageError
 import hashlib,json,re
 
 ROLE='Rehab Patient Portal'
@@ -62,8 +64,22 @@ def phone(value,label):
     return value
 def contact_change(value):
     if isinstance(value,str):value=json.loads(value)
-    if not isinstance(value,dict) or set(value)!={'mobile','phone','reason'}:raise ValueError('仅支持患者档案的手机、电话及变更说明。')
-    return dict(mobile=phone(value['mobile'],'手机'),phone=phone(value['phone'],'电话'),reason=text(value['reason'],'变更说明',1000))
+    if not isinstance(value,dict):raise ValueError('联系方式申请格式无效。')
+    v2=value.get('schema')=='rehab-patient-contact-v2'
+    if set(value)!=({'mobile','phone','reason','schema','email'} if v2 else {'mobile','phone','reason'}):raise ValueError('仅支持患者档案的手机、电话、邮箱及变更说明。')
+    out=dict(mobile=phone(value['mobile'],'手机'),phone=phone(value['phone'],'电话'),reason=text(value['reason'],'变更说明',1000))
+    if v2:
+        email=text(value['email'],'邮箱',140,True)
+        if email:
+            try:
+                address=Address(addr_spec=email)
+                if not address.username or not address.domain or address.addr_spec!=email:raise ValueError()
+            except (ValueError,TypeError,IndexError,MessageError):raise ValueError('邮箱格式无效。') from None
+        out.update(schema='rehab-patient-contact-v2',email=email)
+    return out
+
+def contact_fields(content):
+    return {'mobile','phone'}|({'email'} if content.get('schema')=='rehab-patient-contact-v2' else set())
 def contact_feedback(action,value):
     """A separate, explicitly patient-facing note; never expose internal review evidence."""
     if action not in ('apply','reject'):raise ValueError('申请处理动作无效。')
