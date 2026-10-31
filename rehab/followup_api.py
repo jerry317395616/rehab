@@ -664,13 +664,15 @@ def get_admissions(search='', company='', admitted_from='', admitted_to='', disc
     company_scope = frappe.get_list('Company', fields=['name'], limit_page_length=0, run=False)
     department_scope = frappe.get_list('Medical Department', fields=['name'], limit_page_length=0, run=False)
     from rehab.encounter_reference_api import matched_admissions
-    matched=matched_admissions(search) if search else []
+    matched=matched_admissions(search,company or '') if search else []
     def query(fields, start=0, length=0):
         q = frappe.get_list('Inpatient Record', fields=fields, filters=filters, order_by='discharge_datetime desc,name desc', start=start, limit_page_length=length, run=False)
         q = q.where(ip.patient.isin(patient_scope) & ip.company.isin(company_scope) & ip.discharge_datetime.isnotnull() & (ip.discharge_datetime <= now_datetime()))
         q = q.where(ip.medical_department.isnull() | (ip.medical_department == '') | ip.medical_department.isin(department_scope))
         if search:
-            q = q.where(ip.name.like(literal(search)) | ip.patient.isin(visible_patient_query(search)) | ip.name.isin(matched))
+            condition=ip.name.like(literal(search)) | ip.patient.isin(visible_patient_query(search))
+            if matched:condition=condition | ip.name.isin(matched)
+            q = q.where(condition)
         return q.run(as_dict=True)
     fields = ['name', 'patient', 'patient_name', 'company', 'medical_department', 'admitted_datetime', 'discharge_datetime']
     rows = query(fields, (page - 1) * PAGE_SIZE, PAGE_SIZE)

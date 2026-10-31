@@ -90,17 +90,18 @@ def change_reference(name,expected_modified,action,reason,confirmed=False):
         except (frappe.ValidationError,frappe.PermissionError):source=None
     return dict(reference={k:doc.get(k) for k in PUBLIC},source_current=bool(source and current(doc,source)))
 
-def matched_admissions(value):
+def matched_admissions(value,company=''):
     """Exact match over currently visible, explicitly verified native sources."""
     access()
     try:token=lookup(value)
     except ValueError:return []
     user=frappe.session.user
-    ip=_query_for('Inpatient Record',user);patients=_query_for('Patient',user);companies=_query_for('Company',user)
+    ip=_query_for('Inpatient Record',user);patients=_query_for('Patient',user);companies=_query_for('Company',user);departments=_query_for('Medical Department',user)
     rows=frappe.db.sql(f"""select r.name from `tab{DOCTYPE}` r
       inner join `tabInpatient Record` ip on ip.name=r.inpatient_record and ip.patient=r.patient and ip.company=r.company
       where r.status='Verified' and r.lookup_digest=%s and r.inpatient_record in ({ip}) and r.patient in ({patients}) and r.company in ({companies})
-      order by r.name limit 1001""",(token,),as_dict=True)
+      and (%s='' or r.company=%s) and (coalesce(ip.medical_department,'')='' or ip.medical_department in ({departments}))
+      order by r.name limit 1001""",(token,company,company),as_dict=True)
     if len(rows)>1000:frappe.throw('就诊号匹配超过完整查询范围，请按机构缩小范围。')
     result=[]
     for row in rows:
