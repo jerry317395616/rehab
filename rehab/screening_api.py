@@ -17,6 +17,7 @@ from rehab.protocol_permissions import fields_allowed, ASSIGNMENT_FIELDS
 from rehab.screening_rules import RULE, CASE, EVENT, BATCH, normalize, normalize_screen_batch, canonical, text, evaluate, screening_operation
 from rehab.screening_sources import facts, allowed, admission_scope
 from rehab.screening_permissions import permission
+from rehab.screening_cycles import MAX_CYCLES, first_key, next_key, ordered_cases
 
 RFIELDS = ['name','title','company','family','version','status','recipient','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','modified']
 CFIELDS = ['name','rule','patient','company','inpatient_record','recipient','status','source_digest','source_vital','reviewed_by','reviewed_at','review_note','review_digest','batch','modified','creation']
@@ -251,6 +252,11 @@ def filters(company,department):
     if not _visible_link('Company',company) or (department and not _visible_link('Medical Department',department)):frappe.throw('无权读取所选机构或科室。',frappe.PermissionError)
 
 
+def case_chain(rule,admission):
+    rows=frappe.get_all(CASE,filters={'rule':rule,'inpatient_record':admission},fields=['name','case_key'],limit_page_length=MAX_CYCLES+1)
+    return checked(ordered_cases,rows,rule,admission)
+
+
 @frappe.whitelist()
 def get_radar(company,department=None,page=1):
     filters(company,department);page=checked(int,page)
@@ -283,19 +289,25 @@ def screen_admission(admission,rule):
     current=inspect(admission,doc)
     if not current['source']['current'] or current['match']['state']!='Matched':frappe.throw('当前患者未满足本规则，不能建立匹配通知。')
     recipient_ready(doc,current['source'])
-    key=digest([doc.name,admission]);old=frappe.db.get_value(CASE,{'case_key':key},'name')
-    if old:
-        case=read(CASE,old,True)
+    chain=case_chain(doc.name,admission);key=first_key(doc.name,admission)
+    if chain:
+        case=read(CASE,chain[-1],True)
         # A fresh, still-matching source invalidates an earlier clinical
         # decision. Keep the original snapshot and review event intact.
-        # Already-assigned cases are not automatically reopened or dispatched.
         if case.status in ('Confirmed','Dismissed') and case.review_digest!=current['source_digest']:
             case.status='New';save(case,'rematch')
             event(doc,'Rematched','临床来源已变化且重新匹配，原复核保留，须再次临床核对。',case,current['source_digest'],current['source'])
-        return case_result(case)
+        if case.status!='Assigned' or case.review_digest==current['source_digest']:
+            return case_result(case)
+        if len(chain)>=MAX_CYCLES:frappe.throw('同次住院的筛查记录超过完整核对范围，请联系管理员。')
+        # The completed dispatch stays immutable. A single deterministic
+        # successor per case creates a new review cycle without duplicate tasks.
+        key=next_key(case.name)
     source=current['source'];case=save(frappe.get_doc(dict(doctype=CASE,rule=doc.name,patient=source['patient'],company=source['company'],
         inpatient_record=admission,recipient=doc.recipient,status='New',source_digest=current['source_digest'],source_vital=(source.get('vital') or {}).get('name'),case_key=key)),'screen')
-    event(doc,'Matched','来源匹配，已进入指定医护的站内筛查收件箱。',case,current['source_digest'],current['source']);return case_result(case)
+    action='FollowupMatched' if chain else 'Matched'
+    reason='已分派评估后来源变化并重新匹配，须再次临床核对；原评估保留。' if chain else '来源匹配，已进入指定医护的站内筛查收件箱。'
+    event(doc,action,reason,case,current['source_digest'],current['source']);return case_result(case)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -314,7 +326,12 @@ def screen_batch(items):
 
 def case_result(case):
     doc=read(RULE,case.rule);current=inspect(case.inpatient_record,doc)
+    chain=case_chain(case.rule,case.inpatient_record)
+    if case.name not in chain:frappe.throw('筛查记录关联不完整，请联系管理员核对。')
+    index=chain.index(case.name);previous=chain[index-1] if index else None
+    if previous and not _visible_link(CASE,previous):previous=None
     return dict(case={k:case.get(k) for k in CFIELDS},rule={k:doc.get(k) for k in RFIELDS},content=json.loads(doc.content_json),current=current,
+                previous_case=previous,
                 review_stale=case.review_digest!=current['source_digest'],can_review=reviewer() and case.status!='Assigned',
                 can_assign=can_assign() and case.status=='Confirmed' and case.review_digest==current['source_digest'] and current['active'] and current['match']['state']=='Matched')
 
