@@ -5,6 +5,14 @@ from rehab.task_reminder_rules import fingerprint, recipients
 
 
 class TaskReminderRulesTests(unittest.TestCase):
+    def test_screening_hint_only_tracks_recipient_and_status(self):
+        value=dict(recipient='doctor',status='New',patient='private',review_note='private')
+        before=fingerprint('Rehab Screening Case',value)
+        self.assertEqual(recipients(None,before),('doctor',))
+        self.assertEqual(recipients(before,fingerprint('Rehab Screening Case',{**value,'status':'Confirmed'})),('doctor',))
+        self.assertEqual(before,fingerprint('Rehab Screening Case',{**value,'patient':'other','review_note':'other'}))
+        self.assertNotIn('private',repr(before))
+
     def assessment(self, **kw):
         return dict(assigned_to=kw.get('user', 'therapist'), assigned_role='Rehab Therapist',
                     status=kw.get('status', 'Assigned'), docstatus=0, due_date=kw.get('due', date(2026, 10, 27)))

@@ -330,6 +330,29 @@ def get_inbox(company=None,status=None,mine=1,page=1):
 
 
 @frappe.whitelist(methods=['POST'])
+def get_my_attention():
+    """Pending screening notices, subject to the current native source scope."""
+    access()
+    if not frappe.has_permission(CASE,'read') or not fields_allowed(CASE,{'recipient','status'}):
+        frappe.throw('当前账号不能读取筛查通知字段。',frappe.PermissionError)
+    # case_query builds a bounded permission expression from all rules. Refuse
+    # an incomplete scope rather than reporting an apparently complete count.
+    if frappe.db.count(RULE)>10000:
+        frappe.throw('筛查规则超过通知入口的完整权限核对范围，请进入筛查工作台。')
+    rows=frappe.get_list(CASE,filters={'recipient':frappe.session.user,'status':'New'},
+        fields=['name','creation'],order_by='creation desc,name desc',limit_page_length=1001)
+    if len(rows)>1000:
+        frappe.throw('待复核筛查通知超过入口的完整统计范围，请进入筛查工作台。')
+    visible=[]
+    for row in rows:
+        doc=frappe.get_doc(CASE,row.name)
+        if frappe.has_permission(CASE,'read',doc=doc) and permission(doc,'read'):
+            visible.append(dict(name=doc.name,creation=str(doc.creation)))
+    return dict(cases=visible[:12],count=len(visible),has_more=len(visible)>12,
+                as_of=str(now_datetime()),external_delivery_proven=False)
+
+
+@frappe.whitelist(methods=['POST'])
 @atomic
 def review_case(name,expected_modified,source_digest,decision,reason):
     actor_lock();case=read(CASE,name,True);version(case,expected_modified)

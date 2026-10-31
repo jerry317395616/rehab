@@ -12,7 +12,7 @@ auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
-app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=0.119.0']
+app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=0.145.0']
 extend_doctype_class = {
     'File':['rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
@@ -189,6 +189,7 @@ doc_events = {
     'Rehab Course Evaluation':{'on_submit':'rehab.alert_immediate.enqueue_committed'},
     'Rehab Followup Record':{'on_update':'rehab.alert_immediate.enqueue_committed'},
     'Rehab Followup Task':{'on_update':'rehab.task_reminder_events.changed'},
+    'Rehab Screening Case':{'on_update':'rehab.task_reminder_events.changed'},
     'Rehab Nursing Task':{'validate':'rehab.insurance_action_gate.gate','on_update':'rehab.task_reminder_events.changed'},
     'Rehab Treatment Task':{'validate':'rehab.insurance_action_gate.gate','before_save':'rehab.insurance_reservation.task_change',
         'on_update':'rehab.task_reminder_events.changed'},

@@ -5,6 +5,7 @@ FIELDS = {
     'Rehab Treatment Task': ('assigned_to', 'status', 'docstatus', 'starts_at', 'ends_at'),
     'Rehab Nursing Task': ('assigned_to', 'status', 'docstatus', 'due_at', 'requires_execution'),
     'Rehab Followup Task': ('assigned_to', 'assigned_role', 'status', 'docstatus', 'due_on'),
+    'Rehab Screening Case': ('recipient', 'status'),
 }
 
 
