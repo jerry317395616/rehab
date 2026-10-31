@@ -126,14 +126,20 @@ def evaluate_v2(policy,facts,target_ids=None):
                         distances=[]
                         for x in allrows:
                             if x['occurrence']==e['occurrence']:continue
-                            mc=mapping(x)
-                            if not mc:issue='所需历史治疗缺少本版项目映射。';continue
-                            if mc['key'] not in entries:continue
                             if x['service_precision']!='Exact' or not x['ends_at']:issue='历史治疗缺少明确开始或结束时刻。';continue
                             if e['domain']!='Service':continue
                             if q['gap_basis']=='StartToStart':delta=abs(x['service_at']-e['service_at'])
                             else:delta=e['service_at']-x['ends_at'] if x['service_at']<=e['service_at'] else x['service_at']-e['ends_at']
-                            distances.append(Decimal(delta.days*86400000000+delta.seconds*1000000+delta.microseconds)/60000000)
+                            distance=Decimal(delta.days*86400000000+delta.seconds*1000000+delta.microseconds)/60000000
+                            mc=mapping(x)
+                            if not mc:
+                                # A missing project mapping matters only if this actual
+                                # interval could violate the configured minimum. The
+                                # exact boundary itself is permitted by this rule.
+                                if distance<q['minutes']:issue='可能违反间隔要求的历史治疗缺少本版项目映射。'
+                                continue
+                            if mc['key'] not in entries:continue
+                            distances.append(distance)
                         failed=bool(distances) and min(distances)<q['minutes'];values['nearest_minutes']=str(min(distances).normalize()) if distances else None
                     else:
                         def domain_for(x):

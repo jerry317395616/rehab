@@ -100,6 +100,27 @@ class ExplicitMeasures(unittest.TestCase):
         p=policy('min_gap',params=dict(minutes=60,include_planned=False,gap_basis='StartToStart'));f=facts(history=[service('old',start='2026-10-25 09:00:00')]);self.assertEqual(self.result(p,f)['status'],'Pass');p['rules'][0]['params']['gap_basis']='EndToStart';self.assertEqual(self.result(p,f)['status'],'Blocked')
     def test_end_gap_detects_overlap_and_future_proposals_symmetrically(self):
         p=policy('min_gap',params=dict(minutes=1,include_planned=True,gap_basis='EndToStart'),stage='Schedule');f=facts([service(planned=True)],[service('next',start='2026-10-25 10:15:00',planned=True)],stage='Schedule');self.assertEqual(self.result(p,f)['status'],'Blocked')
+    def test_gap_unknown_project_only_blocks_when_its_exact_interval_could_violate(self):
+        p=policy('min_gap',params=dict(minutes=60,include_planned=True,gap_basis='StartToStart'),stage='Schedule')
+        current=service(planned=True)
+        for start,expected in (('2026-10-25 08:59:59','Pass'),('2026-10-25 09:00:00','Pass'),('2026-10-25 09:00:01','Blocked'),('2026-10-25 10:59:59','Blocked'),('2026-10-25 11:00:00','Pass')):
+            with self.subTest(basis='start',start=start):
+                self.assertEqual(self.result(p,facts([current],[service('unknown',k='unknown',start=start)],stage='Schedule'))['status'],expected)
+        p['rules'][0]['params']['gap_basis']='EndToStart'
+        for start,expected in (('2026-10-25 08:30:00','Pass'),('2026-10-25 08:30:01','Blocked'),('2026-10-25 10:15:00','Blocked'),('2026-10-25 11:29:59','Blocked'),('2026-10-25 11:30:00','Pass')):
+            with self.subTest(basis='end',start=start):
+                self.assertEqual(self.result(p,facts([current],[service('unknown',k='unknown',start=start)],stage='Schedule'))['status'],expected)
+
+    def test_gap_near_unmapped_batch_peer_and_known_conflict_are_not_hidden(self):
+        from rehab.insurance_v2_rules import evaluate_v2
+        p=policy('min_gap',params=dict(minutes=60,include_planned=False,gap_basis='StartToStart'),stage='Schedule')
+        target=service('one',planned=True)
+        peer=service('peer',k='unknown',start='2026-10-25 10:30:00',planned=True)
+        self.assertEqual(evaluate_v2(p,facts([target,peer],stage='Schedule'),['service:one'])['status'],'Blocked')
+        distant=service('unknown',k='unknown',start='2026-10-25 08:00:00')
+        close=service('known',start='2026-10-25 09:30:00')
+        result=self.result(p,facts([target],[distant,close],stage='Schedule'))
+        self.assertEqual(result['status'],'Blocked');self.assertTrue(any(x['status']=='Risk' for x in result['findings']))
     def test_explicit_plan_inclusion_cannot_remove_the_current_proposal(self):
         p=policy(stage='Schedule');p['rules'][0]['params']['maximum']='1';f=facts([service(planned=True)],[service('other',planned=True)],stage='Schedule');self.assertEqual(self.result(p,f)['status'],'Pass');p['rules'][0]['params']['include_planned']=True;self.assertEqual(self.result(p,f)['status'],'Blocked')
     def test_service_and_charge_companions_do_not_double_count(self):

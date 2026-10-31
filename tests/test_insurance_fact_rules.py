@@ -52,6 +52,17 @@ class NativeFactTransformation(unittest.TestCase):
     def test_exclusion_never_resolves_uncertain_clinical_record(self):
         def edit(c,r):x=copy.deepcopy(r['sessions'][0]);x.update(name='OLD_DRAFT',docstatus='0');r['sessions'].append(x)
         v=assemble_facts(p(),collected(edit=edit));self.assertFalse(v['facts']['history_complete']);self.assertEqual(evaluate(p(),v['facts'])['status'],'Blocked')
+    def test_unmapped_actual_service_gap_uses_assembled_native_history(self):
+        v=p();v['rules'][0].update(kind='min_gap',stages=['Execution'],params=dict(minutes=60,include_planned=False,gap_basis='EndToStart'))
+        def build(start):
+            def edit(c,r):
+                o=copy.deepcopy(r['orders'][0]);o.update(name='O2',therapy_type='T2');r['orders'].append(o)
+                t=copy.deepcopy(r['tasks'][0]);t.update(name='K2',rehab_order='O2',therapy_type='T2',therapy_session='S2');r['tasks'].append(t)
+                s=copy.deepcopy(r['sessions'][0]);s.update(name='S2',rehab_order='O2',rehab_treatment_task='K2',therapy_type='T2',start_time=start);r['sessions'].append(s)
+                r['therapies'].append(dict(name='T2',item='ITEM2',disabled='0'))
+            return assemble_facts(v,collected('session',edit))
+        far=build('08:30:00');self.assertTrue(far['facts']['history_complete']);self.assertEqual(evaluate(v,far['facts'])['status'],'Pass')
+        near=build('08:30:01');self.assertTrue(near['facts']['history_complete']);self.assertEqual(evaluate(v,near['facts'])['status'],'Blocked')
     def test_refund_anchor_cannot_appear_as_new_current_billing(self):
         c=collected(edit=lambda c,r:credit(r));c['anchor']['name']='R';self.assertRaises(ValueError,assemble_facts,p(),c)
     def test_old_policy_is_never_silently_reinterpreted(self):
