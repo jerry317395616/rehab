@@ -8,7 +8,7 @@ from rehab.screening_rules import RULE, CASE, EVENT, BATCH, operation, normalize
 
 class ScreeningDocument(Document):
     def guard(self):
-        if self.docstatus or operation() not in {RULE:('create','edit','transition'),CASE:('screen','review','assign'),EVENT:('event',),BATCH:('batch',)}.get(self.doctype,()):
+        if self.docstatus or operation() not in {RULE:('create','edit','transition'),CASE:('screen','rematch','review','assign'),EVENT:('event',),BATCH:('batch',)}.get(self.doctype,()):
             frappe.throw('请通过早期康复筛查工作台操作，原始依据须保留。',frappe.PermissionError)
 
     before_insert = guard
@@ -30,7 +30,9 @@ class ScreeningDocument(Document):
             if (self.active_key or None)!=(digest([self.company,self.family]) if self.status=='Published' else None):frappe.throw('规则发布键不一致。')
         elif self.doctype==CASE:
             if old:
-                same(self,old,{'status','reviewed_by','reviewed_at','review_note','review_digest','batch'} if operation() in ('review','assign') else set())
+                same(self,old,{'status','reviewed_by','reviewed_at','review_note','review_digest','batch'} if operation() in ('review','assign') else {'status'} if operation()=='rematch' else set())
+                if operation()=='rematch' and (old.status not in ('Confirmed','Dismissed') or self.status!='New'):
+                    frappe.throw('仅已复核且尚未分派的筛查可以重新进入待复核。')
             elif operation()!='screen' or self.status!='New':frappe.throw('筛查记录须来自实际匹配。')
         elif self.doctype==BATCH:
             if old:

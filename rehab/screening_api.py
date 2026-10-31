@@ -284,7 +284,15 @@ def screen_admission(admission,rule):
     if not current['source']['current'] or current['match']['state']!='Matched':frappe.throw('当前患者未满足本规则，不能建立匹配通知。')
     recipient_ready(doc,current['source'])
     key=digest([doc.name,admission]);old=frappe.db.get_value(CASE,{'case_key':key},'name')
-    if old:return get_case(old)
+    if old:
+        case=read(CASE,old,True)
+        # A fresh, still-matching source invalidates an earlier clinical
+        # decision. Keep the original snapshot and review event intact.
+        # Already-assigned cases are not automatically reopened or dispatched.
+        if case.status in ('Confirmed','Dismissed') and case.review_digest!=current['source_digest']:
+            case.status='New';save(case,'rematch')
+            event(doc,'Rematched','临床来源已变化且重新匹配，原复核保留，须再次临床核对。',case,current['source_digest'],current['source'])
+        return case_result(case)
     source=current['source'];case=save(frappe.get_doc(dict(doctype=CASE,rule=doc.name,patient=source['patient'],company=source['company'],
         inpatient_record=admission,recipient=doc.recipient,status='New',source_digest=current['source_digest'],source_vital=(source.get('vital') or {}).get('name'),case_key=key)),'screen')
     event(doc,'Matched','来源匹配，已进入指定医护的站内筛查收件箱。',case,current['source_digest'],current['source']);return case_result(case)
