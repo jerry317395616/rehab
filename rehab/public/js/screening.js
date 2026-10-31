@@ -18,13 +18,16 @@
         this.company=this.company||this.options.companies[0]?.name||'';
         const company=field('筛查机构',{options:[{value:'',label:'请选择机构'},...this.options.companies.map(x=>({value:x.name,label:x.name}))],value:this.company});
         company.input.addEventListener('change',()=>{this.company=company.input.value;this.department='';this.selected.clear();this.radarSelection.clear();this.pageNo=1;this.show();});
-        const bar=el('div','rc-actions');bar.append(company.wrap,button('患者雷达',()=>this.go()),button('筛查收件箱',()=>this.go('inbox')),button('规则库',()=>this.go('rules')),button('刷新',()=>this.show()));this.root.append(bar,this.message,this.body);
+        const bar=el('div','rc-actions');bar.append(company.wrap,button('患者雷达',()=>this.go()),button('筛查收件箱',()=>this.go('inbox')),button('规则库',()=>this.go('rules')),button('样本验证',()=>this.go('validation')),button('刷新',()=>this.show()));this.root.append(bar,this.message,this.body);
         const [,view,name]=frappe.get_route();
         if(view)this.radarSelection.clear();
         if(view==='rule'||view==='edit'){const data=await call('get_rule',{name});if(seq!==this.seq)return;this.company=data.rule.company;company.input.value=this.company;this.options=await call('get_options',{company:this.company});if(seq!==this.seq)return;if(view==='edit'&&data.can_edit)this.editor(data);else await this.ruleDetail(data);}
         else if(view==='new'){this.options=await call('get_options',{company:this.company});if(seq===this.seq)this.editor();}
         else if(view==='case'){const data=await call('get_case',{name});if(seq===this.seq){this.company=data.case.company;company.input.value=this.company;await this.caseDetail(data);}}
         else if(view==='batch'){const data=await call('get_batch',{name});if(seq===this.seq)this.batchResult(data);}
+        else if(view==='validation'){await this.validationList(seq);}
+        else if(view==='validation-new'){await this.validationNew(seq);}
+        else if(view==='validation-detail'){await this.validationDetail(name,seq);}
         else if(view==='rules'){const data=await call('get_rules',{company:this.company||null,page:this.pageNo});if(seq===this.seq)this.rules(data);}
         else if(view==='inbox'){const data=await call('get_inbox',{company:this.company||null,mine:this.mine===false?0:1,page:this.pageNo});if(seq===this.seq)this.inbox(data);}
         else if(this.company){const data=await call('get_radar',{company:this.company,department:this.department||null,page:this.pageNo});if(seq===this.seq)this.radar(data);}

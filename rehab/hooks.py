@@ -275,6 +275,8 @@ has_permission['Rehab Quality Case Batch']='rehab.quality_case_batch_permissions
 doctype_js['Rehab Quality Case Batch']='public/js/quality_case_batch_forms.js'
 permission_query_conditions['Rehab Encounter Reference']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Encounter Reference']='rehab.insurance_sources.no_generic_permission'
+permission_query_conditions['Rehab Screening Validation']='rehab.insurance_sources.no_generic_query'
+has_permission['Rehab Screening Validation']='rehab.insurance_sources.no_generic_permission'
 
 for _video_type in ('Rehab Video Edit','Rehab Video Edit Event'):
     permission_query_conditions[_video_type]='rehab.insurance_sources.no_generic_query'
