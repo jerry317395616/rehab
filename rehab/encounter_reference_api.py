@@ -20,8 +20,12 @@ def read(name,lock=False):
     doc=frappe.get_doc(DOCTYPE,name,for_update=lock)
     if not source_fields_allowed() or not all(_visible_link(dt,doc.get(k)) for dt,k in (('Inpatient Record','inpatient_record'),('Patient','patient'),('Company','company'))):
         frappe.throw('当前账号没有该关联的住院、患者或机构权限。',frappe.PermissionError)
+    try:
+        frozen=source_identity(json.loads(doc.source_json))
+        if canonical(frozen)!=doc.source_json or digest(frozen)!=doc.source_digest or any(str(doc.get(k) or '')!=frozen[k] for k in ('inpatient_record','patient','company')):raise ValueError()
+    except (ValueError,TypeError,KeyError):frappe.throw('关联的原始住院身份快照无效，请核对。')
     ip=frappe.get_doc('Inpatient Record',doc.inpatient_record)
-    if ip.medical_department and not _visible_link('Medical Department',ip.medical_department):frappe.throw('当前账号没有住院科室权限。',frappe.PermissionError)
+    if any(d and not _visible_link('Medical Department',d) for d in (ip.medical_department,frozen['department'])):frappe.throw('当前账号没有当前或原始住院科室权限。',frappe.PermissionError)
     return doc
 
 def snapshot(source):return source_identity(source)
@@ -39,9 +43,14 @@ def public(doc,source):
 @frappe.whitelist(methods=['POST'])
 def list_references(inpatient_record):
     access();source=episode(inpatient_record)
-    rows=frappe.get_all(DOCTYPE,filters={'inpatient_record':inpatient_record,'patient':source['patient'],'company':source['company']},pluck='name',order_by='creation desc,name desc',limit_page_length=101)
+    user=frappe.session.user;patients=_query_for('Patient',user);companies=_query_for('Company',user);departments=_query_for('Medical Department',user)
+    old_department="coalesce(json_unquote(json_extract(r.source_json,'$.department')),'')"
+    rows=frappe.db.sql(f"""select r.name from `tab{DOCTYPE}` r where r.inpatient_record=%s
+      and r.patient in ({patients}) and r.company in ({companies})
+      and ({old_department}='' or {old_department} in ({departments}))
+      order by r.creation desc,r.name desc limit 101""",(inpatient_record,),as_dict=True)
     if len(rows)>100:frappe.throw('本次住院的关联历史超过100条，请联系管理员核对。')
-    return dict(references=[public(read(name),source) for name in rows],can_create=can_plan())
+    return dict(references=[public(read(row.name),source) for row in rows],can_create=can_plan())
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
@@ -101,6 +110,7 @@ def matched_admissions(value,company=''):
       inner join `tabInpatient Record` ip on ip.name=r.inpatient_record and ip.patient=r.patient and ip.company=r.company
       where r.status='Verified' and r.lookup_digest=%s and r.inpatient_record in ({ip}) and r.patient in ({patients}) and r.company in ({companies})
       and (%s='' or r.company=%s) and (coalesce(ip.medical_department,'')='' or ip.medical_department in ({departments}))
+      and (coalesce(json_unquote(json_extract(r.source_json,'$.department')),'')='' or json_unquote(json_extract(r.source_json,'$.department')) in ({departments}))
       order by r.name limit 1001""",(token,company,company),as_dict=True)
     if len(rows)>1000:frappe.throw('就诊号匹配超过完整查询范围，请按机构缩小范围。')
     result=[]
