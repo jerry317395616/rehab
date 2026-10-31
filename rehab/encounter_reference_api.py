@@ -26,8 +26,13 @@ def read(name,lock=False):
 
 def snapshot(source):return source_identity(source)
 def current(doc,source):return doc.source_digest==digest(snapshot(source)) and doc.source_json==canonical(snapshot(source))
+def verified_current(doc,source):
+    try:
+        return bool(doc.status=='Verified' and doc.verified_by and doc.verified_by!=doc.created_by and doc.verified_at and doc.verification_note and
+                    doc.lookup_digest==lookup(doc.reference_value) and doc.active_key==unique(doc.company,doc.reference_system,doc.reference_value) and current(doc,source))
+    except (ValueError,TypeError,KeyError):return False
 def public(doc,source):
-    return dict(reference={k:doc.get(k) for k in PUBLIC},source_current=current(doc,source),
+    return dict(reference={k:doc.get(k) for k in PUBLIC},source_current=(verified_current(doc,source) if doc.status=='Verified' else current(doc,source)),
         can_verify=bool(doc.status=='Draft' and doc.created_by!=frappe.session.user and (frappe.session.user=='Administrator' or set(CLINICAL_ROLES).intersection(frappe.get_roles()))),
         can_withdraw=bool(doc.status in ('Draft','Verified') and (is_manager() or doc.created_by==frappe.session.user or doc.verified_by==frappe.session.user)))
 
@@ -106,5 +111,5 @@ def matched_admissions(value):
             source=episode(doc.inpatient_record)
         except (frappe.PermissionError,frappe.ValidationError):continue
         finally:frappe.local.message_log=saved
-        if current(doc,source):result.append(doc.inpatient_record)
+        if verified_current(doc,source):result.append(doc.inpatient_record)
     return sorted(set(result))
