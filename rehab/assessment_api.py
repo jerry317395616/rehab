@@ -58,8 +58,17 @@ def _check_links(patient, company=None, user=None):
 
 
 def _query_for(doctype, user):
-    query = frappe.get_list(doctype, fields=["name"], user=user, run=False, limit_page_length=0)
-    return query.get_sql()
+    # Callers often use permission denial to build a fail-closed subquery. Frappe
+    # also queues a dialog for that denial; do not leak it into a successful
+    # parent request after the caller intentionally handles the exception.
+    local = getattr(frappe, 'local', None)
+    messages = list(getattr(local, 'message_log', []) or [])
+    try:
+        query = frappe.get_list(doctype, fields=["name"], user=user, run=False, limit_page_length=0)
+        return query.get_sql()
+    except frappe.PermissionError:
+        if local is not None:local.message_log = messages
+        raise
 
 
 def _scoring_fields_allowed(user=None):

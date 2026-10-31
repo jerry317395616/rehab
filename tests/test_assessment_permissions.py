@@ -67,6 +67,15 @@ class AssessmentPermissionTests(unittest.TestCase):
         self.document_calls.append((doctype, action, kwargs))
         return True
 
+    def test_permission_probe_does_not_queue_a_dialog_but_still_denies(self):
+        self.frappe.local = types.SimpleNamespace(message_log=['existing message'])
+        def denied(*args, **kwargs):
+            self.frappe.local.message_log.append('permission denied')
+            raise PermissionError('not permitted')
+        self.frappe.get_list = denied
+        with self.assertRaises(PermissionError):self.api._query_for('Vital Signs','therapist')
+        self.assertEqual(self.frappe.local.message_log,['existing message'])
+
     def test_explicit_user_reaches_both_query_and_document_permissions(self):
         self.assertTrue(self.api.task_permission(self.doc, "read", user="therapist"))
         self.assertEqual({call[1]["user"] for call in self.list_calls}, {"therapist"})
