@@ -30,8 +30,17 @@ def _source(doctype, user):
         return '1=0'
     t = f'`tab{doctype}`'
     try:
-        return ' and '.join(f'{t}.{field} in ({_query_for(native, user)})' for field, native in
-                            (('patient', 'Patient'), ('company', 'Company'), ('inpatient_record', 'Inpatient Record')))
+        patients = _query_for('Patient', user)
+        companies = _query_for('Company', user)
+        admissions = _query_for('Inpatient Record', user)
+        departments = _query_for('Medical Department', user)
+        return ' and '.join((
+            f'{t}.patient in ({patients})', f'{t}.company in ({companies})',
+            f'{t}.inpatient_record in ({admissions})',
+            f"(coalesce({t}.department,'')='' or {t}.department in ({departments}))",
+            f"exists (select 1 from `tabInpatient Record` current_ip where current_ip.name={t}.inpatient_record "
+            f"and current_ip.patient in ({patients}) and current_ip.company in ({companies}) "
+            f"and (coalesce(current_ip.medical_department,'')='' or current_ip.medical_department in ({departments})))"))
     except frappe.PermissionError:
         return '1=0'
 
@@ -103,6 +112,15 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if doc.doctype == PLAN:
         if not source_fields_allowed(user) or not all(_visible_link(dt, doc.get(key), user) for dt, key in
                                                      (('Patient', 'patient'), ('Company', 'company'), ('Inpatient Record', 'inpatient_record'))):
+            return False
+        if doc.get('department') and not _visible_link('Medical Department', doc.department, user):
+            return False
+        current = frappe.db.get_value('Inpatient Record', doc.inpatient_record,
+                                      ['patient', 'company', 'medical_department'], as_dict=True)
+        if not current or not all(_visible_link(dt, current.get(field), user) for dt, field in
+                                  (('Patient', 'patient'), ('Company', 'company'))):
+            return False
+        if current.medical_department and not _visible_link('Medical Department', current.medical_department, user):
             return False
         return bool(broad(user) or doc.created_by == user or frappe.db.exists(TASK, {'followup_plan': doc.name, 'assigned_to': user}))
     if not _visible_link(PLAN, doc.get('followup_plan'), user):
