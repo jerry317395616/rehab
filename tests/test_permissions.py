@@ -146,7 +146,7 @@ class PermissionPolicyTests(unittest.TestCase):
             self.assertEqual(self.permissions.order_query(user), "permitted_encounter_scope")
         self.assertEqual(self.permissions.order_query("Administrator"), "")
 
-    def test_linked_order_denied_when_encounter_permission_is_lost(self):
+    def test_linked_order_denied_when_context_is_inconsistent(self):
         self.order['patient_encounter']='PE'
         self.context_allowed=False
         for user in ('doctor','reviewer','therapist','manager','auditor'):

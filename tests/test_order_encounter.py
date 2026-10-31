@@ -39,8 +39,9 @@ class OrderEncounterTests(unittest.TestCase):
     def test_identity_and_permission_are_checked_each_time(self):
         with patch.dict(sys.modules,self.modules):
             self.assertTrue(self.module.access(self.order,'doctor'))
-            self.visible=False; self.assertFalse(self.module.access(self.order,'doctor'))
-            self.visible=True; self.encounter.company='OTHER'; self.assertFalse(self.module.access(self.order,'doctor'))
+            self.visible=False; self.assertTrue(self.module.access(self.order,'therapist'))
+            self.order_fields=False; self.assertFalse(self.module.access(self.order,'therapist'))
+            self.order_fields=True; self.encounter.company='OTHER'; self.assertFalse(self.module.access(self.order,'doctor'))
             self.encounter.company='C'; self.encounter.docstatus=2; self.assertFalse(self.module.access(self.order,'doctor'))
 
     def test_historical_unbound_order_remains_readable(self):
@@ -57,9 +58,9 @@ class OrderEncounterTests(unittest.TestCase):
 
     def test_list_query_fails_closed_without_context_fields(self):
         with patch.dict(sys.modules,self.modules):
-            self.assertIn('select permitted_encounter',self.module.query('doctor'))
+            self.assertIn('order_pe.patient=',self.module.query('doctor'))
             self.order_fields=False
-            self.assertNotIn('select permitted_encounter',self.module.query('doctor'))
+            self.assertNotIn('order_pe.patient=',self.module.query('doctor'))
             self.assertIn("=''",self.module.query('doctor'))
             self.assertEqual(self.module.query('Administrator'),'')
             self.frappe.db.has_column=lambda *args:False

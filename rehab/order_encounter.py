@@ -9,12 +9,12 @@ def access(doc, user=None):
         return True
     if doc.get('inpatient_record') or doc.get('care_setting') != 'Outpatient':
         return False
-    from rehab.assessment_api import _visible_link
     from rehab.protocol_permissions import fields_allowed
     if not fields_allowed('Rehab Order', {'patient_encounter','care_setting','patient','company','inpatient_record'}, user):
         return False
-    if not fields_allowed('Patient Encounter', {'patient','company'}, user) or not _visible_link('Patient Encounter', encounter, user):
-        return False
+    # Reading an assigned order does not grant access to the native encounter
+    # document. Check its structural identity internally; the existing order
+    # permission policy still determines which clinician can read the order.
     try:
         source = frappe.get_doc('Patient Encounter', encounter)
         return source.docstatus != 2 and source.patient == doc.get('patient') and source.company == doc.get('company')
@@ -30,20 +30,13 @@ def query(user):
     # order can contain an outpatient association, so all rows are unbound.
     if not frappe.db.has_column('Rehab Order','patient_encounter'):
         return ''
-    from rehab.assessment_api import _query_for
     from rehab.protocol_permissions import fields_allowed
     table='`tabRehab Order`'; link=f"coalesce({table}.patient_encounter,'')"
     if not fields_allowed('Rehab Order', {'patient_encounter','care_setting','patient','company','inpatient_record'}, user):
         return f"{link}=''"
-    try:
-        allowed = _query_for('Patient Encounter', user) if fields_allowed('Patient Encounter', {'patient','company'}, user) else None
-    except frappe.PermissionError:
-        allowed = None
-    if not allowed:
-        return f"{link}=''"
     return (f"({link}='' or ({table}.care_setting='Outpatient' and coalesce({table}.inpatient_record,'')='' "
             f"and exists (select 1 from `tabPatient Encounter` order_pe where order_pe.name={link} "
-            f"and order_pe.name in ({allowed}) and order_pe.patient={table}.patient "
+            f"and order_pe.patient={table}.patient "
             f"and order_pe.company={table}.company and order_pe.docstatus!=2)))")
 
 

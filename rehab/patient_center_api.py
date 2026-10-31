@@ -159,6 +159,19 @@ def encounter_context(person, selection='current'):
     if allowed('Patient Encounter',pe_fields):
         for r in visible_rows('Patient Encounter',{'patient':person.name,'docstatus':['!=',2]},fields=['company','medical_department','encounter_date','practitioner'],order='encounter_date desc,creation desc'):
             options.append(dict(key='pe:'+r.name,name=r.name,kind='Patient Encounter',company=r.company,department=r.medical_department,starts_at=str(r.encounter_date),primary_practitioner=r.practitioner,label='门诊接诊 · '+r.name))
+    # Staff assigned to an order may lack permission for the native encounter.
+    # Project only the encounter identifier and company already present on
+    # their visible order; never project the encounter's clinical contents.
+    order_fields={'patient','company','patient_encounter'}
+    if allowed('Rehab Order',order_fields):
+        known={r['key'] for r in options}
+        for r in visible_rows('Rehab Order',{'patient':person.name,'patient_encounter':['is','set']},fields=['company','patient_encounter']):
+            if not r.patient_encounter:continue
+            key='pe:'+r.patient_encounter
+            if key not in known:
+                options.append(dict(key=key,name=r.patient_encounter,kind='Patient Encounter',company=r.company,
+                    department=None,starts_at='',primary_practitioner=None,source_access=False,label='医嘱关联门诊 · '+r.patient_encounter))
+                known.add(key)
     if selection=='current':
         selected=next((r for r in options if r['kind']=='Inpatient Record' and r['name']==current and r['status'] in ('Admitted','Discharge Scheduled')),None)
     elif selection!='all':
@@ -376,4 +389,4 @@ def get_workspace(patient,encounter='current'):
     return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex') if fields_allowed('Patient',{'sex'}) else None,age=age(person.get('dob')) if fields_allowed('Patient',{'dob'}) else None),
         encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',metrics=metrics,todo=todo[:100],todo_truncated=source_truncated or len(todo)>100,
         recent=recent[:6],latest_assessment=assessments[0] if assessments else None,allergy=allergy,date=day,timezone=get_system_timezone(),
-        capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create')),can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles())))
+        capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create') and (not selected or selected.get('source_access',True))),can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles())))

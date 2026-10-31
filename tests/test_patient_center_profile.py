@@ -85,6 +85,22 @@ class PatientProfileTests(unittest.TestCase):
         self.assertEqual(queries[0][1]['inpatient_record'],['is','not set'])
         self.assertEqual(module.section_scope(patient,encounter,'orders')['scope'],'patient')
 
+    def test_assigned_order_projects_only_minimal_context_without_native_encounter_permission(self):
+        module=self.load_module()
+        class Record(dict):
+            __getattr__=dict.get
+        person=Record(name='patient')
+        module.fields_allowed=lambda dt,fields: dt!='Patient'
+        module.allowed=lambda dt,fields: dt=='Rehab Order'
+        module.visible_rows=lambda dt,filters,fields=None,**kwargs:[Record(company='hospital',patient_encounter='visit')]
+        options,selected=module.encounter_context(person,'pe:visit')
+        self.assertEqual(len(options),1)
+        self.assertEqual(selected['key'],'pe:visit')
+        self.assertEqual(selected['source_access'],False)
+        self.assertIsNone(selected['department'])
+        self.assertIsNone(selected['practitioner_name'])
+        self.assertNotIn('encounter_date',selected)
+
     def test_timeline_uses_authorized_transition_events_and_real_submission_time(self):
         module = self.load_module()
         class Row(dict):
