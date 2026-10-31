@@ -140,7 +140,7 @@
 		prescription_json(frm) {window.rehab_prescription?.render(frm);},
 		care_setting(frm) { if ((frm.doc.status || "Draft") === "Draft") {if(frm.doc.care_setting === "Outpatient" && frm.doc.inpatient_record)frm.set_value("inpatient_record", null);if(frm.doc.care_setting !== "Outpatient" && frm.doc.patient_encounter)frm.set_value("patient_encounter", null);} },
 		async refresh(frm) {
-			await frappe.require('/assets/rehab/js/prescription_editor.js');window.rehab_prescription.render(frm);
+			await frappe.require('/assets/rehab/js/prescription_editor.js?v=archive-v4-20261031');window.rehab_prescription.render(frm);
 			const status = frm.doc.status || "Draft";
 			for (const field of clinical_fields) {
 				frm.set_df_property(field, "read_only", status !== "Draft");

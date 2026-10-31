@@ -12,7 +12,7 @@ window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,
  form:{make_control:({parent})=>{let input=document.createElement('input');parent.append(input);return {$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value}}}},
  call: async ({method,args})=>{const p=args.patient||'A';
   if(method.endsWith('get_queue'))return {message:{patients:[],total:0,page:1,has_more:false}};
-  if(method.endsWith('get_workspace')){const visit={key:'pe:V',name:'V',kind:'Patient Encounter',company:'H',label:'门诊接诊',starts_at:'2026-10-31',bed:null};return {message:{patient:{name:p,patient_name:'演示患者'+p,sex:'Male',age:50},encounter:args.episode?visit:null,episode:args.episode?{name:args.episode,title:'康复过程'}:null,encounter_key:args.episode?'pe:V':'all',encounters:args.episode?[visit]:[],metrics:{assessment:0,review:0,therapy:0,therapy_completed:0,nursing:0},todo:[],recent:[],latest_assessment:null,allergy:{state:'unverified'},date:'2026-10-31',timezone:'Asia/Shanghai',capabilities:{}}};}
+  if(method.endsWith('get_workspace')){const visit={key:'pe:V',name:'V',kind:'Patient Encounter',company:'H',label:'门诊接诊',starts_at:'2026-10-31',bed:null};return {message:{patient:{name:p,patient_name:'演示患者'+p,sex:'Male',age:50},encounter:args.episode?visit:null,episode:args.episode?{name:args.episode,title:'康复过程'}:null,encounter_key:args.episode?'pe:V':'all',encounters:args.episode?[visit]:[],metrics:{assessment:0,review:0,therapy:0,therapy_completed:0,nursing:0},todo:[],recent:[],latest_assessment:args.episode?{name:'ASSESS',template_name_snapshot:'演示量表',total_score:12,stage:'Initial',submitted_at:'2026-10-31',conclusion:'演示评估结论'}:null,care_summary:args.episode?{title:'演示小结',at:'2026-10-31',goals:'演示康复目标',outcome:'演示阶段进展'}:null,allergy:{state:'unverified'},date:'2026-10-31',timezone:'Asia/Shanghai',capabilities:{}}};}
   if(method.endsWith('get_profile')){if(p==='A'&&window.holdA)await new Promise(r=>window.releaseA=r);return {message:{groups:{identity:{patient_name:'演示患者'+p,sex:'Male',dob:'1976-01-01'},contact:{email:p==='A'?'<img src=x onerror=alert(1)>':'b@example.invalid'},clinical:{allergies:null}},can_edit:false}};}
   if(method.endsWith('get_timeline'))return {message:{rows:[{kind:'assessments',name:'test',action:'AssessmentSubmitted',at:'2026-10-31 09:30:00',actor:'tester',scope:'patient',title:'演示评估'}],page:1,has_more:false,unavailable:[],scope:'患者全部记录'}};
   if(method.endsWith('list_episodes'))return {message:{episodes:[{name:'EP1',title:'康复过程',status:'Active',patient:p,company:'H',encounter_key:'pe:V',opened_at:'2026-10-31',opened_by:'tester'}],can_manage:false}};
@@ -50,6 +50,10 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.getByRole('button',{name:'康复过程',exact:true}).click();
  await page.getByRole('button',{name:'演示医嘱',exact:true}).waitFor();
  await page.getByText('当前康复过程：康复过程').waitFor();
+ await page.getByRole('tab',{name:'诊疗总览'}).click();
+ await page.getByText('演示评估结论',{exact:true}).waitFor();
+ await page.getByText('演示康复目标',{exact:true}).waitFor();
+ await page.getByText('演示阶段进展',{exact:true}).waitFor();
  await page.getByRole('tab',{name:'医嘱与计划'}).click();
  await page.waitForFunction(()=>window.recordRequests?.length===2);
  assert((await page.evaluate(()=>window.recordRequests)).every(r=>r.episode==='EP1'));

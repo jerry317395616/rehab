@@ -159,6 +159,23 @@ def selected_sources(name,patient,encounter='all'):
     return dict(episode=public(doc,PUBLIC_EPISODE),selected=selected,sources=result)
 
 
+def clinical_overview(episode):
+    """Use the latest readable, archived summary already linked to this process."""
+    from rehab.case_note_api import read
+    summaries=[]
+    for name in episode['sources']['cases']:
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
+        try:
+            doc,_,_,payload=read(name)
+            if doc.kind=='Summary' and doc.status=='Archived':
+                summaries.append((str(doc.completed_at or doc.modified),doc.name,payload))
+        except (frappe.PermissionError,frappe.ValidationError,frappe.DoesNotExistError):continue
+        finally:frappe.local.message_log=messages
+    if not summaries:return None
+    at,name,payload=max(summaries,key=lambda item:(item[0],item[1]))
+    return dict(name=name,title=payload['title'],at=at,goals=payload['summary']['goals'],outcome=payload['summary']['outcome'])
+
+
 @frappe.whitelist(methods=['POST'])
 def list_episodes(patient,encounter='all'):
     pc.access();person=pc.patient_doc(patient)

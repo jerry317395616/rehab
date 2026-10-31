@@ -412,10 +412,17 @@ def get_workspace(patient,encounter='current',episode=None):
         rows,_=rows_for(person,selected,key,limit=4,view=True,episode=episode)
         recent.extend(dict(kind=key,name=r.name,at=str(r.modified),status=r.status,title=r.get('therapy_type') or r.get('title') or r.get('template_name_snapshot') or r.get('assessment_template') or SPECS[key][1],assigned_to=r.get('assigned_to') or r.get('requested_by'),scope='episode' if episode else view_section_scope(person,selected,key)['scope']) for r in rows)
     recent.sort(key=lambda r:r['at'],reverse=True)
-    assessments,_=rows_for(person,selected if episode else None,'assessments',{'docstatus':1,'status':'Completed'},limit=1,order='submitted_at desc, name desc',episode=episode)
+    assessment_fields=None
+    if episode and allowed('Rehab Assessment Task',{'conclusion','recommendations'}):
+        assessment_fields=[*SPECS['assessments'][3],'conclusion','recommendations']
+    assessments,_=rows_for(person,selected if episode else None,'assessments',{'docstatus':1,'status':'Completed'},fields=assessment_fields,limit=1,order='submitted_at desc, name desc',episode=episode)
+    summary=None
+    if episode:
+        from rehab.patient_episode_api import clinical_overview
+        summary=clinical_overview(episode)
     allergy=person.get('allergies') if fields_allowed('Patient',{'allergies'}) and frappe.get_meta('Patient').has_field('allergies') else None
     allergy=dict(state='recorded',text=str(allergy)) if isinstance(allergy,str) and allergy.strip() else dict(state='unverified',text='待核实')
     return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex') if fields_allowed('Patient',{'sex'}) else None,age=age(person.get('dob')) if fields_allowed('Patient',{'dob'}) else None),
         encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',episode=episode['episode'] if episode else None,metrics=metrics,todo=todo[:100],todo_truncated=source_truncated or len(todo)>100,
-        recent=recent[:6],latest_assessment=assessments[0] if assessments else None,latest_assessment_scope='episode' if episode else 'patient',allergy=allergy,date=day,timezone=get_system_timezone(),
+        recent=recent[:6],latest_assessment=assessments[0] if assessments else None,latest_assessment_scope='episode' if episode else 'patient',care_summary=summary,allergy=allergy,date=day,timezone=get_system_timezone(),
         capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create') and (not selected or selected.get('source_access',True))),can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles())))
