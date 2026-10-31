@@ -7,6 +7,7 @@ from rehab.assessment_rules import snapshot_from_task,digest
 class QualityClinicalEventTests(unittest.TestCase):
     def test_recorded_times_are_not_inferred_from_dates(self):
         self.assertIsNone(session_time(date(2026,10,1),None))
+        self.assertIsNone(session_time(None,time(10)))
         self.assertIsNone(assessment_time(None))
         with self.assertRaises(ValueError):assessment_time('2026-10-01')
         self.assertEqual(session_time(date(2026,10,1),timedelta(hours=9,minutes=5)),datetime(2026,10,1,9,5))
