@@ -1,13 +1,15 @@
 """Deterministic draft extraction: ambiguous sources remain unresolved."""
 import json
 from rehab.knowledge_rules import text
-from rehab.quality_case_rules import CLASSIFICATIONS,FACTS,TIMES,ASSESSMENTS
+from rehab.quality_case_rules import CLASSIFICATIONS,FACTS,TIMES,ASSESSMENTS,stamp
 
 BATCH='Rehab Quality Case Batch'
 
 def parameters(value):
     if isinstance(value,str):value=json.loads(value)
-    if not isinstance(value,dict) or set(value)!={'schema','admissions','diagnosis_map','scale_maps','note'} or value['schema']!='rehab-quality-case-batch-v1':raise ValueError('批量采集参数无效。')
+    if not isinstance(value,dict) or value.get('schema') not in ('rehab-quality-case-batch-v1','rehab-quality-case-batch-v2'):raise ValueError('批量采集参数无效。')
+    v2=value['schema']=='rehab-quality-case-batch-v2'
+    if set(value)!=({'schema','admissions','diagnosis_map','scale_maps','note'}|({'first_sources'} if v2 else set())):raise ValueError('批量采集参数无效。')
     admissions=value['admissions'];maps=value['scale_maps']
     if not isinstance(admissions,list) or not 1<=len(admissions)<=20:raise ValueError('每批须明确选择1至20次实际住院。')
     if not isinstance(maps,list) or len(maps)>8:raise ValueError('每批最多选择8份量表映射。')
@@ -16,7 +18,18 @@ def parameters(value):
         if len(result)!=len(set(result)):raise ValueError(label+'不能重复。')
         return sorted(result)
     out=dict(schema=value['schema'],admissions=names(admissions,'实际住院编号'),diagnosis_map=text(value['diagnosis_map'],'病种映射版本',140,required=False),scale_maps=names(maps,'量表映射版本'),note=text(value['note'],'采集范围及临床核对说明',2000))
-    if not out['diagnosis_map'] and not out['scale_maps']:raise ValueError('须选择至少一份已审核病种或量表映射。')
+    if v2:
+        sources=value['first_sources']
+        if not isinstance(sources,list) or len(sources)>len(out['admissions']):raise ValueError('每次住院最多选择一条首次诊疗时间依据。')
+        out['first_sources']=[];seen=set()
+        for row in sources:
+            if not isinstance(row,dict) or set(row)!={'admission','kind','name','occurred_at','reference'} or row['kind'] not in ('Treatment','Assessment'):raise ValueError('首次诊疗时间依据无效。')
+            admission=text(row['admission'],'住院记录',140)
+            if admission not in out['admissions'] or admission in seen:raise ValueError('首次诊疗依据须对应本批唯一的住院记录。')
+            seen.add(admission)
+            out['first_sources'].append(dict(admission=admission,kind=row['kind'],name=text(row['name'],'实际来源',140),occurred_at=stamp(row['occurred_at']),reference=text(row['reference'],'全院首次诊疗时间及范围核对依据',2000)))
+        out['first_sources'].sort(key=lambda row:row['admission'])
+    if not out['diagnosis_map'] and not out['scale_maps'] and not out.get('first_sources'):raise ValueError('须选择已审核映射或明确的首次诊疗时间依据。')
     return out
 
 
@@ -24,7 +37,7 @@ def blank(note):
     return dict(schema='rehab-quality-case-v5',diagnosis_map='',classification={k:dict(state='Unknown',reference='') for k in CLASSIFICATIONS},facts={k:dict(state='Unknown',reference='') for k in FACTS},
         times={k:dict(at=None,reference='') for k in TIMES},assessments={k:dict(state='Unknown',reference='') for k in ASSESSMENTS},bindings=[],
         adl=dict(direction='Unknown',minimum_change=None,reference=''),first_intervention=dict(state='Unknown',at=None,reference='',therapy_session='',assessment_task=''),
-        note='按审核映射采集草稿；缺失和歧义保留未知，首次诊疗及全院范围须临床核对。\n'+note)
+        note='按明确来源采集草稿；缺失和歧义保留未知，首次诊疗及全院范围须临床核对。\n'+note)
 
 
 def extract_scales(content,collections):
@@ -55,11 +68,19 @@ def extract_scales(content,collections):
 
 
 def references(rows):
-    assessments={}
+    assessments={};interventions={};intervention_assessments={}
     for row in rows:
         for collection in row.get('analysis',[]):
             for source in collection['sources']:
                 item={k:source[k] for k in ('name','patient','company','department','admission')}
                 if item['name'] in assessments and assessments[item['name']]!=item:raise ValueError('采集期间评估来源身份发生变化。')
                 assessments[item['name']]=item
-    return dict(admissions=[{k:r[k] for k in ('admission','patient','company','department')} for r in rows],cases=[dict(name=r['case'],admission=r['admission'],patient=r['patient'],company=r['company']) for r in rows],assessments=[assessments[k] for k in sorted(assessments)])
+        for key,target,idfield in (('interventions',interventions,'session'),('intervention_assessments',intervention_assessments,'name')):
+            for item in row.get('first_refs',{}).get(key,[]):
+                identifier=item[idfield]
+                if identifier in target and target[identifier]!=item:raise ValueError('首次诊疗来源身份发生变化。')
+                target[identifier]=item
+    result=dict(admissions=[{k:r[k] for k in ('admission','patient','company','department')} for r in rows],cases=[dict(name=r['case'],admission=r['admission'],patient=r['patient'],company=r['company']) for r in rows],assessments=[assessments[k] for k in sorted(assessments)])
+    if interventions:result['interventions']=[interventions[k] for k in sorted(interventions)]
+    if intervention_assessments:result['intervention_assessments']=[intervention_assessments[k] for k in sorted(intervention_assessments)]
+    return result

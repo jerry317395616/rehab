@@ -39,4 +39,22 @@ class CaseBatchRulesTests(unittest.TestCase):
     def test_source_indexes_bind_actual_case_and_admission(self):
         refs=references([dict(admission='I',patient='P',company='C',department='D',case='Q')]);self.assertEqual(refs['cases'][0],dict(name='Q',admission='I',patient='P',company='C'))
 
+    def test_v2_accepts_explicit_first_event_without_a_map(self):
+        first=dict(admission='I1',kind='Assessment',name='A',occurred_at='2026-10-01 12:30:00',reference='TEST verified hospital scope')
+        value={**params(),'schema':'rehab-quality-case-batch-v2','diagnosis_map':'','first_sources':[first]}
+        self.assertEqual(parameters(value)['first_sources'],[first])
+
+    def test_first_event_rejects_duplicate_foreign_unreviewed_or_invalid_sources(self):
+        first=dict(admission='I1',kind='Treatment',name='S',occurred_at='2026-10-01 12:30:00',reference='TEST actual hospital scope')
+        base={**params(),'schema':'rehab-quality-case-batch-v2','first_sources':[]}
+        for rows in ([first,first],[{**first,'admission':'OTHER'}],[{**first,'kind':'Predicted'}],[{**first,'occurred_at':'2026-10-01'}],[{**first,'reference':''}],[{**first,'name':''}]):
+            with self.subTest(rows=rows),self.assertRaises(ValueError):parameters({**base,'first_sources':rows})
+
+    def test_first_event_indexes_retain_original_source_after_case_edit(self):
+        event=dict(session='S',order='O',patient='P',company='C',department='D')
+        row=dict(admission='I',patient='P',company='C',department='D',case='Q',first_refs={'interventions':[event]})
+        self.assertEqual(references([row])['interventions'],[event])
+        other={**row,'first_refs':{'interventions':[{**event,'order':'DIFFERENT'}]}}
+        with self.assertRaises(ValueError):references([row,other])
+
 if __name__=='__main__':unittest.main()

@@ -67,13 +67,20 @@ def prepare(company,params,lock=False):
         names={r['purpose'] for r in source['definition']['purposes']}
         if purpose_names&names:frappe.throw('同一质控用途不能同时选用多个量表映射。')
         purpose_names|=names;policy[name]=source
-    proposals=[];source_count=0
+    proposals=[];source_count=0;first_sources={r['admission']:r for r in p.get('first_sources',[])}
     for name in p['admissions']:
         admission=episode(name,lock=lock)
         if admission['company']!=company or not scope(company,admission['department']):frappe.throw('住院患者超出本机构或科室权限。',frappe.PermissionError)
         old=existing(admission);row=dict(admission=name,patient=admission['patient'],patient_name=admission['patient_name'],company=company,department=admission['department'],admission_snapshot=admission,existing=old)
-        if old:row.update(action='Skip',case=old[0]['name'],content=None,analysis=[],warnings=['已有草稿、待审或核验病例；保留原版，需通过原病例编辑或修订。'],evidence={});proposals.append(row);continue
-        content=blank('本次住院通过审核映射批量采集；共用批次说明仅保存在受控批次记录中。');warnings=[]
+        if old:
+            if name in first_sources:frappe.throw('已有病例的住院不能通过批量采集更改首次诊疗依据，请编辑或修订原病例。')
+            row.update(action='Skip',case=old[0]['name'],content=None,analysis=[],warnings=['已有草稿、待审或核验病例；保留原版，需通过原病例编辑或修订。'],evidence={});proposals.append(row);continue
+        content=blank('本次住院按明确来源批量采集；共用批次说明仅保存在受控批次记录中。');warnings=[]
+        selected=first_sources.get(name)
+        if selected:
+            content['first_intervention']=dict(state='Recorded',at=selected['occurred_at'],reference=selected['reference'],
+                therapy_session=selected['name'] if selected['kind']=='Treatment' else '',assessment_task=selected['name'] if selected['kind']=='Assessment' else '')
+            warnings.append('首次诊疗时间依据由人员选择，仍须核对全院范围并经独立临床审核。')
         if diag:
             c=diag['definition'];day=admission['admitted_at'][:10];found=matches(c,admission['diagnoses']) if c['valid_from']<=day<=c['valid_to'] else []
             if found:
@@ -92,7 +99,7 @@ def prepare(company,params,lock=False):
 
 
 def public_preview(rows,token):
-    return dict(preview_digest=token,rows=[dict(admission=r['admission'],patient_name=r['patient_name'],department=r['department'],action=r['action'],case=r['case'],warnings=r['warnings'],positive=[k for k,v in (r['content'] or {}).get('classification',{}).items() if v['state']=='Yes'],bindings=(r['content'] or {}).get('bindings',[])) for r in rows],created_count=sum(r['action']=='Create' for r in rows),skipped_count=sum(r['action']=='Skip' for r in rows))
+    return dict(preview_digest=token,rows=[dict(admission=r['admission'],patient_name=r['patient_name'],department=r['department'],action=r['action'],case=r['case'],warnings=r['warnings'],positive=[k for k,v in (r['content'] or {}).get('classification',{}).items() if v['state']=='Yes'],bindings=(r['content'] or {}).get('bindings',[]),first_intervention=(r['content'] or {}).get('first_intervention')) for r in rows],created_count=sum(r['action']=='Create' for r in rows),skipped_count=sum(r['action']=='Skip' for r in rows))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -143,7 +150,10 @@ def create_batch(company,params,expected_digest,request_id):
             created=cases.create_case(row['admission'],row['content'],digest([key,row['admission']]))
             if created['source_stale'] or created['case']['source_digest']!=row['evidence']['source_digest']:frappe.throw('创建期间原始依据已变化，本批已回滚，请重新预览。')
             name=created['case']['name']
-        results.append(dict(admission=row['admission'],patient=row['patient'],patient_name=row['patient_name'],company=company,department=row['department'],action=row['action'],case=name,warnings=row['warnings'],analysis=row['analysis']))
+        result=dict(admission=row['admission'],patient=row['patient'],patient_name=row['patient_name'],company=company,department=row['department'],action=row['action'],case=name,warnings=row['warnings'],analysis=row['analysis'])
+        if row['action']=='Create' and row['admission'] in {r['admission'] for r in p.get('first_sources',[])}:
+            result['first_refs']={k:row['evidence']['refs'][k] for k in ('interventions','intervention_assessments') if k in row['evidence']['refs']}
+        results.append(result)
     refs=references(results);doc=frappe.get_doc(dict(doctype=BATCH,company=company,actor=frappe.session.user,params_json=canonical(p),results_json=canonical(results),refs_json=canonical(refs),preview_digest=token,
         data_digest=digest([company,p,results,refs]),created_count=sum(r['action']=='Create' for r in rows),skipped_count=sum(r['action']=='Skip' for r in rows),request_key=key,request_digest=payload))
     with screening_operation('quality-case-batch'):doc.insert(ignore_permissions=True)
