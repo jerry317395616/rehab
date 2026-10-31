@@ -75,7 +75,6 @@
    "fieldtype": "Link",
    "read_only": 1,
    "options": "Patient",
-   "reqd": 1,
    "search_index": 1
   },
   {

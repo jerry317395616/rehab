@@ -48,10 +48,12 @@ class QualityDocument(Document):
             # the frozen JSON and rendering it with textContent in our UI.
             if self.title!=sanitize_html(value['title']) or any(str(self.get(k) or '')!=str(value[v] or '') for k,v in (('period_start','start'),('period_end','end'),('catalog_version','catalog_version'))):frappe.throw('质控检索字段不一致。')
             if old:
-                same(self,old,{'title','period_start','period_end','content_json','content_digest','result_json','last_edited_by','status','reviewer','reviewed_by','reviewed_at','review_note','active_key'})
+                submitting=old.status=='Draft' and self.status=='In Review'
+                same(self,old,{'title','period_start','period_end','content_json','content_digest','result_json','last_edited_by','status','reviewer','reviewed_by','reviewed_at','review_note','active_key'}|({'review_requested_at','review_cycle'} if submitting else set()))
+                if submitting and (not self.review_requested_at or not self.review_cycle or self.review_cycle==old.get('review_cycle')):frappe.throw('每次质控报表送审须记录实际时间和新的送审批次。')
                 if old.status not in ('Draft','In Review','Approved'):frappe.throw('质控归档状态不可改写。')
                 if old.status!='Draft' and self.content_digest!=old.content_digest:frappe.throw('提交审核后的数据不能改写。')
-            elif self.status!='Draft' or self.created_by!=frappe.session.user:frappe.throw('质控填报须从本人草稿建立。')
+            elif self.status!='Draft' or self.created_by!=frappe.session.user or self.review_requested_at or self.review_cycle:frappe.throw('质控填报须从本人未送审草稿建立。')
             if self.status=='Approved' and (not self.reviewed_at or not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.review_note):frappe.throw('质控须经独立人员审核。')
         elif old:frappe.throw('质控事件和来源比对只能追加。',frappe.PermissionError)
     def on_trash(self,*args,**kwargs):frappe.throw('质控依据与审核记录须保留，不能删除或重命名。',frappe.PermissionError)

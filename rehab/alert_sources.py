@@ -10,6 +10,7 @@ EXTRA = {
     'OrderReviewOverdue': {'clinical_department', 'clinical_reviewer', 'submitted_at'},
     'OrderSignatureOverdue': {'clinical_department', 'reviewed_at'},
     'QualityCaseReviewOverdue': {'department', 'inpatient_record', 'reviewer', 'review_cycle'},
+    'QualityReportReviewOverdue': {'department', 'reviewer', 'review_cycle', 'source_dataset', 'catalog', 'operand_mapping'},
     'AssessmentOverdue': {'department', 'assigned_to', 'due_date'},
     'TreatmentOverdue': {'department', 'assigned_to', 'ends_at'},
     'NursingOverdue': {'department', 'assigned_to', 'due_at'},
@@ -29,8 +30,10 @@ def eligible(user):
 
 def fields_allowed(kind, user):
     dt = SOURCES[kind][0]
+    required={'company', 'status', SOURCES[kind][1]} | EXTRA[kind]
+    if kind!='QualityReportReviewOverdue':required.add('patient')
     return bool(eligible(user) and frappe.has_permission(dt, 'read', user=user) and
-                (user == 'Administrator' or ({'patient', 'company', 'status', SOURCES[kind][1]} | EXTRA[kind]).issubset(
+                (user == 'Administrator' or required.issubset(
                     set(get_permitted_fields(dt, user=user, permission_type='read')))))
 
 
@@ -39,7 +42,7 @@ def identity(doc):
     if doc.doctype in ('Rehab Course Evaluation', 'Rehab Followup Record'):
         dt, field = ('Rehab Care Course', 'care_course') if doc.doctype == 'Rehab Course Evaluation' else ('Rehab Followup Plan', 'followup_plan')
         department = frappe.db.get_value(dt, doc.get(field), 'department')
-    return {'patient': doc.patient, 'company': doc.company, 'department': department or None}
+    return {'patient': doc.get('patient'), 'company': doc.company, 'department': department or None}
 
 
 def visible(kind, name, user, expected=None):
@@ -49,6 +52,8 @@ def visible(kind, name, user, expected=None):
     keys = identity(doc)
     if expected and any(str(keys[k] or '') != str(expected.get(k) or '') for k in keys):
         return False
+    if kind=='QualityReportReviewOverdue':
+        return bool(not keys['patient'] and _visible_link('Company',keys['company'],user) and (not keys['department'] or _visible_link('Medical Department',keys['department'],user)))
     return bool(all(_visible_link(dt, keys[key], user) for key, dt in (('patient', 'Patient'), ('company', 'Company'))) and
                 (not keys['department'] or _visible_link('Medical Department', keys['department'], user)))
 
@@ -57,6 +62,16 @@ def source_query(kind, user, alert_table):
     if not fields_allowed(kind, user):
         return '1=0'
     dt = SOURCES[kind][0]
+    if kind=='QualityReportReviewOverdue':
+        try:
+            native=_query_for(dt,user);company=_query_for('Company',user)
+            try:dept=f"({alert_table}.department is null or {alert_table}.department='' or {alert_table}.department in ({_query_for('Medical Department',user)}))"
+            except frappe.PermissionError:dept=f"({alert_table}.department is null or {alert_table}.department='')"
+        except frappe.PermissionError:return '1=0'
+        return (f"({alert_table}.kind={frappe.db.escape(kind)} and {alert_table}.source_name in ({native}) "
+                f"and coalesce({alert_table}.patient,'')='' and {alert_table}.company in ({company}) and {dept} "
+                f"and exists (select 1 from `tab{dt}` als where als.name={alert_table}.source_name "
+                f"and als.company={alert_table}.company and coalesce(als.department,'')=coalesce({alert_table}.department,'')))")
     try:
         native = _query_for(dt, user)
         patient = _query_for('Patient', user)

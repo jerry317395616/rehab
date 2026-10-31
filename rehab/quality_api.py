@@ -1,5 +1,5 @@
 """Audited hospital aggregates; no invented clinical denominator or automatic upload."""
-import csv,io,json,hashlib,urllib.request,urllib.error
+import csv,io,json,hashlib,uuid,urllib.request,urllib.error
 import frappe
 from datetime import date
 from rehab.permissions import is_manager
@@ -16,7 +16,7 @@ from rehab.quality_catalog import VERSION,VARIABLES,METRICS,PDF_URL,PDF_SHA,SOUR
 from rehab.quality_rules import REPORT,EVENT,CHECK,normalize,calculate,frozen_definition
 from rehab.quality_permissions import reader,writer,scope,permission
 
-FIELDS=['name','title','company','department','period_start','period_end','catalog_version','catalog','status','created_by','last_edited_by','reviewer','reviewed_by','reviewed_at','review_note','content_digest','correction_of','source_dataset','operand_mapping','modified']
+FIELDS=['name','title','company','department','period_start','period_end','catalog_version','catalog','status','created_by','last_edited_by','reviewer','review_requested_at','reviewed_by','reviewed_at','review_note','content_digest','correction_of','source_dataset','operand_mapping','modified']
 
 
 def access():
@@ -174,7 +174,7 @@ def change_report(name,expected_modified,action,reason,assigned_reviewer=None,da
             require_ready(doc.source_dataset)
         if assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not scope(doc.company,doc.department,assigned_reviewer) or not _visible_link(REPORT,name,assigned_reviewer):frappe.throw('须指定独立且可读取该范围及全部来源的临床审核人。')
         if any(m['state']=='Missing' for m in json.loads(doc.result_json)):frappe.throw('原始量尚不完整，不能提交指标报表。')
-        doc.status='In Review';doc.reviewer=assigned_reviewer
+        doc.status='In Review';doc.reviewer=assigned_reviewer;doc.review_requested_at=now_datetime();doc.review_cycle=uuid.uuid4().hex
     elif action in ('approve','return') and caps['can_review']:
         if action=='approve':
             if doc.source_dataset:

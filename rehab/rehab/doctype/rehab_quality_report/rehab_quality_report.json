@@ -30,6 +30,8 @@
   "created_by",
   "last_edited_by",
   "reviewer",
+  "review_requested_at",
+  "review_cycle",
   "reviewed_by",
   "reviewed_at",
   "review_note",
@@ -159,6 +161,20 @@
    "fieldtype": "Link",
    "read_only": 1,
    "options": "User"
+  },
+  {
+   "fieldname": "review_requested_at",
+   "label": "最近一次送审时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "review_cycle",
+   "label": "送审批次标识",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1
   },
   {
    "fieldname": "reviewed_by",

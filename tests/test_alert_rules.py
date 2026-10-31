@@ -90,6 +90,16 @@ class AlertRulesTests(unittest.TestCase):
             self.assertFalse(same_occurrence('QualityCaseReviewOverdue',invalid,source))
         self.assertTrue(same_occurrence('AssessmentOverdue',{},{}))
 
+    def test_patient_independent_quality_report_uses_audited_review_cycle(self):
+        p=normalize(rule('QualityReportReviewOverdue',threshold=5,recipient_mode='Assignee'))
+        source={'status':'In Review','review_requested_at':'2026-10-25 09:55:00','review_cycle':'new','docstatus':0}
+        self.assertFalse(matches(p,source,'2026-10-25 09:59:59'))
+        self.assertTrue(matches(p,source,'2026-10-25 10:00:00'))
+        for change in ({'status':'Draft'},{'status':'Approved'},{'review_requested_at':None},{'review_cycle':None},{'docstatus':2}):
+            self.assertFalse(matches(p,source|change,'2026-10-25 10:00:00'))
+        self.assertTrue(same_occurrence('QualityReportReviewOverdue',{'source_time':'2026-10-25 09:55:00','review_cycle':'new'},source))
+        self.assertFalse(same_occurrence('QualityReportReviewOverdue',{'source_time':'2026-10-25 09:55:00','review_cycle':'previous'},source))
+
     def test_clear_adverse_event_has_no_invented_threshold(self):
         with self.assertRaises(ValueError): normalize(rule('EvaluationAdverse',threshold=1))
 
