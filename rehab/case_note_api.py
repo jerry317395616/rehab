@@ -6,6 +6,7 @@ from rehab.assessment_api import _visible_link
 from rehab.knowledge_permissions import staff
 from rehab.permissions import is_manager
 from rehab.protocol_api import checked,actor_lock,request_key
+from rehab.protocol_permissions import fields_allowed
 from rehab.patient_portal_rules import text,page
 from rehab.screening_api import atomic
 from rehab.case_note_rules import NOTE,EVENT,WARNING,canonical,digest,parse,validate_kind,operation,SUMMARY_FIELDS
@@ -55,7 +56,27 @@ def source(person,selected,company,item,require_same=False):
 
 def participant_ok(user,person,company,selected):
     if not can_write(user) or not _visible_link('Patient',person.name,user) or not _visible_link('Company',company,user):return False
-    if selected and not _visible_link(selected['kind'],selected['name'],user):return False
+    if selected and not _visible_link(selected['kind'],selected['name'],user):
+        # A worker assigned to a visible order or assessment may join the
+        # discussion for that visit without gaining native chart access.
+        field = 'patient_encounter' if selected['kind']=='Patient Encounter' else 'inpatient_record'
+        permitted=False
+        for dt in ('Rehab Order','Rehab Assessment Task'):
+            if not fields_allowed(dt,{'patient','company',field},user):continue
+            messages=list(getattr(frappe.local,'message_log',[]) or [])
+            try:
+                rows=frappe.get_list(dt,filters={'patient':person.name,'company':company,field:selected['name']},
+                                     fields=['name'],user=user,limit_page_length=100)
+                for row in rows:
+                    doc=frappe.get_doc(dt,row.name)
+                    if frappe.has_permission(dt,'read',doc=doc,user=user):
+                        permitted=True;break
+            except frappe.PermissionError:
+                pass
+            finally:
+                frappe.local.message_log=messages
+            if permitted:break
+        if not permitted:return False
     return True
 
 def validate_payload(payload,kind,person,selected,company,complete=False,previous=None):
