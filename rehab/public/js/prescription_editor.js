@@ -7,7 +7,7 @@
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   function payload(frm){try{return JSON.parse(frm.doc.prescription_json || 'null');}catch(_){return null;}}
   function render(frm){
-    const host=frm.fields_dict.prescription_summary?.$wrapper?.[0];if(!host)return;host.replaceChildren();const value=payload(frm),legacy=frm.doc.status!=='Draft'&&frm.doc.content_schema!=='rehab-order-v3'&&!frm.is_new();
+    const host=frm.fields_dict.prescription_summary?.$wrapper?.[0];if(!host)return;host.replaceChildren();const value=payload(frm),legacy=frm.doc.status!=='Draft'&&!['rehab-order-v3','rehab-order-v4'].includes(frm.doc.content_schema)&&!frm.is_new();
     const box=el('div');box.style.cssText='padding:14px;border:1px solid var(--border-color);border-radius:8px;line-height:1.8;overflow-wrap:anywhere';
     if(!value)box.append(el('p',legacy?'历史医嘱保留原始文字内容，不自动推定或补写剂量；新增治疗和收费前须重新开立结构化医嘱并完成临床确认和签章。':'新医嘱提交前，请填写治疗时长、频次上限、最少间隔、允许星期、设备需求和临床风险核对。'));
     else{

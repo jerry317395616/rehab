@@ -109,3 +109,30 @@ class StructuredPrescriptionTests(unittest.TestCase):
         for schema in (None,'rehab-order-v1','rehab-order-v2'):
             self.assertIsNotNone(execution_schema_error({'content_schema':schema}))
         self.assertIsNone(execution_schema_error({'content_schema':CURRENT_CONTENT_SCHEMA}))
+
+    def test_previous_structured_signature_stays_valid_but_cannot_gain_unsigned_encounter(self):
+        import hashlib
+        from rehab.state import CONTENT_FIELDS_V3
+        order={'content_schema':'rehab-order-v3','prescription_json':canonical(prescription()),'status':'Authorized',
+            'clinical_reviewer':'test','reviewed_by':'test','signed_by':'test','submitted_at':'2026-10-25',
+            'reviewed_at':'2026-10-25','signed_at':'2026-10-25','signature_verified':1,
+            'signature_provider':'unit-test-only','signature_reference':'synthetic'}
+        payload={key:str(order.get(key) or '') for key in CONTENT_FIELDS_V3}
+        payload.update(order_name='',schema_version='rehab-order-v3')
+        expected=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        self.assertEqual(content_digest(order),expected)
+        order['order_digest']=expected
+        self.assertIsNone(authorization_error(order))
+        self.assertIsNone(execution_schema_error(order))
+        order['patient_encounter']='unverified-visit'
+        self.assertIsNotNone(authorization_error(order))
+
+    def test_new_signature_freezes_outpatient_encounter(self):
+        order={'content_schema':CURRENT_CONTENT_SCHEMA,'prescription_json':canonical(prescription()),'status':'Authorized',
+            'care_setting':'Outpatient','patient_encounter':'visit-a','clinical_reviewer':'test','reviewed_by':'test',
+            'signed_by':'test','submitted_at':'2026-10-25','reviewed_at':'2026-10-25','signed_at':'2026-10-25',
+            'signature_verified':1,'signature_provider':'unit-test-only','signature_reference':'synthetic'}
+        order['order_digest']=content_digest(order)
+        self.assertIsNone(authorization_error(order))
+        for changes in ({'patient_encounter':'visit-b'},{'care_setting':'Bedside'},{'inpatient_record':'stay'}):
+            self.assertIsNotNone(authorization_error({**order,**changes}))

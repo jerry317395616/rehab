@@ -2,7 +2,7 @@
 from datetime import timedelta
 import frappe
 from frappe.utils import get_datetime,getdate
-from rehab.state import CURRENT_CONTENT_SCHEMA
+from rehab.state import STRUCTURED_CONTENT_SCHEMAS
 from rehab.prescription_rules import normalize,canonical,safety_error,validate_occurrences
 from rehab.scheduling_writes import controlled_write
 
@@ -10,7 +10,7 @@ TASK='Rehab Treatment Task'
 
 
 def rules(order):
-    if order.get('content_schema')!=CURRENT_CONTENT_SCHEMA:
+    if order.get('content_schema') not in STRUCTURED_CONTENT_SCHEMAS:
         if order.get('prescription_json'):frappe.throw('历史签署版本不能补写结构化治疗规则。')
         return None
     try:

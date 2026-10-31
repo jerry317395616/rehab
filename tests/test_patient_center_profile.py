@@ -67,6 +67,24 @@ class PatientProfileTests(unittest.TestCase):
         module.allowed = lambda doctype, fields: not ({'inpatient_record', 'patient_encounter'} <= fields)
         self.assertFalse(module.view_section_scope(patient, {'kind': 'Patient Encounter', 'name': 'visit'}, 'assessments')['accessible'])
 
+    def test_outpatient_orders_and_tasks_use_only_explicit_order_binding(self):
+        module = self.load_module()
+        module.allowed = lambda doctype, fields: True
+        patient = types.SimpleNamespace(name='patient')
+        encounter = {'kind':'Patient Encounter','name':'visit','company':'hospital'}
+        queries=[]
+        def visible(doctype,filters,fields):
+            queries.append((doctype,filters))
+            return [types.SimpleNamespace(name='bound-order')]
+        module.visible_rows=visible
+        orders=module.view_section_scope(patient,encounter,'orders')
+        tasks=module.view_section_scope(patient,encounter,'treatments')
+        self.assertEqual(orders['filters']['patient_encounter'],'visit')
+        self.assertEqual(orders['filters']['company'],'hospital')
+        self.assertEqual(tasks['filters']['rehab_order'],['in',['bound-order']])
+        self.assertEqual(queries[0][1]['inpatient_record'],['is','not set'])
+        self.assertEqual(module.section_scope(patient,encounter,'orders')['scope'],'patient')
+
     def test_timeline_uses_authorized_transition_events_and_real_submission_time(self):
         module = self.load_module()
         class Row(dict):

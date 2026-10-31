@@ -110,7 +110,8 @@ def session_gate(doc,method=None):
     # orders must also respect a currently approved hospital-wide group rule.
     if not doc.get('rehab_order'):return
     order=frappe.get_doc('Rehab Order',doc.rehab_order)
-    if order.get('content_schema')=='rehab-order-v3':return
+    from rehab.state import STRUCTURED_CONTENT_SCHEMAS
+    if order.get('content_schema') in STRUCTURED_CONTENT_SCHEMAS:return
     if not any(order.therapy_type in r['value']['therapy_types'] for r in current_segments(order.company)):return
     start,end=_actual(doc)
     assert_order_slot(order,start,end,exclude_session=doc.name,lock=True)

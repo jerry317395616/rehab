@@ -28,7 +28,7 @@ def price_authority(user=None):
 
 def order(name,user=None):
     user=user or frappe.session.user
-    if not fields_allowed('Rehab Order',set(ORDER_FIELDS)|{'status'},user) or not _visible_link('Rehab Order',name,user):deny('缺少实际医嘱及其支付归属字段权限。')
+    if not fields_allowed('Rehab Order',set(ORDER_FIELDS)|{'status','patient_encounter'},user) or not _visible_link('Rehab Order',name,user):deny('缺少实际医嘱及其支付归属字段权限。')
     d=read_doc('Rehab Order',name)
     if d.status in ('Cancelled','Rejected'):frappe.throw('已关闭医嘱不能建立新的支付关联。')
     native('Company',d.company,user)

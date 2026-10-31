@@ -17,6 +17,7 @@
   "treatment_section",
   "order_term",
   "inpatient_record",
+  "patient_encounter",
   "therapy_type",
   "sessions_planned",
   "start_date",
@@ -121,6 +122,15 @@
    "options": "Inpatient Record",
    "depends_on": "eval:doc.care_setting != 'Outpatient'",
    "description": "关联后随医嘱内容一起冻结；须与患者、机构一致。"
+  },
+  {
+   "fieldname": "patient_encounter",
+   "label": "关联门诊接诊",
+   "fieldtype": "Link",
+   "options": "Patient Encounter",
+   "depends_on": "eval:doc.care_setting == 'Outpatient'",
+   "description": "关联后随医嘱内容一起冻结；须与患者、机构一致。",
+   "search_index": 1
   },
   {
    "fieldname": "therapy_type",

@@ -55,6 +55,11 @@ class RehabOrder(Document):
             except ValueError as error:frappe.throw(str(error))
         if self.get("order_term") not in (None, "", "Long Term", "Temporary"):
             frappe.throw("医嘱期限分类无效。")
+        if self.get('patient_encounter') and self.get('inpatient_record'):
+            frappe.throw('一次医嘱只能关联一次住院或一次门诊接诊。')
+        if self.get('patient_encounter') and (self.is_new() or (old and old.status == 'Draft')):
+            from rehab.order_encounter import validate_binding
+            validate_binding(self.patient,self.company,self.care_setting,self.patient_encounter)
         if self.get("inpatient_record") and (self.is_new() or (old and old.status == "Draft")):
             if self.care_setting not in ("Inpatient", "Bedside"):
                 frappe.throw("门诊医嘱不能关联住院记录。")

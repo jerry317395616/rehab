@@ -476,7 +476,8 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
         session.check_permission("read")
         if session.docstatus != 1 or any(session.get(key) != doc.get(key) for key in ("rehab_order", "patient", "company", "therapy_type")):
             frappe.throw("治疗记录须已提交，并与任务的医嘱、患者、机构和项目一致。")
-        if order.get('content_schema')=='rehab-order-v3' and session.get('rehab_treatment_task')!=doc.name:
+        from rehab.state import STRUCTURED_CONTENT_SCHEMAS
+        if order.get('content_schema') in STRUCTURED_CONTENT_SCHEMAS and session.get('rehab_treatment_task')!=doc.name:
             frappe.throw('结构化医嘱的治疗记录须冻结绑定当前接单任务。')
         practitioner_user = frappe.db.get_value("Healthcare Practitioner", session.practitioner, "user_id") if session.practitioner else None
         if practitioner_user != doc.assigned_to:

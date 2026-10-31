@@ -192,6 +192,11 @@ def section_scope(person,selected,key):
 def view_section_scope(person,selected,key):
     # Do not change section_scope: archived case notes store its historical scope.
     spec=section_scope(person,selected,key)
+    if selected and selected['kind']=='Inpatient Record' and key=='clinical_records':
+        if not allowed('Rehab Order',{'patient','inpatient_record'}) or not allowed(spec['doctype'],{'patient','rehab_order'}):
+            return {**spec,'accessible':False}
+        orders=[r.name for r in visible_rows('Rehab Order',{'patient':person.name,'inpatient_record':selected['name']})]
+        return {**spec,'filters':{**spec['filters'],'rehab_order':['in',orders or ['__no_visible_episode_orders__']]},'scope':'encounter','scope_label':'本次住院明确关联的记录（包含床旁）'}
     if selected and key=='assessments':
         if not allowed('Rehab Assessment Task',{'inpatient_record','patient_encounter'}):
             return {**spec,'accessible':False}
@@ -202,6 +207,17 @@ def view_section_scope(person,selected,key):
             criteria={'patient_encounter':selected['name'],'inpatient_record':['is','not set']}
             label='本次门诊明确关联的评估'
         return {**spec,'filters':{**spec['filters'],**criteria},'scope':'encounter','scope_label':label}
+    if selected and selected['kind']=='Patient Encounter' and key in ('orders','plans','treatments','sessions','nursing','courses','clinical_records'):
+        if not allowed('Rehab Order',{'patient','company','patient_encounter','inpatient_record'}):
+            return {**spec,'accessible':False}
+        criteria={'patient':person.name,'company':selected['company'],'patient_encounter':selected['name'],'inpatient_record':['is','not set']}
+        if key=='orders':
+            filters={**spec['filters'],**criteria}
+        else:
+            if not allowed(spec['doctype'],{'patient','rehab_order'}):return {**spec,'accessible':False}
+            orders=[r.name for r in visible_rows('Rehab Order',criteria,fields=['patient_encounter'])]
+            filters={**spec['filters'],'rehab_order':['in',orders or ['__no_visible_episode_orders__']]}
+        return {**spec,'filters':filters,'scope':'encounter','scope_label':'本次门诊明确关联的记录'}
     return spec
 
 
@@ -322,10 +338,10 @@ def get_workspace(patient,encounter='current'):
     access();person=patient_doc(patient);options,selected=encounter_context(person,_text(encounter,'就诊',160))
     day=nowdate();date_range=['between',[day+' 00:00:00',day+' 23:59:59']]
     metrics=dict(assessment=count_for(person,selected,'assessments',{'status':['in',['Assigned','In Progress']],'docstatus':0},view=True),
-        review=count_for(person,selected,'orders',{'status':'Pending Review'}),
-        therapy=count_for(person,selected,'treatments',{'starts_at':date_range,'status':['!=','Cancelled']}),
-        therapy_completed=count_for(person,selected,'treatments',{'starts_at':date_range,'status':'Completed'}),
-        nursing=count_for(person,selected,'nursing',{'status':['in',['Assigned','Mismatch']]}))
+        review=count_for(person,selected,'orders',{'status':'Pending Review'},view=True),
+        therapy=count_for(person,selected,'treatments',{'starts_at':date_range,'status':['!=','Cancelled']},view=True),
+        therapy_completed=count_for(person,selected,'treatments',{'starts_at':date_range,'status':'Completed'},view=True),
+        nursing=count_for(person,selected,'nursing',{'status':['in',['Assigned','Mismatch']]},view=True))
     todo=[];source_truncated=False
     for key,filters,at_field in (
         ('assessments',{'status':['in',['Assigned','In Progress']],'docstatus':0,'due_date':['<=',day]},'due_date'),

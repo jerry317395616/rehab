@@ -7,7 +7,8 @@ SCHEMA='rehab-prescription-v1'
 
 
 def execution_schema_error(order):
-    if order.get('content_schema')!='rehab-order-v3':
+    from rehab.state import STRUCTURED_CONTENT_SCHEMAS
+    if order.get('content_schema') not in STRUCTURED_CONTENT_SCHEMAS:
         return '历史医嘱未签署结构化治疗规则；新增治疗及收费前须重新开立医嘱并完成临床确认和签章。'
     return None
 

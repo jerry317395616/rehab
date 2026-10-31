@@ -4,7 +4,7 @@
 	const clinical_fields = [
 		"patient", "company", "care_setting", "clinical_department", "therapy_type",
 		"sessions_planned", "start_date", "end_date", "frequency", "clinical_notes",
-		"clinical_reviewer", "assigned_therapist", "order_term", "inpatient_record",'prescription_json',
+		"clinical_reviewer", "assigned_therapist", "order_term", "inpatient_record",'patient_encounter','prescription_json',
 	];
 	const has_role = (role) => frappe.user.has_role(role);
 	const is_administrator = () => frappe.session.user === "Administrator";
@@ -132,12 +132,13 @@
 	frappe.ui.form.on("Rehab Order", {
 		setup(frm) {
 			frm.set_query("inpatient_record", () => ({filters:{patient:frm.doc.patient,company:frm.doc.company,status:["in",["Admitted","Discharge Scheduled"]]}}));
+			frm.set_query("patient_encounter", () => ({filters:{patient:frm.doc.patient,company:frm.doc.company,docstatus:['!=',2]}}));
 		},
-		patient(frm) { if ((frm.doc.status || "Draft") === "Draft") {if(frm.doc.inpatient_record)frm.set_value("inpatient_record", null);if(frm.doc.prescription_json)frm.set_value('prescription_json',null);} },
-		company(frm) { if ((frm.doc.status || "Draft") === "Draft") {if(frm.doc.inpatient_record)frm.set_value("inpatient_record", null);if(frm.doc.prescription_json)frm.set_value('prescription_json',null);} },
+		patient(frm) { if ((frm.doc.status || "Draft") === "Draft") {if(frm.doc.inpatient_record)frm.set_value("inpatient_record", null);if(frm.doc.patient_encounter)frm.set_value("patient_encounter", null);if(frm.doc.prescription_json)frm.set_value('prescription_json',null);} },
+		company(frm) { if ((frm.doc.status || "Draft") === "Draft") {if(frm.doc.inpatient_record)frm.set_value("inpatient_record", null);if(frm.doc.patient_encounter)frm.set_value("patient_encounter", null);if(frm.doc.prescription_json)frm.set_value('prescription_json',null);} },
 		therapy_type(frm) {if((frm.doc.status || 'Draft')==='Draft'&&frm.doc.prescription_json)frm.set_value('prescription_json',null);},
 		prescription_json(frm) {window.rehab_prescription?.render(frm);},
-		care_setting(frm) { if ((frm.doc.status || "Draft") === "Draft" && frm.doc.care_setting === "Outpatient" && frm.doc.inpatient_record) frm.set_value("inpatient_record", null); },
+		care_setting(frm) { if ((frm.doc.status || "Draft") === "Draft") {if(frm.doc.care_setting === "Outpatient" && frm.doc.inpatient_record)frm.set_value("inpatient_record", null);if(frm.doc.care_setting !== "Outpatient" && frm.doc.patient_encounter)frm.set_value("patient_encounter", null);} },
 		async refresh(frm) {
 			await frappe.require('/assets/rehab/js/prescription_editor.js');window.rehab_prescription.render(frm);
 			const status = frm.doc.status || "Draft";
@@ -152,9 +153,9 @@
 			frm.add_custom_button("知情同意与签署", () => { frappe.route_options = {source_doctype:"Rehab Order",source_name:frm.doc.name,patient:frm.doc.patient,company:frm.doc.company}; frappe.set_route("rehab-consents"); });
 			frm.add_custom_button("疗程与节点评估", () => frappe.set_route("rehab-courses", frm.doc.name));
 			frm.add_custom_button("护理医嘱查询", () => { frappe.route_options = {rehab_order:frm.doc.name}; frappe.set_route("rehab-nursing"); });
-			if (frm.doc.order_term === "Long Term" && ['rehab-order-v2','rehab-order-v3'].includes(frm.doc.content_schema)) {
+			if (frm.doc.order_term === "Long Term" && ['rehab-order-v2','rehab-order-v3','rehab-order-v4'].includes(frm.doc.content_schema)) {
 				frappe.require("/assets/rehab/js/nursing_print.js").then(() => {
-					if (frm.doc.order_term !== "Long Term" || !['rehab-order-v2','rehab-order-v3'].includes(frm.doc.content_schema)) return;
+					if (frm.doc.order_term !== "Long Term" || !['rehab-order-v2','rehab-order-v3','rehab-order-v4'].includes(frm.doc.content_schema)) return;
 					frm.add_custom_button("打印长期医嘱", () => { if(saved(frm)) window.rehab_nursing_print.openSheet([frm.doc.name]); });
 				});
 			}

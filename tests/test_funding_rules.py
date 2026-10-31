@@ -26,6 +26,13 @@ class FundingRules(unittest.TestCase):
     def test_same_patient_does_not_override_company(self):
         self.assertRaises(ValueError,compatible,dict(company='A',patient='P',care_setting='Outpatient'),dict(company='B',patient='P',episode_type='Patient Encounter',episode='V'))
     def test_empty_link_representations_have_the_same_financial_identity(self):self.assertEqual(order_snapshot({'inpatient_record':None}),order_snapshot({'inpatient_record':''}))
+
+    def test_explicit_outpatient_link_must_match_insurance_encounter(self):
+        order=dict(company='A',patient='P',care_setting='Outpatient',inpatient_record=None,patient_encounter='visit-a')
+        compatible(order,dict(company='A',patient='P',episode_type='Patient Encounter',episode='visit-a'))
+        with self.assertRaises(ValueError):compatible(order,dict(company='A',patient='P',episode_type='Patient Encounter',episode='visit-b'))
+        self.assertEqual(order_snapshot(order)['patient_encounter'],'visit-a')
+        self.assertNotIn('patient_encounter',order_snapshot({**order,'patient_encounter':None}))
     def test_actual_service_must_be_inside_the_attested_period(self):
         in_period(binding(),'2026-10-27 12:00:00');self.assertRaises(ValueError,in_period,binding(),'2026-10-28')
     def test_future_activation_does_not_block_earlier_operating_date(self):self.assertIsNone(selected([row(1,start='2026-10-27')],'2026-10-26','2026-10-26',True,True))

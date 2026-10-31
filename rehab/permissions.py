@@ -103,7 +103,12 @@ def _access_condition(user, table):
 
 
 def order_query(user=None):
-    return _access_condition(user or frappe.session.user, "`tabRehab Order`")
+    user=user or frappe.session.user
+    base=_access_condition(user, "`tabRehab Order`")
+    if base=='1=0':return base
+    from rehab.order_encounter import query
+    context=query(user)
+    return f'({base}) and ({context})' if base and context else base or context
 
 
 def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
@@ -111,6 +116,9 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
     action = ptype or permission_type or "read"
     if user == "Guest":
         return False
+    if doc and doc.get('patient_encounter'):
+        from rehab.order_encounter import access
+        if not access(doc,user):return False
     if is_manager(user):
         return True  # controller hooks may only deny; base role/User Permission checks still apply
     roles = set(frappe.get_roles(user))

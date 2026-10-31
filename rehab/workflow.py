@@ -2,7 +2,7 @@ import frappe
 from frappe.utils import now_datetime
 from frappe.realtime import get_user_room
 from rehab.permissions import is_manager
-from rehab.state import CURRENT_CONTENT_SCHEMA, CONTENT_SCHEMAS, content_digest, trusted_transition
+from rehab.state import CURRENT_CONTENT_SCHEMA, CONTENT_SCHEMAS, STRUCTURED_CONTENT_SCHEMAS, content_digest, trusted_transition
 from rehab.screening_api import atomic
 
 
@@ -75,7 +75,7 @@ def _prepare_review(name, decision, comment=""):
         frappe.throw("退回医嘱必须填写原因。")
     if doc.order_digest != content_digest(doc):
         frappe.throw("医嘱内容与提交版本不一致，请联系管理员检查。")
-    if decision=='accept' and doc.get('content_schema')==CURRENT_CONTENT_SCHEMA:
+    if decision=='accept' and doc.get('content_schema') in STRUCTURED_CONTENT_SCHEMAS:
         from rehab.prescription_rules import normalize,safety_error
         try:error=safety_error(normalize(doc.prescription_json),now_datetime())
         except ValueError as failure:frappe.throw(str(failure))

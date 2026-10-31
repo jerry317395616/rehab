@@ -76,11 +76,13 @@ def resolve_link(name,task):
     # A native inpatient order already has an explicit episode anchor.
     case=read_doc('Rehab Insurance Case',d.insurance_case);case_value=json.loads(case.content_json)
     order=frappe.get_doc('Rehab Order',task.rehab_order,for_update=True)
-    if order.get('content_schema')!='rehab-order-v3':frappe.throw('须使用冻结实际治疗任务的结构化医嘱，不能猜测历史医嘱的计费单位。')
+    from rehab.state import STRUCTURED_CONTENT_SCHEMAS
+    if order.get('content_schema') not in STRUCTURED_CONTENT_SCHEMAS:frappe.throw('须使用冻结实际治疗任务的结构化医嘱，不能猜测历史医嘱的计费单位。')
     from rehab.insurance_sources import native
     if native('Company',task.company)['default_currency']!=value['currency']:frappe.throw('当前尚无已核对的外币保险转账适配，不能预留将无法结转的币种。')
     if case_value['episode_type']=='Inpatient Record' and (order.care_setting not in ('Inpatient','Bedside') or order.get('inpatient_record')!=case_value['episode']):frappe.throw('任务医嘱与医保分类不是同一次实际住院。')
     if case_value['episode_type']!='Inpatient Record' and (order.care_setting!='Outpatient' or order.get('inpatient_record')):frappe.throw('不能将门诊支付就诊用于住院或床旁治疗任务。')
+    if case_value['episode_type']!='Inpatient Record' and order.get('patient_encounter') and order.patient_encounter!=case_value['episode']:frappe.throw('任务医嘱与医保分类不是同一次门诊接诊。')
     if order.care_setting in ('Inpatient','Bedside') and not order.get('inpatient_record'):frappe.throw('住院治疗任务缺少实际住院关联，不能猜测支付就诊。')
     remember_selection(LINK,d)
     return d,value,stable,policy

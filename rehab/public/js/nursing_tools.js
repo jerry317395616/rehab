@@ -277,7 +277,7 @@
         for (const r of data.orders) {
           const previous = this.selected.get(r.name);
           const cohort = JSON.stringify([r.patient,r.company,r.inpatient_record || ""]);
-          if (previous && (previous !== cohort || r.order_term !== "Long Term" || !['rehab-order-v2','rehab-order-v3'].includes(r.content_schema))) {
+          if (previous && (previous !== cohort || r.order_term !== "Long Term" || !['rehab-order-v2','rehab-order-v3','rehab-order-v4'].includes(r.content_schema))) {
             this.selected.delete(r.name);invalidated = true;
           }
         }
@@ -302,7 +302,7 @@
               check.setAttribute("aria-label", "选择医嘱 " + r.name);
               check.disabled =
                 r.order_term !== "Long Term" ||
-                !['rehab-order-v2','rehab-order-v3'].includes(r.content_schema);
+                !['rehab-order-v2','rehab-order-v3','rehab-order-v4'].includes(r.content_schema);
               check.checked = this.selected.has(r.name);
               check.addEventListener("change", () => {
                 if (check.checked) {

@@ -61,6 +61,12 @@ class PermissionPolicyTests(unittest.TestCase):
         )
         fake.get_doc = lambda doctype, name: self.order
         self.frappe = fake
+        self.context_allowed = True
+        context = types.ModuleType('rehab.order_encounter')
+        context.query = lambda user: '' if user == 'Administrator' else 'permitted_encounter_scope'
+        context.access = lambda doc, user: self.context_allowed
+        patcher = patch.dict(sys.modules, {'rehab.order_encounter': context})
+        patcher.start(); self.addCleanup(patcher.stop)
         path = Path(__file__).parents[1] / "rehab" / "permissions.py"
         spec = importlib.util.spec_from_file_location("_rehab_permissions_under_test", path)
         self.permissions = importlib.util.module_from_spec(spec)
@@ -135,9 +141,16 @@ class PermissionPolicyTests(unittest.TestCase):
         self.assertFalse(self.permissions.order_permission(self.order, ptype="write", user="unrelated"))
         self.assertIn("rt.assigned_to='unrelated'", self.permissions.order_query("unrelated"))
 
-    def test_manager_and_auditor_have_no_additional_row_restriction(self):
-        for user in ("manager", "Administrator", "auditor"):
-            self.assertEqual(self.permissions.order_query(user), "")
+    def test_manager_and_auditor_still_require_encounter_scope(self):
+        for user in ("manager", "auditor"):
+            self.assertEqual(self.permissions.order_query(user), "permitted_encounter_scope")
+        self.assertEqual(self.permissions.order_query("Administrator"), "")
+
+    def test_linked_order_denied_when_encounter_permission_is_lost(self):
+        self.order['patient_encounter']='PE'
+        self.context_allowed=False
+        for user in ('doctor','reviewer','therapist','manager','auditor'):
+            self.assertFalse(self.permissions.order_permission(self.order,ptype='read',user=user))
 
     def test_event_query_uses_parent_permission_filtered_list_with_same_user(self):
         result = self.permissions.event_query("therapist")

@@ -35,7 +35,12 @@ def family(k,v):return digest([k,v['company'],v.get('rehab_order') or v.get('tre
 def identity(k,v):return {x:v[x] for x in ('company',*({'control':(),'enforcement':(),'binding':('patient','rehab_order'),'allocation':('patient','treatment_task')}[k]))}
 
 
-def order_snapshot(d):return {k:str(d.get(k)) if d.get(k) not in (None,'') else None for k in ORDER_FIELDS}
+def order_snapshot(d):
+    # Keep previously frozen snapshots byte-compatible for orders without an
+    # outpatient encounter; new explicit associations become part of evidence.
+    value={k:str(d.get(k)) if d.get(k) not in (None,'') else None for k in ORDER_FIELDS}
+    if d.get('patient_encounter'):value['patient_encounter']=str(d.get('patient_encounter'))
+    return value
 
 
 def compatible(order,case):
@@ -43,6 +48,7 @@ def compatible(order,case):
     if case['episode_type']=='Inpatient Record':
         if order['care_setting'] not in ('Inpatient','Bedside') or order.get('inpatient_record')!=case['episode']:raise ValueError('医嘱与本次资费分类不是同一实际住院。')
     elif order['care_setting']!='Outpatient' or order.get('inpatient_record'):raise ValueError('不能把门诊资费分类用于住院或床旁医嘱。')
+    elif order.get('patient_encounter') and order['patient_encounter']!=case['episode']:raise ValueError('医嘱与本次资费分类不是同一次门诊接诊。')
 
 
 def in_period(value,on):

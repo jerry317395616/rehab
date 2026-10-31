@@ -7,7 +7,7 @@ const scripts = Object.fromEntries(['clinical','patient_center'].map(n=>[n,fs.re
 const html = `<!doctype html><meta charset="utf-8"><main id="root"></main>
 <script>
 window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,
- get_route:()=>[],set_route:(page,patient,tab)=>{if(page==='rehab-patients'&&window.app){window.app.tab=tab;window.app.renderTabs();window.app.renderTab()}},
+ get_route:()=>[],set_route:(page,patient,tab)=>{if(page==='rehab-patients'&&window.app){window.app.tab=tab;window.app.renderTabs();window.app.renderTab()}},new_doc:(doctype,values)=>{window.openedOrder={doctype,values}},
  ui:{make_app_page:({parent,title})=>{let body=document.createElement('section');parent.append(body);return {body,set_secondary_action(){}}},
  form:{make_control:({parent})=>{let input=document.createElement('input');parent.append(input);return {$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value}}}},
  call: async ({method,args})=>{const p=args.patient||'A';
@@ -33,6 +33,9 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.getByRole('tab',{name:'诊疗时间线'}).click();
  await page.getByText('演示评估 · 评估归档').waitFor();
  await page.getByText('患者级记录',{exact:false}).first().waitFor();
+ await page.evaluate(()=>{app.data.encounter={kind:'Patient Encounter',name:'TEST-VISIT',company:'TEST-HOSPITAL',department:'TEST-DEPT'};app.newOrder();});
+ assert.deepEqual(await page.evaluate(()=>window.openedOrder),{doctype:'Rehab Order',values:{patient:'A',company:'TEST-HOSPITAL',clinical_department:'TEST-DEPT',care_setting:'Outpatient',patient_encounter:'TEST-VISIT'}});
+ await page.evaluate(()=>{app.data.encounter=null;});
  await page.evaluate(()=>{window.holdA=true;app.setTab=function(value){this.tab=value;this.renderTabs();this.renderTab()};app.setTab('profile');});
  await page.waitForFunction(()=>typeof window.releaseA==='function');
  await page.evaluate(async()=>{await app.selectPatient('B');window.releaseA();});
