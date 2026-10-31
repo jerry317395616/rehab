@@ -1,0 +1,28 @@
+{
+ "doctype": "DocType", "name": "Rehab Encounter Reference", "module": "Rehab", "custom": 0,
+ "engine": "InnoDB", "autoname": "hash", "allow_rename": 0, "track_changes": 1,
+ "field_order": ["inpatient_record","patient","company","reference_system","reference_value","source_note","source_json","source_digest","lookup_digest","status","created_by","verified_by","verified_at","verification_note","withdrawn_by","withdrawn_at","withdrawal_note","active_key","request_key","request_digest"],
+ "fields": [
+  {"fieldname":"inpatient_record","label":"原生住院记录","fieldtype":"Link","options":"Inpatient Record","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"patient","label":"患者","fieldtype":"Link","options":"Patient","reqd":1,"read_only":1},
+  {"fieldname":"company","label":"机构","fieldtype":"Link","options":"Company","reqd":1,"read_only":1},
+  {"fieldname":"reference_system","label":"编号来源系统","fieldtype":"Data","length":100,"reqd":1,"read_only":1},
+  {"fieldname":"reference_value","label":"医院原始就诊号","fieldtype":"Data","length":100,"reqd":1,"read_only":1},
+  {"fieldname":"source_note","label":"实际来源及身份核对依据","fieldtype":"Small Text","reqd":1,"read_only":1},
+  {"fieldname":"source_json","label":"住院身份快照","fieldtype":"Code","options":"JSON","hidden":1,"read_only":1},
+  {"fieldname":"source_digest","label":"住院身份摘要","fieldtype":"Data","hidden":1,"read_only":1},
+  {"fieldname":"lookup_digest","label":"精确检索摘要","fieldtype":"Data","hidden":1,"read_only":1,"search_index":1},
+  {"fieldname":"status","label":"核对状态","fieldtype":"Select","options":"Draft\nVerified\nWithdrawn","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"created_by","label":"登记人","fieldtype":"Link","options":"User","reqd":1,"read_only":1},
+  {"fieldname":"verified_by","label":"独立审核人","fieldtype":"Link","options":"User","read_only":1},
+  {"fieldname":"verified_at","label":"审核时间","fieldtype":"Datetime","read_only":1},
+  {"fieldname":"verification_note","label":"审核依据","fieldtype":"Small Text","read_only":1},
+  {"fieldname":"withdrawn_by","label":"停用人","fieldtype":"Link","options":"User","read_only":1},
+  {"fieldname":"withdrawn_at","label":"停用时间","fieldtype":"Datetime","read_only":1},
+  {"fieldname":"withdrawal_note","label":"停用原因","fieldtype":"Small Text","read_only":1},
+  {"fieldname":"active_key","label":"当前有效编号唯一键","fieldtype":"Data","hidden":1,"read_only":1,"unique":1},
+  {"fieldname":"request_key","label":"请求键","fieldtype":"Data","hidden":1,"read_only":1,"unique":1},
+  {"fieldname":"request_digest","label":"请求摘要","fieldtype":"Data","hidden":1,"read_only":1}
+ ],
+ "permissions": []
+}

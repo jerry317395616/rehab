@@ -93,6 +93,7 @@
         else if(kind==='template'&&name)await this.template(name);
         else if(kind==='templates')await this.templates();
         else if(kind==='admissions')await this.admissions();
+        else if(kind==='references'&&name)await this.references(name);
         else await this.board();
         if(seq===this.seq)this.message.replaceChildren();
       }catch(error){if(seq===this.seq)this.message.replaceChildren(C.notice(C.errorMessage(error),true));}
@@ -117,16 +118,29 @@
       filters.append(search.wrap,status.wrap,kind.wrap,C.button('查询随访计划',()=>load(1),true));filters.addEventListener('submit',e=>{e.preventDefault();load(1);});await load(1);
     }
     async admissions() {
-      if(this.sourceNotice())return;const C=this.C,p=C.panel('已出院患者','按原生住院记录和真实入出院时间查询；此编号尚非 HIS 就诊流水号。');this.body.append(p.root);
-      const filters=C.el('form','rc-filter-grid'),search=C.field('姓名、患者编号或原生住院编号'),inputs={};
+      if(this.sourceNotice())return;const C=this.C,p=C.panel('已出院患者','按原生住院记录及实际入出院时间查询；医院就诊号仅对经独立核对的完整编号精确匹配。');this.body.append(p.root);
+      const filters=C.el('form','rc-filter-grid'),search=C.field('姓名、患者编号、住院编号或完整医院就诊号'),inputs={};
       filters.append(search.wrap);
       for(const [key,title]of Object.entries({admitted_from:'入院开始日期',admitted_to:'入院结束日期',discharged_from:'出院开始日期',discharged_to:'出院结束日期'})){inputs[key]=C.field(title,{type:'date'});filters.append(inputs[key].wrap);}
       const results=C.el('div','rc-stack');p.body.append(filters,results);
       const load=page=>this.perform(async()=>{const data=await this.view('rehab.followup_api.get_admissions',{search:search.input.value,page,...Object.fromEntries(Object.entries(inputs).map(([key,f])=>[key,f.input.value]))});results.replaceChildren();
         for(const row of data.admissions){const card=C.panel(row.patient_name,row.name);card.body.append(C.pairs([['机构',row.company],['科室',row.medical_department],['实际入院',row.admitted_datetime],['实际出院',row.discharge_datetime]]));
-          if(this.options.can_plan)card.body.append(C.button('制定随访计划',()=>this.perform(()=>this.planEditor(null,row.name)),true));results.append(card.root);}
+          if(this.options.can_plan)card.body.append(C.button('制定随访计划',()=>this.perform(()=>this.planEditor(null,row.name)),true));card.body.append(C.button('核对医院就诊号',()=>this.route('references',row.name)));results.append(card.root);}
         if(!data.admissions.length)results.append(C.notice('当前权限及日期范围内没有符合条件的出院患者。'));this.pager(results,data,load);
       });filters.append(C.button('查询出院患者',()=>load(1),true));filters.addEventListener('submit',e=>{e.preventDefault();load(1);});await load(1);
+    }
+    async references(name) {
+      const C=this.C,data=await this.view('rehab.encounter_reference_api.list_references',{inpatient_record:name});this.body.replaceChildren();
+      const p=C.panel('医院就诊号核对',`原生住院记录 ${name}；先核对原系统患者及住院身份，再由另一名临床人员审核。`);
+      p.body.append(C.notice('编号须来自医院实际资料，保留前导零和大小写；草稿不可用于检索。此处是人工核对关联，不表示已连接 HIS。'),C.button('返回出院患者',()=>this.route('admissions')));
+      for(const item of data.references){const r=item.reference,card=C.el('div','rc-record');card.append(C.pairs([['来源系统',r.reference_system],['原始就诊号',r.reference_value],['状态',r.status==='Draft'?'待审核':r.status==='Verified'?'已核对':'已停用'],['登记人',C.userName(r.created_by)],['登记依据',r.source_note],['审核人',C.userName(r.verified_by)],['审核时间',r.verified_at],['审核依据',r.verification_note],['停用原因',r.withdrawal_note]]));
+        if(!item.source_current)card.append(C.notice('原住院身份或时间已变化，该关联不能用于检索；请核对原始资料。',true));
+        if(item.can_verify&&item.source_current)card.append(C.button('独立审核关联',()=>this.reason('独立审核依据','确认审核',async(reason,box)=>{await C.api('rehab.encounter_reference_api.change_reference',{name:r.name,expected_modified:r.modified,action:'verify',reason,confirmed:!!box.querySelector('input[type="checkbox"]')?.checked});await this.references(name);},'我已核对原系统就诊号、患者和本次住院记录')));
+        if(item.can_withdraw)card.append(C.button('停用关联',()=>this.reason('停用原因','确认停用',async reason=>{await C.api('rehab.encounter_reference_api.change_reference',{name:r.name,expected_modified:r.modified,action:'withdraw',reason});await this.references(name);})));p.body.append(card);}
+      if(!data.references.length)p.body.append(C.notice('本次住院尚无可见的院端编号关联。'));
+      if(data.can_create){const system=C.field('医院来源系统名称'),value=C.field('原始就诊号'),note=C.field('实际来源及身份核对依据',{type:'textarea'}),request=uuid('ref');
+        p.body.append(system.wrap,value.wrap,note.wrap,C.button('登记待审核关联',()=>this.perform(async()=>{await C.api('rehab.encounter_reference_api.create_reference',{inpatient_record:name,reference_system:system.input.value,reference_value:value.input.value,source_note:note.input.value,request_id:request});await this.references(name);}),true));}
+      this.body.append(p.root);
     }
     async plan(name) {
       const C=this.C,data=await this.view('rehab.followup_api.get_plan',{name});this.data=data;this.body.replaceChildren();const d=data.plan,s=data.progress,p=C.panel(d.title,`${d.patient_name} · ${d.inpatient_record}`);
