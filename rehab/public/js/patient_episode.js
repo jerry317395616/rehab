@@ -40,7 +40,7 @@
    if(data.can_manage&&ep.status==='Active')actions.append(pc.button('关联业务记录',()=>this.add(ep),true),pc.button('结束诊疗过程',()=>this.close(ep)));
    actions.append(pc.button('查看操作记录',()=>this.history(ep)));
    box.body.append(actions);
-   if(data.can_manage&&ep.status==='Active')box.body.append(pc.el('p','pc-scope-note','结束前须处理待复核来源、关闭关联医嘱及未完成任务；已有完成治疗时须关联归档的末期评估和康复小结。'));
+   if(data.can_manage&&ep.status==='Active')box.body.append(pc.el('p','pc-scope-note','结束前须处理待复核来源及未完成任务；关联医嘱须已关闭、到期或完成全部计划次数。已有完成治疗时须关联归档的末期评估和康复小结。'));
    if(!data.links.length)box.body.append(pc.el('p','pc-no-tasks','尚无可见的关联记录。'));
    for(const link of data.links){
     const row=pc.el('article','pc-record'),top=pc.el('div','pc-record-top');

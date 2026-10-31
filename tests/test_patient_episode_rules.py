@@ -1,5 +1,5 @@
 import unittest
-from rehab.patient_episode_rules import active_key,compatibility,context,source_digest,source_identity
+from rehab.patient_episode_rules import active_key,compatibility,context,order_closeable,source_digest,source_identity
 from rehab.state import content_digest
 
 
@@ -45,6 +45,12 @@ class PatientEpisodeRulesTests(unittest.TestCase):
         value['clinical_notes']='tampered'
         with self.assertRaises(ValueError):source_identity('orders',value)
 
+    def test_cancelled_unsigned_draft_retains_context_but_signed_evidence_cannot_lose_digest(self):
+        order=self.order(status='Cancelled')
+        self.assertEqual(compatibility(self.episode(),source_identity('orders',order)),'Matched')
+        order['submitted_at']='2026-10-31 10:00:00'
+        with self.assertRaises(ValueError):source_identity('orders',order)
+
     def test_case_and_followup_context_are_not_inferred(self):
         common=dict(name='note',patient='patient',company='hospital')
         self.assertEqual(compatibility(self.episode(),source_identity('cases',{**common,'encounter_key':'all'})),'NeedsReview')
@@ -63,6 +69,16 @@ class PatientEpisodeRulesTests(unittest.TestCase):
         for value in ('all','pe:','other:visit','pe: visit','pe:visit\n'):
             with self.subTest(value=value),self.assertRaises(ValueError):context(value)
         with self.assertRaises(ValueError):source_identity('unknown',self.order())
+
+    def test_close_requires_orders_closed_expired_or_fully_executed(self):
+        base=dict(status='Authorized',end_date='2026-11-05',sessions_planned=3)
+        self.assertFalse(order_closeable(base,2,'2026-10-31'))
+        self.assertTrue(order_closeable(base,3,'2026-10-31'))
+        self.assertFalse(order_closeable(base,4,'2026-10-31'))
+        self.assertTrue(order_closeable({**base,'end_date':'2026-10-30'},2,'2026-10-31'))
+        self.assertFalse(order_closeable({**base,'end_date':'2026-10-31'},2,'2026-10-31'))
+        self.assertTrue(order_closeable({**base,'status':'Cancelled'},0,'2026-10-31'))
+        self.assertFalse(order_closeable({**base,'status':'Pending Review'},3,'2026-10-31'))
 
 
 if __name__=='__main__':unittest.main()

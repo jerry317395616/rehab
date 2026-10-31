@@ -5,6 +5,7 @@ change the lifecycle, signature, or clinical contents of any source document.
 """
 import hashlib
 import json
+from datetime import date
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -61,7 +62,9 @@ def source_identity(section,doc):
             schema=doc.get('content_schema') or 'rehab-order-v1'
             from rehab.state import CONTENT_SCHEMAS,content_digest
             if schema not in CONTENT_SCHEMAS:raise ValueError('来源医嘱的签署版本无效。')
-            if doc.get('status') not in (None,'','Draft') and (not doc.get('order_digest') or content_digest(doc)!=doc.get('order_digest')):
+            cancelled_draft=(doc.get('status')=='Cancelled' and not any(doc.get(k) for k in
+                ('order_digest','submitted_at','reviewed_by','reviewed_at','signature_verified','signature_provider','signature_reference','signed_by','signed_at')))
+            if doc.get('status') not in (None,'','Draft') and not cancelled_draft and (not doc.get('order_digest') or content_digest(doc)!=doc.get('order_digest')):
                 raise ValueError('来源医嘱与冻结内容不一致，请先核对。')
             if pe and schema!='rehab-order-v4':raise ValueError('历史签署版本未包含门诊关联，不能作为明确来源。')
             if ip and schema=='rehab-order-v1':raise ValueError('历史签署版本未包含住院关联，不能作为明确来源。')
@@ -100,3 +103,15 @@ def active_key(source):
     """One active episode association per actual document, independently of display labels."""
     payload=[source['doctype'],source['name']]
     return hashlib.sha256(json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+
+
+def order_closeable(order,completed,today):
+    """An authorized order must no longer allow additional treatment."""
+    if order.get('status') in ('Rejected','Cancelled'):return True
+    if order.get('status')!='Authorized':return False
+    try:
+        current=date.fromisoformat(str(today))
+        end=date.fromisoformat(str(order['end_date'])) if order.get('end_date') else None
+        planned=int(order.get('sessions_planned') or 0)
+    except (ValueError,TypeError,OverflowError):raise ValueError('医嘱有效期或计划次数无效，请先核对。') from None
+    return bool((end and end<current) or (planned>0 and completed==planned))
