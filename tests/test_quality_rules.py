@@ -1,5 +1,5 @@
 import unittest
-from rehab.quality_catalog import VARIABLES,METRICS,PDF_SHA
+from rehab.quality_catalog import VARIABLES,METRICS,PDF_SHA,PDF_URL,NHC_PDF_URL
 from rehab.quality_rules import normalize,calculate,frozen_definition
 from rehab.census_rules import summarize
 
@@ -39,6 +39,10 @@ class QualityTests(unittest.TestCase):
         c=content();c['end']='2026-09-01'
         with self.assertRaises(ValueError):normalize(c)
     def test_definition_pins_original(self):self.assertEqual(frozen_definition()['source_sha256'],PDF_SHA)
+    def test_national_original_is_a_separate_check_not_a_frozen_source_rewrite(self):
+        self.assertEqual(frozen_definition()['source_pdf'],PDF_URL)
+        self.assertNotEqual(NHC_PDF_URL,PDF_URL)
+        self.assertEqual(NHC_PDF_URL,'https://www.nhc.gov.cn/cms-search/downFiles/5953de87ca0c4a1ab921dc68af92c1f8.pdf')
     def test_census_deduplicates_patient_within_each_dimension(self):
         match=dict(state='Matched',risk='High',region='UpperLimb',disease_group='TEST')
         s=summarize([dict(state='Matched',department='TEST',matches=[match,match]),dict(state='Unknown',department='',matches=[])])

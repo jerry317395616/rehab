@@ -12,7 +12,7 @@ from rehab.protocol_api import checked,actor_lock,request_key,version
 from rehab.protocol_permissions import fields_allowed
 from rehab.screening_api import atomic
 from rehab.screening_rules import canonical,screening_operation,text
-from rehab.quality_catalog import VERSION,VARIABLES,METRICS,PDF_URL,PDF_SHA,SOURCE_PAGE,GOAL_URL,GOAL_SHA,GOAL_PAGE
+from rehab.quality_catalog import VERSION,VARIABLES,METRICS,PDF_URL,PDF_SHA,SOURCE_PAGE,NHC_PDF_URL,GOAL_URL,GOAL_SHA,GOAL_PAGE
 from rehab.quality_rules import REPORT,EVENT,CHECK,normalize,calculate,frozen_definition
 from rehab.quality_permissions import reader,writer,scope,permission
 
@@ -87,7 +87,7 @@ def get_options(company=None,department=None):
         for row in frappe.get_all('User',filters={'enabled':1,'user_type':'System User'},fields=['name','full_name'],limit_page_length=5000):
             if reviewer(row.name) and scope(company,department,row.name):people.append(row)
     return dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=500),reviewers=people,can_create=writer(),version=VERSION,
-        variables=VARIABLES,metrics=METRICS,source_page=SOURCE_PAGE,source_sha256=PDF_SHA,goal_page=GOAL_PAGE,data_mode='Hospital verified aggregates',regulatory_connection='Not Configured')
+        variables=VARIABLES,metrics=METRICS,source_page=SOURCE_PAGE,source_primary_pdf=NHC_PDF_URL,source_sha256=PDF_SHA,goal_page=GOAL_PAGE,data_mode='Hospital verified aggregates',regulatory_connection='Not Configured')
 
 
 @frappe.whitelist()
@@ -251,16 +251,20 @@ class FixedRedirect(urllib.request.HTTPRedirectHandler):
 def check_source(company,source):
     access()
     if not writer() or not _visible_link('Company',company):frappe.throw('仅质控维护人员可以比对来源。',frappe.PermissionError)
-    known={'national-2022':(PDF_URL,PDF_SHA),'goal-2026':(GOAL_URL,GOAL_SHA)}
-    if source not in known:frappe.throw('仅支持已登记的官方来源；不接收任意URL。')
+    known={'national-2022':(PDF_URL,PDF_SHA),'national-2022-nhc':(NHC_PDF_URL,PDF_SHA),'goal-2026':(GOAL_URL,GOAL_SHA)}
+    if not isinstance(source,str) or source not in known:frappe.throw('仅支持已登记的官方来源；不接收任意URL。')
     url,expected=known[source];status='Unavailable';observed='';note='来源暂不可用；未能确认该文件，也不能据此声称已获得最新版。'
     try:
         request=urllib.request.Request(url,headers={'User-Agent':'RehabQualitySourceCheck/1.0'})
-        with urllib.request.build_opener(FixedRedirect()).open(request,timeout=12) as response:data=response.read(8*1024*1024+1)
+        with urllib.request.build_opener(urllib.request.ProxyHandler({}),FixedRedirect()).open(request,timeout=12) as response:data=response.read(8*1024*1024+1)
         if not data.startswith(b'%PDF-') or len(data)>8*1024*1024:raise ValueError('Invalid source')
         observed=hashlib.sha256(data).hexdigest();status='Matched' if observed==expected else 'Changed'
         note='已比对登记文件；不代表已检索所有后续发布。' if status=='Matched' else '登记URL的内容已变化，须核对版本；不会自动替换临床公式。'
     except (urllib.error.URLError,ValueError,TimeoutError,OSError):pass
+    from rehab.knowledge_api import fresh_authority
+    with fresh_authority():
+        access()
+        if not writer() or not _visible_link('Company',company):frappe.throw('比对期间机构或质控维护权限已变化。',frappe.PermissionError)
     doc=save(frappe.get_doc(dict(doctype=CHECK,company=company,source=source,actor=frappe.session.user,checked_at=now_datetime(),status=status,expected_sha256=expected,observed_sha256=observed,note=note)))
     return dict(name=doc.name,source=source,status=status,checked_at=doc.checked_at,note=note,observed_sha256=observed)
 

@@ -5,6 +5,7 @@ No hospital figures, clinical defaults or claimed regulatory acceptance are seed
 """
 VERSION='CN-NHC-REH-2022-v1'
 SOURCE_PAGE='https://www.nhc.gov.cn/yzygj/c100068/202205/164e6556f6d34c33a3344fec9a2c5074.shtml'
+NHC_PDF_URL='https://www.nhc.gov.cn/cms-search/downFiles/5953de87ca0c4a1ab921dc68af92c1f8.pdf'
 PDF_URL='https://wjw.xinjiang.gov.cn/hfpc/ylzl/202205/109056f7f97a4a4e820dd2be44348605/files/2.%E5%BA%B7%E5%A4%8D%E5%8C%BB%E5%AD%A6%E4%B8%93%E4%B8%9A%E5%8C%BB%E7%96%97%E8%B4%A8%E9%87%8F%E6%8E%A7%E5%88%B6%E6%8C%87%E6%A0%87%EF%BC%882022%E5%B9%B4%E7%89%88%EF%BC%89.pdf'
 PDF_SHA='b0e48ecd382c73cc7360fe375c95fa7f4b3a84ff71fb7eea8b0916351e02877a'
 GOAL_PAGE='https://wsjk.ln.gov.cn/wsjk/zfxxgk/zc/gjjwj/2026031722341795803/index.shtml'
