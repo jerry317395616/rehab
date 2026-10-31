@@ -20,15 +20,20 @@ class AssessmentContextTests(unittest.TestCase):
                          admitted_datetime='2026-10-20 08:00:00', discharge_datetime=None)
         self.pe = Record(name='PE', patient='P', company='C', docstatus=0, encounter_date='2026-10-26')
         self.visible = True
+        self.roles = []
+        self.fields_visible = None
         f = types.ModuleType('frappe');f.PermissionError = PermissionError;f.DoesNotExistError = KeyError
         def throw(message, error=ValueError): raise error(message)
         f.throw = throw;f.get_doc = lambda dt, name: self.ip if dt == 'Inpatient Record' else self.pe
-        f.db = types.SimpleNamespace(get_value=lambda *args: 'IP')
+        f.db = types.SimpleNamespace(get_value=lambda *args: 'IP', escape=lambda value: "'"+value.replace("'","''")+"'")
+        f.session = types.SimpleNamespace(user='therapist')
+        f.get_roles = lambda user=None: self.roles
         u = types.ModuleType('frappe.utils');u.now_datetime = lambda: self.now
         u.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(value)
         u.getdate = lambda value: value.date() if isinstance(value, datetime) else datetime.fromisoformat(value).date()
         a = types.ModuleType('rehab.assessment_api');a._visible_link = lambda *args: self.visible
-        p = types.ModuleType('rehab.protocol_permissions');p.fields_allowed = lambda *args: self.visible
+        a._query_for = lambda *args: "select name from permitted" if self.visible else None
+        p = types.ModuleType('rehab.protocol_permissions');p.fields_allowed = lambda *args: self.visible if self.fields_visible is None else self.fields_visible(args[0])
         self.modules = {'frappe': f, 'frappe.utils': u, 'rehab.assessment_api': a, 'rehab.protocol_permissions': p}
         spec = importlib.util.spec_from_file_location('_assessment_context_test', Path(__file__).parents[1]/'rehab/assessment_context.py')
         self.rules = importlib.util.module_from_spec(spec)
@@ -66,6 +71,45 @@ class AssessmentContextTests(unittest.TestCase):
             self.assertTrue(self.rules.episode_access(self.task,'therapist'))
             self.visible=False;self.assertFalse(self.rules.episode_access(self.task,'therapist'))
             self.visible=True;self.ip.company='OTHER';self.assertFalse(self.rules.episode_access(self.task,'therapist'))
+
+    def test_assigned_therapist_sees_only_matching_source_context(self):
+        self.visible=False;self.fields_visible=lambda dt: dt=='Rehab Assessment Task'
+        self.roles=['Rehab Therapist'];self.task.update(assigned_to='therapist',assigned_role='Rehab Therapist')
+        with patch.dict(sys.modules,self.modules):
+            self.assertTrue(self.rules.episode_access(self.task,'therapist'))
+            self.assertFalse(self.rules.episode_access(self.task,'other'))
+            self.roles=[];self.assertFalse(self.rules.episode_access(self.task,'therapist'))
+            self.roles=['Rehab Therapist'];self.ip.company='OTHER'
+            self.assertFalse(self.rules.episode_access(self.task,'therapist'))
+            self.ip.company='C';self.ip.docstatus=2
+            self.assertFalse(self.rules.episode_access(self.task,'therapist'))
+
+    def test_projected_binding_only_for_selected_assignee_role(self):
+        self.visible=False;self.fields_visible=lambda dt: dt=='Rehab Assessment Task'
+        self.roles=['Rehab Nurse']
+        self.binding(user='nurse',assigned_role='Rehab Nurse')
+        with self.assertRaises(PermissionError):self.binding(user='nurse')
+        with self.assertRaises(PermissionError):self.binding(user='nurse',assigned_role='Rehab Therapist')
+        with self.assertRaises(ValueError):self.binding(user='nurse',assigned_role='Rehab Nurse',company='OTHER')
+
+    def test_projection_query_requires_assignee_and_current_role(self):
+        self.visible=False;self.fields_visible=lambda dt: dt=='Rehab Assessment Task'
+        self.roles=['Rehab Therapist']
+        with patch.dict(sys.modules,self.modules):
+            query=self.rules.episode_query('therapist')
+            self.assertIn("assigned_to='therapist'",query)
+            self.assertIn("assigned_role in ('Rehab Therapist')",query)
+            self.assertIn('episode_pe.patient=`tabRehab Assessment Task`.patient',query)
+            self.assertIn('episode_ip.docstatus!=2',query)
+            self.roles=[];self.assertNotIn("assigned_to='therapist'",self.rules.episode_query('therapist'))
+
+    def test_document_projection_cannot_use_another_assignee(self):
+        self.visible=False;self.fields_visible=lambda dt: dt=='Rehab Assessment Task'
+        self.roles=['Rehab Therapist'];self.task.update(assigned_to='therapist',assigned_role='Rehab Therapist')
+        with patch.dict(sys.modules,self.modules):
+            self.rules.validate_document(self.task,'save')
+            self.task.assigned_to='other'
+            with self.assertRaises(PermissionError):self.rules.validate_document(self.task,'save')
 
     def test_unbound_history_and_wrong_context(self):
         with patch.dict(sys.modules,self.modules):

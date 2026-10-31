@@ -60,11 +60,11 @@ def read_episode(name,lock=False):
     person=pc.patient_doc(doc.patient)
     if not _visible_link('Company',doc.company):deny()
     selected=visit(person,doc.encounter_key,doc.company)
-    # A minimally projected encounter from an assigned order grants access only
-    # to an episode that actually includes an order readable by this user.
+    # A projected visit grants access only through an active, verified source
+    # that the current user can actually read.
     if selected.get('source_access') is False:
-        names=frappe.get_all(LINK,filters={'episode':doc.name,'section':'orders','status':'Active'},pluck='name',limit_page_length=MAX+1)
-        if len(names)>MAX:frappe.throw('关联医嘱过多，请联系管理员核对。')
+        names=frappe.get_all(LINK,filters={'episode':doc.name,'section':['in',['orders','assessments']],'status':'Active'},pluck='name',limit_page_length=MAX+1)
+        if len(names)>MAX:frappe.throw('关联记录过多，请联系管理员核对。')
         verified=False
         for name in names:
             messages=list(getattr(frappe.local,'message_log',[]) or [])
@@ -75,7 +75,7 @@ def read_episode(name,lock=False):
                     link.source_digest!=source_digest(identity) or link.active_key!=active_key(identity)):
                     continue
                 if link.match_basis=='NeedsReview' and (not link.reviewed_by or link.reviewed_by==link.created_by):continue
-                _,actual=source('orders',link.source_name)
+                _,actual=source(link.section,link.source_name)
                 if source_digest(actual)!=link.source_digest:continue
                 if compatibility(public(doc,('patient','company','encounter_key')),actual)!=link.match_basis:continue
                 verified=True;break

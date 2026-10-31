@@ -316,7 +316,7 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
     for assignment in normalized:
         _assignee(assignment["assignee"], assignment["role"], patient, company)
         validate_binding(patient, company, care_setting, inpatient_record, patient_encounter,
-                         user=assignment['assignee'], assigning=True)
+                         user=assignment['assignee'], assigning=True, assigned_role=assignment['role'])
         from rehab.assessment_profile_sources import source,resolved_snapshot
         template = source(assignment["template"],lock=True)
         snapshot = _rule(resolved_snapshot, template)

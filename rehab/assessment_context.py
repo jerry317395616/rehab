@@ -7,8 +7,15 @@ INPATIENT_FIELDS = {'patient', 'company', 'status', 'admitted_datetime', 'discha
 ENCOUNTER_FIELDS = {'patient', 'company', 'encounter_date'}
 
 
+def assigned_projection(doc, user):
+    """Only the currently assigned therapist or nurse can use task context."""
+    role = doc.get('assigned_role')
+    return bool(doc.get('assigned_to') == user and role in ('Rehab Therapist', 'Rehab Nurse')
+                and role in frappe.get_roles(user))
+
+
 def episode_access(doc, user=None):
-    """Bound tasks never disclose an episode after native access is revoked."""
+    """Verify native access or the assigned worker's minimal task context."""
     from rehab.assessment_api import _visible_link
     from rehab.protocol_permissions import fields_allowed
     user = user or frappe.session.user
@@ -21,7 +28,10 @@ def episode_access(doc, user=None):
         return False
     dt, name, required, allowed_care = (('Inpatient Record', inpatient, INPATIENT_FIELDS, ('Inpatient','Bedside'))
         if inpatient else ('Patient Encounter', encounter, ENCOUNTER_FIELDS, ('Outpatient',)))
-    if doc.get('care_setting') not in allowed_care or not fields_allowed(dt, required, user) or not _visible_link(dt, name, user):
+    if doc.get('care_setting') not in allowed_care:
+        return False
+    native = fields_allowed(dt, required, user) and _visible_link(dt, name, user)
+    if not native and not assigned_projection(doc, user):
         return False
     try:
         record = frappe.get_doc(dt, name)
@@ -39,23 +49,26 @@ def episode_query(user):
     if not fields_allowed('Rehab Assessment Task', {'inpatient_record','patient_encounter','care_setting'}, user):
         return f"({ip}='' and {pe}='')"
     parts=[]
+    projected_roles = sorted(set(frappe.get_roles(user)).intersection(('Rehab Therapist', 'Rehab Nurse')))
+    projection = '1=0'
+    if projected_roles:
+        roles = ','.join(frappe.db.escape(role) for role in projected_roles)
+        projection = f"({task}.assigned_to={frappe.db.escape(user)} and {task}.assigned_role in ({roles}))"
     for field,dt,required,care,alias in ((ip,'Inpatient Record',INPATIENT_FIELDS,"('Inpatient','Bedside')",'episode_ip'),
                                          (pe,'Patient Encounter',ENCOUNTER_FIELDS,"('Outpatient')",'episode_pe')):
         try:
             scope = _query_for(dt,user) if fields_allowed(dt,required,user) else None
         except frappe.PermissionError:
             scope = None
-        if scope:
-            parts.append(f"({field}='' or ({task}.care_setting in {care} and exists (select 1 from `tab{dt}` {alias} "
-                         f"where {alias}.name={field} and {alias}.name in ({scope}) and {alias}.patient={task}.patient "
-                         f"and {alias}.company={task}.company and {alias}.docstatus!=2)))")
-        else:
-            parts.append(f"{field}=''")
+        native = f"{alias}.name in ({scope})" if scope else '1=0'
+        parts.append(f"({field}='' or ({task}.care_setting in {care} and exists (select 1 from `tab{dt}` {alias} "
+                     f"where {alias}.name={field} and ({native} or {projection}) and {alias}.patient={task}.patient "
+                     f"and {alias}.company={task}.company and {alias}.docstatus!=2)))")
     return '('+' and '.join(parts)+f" and ({ip}='' or {pe}=''))"
 
 
 def validate_binding(patient, company, care_setting, inpatient_record=None, patient_encounter=None,
-                     user=None, assigning=False):
+                     user=None, assigning=False, assigned_role=None):
     from rehab.assessment_api import _visible_link
     from rehab.protocol_permissions import fields_allowed
 
@@ -65,7 +78,11 @@ def validate_binding(patient, company, care_setting, inpatient_record=None, pati
         if not value:
             continue
         required = INPATIENT_FIELDS if dt == 'Inpatient Record' else ENCOUNTER_FIELDS
-        if not _visible_link(dt, value, user) or not fields_allowed(dt, required, user):
+        native = _visible_link(dt, value, user) and fields_allowed(dt, required, user)
+        projected = bool(user and assigned_role in ('Rehab Therapist', 'Rehab Nurse')
+                         and assigned_role in frappe.get_roles(user)
+                         and fields_allowed('Rehab Assessment Task', {'inpatient_record','patient_encounter','care_setting'}, user))
+        if not native and not projected:
             frappe.throw('您或指定执行人没有关联就诊的读取权限。', frappe.PermissionError)
         record = frappe.get_doc(dt, value)
         if record.patient != patient or record.company != company or record.docstatus == 2:
@@ -112,6 +129,8 @@ def validate_document(doc, operation):
     if doc.get('context_schema') not in (None, '', SCHEMA):
         frappe.throw('评估就诊信息版本无效。')
     if operation in ('assign', 'save', 'submit'):
+        user = frappe.session.user
+        role = doc.get('assigned_role') if doc.get('assigned_to') == user else None
         validate_binding(doc.patient, doc.company, doc.care_setting, doc.get('inpatient_record'),
-                         doc.get('patient_encounter'), assigning=operation == 'assign')
+                         doc.get('patient_encounter'), user=user, assigning=operation == 'assign', assigned_role=role)
         validate_time(doc, require=operation == 'submit' and doc.get('context_schema') == SCHEMA)

@@ -172,6 +172,17 @@ def encounter_context(person, selection='current'):
                 options.append(dict(key=key,name=r.patient_encounter,kind='Patient Encounter',company=r.company,
                     department=None,starts_at='',primary_practitioner=None,source_access=False,label='医嘱关联门诊 · '+r.patient_encounter))
                 known.add(key)
+    # Assessment assignees receive only identifiers already on a visible task.
+    task_fields={'patient','company','inpatient_record','patient_encounter','care_setting'}
+    if allowed('Rehab Assessment Task',task_fields):
+        known={r['key'] for r in options}
+        for r in visible_rows('Rehab Assessment Task',{'patient':person.name},fields=['company','inpatient_record','patient_encounter']):
+            for field,prefix,kind,label in (('inpatient_record','ip:','Inpatient Record','评估关联住院'),('patient_encounter','pe:','Patient Encounter','评估关联门诊')):
+                name=r.get(field)
+                if not name or prefix+name in known:continue
+                options.append(dict(key=prefix+name,name=name,kind=kind,company=r.company,department=None,status=None,
+                    starts_at='',ends_at='',primary_practitioner=None,source_access=False,label=label+' · '+name))
+                known.add(prefix+name)
     if selection=='current':
         selected=next((r for r in options if r['kind']=='Inpatient Record' and r['name']==current and r['status'] in ('Admitted','Discharge Scheduled')),None)
     elif selection!='all':
@@ -179,7 +190,7 @@ def encounter_context(person, selection='current'):
         if not selected:frappe.throw('就诊记录不存在或不在当前患者的授权范围内。',frappe.PermissionError)
     if selected:
         selected=dict(selected)
-        if selected['kind']=='Inpatient Record':selected['bed']=current_admission(person.name,selected['company'],selected['name'])
+        if selected['kind']=='Inpatient Record' and selected.get('source_access',True):selected['bed']=current_admission(person.name,selected['company'],selected['name'])
         else:selected['bed']=None
         practitioner=selected.pop('primary_practitioner',None)
         selected['practitioner_name']=None
