@@ -5,19 +5,26 @@ from rehab.quality_case_rules import CLASSIFICATIONS,FACTS,TIMES,ASSESSMENTS,sta
 
 BATCH='Rehab Quality Case Batch'
 
+def admission_names(value):
+    if isinstance(value,str):value=json.loads(value)
+    if not isinstance(value,list) or not 1<=len(value)<=20:raise ValueError('每批须明确选择1至20次实际住院。')
+    result=[text(n,'实际住院编号',140) for n in value]
+    if len(result)!=len(set(result)):raise ValueError('实际住院编号不能重复。')
+    return sorted(result)
+
 def parameters(value):
     if isinstance(value,str):value=json.loads(value)
     if not isinstance(value,dict) or value.get('schema') not in ('rehab-quality-case-batch-v1','rehab-quality-case-batch-v2'):raise ValueError('批量采集参数无效。')
     v2=value['schema']=='rehab-quality-case-batch-v2'
     if set(value)!=({'schema','admissions','diagnosis_map','scale_maps','note'}|({'first_sources'} if v2 else set())):raise ValueError('批量采集参数无效。')
     admissions=value['admissions'];maps=value['scale_maps']
-    if not isinstance(admissions,list) or not 1<=len(admissions)<=20:raise ValueError('每批须明确选择1至20次实际住院。')
+    admissions=admission_names(admissions)
     if not isinstance(maps,list) or len(maps)>8:raise ValueError('每批最多选择8份量表映射。')
     def names(rows,label):
         result=[text(n,label,140) for n in rows]
         if len(result)!=len(set(result)):raise ValueError(label+'不能重复。')
         return sorted(result)
-    out=dict(schema=value['schema'],admissions=names(admissions,'实际住院编号'),diagnosis_map=text(value['diagnosis_map'],'病种映射版本',140,required=False),scale_maps=names(maps,'量表映射版本'),note=text(value['note'],'采集范围及临床核对说明',2000))
+    out=dict(schema=value['schema'],admissions=admissions,diagnosis_map=text(value['diagnosis_map'],'病种映射版本',140,required=False),scale_maps=names(maps,'量表映射版本'),note=text(value['note'],'采集范围及临床核对说明',2000))
     if v2:
         sources=value['first_sources']
         if not isinstance(sources,list) or len(sources)>len(out['admissions']):raise ValueError('每次住院最多选择一条首次诊疗时间依据。')

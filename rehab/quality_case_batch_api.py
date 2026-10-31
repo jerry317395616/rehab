@@ -8,7 +8,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.quality_permissions import reader,writer,scope
 from rehab.quality_case_sources import episode,capture
 from rehab.quality_case_rules import CASE
-from rehab.quality_case_batch_rules import BATCH,parameters,blank,extract_scales,references
+from rehab.quality_case_batch_rules import BATCH,parameters,blank,extract_scales,references,admission_names
 from rehab.screening_api import atomic
 from rehab.screening_rules import canonical,screening_operation
 from rehab.knowledge_rules import text
@@ -20,6 +20,32 @@ PUBLIC=['name','company','actor','creation','created_count','skipped_count','pre
 def access(company=None,write=False):
     if not reader() or write and not writer() or company and not _visible_link('Company',company):frappe.throw('无权读取或建立本机构病例采集批次。',frappe.PermissionError)
     if not fields_allowed(BATCH,FIELDS):frappe.throw('缺少采集批次字段权限。',frappe.PermissionError)
+
+@frappe.whitelist(methods=['POST'])
+def inspect_clinical_events(company,admissions):
+    """Read a bounded complete batch twice; never select a clinical source."""
+    from rehab.knowledge_api import fresh_authority
+    from rehab.quality_event_sources import candidates
+    company=checked(text,company,'机构',140);names=checked(admission_names,admissions)
+    def collect():
+        access(company,True);out=[];count=0
+        for name in names:
+            admission=episode(name)
+            if admission['company']!=company or not scope(company,admission['department']):
+                frappe.throw('住院患者超出本机构或科室权限。',frappe.PermissionError)
+            value=candidates(name);count+=len(value['rows'])
+            if count>2000:frappe.throw('本批实际诊疗来源超过2000项，请减少住院记录后重新查询。')
+            out.append(dict(admission=name,rows=value['rows'],sources=value['sources'],as_of=value['as_of'],note=value['note']))
+        return out
+    result=collect()
+    # A long batch cannot reuse a revoked permission or return a stale source
+    # projection merely because its first transaction still sees an old snapshot.
+    def projection(rows):return [dict(admission=r['admission'],rows=r['rows'],sources=r['sources']) for r in rows]
+    with fresh_authority():
+        current=collect()
+        if digest(projection(result))!=digest(projection(current)):
+            frappe.throw('查询期间实际来源或权限已变化，请重新查询。')
+    return dict(results=current,note='仅供逐项核对，不自动选择来源、认定全院首次诊疗或建立病例。')
 
 
 def existing(admission):

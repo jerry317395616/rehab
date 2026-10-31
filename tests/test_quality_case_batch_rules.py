@@ -1,5 +1,5 @@
 import copy,unittest
-from rehab.quality_case_batch_rules import parameters,blank,extract_scales,references
+from rehab.quality_case_batch_rules import parameters,blank,extract_scales,references,admission_names
 from rehab.quality_case_rules import normalize,result
 
 
@@ -8,6 +8,11 @@ def source(purposes=('ADL','Motor')):return dict(name='M',version='TEST-v1',defi
 def row(name,stage,time):return dict(name=name,stage=stage,observed_at=time,score=0)
 
 class CaseBatchRulesTests(unittest.TestCase):
+    def test_event_batch_admission_names_are_explicit_unique_and_bounded(self):
+        self.assertEqual(admission_names('["I2","I1"]'),['I1','I2'])
+        for invalid in (None,{},[],['I','I'],[''] ,['I'+str(i) for i in range(21)],'[invalid]'):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):admission_names(invalid)
+
     def test_closed_sorted_parameters_and_bounds(self):
         self.assertEqual(parameters(params())['admissions'],['I1','I2'])
         for admissions in ([],['I']*2,['I'+str(i) for i in range(21)]):
