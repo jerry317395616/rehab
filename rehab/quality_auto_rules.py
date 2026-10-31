@@ -1,7 +1,7 @@
 """Bounded task list for unreviewed public PDF extraction."""
 from rehab.quality_notice_rules import notice_url as xinjiang_notice_url, safe_title
 from rehab.quality_sx_notice_rules import notice_url as shaanxi_notice_url,section_of
-from rehab.quality_national_notice_rules import notice_url as national_notice_url
+from rehab.quality_national_notice_rules import notice_url as national_notice_url,REGISTERED_REFERENCES
 from rehab.quality_discovery_rules import SX_SECTIONS
 from rehab.quality_discovery_rules import source_url
 from urllib.parse import urlsplit
@@ -17,9 +17,15 @@ def notice_url(value):
         try:return shaanxi_notice_url(value)
         except ValueError:return national_notice_url(value)
 
-def initial(notices,source_incomplete=False):
+def initial(notices,source_incomplete=False,registered_references=None):
     if not isinstance(notices,list) or len(notices)>MAX_NOTICES:raise ValueError('观察通知范围过大。')
     tasks=[];seen=set()
+    refs=[] if registered_references is None else registered_references
+    if not isinstance(refs,list) or len(refs)>len(REGISTERED_REFERENCES):raise ValueError('登记参考附件范围无效。')
+    for row in refs:
+        if not isinstance(row,dict) or row not in REGISTERED_REFERENCES or row['url'] in seen:raise ValueError('登记参考附件无效或重复。')
+        url=source_url(row['url']);parent=national_notice_url(row['notice']);title=safe_title(row['title'])
+        seen.add(url);tasks.append(dict(kind='PDF',url=url,title=title,status='Pending',attempts=0,error='',evidence='',notice=parent,origin='Registered Reference'))
     for row in notices:
         url=notice_url(row['url']);title=safe_title(row['title'])
         if not title or url in seen:raise ValueError('观察通知不完整或重复。')

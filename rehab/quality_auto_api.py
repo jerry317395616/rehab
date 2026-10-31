@@ -54,7 +54,8 @@ def ensure_batch():
         from rehab.quality_sx_watch_api import verified as verify_regional
         run,value=verify_regional(row.name);binding={'regional_watch_run':run.name}
     else:run,value=verify_run(row.name);binding={'watch_run':run.name}
-    state=initial(value['notices'],row.source=='national' and run.status!='Completed')
+    refs=value.get('registered_references',[]) if row.source=='national' else []
+    state=initial(value['notices'],row.source=='national' and run.status!='Completed',refs)
     with screening_operation('quality_auto'):
         doc=frappe.get_doc(dict(doctype=BATCH,**binding,status='Queued' if state['tasks'] else final_status(state),
                                 state_json=canonical(state),state_digest=digest(state))).insert(ignore_permissions=True)

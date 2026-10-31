@@ -9,7 +9,7 @@ from rehab.assessment_rules import digest
 from rehab.knowledge_api import fresh_authority
 from rehab.protocol_api import checked
 from rehab.quality_discovery_api import check_company,fetch_notice
-from rehab.quality_national_notice_rules import SCHEMA,PAGES,listing_url,notices,notice_url,attachments,consolidate,compare
+from rehab.quality_national_notice_rules import SCHEMA,PAGES,REGISTERED_REFERENCES,listing_url,notices,notice_url,attachments,consolidate,compare
 from rehab.screening_rules import canonical,screening_operation,text
 
 RUN='Rehab Quality National Watch Run'
@@ -56,7 +56,7 @@ def scan():
                 prior,old=latest_complete()
                 if prior:previous=prior.name;changes=compare(old['notices'],current)
             except (ValueError,KeyError,TypeError,frappe.ValidationError):failures.append(dict(section='Baseline',page=0,reason='BaselineIntegrity'))
-        value=dict(schema=SCHEMA,pages=[dict(section=s,page=p) for s,p in PAGES],completed_pages=[dict(section=s,page=p) for s,p,_ in pages],failed_pages=failures,notices=current,previous=previous,changes=changes)
+        value=dict(schema=SCHEMA,pages=[dict(section=s,page=p) for s,p in PAGES],completed_pages=[dict(section=s,page=p) for s,p,_ in pages],failed_pages=failures,notices=current,previous=previous,changes=changes,registered_references=[dict(r) for r in REGISTERED_REFERENCES])
         with screening_operation('quality_national_watch'):
             frappe.get_doc(dict(doctype=RUN,started_at=started,finished_at=now_datetime(),status='Partial' if failures else 'Completed',content_json=canonical(value),content_digest=digest(value))).insert(ignore_permissions=True)
         frappe.db.commit()

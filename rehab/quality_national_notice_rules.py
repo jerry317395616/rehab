@@ -3,11 +3,15 @@ import re
 from urllib.parse import urljoin,urlsplit
 from rehab.quality_discovery_rules import BASE,source_url
 from rehab.quality_notice_rules import parse_links,safe_title
+from rehab.quality_catalog import NHC_PDF_URL,SOURCE_PAGE
 
 SCHEMA='rehab-quality-national-watch-v1'
 PAGES=(('Regulations',1),('Regulations',2),('Regulations',3),('Medical Policy',1))
 MAX_NOTICES=300
 TERMS=('康复','医疗质量','质量控制','质控','质量安全','医院评审')
+# A fixed, verified reference, not a claim that the latest national standard
+# has been discovered. New observations freeze this allowlist independently.
+REGISTERED_REFERENCES=({'url':NHC_PDF_URL,'title':'2022康复质控指标国家原件（登记参考）','notice':SOURCE_PAGE},)
 
 def listing_url(section,page):
     if (section,page) not in PAGES or isinstance(page,bool):raise ValueError('国家公开栏目范围无效。')
