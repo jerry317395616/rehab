@@ -185,8 +185,10 @@ def list_episodes(patient,encounter='all'):
     if len(names)>MAX:frappe.throw('诊疗过程过多，请选择具体就诊范围。')
     result=[]
     for name in names:
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:doc,_,_=read_episode(name);result.append(public(doc,PUBLIC_EPISODE))
-        except frappe.PermissionError:continue
+        except frappe.PermissionError:
+            frappe.local.message_log=messages;continue
     return dict(episodes=result,can_manage=manage())
 
 
@@ -197,6 +199,7 @@ def get_episode(name):
     if len(names)>MAX:frappe.throw('来源关联过多，请联系管理员核对。')
     links=[]
     for name in names:
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:
             item,_,current=read_link(name,doc,allow_stale=True)
             fields=PUBLIC_LINK if manage() else tuple(x for x in PUBLIC_LINK if x not in ('evidence','review_note','withdraw_note'))
@@ -206,7 +209,8 @@ def get_episode(name):
                 if item.section=='cases':title='病例沟通' if actual.get('kind')=='Discussion' else '康复小结'
                 else:title=actual.get('therapy_type') or actual.get('template_name_snapshot') or actual.get('assessment_template') or actual.get('title')
             links.append({**public(item,fields),'source_current':current,'source_title':title})
-        except frappe.PermissionError:continue
+        except frappe.PermissionError:
+            frappe.local.message_log=messages;continue
     reference=checked(context,doc.encounter_key)
     return dict(episode=public(doc,PUBLIC_EPISODE),links=links,
         can_manage=bool(manage() and _visible_link(reference['kind'],reference['name'])))
@@ -221,8 +225,10 @@ def get_history(name):
     rows=[]
     for event in events:
         if event.episode_link:
+            messages=list(getattr(frappe.local,'message_log',[]) or [])
             try:read_link(event.episode_link,parent,allow_stale=True)
-            except frappe.PermissionError:continue
+            except frappe.PermissionError:
+                frappe.local.message_log=messages;continue
         rows.append(dict(action=event.action,actor=event.actor,event_time=str(event.event_time),reason=event.reason if manage() else None))
     return dict(rows=rows)
 

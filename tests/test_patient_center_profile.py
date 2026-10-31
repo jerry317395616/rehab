@@ -144,13 +144,14 @@ class PatientProfileTests(unittest.TestCase):
     def test_timeline_case_notes_require_existing_participant_and_history_checks(self):
         import rehab
         module = self.load_module()
-        fake = types.SimpleNamespace(PermissionError=PermissionError,
+        fake = types.SimpleNamespace(PermissionError=PermissionError,local=types.SimpleNamespace(message_log=['existing']),
             get_all=lambda *args, **kwargs: ['visible', 'private'])
         module.frappe = fake
         cases = types.ModuleType('rehab.case_note_api')
         cases.NOTE = 'Rehab Case Note'
         def read(name):
             if name == 'private':
+                fake.local.message_log.append('denied')
                 raise PermissionError()
             return types.SimpleNamespace(name=name, encounter_key='ip:stay', kind='Summary'), None, None, None
         cases.read = read
@@ -162,6 +163,7 @@ class PatientProfileTests(unittest.TestCase):
         self.assertEqual(result[0]['name'], 'visible')
         self.assertNotIn('private clinical text', str(result))
         self.assertNotIn('private', str(result))
+        self.assertEqual(fake.local.message_log,['existing'])
 
 
 if __name__ == '__main__':

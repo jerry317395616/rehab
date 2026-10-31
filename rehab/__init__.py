@@ -1,4 +1,4 @@
 """Hospital rehabilitation extensions."""
 
-__version__ = "0.154.1"
+__version__ = "0.154.2"
 

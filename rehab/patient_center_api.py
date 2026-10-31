@@ -327,10 +327,12 @@ def timeline_cases(person,selected,episode=None):
     if len(names)>500:frappe.throw('病例记录较多，请选择具体就诊范围后查看时间线。')
     items=[]
     for name in names:
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:
             doc,_,_,_=cases.read(name)
             history=cases.get_history(name)
         except frappe.PermissionError:
+            frappe.local.message_log=messages
             continue
         for event in history['rows']:
             if len(items)>=MAX_CANDIDATES:frappe.throw('诊疗事件较多，请选择具体就诊范围。')

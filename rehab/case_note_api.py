@@ -198,8 +198,10 @@ def get_notes(patient,encounter='all',page_number=1,episode=None):
     if len(names)>1000:frappe.throw('病例记录过多，请选择具体就诊范围。')
     visible=[]
     for name in names:
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:doc,person,selected,payload=read(name);visible.append(result(doc,person,selected,payload))
-        except frappe.PermissionError:continue
+        except frappe.PermissionError:
+            frappe.local.message_log=messages;continue
     return dict(rows=visible[(p-1)*20:p*20],page=p,has_more=len(visible)>p*20,can_write=can_write(),warning=WARNING)
 
 @frappe.whitelist(methods=['POST'])
@@ -216,9 +218,11 @@ def get_history(name):
         snap=json.loads(row.snapshot_json);v=checked(parse,snap['payload'])
         if digest(snap)!=row.snapshot_digest:deny()
         if not (is_manager() or 'Rehab Auditor' in frappe.get_roles() or frappe.session.user in v['participants']):continue
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
         try:
             for item in v['sources']:source(person,selected,doc.company,item)
-        except frappe.PermissionError:continue
+        except frappe.PermissionError:
+            frappe.local.message_log=messages;continue
         out.append(dict(actor=row.actor,action=row.action,event_time=str(row.event_time),revision=row.revision,status=snap['status'],payload=v))
     return dict(rows=out,warning=WARNING)
 
