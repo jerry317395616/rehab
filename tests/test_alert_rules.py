@@ -8,6 +8,18 @@ def rule(kind='AssessmentOverdue', **changes):
 
 
 class AlertRulesTests(unittest.TestCase):
+    def test_screening_review_requires_actual_current_event_and_deadline(self):
+        p=normalize(rule('ScreeningReviewOverdue',threshold=10,recipient_mode='Assignee'))
+        source={'status':'New','review_requested_at':'2026-10-25 09:50:00','review_cycle':'event-a','docstatus':0}
+        self.assertFalse(matches(p,source,'2026-10-25 09:59:59'))
+        self.assertTrue(matches(p,source,'2026-10-25 10:00:00'))
+        for change in ({'status':'Confirmed'},{'status':'Dismissed'},{'status':'Assigned'}, {'review_cycle':None},{'review_requested_at':None},{'docstatus':2}):
+            self.assertFalse(matches(p,source|change,'2026-10-25 10:00:00'))
+        self.assertIsNone(overdue_window(p,datetime(2026,10,25,10)))
+        facts={'source_time':source['review_requested_at'],'review_cycle':'event-a'}
+        self.assertTrue(same_occurrence('ScreeningReviewOverdue',facts,source))
+        self.assertFalse(same_occurrence('ScreeningReviewOverdue',facts,source|{'review_cycle':'event-b'}))
+        self.assertFalse(same_occurrence('ScreeningReviewOverdue',facts,source|{'review_requested_at':'2026-10-25 09:51:00'}))
     def test_quality_source_change_requires_verified_case_and_explicit_fact(self):
         policy=normalize(rule('QualityCaseSourceStale'))
         self.assertIsNone(overdue_window(policy,datetime(2026,10,25,10)))

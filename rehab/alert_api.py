@@ -14,8 +14,8 @@ from frappe.realtime import get_user_room
 from redis.exceptions import LockError
 from frappe.utils import now_datetime, get_datetime
 from rehab.alert_permissions import RULE, ALERT, EVENT, permission
-from rehab.alert_rules import SOURCES, REVIEW_CYCLE_KINDS, alert_operation, canonical, normalize, matches, overdue_window, escalation_due, delivery_recipient_allowed, same_occurrence
-from rehab.alert_sources import eligible, fields_allowed, identity, visible
+from rehab.alert_rules import SOURCES, REVIEW_CYCLE_KINDS, CYCLE_KINDS, alert_operation, canonical, normalize, matches, overdue_window, escalation_due, delivery_recipient_allowed, same_occurrence
+from rehab.alert_sources import eligible, fields_allowed, identity, visible, latest_screening_event
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
 from rehab.care_catalog import check_version
@@ -31,7 +31,7 @@ QUALITY_SOURCE_BATCH = 10
 
 
 def batch_size(kind):
-    return QUALITY_SOURCE_BATCH if kind=='QualityCaseSourceStale' else BATCH
+    return QUALITY_SOURCE_BATCH if kind in ('QualityCaseSourceStale','ScreeningReviewOverdue') else BATCH
 
 
 def deny(message='您没有该预警或规则的操作权限。'):
@@ -125,7 +125,7 @@ def notify(recipient):
 
 
 def recipients(rule, rules, source):
-    assignee = source.get('clinical_reviewer') if rules['kind']=='OrderReviewOverdue' else source.get('reviewer') if rules['kind'] in REVIEW_CYCLE_KINDS else source.get('assigned_to')
+    assignee = source.get('recipient') if rules['kind']=='ScreeningReviewOverdue' else source.get('clinical_reviewer') if rules['kind']=='OrderReviewOverdue' else source.get('reviewer') if rules['kind'] in REVIEW_CYCLE_KINDS else source.get('assigned_to')
     users = [rule.created_by] if rules['recipient_mode'] == 'Self' else ([assignee] if rules['recipient_mode'] == 'Assignee' else rules['recipients'])
     if rules['recipient_mode']=='Assignee' and rules['kind']=='OrderReviewOverdue':
         users=[u for u in users if u and (u=='Administrator' or 'Rehab Clinical Reviewer' in frappe.get_roles(u))]
@@ -133,6 +133,14 @@ def recipients(rule, rules, source):
         from rehab.knowledge_permissions import reviewer
         users=[u for u in users if u and reviewer(u)]
     return [user for user in users if user and visible(rules['kind'], source.name, user)]
+
+
+def source_facts(source):
+    facts=source.as_dict()
+    if source.doctype=='Rehab Screening Case':
+        # Frappe intentionally excludes non-schema attributes from as_dict().
+        facts.update(review_requested_at=source.get('review_requested_at'),review_cycle=source.get('review_cycle'))
+    return facts
 
 
 def scoped(rule, rules, source, at):
@@ -144,6 +152,14 @@ def scoped(rule, rules, source, at):
     if rules['kind'] == 'FollowupOverdue' and frappe.db.get_value('Rehab Followup Plan', source.followup_plan, 'status') != 'Active':
         return False
     facts=source.as_dict()
+    if rules['kind']=='ScreeningReviewOverdue':
+        event=latest_screening_event(source.name)
+        if not event or event.rule!=source.rule or not event.event_time:
+            frappe.throw('筛查待复核事件不完整，请核对来源记录。')
+        # Runtime-only projection of the actual immutable event; never saved to
+        # the screening document or reconstructed from its last modification.
+        source.review_requested_at=event.event_time;source.review_cycle=event.name
+        facts=source_facts(source)
     if rules['kind']=='QualityCaseSourceStale':
         if source.status!='Verified':return False
         from rehab.quality_case_api import current
@@ -158,7 +174,7 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
     since = at - timedelta(days=rules['lookback_days'])
     # A source may change long after its case was verified. A review timestamp
     # cannot bound when the later change happened; scan all visible verified cases.
-    filters = {'company': rule.company} if kind=='QualityCaseSourceStale' else {'company': rule.company, timefield: ['>=', since.date() if unit == 'days' else since]}
+    filters = {'company': rule.company} if kind in ('QualityCaseSourceStale','ScreeningReviewOverdue') else {'company': rule.company, timefield: ['>=', since.date() if unit == 'days' else since]}
     if rules['department']:
         department_field = 'medical_department' if kind == 'PreDischarge' else 'clinical_department' if dt == 'Rehab Order' else 'department'
         if frappe.get_meta(dt).has_field(department_field):
@@ -170,6 +186,8 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
         upper_day = (at + timedelta(days=rules['threshold'])).date()
         filters[timefield] = ['between', [at.date(), str(upper_day) + ' 23:59:59.999999']]
         filters['status'] = 'Admitted'
+    elif kind=='ScreeningReviewOverdue':
+        filters['status']='New'
     elif kind=='QualityCaseSourceStale':
         filters['status']='Verified'
     elif kind in ('ClinicalAdverse', 'EvaluationAdverse', 'FollowupAction'):
@@ -189,6 +207,12 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
         filters['name'] = ['>', cursor]
     names = frappe.get_list(dt, filters=filters, fields=['name'], order_by='name asc', limit_page_length=limit)
     return [frappe.get_doc(dt, item.name) for item in names]
+
+
+def within_discovery_window(rules,source,at):
+    # Screening event time is derived after permission checks, not a DB field.
+    return (rules['kind']!='ScreeningReviewOverdue' or
+            bool(source.get('review_requested_at') and get_datetime(source.review_requested_at)>=at-timedelta(days=rules['lookback_days'])))
 
 
 @frappe.whitelist()
@@ -251,7 +275,7 @@ def preview(company, rules):
     at = now_datetime(); limit=batch_size(rules['kind']); sources = candidates(current, rules, at,limit=limit)
     hits = []
     for source in sources:
-        if scoped(current, rules, source, at):
+        if scoped(current, rules, source, at) and within_discovery_window(rules,source,at):
             users = recipients(current, rules, source)
             hits.append({'source_doctype': source.doctype, 'source_name': source.name, **identity(source), 'recipients': users})
     return {'hits': hits, 'checked': len(sources), 'batch_limit': limit, 'more_candidates_possible': len(sources) == limit,
@@ -322,7 +346,7 @@ def detect(rule, rules, source, at):
             continue
         timefield = SOURCES[rules['kind']][1]
         facts = {'status': source.review_status if rules['kind']=='QualityDatasetReviewOverdue' else source.status, 'time_field': timefield, 'source_time': '' if rules['kind']=='QualityCaseSourceStale' else str(source.get(timefield) or ''), 'detected_at': str(at)}
-        if rules['kind'] in REVIEW_CYCLE_KINDS:facts['review_cycle']=source.review_cycle
+        if rules['kind'] in CYCLE_KINDS:facts['review_cycle']=source.review_cycle
         doc = save(frappe.get_doc(dict(doctype=ALERT, rule=rule.name, family=rule.family, kind=rules['kind'], **identity(source),
             source_doctype=source.doctype, source_name=source.name, recipient=user, priority=rules['priority'], status='Open', detected_at=at,
             facts_json=canonical(facts), rule_snapshot=rule.rule_json, rule_digest=rule.rule_digest, active_key=key, in_app_status='Created')), 'detect')
@@ -346,7 +370,7 @@ def escalate(rule, rules, parent, source, at):
         facts={'status':source.review_status if parent.kind=='QualityDatasetReviewOverdue' else source.status,'time_field':SOURCES[parent.kind][1],
                'source_time':'' if parent.kind=='QualityCaseSourceStale' else str(source.get(SOURCES[parent.kind][1]) or ''),'detected_at':str(at),
                'escalation':True,'unconfirmed_after_minutes':rules['escalation']['after_minutes']}
-        if parent.kind in REVIEW_CYCLE_KINDS:facts['review_cycle']=source.review_cycle
+        if parent.kind in CYCLE_KINDS:facts['review_cycle']=source.review_cycle
         child=save(frappe.get_doc(dict(doctype=ALERT,rule=rule.name,family=rule.family,kind=parent.kind,
             company=parent.company,patient=parent.patient,department=parent.department,source_doctype=parent.source_doctype,
             source_name=parent.source_name,recipient=user,priority=rules['priority'],status='Open',detected_at=at,
@@ -371,7 +395,7 @@ def reconcile(rule, rules, at, limit=BATCH):
         if not visible(doc.kind, doc.source_name, rule.created_by, doc):
             continue
         source = frappe.get_doc(doc.source_doctype, doc.source_name)
-        source_matches = rules['kind'] == doc.kind and scoped(rule, rules, source, at) and same_occurrence(doc.kind,doc.facts_json,source.as_dict())
+        source_matches = rules['kind'] == doc.kind and scoped(rule, rules, source, at) and same_occurrence(doc.kind,doc.facts_json,source_facts(source))
         direct=recipients(rule,rules,source)
         if doc.escalated_from:
             if not parent or doc.escalated_from!=parent.name:frappe.throw('升级预警的来源关系已变化。')
@@ -412,7 +436,7 @@ def scan_one(name):
             return {'checked': 0, 'created': 0, 'blocked': True}
         limit=batch_size(rules['kind']);escalated=reconcile(rule, rules, at,limit=limit)
         sources = candidates(rule, rules, at, rule.scan_cursor or '',limit=limit)
-        created = sum(detect(rule, rules, source, at) for source in sources if scoped(rule, rules, source, at))
+        created = sum(detect(rule, rules, source, at) for source in sources if scoped(rule, rules, source, at) and within_discovery_window(rules,source,at))
         rule.update(dict(last_scan_at=at, last_scan_count=len(sources), last_scan_error=None, scan_cursor=sources[-1].name if len(sources) == limit else None))
         save(rule, 'scan')
     return {'checked': len(sources), 'created': created, 'escalated': escalated, 'more_candidates_possible': len(sources) == limit, 'at': str(at)}

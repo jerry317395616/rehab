@@ -10,6 +10,7 @@ SOURCES = {
     'OrderSignatureOverdue': ('Rehab Order', 'reviewed_at', 'minutes', '已确认医嘱待签章提醒'),
     'QualityCaseReviewOverdue': ('Rehab Quality Case', 'review_requested_at', 'minutes', '质控病例待审核超时'),
     'QualityCaseSourceStale': ('Rehab Quality Case', 'reviewed_at', 'event', '质控病例来源需重新核对'),
+    'ScreeningReviewOverdue': ('Rehab Screening Case', 'review_requested_at', 'minutes', '早期筛查待复核超时'),
     'QualityReportReviewOverdue': ('Rehab Quality Report', 'review_requested_at', 'minutes', '质控报表待审核超时'),
     'QualityResourceReviewOverdue': ('Rehab Quality Resource Ledger', 'review_requested_at', 'minutes', '质控资源台账待审核超时'),
     'QualityDatasetReviewOverdue': ('Rehab Quality Dataset', 'review_requested_at', 'minutes', '质控数据集待审核超时'),
@@ -77,7 +78,7 @@ def normalize(value):
         raise ValueError('最多选择 20 名不同的接收人。')
     if (value['recipient_mode'] == 'Selected') != bool(users):
         raise ValueError('指定接收人模式须选择人员，其他模式不接受额外人员。')
-    if value['recipient_mode'] == 'Assignee' and value['kind'] not in ('AssessmentOverdue', 'TreatmentOverdue', 'NursingOverdue', 'FollowupOverdue', 'OrderReviewOverdue', 'QualityCaseReviewOverdue', 'QualityReportReviewOverdue', 'QualityResourceReviewOverdue', 'QualityDatasetReviewOverdue'):
+    if value['recipient_mode'] == 'Assignee' and value['kind'] not in ('AssessmentOverdue', 'TreatmentOverdue', 'NursingOverdue', 'FollowupOverdue', 'OrderReviewOverdue', 'QualityCaseReviewOverdue', 'QualityReportReviewOverdue', 'QualityResourceReviewOverdue', 'QualityDatasetReviewOverdue', 'ScreeningReviewOverdue'):
         raise ValueError('该场景没有明确任务执行人，请选择本人或指定人员。')
     if value['kind']=='QualityResourceReviewOverdue' and value['department']:
         raise ValueError('资源台账属于机构范围，不能指定科室。')
@@ -122,12 +123,13 @@ def delivery_recipient_allowed(policy,alert,parent,direct,at):
 
 
 REVIEW_CYCLE_KINDS=frozenset(('QualityCaseReviewOverdue','QualityReportReviewOverdue','QualityResourceReviewOverdue','QualityDatasetReviewOverdue'))
+CYCLE_KINDS=REVIEW_CYCLE_KINDS|{'ScreeningReviewOverdue'}
 INSTITUTIONAL_KINDS=frozenset(('QualityReportReviewOverdue','QualityResourceReviewOverdue','QualityDatasetReviewOverdue'))
 OVERDUE_KINDS=frozenset(('AssessmentOverdue','TreatmentOverdue','NursingOverdue','FollowupOverdue','ClinicalDraftOverdue','OrderReviewOverdue','OrderSignatureOverdue'))|REVIEW_CYCLE_KINDS
 
 def same_occurrence(kind,facts,source):
     """A re-submitted case is a new review, even before the next scan."""
-    if kind not in REVIEW_CYCLE_KINDS:return True
+    if kind not in CYCLE_KINDS:return True
     try:
         if isinstance(facts,str):facts=json.loads(facts)
         return bool(isinstance(facts,dict) and facts.get('review_cycle') and facts['review_cycle']==source.get('review_cycle') and facts.get('source_time') and source.get('review_requested_at') and instant(facts['source_time'])==instant(source['review_requested_at']))
@@ -154,7 +156,7 @@ def matches(policy, source, at):
     if kind == 'PreDischarge':
         due = source.get('expected_discharge')
         return bool(status == 'Admitted' and due and at.date() <= instant(due).date() <= (at + timedelta(days=policy['threshold'])).date())
-    states = {'OrderReviewOverdue': ('Pending Review',), 'OrderSignatureOverdue': ('Awaiting Signature',),
+    states = {'ScreeningReviewOverdue': ('New',), 'OrderReviewOverdue': ('Pending Review',), 'OrderSignatureOverdue': ('Awaiting Signature',),
               'QualityCaseReviewOverdue': ('In Review',),
               'QualityReportReviewOverdue': ('In Review',),
               'QualityResourceReviewOverdue': ('In Review',), 'QualityDatasetReviewOverdue': ('In Review',),
@@ -162,7 +164,7 @@ def matches(policy, source, at):
               'NursingOverdue': ('Assigned', 'Verified', 'Mismatch'), 'FollowupOverdue': ('Pending',), 'ClinicalDraftOverdue': ('Draft',)}
     if kind in states:
         value = source.get(SOURCES[kind][1])
-        if status not in states[kind] or not value or kind in REVIEW_CYCLE_KINDS and not source.get('review_cycle') or kind=='QualityDatasetReviewOverdue' and source.get('status')!='Completed':
+        if status not in states[kind] or not value or kind in CYCLE_KINDS and not source.get('review_cycle') or kind=='QualityDatasetReviewOverdue' and source.get('status')!='Completed':
             return False
         due = instant(value)
         return due.date() + timedelta(days=policy['threshold']) < at.date() if SOURCES[kind][2] == 'days' else due + timedelta(minutes=policy['threshold']) <= at
