@@ -6,7 +6,7 @@ class EncounterReferenceRules(unittest.TestCase):
         self.assertEqual(identifier('001-Ab/9','就诊号',100),'001-Ab/9')
         self.assertNotEqual(lookup('001-Ab/9'),lookup('1-Ab/9'))
         self.assertNotEqual(lookup('001-Ab/9'),lookup('001-ab/9'))
-        for invalid in ('',' 1','1 ','a\nb','\u007f','x'*101,None,1):
+        for invalid in ('',' 1','1 ','a\nb','\u007f','<script>','x'*101,None,1):
             with self.subTest(invalid=invalid),self.assertRaises(ValueError):identifier(invalid,'就诊号',100)
     def test_uniqueness_is_scoped_to_company_and_hospital_system(self):
         self.assertNotEqual(unique('C1','HIS','001'),unique('C2','HIS','001'))

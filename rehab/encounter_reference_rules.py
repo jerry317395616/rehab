@@ -14,7 +14,7 @@ def reference_operation(action):
 def operation():return _operation.get()
 
 def identifier(value,label,maximum=140):
-    if not isinstance(value,str) or not value or value!=value.strip() or len(value)>maximum or any(ord(c)<32 or ord(c)==127 for c in value):
+    if not isinstance(value,str) or not value or value!=value.strip() or len(value)>maximum or any(ord(c)<32 or ord(c)==127 or c in '<>' for c in value):
         raise ValueError(label+'须为明确的原始文本，不得含首尾空格或控制字符。')
     return value
 
