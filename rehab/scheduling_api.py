@@ -629,12 +629,30 @@ def protect_completed_session(doc, method=None, *args, **kwargs):
 
 def validate_native_reservations(doc, method=None):
     """Native writes serialize with task planning and must respect existing reservations."""
-    if not doc.patient or not doc.start_date or doc.start_time in (None, "") or not doc.duration:
+    if not doc.patient:
         return  # Native required-field validation remains authoritative.
     account = frappe.db.get_value("Healthcare Practitioner", doc.practitioner, "user_id") if doc.practitioner else None
     _lock_people(doc.patient, [account] if account else [])
-    start = get_datetime(str(doc.start_date) + " " + str(doc.start_time))
-    end = start + timedelta(minutes=doc.duration)
+    start = end = earliest = None
+    try:
+        if doc.start_date:
+            earliest=get_datetime(getdate(doc.start_date))
+            if doc.start_time not in (None, ""):
+                start=get_datetime(str(doc.start_date) + " " + str(doc.start_time))
+                if not earliest <= start < earliest + timedelta(days=1):start=None
+                if start is not None:earliest=start
+        if start is not None and doc.duration is not None:
+            duration=float(doc.duration)
+            if duration>0:end=start+timedelta(minutes=duration)
+    except (ValueError, TypeError, OverflowError):
+        start=end=None
+    if start is None or end is None or end<=start:
+        query=f"select name from `tab{TASK}` where status in ('Scheduled','Accepted','Completed') and (patient=%s or assigned_to=%s)"
+        values=[doc.patient,account or ""]
+        if earliest is not None:query+=' and ends_at>%s';values.append(earliest)
+        if frappe.db.sql(query+' limit 1 for update nowait',values):
+            frappe.throw('患者或治疗师已有可能冲突的康复排程；请先填写并核对治疗记录的日期、开始时间和正时长。')
+        return  # Preserve native drafts only when existing reservations cannot conflict.
     if doc.get("rehab_order"):
         from rehab.eligibility import execution_time_error
         order=frappe.get_doc("Rehab Order",doc.rehab_order)
