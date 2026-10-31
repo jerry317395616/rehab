@@ -3,6 +3,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 from rehab.assessment_api import _visible_link, _query_for
 from rehab.protocol_permissions import fields_allowed
+from rehab.screening_vital_rules import measurement_time
 
 IP_FIELDS = {'patient', 'company', 'medical_department', 'status', 'admitted_datetime', 'diagnosis'}
 VITAL_FIELDS = {'patient', 'company', 'inpatient_record', 'signs_date', 'signs_time'}
@@ -54,14 +55,27 @@ def facts(admission, rule):
         # Selecting an older readable value while a newer hidden result exists would
         # misrepresent the patient. Check the actual latest identity internally first.
         rows = frappe.get_all('Vital Signs', filters={'inpatient_record': ip.name, 'patient': ip.patient, 'company': ip.company, 'docstatus': 1},
-                              fields=['name'], order_by='signs_date desc,signs_time desc,name desc', limit_page_length=1)
-        if rows and _visible_link('Vital Signs', rows[0].name):
+                              fields=['name', 'signs_date', 'signs_time'], order_by='signs_date desc,signs_time desc,name desc', limit_page_length=1)
+        measured = measurement_time(rows[0].signs_date, rows[0].signs_time) if rows else None
+        # An undated record, invalid clock, same-day missing clock, or equal
+        # timestamp can make the latest observation unknowable. Check the full
+        # episode, including inaccessible records, without exposing their identity.
+        ambiguous = measured and frappe.db.sql('''
+            select name from `tabVital Signs`
+            where inpatient_record=%s and patient=%s and company=%s and docstatus=1
+              and (signs_date is null or signs_date='0000-00-00'
+                   or signs_time < '00:00:00' or signs_time >= '24:00:00'
+                   or (signs_time is null and signs_date >= %s)
+                   or (signs_date=%s and signs_time=%s and name!=%s))
+            limit 1
+        ''', (ip.name, ip.patient, ip.company, measured.date(), measured.date(),
+              measured.strftime('%H:%M:%S.%f'), rows[0].name))
+        if measured and not ambiguous and _visible_link('Vital Signs', rows[0].name):
             vital = frappe.get_doc('Vital Signs', rows[0].name); vital.check_permission('read')
             try:
-                measured = get_datetime(str(vital.signs_date) + ' ' + str(vital.signs_time or '00:00:00'))
                 admitted = get_datetime(ip.admitted_datetime) if ip.admitted_datetime else None
             except (ValueError, TypeError):
-                measured = admitted = None
+                admitted = None
             if measured and admitted and admitted <= measured <= now_datetime():
                 result['vital'] = dict(name=vital.name, measured_at=str(measured), **{r['field']: vital.get(r['field']) for r in rule['vitals']})
     return result
