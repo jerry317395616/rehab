@@ -20,7 +20,7 @@ class AssessmentContextTests(unittest.TestCase):
                          admitted_datetime='2026-10-20 08:00:00', discharge_datetime=None)
         self.pe = Record(name='PE', patient='P', company='C', docstatus=0, encounter_date='2026-10-26')
         self.visible = True
-        f = types.ModuleType('frappe');f.PermissionError = PermissionError
+        f = types.ModuleType('frappe');f.PermissionError = PermissionError;f.DoesNotExistError = KeyError
         def throw(message, error=ValueError): raise error(message)
         f.throw = throw;f.get_doc = lambda dt, name: self.ip if dt == 'Inpatient Record' else self.pe
         f.db = types.SimpleNamespace(get_value=lambda *args: 'IP')
@@ -60,6 +60,18 @@ class AssessmentContextTests(unittest.TestCase):
             with self.subTest(change=change),self.assertRaises(ValueError):self.binding(**change)
 
     def test_outpatient_binding(self):self.binding(care_setting='Outpatient',inpatient_record=None,patient_encounter='PE')
+
+    def test_bound_episode_requires_current_source_permission_and_identity(self):
+        with patch.dict(sys.modules,self.modules):
+            self.assertTrue(self.rules.episode_access(self.task,'therapist'))
+            self.visible=False;self.assertFalse(self.rules.episode_access(self.task,'therapist'))
+            self.visible=True;self.ip.company='OTHER';self.assertFalse(self.rules.episode_access(self.task,'therapist'))
+
+    def test_unbound_history_and_wrong_context(self):
+        with patch.dict(sys.modules,self.modules):
+            self.task.inpatient_record=None;self.assertTrue(self.rules.episode_access(self.task,'therapist'))
+            self.task.inpatient_record='IP';self.task.patient_encounter='PE';self.assertFalse(self.rules.episode_access(self.task,'therapist'))
+            self.task.patient_encounter=None;self.task.care_setting='Outpatient';self.assertFalse(self.rules.episode_access(self.task,'therapist'))
 
     def test_exact_admission_time_allowed(self):
         self.task.assessed_at=self.ip.admitted_datetime;self.rules.validate_time(self.task,require=True)

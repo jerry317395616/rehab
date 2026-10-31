@@ -30,6 +30,7 @@ class AssessmentPermissionTests(unittest.TestCase):
         self.frappe.get_list = self.get_list
         self.frappe.has_permission = self.has_permission
         fake_utils = types.ModuleType("frappe.utils")
+        fake_utils.get_datetime = lambda value: value
         fake_utils.getdate = lambda value: value
         fake_utils.now_datetime = lambda: None
         fake_permissions = types.ModuleType("rehab.permissions")
@@ -40,6 +41,17 @@ class AssessmentPermissionTests(unittest.TestCase):
         with patch.dict(sys.modules, {"frappe": self.frappe, "frappe.utils": fake_utils,
                                      "rehab.permissions": fake_permissions}):
             spec.loader.exec_module(self.api)
+        fake_protocol = types.ModuleType('rehab.protocol_permissions')
+        fake_protocol.fields_allowed = lambda *args, **kwargs: True
+        context_spec = importlib.util.spec_from_file_location('_assessment_context_for_policy',
+                          Path(__file__).parents[1] / 'rehab' / 'assessment_context.py')
+        context = importlib.util.module_from_spec(context_spec)
+        with patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.utils': fake_utils}):
+            context_spec.loader.exec_module(context)
+        modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.utils': fake_utils,
+                             'rehab.permissions': fake_permissions, 'rehab.protocol_permissions': fake_protocol,
+                             'rehab.assessment_api': self.api, 'rehab.assessment_context': context})
+        modules.start(); self.addCleanup(modules.stop)
         self.doc = Record(patient="PATIENT", company="COMPANY", assigned_to="therapist",
                           assigned_by="doctor", assigned_role="Rehab Therapist", status="Assigned", docstatus=0)
 

@@ -397,7 +397,7 @@ def assign_batch(cases,assignments,stage,due_date,remarks,request_id):
     for case,data in prepared:
         source=data['current']['source']
         result=assign_assessments(patient=case.patient,company=case.company,care_setting='Inpatient',department=source['department'],stage=stage,due_date=due_date,
-            assignments=assignments,remarks=remarks,request_id=digest([key,case.name]))
+            assignments=assignments,remarks=remarks,request_id=digest([key,case.name]),inpatient_record=case.inpatient_record)
         tasks.extend(t['name'] for t in result['tasks']);case.status='Assigned';case.batch=batch.name;save(case,'assign')
         event(read(RULE,case.rule),'AssessmentAssigned','根据已复核筛查分派实际评估任务；未生成治疗或费用。',case,data['current']['source_digest'],data['current']['source'])
     batch.status='Applied';batch.tasks_json=canonical(tasks);save(batch,'batch')

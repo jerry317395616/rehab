@@ -83,6 +83,8 @@ def task_query(user=None):
                    f"`tab{TASK}`.company in ({_query_for('Company', user)})"]
     except frappe.PermissionError:
         return "1=0"
+    from rehab.assessment_context import episode_query
+    clauses.append(episode_query(user))
     if not _scoring_fields_allowed(user):clauses.append("coalesce(`tabRehab Assessment Task`.score_algorithm,'')!='sum-options-integer-v2'")
     if not is_manager(user) and "Rehab Auditor" not in roles:
         escaped = frappe.db.escape(user)
@@ -101,6 +103,8 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if doc.get('score_algorithm')=='sum-options-integer-v2' and not _scoring_fields_allowed(user):return False
     if not _visible_link("Patient", doc.get("patient"), user) or not _visible_link("Company", doc.get("company"), user):
         return False
+    from rehab.assessment_context import episode_access
+    if not episode_access(doc,user):return False
     if action in ("write", "submit"):
         return (doc.get("assigned_to") == user and doc.get("assigned_role") in roles
                 and doc.get("status") in ACTIVE_STATES and not doc.docstatus)
