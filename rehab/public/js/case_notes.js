@@ -5,13 +5,13 @@
  const dataCanReply=item=>(item.status==='Posted'||item.status==='Archived')&&item.can_reply;
  const cleanSource=x=>({section:x.section,name:x.name,modified:x.modified,scope:x.scope});
  class CaseNotes{
-  constructor(center){this.pc=center;this.C=center.C;this.patient=center.selected_patient;this.encounter=center.encounter;this.page=1;}
-  alive(){return this.pc.selected_patient===this.patient&&this.pc.encounter===this.encounter&&this.pc.tab==='cases';}
+  constructor(center){this.pc=center;this.C=center.C;this.patient=center.selected_patient;this.encounter=center.encounter;this.episode=center.episode_name||null;this.page=1;}
+  alive(){return this.pc.selected_patient===this.patient&&this.pc.encounter===this.encounter&&(this.pc.episode_name||null)===this.episode&&this.pc.tab==='cases';}
   async render(){
    const pc=this.pc,C=this.C;pc.content.replaceChildren(C.notice('正在核对病例记录及来源权限…'));
-   try{const data=await C.api('rehab.case_note_api.get_notes',{patient:this.patient,encounter:this.encounter,page_number:this.page});if(!this.alive())return;
+   try{const data=await C.api('rehab.case_note_api.get_notes',{patient:this.patient,encounter:this.encounter,page_number:this.page,episode:this.episode});if(!this.alive())return;
     pc.content.replaceChildren();const card=pc.card('病例沟通与康复小结','按所选就诊与当前参与权限显示');
-    card.body.append(C.notice(data.warning));const actions=pc.el('div','pc-case-actions');
+    card.body.append(C.notice(data.warning));if(this.episode)card.body.append(pc.el('p','pc-scope-note','当前仅显示已关联本次康复过程的记录。新建后请在“康复诊疗过程”中关联。'));const actions=pc.el('div','pc-case-actions');
     if(data.can_write)actions.append(pc.button('＋ 病例沟通',()=>this.chooseCompany('Discussion')),pc.button('＋ 康复小结',()=>this.chooseCompany('Summary'),true));card.body.append(actions);
     if(!data.rows.length)card.body.append(pc.el('p','pc-no-tasks','当前范围内没有可见病例记录。'));
     for(const item of data.rows)this.row(card.body,item);

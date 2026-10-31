@@ -1,0 +1,20 @@
+{
+ "doctype":"DocType","name":"Rehab Patient Episode","module":"Rehab","custom":0,
+ "engine":"InnoDB","autoname":"hash","allow_rename":0,"track_changes":1,
+ "field_order":["patient","company","encounter_key","title","predecessor","status","opened_by","opened_at","closed_by","closed_at","close_reason","request_key","request_digest"],
+ "fields":[
+  {"fieldname":"patient","label":"患者","fieldtype":"Link","options":"Patient","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"company","label":"机构","fieldtype":"Link","options":"Company","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"encounter_key","label":"就诊关联","fieldtype":"Data","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"title","label":"诊疗过程名称","fieldtype":"Data","reqd":1,"read_only":1},
+  {"fieldname":"predecessor","label":"延续的原诊疗过程","fieldtype":"Link","options":"Rehab Patient Episode","read_only":1},
+  {"fieldname":"status","label":"状态","fieldtype":"Select","options":"Active\nClosed","reqd":1,"read_only":1},
+  {"fieldname":"opened_by","label":"建立人","fieldtype":"Link","options":"User","reqd":1,"read_only":1},
+  {"fieldname":"opened_at","label":"建立时间","fieldtype":"Datetime","reqd":1,"read_only":1},
+  {"fieldname":"closed_by","label":"结束人","fieldtype":"Link","options":"User","read_only":1},
+  {"fieldname":"closed_at","label":"结束时间","fieldtype":"Datetime","read_only":1},
+  {"fieldname":"close_reason","label":"结束原因","fieldtype":"Small Text","read_only":1},
+  {"fieldname":"request_key","label":"请求键","fieldtype":"Data","unique":1,"hidden":1,"read_only":1},
+  {"fieldname":"request_digest","label":"请求摘要","fieldtype":"Data","hidden":1,"read_only":1}
+ ],"permissions":[]
+}

@@ -101,6 +101,20 @@ class PatientProfileTests(unittest.TestCase):
         self.assertIsNone(selected['practitioner_name'])
         self.assertNotIn('encounter_date',selected)
 
+    def test_episode_scope_uses_only_reviewed_sources_and_order_descendants(self):
+        module=self.load_module()
+        module.allowed=lambda dt,fields:True
+        patient=types.SimpleNamespace(name='patient')
+        episode={'sources':{'orders':['order-a'],'assessments':['assessment-a'],'followups':[],'cases':[]}}
+        for section,expected in (('orders',{'name':['in',['order-a']]}),('assessments',{'name':['in',['assessment-a']]}),
+                                 ('treatments',{'rehab_order':['in',['order-a']]}),('clinical_records',{'rehab_order':['in',['order-a']]})):
+            with self.subTest(section=section):
+                result=module.episode_scope(patient,section,episode)
+                self.assertEqual(result['scope'],'episode')
+                for key,value in expected.items():self.assertEqual(result['filters'][key],value)
+        self.assertEqual(module.episode_scope(patient,'notes',episode)['reason'],'unlinked_type')
+        self.assertEqual(module.episode_scope(patient,'followups',episode)['filters']['name'],['in',['__no_visible_episode_sources__']])
+
     def test_timeline_uses_authorized_transition_events_and_real_submission_time(self):
         module = self.load_module()
         class Row(dict):
@@ -110,9 +124,9 @@ class PatientProfileTests(unittest.TestCase):
         module.patient_doc = lambda name: patient
         module._page = int
         module._text = lambda value, *args: value
-        module.encounter_context = lambda *args: ([], None)
+        module.episode_context = lambda *args: ([], None, None)
         module.view_section_scope = lambda person, selected, key: {'scope': 'patient'}
-        module.timeline_cases = lambda person, selected: []
+        module.timeline_cases = lambda person, selected, episode=None: []
         module.allowed = lambda doctype, fields: doctype != 'Rehab Nursing Event'
         module.rows_for = lambda person, selected, key, *args, **kwargs: (
             ([Row(name='order', therapy_type='PT')] if key == 'orders' else

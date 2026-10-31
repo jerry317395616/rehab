@@ -1,0 +1,28 @@
+{
+ "doctype":"DocType","name":"Rehab Patient Episode Link","module":"Rehab","custom":0,
+ "engine":"InnoDB","autoname":"hash","allow_rename":0,"track_changes":1,
+ "field_order":["episode","patient","company","section","source_name","match_basis","status","evidence","created_by","created_at","reviewed_by","reviewed_at","review_note","withdrawn_by","withdrawn_at","withdraw_note","source_json","source_digest","active_key","request_key","request_digest"],
+ "fields":[
+  {"fieldname":"episode","label":"康复诊疗过程","fieldtype":"Link","options":"Rehab Patient Episode","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"patient","label":"患者","fieldtype":"Link","options":"Patient","reqd":1,"read_only":1},
+  {"fieldname":"company","label":"机构","fieldtype":"Link","options":"Company","reqd":1,"read_only":1},
+  {"fieldname":"section","label":"来源类型","fieldtype":"Select","options":"orders\nassessments\nfollowups\ncases","reqd":1,"read_only":1},
+  {"fieldname":"source_name","label":"来源编号","fieldtype":"Data","reqd":1,"read_only":1,"search_index":1},
+  {"fieldname":"match_basis","label":"关联依据类型","fieldtype":"Select","options":"Matched\nNeedsReview","reqd":1,"read_only":1},
+  {"fieldname":"status","label":"状态","fieldtype":"Select","options":"Pending\nActive\nRejected\nWithdrawn","reqd":1,"read_only":1},
+  {"fieldname":"evidence","label":"核对依据","fieldtype":"Small Text","read_only":1},
+  {"fieldname":"created_by","label":"登记人","fieldtype":"Link","options":"User","reqd":1,"read_only":1},
+  {"fieldname":"created_at","label":"登记时间","fieldtype":"Datetime","reqd":1,"read_only":1},
+  {"fieldname":"reviewed_by","label":"核对人","fieldtype":"Link","options":"User","read_only":1},
+  {"fieldname":"reviewed_at","label":"核对时间","fieldtype":"Datetime","read_only":1},
+  {"fieldname":"review_note","label":"核对说明","fieldtype":"Small Text","read_only":1},
+  {"fieldname":"withdrawn_by","label":"撤销人","fieldtype":"Link","options":"User","read_only":1},
+  {"fieldname":"withdrawn_at","label":"撤销时间","fieldtype":"Datetime","read_only":1},
+  {"fieldname":"withdraw_note","label":"撤销原因","fieldtype":"Small Text","read_only":1},
+  {"fieldname":"source_json","label":"来源身份快照","fieldtype":"Code","options":"JSON","hidden":1,"read_only":1},
+  {"fieldname":"source_digest","label":"来源身份摘要","fieldtype":"Data","hidden":1,"read_only":1},
+  {"fieldname":"active_key","label":"有效来源唯一键","fieldtype":"Data","unique":1,"hidden":1,"read_only":1},
+  {"fieldname":"request_key","label":"请求键","fieldtype":"Data","unique":1,"hidden":1,"read_only":1},
+  {"fieldname":"request_digest","label":"请求摘要","fieldtype":"Data","hidden":1,"read_only":1}
+ ],"permissions":[]
+}

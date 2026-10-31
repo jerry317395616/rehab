@@ -164,11 +164,15 @@ def preview_summary_sources(patient,company,encounter,sources):
     return dict(**result,sources=refs,as_of=str(now_datetime()),timezone=get_system_timezone(),writes_performed=False)
 
 @frappe.whitelist(methods=['POST'])
-def get_notes(patient,encounter='all',page_number=1):
+def get_notes(patient,encounter='all',page_number=1,episode=None):
     access();person=pc.patient_doc(patient);p=checked(page,page_number)
     if encounter!='all':pc.encounter_context(person,checked(text,encounter,'就诊范围',160))
     filters={'patient':person.name}
-    if encounter!='all':filters['encounter_key']=encounter
+    if episode:
+        from rehab.patient_episode_api import selected_sources
+        selected=selected_sources(episode,person.name,encounter)
+        filters['name']=['in',selected['sources']['cases'] or ['__no_visible_episode_cases__']]
+    elif encounter!='all':filters['encounter_key']=encounter
     names=frappe.get_all(NOTE,filters=filters,pluck='name',order_by='modified desc,name desc',limit_page_length=1001)
     if len(names)>1000:frappe.throw('病例记录过多，请选择具体就诊范围。')
     visible=[]

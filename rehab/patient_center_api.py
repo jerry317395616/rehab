@@ -234,15 +234,36 @@ def view_section_scope(person,selected,key):
     return spec
 
 
-def rows_for(person,selected,key,filters=None,fields=None,limit=20,start=0,order='modified desc, name desc',view=False):
-    spec=(view_section_scope if view else section_scope)(person,selected,key);cols=fields or spec['fields']
+def episode_scope(person,key,episode):
+    spec=section_scope(person,None,key)
+    sources=episode['sources']
+    if key in ('orders','assessments','followups'):
+        filters={**spec['filters'],'name':['in',sources[key] or ['__no_visible_episode_sources__']]}
+    elif key in ('plans','treatments','sessions','nursing','courses','clinical_records'):
+        if not allowed(spec['doctype'],{'patient','rehab_order'}):return {**spec,'accessible':False,'reason':'permission'}
+        filters={**spec['filters'],'rehab_order':['in',sources['orders'] or ['__no_visible_episode_orders__']]}
+    else:
+        return {**spec,'accessible':False,'scope':'episode','scope_label':'本次康复过程','reason':'unlinked_type'}
+    return {**spec,'filters':filters,'scope':'episode','scope_label':'本次康复过程的明确关联','reason':None}
+
+
+def episode_context(person,selection,episode):
+    options,selected=encounter_context(person,selection)
+    if not episode:return options,selected,None
+    from rehab.patient_episode_api import selected_sources
+    value=selected_sources(episode,person.name,selection)
+    return options,value['selected'],value
+
+
+def rows_for(person,selected,key,filters=None,fields=None,limit=20,start=0,order='modified desc, name desc',view=False,episode=None):
+    spec=episode_scope(person,key,episode) if episode else (view_section_scope if view else section_scope)(person,selected,key);cols=fields or spec['fields']
     if not spec['accessible'] or not allowed(spec['doctype'],set(cols)|set(filters or {})):return [],False
     values=visible_rows(spec['doctype'],{**spec['filters'],**(filters or {})},fields=['modified',*cols],order=order)
     return values[start:start+limit],True
 
 
-def count_for(person,selected,key,filters,view=False):
-    spec=(view_section_scope if view else section_scope)(person,selected,key)
+def count_for(person,selected,key,filters,view=False,episode=None):
+    spec=episode_scope(person,key,episode) if episode else (view_section_scope if view else section_scope)(person,selected,key)
     if not spec['accessible'] or not allowed(spec['doctype'],set(filters)):return None
     return len(visible_rows(spec['doctype'],{**spec['filters'],**filters}))
 
@@ -257,13 +278,14 @@ def resource_labels(rows):
 
 
 @frappe.whitelist()
-def get_records(patient,section,encounter='current',page=1):
+def get_records(patient,section,encounter='current',page=1,episode=None):
     access();person=patient_doc(patient);page=_page(page)
     if section not in SPECS:frappe.throw('业务板块无效。')
-    _,selected=encounter_context(person,_text(encounter,'就诊',160));spec=view_section_scope(person,selected,section)
-    rows,available=rows_for(person,selected,section,limit=PAGE_SIZE+1,start=(page-1)*PAGE_SIZE,view=True)
+    _,selected,episode=episode_context(person,_text(encounter,'就诊',160),episode)
+    spec=episode_scope(person,section,episode) if episode else view_section_scope(person,selected,section)
+    rows,available=rows_for(person,selected,section,limit=PAGE_SIZE+1,start=(page-1)*PAGE_SIZE,view=True,episode=episode)
     resource_labels(rows)
-    return dict(doctype=spec['doctype'],title=spec['title'],accessible=available,scope=spec['scope'],scope_label=spec['scope_label'],rows=rows[:PAGE_SIZE],page=page,has_more=len(rows)>PAGE_SIZE)
+    return dict(doctype=spec['doctype'],title=spec['title'],accessible=available,scope=spec['scope'],scope_label=spec['scope_label'],reason=spec.get('reason'),rows=rows[:PAGE_SIZE],page=page,has_more=len(rows)>PAGE_SIZE)
 
 
 @frappe.whitelist()
@@ -283,12 +305,13 @@ def get_profile(patient):
     return dict(groups=values,can_edit=bool(person.has_permission('write')))
 
 
-def timeline_cases(person,selected):
+def timeline_cases(person,selected,episode=None):
     # Case-note event histories have participant and source-version checks of
     # their own. Use those checks instead of exposing event snapshots directly.
     from rehab import case_note_api as cases
     filters={'patient':person.name}
-    if selected:filters['encounter_key']=selected['key']
+    if episode:filters['name']=['in',episode['sources']['cases'] or ['__no_visible_episode_cases__']]
+    elif selected:filters['encounter_key']=selected['key']
     names=frappe.get_all(cases.NOTE,filters=filters,pluck='name',order_by='modified desc,name desc',limit_page_length=501)
     if len(names)>500:frappe.throw('病例记录较多，请选择具体就诊范围后查看时间线。')
     items=[]
@@ -301,24 +324,24 @@ def timeline_cases(person,selected):
         for event in history['rows']:
             if len(items)>=MAX_CANDIDATES:frappe.throw('诊疗事件较多，请选择具体就诊范围。')
             items.append(dict(kind='cases',name=doc.name,action=event['action'],at=str(event['event_time']),
-                actor=event['actor'],scope='patient' if doc.encounter_key=='all' else 'encounter',
+                actor=event['actor'],scope='episode' if episode else 'patient' if doc.encounter_key=='all' else 'encounter',
                 title='病例沟通' if doc.kind=='Discussion' else '康复小结',
                 event_id=doc.name+':'+str(event['revision'])+':'+event['action']+':'+str(event['event_time'])))
     return items
 
 
 @frappe.whitelist()
-def get_timeline(patient,encounter='current',page=1):
+def get_timeline(patient,encounter='current',page=1,episode=None):
     """Read actual, authorized transition events; never infer an event from modified."""
     access();person=patient_doc(patient);page=_page(page)
-    _,selected=encounter_context(person,_text(encounter,'就诊',160))
+    _,selected,episode=episode_context(person,_text(encounter,'就诊',160),episode)
     definitions=(('orders','Rehab Order Event','rehab_order'),
                  ('treatments','Rehab Treatment Event','treatment_task'),
                  ('nursing','Rehab Nursing Event','nursing_task'),
                  ('followups','Rehab Followup Event','followup_plan'))
     items=[];unavailable=[]
     for key,doctype,link in definitions:
-        source,source_ok=rows_for(person,selected,key,limit=MAX_CANDIDATES+1,view=True)
+        source,source_ok=rows_for(person,selected,key,limit=MAX_CANDIDATES+1,view=True,episode=episode)
         fields={link,'action','actor','event_time'}
         if not source_ok or not allowed(doctype,fields):
             unavailable.append(SPECS[key][1]);continue
@@ -328,45 +351,51 @@ def get_timeline(patient,encounter='current',page=1):
         for event in events:
             row=by_name[event[link]]
             items.append(dict(kind=key,name=row.name,action=event.action,at=str(event.event_time or ''),
-                actor=event.actor,scope=view_section_scope(person,selected,key)['scope'],
+                actor=event.actor,scope='episode' if episode else view_section_scope(person,selected,key)['scope'],
                 title=row.get('therapy_type') or row.get('title') or SPECS[key][1],
                 treatment_task=row.get('treatment_task'),event_id=event.name))
-    assessments,available=rows_for(person,selected,'assessments',{'status':'Completed','docstatus':1},limit=MAX_CANDIDATES+1,view=True)
+    assessments,available=rows_for(person,selected,'assessments',{'status':'Completed','docstatus':1},limit=MAX_CANDIDATES+1,view=True,episode=episode)
     if not available:unavailable.append('康复评估')
     else:
         for row in assessments:
             if row.get('submitted_at'):
                 items.append(dict(kind='assessments',name=row.name,action='AssessmentSubmitted',at=str(row.submitted_at),
-                    actor=row.get('assigned_to'),scope=view_section_scope(person,selected,'assessments')['scope'],
+                    actor=row.get('assigned_to'),scope='episode' if episode else view_section_scope(person,selected,'assessments')['scope'],
                     title=row.get('template_name_snapshot') or row.get('assessment_template') or '康复评估',event_id=row.name))
-    items.extend(timeline_cases(person,selected))
+    items.extend(timeline_cases(person,selected,episode))
+    if episode:
+        from rehab.patient_episode_api import get_history
+        history=get_history(episode['episode']['name'])
+        for index,event in enumerate(history['rows']):
+            items.append(dict(kind='episodes',name=episode['episode']['name'],action=event['action'],at=event['event_time'],
+                actor=event['actor'],scope='episode',title='康复诊疗过程',event_id=episode['episode']['name']+':'+str(index)))
     if len(items)>MAX_CANDIDATES:frappe.throw('诊疗事件较多，请选择具体就诊范围。')
     items.sort(key=lambda row:(row['at'],row['kind'],row['event_id']),reverse=True)
     return dict(rows=items[(page-1)*PAGE_SIZE:page*PAGE_SIZE],page=page,has_more=len(items)>page*PAGE_SIZE,
-        unavailable=unavailable,scope='所选就诊及标注为患者级的记录' if selected else '患者全部记录')
+        unavailable=unavailable,scope='本次康复过程的明确关联' if episode else '所选就诊及标注为患者级的记录' if selected else '患者全部记录')
 
 
 @frappe.whitelist()
-def get_workspace(patient,encounter='current'):
-    access();person=patient_doc(patient);options,selected=encounter_context(person,_text(encounter,'就诊',160))
+def get_workspace(patient,encounter='current',episode=None):
+    access();person=patient_doc(patient);options,selected,episode=episode_context(person,_text(encounter,'就诊',160),episode)
     day=nowdate();date_range=['between',[day+' 00:00:00',day+' 23:59:59']]
-    metrics=dict(assessment=count_for(person,selected,'assessments',{'status':['in',['Assigned','In Progress']],'docstatus':0},view=True),
-        review=count_for(person,selected,'orders',{'status':'Pending Review'},view=True),
-        therapy=count_for(person,selected,'treatments',{'starts_at':date_range,'status':['!=','Cancelled']},view=True),
-        therapy_completed=count_for(person,selected,'treatments',{'starts_at':date_range,'status':'Completed'},view=True),
-        nursing=count_for(person,selected,'nursing',{'status':['in',['Assigned','Mismatch']]},view=True))
+    metrics=dict(assessment=count_for(person,selected,'assessments',{'status':['in',['Assigned','In Progress']],'docstatus':0},view=True,episode=episode),
+        review=count_for(person,selected,'orders',{'status':'Pending Review'},view=True,episode=episode),
+        therapy=count_for(person,selected,'treatments',{'starts_at':date_range,'status':['!=','Cancelled']},view=True,episode=episode),
+        therapy_completed=count_for(person,selected,'treatments',{'starts_at':date_range,'status':'Completed'},view=True,episode=episode),
+        nursing=count_for(person,selected,'nursing',{'status':['in',['Assigned','Mismatch']]},view=True,episode=episode))
     todo=[];source_truncated=False
     for key,filters,at_field in (
         ('assessments',{'status':['in',['Assigned','In Progress']],'docstatus':0,'due_date':['<=',day]},'due_date'),
         ('orders',{'status':['in',['Pending Review','Awaiting Signature']]},None),
         ('treatments',{'starts_at':date_range,'status':['!=','Cancelled']},'starts_at'),
         ('nursing',{'status':['in',['Assigned','Mismatch','Verified']],'due_at':['<=',day+' 23:59:59']},'due_at')):
-        rows,available=rows_for(person,selected,key,filters,limit=101,view=True)
+        rows,available=rows_for(person,selected,key,filters,limit=101,view=True,episode=episode)
         source_truncated = source_truncated or len(rows)>100
         for row in rows[:100]:
             item=dict(name=row.name,kind=key,at=str(row.get(at_field) or '') if at_field else '',status=row.status,
                 title=row.get('therapy_type') or row.get('template_name_snapshot') or row.get('assessment_template') or '康复医嘱',
-                assigned_to=row.get('assigned_to') or row.get('clinical_reviewer'),treatment_task=row.get('treatment_task'),scope=view_section_scope(person,selected,key)['scope'])
+                assigned_to=row.get('assigned_to') or row.get('clinical_reviewer'),treatment_task=row.get('treatment_task'),scope='episode' if episode else view_section_scope(person,selected,key)['scope'])
             item['action_label']='查看评估' if key=='assessments' else '查看医嘱' if key=='orders' else '查看任务' if key=='treatments' else '查看护理'
             if key=='assessments' and row.assigned_to==frappe.session.user:item['action_label']='填写评估'
             if key=='orders' and row.status=='Pending Review' and row.clinical_reviewer==frappe.session.user and 'Rehab Clinical Reviewer' in frappe.get_roles():item['action_label']='审核医嘱'
@@ -380,13 +409,13 @@ def get_workspace(patient,encounter='current'):
     todo.sort(key=lambda r:(0 if r['kind']=='orders' and r['status']=='Pending Review' else 1,r['at'] or day,r['name']))
     recent=[]
     for key in ('orders','assessments','treatments','nursing','followups'):
-        rows,_=rows_for(person,selected,key,limit=4,view=True)
-        recent.extend(dict(kind=key,name=r.name,at=str(r.modified),status=r.status,title=r.get('therapy_type') or r.get('title') or r.get('template_name_snapshot') or r.get('assessment_template') or SPECS[key][1],assigned_to=r.get('assigned_to') or r.get('requested_by'),scope=view_section_scope(person,selected,key)['scope']) for r in rows)
+        rows,_=rows_for(person,selected,key,limit=4,view=True,episode=episode)
+        recent.extend(dict(kind=key,name=r.name,at=str(r.modified),status=r.status,title=r.get('therapy_type') or r.get('title') or r.get('template_name_snapshot') or r.get('assessment_template') or SPECS[key][1],assigned_to=r.get('assigned_to') or r.get('requested_by'),scope='episode' if episode else view_section_scope(person,selected,key)['scope']) for r in rows)
     recent.sort(key=lambda r:r['at'],reverse=True)
-    assessments,_=rows_for(person,None,'assessments',{'docstatus':1,'status':'Completed'},limit=1,order='submitted_at desc, name desc')
+    assessments,_=rows_for(person,selected if episode else None,'assessments',{'docstatus':1,'status':'Completed'},limit=1,order='submitted_at desc, name desc',episode=episode)
     allergy=person.get('allergies') if fields_allowed('Patient',{'allergies'}) and frappe.get_meta('Patient').has_field('allergies') else None
     allergy=dict(state='recorded',text=str(allergy)) if isinstance(allergy,str) and allergy.strip() else dict(state='unverified',text='待核实')
     return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex') if fields_allowed('Patient',{'sex'}) else None,age=age(person.get('dob')) if fields_allowed('Patient',{'dob'}) else None),
-        encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',metrics=metrics,todo=todo[:100],todo_truncated=source_truncated or len(todo)>100,
-        recent=recent[:6],latest_assessment=assessments[0] if assessments else None,allergy=allergy,date=day,timezone=get_system_timezone(),
+        encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',episode=episode['episode'] if episode else None,metrics=metrics,todo=todo[:100],todo_truncated=source_truncated or len(todo)>100,
+        recent=recent[:6],latest_assessment=assessments[0] if assessments else None,latest_assessment_scope='episode' if episode else 'patient',allergy=allergy,date=day,timezone=get_system_timezone(),
         capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create') and (not selected or selected.get('source_access',True))),can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles())))
