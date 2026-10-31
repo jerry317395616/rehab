@@ -25,6 +25,8 @@ def read(name,lock=False):
         if canonical(frozen)!=doc.source_json or digest(frozen)!=doc.source_digest or any(str(doc.get(k) or '')!=frozen[k] for k in ('inpatient_record','patient','company')):raise ValueError()
     except (ValueError,TypeError,KeyError):frappe.throw('关联的原始住院身份快照无效，请核对。')
     ip=frappe.get_doc('Inpatient Record',doc.inpatient_record)
+    if not all(_visible_link(dt,ip.get(field)) for dt,field in (('Patient','patient'),('Company','company'))):
+        frappe.throw('当前账号没有现住院患者或机构权限。',frappe.PermissionError)
     if any(d and not _visible_link('Medical Department',d) for d in (ip.medical_department,frozen['department'])):frappe.throw('当前账号没有当前或原始住院科室权限。',frappe.PermissionError)
     return doc
 
