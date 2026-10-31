@@ -230,7 +230,7 @@
       const title=field('规则名称','text',data?.rule.title || '');
       const kind=field('预警场景','select',p.kind,this.options.scenes.filter(s=>s.available).map(s=>[s.kind,s.label]));
       const threshold=field('阈值','number',p.threshold);threshold.input.min=0;threshold.input.step=1;
-      const unit=el('p','rc-muted');const updateUnit=()=>{ const scene=this.options.scenes.find(s=>s.kind===kind.input.value);unit.textContent=(scene?.unit==='days'?'单位：天（日期型规则）':scene?.unit==='event'?'明确事件：阈值必须为 0':'单位：分钟')+(scene?.kind==='OrderReviewOverdue'?'；选择执行人时接收者为医嘱指定临床确认人。':['QualityCaseReviewOverdue','QualityReportReviewOverdue','QualityResourceReviewOverdue','QualityDatasetReviewOverdue'].includes(scene?.kind)?'；选择执行人时接收者为指定独立审核人；历史未记录送审时间的单据不会推算超时。'+(scene.kind==='QualityResourceReviewOverdue'?'资源台账属于机构范围，请勿选择科室。':''):scene?.kind==='OrderSignatureOverdue'?'；接收方式请选本人或指定人员，CA 未接入时也可能持续待签章。':'');};updateUnit();kind.input.addEventListener('change',updateUnit);
+      const unit=el('p','rc-muted');const updateUnit=()=>{ const scene=this.options.scenes.find(s=>s.kind===kind.input.value);unit.textContent=(scene?.unit==='days'?'单位：天（日期型规则）':scene?.unit==='event'?'明确事件：阈值必须为 0':'单位：分钟')+(scene?.kind==='QualityCaseSourceStale'?'；分批核对全部可见已核验病例，不以审核日期限制来源变更；接收方式请选本人或指定人员。':scene?.kind==='OrderReviewOverdue'?'；选择执行人时接收者为医嘱指定临床确认人。':['QualityCaseReviewOverdue','QualityReportReviewOverdue','QualityResourceReviewOverdue','QualityDatasetReviewOverdue'].includes(scene?.kind)?'；选择执行人时接收者为指定独立审核人；历史未记录送审时间的单据不会推算超时。'+(scene.kind==='QualityResourceReviewOverdue'?'资源台账属于机构范围，请勿选择科室。':''):scene?.kind==='OrderSignatureOverdue'?'；接收方式请选本人或指定人员，CA 未接入时也可能持续待签章。':'');};updateUnit();kind.input.addEventListener('change',updateUnit);
       const lookback=field('回查范围（天，1–366）','number',p.lookback_days);lookback.input.min=1;lookback.input.max=366;lookback.input.step=1;
       const mode=field('接收方式','select',p.recipient_mode,[['Self','本人'],['Assignee','任务执行人或医嘱确认人'],['Selected','指定人员']]);
       const priority=field('优先级','select',p.priority,[['Normal','普通'],['Urgent','紧急']]);
@@ -261,6 +261,7 @@
     alertView(data) {
       this.body.replaceChildren();const a=data.alert; const box=panel(this.scene(a.kind),'预警依据是明确状态和配置阈值。处理预警不修改来源业务记录，也不证明临床问题已经解决。');
       if(data.facts.escalation)box.body.append(notice('升级提醒：原预警在 '+data.facts.unconfirmed_after_minutes+' 分钟内未确认。确认或处理此提醒不会自动处理原预警或临床任务。'));
+      if(a.kind==='QualityCaseSourceStale')box.body.append(notice('此提醒表示当前可核对的病例来源与冻结依据不一致；来源发生变化的确切时间未知，请进入病例复核。'));
       box.body.append(pairs([['状态',label(a.status)],['优先级',label(a.priority)],['患者编号',a.patient || '机构或科室质控，不关联单个患者'],['机构',a.company],['接收人',C.userName(a.recipient)],['检测时间',a.detected_at],
         ['触发时来源状态',label(data.facts.status)],['触发时日期/时间',data.facts.source_time],['已处理说明',a.resolution_note]]));
       box.body.append(button('查看来源单据',()=>a.source_doctype==='Rehab Quality Case'?frappe.set_route('rehab-quality-cases','case',a.source_name):a.source_doctype==='Rehab Quality Report'?frappe.set_route('rehab-analysis','report',a.source_name):a.source_doctype==='Rehab Quality Resource Ledger'?frappe.set_route('rehab-quality-data','resource',a.source_name):a.source_doctype==='Rehab Quality Dataset'?frappe.set_route('rehab-quality-data','dataset',a.source_name):frappe.set_route('Form',a.source_doctype,a.source_name)));

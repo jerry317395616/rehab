@@ -27,6 +27,11 @@ RULE_FIELDS = ('name', 'title', 'company', 'family', 'version', 'status', 'kind'
 ALERT_FIELDS = ('name', 'rule', 'kind', 'company', 'patient', 'department', 'source_doctype', 'source_name', 'recipient', 'priority', 'status',
                 'detected_at', 'in_app_status', 'acknowledged_by', 'acknowledged_at', 'resolved_by', 'resolved_at', 'resolution_note', 'cleared_at', 'modified')
 BATCH = 50
+QUALITY_SOURCE_BATCH = 10
+
+
+def batch_size(kind):
+    return QUALITY_SOURCE_BATCH if kind=='QualityCaseSourceStale' else BATCH
 
 
 def deny(message='您没有该预警或规则的操作权限。'):
@@ -138,7 +143,12 @@ def scoped(rule, rules, source, at):
         return False
     if rules['kind'] == 'FollowupOverdue' and frappe.db.get_value('Rehab Followup Plan', source.followup_plan, 'status') != 'Active':
         return False
-    return matches(rules, source.as_dict(), at)
+    facts=source.as_dict()
+    if rules['kind']=='QualityCaseSourceStale':
+        if source.status!='Verified':return False
+        from rehab.quality_case_api import current
+        facts['source_stale']=not current(source)
+    return matches(rules, facts, at)
 
 
 def candidates(rule, rules, at, cursor='', limit=BATCH):
@@ -146,7 +156,9 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
     # Lookback is explicit and applies only to finding new sources, never to
     # clearing retained occurrences. Seek pagination cannot silently skip rows.
     since = at - timedelta(days=rules['lookback_days'])
-    filters = {'company': rule.company, timefield: ['>=', since.date() if unit == 'days' else since]}
+    # A source may change long after its case was verified. A review timestamp
+    # cannot bound when the later change happened; scan all visible verified cases.
+    filters = {'company': rule.company} if kind=='QualityCaseSourceStale' else {'company': rule.company, timefield: ['>=', since.date() if unit == 'days' else since]}
     if rules['department']:
         department_field = 'medical_department' if kind == 'PreDischarge' else 'clinical_department' if dt == 'Rehab Order' else 'department'
         if frappe.get_meta(dt).has_field(department_field):
@@ -158,6 +170,8 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
         upper_day = (at + timedelta(days=rules['threshold'])).date()
         filters[timefield] = ['between', [at.date(), str(upper_day) + ' 23:59:59.999999']]
         filters['status'] = 'Admitted'
+    elif kind=='QualityCaseSourceStale':
+        filters['status']='Verified'
     elif kind in ('ClinicalAdverse', 'EvaluationAdverse', 'FollowupAction'):
         filters['status'] = 'Submitted'
     else:
@@ -234,13 +248,13 @@ def preview(company, rules):
         deny()
     rules = policy(rules); check_policy(company, rules)
     current = frappe._dict(company=company, created_by=frappe.session.user)
-    at = now_datetime(); sources = candidates(current, rules, at)
+    at = now_datetime(); limit=batch_size(rules['kind']); sources = candidates(current, rules, at,limit=limit)
     hits = []
     for source in sources:
         if scoped(current, rules, source, at):
             users = recipients(current, rules, source)
             hits.append({'source_doctype': source.doctype, 'source_name': source.name, **identity(source), 'recipients': users})
-    return {'hits': hits, 'checked': len(sources), 'batch_limit': BATCH, 'more_candidates_possible': len(sources) == BATCH,
+    return {'hits': hits, 'checked': len(sources), 'batch_limit': limit, 'more_candidates_possible': len(sources) == limit,
             'not_written': True, 'at': str(at)}
 
 
@@ -307,7 +321,7 @@ def detect(rule, rules, source, at):
         if frappe.db.exists(ALERT, {'active_key': key}):
             continue
         timefield = SOURCES[rules['kind']][1]
-        facts = {'status': source.review_status if rules['kind']=='QualityDatasetReviewOverdue' else source.status, 'time_field': timefield, 'source_time': str(source.get(timefield) or ''), 'detected_at': str(at)}
+        facts = {'status': source.review_status if rules['kind']=='QualityDatasetReviewOverdue' else source.status, 'time_field': timefield, 'source_time': '' if rules['kind']=='QualityCaseSourceStale' else str(source.get(timefield) or ''), 'detected_at': str(at)}
         if rules['kind'] in REVIEW_CYCLE_KINDS:facts['review_cycle']=source.review_cycle
         doc = save(frappe.get_doc(dict(doctype=ALERT, rule=rule.name, family=rule.family, kind=rules['kind'], **identity(source),
             source_doctype=source.doctype, source_name=source.name, recipient=user, priority=rules['priority'], status='Open', detected_at=at,
@@ -330,7 +344,7 @@ def escalate(rule, rules, parent, source, at):
         key=digest(['escalation',rule.family,parent.name,user])
         if frappe.db.exists(ALERT,{'active_key':key}):continue
         facts={'status':source.review_status if parent.kind=='QualityDatasetReviewOverdue' else source.status,'time_field':SOURCES[parent.kind][1],
-               'source_time':str(source.get(SOURCES[parent.kind][1]) or ''),'detected_at':str(at),
+               'source_time':'' if parent.kind=='QualityCaseSourceStale' else str(source.get(SOURCES[parent.kind][1]) or ''),'detected_at':str(at),
                'escalation':True,'unconfirmed_after_minutes':rules['escalation']['after_minutes']}
         if parent.kind in REVIEW_CYCLE_KINDS:facts['review_cycle']=source.review_cycle
         child=save(frappe.get_doc(dict(doctype=ALERT,rule=rule.name,family=rule.family,kind=parent.kind,
@@ -344,11 +358,11 @@ def escalate(rule, rules, parent, source, at):
     return created
 
 
-def reconcile(rule, rules, at):
+def reconcile(rule, rules, at, limit=BATCH):
     filters = {'family': rule.family, 'active_key': ['is', 'set']}
     if rule.reconcile_cursor:
         filters['name'] = ['>', rule.reconcile_cursor]
-    rows = frappe.get_all(ALERT, filters=filters, fields=['name','escalated_from'], order_by='name asc', limit_page_length=BATCH)
+    rows = frappe.get_all(ALERT, filters=filters, fields=['name','escalated_from'], order_by='name asc', limit_page_length=limit)
     escalated=0
     for item in rows:
         parent=lock(ALERT,item.escalated_from) if item.escalated_from else None
@@ -376,7 +390,7 @@ def reconcile(rule, rules, at):
             save(doc, 'clear')
             event(doc, 'clear', '原预警已确认或处理、来源条件或当前升级配置不再匹配；不代表临床处置已完成。' if doc.escalated_from else '来源状态、当前规则条件或接收配置不再匹配；不代表临床处置已完成。', before)
             notify(doc.recipient)
-    rule.reconcile_cursor = rows[-1].name if len(rows) == BATCH else None
+    rule.reconcile_cursor = rows[-1].name if len(rows) == limit else None
     return escalated
 
 
@@ -396,12 +410,12 @@ def scan_one(name):
         if rules['department'] and not _visible_link('Medical Department', rules['department']):
             rule.update(dict(last_scan_at=at, last_scan_count=0, last_scan_error='规则责任人已失去科室权限')); save(rule, 'scan')
             return {'checked': 0, 'created': 0, 'blocked': True}
-        escalated=reconcile(rule, rules, at)
-        sources = candidates(rule, rules, at, rule.scan_cursor or '')
+        limit=batch_size(rules['kind']);escalated=reconcile(rule, rules, at,limit=limit)
+        sources = candidates(rule, rules, at, rule.scan_cursor or '',limit=limit)
         created = sum(detect(rule, rules, source, at) for source in sources if scoped(rule, rules, source, at))
-        rule.update(dict(last_scan_at=at, last_scan_count=len(sources), last_scan_error=None, scan_cursor=sources[-1].name if len(sources) == BATCH else None))
+        rule.update(dict(last_scan_at=at, last_scan_count=len(sources), last_scan_error=None, scan_cursor=sources[-1].name if len(sources) == limit else None))
         save(rule, 'scan')
-    return {'checked': len(sources), 'created': created, 'escalated': escalated, 'more_candidates_possible': len(sources) == BATCH, 'at': str(at)}
+    return {'checked': len(sources), 'created': created, 'escalated': escalated, 'more_candidates_possible': len(sources) == limit, 'at': str(at)}
 
 
 @frappe.whitelist(methods=['POST'])

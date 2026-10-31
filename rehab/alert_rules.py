@@ -9,6 +9,7 @@ SOURCES = {
     'OrderReviewOverdue': ('Rehab Order', 'submitted_at', 'minutes', '医嘱待临床确认超时'),
     'OrderSignatureOverdue': ('Rehab Order', 'reviewed_at', 'minutes', '已确认医嘱待签章提醒'),
     'QualityCaseReviewOverdue': ('Rehab Quality Case', 'review_requested_at', 'minutes', '质控病例待审核超时'),
+    'QualityCaseSourceStale': ('Rehab Quality Case', 'reviewed_at', 'event', '质控病例来源需重新核对'),
     'QualityReportReviewOverdue': ('Rehab Quality Report', 'review_requested_at', 'minutes', '质控报表待审核超时'),
     'QualityResourceReviewOverdue': ('Rehab Quality Resource Ledger', 'review_requested_at', 'minutes', '质控资源台账待审核超时'),
     'QualityDatasetReviewOverdue': ('Rehab Quality Dataset', 'review_requested_at', 'minutes', '质控数据集待审核超时'),
@@ -148,6 +149,8 @@ def matches(policy, source, at):
     if source.get('docstatus') == 2:
         return False
     status = source.get('review_status') if kind=='QualityDatasetReviewOverdue' else source.get('status')
+    if kind=='QualityCaseSourceStale':
+        return status=='Verified' and source.get('source_stale') is True
     if kind == 'PreDischarge':
         due = source.get('expected_discharge')
         return bool(status == 'Admitted' and due and at.date() <= instant(due).date() <= (at + timedelta(days=policy['threshold'])).date())

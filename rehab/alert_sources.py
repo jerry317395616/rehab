@@ -10,6 +10,9 @@ EXTRA = {
     'OrderReviewOverdue': {'clinical_department', 'clinical_reviewer', 'submitted_at'},
     'OrderSignatureOverdue': {'clinical_department', 'reviewed_at'},
     'QualityCaseReviewOverdue': {'department', 'inpatient_record', 'reviewer', 'review_cycle'},
+    # refs_json is a protected internal permission index; quality-case row
+    # permissions consult it without granting users access to the index itself.
+    'QualityCaseSourceStale': {'department', 'inpatient_record', 'content_json', 'source_json', 'source_digest', 'result_json'},
     'QualityReportReviewOverdue': {'department', 'reviewer', 'review_cycle', 'source_dataset', 'catalog', 'operand_mapping'},
     'QualityResourceReviewOverdue': {'period_start', 'period_end', 'basis', 'content_json', 'content_digest', 'created_by', 'last_edited_by', 'reviewer', 'review_cycle'},
     'QualityDatasetReviewOverdue': {'department', 'period_start', 'period_end', 'mode', 'actor', 'review_status', 'reviewer', 'review_cycle', 'resource_ledger', 'coverage_reference', 'requested_at', 'finished_at', 'data_digest', 'error_note', 'reviewed_by', 'reviewed_at', 'review_note', 'modified'},

@@ -8,6 +8,15 @@ def rule(kind='AssessmentOverdue', **changes):
 
 
 class AlertRulesTests(unittest.TestCase):
+    def test_quality_source_change_requires_verified_case_and_explicit_fact(self):
+        policy=normalize(rule('QualityCaseSourceStale'))
+        self.assertIsNone(overdue_window(policy,datetime(2026,10,25,10)))
+        self.assertTrue(matches(policy,{'status':'Verified','docstatus':0,'source_stale':True},'2026-10-25 10:00:00'))
+        for change in ({'status':'Draft'},{'status':'Superseded'},{'status':'Withdrawn'},{'docstatus':2},{'source_stale':False},{'source_stale':None},{'source_stale':1}):
+            self.assertFalse(matches(policy,{'status':'Verified','docstatus':0,'source_stale':True}|change,'2026-10-25 10:00:00'))
+        with self.assertRaises(ValueError):normalize(rule('QualityCaseSourceStale',threshold=1))
+        with self.assertRaises(ValueError):normalize(rule('QualityCaseSourceStale',recipient_mode='Assignee'))
+
     def test_fast_scan_requires_supported_archived_source(self):
         for kind in ('Rehab Clinical Record', 'Rehab Course Evaluation'):
             self.assertTrue(submitted_for_fast_scan(kind, {'status':'Submitted','docstatus':1}))
