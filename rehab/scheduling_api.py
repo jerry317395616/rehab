@@ -220,11 +220,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     if frappe.db.sql(query + (" for update" if lock else ""), params):
         frappe.throw("所选时段的患者、治疗师、场地或设备已有占用，请调整排程。")
     # Native treatment records occupy both the patient and practitioner account.
-    if frappe.db.sql("select name from `tabTherapy Session` where (patient=%s or practitioner in "
-        "(select name from `tabHealthcare Practitioner` where user_id=%s)) and docstatus!=2 "
-        "and timestamp(start_date,start_time)<%s and timestampadd(MINUTE,duration,timestamp(start_date,start_time))>%s limit 1"
-        + (" for update" if lock else ""),
-        (order.patient, assignee, end, start)):
+    from rehab.native_calendar import therapy_sessions
+    if therapy_sessions([order.patient],[assignee],start,end,lock=lock,limit=1):
         frappe.throw("患者或治疗师在所选时段已有原生治疗记录，请核对后调整。")
     from rehab.native_calendar import assert_no_appointments
     assert_no_appointments(order.patient,assignee,start,end,lock,exclude_appointment=native_appointment)

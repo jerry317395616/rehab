@@ -48,8 +48,8 @@ def occupancy(patients,users,resources,start,end,exclude_appointment=None):
         if row.assigned_to in staff:staff[row.assigned_to].append(period)
         for key in (row.room,row.equipment):
             if key in places:places[key].append(period)
-    p,pp=in_clause('s.patient',patients);u,up=in_clause('p.user_id',users)
-    rows=frappe.db.sql("select s.patient,p.user_id,timestamp(s.start_date,s.start_time) starts_at,timestampadd(MINUTE,s.duration,timestamp(s.start_date,s.start_time)) ends_at from `tabTherapy Session` s left join `tabHealthcare Practitioner` p on p.name=s.practitioner where s.docstatus!=2 and timestamp(s.start_date,s.start_time)<%s and timestampadd(MINUTE,s.duration,timestamp(s.start_date,s.start_time))>%s and ("+p+' or '+u+') limit 20001',[end,start,*pp,*up],as_dict=True)
+    from rehab.native_calendar import therapy_sessions
+    rows=therapy_sessions(patients,users,start,end)
     if len(rows)>20000:frappe.throw('原生治疗记录占用范围过大，请缩小日期范围。')
     for row in rows:
         if not row.starts_at or not row.ends_at:continue

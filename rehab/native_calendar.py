@@ -19,6 +19,26 @@ def appointment_period(doc):
 def practitioner_user(name):return frappe.db.get_value('Healthcare Practitioner',name,'user_id') if name else None
 
 
+def therapy_sessions(patients,users,start,end,lock=False,limit=20001):
+    """Return complete native treatment occupancy or reject unknown earlier intervals."""
+    clauses=[];params=[]
+    for field,values in (('s.patient',patients),('p.user_id',users)):
+        values=sorted({value for value in values if value})
+        if values:clauses.append(field+' in ('+','.join(['%s']*len(values))+')');params.extend(values)
+    if not clauses:return []
+    if not isinstance(limit,int) or not 1<=limit<=20001:raise ValueError('Invalid calendar row limit')
+    begins='timestamp(s.start_date,s.start_time)'
+    finishes=f'timestampadd(MICROSECOND,round(s.duration*60000000),{begins})'
+    unknown=f"(s.start_date is null or s.start_time is null or s.start_time<'00:00:00' or s.start_time>='24:00:00' or s.duration is null or s.duration<=0 or {begins} is null or {finishes} is null or {finishes}<={begins})"
+    day='timestamp(s.start_date)'
+    sql=f"select s.patient,p.user_id,{begins} starts_at,{finishes} ends_at,{unknown} invalid from `tabTherapy Session` s "
+    sql+="left join `tabHealthcare Practitioner` p on p.name=s.practitioner where s.docstatus!=2 and ("+' or '.join(clauses)+')'
+    sql+=f' and (({unknown} and (s.start_date is null or {day} is null or {day}<%s)) or (not {unknown} and {begins}<%s and {finishes}>%s))'
+    rows=frappe.db.sql(sql+' limit '+str(limit)+(' for update nowait' if lock else ''),[*params,end,end,start],as_dict=True)
+    if any(row.invalid for row in rows):frappe.throw('患者或治疗师有原生治疗记录缺少有效开始时间或时长，无法核对占用；请先核实记录。')
+    return rows
+
+
 @retryable_document_event
 def lock_native_people(doc,method=None):
     old=doc.get_doc_before_save() if not doc.is_new() else None
