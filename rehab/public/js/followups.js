@@ -127,12 +127,16 @@
         for(const row of data.admissions){const card=C.panel(row.patient_name,row.name);card.body.append(C.pairs([['机构',row.company],['科室',row.medical_department],['实际入院',row.admitted_datetime],['实际出院',row.discharge_datetime]]));
           if(this.options.can_plan)card.body.append(C.button('制定随访计划',()=>this.perform(()=>this.planEditor(null,row.name)),true));card.body.append(C.button('核对医院就诊号',()=>this.route('references',row.name)));results.append(card.root);}
         if(!data.admissions.length)results.append(C.notice('当前权限及日期范围内没有符合条件的出院患者。'));this.pager(results,data,load);
-      });filters.append(C.button('查询出院患者',()=>load(1),true));filters.addEventListener('submit',e=>{e.preventDefault();load(1);});await load(1);
+      });filters.append(C.button('查询出院患者',()=>load(1),true));filters.addEventListener('submit',e=>{e.preventDefault();load(1);});
+      const history=C.panel('核对曾登记的住院关联','住院出院状态被更正后，可输入完整原生住院记录编号查阅并停用历史关联。');
+      const historyName=C.field('完整原生住院记录编号');history.body.append(historyName.wrap,C.button('查看住院关联历史',()=>{const name=historyName.input.value.trim();if(!name){this.message.replaceChildren(C.notice('请输入完整原生住院记录编号。',true));return;}this.route('references',name);}));this.body.append(history.root);
+      await load(1);
     }
     async references(name) {
       const C=this.C,data=await this.view('rehab.encounter_reference_api.list_references',{inpatient_record:name});this.body.replaceChildren();
       const p=C.panel('医院就诊号核对',`原生住院记录 ${name}；先核对原系统患者及住院身份，再由另一名临床人员审核。`);
       p.body.append(C.notice('编号须来自医院实际资料，保留前导零和大小写；草稿不可用于检索。此处是人工核对关联，不表示已连接 HIS。'),C.button('返回出院患者',()=>this.route('admissions')));
+      if(!data.source_valid)p.body.append(C.notice('当前住院来源不满足实际出院条件，仅可查看及按权限停用历史关联，不能登记或审核新关联。',true));
       for(const item of data.references){const r=item.reference,card=C.el('div','rc-record');card.append(C.pairs([['关联患者编号',r.patient],['来源系统',r.reference_system],['原始就诊号',r.reference_value],['状态',r.status==='Draft'?'待审核':r.status==='Verified'?'已核对':'已停用'],['登记人',C.userName(r.created_by)],['登记依据',r.source_note],['审核人',C.userName(r.verified_by)],['审核时间',r.verified_at],['审核依据',r.verification_note],['停用原因',r.withdrawal_note]]));
         if(!item.source_current)card.append(C.notice('原住院身份或时间已变化，该关联不能用于检索；请核对原始资料。',true));
         if(item.can_verify&&item.source_current)card.append(C.button('独立审核关联',()=>this.reason('独立审核依据','确认审核',async(reason,box)=>{await C.api('rehab.encounter_reference_api.change_reference',{name:r.name,expected_modified:r.modified,action:'verify',reason,confirmed:!!box.querySelector('input[type="checkbox"]')?.checked});await this.references(name);},'我已核对原系统就诊号、患者和本次住院记录')));

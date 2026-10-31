@@ -38,13 +38,32 @@ def verified_current(doc,source):
                     doc.lookup_digest==lookup(doc.reference_value) and doc.active_key==unique(doc.company,doc.reference_system,doc.reference_value) and current(doc,source))
     except (ValueError,TypeError,KeyError):return False
 def public(doc,source):
-    return dict(reference={k:doc.get(k) for k in PUBLIC},source_current=(verified_current(doc,source) if doc.status=='Verified' else current(doc,source)),
-        can_verify=bool(doc.status=='Draft' and doc.created_by!=frappe.session.user and (frappe.session.user=='Administrator' or set(CLINICAL_ROLES).intersection(frappe.get_roles()))),
+    return dict(reference={k:doc.get(k) for k in PUBLIC},source_current=bool(source and (verified_current(doc,source) if doc.status=='Verified' else current(doc,source))),
+        can_verify=bool(source and doc.status=='Draft' and doc.created_by!=frappe.session.user and (frappe.session.user=='Administrator' or set(CLINICAL_ROLES).intersection(frappe.get_roles()))),
         can_withdraw=bool(doc.status in ('Draft','Verified') and (is_manager() or doc.created_by==frappe.session.user or doc.verified_by==frappe.session.user)))
+
+def history_source(name):
+    """Authorize the current native source even when it is no longer discharged."""
+    name=rule(text,name,'原生住院记录',140)
+    if not source_fields_allowed() or not _visible_link('Inpatient Record',name):
+        frappe.throw('没有原生住院记录或入出院时间字段的读取权限。',frappe.PermissionError)
+    ip=frappe.get_doc('Inpatient Record',name)
+    if not all(_visible_link(dt,ip.get(field)) for dt,field in (('Patient','patient'),('Company','company'))):
+        frappe.throw('没有当前住院患者或机构权限。',frappe.PermissionError)
+    if ip.medical_department and not _visible_link('Medical Department',ip.medical_department):
+        frappe.throw('没有当前住院科室权限。',frappe.PermissionError)
+    saved=list(getattr(frappe.local,'message_log',[]) or [])
+    try:
+        return episode(name)
+    except frappe.ValidationError:
+        # Incomplete, cancelled, future or reversed discharge: history is still
+        # reviewable, but never treated as a valid source for new work.
+        frappe.local.message_log=saved
+        return None
 
 @frappe.whitelist(methods=['POST'])
 def list_references(inpatient_record):
-    access();source=episode(inpatient_record)
+    access();source=history_source(inpatient_record)
     user=frappe.session.user;patients=_query_for('Patient',user);companies=_query_for('Company',user);departments=_query_for('Medical Department',user)
     old_department="coalesce(json_unquote(json_extract(r.source_json,'$.department')),'')"
     rows=frappe.db.sql(f"""select r.name from `tab{DOCTYPE}` r where r.inpatient_record=%s
@@ -52,7 +71,7 @@ def list_references(inpatient_record):
       and ({old_department}='' or {old_department} in ({departments}))
       order by r.creation desc,r.name desc limit 101""",(inpatient_record,),as_dict=True)
     if len(rows)>100:frappe.throw('本次住院的关联历史超过100条，请联系管理员核对。')
-    return dict(references=[public(read(row.name),source) for row in rows],can_create=can_plan())
+    return dict(references=[public(read(row.name),source) for row in rows],can_create=bool(source and can_plan()),source_valid=bool(source))
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
