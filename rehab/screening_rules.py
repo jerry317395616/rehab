@@ -80,7 +80,10 @@ def normalize_screen_batch(value):
 def normalize(value):
     if isinstance(value, str):
         value = json.loads(value)
-    closed(value, 'schema title diagnoses diagnosis_mode age_min age_max admission_hours_max vitals vital_max_age_hours risk region disease_group suggestion reference review_due_on recipient automatic')
+    keys='schema title diagnoses diagnosis_mode age_min age_max admission_hours_max vitals vital_max_age_hours risk region disease_group suggestion reference review_due_on recipient automatic'
+    # Older published rules retain their original canonical form and digest.
+    if isinstance(value,dict) and 'excluded_diagnoses' in value:keys+=' excluded_diagnoses'
+    closed(value, keys)
     if value['schema'] != 'rehab-screening-v1':
         raise ValueError('筛查规则版本无效。')
     out = dict(value)
@@ -96,6 +99,15 @@ def normalize(value):
     out['diagnoses'] = sorted(text(x, '诊断') for x in diagnoses)
     if len(set(out['diagnoses'])) != len(out['diagnoses']):
         raise ValueError('诊断不能重复。')
+    if 'excluded_diagnoses' in value:
+        excluded=value['excluded_diagnoses']
+        if not isinstance(excluded,list) or len(excluded)>30:
+            raise ValueError('排除诊断最多选择30项。')
+        out['excluded_diagnoses']=sorted(text(x,'排除诊断') for x in excluded)
+        if len(set(out['excluded_diagnoses']))!=len(out['excluded_diagnoses']):
+            raise ValueError('排除诊断不能重复。')
+        if set(out['diagnoses']).intersection(out['excluded_diagnoses']):
+            raise ValueError('同一诊断不能同时作为纳入及排除条件。')
     for key in ('age_min', 'age_max'):
         out[key] = number(value[key], key, 0, 130, integer=True)
     if out['age_min'] is not None and out['age_max'] is not None and out['age_min'] > out['age_max']:
@@ -133,6 +145,9 @@ def evaluate(rule, facts, now):
         matching = sorted(set(diagnoses).intersection(rule['diagnoses']))
         passed = bool(matching) if rule['diagnosis_mode'] == 'Any' else set(rule['diagnoses']).issubset(diagnoses)
         (reasons if passed else failed).append('住院诊断匹配' if passed else '住院诊断未满足规则')
+        if rule.get('excluded_diagnoses'):
+            excluded=set(diagnoses).intersection(rule['excluded_diagnoses'])
+            (failed if excluded else reasons).append('住院诊断命中排除条件' if excluded else '已登记住院诊断未命中排除条件')
     if rule['age_min'] is not None or rule['age_max'] is not None:
         try:
             born = date.fromisoformat(facts['dob']); today = now.date()

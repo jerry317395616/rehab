@@ -83,7 +83,7 @@ def active(rule, at=None):
 def validate_content(content,company):
     value=checked(normalize,content)
     if not _visible_link('Company',company):frappe.throw('无权读取机构。',frappe.PermissionError)
-    for name in value['diagnoses']:
+    for name in value['diagnoses']+value.get('excluded_diagnoses',[]):
         if not _visible_link('Diagnosis',name):frappe.throw('无权读取所选诊断，请先核对诊断字典权限。',frappe.PermissionError)
     recipient=value['recipient']
     if not staff(recipient) or not _visible_link('Company',company,recipient) or not allowed(value,recipient) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles(recipient)):

@@ -37,6 +37,7 @@
       box.body.append(table(['规则','状态','版本','收件人','操作'],data.rules,r=>[r.title,label(r.status),r.version,C.userName(r.recipient),button('查看规则',()=>this.go('rule',r.name))]));this.paging(data,box.body);this.body.replaceChildren(box.root);}
     async ruleDetail(data){const d=data.rule,c=data.content,box=panel(d.title,'规则版本 '+d.version);
       box.body.append(pairs([['状态',label(d.status)],['机构',d.company],['风险',label(c.risk)],['身体部位',label(c.region)],['病种组',c.disease_group],['诊断条件',label(c.diagnosis_mode)+'：'+c.diagnoses.join('、')],['年龄范围',`${c.age_min??'不限'} 至 ${c.age_max??'不限'}`],['入院小时上限',c.admission_hours_max??'不限'],['体征有效小时数',c.vital_max_age_hours??'未使用体征'],['复审日期',c.review_due_on],['站内收件人',C.userName(c.recipient)],['自动扫描',c.automatic?'启用，每分钟分批扫描':'关闭'],['作者',C.userName(d.created_by)],['审核人',C.userName(d.reviewed_by)],['审核意见',d.review_note]]),el('h4','','匹配后的介入建议'),el('p','',c.suggestion),el('h4','','依据与适用人群'),el('p','',c.reference));
+      box.body.append(pairs([['排除诊断',c.excluded_diagnoses?.length?c.excluded_diagnoses.join('、'):'未设置']]));
       if(c.vitals.length)box.body.append(table(['生命体征','下限（含）','上限（含）'],c.vitals,r=>[label(r.field),r.minimum??'不限',r.maximum??'不限']));
       if(data.can_edit)box.body.append(button('编辑规则',()=>this.go('edit',d.name)));
       if(data.can_copy)box.body.append(button('复制为新版本',()=>this.editor(data,true)));
@@ -56,11 +57,15 @@
       const diagnosisRows=el('div'),diagnoses=[];box.body.append(el('h4','','精确诊断条件'),diagnosisRows);
       const addDiagnosis=value=>{const row=el('div','rc-actions'),link=linkField('诊断项目','Diagnosis',value||'');const record={link,row};diagnoses.push(record);row.append(link.wrap,button('移除诊断',()=>{diagnoses.splice(diagnoses.indexOf(record),1);row.remove();}));diagnosisRows.append(row);};
       c.diagnoses.forEach(addDiagnosis);box.body.append(button('增加诊断',()=>addDiagnosis()));
+      const exclusionRows=el('div'),excluded=[];box.body.append(el('h4','','排除诊断（可选）'),notice('已登记住院诊断命中任一排除项时，本规则不匹配；未命中不代表已排除所有禁忌，仍须临床核对。'),exclusionRows);
+      const addExclusion=value=>{const row=el('div','rc-actions'),link=linkField('排除诊断项目','Diagnosis',value||'');const record={link,row};excluded.push(record);row.append(link.wrap,button('移除排除诊断',()=>{excluded.splice(excluded.indexOf(record),1);row.remove();}));exclusionRows.append(row);};
+      (c.excluded_diagnoses||[]).forEach(addExclusion);box.body.append(button('增加排除诊断',()=>addExclusion()));
       const vitalRows=el('div'),vitals=[];box.body.append(el('h4','','生命体征条件（全部满足；留空则不使用）'),vitalRows);
       const addVital=(value={field:'pulse',minimum:null,maximum:null})=>{const row=el('div','rk-form-grid'),kind=field('体征项目',{options:opts(['temperature','pulse','respiratory_rate','bp_systolic','bp_diastolic']),value:value.field}),lo=field('体征下限',{type:'number',value:value.minimum??''}),hi=field('体征上限',{type:'number',value:value.maximum??''}),record={row,kind,lo,hi};vitals.push(record);row.append(kind.wrap,lo.wrap,hi.wrap,button('移除体征',()=>{vitals.splice(vitals.indexOf(record),1);row.remove();}));vitalRows.append(row);};
       c.vitals.forEach(addVital);box.body.append(button('增加体征条件',()=>addVital()),button('保存规则草稿',()=>this.perform(async()=>{
-        await Promise.all(diagnoses.map(x=>x.link.ready));const value={...c};for(const [k,f] of Object.entries(fields))value[k]=['age_min','age_max','admission_hours_max','vital_max_age_hours'].includes(k)?num(f.input):f.input.value;
+        await Promise.all([...diagnoses,...excluded].map(x=>x.link.ready));const value={...c};for(const [k,f] of Object.entries(fields))value[k]=['age_min','age_max','admission_hours_max','vital_max_age_hours'].includes(k)?num(f.input):f.input.value;
         value.diagnoses=diagnoses.map(x=>x.link.get());value.vitals=vitals.map(x=>({field:x.kind.input.value,minimum:num(x.lo.input),maximum:num(x.hi.input)}));value.automatic=auto.input.checked;
+        if(excluded.length||Object.hasOwn(c,'excluded_diagnoses'))value.excluded_diagnoses=excluded.map(x=>x.link.get());
         const result=d&&!copy?await call('update_rule',{name:d.name,expected_modified:d.modified,content:value}):await call('create_rule',{company:this.company,content:value,copy_from:copy?d.name:null,request_id:this.editorRequest||(this.editorRequest=id())});this.editorRequest=null;this.go('rule',result.rule.name);
       }),true));this.editorRequest=null;this.body.replaceChildren(box.root);
     }

@@ -22,6 +22,21 @@ class ScreeningTests(unittest.TestCase):
     def test_absent_diagnosis_unknown(self):self.assertEqual(self.match(diagnoses=[])['state'],'Unknown')
     def test_all_diagnoses(self):self.assertEqual(self.match(rule(diagnoses=['TEST A','TEST B'],diagnosis_mode='All'))['state'],'NotMatched')
     def test_any_diagnosis(self):self.assertEqual(self.match(rule(diagnoses=['TEST A','TEST B']))['state'],'Matched')
+    def test_excluded_recorded_diagnosis_prevents_match(self):
+        configured=rule(excluded_diagnoses=['TEST C','TEST B'])
+        self.assertEqual(normalize(configured)['excluded_diagnoses'],['TEST B','TEST C'])
+        self.assertEqual(self.match(configured,diagnoses=['TEST A'])['state'],'Matched')
+        result=self.match(configured,diagnoses=['TEST A','TEST B'])
+        self.assertEqual(result['state'],'NotMatched');self.assertIn('住院诊断命中排除条件',result['unmatched'])
+        self.assertEqual(self.match(configured,diagnoses=[])['state'],'Unknown')
+        # A definite exclusion remains false even if another required input is unknown.
+        result=self.match(configured|dict(age_min=18),diagnoses=['TEST A','TEST C'],dob='')
+        self.assertEqual(result['state'],'NotMatched');self.assertTrue(result['missing'])
+    def test_exclusion_validation_and_legacy_canonical_form(self):
+        self.assertNotIn('excluded_diagnoses',normalize(rule()))
+        self.assertEqual(normalize(rule(excluded_diagnoses=[]))['excluded_diagnoses'],[])
+        for invalid in (None,'TEST B',['TEST B','TEST B'],['TEST A'],[''] ,['TEST '+str(i) for i in range(31)]):
+            with self.subTest(invalid=invalid),self.assertRaises(ValueError):normalize(rule(excluded_diagnoses=invalid))
     def test_age_birthday(self):
         self.assertEqual(self.match(rule(age_min=25,age_max=25))['state'],'Matched')
         self.assertEqual(self.match(rule(age_min=26))['state'],'NotMatched')
