@@ -1,5 +1,7 @@
 """Independently labelled comparison of frozen, real screening samples."""
 from contextlib import contextmanager
+import csv
+import io
 import json
 import frappe
 from frappe.utils import now_datetime
@@ -11,7 +13,7 @@ from rehab.scheduling_writes import controlled_write
 from rehab.screening_api import atomic,can_screen,read,active,inspect
 from rehab.screening_rules import RULE,canonical,text
 from rehab.screening_sources import facts,allowed
-from rehab.screening_validation_rules import admissions,labels,summarize
+from rehab.screening_validation_rules import admissions,labels,summarize,batch_names,aggregate
 from rehab.rehab.doctype.rehab_screening_validation.rehab_screening_validation import operation
 
 DOCTYPE='Rehab Screening Validation'
@@ -106,6 +108,56 @@ def get_validations(company,page=1):
             result.append(dict(name=doc.name,rule=doc.rule,status=doc.status,actor=doc.actor,reviewer=doc.reviewer,creation=str(doc.creation),samples=len(data['samples']),source_changed=bool(stale)))
         except frappe.PermissionError:continue
     return dict(validations=result,page=page,has_more=len(rows)>20)
+
+
+def aggregate_inputs(names,user):
+    entries=[];batches=[];versions=[]
+    for name in names:
+        if not frappe.db.exists(DOCTYPE,name):deny()
+        doc=frappe.get_doc(DOCTYPE,name)
+        data,rule,stale=access_sources(doc,user)
+        if doc.status!='Reviewed':frappe.throw('只能汇总已完成独立审核的验证批次。')
+        try:
+            refs=json.loads(doc.labels_json);summary=json.loads(doc.result_json)
+        except (TypeError,ValueError):frappe.throw('验证批次参考判断或结果不完整。')
+        entries.append(dict(name=doc.name,company=doc.company,rule=doc.rule,rule_digest=data['rule_digest'],samples=data['samples'],labels=refs,summary=summary))
+        batches.append(dict(name=doc.name,company=doc.company,rule=doc.rule,actor=doc.actor,reviewer=doc.reviewer,
+            sample_method=doc.sample_method,created_at=str(doc.creation),reviewed_at=str(doc.reviewed_at or ''),
+            source_changed=bool(stale),rule_active=active(rule),summary=summary))
+        versions.append((doc.name,str(doc.modified),doc.snapshot_digest,doc.labels_json,doc.result_json))
+    result=checked(aggregate,entries)
+    return dict(company=batches[0]['company'],rule=batches[0]['rule'],summary=result,batches=batches),versions
+
+
+def aggregate_csv(result,at):
+    """Export only reviewed batch metadata and recalculated counts, not patients."""
+    fields=('sample_size','compared','true_positive','false_positive','false_negative','true_negative','screening_unknown','reference_uncertain','excluded_from_comparison','sensitivity','specificity','positive_predictive_value')
+    output=io.StringIO(newline='');writer=csv.writer(output)
+    writer.writerow(['范围','机构','规则版本','验证批次','抽样人','审核人','抽样时间','审核时间','样本选择方法','当前来源已变化',*fields])
+    def safe(value):
+        value='' if value is None else str(value)
+        return "'"+value if value.startswith(('\t','\r','\n')) or value.lstrip().startswith(('=','+','-','@')) else value
+    for row in result['batches']:
+        writer.writerow([safe(x) for x in ['批次',row['company'],row['rule'],row['name'],row['actor'],row['reviewer'],row['created_at'],row['reviewed_at'],row['sample_method'],'是' if row['source_changed'] else '否',*[row['summary'].get(k) for k in fields]]])
+    writer.writerow([safe(x) for x in ['合计',result['company'],result['rule'],'','','',str(at),'','','',*[result['summary'].get(k) for k in fields]]])
+    return '\ufeff'+output.getvalue()
+
+
+@frappe.whitelist(methods=['POST'])
+def aggregate_validations(names):
+    if not staff():deny()
+    names=checked(batch_names,names);user=frappe.session.user
+    result,versions=aggregate_inputs(names,user)
+    # A separate current connection rechecks all participants and source fields
+    # before returning combined evidence; no caller transaction is committed.
+    from rehab.knowledge_api import fresh_authority
+    with fresh_authority():
+        current,current_versions=aggregate_inputs(names,user)
+        if current_versions!=versions:frappe.throw('验证批次已变化，请重新选择。')
+    at=now_datetime();current.update(as_of=str(at),content=aggregate_csv(current,at),
+        filename='筛查样本汇总-'+str(at.date())+'.csv',
+        note='仅统计所选且当前有权访问的已审核样本；不证明随机抽样、全院代表性、真实诊断或临床效果。来源变更标志不改写历史判断。')
+    return current
 
 @frappe.whitelist(methods=['POST'])
 @atomic

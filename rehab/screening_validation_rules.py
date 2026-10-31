@@ -3,6 +3,21 @@ from collections import Counter
 import json
 
 MAX_SAMPLES=50
+MAX_AGGREGATE_BATCHES=10
+MAX_AGGREGATE_SAMPLES=500
+
+
+def batch_names(value):
+    if isinstance(value,str):
+        if len(value)>3000:raise ValueError('验证批次列表过长。')
+        try:value=json.loads(value)
+        except ValueError:raise ValueError('验证批次列表格式无效。')
+    if not isinstance(value,list) or not 2<=len(value)<=MAX_AGGREGATE_BATCHES:
+        raise ValueError('请选择2至10个已完成审核的验证批次。')
+    if any(not isinstance(x,str) or not x.strip() or len(x)>140 or any(ord(c)<32 for c in x) for x in value):
+        raise ValueError('验证批次编号无效。')
+    if len(set(value))!=len(value):raise ValueError('验证批次不能重复选择。')
+    return sorted(value)
 
 
 def admissions(value):
@@ -52,3 +67,33 @@ def summarize(samples, references):
     out['specificity']=tn/(tn+fp) if tn+fp else None
     out['positive_predictive_value']=tp/(tp+fp) if tp+fp else None
     return out
+
+
+def aggregate(entries):
+    """Recompute every result; count no patient or encounter more than once."""
+    if not isinstance(entries,list) or not 2<=len(entries)<=MAX_AGGREGATE_BATCHES:
+        raise ValueError('请选择2至10个已完成审核的验证批次。')
+    identities=set();patients=set();episodes=set();samples=[];references=[];names=set()
+    for entry in entries:
+        if not isinstance(entry,dict):raise ValueError('验证批次内容无效。')
+        name=entry.get('name');batch=entry.get('samples');refs=entry.get('labels')
+        if not isinstance(name,str) or not name or name in names:raise ValueError('验证批次编号缺失或重复。')
+        names.add(name)
+        identity=(entry.get('company'),entry.get('rule'),entry.get('rule_digest'))
+        if not all(isinstance(x,str) and x for x in identity):raise ValueError('机构或规则版本来源不完整。')
+        identities.add(identity)
+        if not isinstance(batch,list) or not 1<=len(batch)<=MAX_SAMPLES:raise ValueError('验证批次样本范围无效。')
+        try:
+            expected=[x['admission'] for x in batch]
+            normalized=labels(refs,expected)
+            if summarize(batch,normalized)!=entry.get('summary'):raise ValueError('验证批次计算结果不一致。')
+            for item in batch:
+                encounter=item['admission'];patient=item['source']['patient']
+                if not isinstance(encounter,str) or not encounter or not isinstance(patient,str) or not patient:raise ValueError('患者或住院来源缺失。')
+                if encounter in episodes or patient in patients:raise ValueError('所选批次包含重复患者或住院，不能合并计数。')
+                episodes.add(encounter);patients.add(patient)
+        except (KeyError,TypeError):raise ValueError('验证批次来源不完整。')
+        samples.extend(batch);references.extend(normalized)
+        if len(samples)>MAX_AGGREGATE_SAMPLES:raise ValueError('汇总样本超过500条，请分组处理。')
+    if len(identities)!=1:raise ValueError('仅可汇总同一机构、同一筛查规则版本的批次。')
+    return summarize(samples,references)
