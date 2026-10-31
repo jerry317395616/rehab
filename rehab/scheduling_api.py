@@ -383,6 +383,11 @@ def suggest_slots(rehab_order, assigned_to, starts_at, ends_at, duration, room, 
     _resource(equipment, "Equipment", order)
     duration = _rule(integer, duration, "治疗时长")
     start, end = _rule(interval, starts_at, ends_at)
+    # Do not turn an unknown native treatment interval into an empty slot list:
+    # the per-candidate loop intentionally suppresses ordinary conflicts.
+    from rehab.native_calendar import therapy_sessions
+    if len(therapy_sessions([order.patient],[assigned_to],start,end))>20000:
+        frappe.throw('原生治疗记录占用范围过大，请缩小日期范围。')
     shifts = frappe.get_all("Rehab Staff Shift", filters={"therapist": assigned_to, "company": order.company,
         "department": order.clinical_department, "therapy_type": order.therapy_type, "enabled": 1},
         fields=["starts_at", "ends_at"], limit_page_length=0)
