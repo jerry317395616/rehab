@@ -164,9 +164,13 @@ def candidates(rule, rules, at, cursor='', limit=BATCH):
         states = {'OrderReviewOverdue': ['Pending Review'], 'OrderSignatureOverdue': ['Awaiting Signature'],
                   'QualityCaseReviewOverdue': ['In Review'],
                   'QualityReportReviewOverdue': ['In Review'],
+                  'QualityResourceReviewOverdue': ['In Review'],
+                  'QualityDatasetReviewOverdue': ['In Review'],
                   'AssessmentOverdue': ['Assigned', 'In Progress'], 'TreatmentOverdue': ['Scheduled', 'Accepted'],
                   'NursingOverdue': ['Assigned', 'Verified', 'Mismatch'], 'FollowupOverdue': ['Pending'], 'ClinicalDraftOverdue': ['Draft']}
-        filters['status'] = ['in', states[kind]]
+        if kind=='QualityDatasetReviewOverdue':
+            filters['status']='Completed';filters['review_status']=['in',states[kind]]
+        else:filters['status'] = ['in', states[kind]]
     if cursor:
         filters['name'] = ['>', cursor]
     names = frappe.get_list(dt, filters=filters, fields=['name'], order_by='name asc', limit_page_length=limit)
@@ -303,7 +307,7 @@ def detect(rule, rules, source, at):
         if frappe.db.exists(ALERT, {'active_key': key}):
             continue
         timefield = SOURCES[rules['kind']][1]
-        facts = {'status': source.status, 'time_field': timefield, 'source_time': str(source.get(timefield) or ''), 'detected_at': str(at)}
+        facts = {'status': source.review_status if rules['kind']=='QualityDatasetReviewOverdue' else source.status, 'time_field': timefield, 'source_time': str(source.get(timefield) or ''), 'detected_at': str(at)}
         if rules['kind'] in REVIEW_CYCLE_KINDS:facts['review_cycle']=source.review_cycle
         doc = save(frappe.get_doc(dict(doctype=ALERT, rule=rule.name, family=rule.family, kind=rules['kind'], **identity(source),
             source_doctype=source.doctype, source_name=source.name, recipient=user, priority=rules['priority'], status='Open', detected_at=at,
@@ -325,7 +329,7 @@ def escalate(rule, rules, parent, source, at):
         if user==parent.recipient or user in direct or not visible(parent.kind,parent.source_name,user,parent):continue
         key=digest(['escalation',rule.family,parent.name,user])
         if frappe.db.exists(ALERT,{'active_key':key}):continue
-        facts={'status':source.status,'time_field':SOURCES[parent.kind][1],
+        facts={'status':source.review_status if parent.kind=='QualityDatasetReviewOverdue' else source.status,'time_field':SOURCES[parent.kind][1],
                'source_time':str(source.get(SOURCES[parent.kind][1]) or ''),'detected_at':str(at),
                'escalation':True,'unconfirmed_after_minutes':rules['escalation']['after_minutes']}
         if parent.kind in REVIEW_CYCLE_KINDS:facts['review_cycle']=source.review_cycle

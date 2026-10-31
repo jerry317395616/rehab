@@ -1,7 +1,7 @@
 """Permission projections for each supported source, including native field levels."""
 import frappe
 from frappe.model import get_permitted_fields
-from rehab.alert_rules import SOURCES
+from rehab.alert_rules import SOURCES, INSTITUTIONAL_KINDS
 from rehab.assessment_api import _query_for, _visible_link
 from rehab.permissions import ROLES
 
@@ -11,6 +11,8 @@ EXTRA = {
     'OrderSignatureOverdue': {'clinical_department', 'reviewed_at'},
     'QualityCaseReviewOverdue': {'department', 'inpatient_record', 'reviewer', 'review_cycle'},
     'QualityReportReviewOverdue': {'department', 'reviewer', 'review_cycle', 'source_dataset', 'catalog', 'operand_mapping'},
+    'QualityResourceReviewOverdue': {'period_start', 'period_end', 'basis', 'content_json', 'content_digest', 'created_by', 'last_edited_by', 'reviewer', 'review_cycle'},
+    'QualityDatasetReviewOverdue': {'department', 'period_start', 'period_end', 'mode', 'actor', 'review_status', 'reviewer', 'review_cycle', 'resource_ledger', 'coverage_reference', 'requested_at', 'finished_at', 'data_digest', 'error_note', 'reviewed_by', 'reviewed_at', 'review_note', 'modified'},
     'AssessmentOverdue': {'department', 'assigned_to', 'due_date'},
     'TreatmentOverdue': {'department', 'assigned_to', 'ends_at'},
     'NursingOverdue': {'department', 'assigned_to', 'due_at'},
@@ -31,7 +33,7 @@ def eligible(user):
 def fields_allowed(kind, user):
     dt = SOURCES[kind][0]
     required={'company', 'status', SOURCES[kind][1]} | EXTRA[kind]
-    if kind!='QualityReportReviewOverdue':required.add('patient')
+    if kind not in INSTITUTIONAL_KINDS:required.add('patient')
     return bool(eligible(user) and frappe.has_permission(dt, 'read', user=user) and
                 (user == 'Administrator' or required.issubset(
                     set(get_permitted_fields(dt, user=user, permission_type='read')))))
@@ -52,7 +54,7 @@ def visible(kind, name, user, expected=None):
     keys = identity(doc)
     if expected and any(str(keys[k] or '') != str(expected.get(k) or '') for k in keys):
         return False
-    if kind=='QualityReportReviewOverdue':
+    if kind in INSTITUTIONAL_KINDS:
         return bool(not keys['patient'] and _visible_link('Company',keys['company'],user) and (not keys['department'] or _visible_link('Medical Department',keys['department'],user)))
     return bool(all(_visible_link(dt, keys[key], user) for key, dt in (('patient', 'Patient'), ('company', 'Company'))) and
                 (not keys['department'] or _visible_link('Medical Department', keys['department'], user)))
@@ -62,16 +64,17 @@ def source_query(kind, user, alert_table):
     if not fields_allowed(kind, user):
         return '1=0'
     dt = SOURCES[kind][0]
-    if kind=='QualityReportReviewOverdue':
+    if kind in INSTITUTIONAL_KINDS:
         try:
             native=_query_for(dt,user);company=_query_for('Company',user)
             try:dept=f"({alert_table}.department is null or {alert_table}.department='' or {alert_table}.department in ({_query_for('Medical Department',user)}))"
             except frappe.PermissionError:dept=f"({alert_table}.department is null or {alert_table}.department='')"
         except frappe.PermissionError:return '1=0'
+        current_department="''" if kind=='QualityResourceReviewOverdue' else "coalesce(als.department,'')"
         return (f"({alert_table}.kind={frappe.db.escape(kind)} and {alert_table}.source_name in ({native}) "
                 f"and coalesce({alert_table}.patient,'')='' and {alert_table}.company in ({company}) and {dept} "
                 f"and exists (select 1 from `tab{dt}` als where als.name={alert_table}.source_name "
-                f"and als.company={alert_table}.company and coalesce(als.department,'')=coalesce({alert_table}.department,'')))")
+                f"and als.company={alert_table}.company and {current_department}=coalesce({alert_table}.department,'')))")
     try:
         native = _query_for(dt, user)
         patient = _query_for('Patient', user)

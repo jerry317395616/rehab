@@ -100,6 +100,23 @@ class AlertRulesTests(unittest.TestCase):
         self.assertTrue(same_occurrence('QualityReportReviewOverdue',{'source_time':'2026-10-25 09:55:00','review_cycle':'new'},source))
         self.assertFalse(same_occurrence('QualityReportReviewOverdue',{'source_time':'2026-10-25 09:55:00','review_cycle':'previous'},source))
 
+    def test_resource_and_dataset_review_use_distinct_submission_cycles(self):
+        for kind in ('QualityResourceReviewOverdue','QualityDatasetReviewOverdue'):
+            with self.subTest(kind=kind):
+                p=normalize(rule(kind,threshold=5,recipient_mode='Assignee'))
+                source={'status':'Completed' if kind=='QualityDatasetReviewOverdue' else 'In Review','review_status':'In Review','review_requested_at':'2026-10-25 09:55:00','review_cycle':'new','docstatus':0}
+                self.assertFalse(matches(p,source,'2026-10-25 09:59:59'))
+                self.assertTrue(matches(p,source,'2026-10-25 10:00:00'))
+                for change in ({'review_requested_at':None},{'review_cycle':None},{'docstatus':2}):self.assertFalse(matches(p,source|change,'2026-10-25 10:00:00'))
+                facts={'source_time':'2026-10-25 09:55:00','review_cycle':'new'}
+                self.assertTrue(same_occurrence(kind,facts,source))
+                self.assertFalse(same_occurrence(kind,facts,source|{'review_cycle':'other'}))
+                if kind=='QualityDatasetReviewOverdue':
+                    for change in ({'status':'Queued'},{'status':'Failed'},{'review_status':'Approved'},{'review_status':'Returned'}):self.assertFalse(matches(p,source|change,'2026-10-25 10:00:00'))
+                else:
+                    self.assertFalse(matches(p,source|{'status':'Verified'},'2026-10-25 10:00:00'))
+                    with self.assertRaises(ValueError):normalize(rule(kind,department='D'))
+
     def test_clear_adverse_event_has_no_invented_threshold(self):
         with self.assertRaises(ValueError): normalize(rule('EvaluationAdverse',threshold=1))
 

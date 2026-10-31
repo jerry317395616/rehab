@@ -1,4 +1,4 @@
-import csv,io,json,traceback
+import csv,io,json,traceback,uuid
 import frappe
 from frappe.utils import now_datetime
 from rehab.assessment_api import _visible_link
@@ -95,7 +95,7 @@ def change_resource(name,expected_modified,action,reason,assigned_reviewer=None,
     if action=='submit' and caps['can_edit']:
         if any(r['value'] is None for r in json.loads(doc.content_json)['variables'].values()):frappe.throw('资源量须完整，不能把未知替代为零。')
         if assigned_reviewer in (doc.created_by,doc.last_edited_by) or not reviewer(assigned_reviewer) or not _visible_link(LEDGER,name,assigned_reviewer):frappe.throw('须指定独立且具有当前范围权限的临床审核人。')
-        doc.status='In Review';doc.reviewer=assigned_reviewer
+        doc.status='In Review';doc.reviewer=assigned_reviewer;doc.review_requested_at=now_datetime();doc.review_cycle=uuid.uuid4().hex
     elif action in ('verify','return') and caps['can_review']:
         if action=='verify':
             if not checked(confirmation,confirmed,'同期床位和人员资质来源'):frappe.throw('须核对床位口径、注册与专门从业医师、护士及治疗师的期间来源。')
@@ -221,7 +221,7 @@ def change_dataset(name,expected_modified,action,reason,assigned_reviewer=None,c
     if action=='submit' and caps['can_submit']:
         if assigned_reviewer==doc.actor or not reviewer(assigned_reviewer) or not _visible_link(DATASET,name,assigned_reviewer):frappe.throw('须指定独立且可读取全队列来源的临床审核人。')
         if not check_dataset(name)['ready']:frappe.throw('来源已变化或仍有缺失，不能提交完整数据集。')
-        doc.review_status='In Review';doc.reviewer=assigned_reviewer
+        doc.review_status='In Review';doc.reviewer=assigned_reviewer;doc.review_requested_at=now_datetime();doc.review_cycle=uuid.uuid4().hex
     elif action in ('approve','return') and caps['can_review']:
         if action=='approve':
             if not checked(confirmation,coverage_confirmed,'全院覆盖与资源台账') or not checked(confirmation,definitions_confirmed,'队列、编码及临床判据适用性') or not check_dataset(name)['ready']:frappe.throw('须核对全院台账覆盖、资源期间、病例判据、队列口径和全部当前来源。')
