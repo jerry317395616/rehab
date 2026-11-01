@@ -109,7 +109,7 @@ def _collect(q):
             if admitted<=as_of:
                 if not discharged and r.status=='Discharged':uncertain+=1
                 elif not discharged or discharged>as_of:source['inpatients'].append(item)
-        if uncertain:notes.append(f'{uncertain} 条住院记录的出院时间或先后关系待核对，未纳入在院人数。')
+        if uncertain:notes.append(f'{uncertain} 条住院记录的入出院时间待核对，相关记录未纳入无法确认的统计。')
 
     task_fields={'name','patient','company','department','therapy_type','assigned_to','starts_at','ends_at','status','rehab_order','therapy_session'}
     task_keys=('scheduled_patients','scheduled_tasks')
@@ -222,7 +222,7 @@ def get_today_encounters(date=None,scope='visible',company='',department='',pati
     if patient:f['patient']=patient
     candidates=_rows('Patient Encounter',fields,f)
     candidates=[r for r in candidates if not r.inpatient_record and not r.emergency_record and r.status in ('Open','Ordered','Completed')]
-    if not candidates:return dict(available=True,rows=[],total=0,page=page,has_more=False,source_note='仅显示与可见康复医嘱或评估明确关联的门诊接诊。')
+    if not candidates:return dict(available=True,rows=[],total=0,page=page,has_more=False,source_note='仅显示与可见康复医嘱、评估或治疗服务申请明确关联的门诊接诊。')
     byname={r.name:r for r in candidates};matches={}
     order_fields={'patient','company','patient_encounter','care_setting','status','assigned_therapist','requested_by','clinical_reviewer'}
     if _available('Rehab Order',order_fields):
@@ -238,7 +238,27 @@ def get_today_encounters(date=None,scope='visible',company='',department='',pati
             if not e or (a.patient,a.company,a.care_setting,a.context_schema)!=(e.patient,e.company,'Outpatient','episode-time-v1'):continue
             if scope=='mine' and frappe.session.user not in (a.assigned_to,a.assigned_by):continue
             matches.setdefault(e.name,set()).add('康复评估')
-    if not _available('Rehab Order',order_fields) and not _available('Rehab Assessment Task',assessment_fields):
+    # Native service requests count only when both the encounter reference and
+    # a Therapy Type target are explicit. A generic referral is not enough to
+    # infer that it belongs to rehabilitation.
+    referral_fields={'patient','company','source_doc','order_group','order_reference_doctype','order_reference_name',
+                     'template_dt','template_dn','source','docstatus','owner'}
+    referral_available=_available('Service Request',referral_fields)
+    if referral_available:
+        found={}
+        for relation,kind in (('order_group','source_doc'),('order_reference_name','order_reference_doctype')):
+            for request in _rows('Service Request',referral_fields,{kind:'Patient Encounter',relation:['in',list(byname)],'docstatus':['!=',2],'template_dt':'Therapy Type'}):
+                found[request.name]=request
+        for request in found.values():
+            references=[request.order_group if request.source_doc=='Patient Encounter' else None,
+                        request.order_reference_name if request.order_reference_doctype=='Patient Encounter' else None]
+            if not request.template_dn or not _visible_link('Therapy Type',request.template_dn):continue
+            if scope=='mine' and request.owner!=frappe.session.user:continue
+            for name in references:
+                e=byname.get(name)
+                if e and (request.patient,request.company)==(e.patient,e.company):
+                    matches.setdefault(e.name,set()).add('治疗转介申请' if request.source in ('Referral','External Referral') else '治疗服务申请')
+    if not _available('Rehab Order',order_fields) and not _available('Rehab Assessment Task',assessment_fields) and not referral_available:
         return dict(available=False,reason='当前账号无权核对康复来源，无法判断接诊是否属于康复业务。',rows=[],total=None,page=page,has_more=False)
     search=text(search,'检索词',100).casefold();result=[]
     for r in candidates:
@@ -251,4 +271,4 @@ def get_today_encounters(date=None,scope='visible',company='',department='',pati
                            encounter_date=str(r.encounter_date),encounter_time=str(r.encounter_time or ''),status=r.status,sources=sorted(matches[r.name])))
     result.sort(key=lambda x:(x['encounter_time'],x['name']))
     return dict(available=True,rows=result[(page-1)*20:page*20],total=len(result),page=page,has_more=page*20<len(result),
-        source_note='仅显示与可见康复医嘱或评估明确关联的门诊接诊；并不代表当天已排治疗或完成治疗。')
+        source_note='仅显示与可见康复医嘱、评估或治疗服务申请明确关联的门诊接诊；并不代表当天已排治疗或完成治疗。')
