@@ -124,6 +124,8 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     # Always load the complete authorized day; counters never describe a page fragment.
     tasks=search_query(S.TASK,['name',*sorted(TASK_FIELDS),*optional],filters,search,order_by='starts_at asc,name asc',limit_page_length=MAX_TASKS+1)
     if len(tasks)>MAX_TASKS:frappe.throw('当天可见任务超过2000项，请限定机构、科室、区域或患者。')
+    # List predicates are necessary but document hooks may impose extra limits.
+    tasks=[r for r in tasks if frappe.get_doc(S.TASK,r.name).has_permission('read')]
     from rehab.tcm_board import classifications
     tcm=classifications(tasks)
     resources=resource_directory(filters);orders={};people={};appointments={}
@@ -245,6 +247,7 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
     if len(candidates)>500:frappe.throw('候选医嘱超过500张，请缩小患者、机构或科室范围。')
     rows=[]
     for row in candidates:
+        if not readable_document('Rehab Order',row.name):continue
         if row.end_date and str(row.end_date)<day:continue
         row.update(care_context(dict(patient=row.patient,company=row.company,rehab_order=row.name)))
         if care_setting and row['care_setting']!=care_setting:continue
