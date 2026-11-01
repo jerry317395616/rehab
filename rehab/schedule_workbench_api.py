@@ -8,6 +8,7 @@ from rehab.assessment_api import _visible_link
 from rehab.protocol_permissions import fields_allowed
 from rehab.inpatient_context import readable_document
 from rehab.schedule_view_rules import lanes, merged_minutes, reservation_count, minute
+from rehab.outpatient_day_rules import CARE_SETTINGS,care_setting as normalized_care,scheduled_patients
 
 TASK_FIELDS = {'patient','patient_name','company','department','therapy_type','assigned_to','starts_at','ends_at','room','equipment','status','rehab_order','modified'}
 ORDER_FIELDS = {'patient','patient_name','company','clinical_department','therapy_type','sessions_planned','start_date','end_date','status','modified'}
@@ -76,6 +77,18 @@ def read_order(name):
     return readable_document('Rehab Order',name)
 
 
+def care_context(task,order=None):
+    """Project only the care context of a readable, matching order."""
+    required={'patient','company','care_setting'}
+    if not allowed('Rehab Order',required):return dict(care_setting='Unknown',patient_encounter=None)
+    if order is None:order=readable_document('Rehab Order',task.get('rehab_order'))
+    if not order or order.get('patient')!=task.get('patient') or order.get('company')!=task.get('company'):
+        return dict(care_setting='Unknown',patient_encounter=None)
+    care=normalized_care(order.get('care_setting'))
+    encounter=order.get('patient_encounter') if care=='Outpatient' and allowed('Rehab Order',{'patient_encounter'}) else None
+    return dict(care_setting=care,patient_encounter=encounter)
+
+
 def execution(order,status=None):
     if status in S.CLOSED:return dict(state='closed',label='已闭环',reason='历史任务状态；不据此判断当前执行条件。',order_ready=False)
     if not order:return dict(state='unknown',label='执行条件待核验',reason='当前权限不足以完整核对医嘱来源。',order_ready=False)
@@ -90,9 +103,10 @@ def execution(order,status=None):
 
 
 @frappe.whitelist()
-def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0):
+def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0,care_setting=''):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
     if scope not in ('visible','mine'):frappe.throw('调度范围无效。')
+    if care_setting not in ('',*CARE_SETTINGS,'Unknown'):frappe.throw('就诊类型无效。')
     if group_by not in GROUPS or not allowed(S.TASK,{group_by}):frappe.throw('资源视图不可用。')
     if status and status not in (*S.ACTIVE,*S.CLOSED):frappe.throw('治疗任务状态无效。')
     if include_beds not in (0,1,'0','1'):frappe.throw('床位展示选项无效。')
@@ -117,13 +131,16 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
         task['tcm']=tcm.get((task.company,task.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
         if task.rehab_order not in orders:orders[task.rehab_order]=read_order(task.rehab_order)
         task['execution']=execution(orders[task.rehab_order],task.status)
+        task.update(care_context(task,orders[task.rehab_order]))
         for key in ('room','equipment'):task[key+'_label']=resources[task[key]].resource_name if task.get(key) in resources else ('资源名称不可读取' if task.get(key) else None)
         if task.patient not in people:
             p=readable_document('Patient',task.patient);people[task.patient]=p.patient_name if p else '患者身份不可读取'
         task['patient_name']=people[task.patient]
         task['start_minute']=minute(task.starts_at,day);task['end_minute']=minute(task.ends_at,day)
         task['needs_review']=task.status in S.ACTIVE and get_datetime(task.ends_at)<now_datetime()
+    tasks=[r for r in tasks if not care_setting or r.get('care_setting')==care_setting]
     all_counts=Counter(r.status for r in tasks)
+    patient_counts=scheduled_patients(tasks)
     visible=[r for r in tasks if not status or r.status==status]
     if include_beds:
         from rehab.inpatient_context import current_admission
@@ -163,7 +180,7 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
                 source=readable_document(dt,task[group_by]);label=source.get(field) if source else '名称不可读取'
             rowmap[key]=dict(key=key,label=label or '未指定',tasks=[],shifts=[],disabled=False,**({'therapist':key} if group_by=='assigned_to' else {}))
         rowmap[key]['tasks'].append(task)
-    if (patient or search or status) and group_by=='assigned_to':rowmap={k:r for k,r in rowmap.items() if r['tasks']}
+    if (patient or search or status or care_setting) and group_by=='assigned_to':rowmap={k:r for k,r in rowmap.items() if r['tasks']}
     hold_fields={'resource','status','starts_at','until_at','released_at'}
     holds_available=group_by=='equipment' and bool(rowmap) and allowed('Rehab Equipment Hold',hold_fields)
     if holds_available:
@@ -185,7 +202,7 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     left=min([480,*bounds]);right=max([1080,*bounds]);left=max(0,int(left//60)*60);right=min(1440,int((right+59)//60)*60)
     return dict(date=day,timezone=get_system_timezone(),now=str(now_datetime()),scope=scope,group_by=group_by,rows=rows,tasks=visible,
         total=len(tasks),displayed=len(visible),counts={k:all_counts.get(k,0) for k in ('Scheduled','Accepted','Completed','Not Completed','Cancelled')},
-        review_count=sum(r['needs_review'] for r in tasks),start_minute=left,end_minute=right,can_plan=S._planner(),can_manage_resources=S.is_manager(),
+        patient_counts=patient_counts,care_setting=care_setting,review_count=sum(r['needs_review'] for r in tasks),start_minute=left,end_minute=right,can_plan=S._planner(),can_manage_resources=S.is_manager(),
         empty_slot_note=('方案 '+plan+' · ' if plan else '')+'空白格未作可预约判定；保存时核验患者、人员、原生预约、场地及设备占用。',shifts_available=shifts_available,holds_available=holds_available)
 
 
@@ -203,23 +220,29 @@ def capacity(order):
 
 
 @frappe.whitelist()
-def get_orders(date=None,search='',company='',department='',patient='',page=1):
+def get_orders(date=None,search='',company='',department='',patient='',page=1,care_setting=''):
     access()
     if not S._planner():S._deny('仅排程人员可读取待排医嘱池。')
+    if care_setting not in ('',*CARE_SETTINGS,'Unknown'):frappe.throw('就诊类型无效。')
     if not allowed('Rehab Order',ORDER_FIELDS):S._deny('待排医嘱字段不可读取。')
     page=S._rule(S.integer,page,'页码')
     if not 1<=page<=10000:frappe.throw('页码无效。')
     day=day_value(date or nowdate());f=common(company,department,patient);f={('clinical_department' if k=='department' else k):v for k,v in f.items()}
     f.update(status=['in',['Pending Review','Awaiting Signature','Authorized']],start_date=['<=',day])
+    if care_setting and care_setting!='Unknown':
+        if not allowed('Rehab Order',{'care_setting'}):S._deny('未获授权读取医嘱的就诊类型。')
+        f['care_setting']=care_setting
     candidates=search_query('Rehab Order',['name',*sorted(ORDER_FIELDS)],f,text(search,'检索词',100),order_by='start_date asc,name asc',limit_page_length=501)
     if len(candidates)>500:frappe.throw('候选医嘱超过500张，请缩小患者、机构或科室范围。')
     rows=[]
     for row in candidates:
         if row.end_date and str(row.end_date)<day:continue
+        row.update(care_context(dict(patient=row.patient,company=row.company,rehab_order=row.name)))
+        if care_setting and row['care_setting']!=care_setting:continue
         row['capacity']=capacity(row)
         if row['capacity']['remaining']==0:continue
         row['execution']=execution(read_order(row.name));rows.append(row)
-    return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),scope_note='当前授权范围的候选医嘱；未核验的剩余次数明确标记。')
+    return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),scope_note='当前日期有效且有剩余计划次数的候选医嘱，不代表患者当天已有预约；未核验的剩余次数明确标记。')
 
 
 @frappe.whitelist()

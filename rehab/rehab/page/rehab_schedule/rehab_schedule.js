@@ -2,7 +2,7 @@
 frappe.pages["rehab-schedule"].on_page_load = wrapper => {
   wrapper.rehab_schedule_ready = frappe.require([
     "/assets/rehab/js/clinical.js", "/assets/rehab/css/clinical.css",
-    "/assets/rehab/js/schedule_workbench.js?v=0.114.0", "/assets/rehab/css/schedule_workbench.css?v=0.114.0"
+    "/assets/rehab/js/schedule_workbench.js?v=outpatient-20261101", "/assets/rehab/css/schedule_workbench.css?v=outpatient-20261101"
   ]).then(() => { wrapper.rehab_schedule = new window.RehabScheduleWorkbench(wrapper); });
 };
 frappe.pages["rehab-schedule"].on_page_show = async wrapper => {

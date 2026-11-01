@@ -159,3 +159,8 @@
 [data-theme=dark] .sw-readiness {background:#423b2b;border-color:#5b513a;}
 [data-theme=dark] .sw-tcm-tag {color:#e8c77a;}
 [data-theme=dark] .sw-tcm-detail {background:#423b2b;border-color:#5b513a;}
+
+.sw .sw-patient-summary{margin:0 0 12px;padding:10px 14px;border:1px solid var(--border-color,#e2e7e8);border-radius:8px;color:var(--text-muted,#59666b);font-size:13px;background:var(--card-bg,#fff)}
+.sw .sw-care-tag{font-size:11px;font-weight:600;color:#176e67;margin-right:4px}
+
+.sw .sw-intake{margin:0 0 12px;padding:10px 14px;border:1px solid var(--border-color,#e2e7e8);border-radius:8px;background:var(--card-bg,#fff)}.sw .sw-intake summary{cursor:pointer;font-weight:600}.sw .sw-intake-body{display:grid;gap:8px;padding-top:10px}.sw .sw-intake-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border-color,#eee);padding:6px 0}.sw .sw-intake-row span{color:var(--text-muted,#657277)}
