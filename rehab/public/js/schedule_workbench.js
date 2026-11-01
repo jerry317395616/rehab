@@ -1,5 +1,6 @@
 /* Complete authorized daily views; preview never reserves resources or authorizes care. */
 (() => {
+  const CARE={Outpatient:'门诊',Inpatient:'住院',Bedside:'床旁',Unknown:'类型待核对'};
   const API='rehab.schedule_workbench_api.',STATES={Scheduled:'已排程',Accepted:'已接单',Completed:'已完成','Not Completed':'未完成',Cancelled:'已取消'};
   class ScheduleWorkbench {
     constructor(wrapper){
