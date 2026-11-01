@@ -135,7 +135,9 @@ def _collect(q):
         if getdate(q['starts_on'])<=cap:
             f={**common,'start_date':['between',[q['starts_on'],str(cap)]],'docstatus':1}
             if q['therapy_type']:f['therapy_type']=q['therapy_type']
-            sibling_counts={}
+            sibling_counts={};orders={}
+            order_fields={'patient','company','therapy_type','care_setting'}
+            order_visible=_available('Rehab Order',order_fields)
             for r in _rows('Therapy Session',sess_fields,f):
                 t=readable_document('Rehab Treatment Task',r.rehab_treatment_task) if r.rehab_treatment_task else None
                 if not t and (q['department'] or q['therapist'] or q['care_setting']):
@@ -143,12 +145,16 @@ def _collect(q):
                     continue
                 if t and q['department'] and t.get('department')!=q['department']:continue
                 if t and q['therapist'] and t.get('assigned_to')!=q['therapist']:continue
-                ctx=care_context(t) if t else {'care_setting':'Unknown'};care=ctx['care_setting']
+                if t and order_visible and t.rehab_order not in orders:
+                    orders[t.rehab_order]=readable_document('Rehab Order',t.rehab_order)
+                order=orders.get(t.rehab_order) if t and order_visible else None
+                ctx=care_context(t,order) if t and order else {'care_setting':'Unknown'};care=ctx['care_setting']
                 if q['care_setting'] and care!=q['care_setting']:continue
                 item=_source('Therapy Session',r,r.start_date,t.get('department') if t else None,care,
                     therapy_type=r.therapy_type,therapist=t.get('assigned_to') if t else None,status='Submitted')
                 try:
-                    valid=bool(t and t.patient==r.patient and t.company==r.company and t.rehab_order==r.rehab_order
+                    valid=bool(t and order and care!='Unknown' and order.get('patient')==r.patient and order.get('company')==r.company
+                        and order.get('therapy_type')==r.therapy_type and t.patient==r.patient and t.company==r.company and t.rehab_order==r.rehab_order
                         and t.therapy_type==r.therapy_type and t.status=='Completed' and t.therapy_session==r.name
                         and r.start_date and r.start_time is not None and int(r.duration or 0)>0)
                     if valid:
@@ -223,21 +229,21 @@ def get_today_encounters(date=None,scope='visible',company='',department='',pati
     candidates=_rows('Patient Encounter',fields,f)
     candidates=[r for r in candidates if not r.inpatient_record and not r.emergency_record and r.status in ('Open','Ordered','Completed')]
     if not candidates:return dict(available=True,rows=[],total=0,page=page,has_more=False,source_note='仅显示与可见康复医嘱、评估或治疗服务申请明确关联的门诊接诊。')
-    byname={r.name:r for r in candidates};matches={}
-    order_fields={'patient','company','patient_encounter','care_setting','status','assigned_therapist','requested_by','clinical_reviewer'}
+    byname={r.name:r for r in candidates};matches={};searchable={}
+    order_fields={'patient','company','patient_encounter','care_setting','status','assigned_therapist','requested_by','clinical_reviewer','therapy_type'}
     if _available('Rehab Order',order_fields):
         for o in _rows('Rehab Order',order_fields,{'patient_encounter':['in',list(byname)]}):
             e=byname.get(o.patient_encounter)
             if not e or (o.patient,o.company,o.care_setting)!=(e.patient,e.company,'Outpatient'):continue
             if scope=='mine' and frappe.session.user not in (o.assigned_therapist,o.requested_by,o.clinical_reviewer):continue
-            matches.setdefault(e.name,set()).add('康复医嘱')
-    assessment_fields={'patient','company','patient_encounter','care_setting','context_schema','assigned_to','assigned_by'}
+            matches.setdefault(e.name,set()).add('康复医嘱');searchable.setdefault(e.name,[]).append(o.therapy_type)
+    assessment_fields={'patient','company','patient_encounter','care_setting','context_schema','assigned_to','assigned_by','assessment_template'}
     if _available('Rehab Assessment Task',assessment_fields):
         for a in _rows('Rehab Assessment Task',assessment_fields,{'patient_encounter':['in',list(byname)]}):
             e=byname.get(a.patient_encounter)
             if not e or (a.patient,a.company,a.care_setting,a.context_schema)!=(e.patient,e.company,'Outpatient','episode-time-v1'):continue
             if scope=='mine' and frappe.session.user not in (a.assigned_to,a.assigned_by):continue
-            matches.setdefault(e.name,set()).add('康复评估')
+            matches.setdefault(e.name,set()).add('康复评估');searchable.setdefault(e.name,[]).append(a.assessment_template)
     # Native service requests count only when both the encounter reference and
     # a Therapy Type target are explicit. A generic referral is not enough to
     # infer that it belongs to rehabilitation.
@@ -258,6 +264,7 @@ def get_today_encounters(date=None,scope='visible',company='',department='',pati
                 e=byname.get(name)
                 if e and (request.patient,request.company)==(e.patient,e.company):
                     matches.setdefault(e.name,set()).add('治疗转介申请' if request.source in ('Referral','External Referral') else '治疗服务申请')
+                    searchable.setdefault(e.name,[]).append(request.template_dn)
     if not _available('Rehab Order',order_fields) and not _available('Rehab Assessment Task',assessment_fields) and not referral_available:
         return dict(available=False,reason='当前账号无权核对康复来源，无法判断接诊是否属于康复业务。',rows=[],total=None,page=page,has_more=False)
     search=text(search,'检索词',100).casefold();result=[]
@@ -266,7 +273,7 @@ def get_today_encounters(date=None,scope='visible',company='',department='',pati
         person=readable_document('Patient',r.patient)
         if not person:continue
         name=person.get('patient_name') or ''
-        if search and not any(search in str(x or '').casefold() for x in (name,r.patient,r.name,person.get('rehab_name_search'))):continue
+        if search and not any(search in str(x or '').casefold() for x in (name,r.patient,r.name,person.get('rehab_name_search'),*searchable.get(r.name,[]))):continue
         result.append(dict(name=r.name,patient=r.patient,patient_name=name,company=r.company,department=r.medical_department,
                            encounter_date=str(r.encounter_date),encounter_time=str(r.encounter_time or ''),status=r.status,sources=sorted(matches[r.name])))
     result.sort(key=lambda x:(x['encounter_time'],x['name']))
