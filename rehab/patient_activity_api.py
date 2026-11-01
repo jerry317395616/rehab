@@ -135,8 +135,12 @@ def _collect(q):
         if getdate(q['starts_on'])<=cap:
             f={**common,'start_date':['between',[q['starts_on'],str(cap)]],'docstatus':1}
             if q['therapy_type']:f['therapy_type']=q['therapy_type']
+            sibling_counts={}
             for r in _rows('Therapy Session',sess_fields,f):
                 t=readable_document('Rehab Treatment Task',r.rehab_treatment_task) if r.rehab_treatment_task else None
+                if not t and (q['department'] or q['therapist'] or q['care_setting']):
+                    notes.append('部分已授权治疗来源缺少可核对的任务，无法按当前筛选归属；未纳入筛选结果。')
+                    continue
                 if t and q['department'] and t.get('department')!=q['department']:continue
                 if t and q['therapist'] and t.get('assigned_to')!=q['therapist']:continue
                 ctx=care_context(t) if t else {'care_setting':'Unknown'};care=ctx['care_setting']
@@ -147,6 +151,10 @@ def _collect(q):
                     valid=bool(t and t.patient==r.patient and t.company==r.company and t.rehab_order==r.rehab_order
                         and t.therapy_type==r.therapy_type and t.status=='Completed' and t.therapy_session==r.name
                         and r.start_date and r.start_time is not None and int(r.duration or 0)>0)
+                    if valid:
+                        if t.name not in sibling_counts:
+                            sibling_counts[t.name]=len(_rows('Therapy Session',sess_fields,{'rehab_treatment_task':t.name,'docstatus':1}))
+                        valid=sibling_counts[t.name]==1
                     if valid:
                         actual=datetime.combine(getdate(r.start_date),get_time(r.start_time))
                         valid=bool(get_datetime(t.starts_at)<=actual and actual+timedelta(minutes=int(r.duration))<=get_datetime(t.ends_at) and actual+timedelta(minutes=int(r.duration))<=now)
@@ -206,6 +214,8 @@ def get_today_encounters(date=None,scope='visible',company='',department='',pati
     fields={'patient','company','encounter_date','encounter_time','status','docstatus','inpatient_record','emergency_record','medical_department'}
     if not _available('Patient Encounter',fields):
         return dict(available=False,reason='当前账号无权读取原生门诊接诊；已分派治疗任务仍可在排程中查看。',rows=[],total=None,page=page,has_more=False)
+    if getdate(day)>getdate(nowdate()):
+        return dict(available=True,rows=[],total=0,page=page,has_more=False,source_note='未来日期尚无可计入的实际接诊记录。')
     f={'encounter_date':day,'docstatus':['!=',2]}
     if company:f['company']=company
     if department:f['medical_department']=department

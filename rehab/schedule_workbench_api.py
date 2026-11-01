@@ -120,18 +120,27 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
         if not isinstance(names,list) or len(names)>100:frappe.throw('方案关联任务格式无效。')
         filters['name']=['in',names or ['__no_plan_tasks__']]
     if scope=='mine':filters['assigned_to']=frappe.session.user
-    optional=[f for f in ('area','therapy_team','accepted_by') if allowed(S.TASK,{f})]
+    optional=[f for f in ('area','therapy_team','accepted_by','native_appointment') if allowed(S.TASK,{f})]
     # Always load the complete authorized day; counters never describe a page fragment.
     tasks=search_query(S.TASK,['name',*sorted(TASK_FIELDS),*optional],filters,search,order_by='starts_at asc,name asc',limit_page_length=MAX_TASKS+1)
     if len(tasks)>MAX_TASKS:frappe.throw('当天可见任务超过2000项，请限定机构、科室、区域或患者。')
     from rehab.tcm_board import classifications
     tcm=classifications(tasks)
-    resources=resource_directory(filters);orders={};people={}
+    resources=resource_directory(filters);orders={};people={};appointments={}
+    from rehab.appointment_link import can_choose,event_matches
+    can_appointments=bool('native_appointment' in optional and can_choose())
     for task in tasks:
         task['tcm']=tcm.get((task.company,task.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
         if task.rehab_order not in orders:orders[task.rehab_order]=read_order(task.rehab_order)
         task['execution']=execution(orders[task.rehab_order],task.status)
         task.update(care_context(task,orders[task.rehab_order]))
+        task['appointment_status']=None
+        if task.get('native_appointment') and can_appointments:
+            key=task.native_appointment
+            if key not in appointments:appointments[key]=readable_document('Patient Appointment',key)
+            ap=appointments[key]
+            if ap and ap.get('patient')==task.patient and ap.get('company')==task.company and event_matches(task,ap):
+                task['appointment_status']=ap.get('status')
         for key in ('room','equipment'):task[key+'_label']=resources[task[key]].resource_name if task.get(key) in resources else ('资源名称不可读取' if task.get(key) else None)
         if task.patient not in people:
             p=readable_document('Patient',task.patient);people[task.patient]=p.patient_name if p else '患者身份不可读取'
