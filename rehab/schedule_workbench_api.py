@@ -61,10 +61,14 @@ def search_query(dt,fields,filters,search='',**kwargs):
     return q.run(as_dict=True)
 
 
-def resource_directory(filters):
+def resource_directory(filters,names=None):
     fields={'resource_name','resource_type','enabled','company','department','area'}
     if not allowed('Rehab Resource',fields):return {}
     f={k:v for k,v in filters.items() if k in ('company','department','area')}
+    if names is not None:
+        names=sorted(set(x for x in names if x))
+        if not names:return {}
+        f['name']=['in',names]
     rows=frappe.get_list('Rehab Resource',filters=f,fields=['name',*sorted(fields)],limit_page_length=501)
     if len(rows)>500:frappe.throw('资源超过500项，请限定机构、科室或区域。')
     return {r.name:r for r in rows}
@@ -128,7 +132,9 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     tasks=[r for r in tasks if frappe.get_doc(S.TASK,r.name).has_permission('read')]
     from rehab.tcm_board import classifications
     tcm=classifications(tasks)
-    resources=resource_directory(filters);orders={};people={};appointments={}
+    include_empty=group_by in ('room','equipment') and scope=='visible' and not patient and not search
+    resource_names=None if include_empty else [t.get(k) for t in tasks for k in ('room','equipment')]
+    resources=resource_directory(filters,resource_names);orders={};people={};appointments={}
     from rehab.appointment_link import can_choose,event_matches
     can_appointments=bool('native_appointment' in optional and can_choose())
     for task in tasks:
@@ -260,7 +266,7 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
 @frappe.whitelist()
 def get_context(name):
     access();doc=S._read(name);linked=bool(doc.get('native_appointment'));doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
-    directory=resource_directory({'company':doc.company,'department':doc.department})
+    directory=resource_directory({'company':doc.company,'department':doc.department},[doc.get('room'),doc.get('equipment')])
     for key in ('room','equipment'):task[key+'_label']=directory[task[key]].resource_name if task.get(key) in directory else ('资源名称不可读取' if task.get(key) else None)
     order=read_order(doc.rehab_order);task['execution']=execution(order,doc.status)
     from rehab.tcm_board import classifications
