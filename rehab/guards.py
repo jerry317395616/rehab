@@ -104,7 +104,7 @@ def validate_therapy_session(doc, method=None):
         doc.get("rehab_order"), patient=doc.get("patient"),
         therapy_type=doc.get("therapy_type"), company=doc.get("company"),
     )
-    from rehab.treatment_hold_api import assert_allowed, assert_replanned
+    from rehab.treatment_hold_api import assert_allowed, assert_replanned, assert_interval
     therapist = frappe.db.get_value('Healthcare Practitioner', doc.get('practitioner'), 'user_id') if doc.get('practitioner') else None
     assert_allowed(order, therapist, doc.get('rehab_treatment_task'))
     if doc.get('rehab_treatment_task'):
@@ -112,6 +112,16 @@ def validate_therapy_session(doc, method=None):
         if task.rehab_order != order.name or task.patient != order.patient or task.company != order.company:
             _fail('治疗记录与关联任务不一致。')
         assert_replanned(order, task)
+    start = end = None
+    if doc.get('start_date') and doc.get('start_time') and doc.get('duration'):
+        from datetime import timedelta
+        from frappe.utils import get_datetime
+        try:
+            start = get_datetime(str(doc.get('start_date'))+' '+str(doc.get('start_time')))
+            end = start + timedelta(minutes=float(doc.get('duration')))
+        except (ValueError, TypeError, OverflowError):
+            _fail('治疗记录的实际起止时间无效。')
+    assert_interval(order, therapist, doc.get('rehab_treatment_task'), start, end)
     _validate_session_identity(doc)
     _plan_for_session(doc)
     for field, doctype in (("appointment", "Patient Appointment"), ("service_request", "Service Request")):

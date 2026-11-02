@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 
-from rehab.treatment_hold_rules import applies, hold_operation, operation, order_encounter, requires_replan
+from rehab.treatment_hold_rules import applies, hold_operation, operation, order_encounter, requires_replan, overlaps_hold
 
 
 class TreatmentHoldRulesTest(unittest.TestCase):
@@ -42,6 +42,14 @@ class TreatmentHoldRulesTest(unittest.TestCase):
         self.assertTrue(requires_replan(hold,self.order,'T1','TASK1',end))
         self.assertFalse(requires_replan({**hold,'resumed_at':datetime(2026,11,2,9,30)},self.order,'T1','TASK1',end))
         self.assertFalse(requires_replan({**hold,'therapist':'T2'},self.order,'T1','TASK1',end))
+
+    def test_resuming_does_not_authorize_backdated_execution_during_pause(self):
+        start=datetime(2026,11,2,9); end=datetime(2026,11,2,10)
+        hold={**self.hold,'status':'Resumed','paused_at':datetime(2026,11,2,9,30),'resumed_at':datetime(2026,11,2,10,30)}
+        self.assertTrue(overlaps_hold(hold,self.order,'T1','TASK1',start,end))
+        self.assertFalse(overlaps_hold(hold,self.order,'T1','TASK1',start,hold['paused_at']))
+        self.assertFalse(overlaps_hold(hold,self.order,'T1','TASK1',hold['resumed_at'],datetime(2026,11,2,11)))
+        self.assertFalse(overlaps_hold({**hold,'therapist':'T2'},self.order,'T1','TASK1',start,end))
 
 
 if __name__ == '__main__':

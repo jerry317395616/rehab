@@ -187,6 +187,9 @@ def _prepare_record_update(name,expected_modified,answers,outcome,adverse_event,
     if start and (start<get_datetime(parent.starts_at) or start>get_datetime(parent.ends_at)):frappe.throw("实际开始时间须在排定时段内。")
     if end and (end>get_datetime(parent.ends_at) or end<get_datetime(parent.starts_at) or end>now_datetime()):frappe.throw("实际结束时间须在排定时段内，且不能晚于当前时间。")
     if start and end and end<=start:frappe.throw("实际结束时间须晚于开始时间。")
+    if submit:
+        from rehab.treatment_hold_api import assert_interval
+        assert_interval(order, parent.assigned_to, parent.name, start, end)
     if start and (not parent.accepted_at or start<get_datetime(parent.accepted_at)):frappe.throw('实际专项或护理开始不能早于本任务接单时间。')
     if not nursing:
         from rehab.equipment_availability import assert_task_equipment

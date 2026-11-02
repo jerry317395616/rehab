@@ -12,7 +12,7 @@ from rehab.protocol_api import actor_lock, checked, request_key, version
 from rehab.screening_api import atomic
 from rehab.screening_rules import text
 from rehab.scheduling_writes import controlled_write
-from rehab.treatment_hold_rules import HOLD, applies, hold_operation, order_encounter, requires_replan
+from rehab.treatment_hold_rules import HOLD, applies, hold_operation, order_encounter, requires_replan, overlaps_hold
 
 PUBLIC = ('name', 'patient', 'company', 'encounter_key', 'rehab_order', 'treatment_task', 'therapist',
           'status', 'reason', 'clinical_reference', 'review_due', 'paused_by', 'paused_at',
@@ -169,6 +169,21 @@ def replan_required(order, task, lock=False, rows=None):
 def assert_replanned(order, task):
     if replan_required(order, task, lock=True):
         frappe.throw('暂停跨越原定治疗时间，请先改期或按实际情况处理该任务。')
+
+
+def assert_interval(order, therapist, task, starts_at, ends_at):
+    """Do not allow backdated execution to cross a past pause after resume."""
+    frappe.db.sql('select name from tabPatient where name=%s for update', (order.patient,))
+    rows=frappe.db.sql('select patient,company,encounter_key,rehab_order,treatment_task,therapist,status,paused_at,resumed_at '
+        'from `tabRehab Treatment Hold` where patient=%s and company=%s and status in (%s,%s,%s) for update',
+        (order.patient,order.company,'Active','Resumed','Stopped'),as_dict=True)
+    relevant=[row for row in rows if applies({**row,'status':'Active'},order,therapist,task)]
+    if not relevant:return
+    if not starts_at or not ends_at:frappe.throw('存在暂停历史，请先填写实际治疗起止时间以便核对。')
+    start,end=get_datetime(starts_at),get_datetime(ends_at)
+    if end<=start:frappe.throw('实际治疗结束时间须晚于开始时间。')
+    if any(overlaps_hold(row,order,therapist,task,start,end) for row in relevant):
+        frappe.throw('实际治疗时间与暂停或停止执行期间重叠，请核对并按中断治疗流程记录。')
 
 
 @frappe.whitelist(methods=['POST'])

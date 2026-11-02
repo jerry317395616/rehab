@@ -117,6 +117,7 @@ class GuardTests(unittest.TestCase):
         hold.assert_allowed = lambda order, therapist, task: self.hold_calls.append((order.name, therapist, task))
         hold.assert_replanned = lambda order, task: None
         hold.assert_charge = lambda order, row: None
+        hold.assert_interval = lambda order, therapist, task, start, end: None
         self.modules = patch.dict(sys.modules, {"frappe": self.frappe, "rehab.eligibility": eligibility,
                                                 "rehab.treatment_hold_api": hold})
         self.modules.start()

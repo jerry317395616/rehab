@@ -62,3 +62,12 @@ def requires_replan(hold, order, therapist, task, scheduled_end):
     if not applies({**hold, 'status': 'Active'}, order, therapist, task):
         return False
     return hold['paused_at'] < scheduled_end <= hold['resumed_at']
+
+
+def overlaps_hold(hold, order, therapist, task, start, end):
+    """Treat the actual interval and pause as half-open time ranges."""
+    if hold.get('status') not in ('Active', 'Resumed', 'Stopped') or not hold.get('paused_at'):
+        return False
+    if not applies({**hold, 'status': 'Active'}, order, therapist, task):
+        return False
+    return end > hold['paused_at'] and (not hold.get('resumed_at') or start < hold['resumed_at'])
