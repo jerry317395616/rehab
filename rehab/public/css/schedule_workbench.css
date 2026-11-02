@@ -21,7 +21,7 @@
 .sw-filters {display:flex;align-items:flex-end;gap:9px;position:relative;}
 .sw-filters>.rc-field:first-child {width:330px;}
 .sw-filters>.rc-field:nth-child(2) {width:130px;}
-.sw-more-filters {position:relative;margin-left:auto;font-size:12px;z-index:14;}
+.sw-more-filters {position:relative;margin-left:0;font-size:12px;z-index:14;}
 .sw-more-filters>summary {cursor:pointer;padding:8px;color:var(--sw-accent);}
 .sw-filter-extra {display:grid;grid-template-columns:1fr 1fr;gap:13px;position:absolute;top:36px;right:0;width:370px;padding:17px;background:var(--sw-bg);border:1px solid var(--sw-border);box-shadow:0 8px 30px #204a5b20;border-radius:8px;}
 .sw-notice:empty {display:none;}

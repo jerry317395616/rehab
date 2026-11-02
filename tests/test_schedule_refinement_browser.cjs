@@ -4,7 +4,7 @@ const {chromium}=require('playwright');
 const js=fs.readFileSync('rehab/public/js/schedule_workbench.js');
 const css=fs.readFileSync('rehab/public/css/schedule_workbench.css');
 const html=`<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box}body{margin:0}#layout{display:flex;height:100vh}aside{width:260px;flex:none}#root{width:calc(100% - 260px);min-width:0}.rc-field{display:flex;flex-direction:column}.form-control{width:100%}.btn{cursor:pointer}</style><link rel="stylesheet" href="/app.css"><div id="layout"><aside></aside><main id="root"></main></div><script>
-window.frappe={user_roles:['Rehab Manager'],route_options:null,get_route:()=>['rehab-schedule'],set_route:()=>{},ui:{make_app_page:({parent})=>{const body=document.createElement('div');parent.append(body);return {body,set_secondary_action(){}}}}};
+window.callbacks={};window.frappe={user_roles:['Rehab Manager'],route_options:null,get_route:()=>['rehab-schedule'],set_route:()=>{},realtime:{on:(name,fn)=>window.callbacks[name]=fn},ui:{make_app_page:({parent})=>{const body=document.createElement('div');parent.append(body);return {body,set_secondary_action(){}}}}};
 const el=(tag,cls='',text)=>{let e=document.createElement(tag);e.className=cls;if(text!==undefined)e.textContent=text;return e};
 const button=(text,fn)=>{let b=el('button','btn',text);b.type='button';b.addEventListener('click',fn);return b};
 const field=(name,o={})=>{let wrap=el('label','rc-field');wrap.append(el('span','rc-label',name));let input=el(o.options?'select':'input','form-control');input.setAttribute('aria-label',name);if(o.options)for(const x of o.options){let z=el('option','',x.label||x);z.value=x.value||x;input.append(z)}else input.type=o.type||'text';input.value=o.value||'';wrap.append(input);return {wrap,input}};
@@ -26,7 +26,7 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.getByLabel('治疗日期').fill('2026-10-31');await page.waitForFunction(()=>app.data?.date==='2026-10-31');assert((await page.locator('.sw-patient-summary').innerText()).includes('所选日期已排患者'));
  await page.getByLabel('患者、项目或任务检索').fill('missing');await page.getByRole('button',{name:'查询',exact:true}).click();await page.getByText('所选日期暂无可见治疗任务').waitFor();assert((await page.locator('.sw-applied').innerText()).includes('检索：missing'));
  await page.locator('.sw-applied').getByRole('button',{name:'清除筛选'}).click();await page.locator('.sw-task').first().waitFor();
- await page.evaluate(async()=>{window.dischargeCase=true;await app.load()});assert.equal(await page.locator('.sw-task').count(),0);
+ await page.evaluate(()=>{window.dischargeCase=true;window.callbacks.rehab_admission_changed()});await page.waitForFunction(()=>app.data?.discharged_pending===1);assert.equal(await page.locator('.sw-task').count(),0);
  await page.getByRole('button',{name:'出院待处理 1 项'}).click();await page.waitForFunction(()=>app.data?.admission_view==='discharged');
  assert((await page.locator('.sw-task').first().innerText()).includes('已出院'));assert((await page.locator('.sw-board-note').innerText()).includes('空白不可直接预约'));
  await page.locator('.sw-more-filters summary').click();await page.getByLabel('住院状态范围').selectOption('all');await page.waitForFunction(()=>app.data?.admission_view==='all');

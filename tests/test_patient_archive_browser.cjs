@@ -6,8 +6,8 @@ const {chromium} = require('playwright');
 const scripts = Object.fromEntries(['clinical','patient_center','patient_episode','treatment_hold'].map(n=>[n,fs.readFileSync(`rehab/public/js/${n}.js`)]));
 const html = `<!doctype html><meta charset="utf-8"><main id="root"></main>
 <script>
-window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,
- get_route:()=>[],set_route:(page,patient,tab)=>{if(page==='rehab-patients'&&window.app){window.app.tab=tab;window.app.renderTabs();window.app.renderTab()}},new_doc:(doctype,values)=>{window.openedOrder={doctype,values}},
+window.callbacks={};window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,realtime:{on:(name,fn)=>window.callbacks[name]=fn},
+ get_route:()=>window.currentRoute||[],set_route:(page,patient,tab)=>{if(page==='rehab-patients'&&window.app){window.app.tab=tab;window.app.renderTabs();window.app.renderTab()}},new_doc:(doctype,values)=>{window.openedOrder={doctype,values}},
  ui:{make_app_page:({parent,title})=>{let body=document.createElement('section');parent.append(body);return {body,set_secondary_action(){}}},
  form:{make_control:({parent})=>{let input=document.createElement('input');parent.append(input);return {$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value}}}},
  call: async ({method,args})=>{const p=args.patient||'A';
@@ -32,6 +32,8 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.evaluate(async()=>{window.app=new RehabPatients(document.querySelector('#root'));await app.selectPatient('A');});
  assert.equal(await page.evaluate(()=>app.view),'current');
  assert.equal(await page.getByRole('button',{name:'当前在治'}).count(),1);
+ await page.evaluate(()=>{window.currentRoute=['rehab-patients'];window.callbacks.rehab_admission_changed()});
+ await page.getByRole('button',{name:'住院状态已更新，刷新详情'}).waitFor();
  await page.getByRole('tab',{name:'基本资料'}).click();
  await page.getByText('1976-01-01').waitFor();
  assert.equal(await page.locator('img').count(),0);
