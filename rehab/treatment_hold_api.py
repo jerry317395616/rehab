@@ -140,7 +140,9 @@ def assert_charge(order, row):
     if not session or session.get('docstatus') != 1 or not session.get('start_date') or not session.get('start_time') or not session.get('duration'):
         frappe.throw('暂停或停止期间收费须关联暂停前已完成的治疗记录。')
     try:
-        end = get_datetime(str(session.get('start_date'))+' '+str(session.get('start_time'))) + timedelta(minutes=float(session.get('duration')))
+        duration = float(session.get('duration'))
+        if duration <= 0: raise ValueError('invalid duration')
+        end = get_datetime(str(session.get('start_date'))+' '+str(session.get('start_time'))) + timedelta(minutes=duration)
     except (ValueError, TypeError, OverflowError):
         frappe.throw('治疗记录的实际时间无效，请先核对。')
     if any(end > get_datetime(hold.paused_at) for hold in holds):
