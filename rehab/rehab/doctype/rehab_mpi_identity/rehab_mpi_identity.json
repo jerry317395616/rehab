@@ -1,0 +1,64 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab MPI Identity",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "patient",
+  "merged_into",
+  "status",
+  "merged_at",
+  "merge_request"
+ ],
+ "fields": [
+  {
+   "fieldname": "patient",
+   "label": "原始患者档案",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "merged_into",
+   "label": "合并至主索引",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Rehab MPI Identity"
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Active\nMerged",
+   "reqd": 1
+  },
+  {
+   "fieldname": "merged_at",
+   "label": "合并时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 0
+  },
+  {
+   "fieldname": "merge_request",
+   "label": "合并申请",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 0,
+   "options": "Rehab MPI Merge Request"
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

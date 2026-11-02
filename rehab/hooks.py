@@ -203,7 +203,9 @@ doc_events = {
     'Patient Insurance Coverage':{'before_cancel':'rehab.insurance_reservation.protect_pool'},
     'User':{'validate':['rehab.patient_portal_guard.validate_user','rehab.kiosk_guard.validate_user']},
     'Patient':{'validate':['rehab.patient_portal_guard.validate_patient','rehab.kiosk_guard.validate_patient','rehab.patient_search.populate'],
-        'after_insert':'rehab.patient_search.update_index','on_update':['rehab.patient_search.update_index','rehab.screening_fast.changed']},
+        'after_insert':['rehab.patient_search.update_index','rehab.patient_mpi_api.patient_created'],
+        'before_rename':'rehab.patient_mpi_api.protect_patient','on_trash':'rehab.patient_mpi_api.protect_patient',
+        'on_update':['rehab.patient_search.update_index','rehab.screening_fast.changed']},
     'Rehab Order': {'validate': ['rehab.protocol_api.validate_order_provenance','rehab.funding_guard.order_gate','rehab.insurance_action_gate.gate']},
     'File':{event:'rehab.discipline_media.file_guard' for event in ('before_insert','before_validate','on_trash','before_rename','before_discard')},
     'Patient Appointment':{'before_validate':'rehab.native_calendar.lock_native_people','validate':'rehab.native_calendar.validate_native_appointment',
@@ -294,3 +296,8 @@ scheduler_events['cron']['* * * * *'].append('rehab.brand_recovery.tick')
 for _kiosk_type in ('Rehab Checkin Station','Rehab Arrival Pass','Rehab Checkin Station Event'):
     permission_query_conditions[_kiosk_type]='rehab.insurance_sources.no_generic_query'
     has_permission[_kiosk_type]='rehab.insurance_sources.no_generic_permission'
+
+# MPI identities and requests are only reachable through source-authorized APIs.
+for _mpi_doctype in ('Rehab MPI Identity','Rehab MPI Merge Request','Rehab MPI Event'):
+    permission_query_conditions[_mpi_doctype]='rehab.insurance_sources.no_generic_query'
+    has_permission[_mpi_doctype]='rehab.insurance_sources.no_generic_permission'

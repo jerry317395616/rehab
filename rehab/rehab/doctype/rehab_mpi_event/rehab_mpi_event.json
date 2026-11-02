@@ -1,0 +1,84 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab MPI Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "merge_request",
+  "source_identity",
+  "target_identity",
+  "actor",
+  "action",
+  "event_time",
+  "reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "merge_request",
+   "label": "合并申请",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 0,
+   "options": "Rehab MPI Merge Request",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_identity",
+   "label": "原主索引",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Rehab MPI Identity",
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_identity",
+   "label": "目标主索引",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Rehab MPI Identity",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 0,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "动作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

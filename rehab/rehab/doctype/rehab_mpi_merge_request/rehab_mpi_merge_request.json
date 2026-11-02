@@ -1,0 +1,206 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab MPI Merge Request",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "action_type",
+  "original_parent",
+  "source_identity",
+  "target_identity",
+  "source_patient",
+  "target_patient",
+  "source_version",
+  "target_version",
+  "source_patient_version",
+  "target_patient_version",
+  "source_group_digest",
+  "target_group_digest",
+  "status",
+  "evidence",
+  "requested_by",
+  "requested_at",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "action_type",
+   "label": "申请类型",
+   "fieldtype": "Select",
+   "options": "Merge\nSplit",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "original_parent",
+   "label": "拆分前直接主索引",
+   "fieldtype": "Link",
+   "options": "Rehab MPI Identity",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_identity",
+   "label": "原主索引",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Rehab MPI Identity",
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_identity",
+   "label": "目标主索引",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Rehab MPI Identity",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_patient",
+   "label": "原患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 0,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_patient",
+   "label": "目标患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 0,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_version",
+   "label": "原主索引版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_version",
+   "label": "目标主索引版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_patient_version",
+   "label": "原患者版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_patient_version",
+   "label": "目标患者版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_group_digest",
+   "label": "原患者组校验摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_group_digest",
+   "label": "目标患者组校验摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Pending\nApproved\nRejected",
+   "reqd": 1
+  },
+  {
+   "fieldname": "evidence",
+   "label": "身份核对依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "requested_by",
+   "label": "申请人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 0,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "requested_at",
+   "label": "申请时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 0,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "复核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "search_index": 0,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "复核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 0
+  },
+  {
+   "fieldname": "review_note",
+   "label": "复核依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "search_index": 0
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 0,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 0
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

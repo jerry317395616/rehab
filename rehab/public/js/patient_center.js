@@ -1,7 +1,7 @@
 /* The active identity stays attached to every read and action. */
 (() => {
  if(window.RehabPatients)return;
- const TABS=[['overview','诊疗总览'],['profile','基本资料'],['episodes','康复诊疗过程'],['timeline','诊疗时间线'],['orders','医嘱与计划'],['assessments','评估与疗效'],['treatment','治疗'],['nursing','护理'],['documents','随访与文书'],['financial','费用与签名'],['cases','沟通与小结']];
+ const TABS=[['overview','诊疗总览'],['profile','基本资料'],['identity','身份与编号'],['episodes','康复诊疗过程'],['timeline','诊疗时间线'],['orders','医嘱与计划'],['assessments','评估与疗效'],['treatment','治疗'],['nursing','护理'],['documents','随访与文书'],['financial','费用与签名'],['cases','沟通与小结']];
  const SECTIONS={orders:['orders','plans'],assessments:['assessments','native_assessments'],treatment:['treatments','sessions','courses'],nursing:['nursing','native_nursing','clinical_records'],documents:['followups','notes']};
  const TITLES={orders:'康复医嘱',assessments:'康复评估',treatments:'治疗任务',nursing:'护理任务',followups:'康复随访'};
  class RehabPatients {
@@ -109,6 +109,7 @@
    if(!this.data)return;const seq=++this.tab_request,patient=this.selected_patient,encounter=this.encounter;this.content.scrollTop=0;
    if(this.tab==='overview'){this.overview();return;}
    if(this.tab==='profile'){await this.profile(seq,patient);return;}
+   if(this.tab==='identity'){await new window.RehabPatientMPI(this).render();return;}
    if(this.tab==='episodes'){this.episodeView=new window.RehabPatientEpisodes(this);await this.episodeView.render();return;}
    if(this.tab==='timeline'){await this.timeline(seq,patient,encounter);return;}
    if(this.tab==='financial'){await this.historyFinancial(seq,patient,encounter);return;}
