@@ -119,8 +119,9 @@ def get_record(name):return result(read_record(name))
 def create_record(treatment_task,nursing_task=None):
     require_access();parent,nursing,order=_parents(treatment_task,nursing_task,lock=True)
     _execution_access(parent,nursing,order)
-    from rehab.treatment_hold_api import assert_allowed
+    from rehab.treatment_hold_api import assert_allowed, assert_replanned
     assert_allowed(order, parent.assigned_to, parent.name)
+    assert_replanned(order, parent)
     kind="Nursing" if nursing else "TCM"
     if not nursing:
         from rehab.equipment_availability import assert_task_equipment

@@ -1,6 +1,7 @@
 """Scoped, auditable treatment holds; a hold does not change the signed order."""
 import frappe
-from frappe.utils import getdate, now_datetime, nowdate, sanitize_html
+from datetime import timedelta
+from frappe.utils import get_datetime, getdate, now_datetime, nowdate, sanitize_html
 
 from rehab import patient_center_api as pc
 from rehab.assessment_api import _visible_link
@@ -11,7 +12,7 @@ from rehab.protocol_api import actor_lock, checked, request_key, version
 from rehab.screening_api import atomic
 from rehab.screening_rules import text
 from rehab.scheduling_writes import controlled_write
-from rehab.treatment_hold_rules import HOLD, applies, hold_operation, order_encounter
+from rehab.treatment_hold_rules import HOLD, applies, hold_operation, order_encounter, requires_replan
 
 PUBLIC = ('name', 'patient', 'company', 'encounter_key', 'rehab_order', 'treatment_task', 'therapist',
           'status', 'reason', 'clinical_reference', 'review_due', 'paused_by', 'paused_at',
@@ -20,6 +21,10 @@ PUBLIC = ('name', 'patient', 'company', 'encounter_key', 'rehab_order', 'treatme
 
 def clinical_manager():
     return is_manager() or bool({'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(frappe.get_roles()))
+
+
+def can_stop():
+    return is_manager() or 'Rehab Physician' in frappe.get_roles()
 
 
 def _deny():
@@ -66,11 +71,28 @@ def _can_show(doc):
         from rehab.scheduling_api import task_permission
         task = frappe.get_doc('Rehab Treatment Task', doc.treatment_task)
         return task_permission(task, 'read')
+    if 'Rehab Therapist' in frappe.get_roles():
+        from rehab.scheduling_api import _read
+        filters = {'patient': doc.patient, 'company': doc.company, 'assigned_to': frappe.session.user,
+                   'status': ['in', ['Scheduled', 'Accepted']]}
+        if doc.rehab_order: filters['rehab_order'] = doc.rehab_order
+        names = frappe.get_list('Rehab Treatment Task', filters=filters, pluck='name', limit_page_length=1001)
+        if len(names)>1000: frappe.throw('治疗任务过多，请联系管理员核对。')
+        for name in names:
+            task = _read(name)
+            order = frappe.get_doc('Rehab Order', task.rehab_order)
+            if order.has_permission('read') and applies(doc, order, task.assigned_to, task.name):
+                return True
     return False
 
 
 def _public(doc):
-    return {key: doc.get(key) for key in PUBLIC}
+    value = {key: doc.get(key) for key in PUBLIC}
+    if not clinical_manager() and doc.paused_by != frappe.session.user and not doc.treatment_task:
+        value['reason'] = '请联系负责医生核对暂停原因。'
+        value['clinical_reference'] = None
+        value['resume_note'] = None
+    return value
 
 
 def _save(doc, action):
@@ -85,14 +107,62 @@ def active_for(order, therapist=None, task=None, lock=False):
         frappe.db.sql('select name from tabPatient where name=%s for update', (order.patient,))
     rows = frappe.db.sql(
         'select name,patient,company,encounter_key,rehab_order,treatment_task,therapist,status,paused_at '
-        'from `tabRehab Treatment Hold` where patient=%s and company=%s and status=%s'
-        + (' for update' if lock else ''), (order.patient, order.company, 'Active'), as_dict=True)
+        "from `tabRehab Treatment Hold` where patient=%s and company=%s and status in ('Active','Stopped')"
+        + (' for update' if lock else ''), (order.patient, order.company), as_dict=True)
     return [row for row in rows if applies(row, order, therapist, task)]
 
 
 def assert_allowed(order, therapist=None, task=None, lock=True):
     if active_for(order, therapist, task, lock):
-        frappe.throw('该治疗范围存在未解除的暂停，请核对暂停原因及恢复依据。')
+        frappe.throw('该治疗范围已暂停或已停止执行，请核对相关记录。')
+
+
+def order_stopped(order, lock=False):
+    if not order_encounter(order):return False
+    rows=frappe.db.sql("select name from `tabRehab Treatment Hold` where patient=%s and company=%s and encounter_key=%s "
+        "and rehab_order=%s and status='Stopped' limit 1"+(' for update' if lock else ''),
+        (order.patient,order.company,order_encounter(order),order.name))
+    return bool(rows)
+
+
+def assert_charge(order, row):
+    """Permit charging documented treatment before a hold; never prebill under it."""
+    task_name = None
+    therapist = None
+    session = None
+    if row.get('reference_dt') == 'Therapy Session' and row.get('reference_dn'):
+        session = frappe.get_doc('Therapy Session', row.get('reference_dn'), for_update=True)
+        task_name = session.get('rehab_treatment_task')
+        if session.get('practitioner'):
+            therapist = frappe.db.get_value('Healthcare Practitioner', session.get('practitioner'), 'user_id')
+    holds = active_for(order, therapist, task_name, lock=True)
+    if not holds:return
+    if not session or session.get('docstatus') != 1 or not session.get('start_date') or not session.get('start_time') or not session.get('duration'):
+        frappe.throw('暂停或停止期间收费须关联暂停前已完成的治疗记录。')
+    try:
+        end = get_datetime(str(session.get('start_date'))+' '+str(session.get('start_time'))) + timedelta(minutes=float(session.get('duration')))
+    except (ValueError, TypeError, OverflowError):
+        frappe.throw('治疗记录的实际时间无效，请先核对。')
+    if any(end > get_datetime(hold.paused_at) for hold in holds):
+        frappe.throw('暂停或停止后的治疗不能作为暂停前已完成项目收费。')
+
+
+def replan_required(order, task, lock=False):
+    if task.status not in ('Scheduled', 'Accepted'):
+        return False
+    if lock:
+        frappe.db.sql('select name from tabPatient where name=%s for update', (order.patient,))
+    rows = frappe.db.sql(
+        'select patient,company,encounter_key,rehab_order,treatment_task,therapist,status,paused_at,resumed_at '
+        'from `tabRehab Treatment Hold` where patient=%s and company=%s and status=%s '
+        'and paused_at<%s and resumed_at>=%s' + (' for update' if lock else ''),
+        (order.patient, order.company, 'Resumed', task.ends_at, task.ends_at), as_dict=True)
+    return any(requires_replan(row, order, task.assigned_to, task.name, task.ends_at) for row in rows)
+
+
+def assert_replanned(order, task):
+    if replan_required(order, task, lock=True):
+        frappe.throw('暂停跨越原定治疗时间，请先改期或按实际情况处理该任务。')
 
 
 @frappe.whitelist(methods=['POST'])
@@ -128,14 +198,14 @@ def candidates(patient, encounter_key):
                       assigned_to=r.assigned_to, status=r.status, starts_at=str(r.starts_at))
                  for r in rows if r.patient == person.name and r.company == visit['company'] and
                  (clinical_manager() or r.assigned_to == frappe.session.user)]
-    return dict(orders=orders, tasks=tasks, can_manage=clinical_manager())
+    return dict(orders=orders, tasks=tasks, can_manage=clinical_manager(), can_stop=can_stop())
 
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
 @atomic
 def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, treatment_task=None,
-                therapist=None, clinical_reference='', review_due=None):
+                therapist=None, clinical_reference='', review_due=None, stop=0):
     person, visit = _visit(patient, encounter_key)
     actor_lock()
     frappe.db.sql('select name from tabPatient where name=%s for update', (person.name,))
@@ -145,6 +215,12 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
     if review_due and getdate(review_due) < getdate(nowdate()):
         frappe.throw('预计复核日期不能早于今天。')
     order = _order(rehab_order, person, visit) if rehab_order else None
+    if stop not in (0,1,'0','1'):frappe.throw('治疗结束选项无效。')
+    stop = stop in (1,'1')
+    if stop and (not can_stop() or not order or treatment_task or therapist):
+        _deny()
+    if stop and order.status not in ('Pending Review','Awaiting Signature','Authorized'):
+        frappe.throw('只能结束已提交且尚未关闭的康复医嘱治疗。')
     if not order:
         reference = checked(context, visit['key'])
         if not clinical_manager() or not _visible_link(reference['kind'], reference['name']):
@@ -166,7 +242,7 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
         therapist = frappe.session.user
     key = request_key('treatment_hold_create', request_id)
     payload = digest([person.name, visit['company'], visit['key'], rehab_order or None, treatment_task or None,
-                      therapist or None, reason, clinical_reference, str(review_due or '')])
+                      therapist or None, reason, clinical_reference, str(review_due or ''),stop])
     existing = frappe.db.get_value(HOLD, {'request_key': key}, ['name', 'request_digest'], as_dict=True)
     if existing:
         if existing.request_digest != payload:
@@ -174,11 +250,13 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
         doc = frappe.get_doc(HOLD, existing.name)
         if not _can_show(doc): _deny()
         return dict(hold=_public(doc), reused=True)
+    if stop and order_stopped(order,lock=True):
+        frappe.throw('该医嘱已有停止执行登记。')
     doc = _save(frappe.get_doc(dict(doctype=HOLD, patient=person.name, company=visit['company'],
         encounter_key=visit['key'], rehab_order=rehab_order or None, treatment_task=treatment_task or None,
-        therapist=therapist or None, status='Active', reason=reason, clinical_reference=clinical_reference,
+        therapist=therapist or None, status='Stopped' if stop else 'Active', reason=reason, clinical_reference=clinical_reference,
         review_due=review_due or None, paused_by=frappe.session.user, paused_at=now_datetime(),
-        request_key=key, request_digest=payload)), 'create')
+        request_key=key, request_digest=payload)), 'stop' if stop else 'create')
     return dict(hold=_public(doc), reused=False)
 
 

@@ -34,7 +34,7 @@ def order_encounter(order):
 
 
 def applies(hold, order, therapist=None, task=None):
-    if hold.get('status') != 'Active':
+    if hold.get('status') not in ('Active', 'Stopped'):
         return False
     if hold.get('patient') != order.get('patient') or hold.get('company') != order.get('company'):
         return False
@@ -53,3 +53,12 @@ def applies(hold, order, therapist=None, task=None):
     if hold.get('therapist') and therapist and hold.get('therapist') != therapist:
         return False
     return True
+
+
+def requires_replan(hold, order, therapist, task, scheduled_end):
+    """A hold spanning the scheduled end does not restore an expired slot."""
+    if hold.get('status') != 'Resumed' or not hold.get('paused_at') or not hold.get('resumed_at'):
+        return False
+    if not applies({**hold, 'status': 'Active'}, order, therapist, task):
+        return False
+    return hold['paused_at'] < scheduled_end <= hold['resumed_at']

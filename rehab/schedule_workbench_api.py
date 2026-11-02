@@ -109,10 +109,14 @@ def execution(order,status=None):
 def task_execution(order, task):
     value=execution(order,task.status)
     if order and task.status in S.ACTIVE:
-        from rehab.treatment_hold_api import active_for
-        if active_for(order,task.assigned_to,task.name):
-            return dict(state='blocked',label='治疗已暂停',reason='此任务受暂停影响，须核对并解除所有适用暂停后继续。',order_ready=False,
+        from rehab.treatment_hold_api import active_for,replan_required
+        holds=active_for(order,task.assigned_to,task.name)
+        if holds:
+            label='治疗已结束' if any(h.status=='Stopped' for h in holds) else '治疗已暂停'
+            return dict(state='blocked',label=label,reason='此任务受暂停或停止执行记录影响，请核对后处理。',order_ready=False,
                         scope_note='暂停期间保留原排程；恢复后仍需核对医嘱、签章及资源。')
+        if replan_required(order,task):
+            return dict(state='blocked',label='待重新安排',reason='暂停跨越原定治疗时间，请先改期或按实际情况处理任务。',order_ready=False)
     return value
 
 

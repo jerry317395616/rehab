@@ -419,7 +419,8 @@ def close_episode(name,expected_modified,reason,confirmed=False):
                 (order.get('content_schema') in ('rehab-order-v3','rehab-order-v4') and session.rehab_treatment_task!=task.name)):
                 frappe.throw('已完成治疗任务与提交的治疗记录不一致，请先核对。')
         has_treatment=has_treatment or bool(completed)
-        if not checked(order_closeable,order,len(completed),nowdate()):
+        from rehab.treatment_hold_api import order_stopped
+        if not checked(order_closeable,order,len(completed),nowdate()) and not order_stopped(order,lock=True):
             frappe.throw('关联医嘱仍可继续治疗；请先按医嘱流程处理，或在已完成全部计划次数后结束。')
     for link in links:
         if link.section=='assessments':

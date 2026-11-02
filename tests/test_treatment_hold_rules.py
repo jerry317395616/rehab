@@ -1,6 +1,7 @@
 import unittest
+from datetime import datetime
 
-from rehab.treatment_hold_rules import applies, hold_operation, operation, order_encounter
+from rehab.treatment_hold_rules import applies, hold_operation, operation, order_encounter, requires_replan
 
 
 class TreatmentHoldRulesTest(unittest.TestCase):
@@ -33,6 +34,13 @@ class TreatmentHoldRulesTest(unittest.TestCase):
                 self.assertEqual(operation(), 'create')
                 raise RuntimeError()
         self.assertIsNone(operation())
+
+    def test_resume_after_slot_requires_replan_only_for_matching_hold(self):
+        end=datetime(2026,11,2,10)
+        hold={**self.hold,'status':'Resumed','paused_at':datetime(2026,11,2,9),'resumed_at':datetime(2026,11,2,11)}
+        self.assertTrue(requires_replan(hold,self.order,'T1','TASK1',end))
+        self.assertFalse(requires_replan({**hold,'resumed_at':datetime(2026,11,2,9,30)},self.order,'T1','TASK1',end))
+        self.assertFalse(requires_replan({**hold,'therapist':'T2'},self.order,'T1','TASK1',end))
 
 
 if __name__ == '__main__':

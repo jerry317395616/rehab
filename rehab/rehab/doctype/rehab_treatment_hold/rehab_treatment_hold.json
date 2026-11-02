@@ -82,7 +82,7 @@
    "label": "状态",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "Active\nResumed",
+   "options": "Active\nResumed\nStopped",
    "reqd": 1,
    "search_index": 1
   },

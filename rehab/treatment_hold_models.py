@@ -7,7 +7,7 @@ from rehab.treatment_hold_rules import operation
 
 class TreatmentHoldDocument(Document):
     def guard(self):
-        if self.docstatus or operation() not in ('create', 'resume'):
+        if self.docstatus or operation() not in ('create', 'resume', 'stop'):
             frappe.throw('治疗暂停记录只能通过受控操作维护。', frappe.PermissionError)
 
     before_insert = guard
@@ -18,12 +18,14 @@ class TreatmentHoldDocument(Document):
         context(self.encounter_key)
         old = self.get_doc_before_save()
         if not old:
-            if (operation() != 'create' or self.status != 'Active' or
+            if (operation() not in ('create', 'stop') or self.status != ('Stopped' if operation() == 'stop' else 'Active') or
                 self.paused_by != frappe.session.user or not self.paused_at or not self.reason or
                 self.resumed_by or self.resumed_at or self.resume_note):
                 frappe.throw('暂停记录初始状态无效。', frappe.PermissionError)
             if self.treatment_task and not self.rehab_order:
                 frappe.throw('单次暂停必须关联任务对应的医嘱。')
+            if operation() == 'stop' and (not self.rehab_order or self.treatment_task or self.therapist):
+                frappe.throw('结束治疗必须明确一张医嘱，不能限制为单人或单次任务。')
         else:
             for field in self.meta.fields:
                 key = field.fieldname

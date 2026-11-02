@@ -464,6 +464,8 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
     from rehab.care_api import assert_task_change_allowed
     assert_task_change_allowed(doc,action)
     if action == "accept":
+        from rehab.treatment_hold_api import assert_replanned
+        assert_replanned(order, doc)
         from rehab.equipment_availability import assert_task_equipment
         assert_task_equipment(doc)
         from rehab.care_catalog import requires_tcm_record
