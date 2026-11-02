@@ -1,5 +1,6 @@
 """Read-only patient workbench, preserving each source's row and field permissions."""
 from datetime import date
+import re
 import frappe
 from frappe.utils import getdate, get_datetime, now_datetime, nowdate, get_system_timezone
 from rehab.permissions import has_app_permission, ROLES, is_manager
@@ -185,7 +186,7 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
     if ended_from and ended_to and getdate(ended_from)>getdate(ended_to):frappe.throw('结束日期起点不能晚于终点。')
     if view not in ('all','current','mine','today','discharge_pending','history','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
     if care_setting not in ('','Inpatient','Outpatient','Bedside'):frappe.throw('就诊类型无效。')
-    if sort_by not in ('name','bed','admitted_at'):frappe.throw('患者排序方式无效。')
+    if sort_by not in ('name','bed','admitted_at','department_entered'):frappe.throw('患者排序方式无效。')
     if care_setting and view not in ('current','mine','today','assessment','discharge_pending'):frappe.throw('当前队列不支持按在治类型筛选。')
     if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
     fields=['name','patient_name']+[f for f in ('sex','dob','inpatient_record') if fields_allowed('Patient',{f})]
@@ -212,19 +213,31 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
     visible=[r for r in candidates if frappe.get_doc('Patient',r.name).has_permission('read')]
     if sort_by!='name':
         if not fields_allowed('Patient',{'inpatient_record'}) or not allowed('Inpatient Record',IP_FIELDS):
-            frappe.throw('按床号或入院时间排序需要当前住院资料读取权限。',frappe.PermissionError)
+            frappe.throw('排序需要当前住院资料读取权限。',frappe.PermissionError)
         ids={r.get('inpatient_record') for r in visible if r.get('inpatient_record')}
         admissions={r.name:r for r in visible_rows('Inpatient Record',{'name':['in',list(ids)]},fields=sorted(IP_FIELDS))} if ids else {}
         keys={}
+        def natural(value):
+            return tuple((1,int(x)) if x.isdigit() else (0,x.casefold()) for x in re.split(r'(\d+)',str(value or '')))
         for r in visible:
             admission=admissions.get(r.get('inpatient_record'))
-            if not admission or admission.patient!=r.name or admission.status not in ('Admitted','Discharge Scheduled'):continue
-            if sort_by=='admitted_at':value=str(admission.admitted_datetime or '')
-            else:
+            valid=bool(admission and admission.patient==r.name and admission.status in ('Admitted','Discharge Scheduled'))
+            if sort_by=='department_entered':
+                # Never infer a patient's visit when visible work spans multiple or unlinked visits.
+                matches=care_matches.get(r.name,[])
+                if len(matches)!=1 or matches[0]=='__unverified__':continue
+                _,selected=encounter_context(frappe.get_doc('Patient',r.name),matches[0])
+                if not selected or not selected.get('source_access',True) or not selected.get('department'):continue
+                from rehab.patient_department_api import latest
+                entry=latest(frappe._dict(name=r.name),selected)
+                if entry and entry.entered_at:keys[r.name]=str(entry.entered_at)
+            elif valid and sort_by=='admitted_at':
+                if admission.admitted_datetime:keys[r.name]=str(admission.admitted_datetime)
+            elif valid:
                 bed=current_admission(r.name,admission.company,admission.name)
-                value=bed.get('bed_name') if bed['state']=='current' else ''
-            if value:keys[r.name]=str(value).casefold()
-        visible.sort(key=lambda r:(r.name not in keys,keys.get(r.name,''),str(r.patient_name or '').casefold(),r.name))
+                if bed['state']=='current' and bed.get('bed_name'):
+                    keys[r.name]=(natural(admission.medical_department),natural(bed['bed_name']))
+        visible.sort(key=lambda r:(r.name not in keys,keys.get(r.name,'' if sort_by!='bed' else ()),str(r.patient_name or '').casefold(),r.name))
     total=len(visible);rows=visible[(page-1)*PAGE_SIZE:page*PAGE_SIZE]
     names=[r.name for r in rows];day=nowdate()
     if names and view in ('current','mine','today','assessment'):

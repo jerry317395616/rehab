@@ -1,0 +1,1 @@
+from rehab.patient_department_api import RehabDepartmentEntry

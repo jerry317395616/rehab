@@ -68,9 +68,11 @@ def membership(view,company='',department='',include_details=False,care_setting=
     def add(patient,doc,state):
         found.add(patient)
         if state=='unknown':uncertain.add(patient)
-        if care_setting and doc:
-            field,prefix=('patient_encounter','pe:') if care_setting=='Outpatient' else ('inpatient_record','ip:')
-            if doc.get(field):encounters.setdefault(patient,set()).add(prefix+doc.get(field))
+        if include_matches:
+            kind=care_setting or (doc.get('care_setting') if doc else None)
+            field,prefix=('patient_encounter','pe:') if kind=='Outpatient' else ('inpatient_record','ip:')
+            key=prefix+doc.get(field) if doc and kind in ('Outpatient','Inpatient','Bedside') and doc.get(field) else '__unverified__'
+            encounters.setdefault(patient,set()).add(key)
     for row in sourced:
         order=orders.get(row.rehab_order);state=states.get(row.rehab_order,'unknown')
         if not order or order.patient!=row.patient or order.company!=row.company:state='unknown'

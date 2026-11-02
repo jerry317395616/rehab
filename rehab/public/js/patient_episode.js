@@ -15,6 +15,8 @@
     pc.content.replaceChildren();const visits=pc.card('就诊记录','切换具体门诊或住院，关联记录不会按日期猜测归属');
     if(!pc.data.encounters.length)visits.body.append(pc.el('p','pc-muted','当前账号没有可见的门诊或住院记录。'));
     for(const visit of pc.data.encounters){const row=pc.el('article','pc-record');const btn=pc.button(`${visit.kind==='Inpatient Record'?'住院／床旁':'门诊'} · ${visit.starts_at?visit.starts_at.slice(0,10):'时间待核对'} · ${visit.name}`,()=>{pc.encounter=visit.key;pc.episode_name=null;pc.section_pages={};pc.selectPatient(this.patient);});btn.setAttribute('aria-pressed',String(pc.encounter===visit.key));row.append(btn,pc.el('span','pc-record-meta',visit.status==='Discharged'?' · 已出院':''));visits.body.append(row);}pc.content.append(visits.root);
+    if(pc.data.encounter&&pc.data.encounter.source_access!==false&&pc.data.encounter.department)await this.departmentEntry(visits.body);
+    if(!this.alive())return;
     const box=pc.card('康复诊疗过程','按当前就诊及患者权限显示');
     box.body.append(pc.el('p','pc-scope-note','同一患者可有多次诊疗过程。关联用于组织资料，不会替代医嘱临床确认、签章、治疗或计费校验。'));
     const actions=pc.el('div','pc-case-actions');
@@ -38,6 +40,28 @@
     const courses=await C.api('rehab.patient_center_api.get_records',{patient:this.patient,encounter:this.encounter,episode:pc.episode_name||null,section:'courses',page:pc.section_pages.courses||1});
     if(this.alive())pc.renderRecords('courses',courses);
    }catch(e){if(this.alive())pc.content.replaceChildren(C.notice(C.errorMessage(e),true));}
+  }
+  async departmentEntry(host){
+   const pc=this.pc,C=this.C;
+   try{
+    const result=await C.api('rehab.patient_department_api.get_entry',{patient:this.patient,encounter:this.encounter});if(!this.alive())return;
+    const row=pc.el('div','pc-record'),e=result.entry;
+    row.append(pc.el('strong','','实际入科时间'),pc.el('p','pc-scope-note',e?`${result.department} · ${pc.datetime(e.entered_at)} · ${C.userName(e.recorded_by)} 登记；依据：${e.evidence}`:'尚未登记；不会使用入院或入住床位时间代替。'));
+    if(result.can_write)row.append(pc.button(e?'更正入科时间':'登记入科时间',()=>this.editDepartmentEntry(result)));
+    row.append(pc.el('p','pc-scope-note',result.notice));host.append(row);
+   }catch(e){if(this.alive())host.append(pc.el('p','pc-scope-note','入科时间不可用：'+C.errorMessage(e)));}
+  }
+  editDepartmentEntry(data){
+   const pc=this.pc,C=this.C,request=uid();if(!this.alive())return;
+   const d=new frappe.ui.Dialog({title:data.entry?'更正实际入科时间':'登记实际入科时间',fields:[
+    {fieldname:'entered_at',fieldtype:'Datetime',label:'实际入科时间',reqd:1,default:data.entry?.entered_at||''},
+    {fieldname:'evidence',fieldtype:'Small Text',label:'时间来源或核对依据（更正时说明原因）',reqd:1},
+    {fieldname:'confirmed',fieldtype:'Check',label:'已核对患者、本次就诊、科室和实际时间'}],primary_action_label:'保存登记',primary_action:async values=>{
+     if(!this.alive())return;if(!values.confirmed){frappe.msgprint('请确认已完成核对。');return;}
+     d.get_primary_btn().prop('disabled',true);
+     try{await C.api('rehab.patient_department_api.record_entry',{patient:this.patient,encounter:this.encounter,entered_at:values.entered_at,evidence:values.evidence,expected_previous:data.entry?.name||'',request_id:request,confirmed:1});d.hide();if(this.alive()){await this.render();await pc.loadList();}}
+     catch(e){frappe.msgprint(C.errorMessage(e));}finally{d.get_primary_btn().prop('disabled',false);}
+    }});d.show();
   }
   async details(name){
    const pc=this.pc,C=this.C,data=await this.api('get_episode',{name});if(!this.alive()||pc.episode_name!==name)return;

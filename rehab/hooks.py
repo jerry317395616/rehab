@@ -306,3 +306,7 @@ for _mpi_doctype in ('Rehab MPI Identity','Rehab MPI Merge Request','Rehab MPI E
 for _home_doctype in ('Rehab Home Training Plan','Rehab Home Training Record','Rehab Home Training Event'):
     permission_query_conditions[_home_doctype]='rehab.insurance_sources.no_generic_query'
     has_permission[_home_doctype]='rehab.insurance_sources.no_generic_permission'
+
+# Department entry records are available only through visit-authorized APIs.
+permission_query_conditions['Rehab Department Entry']='rehab.insurance_sources.no_generic_query'
+has_permission['Rehab Department Entry']='rehab.insurance_sources.no_generic_permission'

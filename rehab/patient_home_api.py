@@ -132,6 +132,7 @@ def add_record(name,reported_at,reporter,report,adverse_event,performed_on='',ad
     if confirmed not in (True,1,'1'):frappe.throw('请确认已核对患者、反馈来源与实际内容。')
     if doc.status!='Active':frappe.throw('仅进行中的训练计划可以登记反馈。')
     if reporter not in ('Patient','Family','Observed','Other') or adverse_event not in ('Unknown','No','Yes'):frappe.throw('请选择实际反馈来源及不适情况。')
+    if not reported_at:frappe.throw('请填写实际反馈时间。')
     at=get_datetime(reported_at);now=now_datetime()
     if at>now or at<get_datetime(doc.activated_at):frappe.throw('反馈时间须在计划确认之后且不能晚于现在。')
     performed=getdate(performed_on) if performed_on else None
