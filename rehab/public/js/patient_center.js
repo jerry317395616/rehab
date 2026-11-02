@@ -68,8 +68,11 @@
    const request=++this.detail_request;this.tab_request++;if(patient!==this.selected_patient){this.encounter='current';this.section_pages={};this.episode_name=null;}
    if(this.pending_history_encounter){this.encounter=this.pending_history_encounter;this.episode_name=null;this.section_pages={};this.pending_history_encounter=null;}this.selected_patient=patient;this.root.dataset.hasPatient='true';this.identity.replaceChildren(this.el('div','pc-loading','正在核对患者身份…'));this.tabs.replaceChildren();this.content.replaceChildren(this.C.notice('正在读取患者诊疗资料…'));this.data=null;
    for(const row of this.list.querySelectorAll('[data-patient]'))row.setAttribute('aria-pressed',String(row.dataset.patient===patient));
-   try{const data=await this.C.api('rehab.patient_center_api.get_workspace',{patient,encounter:this.encounter,episode:this.episode_name||null});if(request!==this.detail_request)return;if(data.patient.name!==this.selected_patient)throw Error('患者资料不一致，请刷新重试。');this.data=data;this.encounter=data.encounter_key;this.renderIdentity();this.renderTabs();this.loadHoldBadge(request);await this.renderTab();}
+   try{const data=await this.C.api('rehab.patient_center_api.get_workspace',{patient,encounter:this.encounter,episode:this.episode_name||null});if(request!==this.detail_request)return;if(data.patient.name!==this.selected_patient)throw Error('患者资料不一致，请刷新重试。');this.data=data;this.encounter=data.encounter_key;this.renderIdentity();this.renderTabs();this.loadHoldBadge(request);this.loadMPIBadge(request);await this.renderTab();}
    catch(e){if(request===this.detail_request){this.identity.replaceChildren();this.content.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}}
+  }
+  async loadMPIBadge(request){
+   try{const d=await this.C.api('rehab.patient_mpi_api.get_link_status',{patient:this.selected_patient});if(request!==this.detail_request||!d.is_alias)return;const b=this.button('原患者编号已关联主档案 · 查看',()=>{this.pending_history_encounter=null;this.episode_name=null;frappe.set_route('rehab-patients',d.primary_patient,'overview');});b.classList.add('pc-tag','pc-tag-amber');this.identity.querySelector('.pc-name-line')?.append(b);}catch(_){/* Identity controls remain available in the identity tab. */}
   }
   async loadHoldBadge(request){
    if(!this.data?.encounter)return;

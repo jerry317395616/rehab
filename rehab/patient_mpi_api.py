@@ -334,3 +334,12 @@ def get_history(patient):
         except (frappe.PermissionError,frappe.ValidationError,frappe.DoesNotExistError):pass
         finally:frappe.local.message_log=old
     return dict(rows=rows)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_link_status(patient):
+    pc.access();person=pc.patient_doc(patient);leaf=identity_for(person.name);main=root(leaf)
+    if leaf.name==main.name:return dict(is_alias=False)
+    primary=safely_readable(main.patient)
+    if not primary:return dict(is_alias=False)
+    return dict(is_alias=True,primary_patient=primary.name)
