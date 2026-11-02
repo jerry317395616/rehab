@@ -3,9 +3,10 @@
   $(document).on('sidebar_setup.rehab_patient_archive', (_event, context) => {
     const sidebar = context?.sidebar;
     if (!sidebar || sidebar._rehabPatientArchiveNested) return;
-    const original = sidebar.find_nested_items;
+    const method = typeof sidebar.nest_section_items === 'function' ? 'nest_section_items' : 'find_nested_items';
+    const original = sidebar[method];
     if (typeof original !== 'function') return;
-    sidebar.find_nested_items = function (...args) {
+    sidebar[method] = function (...args) {
       original.apply(this, args);
       if (this.current_module !== 'Rehab' || !Array.isArray(this.sidebar_items)) return;
       const items = this.sidebar_items;
