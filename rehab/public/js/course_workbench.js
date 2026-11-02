@@ -29,7 +29,7 @@
     }
     empty(){this.workspace.replaceChildren(this.el('div','kw-empty','从左侧选择患者疗程，查看治疗进度、当前节点和下一步待办。'));}
     async show(){
-      try{this.options=await this.call('get_options');if(!this.scope){this.scope=this.options.default_scope;this.scopeControl.input.value=this.scope;}this.clock.textContent=`医院时间 ${this.options.timezone} · 按已闭合治疗推进节点`;
+      try{const requested=frappe.route_options?.rehab_course_patient;if(requested){if(!await this.canLeave())return;delete frappe.route_options.rehab_course_patient;this.search.input.value=requested;this.pageNumber=1;this.view='all';this.viewControl.input.value='all';this.data=null;this.empty();}this.options=await this.call('get_options');if(!this.scope){this.scope=this.options.default_scope;this.scopeControl.input.value=this.scope;}this.clock.textContent=`医院时间 ${this.options.timezone} · 按已闭合治疗推进节点`;
         const route=frappe.get_route(),i=route.indexOf('rehab-courses'),order=route[i+1],course=route[i+2];
         if(order&&!(this.data?.order.name===order&&this.dirty))await this.open(order,course);
         else if(this.data&&!this.dirty)await this.open(this.data.order.name,this.data.value?.course.name);

@@ -21,6 +21,7 @@
     box.body.append(pc.el('p','pc-scope-note','同一患者可有多次诊疗过程。关联用于组织资料，不会替代医嘱临床确认、签章、治疗或计费校验。'));
     const actions=pc.el('div','pc-case-actions');
     actions.append(pc.button('查询已结束过程',()=>{pc.view='ended';pc.care_setting='';pc.focus.input.value='ended';pc.page_number=1;pc.loadList();}));
+    actions.append(pc.button('创建或管理中医专项疗程',()=>{frappe.route_options={...(frappe.route_options||{}),rehab_course_patient:this.patient};frappe.set_route('rehab-courses');}));
     if(data.can_manage&&pc.data.encounter&&pc.data.encounter.source_access!==false)actions.append(pc.button('＋ 新建诊疗过程',()=>this.create(),true));
     else if(data.can_manage&&!pc.data.encounter)actions.append(pc.el('span','pc-muted','请选择具体门诊或住院后新建。'));
     box.body.append(actions);
