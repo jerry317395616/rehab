@@ -24,7 +24,7 @@
      if(row.clinical_reference)item.append(pc.el('p','pc-scope-note','临床依据：'+row.clinical_reference));
      if(row.review_due)item.append(pc.el('p','pc-scope-note','预计复核：'+row.review_due));
      if(row.status==='Resumed')item.append(pc.el('p','pc-scope-note',`恢复：${pc.datetime(row.resumed_at)} · ${C.userName(row.resumed_by)} · ${row.resume_note}`));
-     if(row.status==='Active'&&(data.can_manage||row.paused_by===frappe.session.user))item.append(pc.button('恢复此范围',()=>this.resume(row)));
+     if(row.status==='Active'&&data.can_manage)item.append(pc.button('恢复此范围',()=>this.resume(row)));
      box.body.append(item);
     }
    }catch(e){if(this.alive())box.body.append(C.notice(C.errorMessage(e),true));}

@@ -296,9 +296,10 @@ def resume_hold(name, expected_modified, note):
     if not doc.rehab_order:
         reference = checked(context, visit['key'])
         if not _visible_link(reference['kind'], reference['name']): _deny()
+    # The reason is free text and may represent a clinical contraindication;
+    # only a clinical reviewer/physician or manager may authorize resumption.
     if not clinical_manager():
-        if not doc.treatment_task or doc.paused_by != frappe.session.user or doc.therapist != frappe.session.user:
-            _deny()
+        _deny()
     if doc.rehab_order: _order(doc.rehab_order, person, visit)
     if doc.treatment_task: _task(doc.treatment_task, _order(doc.rehab_order, person, visit))
     checked(version, doc, expected_modified)
