@@ -141,10 +141,12 @@ def preview_patient(person):
 
 
 def preview_public(sr,tr,left,right):
+    source=[preview_patient(p) for _,p in left];target=[preview_patient(p) for _,p in right]
+    conflicts=[label for field,label in [('patient_name','姓名'),('sex','性别'),('dob','出生日期')]
+        if len({str(p.get(field) or '').strip() for p in [*source,*target]}-{''})>1]
     return dict(source_identity=sr.name,target_identity=tr.name,
-        source_primary=sr.patient,target_primary=tr.patient,
-        source_patients=[preview_patient(p) for _,p in left],target_patients=[preview_patient(p) for _,p in right],
-        notice='关联保留原患者、就诊、医嘱、疗程、费用和签署记录；不会自动修改基本信息或开放新权限。')
+        source_primary=sr.patient,target_primary=tr.patient,source_patients=source,target_patients=target,
+        conflicts=conflicts,notice='关联保留原患者、就诊、医嘱、疗程、费用和签署记录；不会自动修改基本信息或开放新权限。')
 
 
 @frappe.whitelist(methods=['POST'])
