@@ -22,6 +22,28 @@ def order_sources(rows):
     return {name:readable_document('Rehab Order',name) for name in {r.rehab_order for r in rows if r.get('rehab_order')}}
 
 
+def unresolved_orders(rows):
+    """An order completed or explicitly stopped is no longer pending work."""
+    from rehab.treatment_hold_rules import order_encounter
+    if not rows:return set()
+    names=[r.name for r in rows];by_name={r.name:r for r in rows}
+    stops=frappe.get_all('Rehab Treatment Hold',filters={'rehab_order':['in',names],'status':'Stopped'},
+        fields=['patient','company','encounter_key','rehab_order','treatment_task','therapist'],limit_page_length=20001)
+    if len(stops)>20000:frappe.throw('医嘱停止记录过多，请缩小查询范围。')
+    stopped={s.rehab_order for s in stops if (o:=by_name.get(s.rehab_order)) and s.patient==o.patient and
+             s.company==o.company and s.encounter_key==order_encounter(o) and not s.treatment_task and not s.therapist}
+    completed=frappe.db.sql("select rehab_order,count(*) as n from `tabRehab Treatment Task` "
+        "where rehab_order in %s and status='Completed' group by rehab_order",(tuple(names),),as_dict=True)
+    counts={r.rehab_order:r.n for r in completed};result=set()
+    for row in rows:
+        if row.name in stopped:continue
+        try:planned=int(row.get('sessions_planned') or 0)
+        except (ValueError,TypeError):planned=0
+        if planned>0 and counts.get(row.name,0)>=planned:continue
+        result.add(row.name)
+    return result
+
+
 def membership(view,company='',department='',include_details=False):
     if view not in ('current','mine','today','assessment','discharge_pending'):raise ValueError('患者队列无效。')
     common={k:v for k,v in (('company',company),('department',department)) if v}
@@ -44,15 +66,17 @@ def membership(view,company='',department='',include_details=False):
         if (state=='discharged') if pending else (state!='discharged'):
             found.add(row.patient)
             if state=='unknown':uncertain.add(row.patient)
-    if view not in ('today','discharge_pending','assessment'):
+    if view not in ('today','assessment'):
         order_common={('clinical_department' if k=='department' else k):v for k,v in common.items()}
-        rows=visible_rows('Rehab Order',{**order_common,'status':['in',['Pending Review','Awaiting Signature','Authorized']]},
-            ['care_setting','inpatient_record','end_date'],('requested_by','clinical_reviewer','assigned_therapist') if mine else ())
+        rows=visible_rows('Rehab Order',{**order_common,'status':['in',['Draft','Pending Review','Awaiting Signature','Authorized']]},
+            ['care_setting','inpatient_record','patient_encounter','end_date','sessions_planned'],('requested_by','clinical_reviewer','assigned_therapist') if mine else ())
         states=visible_states({row.name:row for row in rows})
+        unresolved=unresolved_orders(rows)
         for row in rows:
-            if row.end_date and getdate(row.end_date)<getdate(day):continue
+            if row.name not in unresolved:continue
+            if not pending and row.end_date and getdate(row.end_date)<getdate(day):continue
             state=states.get(row.name,'unknown')
-            if state!='discharged':
+            if (state=='discharged') if pending else (state!='discharged'):
                 found.add(row.patient)
                 if state=='unknown':uncertain.add(row.patient)
     if view!='today':
@@ -89,8 +113,8 @@ def current_counts(patients):
     """Keep counters scoped to visible work outside confirmed discharged stays."""
     from rehab import patient_center_api as pc
     result={'therapy':today_therapy_counts(patients)}
-    specs=(('review','Rehab Order',{'status':'Pending Review'},['care_setting','inpatient_record']),
-           ('signature','Rehab Order',{'status':'Awaiting Signature'},['care_setting','inpatient_record']),
+    specs=(('review','Rehab Order',{'status':'Pending Review'},['care_setting','inpatient_record','patient_encounter','sessions_planned']),
+           ('signature','Rehab Order',{'status':'Awaiting Signature'},['care_setting','inpatient_record','patient_encounter','sessions_planned']),
            ('assessment','Rehab Assessment Task',{'status':['in',['Assigned','In Progress']],'docstatus':0},['care_setting','inpatient_record','context_schema']),
            ('nursing','Rehab Nursing Task',{'status':['in',['Assigned','Mismatch']]},['rehab_order']))
     for key,doctype,filters,fields in specs:
@@ -106,8 +130,10 @@ def current_counts(patients):
             eligible={r.name:r for r in rows if doctype!='Rehab Assessment Task' or r.get('care_setting')=='Outpatient' or r.get('context_schema')=='episode-time-v1'}
             states=visible_states(eligible)
             def state(r):return states.get(r.name,'unknown')
+        unresolved=unresolved_orders(rows) if doctype=='Rehab Order' else None
         counts={}
         for row in rows:
+            if unresolved is not None and row.name not in unresolved:continue
             if state(row)!='discharged':counts[row.patient]=counts.get(row.patient,0)+1
         result[key]=counts
     return result
