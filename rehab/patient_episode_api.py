@@ -404,6 +404,9 @@ def close_episode(name,expected_modified,reason,confirmed=False):
     for order_name in orders:
         if not frappe.db.sql('select name from `tabRehab Order` where name=%s for update nowait',(order_name,)):deny()
         order,_=source('orders',order_name)
+        from rehab.treatment_hold_api import active_for
+        if any(item.status=='Active' for item in active_for(order,lock=True)):
+            frappe.throw('关联治疗仍有未解除的暂停，请先按实际情况处理。')
         if frappe.db.exists('Rehab Treatment Task',{'rehab_order':order_name,'status':['in',['Scheduled','Accepted']]}):
             frappe.throw('仍有未完成的关联治疗任务，请先处理。')
         if frappe.db.exists('Rehab Nursing Task',{'rehab_order':order_name,'status':['in',['Assigned','Verified','Mismatch']]}):

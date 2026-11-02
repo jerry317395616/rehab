@@ -50,6 +50,7 @@ def ensure_equipment_indexes():
     # lock unrelated devices' maintenance rows. Native fields/data/perms stay
     # unchanged; add_index is idempotent by index name.
     for doctype, fields, name in (
+        ('Rehab Treatment Hold',['patient','company','status'],'rehab_treatment_hold_scope'),
         ('Rehab Checkin Station',['company','status'],'rehab_kiosk_company'),
         ('Rehab Arrival Pass',['patient','company','treatment_task','status'],'rehab_arrival_task'),
         ('Rehab Visit Code',['patient','company','treatment_task','status'],'rehab_visit_pending'),

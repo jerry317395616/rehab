@@ -15,6 +15,7 @@ class TreatmentHoldRulesTest(unittest.TestCase):
         self.assertFalse(applies(self.hold, {**self.order, 'inpatient_record': 'IP2'}, 'T1', 'TASK1'))
         self.assertFalse(applies(self.hold, {**self.order, 'company': 'H2'}, 'T1', 'TASK1'))
         self.assertFalse(applies({**self.hold, 'status': 'Resumed'}, self.order))
+        self.assertTrue(applies({**self.hold, 'status': 'Stopped'}, self.order, 'T1', 'TASK1'))
 
     def test_unknown_visit_cannot_bypass_hold(self):
         self.assertTrue(applies(self.hold, {**self.order, 'inpatient_record': None}))

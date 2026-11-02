@@ -106,18 +106,31 @@ def execution(order,status=None):
                 scope_note='仅医嘱条件；接单及完成时继续核验护理、设备、资质及疗程。')
 
 
-def task_execution(order, task):
+def task_execution(order, task, hold_rows=None):
     value=execution(order,task.status)
     if order and task.status in S.ACTIVE:
         from rehab.treatment_hold_api import active_for,replan_required
-        holds=active_for(order,task.assigned_to,task.name)
+        holds=active_for(order,task.assigned_to,task.name,rows=hold_rows)
         if holds:
             label='治疗已结束' if any(h.status=='Stopped' for h in holds) else '治疗已暂停'
             return dict(state='blocked',label=label,reason='此任务受暂停或停止执行记录影响，请核对后处理。',order_ready=False,
                         scope_note='暂停期间保留原排程；恢复后仍需核对医嘱、签章及资源。')
-        if replan_required(order,task):
+        if replan_required(order,task,rows=hold_rows):
             return dict(state='blocked',label='待重新安排',reason='暂停跨越原定治疗时间，请先改期或按实际情况处理任务。',order_ready=False)
     return value
+
+
+def board_holds(tasks):
+    """One bounded policy read for the authorized board, without exposing rows."""
+    if not tasks:return {}
+    patients=list({t.patient for t in tasks});companies=list({t.company for t in tasks})
+    rows=frappe.get_all('Rehab Treatment Hold',filters={'patient':['in',patients], 'company':['in',companies],
+        'status':['in',['Active','Resumed','Stopped']]}, fields=['name','patient','company','encounter_key','rehab_order',
+        'treatment_task','therapist','status','paused_at','resumed_at'],limit_page_length=20001)
+    if len(rows)>20000:frappe.throw('暂停历史过多，请缩小患者或机构范围。')
+    result={}
+    for row in rows:result.setdefault((row.patient,row.company),[]).append(row)
+    return result
 
 
 def order_execution(order):
@@ -159,13 +172,13 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     tcm=classifications(tasks)
     include_empty=group_by in ('room','equipment') and scope=='visible' and not patient and not search
     resource_names=None if include_empty else [t.get(k) for t in tasks for k in ('room','equipment')]
-    resources=resource_directory(filters,resource_names);orders={};people={};appointments={}
+    resources=resource_directory(filters,resource_names);orders={};people={};appointments={};hold_cache=board_holds(tasks)
     from rehab.appointment_link import can_choose,event_matches
     can_appointments=bool('native_appointment' in optional and can_choose())
     for task in tasks:
         task['tcm']=tcm.get((task.company,task.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
         if task.rehab_order not in orders:orders[task.rehab_order]=read_order(task.rehab_order)
-        task['execution']=task_execution(orders[task.rehab_order],task)
+        task['execution']=task_execution(orders[task.rehab_order],task,hold_cache.get((task.patient,task.company),[]))
         task.update(care_context(task,orders[task.rehab_order]))
         task['appointment_status']=None
         if task.get('native_appointment') and can_appointments:

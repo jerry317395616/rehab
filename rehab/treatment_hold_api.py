@@ -101,14 +101,16 @@ def _save(doc, action):
     return doc
 
 
-def active_for(order, therapist=None, task=None, lock=False):
+def active_for(order, therapist=None, task=None, lock=False, rows=None):
     """Policy query ignores row visibility but never discloses hidden records."""
+    if lock and rows is not None:raise ValueError('locked checks require a current database read')
     if lock:
         frappe.db.sql('select name from tabPatient where name=%s for update', (order.patient,))
-    rows = frappe.db.sql(
-        'select name,patient,company,encounter_key,rehab_order,treatment_task,therapist,status,paused_at '
-        "from `tabRehab Treatment Hold` where patient=%s and company=%s and status in ('Active','Stopped')"
-        + (' for update' if lock else ''), (order.patient, order.company), as_dict=True)
+    if rows is None:
+        rows = frappe.db.sql(
+            'select name,patient,company,encounter_key,rehab_order,treatment_task,therapist,status,paused_at '
+            "from `tabRehab Treatment Hold` where patient=%s and company=%s and status in ('Active','Stopped')"
+            + (' for update' if lock else ''), (order.patient, order.company), as_dict=True)
     return [row for row in rows if applies(row, order, therapist, task)]
 
 
@@ -149,16 +151,18 @@ def assert_charge(order, row):
         frappe.throw('暂停或停止后的治疗不能作为暂停前已完成项目收费。')
 
 
-def replan_required(order, task, lock=False):
+def replan_required(order, task, lock=False, rows=None):
+    if lock and rows is not None:raise ValueError('locked checks require a current database read')
     if task.status not in ('Scheduled', 'Accepted'):
         return False
     if lock:
         frappe.db.sql('select name from tabPatient where name=%s for update', (order.patient,))
-    rows = frappe.db.sql(
-        'select patient,company,encounter_key,rehab_order,treatment_task,therapist,status,paused_at,resumed_at '
-        'from `tabRehab Treatment Hold` where patient=%s and company=%s and status=%s '
-        'and paused_at<%s and resumed_at>=%s' + (' for update' if lock else ''),
-        (order.patient, order.company, 'Resumed', task.ends_at, task.ends_at), as_dict=True)
+    if rows is None:
+        rows = frappe.db.sql(
+            'select patient,company,encounter_key,rehab_order,treatment_task,therapist,status,paused_at,resumed_at '
+            'from `tabRehab Treatment Hold` where patient=%s and company=%s and status=%s '
+            'and paused_at<%s and resumed_at>=%s' + (' for update' if lock else ''),
+            (order.patient, order.company, 'Resumed', task.ends_at, task.ends_at), as_dict=True)
     return any(requires_replan(row, order, task.assigned_to, task.name, task.ends_at) for row in rows)
 
 
