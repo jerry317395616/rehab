@@ -179,20 +179,23 @@ def grouped_counts(dt, patients, filters):
 
 
 @frappe.whitelist()
-def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to=''):
+def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to='',care_setting='',sort_by='name'):
     access();page=_page(page);search=_text(search,'检索词');company=_text(company,'机构',140);department=_text(department,'科室',140)
     ended_reason=_text(ended_reason,'结束原因',140);ended_therapist=_text(ended_therapist,'治疗师',140)
     if ended_from and ended_to and getdate(ended_from)>getdate(ended_to):frappe.throw('结束日期起点不能晚于终点。')
     if view not in ('all','current','mine','today','discharge_pending','history','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
+    if care_setting not in ('','Inpatient','Outpatient','Bedside'):frappe.throw('就诊类型无效。')
+    if sort_by not in ('name','bed','admitted_at'):frappe.throw('患者排序方式无效。')
+    if care_setting and view not in ('current','mine','today','assessment','discharge_pending'):frappe.throw('当前队列不支持按在治类型筛选。')
     if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
     fields=['name','patient_name']+[f for f in ('sex','dob','inpatient_record') if fields_allowed('Patient',{f})]
-    uncertain=set()
+    uncertain=set();care_matches={}
     history={}
     if view=='history':
         history=discharged_admissions(company,department,discharged_from,discharged_to);scope=set(history)
     elif view in ('current','mine','today','assessment','discharge_pending'):
         from rehab.discharge_queue import membership
-        scope,uncertain=membership(view,company,department,include_details=True)
+        scope,uncertain,care_matches=membership(view,company,department,include_details=True,care_setting=care_setting,include_matches=True)
     else:
         scope=queue_scope(view,company,department,ended_from,ended_to,ended_reason,ended_therapist)
     def query(cols,start=0,length=0,order=None):
@@ -207,6 +210,21 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
     candidates=query(fields,0,MAX_CANDIDATES+1,'patient_name asc, name asc')
     if len(candidates)>MAX_CANDIDATES:frappe.throw('患者候选超过安全核验上限，请缩小筛选范围后重试。')
     visible=[r for r in candidates if frappe.get_doc('Patient',r.name).has_permission('read')]
+    if sort_by!='name':
+        if not fields_allowed('Patient',{'inpatient_record'}) or not allowed('Inpatient Record',IP_FIELDS):
+            frappe.throw('按床号或入院时间排序需要当前住院资料读取权限。',frappe.PermissionError)
+        ids={r.get('inpatient_record') for r in visible if r.get('inpatient_record')}
+        admissions={r.name:r for r in visible_rows('Inpatient Record',{'name':['in',list(ids)]},fields=sorted(IP_FIELDS))} if ids else {}
+        keys={}
+        for r in visible:
+            admission=admissions.get(r.get('inpatient_record'))
+            if not admission or admission.patient!=r.name or admission.status not in ('Admitted','Discharge Scheduled'):continue
+            if sort_by=='admitted_at':value=str(admission.admitted_datetime or '')
+            else:
+                bed=current_admission(r.name,admission.company,admission.name)
+                value=bed.get('bed_name') if bed['state']=='current' else ''
+            if value:keys[r.name]=str(value).casefold()
+        visible.sort(key=lambda r:(r.name not in keys,keys.get(r.name,''),str(r.patient_name or '').casefold(),r.name))
     total=len(visible);rows=visible[(page-1)*PAGE_SIZE:page*PAGE_SIZE]
     names=[r.name for r in rows];day=nowdate()
     if names and view in ('current','mine','today','assessment'):
@@ -223,6 +241,13 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
         row['age']=age(row.pop('dob',None));row['tasks']={key:(values.get(row.name,0) if values is not None else None) for key,values in counts.items()}
         row['encounter_unverified']=row.name in uncertain
         row['history_encounter']=history.get(row.name)
+        matches=care_matches.get(row.name,[])
+        available_keys=set()
+        if care_setting and len(matches)==1:
+            options,_=encounter_context(frappe.get_doc('Patient',row.name),'all')
+            available_keys={item['key'] for item in options}
+        row['care_encounter']=matches[0] if len(matches)==1 and matches[0] in available_keys else None
+        row['care_needs_selection']=bool(care_setting and not row['care_encounter'])
         row['admission']=None
         if row.get('inpatient_record') and allowed('Inpatient Record',IP_FIELDS):
             records=visible_rows('Inpatient Record',{'name':row.inpatient_record,'patient':row.name},fields=['company','medical_department','status'])

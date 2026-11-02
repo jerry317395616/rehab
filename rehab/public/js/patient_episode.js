@@ -12,9 +12,13 @@
    const pc=this.pc,C=this.C;pc.content.replaceChildren(C.notice('正在读取康复诊疗过程…'));
    try{
     const data=await this.api('list_episodes',{patient:this.patient,encounter:this.encounter});if(!this.alive())return;
-    pc.content.replaceChildren();const box=pc.card('康复诊疗过程','按当前就诊及患者权限显示');
+    pc.content.replaceChildren();const visits=pc.card('就诊记录','切换具体门诊或住院，关联记录不会按日期猜测归属');
+    if(!pc.data.encounters.length)visits.body.append(pc.el('p','pc-muted','当前账号没有可见的门诊或住院记录。'));
+    for(const visit of pc.data.encounters){const row=pc.el('article','pc-record');const btn=pc.button(`${visit.kind==='Inpatient Record'?'住院／床旁':'门诊'} · ${visit.starts_at?visit.starts_at.slice(0,10):'时间待核对'} · ${visit.name}`,()=>{pc.encounter=visit.key;pc.episode_name=null;pc.section_pages={};pc.selectPatient(this.patient);});btn.setAttribute('aria-pressed',String(pc.encounter===visit.key));row.append(btn,pc.el('span','pc-record-meta',visit.status==='Discharged'?' · 已出院':''));visits.body.append(row);}pc.content.append(visits.root);
+    const box=pc.card('康复诊疗过程','按当前就诊及患者权限显示');
     box.body.append(pc.el('p','pc-scope-note','同一患者可有多次诊疗过程。关联用于组织资料，不会替代医嘱临床确认、签章、治疗或计费校验。'));
     const actions=pc.el('div','pc-case-actions');
+    actions.append(pc.button('查询已结束过程',()=>{pc.view='ended';pc.care_setting='';pc.focus.input.value='ended';pc.page_number=1;pc.loadList();}));
     if(data.can_manage&&pc.data.encounter&&pc.data.encounter.source_access!==false)actions.append(pc.button('＋ 新建诊疗过程',()=>this.create(),true));
     else if(data.can_manage&&!pc.data.encounter)actions.append(pc.el('span','pc-muted','请选择具体门诊或住院后新建。'));
     box.body.append(actions);
@@ -31,6 +35,8 @@
     await new window.RehabTreatmentHolds(pc).render();
     if(pc.episode_name&&data.episodes.some(e=>e.name===pc.episode_name))await this.details(pc.episode_name);
     else pc.episode_name=null;
+    const courses=await C.api('rehab.patient_center_api.get_records',{patient:this.patient,encounter:this.encounter,episode:pc.episode_name||null,section:'courses',page:pc.section_pages.courses||1});
+    if(this.alive())pc.renderRecords('courses',courses);
    }catch(e){if(this.alive())pc.content.replaceChildren(C.notice(C.errorMessage(e),true));}
   }
   async details(name){

@@ -1,0 +1,76 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Home Training Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "plan",
+  "actor",
+  "event_time",
+  "action",
+  "reason",
+  "snapshot_json",
+  "snapshot_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "plan",
+   "label": "训练计划",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Home Training Plan",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "snapshot_json",
+   "label": "内容快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "snapshot_digest",
+   "label": "快照摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

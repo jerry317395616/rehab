@@ -44,8 +44,13 @@ def unresolved_orders(rows):
     return result
 
 
-def membership(view,company='',department='',include_details=False):
+def membership(view,company='',department='',include_details=False,care_setting='',include_matches=False):
     if view not in ('current','mine','today','assessment','discharge_pending'):raise ValueError('患者队列无效。')
+    if care_setting not in ('','Inpatient','Outpatient','Bedside'):raise ValueError('就诊类型无效。')
+    def matches(doc,state):
+        if not care_setting:return True
+        expected='outpatient' if care_setting=='Outpatient' else ('discharged' if view=='discharge_pending' else 'inpatient')
+        return bool(doc and doc.get('care_setting')==care_setting and state==expected)
     common={k:v for k,v in (('company',company),('department',department)) if v}
     day=nowdate();mine=view=='mine';pending=view=='discharge_pending'
     tasks=visible_rows('Rehab Treatment Task',
@@ -59,13 +64,18 @@ def membership(view,company='',department='',include_details=False):
         sourced+=visible_rows('Rehab Clinical Record',{**common,'status':'Draft'},['rehab_order'],('recorded_by',) if mine else ())
     orders=order_sources(sourced)
     states=visible_states(orders)
-    found=set();uncertain=set()
+    found=set();uncertain=set();encounters={}
+    def add(patient,doc,state):
+        found.add(patient)
+        if state=='unknown':uncertain.add(patient)
+        if care_setting and doc:
+            field,prefix=('patient_encounter','pe:') if care_setting=='Outpatient' else ('inpatient_record','ip:')
+            if doc.get(field):encounters.setdefault(patient,set()).add(prefix+doc.get(field))
     for row in sourced:
         order=orders.get(row.rehab_order);state=states.get(row.rehab_order,'unknown')
         if not order or order.patient!=row.patient or order.company!=row.company:state='unknown'
-        if (state=='discharged') if pending else (state!='discharged'):
-            found.add(row.patient)
-            if state=='unknown':uncertain.add(row.patient)
+        if ((state=='discharged') if pending else (state!='discharged')) and matches(order,state):
+            add(row.patient,order,state)
     if view not in ('today','assessment'):
         order_common={('clinical_department' if k=='department' else k):v for k,v in common.items()}
         rows=visible_rows('Rehab Order',{**order_common,'status':['in',['Draft','Pending Review','Awaiting Signature','Authorized']]},
@@ -76,19 +86,19 @@ def membership(view,company='',department='',include_details=False):
             if row.name not in unresolved:continue
             if not pending and row.end_date and getdate(row.end_date)<getdate(day):continue
             state=states.get(row.name,'unknown')
-            if (state=='discharged') if pending else (state!='discharged'):
-                found.add(row.patient)
-                if state=='unknown':uncertain.add(row.patient)
+            if ((state=='discharged') if pending else (state!='discharged')) and matches(row,state):
+                add(row.patient,row,state)
     if view!='today':
+        fields=['care_setting','inpatient_record','context_schema']+(['patient_encounter'] if care_setting=='Outpatient' else [])
         rows=visible_rows('Rehab Assessment Task',{**common,'status':['in',['Assigned','In Progress']],'docstatus':0},
-            ['care_setting','inpatient_record','context_schema'],('assigned_to','assigned_by') if mine else ())
+            fields,('assigned_to','assigned_by') if mine else ())
         projected={r.name:r for r in rows if r.get('care_setting')=='Outpatient' or r.get('context_schema')=='episode-time-v1'}
         states=visible_states(projected)
         for row in rows:
             state=states.get(row.name,'unknown')
-            if (state=='discharged') if pending else (state!='discharged'):
-                found.add(row.patient)
-                if state=='unknown':uncertain.add(row.patient)
+            if ((state=='discharged') if pending else (state!='discharged')) and matches(row,state):
+                add(row.patient,row,state)
+    if include_matches:return found,uncertain,{patient:sorted(values) for patient,values in encounters.items()}
     return (found,uncertain) if include_details else found
 
 

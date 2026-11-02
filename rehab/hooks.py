@@ -12,7 +12,7 @@ auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
-app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=0.151.0','/assets/rehab/js/patient_archive_sidebar.js?v=20261102']
+app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=0.151.0','/assets/rehab/js/patient_archive_sidebar.js?v=patient-areas-20261102']
 extend_doctype_class = {
     'File':['rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
@@ -301,3 +301,8 @@ for _kiosk_type in ('Rehab Checkin Station','Rehab Arrival Pass','Rehab Checkin 
 for _mpi_doctype in ('Rehab MPI Identity','Rehab MPI Merge Request','Rehab MPI Event'):
     permission_query_conditions[_mpi_doctype]='rehab.insurance_sources.no_generic_query'
     has_permission[_mpi_doctype]='rehab.insurance_sources.no_generic_permission'
+
+# Home training is accessible only through patient- and encounter-scoped APIs.
+for _home_doctype in ('Rehab Home Training Plan','Rehab Home Training Record','Rehab Home Training Event'):
+    permission_query_conditions[_home_doctype]='rehab.insurance_sources.no_generic_query'
+    has_permission[_home_doctype]='rehab.insurance_sources.no_generic_permission'

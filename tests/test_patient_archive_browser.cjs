@@ -3,7 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const scripts = Object.fromEntries(['clinical','patient_center','patient_episode','treatment_hold','patient_mpi'].map(n=>[n,fs.readFileSync(`rehab/public/js/${n}.js`)]));
+const scripts = Object.fromEntries(['clinical','patient_center','patient_episode','treatment_hold','patient_mpi','patient_risk','patient_home','case_notes'].map(n=>[n,fs.readFileSync(`rehab/public/js/${n}.js`)]));
 const html = `<!doctype html><meta charset="utf-8"><main id="root"></main>
 <script>
 window.callbacks={};window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,realtime:{on:(name,fn)=>window.callbacks[name]=fn},
@@ -11,7 +11,10 @@ window.callbacks={};window.frappe={boot:{user_info:{}},session:{user:'tester'},r
  ui:{make_app_page:({parent,title})=>{let body=document.createElement('section');parent.append(body);return {body,set_secondary_action(){}}},
  form:{make_control:({parent})=>{let input=document.createElement('input');parent.append(input);return {$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value}}}},
  call: async ({method,args})=>{const p=args.patient||'A';
-  if(method.endsWith('get_queue'))return {message:args.view==='history'?{patients:[{name:'B',patient_name:'演示患者B',sex:'Male',age:50,tasks:{},history_encounter:{key:'ip:OLD',discharged_at:'2026-10-30'}}],total:1,page:1,has_more:false}:{patients:[],total:0,page:1,has_more:false}};
+  if(method.endsWith('get_queue')){window.lastQueueArgs=args;return {message:args.view==='history'?{patients:[{name:'B',patient_name:'演示患者B',sex:'Male',age:50,tasks:{},history_encounter:{key:'ip:OLD',discharged_at:'2026-10-30'}}],total:1,page:1,has_more:false}:{patients:[],total:0,page:1,has_more:false}};}
+  if(method.endsWith('get_risk'))return {message:{allergy:{available:true,value:'演示过敏'},diagnosis:{available:true,rows:[{diagnosis:'演示诊断'}]},orders_available:true,orders:[],page:1,has_more:false,scope:'本次就诊',notice:'测试范围'}};
+  if(method.endsWith('list_plans'))return {message:{rows:[{name:'HOME',title:'演示家庭训练',status:'Active',starts_on:'2026-10-31',assigned_to:'tester'}],page:1,has_more:false,can_create:false,notice:'实际反馈'}};
+  if(method.endsWith('get_notes'))return {message:{rows:[],can_write:false,warning:'文书记录'}};
   if(method.endsWith('list_holds'))return {message:{rows:[],can_manage:false,can_stop:false,can_pause_task:false}};
   if(method.endsWith('get_link_status'))return {message:{is_alias:false}};
   if(method.endsWith('get_identity'))return {message:{identity:'MPI-MAIN',primary_patient:p,members:[{patient:p,patient_name:'演示患者'+p,identity:'MPI-MAIN',encounters:[{name:'OLD',key:'ip:OLD',kind:'Inpatient Record',starts_at:'2026-10-01',status:'Discharged'}]}],can_manage:false}};
@@ -28,7 +31,7 @@ window.callbacks={};window.frappe={boot:{user_info:{}},session:{user:'tester'},r
   if(method.endsWith('get_records')){(window.recordRequests||= []).push(args);return {message:{doctype:'test',title:'演示记录',scope_label:'本次康复过程',accessible:true,rows:[],page:1,has_more:false}};}
   throw Error('unexpected '+method);
  }};
-</script><script src="/clinical.js"></script><script src="/treatment_hold.js"></script><script src="/patient_episode.js"></script><script src="/patient_mpi.js"></script><script src="/patient_center.js"></script>`;
+</script><script src="/clinical.js"></script><script src="/treatment_hold.js"></script><script src="/patient_episode.js"></script><script src="/patient_mpi.js"></script><script src="/patient_risk.js"></script><script src="/patient_home.js"></script><script src="/case_notes.js"></script><script src="/patient_center.js"></script>`;
 const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;}
  const name=req.url.slice(1).replace(/\.js$/,'');if(scripts[name]){res.setHeader('Content-Type','application/javascript; charset=utf-8');res.end(scripts[name]);return;}res.writeHead(404).end();});
 (async()=>{let browser;try{
@@ -41,7 +44,7 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  assert.equal(await page.getByRole('button',{name:'当前在治'}).count(),1);
  await page.evaluate(()=>{window.currentRoute=['rehab-patients'];window.callbacks.rehab_admission_changed()});
  await page.getByRole('button',{name:'住院状态已更新，刷新详情'}).waitFor();
- await page.getByRole('tab',{name:'基本资料'}).click();
+ await page.getByRole('tab',{name:'患者基本信息'}).click();
  await page.getByText('1976-01-01').waitFor();
  assert.equal(await page.locator('img').count(),0);
  assert.equal(await page.getByText('<img src=x onerror=alert(1)>',{exact:true}).count(),1);
@@ -58,7 +61,7 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  assert.equal(await page.getByText('<img src=x onerror=alert(1)>',{exact:true}).count(),0);
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.locator('.pc-workspace').isVisible(),true);
- await page.getByRole('tab',{name:'康复诊疗过程'}).click();
+ await page.getByRole('tab',{name:'就诊与疗程记录'}).click();
  await page.getByRole('button',{name:'康复过程',exact:true}).click();
  await page.getByRole('button',{name:'演示医嘱',exact:true}).waitFor();
  await page.getByText('当前康复过程：康复过程').waitFor();
@@ -66,14 +69,18 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.getByText('演示评估结论',{exact:true}).waitFor();
  await page.getByText('演示康复目标',{exact:true}).waitFor();
  await page.getByText('演示阶段进展',{exact:true}).waitFor();
- await page.getByRole('tab',{name:'医嘱与计划'}).click();
- await page.waitForFunction(()=>window.recordRequests?.length===2);
+ await page.evaluate(()=>window.recordRequests=[]);
+ await page.getByRole('tab',{name:'医嘱与治疗记录'}).click();
+ await page.waitForFunction(()=>window.recordRequests?.length===4);
  assert((await page.evaluate(()=>window.recordRequests)).every(r=>r.episode==='EP1'));
  await page.getByRole('button',{name:'退出过程筛选'}).click();
  await page.waitForFunction(()=>!app.episode_name);
  await page.evaluate(async()=>{app.view='history';await app.loadList();app.list.querySelector('[data-patient="B"]').click();});
  await page.waitForFunction(()=>app.encounter==='ip:OLD'&&app.data?.encounter?.status==='Discharged');
  assert.equal(await page.getByText('历史住院 · 已出院',{exact:true}).count()>=1,true);
+ await page.getByRole('tab',{name:'诊断与风险信息'}).click();
+ await page.getByText('演示诊断').waitFor();await page.getByText('演示过敏').waitFor();
+ await page.getByRole('tab',{name:'随访与家庭训练记录'}).click();await page.getByRole('button',{name:'演示家庭训练'}).waitFor();
  await page.getByRole('tab',{name:'身份与编号'}).click();
  await page.getByText('患者主索引与就诊标识').waitFor();
  await page.getByText('住院 · 2026-10-01 · OLD · 已出院').waitFor();
@@ -83,6 +90,10 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.getByText('演示医生 · 2026-10-29 · 未验签').waitFor();
  await page.getByRole('button',{name:'查看访问记录'}).click();
  await page.getByText('workspace',{exact:false}).waitFor();
+ await page.evaluate(()=>{app.careButtons.Outpatient.click();});await page.waitForFunction(()=>window.lastQueueArgs?.care_setting==='Outpatient');
+ assert.equal(await page.evaluate(()=>window.lastQueueArgs.view),'current');
+ await page.evaluate(()=>{app.view_buttons.all.click();});await page.waitForFunction(()=>window.lastQueueArgs?.view==='all');
+ assert.equal(await page.evaluate(()=>window.lastQueueArgs.care_setting),'');
  assert.deepEqual(errors,[]);
  console.log('PASS patient profile, text safety, timeline, patient switching and mobile layout');
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exitCode=1;});

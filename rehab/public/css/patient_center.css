@@ -37,3 +37,5 @@
 .pc-case-warning { color:var(--red-600, #b42318); }
 .pc-center .rc-pairs dd { white-space:pre-wrap; overflow-wrap:anywhere; }
 .pc-context-warning { color:#94510e; }
+
+.pc-care-tabs{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px}.pc-care-tabs .btn{padding:4px 7px;font-size:11px;min-height:30px}.pc-care-tabs [aria-pressed=true]{background:#e6f5ef;border-color:#a8d9cd;color:#08736b;font-weight:650}

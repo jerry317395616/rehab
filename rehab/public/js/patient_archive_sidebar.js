@@ -14,11 +14,19 @@
       if (parentIndex < 0) return;
       const parent = items[parentIndex], child = items[parentIndex + 1];
       if (!child || child.type !== 'Section Break' || child.label !== '康复档案' ||
-          parent.nested_items?.length || !child.nested_items?.some(item => item.link_type === 'Page' && item.link_to === 'rehab-patients')) return;
+          !child.nested_items?.some(item => item.link_type === 'Page' && item.link_to === 'rehab-patients')) return;
       child.child = 1;
       child.parent = parent;
-      parent.nested_items = [child];
+      parent.nested_items = [...(parent.nested_items || []), child];
       items.splice(parentIndex + 1, 1);
+      for (const route of ['section-courses', 'section-discharged']) {
+        const index = items.findIndex(item => item.type === 'Link' && item.link_type === 'Page' && item.link_to === 'rehab-patients' && item.route === route);
+        if (index < 0) continue;
+        const item = items.splice(index, 1)[0];
+        item.child = 1;
+        item.parent = parent;
+        parent.nested_items.push(item);
+      }
     };
     sidebar._rehabPatientArchiveNested = true;
   });

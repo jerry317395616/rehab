@@ -1,0 +1,151 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Home Training Record",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "plan",
+  "patient",
+  "company",
+  "encounter_key",
+  "reported_at",
+  "performed_on",
+  "reporter",
+  "report",
+  "adverse_event",
+  "adverse_notes",
+  "recorded_by",
+  "recorded_at",
+  "request_key",
+  "request_digest",
+  "correction_of",
+  "correction_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "plan",
+   "label": "训练计划",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Home Training Plan",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "就诊范围",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reported_at",
+   "label": "反馈时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "performed_on",
+   "label": "报告的训练日期",
+   "fieldtype": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reporter",
+   "label": "信息来源",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Patient\nFamily\nObserved\nOther",
+   "reqd": 1
+  },
+  {
+   "fieldname": "report",
+   "label": "实际反馈",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "adverse_event",
+   "label": "不适情况",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Unknown\nNo\nYes",
+   "reqd": 1
+  },
+  {
+   "fieldname": "adverse_notes",
+   "label": "不适及处理",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "recorded_by",
+   "label": "记录人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "recorded_at",
+   "label": "记录时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "correction_of",
+   "label": "更正的原反馈",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Home Training Record"
+  },
+  {
+   "fieldname": "correction_reason",
+   "label": "更正依据",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}
