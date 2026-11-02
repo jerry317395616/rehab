@@ -87,7 +87,8 @@
         this.options=await this.view('rehab.followup_api.get_options');if(seq!==this.seq)return;
         const route=frappe.get_route(),i=route.indexOf('rehab-followups'),kind=route[i+1] || '',name=route[i+2];
         this.body.replaceChildren();
-        if(kind==='plan'&&name)await this.plan(name);
+        if(kind==='new'&&name){if(!this.options.can_plan)throw Error('当前账号没有制定随访计划的权限。');await this.planEditor(null,name);}
+        else if(kind==='plan'&&name)await this.plan(name);
         else if(kind==='task'&&name)await this.task(name);
         else if(kind==='record'&&name)await this.record(name);
         else if(kind==='template'&&name)await this.template(name);

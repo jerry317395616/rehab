@@ -12,7 +12,7 @@ class PatientProfileTests(unittest.TestCase):
         frappe.whitelist = lambda *args, **kwargs: lambda fn: fn
         frappe.get_meta = lambda name: types.SimpleNamespace(has_field=lambda field: field != 'phone')
         utils = types.ModuleType('frappe.utils')
-        for name in ('getdate', 'nowdate', 'get_system_timezone'):
+        for name in ('getdate', 'get_datetime', 'now_datetime', 'nowdate', 'get_system_timezone'):
             setattr(utils, name, lambda *args: None)
         imports = {
             'rehab.permissions': {'has_app_permission': None, 'ROLES': set(), 'is_manager': None},

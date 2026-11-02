@@ -1,7 +1,7 @@
 """Read-only patient workbench, preserving each source's row and field permissions."""
 from datetime import date
 import frappe
-from frappe.utils import getdate, nowdate, get_system_timezone
+from frappe.utils import getdate, get_datetime, now_datetime, nowdate, get_system_timezone
 from rehab.permissions import has_app_permission, ROLES, is_manager
 from rehab.protocol_permissions import fields_allowed
 from rehab.inpatient_context import readable_document, current_admission
@@ -83,6 +83,30 @@ def source_patients(dt, filters=None, or_filters=None):
     return {r.patient for r in visible_rows(dt,filters,or_filters,['patient']) if r.patient}
 
 
+def discharged_admissions(company='',department='',date_from='',date_to=''):
+    """Only actual, readable discharges; never infer a stay from patient status."""
+    required=IP_FIELDS|{'docstatus'}
+    if not allowed('Inpatient Record',required):
+        frappe.throw('历史患者查询需要住院记录及入出院时间的读取权限。',frappe.PermissionError)
+    first=getdate(date_from) if date_from else None;last=getdate(date_to) if date_to else None
+    if first and last and (first>last or (last-first).days>3660):frappe.throw('出院日期范围无效或超过 3660 天。')
+    filters={'status':'Discharged','docstatus':['!=',2]}
+    if company:filters['company']=company
+    if department:filters['medical_department']=department
+    if first and last:filters['discharge_datetime']=['between',[str(first)+' 00:00:00',str(last)+' 23:59:59.999999']]
+    elif first:filters['discharge_datetime']=['>=',str(first)+' 00:00:00']
+    elif last:filters['discharge_datetime']=['<=',str(last)+' 23:59:59.999999']
+    rows=visible_rows('Inpatient Record',filters,fields=sorted(IP_FIELDS|{'docstatus'}),order='discharge_datetime desc, name desc')
+    latest={};now=now_datetime()
+    for row in rows:
+        if not row.admitted_datetime or not row.discharge_datetime:continue
+        admitted=get_datetime(row.admitted_datetime);discharged=get_datetime(row.discharge_datetime)
+        if discharged<admitted or discharged>now:continue
+        if row.medical_department and not _visible_link('Medical Department',row.medical_department):continue
+        latest.setdefault(row.patient,dict(key='ip:'+row.name,discharged_at=str(discharged)))
+    return latest
+
+
 def queue_scope(view, company, department, ended_from='', ended_to='', ended_reason='', ended_therapist=''):
     me=frappe.session.user;day=nowdate();common={k:v for k,v in (('company',company),('department',department)) if v}
     order_common={('clinical_department' if k=='department' else k):v for k,v in common.items()}
@@ -155,15 +179,18 @@ def grouped_counts(dt, patients, filters):
 
 
 @frappe.whitelist()
-def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist=''):
+def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to=''):
     access();page=_page(page);search=_text(search,'检索词');company=_text(company,'机构',140);department=_text(department,'科室',140)
     ended_reason=_text(ended_reason,'结束原因',140);ended_therapist=_text(ended_therapist,'治疗师',140)
     if ended_from and ended_to and getdate(ended_from)>getdate(ended_to):frappe.throw('结束日期起点不能晚于终点。')
-    if view not in ('all','current','mine','today','discharge_pending','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
+    if view not in ('all','current','mine','today','discharge_pending','history','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
     if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
     fields=['name','patient_name']+[f for f in ('sex','dob','inpatient_record') if fields_allowed('Patient',{f})]
     uncertain=set()
-    if view in ('current','mine','today','assessment','discharge_pending'):
+    history={}
+    if view=='history':
+        history=discharged_admissions(company,department,discharged_from,discharged_to);scope=set(history)
+    elif view in ('current','mine','today','assessment','discharge_pending'):
         from rehab.discharge_queue import membership
         scope,uncertain=membership(view,company,department,include_details=True)
     else:
@@ -195,6 +222,7 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
     for row in rows:
         row['age']=age(row.pop('dob',None));row['tasks']={key:(values.get(row.name,0) if values is not None else None) for key,values in counts.items()}
         row['encounter_unverified']=row.name in uncertain
+        row['history_encounter']=history.get(row.name)
         row['admission']=None
         if row.get('inpatient_record') and allowed('Inpatient Record',IP_FIELDS):
             records=visible_rows('Inpatient Record',{'name':row.inpatient_record,'patient':row.name},fields=['company','medical_department','status'])
@@ -491,7 +519,9 @@ def get_workspace(patient,encounter='current',episode=None):
         summary=clinical_overview(episode)
     allergy=person.get('allergies') if fields_allowed('Patient',{'allergies'}) and frappe.get_meta('Patient').has_field('allergies') else None
     allergy=dict(state='recorded',text=str(allergy)) if isinstance(allergy,str) and allergy.strip() else dict(state='unverified',text='待核实')
+    live_visit=not selected or selected['kind']!='Inpatient Record' or selected.get('status') in ('Admitted','Discharge Scheduled')
     return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex') if fields_allowed('Patient',{'sex'}) else None,age=age(person.get('dob')) if fields_allowed('Patient',{'dob'}) else None),
         encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',episode=episode['episode'] if episode else None,metrics=metrics,todo=todo[:100],todo_truncated=source_truncated or len(todo)>100,
         recent=recent[:6],latest_assessment=assessments[0] if assessments else None,latest_assessment_scope='episode' if episode else 'patient',care_summary=summary,allergy=allergy,date=day,timezone=get_system_timezone(),
-        capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create') and (not selected or selected.get('source_access',True))),can_assign_assessment=bool(is_manager() or 'Rehab Physician' in frappe.get_roles())))
+        capabilities=dict(can_create_order=bool(frappe.has_permission('Rehab Order','create') and live_visit and (not selected or selected.get('source_access',True))),
+            can_assign_assessment=bool((is_manager() or 'Rehab Physician' in frappe.get_roles()) and live_visit)))

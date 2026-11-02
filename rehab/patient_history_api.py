@@ -1,0 +1,90 @@
+"""Permission-scoped original financial and signature history for a patient visit."""
+import frappe
+from frappe.model import get_permitted_fields
+from rehab import patient_center_api as pc
+from rehab.clinical_api import _page, _text
+
+LIMIT=3000
+
+
+def context(patient,encounter):
+    pc.access();person=pc.patient_doc(patient)
+    _,selected=pc.encounter_context(person,_text(encounter,'就诊',160))
+    return person,selected
+
+
+def linked(person,selected,key,fields):
+    spec=pc.view_section_scope(person,selected,key)
+    if not spec['accessible'] or not pc.allowed(spec['doctype'],set(fields)):
+        return None
+    return pc.visible_rows(spec['doctype'],spec['filters'],fields=fields)
+
+
+@frappe.whitelist()
+def get_financial_history(patient,encounter='current',page=1):
+    """Only invoice lines explicitly linked to visible orders or sessions.
+
+    This is not a bill total or a claim that unattributed hospital charges do not exist.
+    """
+    person,selected=context(patient,encounter);page=_page(page)
+    hf={'patient','company','items','posting_date','currency','is_return','return_against','docstatus'}
+    cf={'parent','item_code','qty','uom','net_amount','reference_dt','reference_dn','rehab_order','sales_invoice_item'}
+    permitted=set(get_permitted_fields('Sales Invoice Item',parenttype='Sales Invoice',user=frappe.session.user,permission_type='read'))
+    if not pc.allowed('Sales Invoice',hf) or not cf.issubset(permitted):
+        return dict(accessible=False,rows=[],page=page,has_more=False)
+    orders=linked(person,selected,'orders',['company'])
+    sessions=linked(person,selected,'sessions',['company','rehab_order'])
+    if orders is None or sessions is None:return dict(accessible=False,rows=[],page=page,has_more=False)
+    order_company={r.name:r.company for r in orders}
+    session_order={r.name:(r.rehab_order,r.company) for r in sessions if r.rehab_order in order_company and order_company[r.rehab_order]==r.company}
+    invoices=pc.visible_rows('Sales Invoice',{'patient':person.name},fields=sorted(hf-{'items'}),order='posting_date desc, name desc')
+    rows=[]
+    for invoice in invoices:
+        if selected and invoice.company!=selected['company']:continue
+        doc=frappe.get_doc('Sales Invoice',invoice.name)
+        for item in doc.items or []:
+            order=item.get('rehab_order');kind=item.get('reference_dt');ref=item.get('reference_dn')
+            if kind=='Therapy Session':
+                pair=session_order.get(ref)
+                if not pair or pair[1]!=invoice.company or (order and order!=pair[0]):continue
+                order=pair[0]
+            elif kind or ref:
+                # No date or patient-level guesses for unrelated references.
+                continue
+            if not order or order_company.get(order)!=invoice.company:continue
+            rows.append(dict(name=item.name,invoice=invoice.name,posting_date=str(invoice.posting_date or ''),
+                currency=invoice.currency,docstatus=invoice.docstatus,is_return=bool(invoice.is_return),
+                return_against=invoice.return_against,item_code=item.item_code,qty=str(item.qty),uom=item.uom,
+                net_amount=str(item.net_amount),rehab_order=order,session=ref if kind=='Therapy Session' else None,
+                original_item=item.get('sales_invoice_item')))
+            if len(rows)>LIMIT:frappe.throw('匹配的收费记录过多，请选择具体就诊范围。')
+    start=(page-1)*pc.PAGE_SIZE
+    return dict(accessible=True,rows=rows[start:start+pc.PAGE_SIZE],page=page,has_more=len(rows)>start+pc.PAGE_SIZE)
+
+
+@frappe.whitelist()
+def get_signature_history(patient,encounter='current',page=1):
+    """Reuse consent's full participant/source permission checks on each case."""
+    person,selected=context(patient,encounter);page=_page(page)
+    from rehab import consent_api as consent
+    from rehab.consent_sources import filtered_read
+    source_sets={}
+    for key,dt in [('orders','Rehab Order'),('assessments','Rehab Assessment Task'),('treatments','Rehab Treatment Task')]:
+        rows=linked(person,selected,key,['company'])
+        if rows is None:return dict(accessible=False,rows=[],page=page,has_more=False)
+        source_sets[dt]={r.name for r in rows if not selected or r.company==selected['company']}
+    names=frappe.get_all('Rehab Consent Case',filters={'patient':person.name},pluck='name',order_by='issued_at desc,name desc',limit_page_length=LIMIT+1)
+    if len(names)>LIMIT:frappe.throw('签署文书过多，请联系管理员按就诊范围核对。')
+    out=[]
+    for name in names:
+        value=filtered_read(lambda:consent.staff_case(name))
+        if not value:continue
+        case,snapshot,fresh,party=value
+        if case.source_name not in source_sets.get(case.source_doctype,set()):continue
+        value=consent.result(case,snapshot,fresh,party)
+        out.append(dict(name=case.name,title=snapshot.get('title'),status=case.status,issued_at=str(case.issued_at or ''),
+            source_doctype=case.source_doctype,source_name=case.source_name,fresh=bool(fresh),
+            signature_verified=bool(value['signature_verified']),captures=[dict(party=r.party,actor_name=r.actor_name,
+                captured_at=str(r.captured_at or ''),signature_verified=bool(r.signature_verified)) for r in value['captures']]))
+    start=(page-1)*pc.PAGE_SIZE
+    return dict(accessible=True,rows=out[start:start+pc.PAGE_SIZE],page=page,has_more=len(out)>start+pc.PAGE_SIZE)
