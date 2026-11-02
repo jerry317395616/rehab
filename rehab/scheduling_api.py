@@ -176,6 +176,8 @@ def _resource(name, kind, order, lock=False):
 
 
 def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None):
+    from rehab.discharge_status import assert_schedulable
+    assert_schedulable(order,lock=lock)
     from rehab.treatment_hold_api import assert_allowed
     # A new booking has its own identity; a single existing task retains its
     # identity on reschedule. Batch exclusions remain conservative.

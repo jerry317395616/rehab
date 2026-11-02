@@ -106,9 +106,13 @@ def execution(order,status=None):
                 scope_note='仅医嘱条件；接单及完成时继续核验护理、设备、资质及疗程。')
 
 
-def task_execution(order, task, hold_rows=None):
+def task_execution(order, task, hold_rows=None, admission_state=None):
     value=execution(order,task.status)
     if order and task.status in S.ACTIVE:
+        if admission_state=='discharged':
+            return dict(state='blocked',label='已出院待处理',reason='本次住院已出院；请核对原预约、任务和资源。',order_ready=False)
+        if admission_state=='unknown':
+            return dict(state='blocked',label='住院状态待核对',reason='本次就诊或住院关联不完整，不能继续排程或治疗。',order_ready=False)
         from rehab.treatment_hold_api import active_for,replan_required
         holds=active_for(order,task.assigned_to,task.name,rows=hold_rows)
         if holds:
@@ -145,9 +149,10 @@ def order_execution(order):
 
 
 @frappe.whitelist()
-def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0,care_setting=''):
+def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0,care_setting='',admission_view='current'):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
     if scope not in ('visible','mine'):frappe.throw('调度范围无效。')
+    if admission_view not in ('current','discharged','all'):frappe.throw('出院范围无效。')
     if care_setting not in ('',*CARE_SETTINGS,'Unknown'):frappe.throw('就诊类型无效。')
     if group_by not in GROUPS or not allowed(S.TASK,{group_by}):frappe.throw('资源视图不可用。')
     if status and status not in (*S.ACTIVE,*S.CLOSED):frappe.throw('治疗任务状态无效。')
@@ -172,13 +177,16 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     tcm=classifications(tasks)
     include_empty=group_by in ('room','equipment') and scope=='visible' and not patient and not search
     resource_names=None if include_empty else [t.get(k) for t in tasks for k in ('room','equipment')]
-    resources=resource_directory(filters,resource_names);orders={};people={};appointments={};hold_cache=board_holds(tasks)
+    resources=resource_directory(filters,resource_names);orders={name:read_order(name) for name in {t.rehab_order for t in tasks}};people={};appointments={};hold_cache=board_holds(tasks)
+    from rehab.discharge_status import visible_states
+    from rehab.discharge_rules import in_schedule_view
+    admission_states=visible_states(orders)
     from rehab.appointment_link import can_choose,event_matches
     can_appointments=bool('native_appointment' in optional and can_choose())
     for task in tasks:
         task['tcm']=tcm.get((task.company,task.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
-        if task.rehab_order not in orders:orders[task.rehab_order]=read_order(task.rehab_order)
-        task['execution']=task_execution(orders[task.rehab_order],task,hold_cache.get((task.patient,task.company),[]))
+        task['admission_state']=admission_states.get(task.rehab_order,'unknown')
+        task['execution']=task_execution(orders[task.rehab_order],task,hold_cache.get((task.patient,task.company),[]),task.admission_state)
         task.update(care_context(task,orders[task.rehab_order]))
         task['appointment_status']=None
         if task.get('native_appointment') and can_appointments:
@@ -193,7 +201,8 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
         task['patient_name']=people[task.patient]
         task['start_minute']=minute(task.starts_at,day);task['end_minute']=minute(task.ends_at,day)
         task['needs_review']=task.status in S.ACTIVE and get_datetime(task.ends_at)<now_datetime()
-    tasks=[r for r in tasks if not care_setting or r.get('care_setting')==care_setting]
+    discharged_pending=sum(1 for r in tasks if r.admission_state=='discharged' and r.status in S.ACTIVE and (not care_setting or r.get('care_setting')==care_setting))
+    tasks=[r for r in tasks if in_schedule_view(r.admission_state,r.status,admission_view) and (not care_setting or r.get('care_setting')==care_setting)]
     all_counts=Counter(r.status for r in tasks)
     patient_counts=scheduled_patients(tasks)
     visible=[r for r in tasks if not status or r.status==status]
@@ -235,7 +244,7 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
                 source=readable_document(dt,task[group_by]);label=source.get(field) if source else '名称不可读取'
             rowmap[key]=dict(key=key,label=label or '未指定',tasks=[],shifts=[],disabled=False,**({'therapist':key} if group_by=='assigned_to' else {}))
         rowmap[key]['tasks'].append(task)
-    if (patient or search or status or care_setting) and group_by=='assigned_to':rowmap={k:r for k,r in rowmap.items() if r['tasks']}
+    if (patient or search or status or care_setting or admission_view=='discharged') and group_by=='assigned_to':rowmap={k:r for k,r in rowmap.items() if r['tasks']}
     hold_fields={'resource','status','starts_at','until_at','released_at'}
     holds_available=group_by=='equipment' and bool(rowmap) and allowed('Rehab Equipment Hold',hold_fields)
     if holds_available:
@@ -258,7 +267,8 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     return dict(date=day,timezone=get_system_timezone(),now=str(now_datetime()),scope=scope,group_by=group_by,rows=rows,tasks=visible,
         total=len(tasks),displayed=len(visible),counts={k:all_counts.get(k,0) for k in ('Scheduled','Accepted','Completed','Not Completed','Cancelled')},
         patient_counts=patient_counts,care_setting=care_setting,review_count=sum(r['needs_review'] for r in tasks),start_minute=left,end_minute=right,can_plan=S._planner(),can_manage_resources=S.is_manager(),
-        empty_slot_note=('方案 '+plan+' · ' if plan else '')+'空白格未作可预约判定；保存时核验患者、人员、原生预约、场地及设备占用。',shifts_available=shifts_available,holds_available=holds_available)
+        empty_slot_note=('方案 '+plan+' · ' if plan else '')+'空白格未作可预约判定；出院待处理任务仍占用原资源，保存时继续核验全部占用。',shifts_available=shifts_available,holds_available=holds_available,
+        admission_view=admission_view,discharged_pending=discharged_pending)
 
 
 def capacity(order):
@@ -290,15 +300,46 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
     candidates=search_query('Rehab Order',['name',*sorted(ORDER_FIELDS)],f,text(search,'检索词',100),order_by='start_date asc,name asc',limit_page_length=501)
     if len(candidates)>500:frappe.throw('候选医嘱超过500张，请缩小患者、机构或科室范围。')
     rows=[]
+    source_orders={row.name:read_order(row.name) for row in candidates}
+    from rehab.discharge_status import visible_states
+    states=visible_states(source_orders)
     for row in candidates:
         if not readable_document('Rehab Order',row.name):continue
         if row.end_date and str(row.end_date)<day:continue
+        row['admission_state']=states.get(row.name,'unknown')
+        if row.admission_state=='discharged':continue
         row.update(care_context(dict(patient=row.patient,company=row.company,rehab_order=row.name)))
         if care_setting and row['care_setting']!=care_setting:continue
         row['capacity']=capacity(row)
         if row['capacity']['remaining']==0:continue
-        row['execution']=order_execution(read_order(row.name));rows.append(row)
+        row['execution']=order_execution(source_orders[row.name])
+        if row.admission_state=='unknown':row['execution']=dict(state='blocked',label='住院状态待核对',reason='医嘱就诊关联待核对。',order_ready=False)
+        rows.append(row)
     return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),scope_note='当前日期有效且有剩余计划次数的候选医嘱，不代表患者当天已有预约；未核验的剩余次数明确标记。')
+
+
+@frappe.whitelist()
+def get_discharge_pending(scope='visible',search='',company='',department='',patient='',area='',page=1):
+    """Authorized unresolved tasks across dates; no automatic task changes."""
+    access();filters=common(company,department,patient,area);search=text(search,'检索词',100)
+    if scope not in ('visible','mine'):frappe.throw('调度范围无效。')
+    page=S._rule(S.integer,page,'页码')
+    if not 1<=page<=10000:frappe.throw('页码无效。')
+    if scope=='mine':filters['assigned_to']=frappe.session.user
+    filters['status']=['in',list(S.ACTIVE)]
+    tasks=search_query(S.TASK,['name',*sorted(TASK_FIELDS)],filters,search,order_by='starts_at asc,name asc',limit_page_length=MAX_TASKS+1)
+    if len(tasks)>MAX_TASKS:frappe.throw('待处理候选超过2000项，请缩小患者、机构或科室范围。')
+    tasks=[row for row in tasks if frappe.get_doc(S.TASK,row.name).has_permission('read')]
+    orders={name:read_order(name) for name in {row.rehab_order for row in tasks}}
+    from rehab.discharge_status import visible_states
+    states=visible_states(orders)
+    rows=[]
+    for row in tasks:
+        order=orders.get(row.rehab_order)
+        if not order or order.patient!=row.patient or order.company!=row.company or states.get(row.rehab_order)!='discharged':continue
+        row.update(care_context(row,order));row['admission_state']='discharged';rows.append(row)
+    return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),
+                scope_note='仅显示当前账号可见的未关闭任务；原预约和资源保留，须逐项核对后处理。')
 
 
 @frappe.whitelist()
@@ -306,7 +347,10 @@ def get_context(name):
     access();doc=S._read(name);linked=bool(doc.get('native_appointment'));doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
     directory=resource_directory({'company':doc.company,'department':doc.department},[doc.get('room'),doc.get('equipment')])
     for key in ('room','equipment'):task[key+'_label']=directory[task[key]].resource_name if task.get(key) in directory else ('资源名称不可读取' if task.get(key) else None)
-    order=read_order(doc.rehab_order);task['execution']=task_execution(order,doc)
+    order=read_order(doc.rehab_order)
+    from rehab.discharge_status import visible_states
+    task['admission_state']=visible_states({doc.rehab_order:order}).get(doc.rehab_order,'unknown')
+    task['execution']=task_execution(order,doc,admission_state=task['admission_state'])
     from rehab.tcm_board import classifications
     task['tcm']=classifications([doc]).get((doc.company,doc.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
     rule=None;issue=''
@@ -323,8 +367,9 @@ def get_context(name):
     identity=dict(patient=doc.patient,patient_name=person.patient_name if person else task.get('patient_name'),sex=person.get('sex') if person else None,age=age(person.get('dob')) if person else None,
         inpatient_record=order.get('inpatient_record') if order else None,care_setting=order.get('care_setting') if order else None)
     own=doc.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles();active=doc.status in S.ACTIVE
+    can_replan=task['admission_state'] in ('outpatient','inpatient')
     capabilities=dict(can_accept=own and doc.status=='Scheduled' and task['execution']['order_ready'],can_complete=own and doc.status=='Accepted' and task['execution']['order_ready'] and get_datetime(doc.ends_at)<=now_datetime(),
-        can_not_complete=own and active,can_reschedule=active and not linked and S._planner(),can_transfer=active and not linked and (own or S._planner()),can_cancel=active and S._planner())
+        can_not_complete=own and active,can_reschedule=active and can_replan and not linked and S._planner(),can_transfer=active and can_replan and not linked and (own or S._planner()),can_cancel=active and S._planner())
     if linked:task['appointment_coordination_required']=True
     events=frappe.get_list(S.EVENT,filters={'treatment_task':doc.name},fields=['action','actor','event_time','from_status','to_status','reason'],order_by='creation desc',limit_page_length=100)
     from rehab.assignment_api import context as assignment_context
@@ -335,8 +380,14 @@ def get_context(name):
 @frappe.whitelist()
 def get_planning_options(rehab_order):
     access()
-    if not read_order(rehab_order):S._deny('医嘱内容或执行规则字段不可完整读取，不能安排治疗。')
-    data=S.get_planning_options(rehab_order);data['execution']=order_execution(read_order(rehab_order))
+    order=read_order(rehab_order)
+    if not order:S._deny('医嘱内容或执行规则字段不可完整读取，不能安排治疗。')
+    data=S.get_planning_options(rehab_order);data['execution']=order_execution(order)
+    from rehab.discharge_status import visible_states
+    state=visible_states({rehab_order:order}).get(rehab_order,'unknown');data['admission_state']=state
+    if state in ('discharged','unknown'):
+        data['execution']=dict(state='blocked',label='已出院待处理' if state=='discharged' else '住院状态待核对',
+            reason='本次住院已出院，不能安排治疗。' if state=='discharged' else '本次就诊关联不完整，不能安排治疗。',order_ready=False)
     from rehab.appointment_link import can_choose,columns_exist
     data['can_link_native_appointment']=bool(columns_exist() and can_choose())
     data['capacity']=capacity(S._order(rehab_order,planning=True));duration=None

@@ -12,15 +12,13 @@ def execution_time_error(order,execution_at=None):
     return None
 
 
-def admission_error(order):
+def admission_error(order, lock=False):
     """Internal policy existence check; it never returns hidden admission data."""
-    if not order.get("inpatient_record"):
-        return None
-    current = frappe.db.sql("select ip.name from `tabInpatient Record` ip join `tabPatient` p on p.name=ip.patient "
-        "where ip.name=%s and ip.patient=%s and ip.company=%s and ip.docstatus!=2 "
-        "and ip.status in ('Admitted','Discharge Scheduled') and p.inpatient_record=ip.name limit 1",
-        (order.get("inpatient_record"),order.get("patient"),order.get("company")))
-    return None if current else "医嘱关联的住院记录已失效或已变更，请核对当前在院信息。"
+    from rehab.discharge_status import authoritative_state
+    state=authoritative_state(order,lock=lock)
+    if state=='discharged':return '患者本次住院已出院，不能继续执行住院或床旁治疗。'
+    if state=='unknown':return '住院或就诊状态待核对，请先核实本次住院关联。'
+    return None
 
 
 def date_error(order):
@@ -55,7 +53,7 @@ def assert_authorized_order(order_name, patient=None, therapy_type=None, company
     # A verified credit note corrects an already submitted historical charge;
     # today's discharge/expiry must not turn that correction into new treatment.
     # CA, signed hash, identity and chronology remain mandatory in both cases.
-    error = execution_time_error(order) or (None if historical_refund else (date_error(order) or admission_error(order)))
+    error = execution_time_error(order) or (None if historical_refund else (date_error(order) or admission_error(order,lock=True)))
     if error:
         frappe.throw(error)
     return order

@@ -3,7 +3,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
-const scripts = Object.fromEntries(['clinical','patient_center','patient_episode'].map(n=>[n,fs.readFileSync(`rehab/public/js/${n}.js`)]));
+const scripts = Object.fromEntries(['clinical','patient_center','patient_episode','treatment_hold'].map(n=>[n,fs.readFileSync(`rehab/public/js/${n}.js`)]));
 const html = `<!doctype html><meta charset="utf-8"><main id="root"></main>
 <script>
 window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,
@@ -12,6 +12,7 @@ window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,
  form:{make_control:({parent})=>{let input=document.createElement('input');parent.append(input);return {$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value}}}},
  call: async ({method,args})=>{const p=args.patient||'A';
   if(method.endsWith('get_queue'))return {message:{patients:[],total:0,page:1,has_more:false}};
+  if(method.endsWith('list_holds'))return {message:{rows:[],can_manage:false,can_stop:false,can_pause_task:false}};
   if(method.endsWith('get_workspace')){const visit={key:'pe:V',name:'V',kind:'Patient Encounter',company:'H',label:'门诊接诊',starts_at:'2026-10-31',bed:null};return {message:{patient:{name:p,patient_name:'演示患者'+p,sex:'Male',age:50},encounter:args.episode?visit:null,episode:args.episode?{name:args.episode,title:'康复过程'}:null,encounter_key:args.episode?'pe:V':'all',encounters:args.episode?[visit]:[],metrics:{assessment:0,review:0,therapy:0,therapy_completed:0,nursing:0},todo:[],recent:[],latest_assessment:args.episode?{name:'ASSESS',template_name_snapshot:'演示量表',total_score:12,stage:'Initial',submitted_at:'2026-10-31',conclusion:'演示评估结论'}:null,care_summary:args.episode?{title:'演示小结',at:'2026-10-31',goals:'演示康复目标',outcome:'演示阶段进展'}:null,allergy:{state:'unverified'},date:'2026-10-31',timezone:'Asia/Shanghai',capabilities:{}}};}
   if(method.endsWith('get_profile')){if(p==='A'&&window.holdA)await new Promise(r=>window.releaseA=r);return {message:{groups:{identity:{patient_name:'演示患者'+p,sex:'Male',dob:'1976-01-01'},contact:{email:p==='A'?'<img src=x onerror=alert(1)>':'b@example.invalid'},clinical:{allergies:null}},can_edit:false}};}
   if(method.endsWith('get_timeline'))return {message:{rows:[{kind:'assessments',name:'test',action:'AssessmentSubmitted',at:'2026-10-31 09:30:00',actor:'tester',scope:'patient',title:'演示评估'}],page:1,has_more:false,unavailable:[],scope:'患者全部记录'}};
@@ -20,7 +21,7 @@ window.frappe={boot:{user_info:{}},session:{user:'tester'},route_options:null,
   if(method.endsWith('get_records')){(window.recordRequests||= []).push(args);return {message:{doctype:'test',title:'演示记录',scope_label:'本次康复过程',accessible:true,rows:[],page:1,has_more:false}};}
   throw Error('unexpected '+method);
  }};
-</script><script src="/clinical.js"></script><script src="/patient_episode.js"></script><script src="/patient_center.js"></script>`;
+</script><script src="/clinical.js"></script><script src="/treatment_hold.js"></script><script src="/patient_episode.js"></script><script src="/patient_center.js"></script>`;
 const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;}
  const name=req.url.slice(1).replace(/\.js$/,'');if(scripts[name]){res.setHeader('Content-Type','application/javascript; charset=utf-8');res.end(scripts[name]);return;}res.writeHead(404).end();});
 (async()=>{let browser;try{
@@ -29,6 +30,8 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(`http://127.0.0.1:${server.address().port}/`);
  await page.evaluate(async()=>{window.app=new RehabPatients(document.querySelector('#root'));await app.selectPatient('A');});
+ assert.equal(await page.evaluate(()=>app.view),'current');
+ assert.equal(await page.getByRole('button',{name:'当前在治'}).count(),1);
  await page.getByRole('tab',{name:'基本资料'}).click();
  await page.getByText('1976-01-01').waitFor();
  assert.equal(await page.locator('img').count(),0);

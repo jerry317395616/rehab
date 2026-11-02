@@ -86,6 +86,9 @@ def source_patients(dt, filters=None, or_filters=None):
 def queue_scope(view, company, department, ended_from='', ended_to='', ended_reason='', ended_therapist=''):
     me=frappe.session.user;day=nowdate();common={k:v for k,v in (('company',company),('department',department)) if v}
     order_common={('clinical_department' if k=='department' else k):v for k,v in common.items()}
+    if view in ('current','mine','today','assessment','discharge_pending'):
+        from rehab.discharge_queue import membership
+        return membership(view,company,department)
     if view in ('paused','ended'):
         from rehab import patient_episode_api as episodes
         from rehab import treatment_hold_api as holds
@@ -156,10 +159,15 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
     access();page=_page(page);search=_text(search,'检索词');company=_text(company,'机构',140);department=_text(department,'科室',140)
     ended_reason=_text(ended_reason,'结束原因',140);ended_therapist=_text(ended_therapist,'治疗师',140)
     if ended_from and ended_to and getdate(ended_from)>getdate(ended_to):frappe.throw('结束日期起点不能晚于终点。')
-    if view not in ('all','mine','today','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
+    if view not in ('all','current','mine','today','discharge_pending','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
     if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
     fields=['name','patient_name']+[f for f in ('sex','dob','inpatient_record') if fields_allowed('Patient',{f})]
-    scope=queue_scope(view,company,department,ended_from,ended_to,ended_reason,ended_therapist)
+    uncertain=set()
+    if view in ('current','mine','today','assessment','discharge_pending'):
+        from rehab.discharge_queue import membership
+        scope,uncertain=membership(view,company,department,include_details=True)
+    else:
+        scope=queue_scope(view,company,department,ended_from,ended_to,ended_reason,ended_therapist)
     def query(cols,start=0,length=0,order=None):
         q=frappe.get_list('Patient',fields=cols,start=start,limit_page_length=length,order_by=order,run=False)
         if scope is not None:
@@ -174,13 +182,19 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
     visible=[r for r in candidates if frappe.get_doc('Patient',r.name).has_permission('read')]
     total=len(visible);rows=visible[(page-1)*PAGE_SIZE:page*PAGE_SIZE]
     names=[r.name for r in rows];day=nowdate()
-    counts={key:grouped_counts(dt,names,filters) for key,dt,filters in (
-        ('assessment','Rehab Assessment Task',{'status':['in',['Assigned','In Progress']],'docstatus':0}),
-        ('review','Rehab Order',{'status':'Pending Review'}),('signature','Rehab Order',{'status':'Awaiting Signature'}),
-        ('therapy','Rehab Treatment Task',{'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']],'status':['!=','Cancelled']}),
-        ('nursing','Rehab Nursing Task',{'status':['in',['Assigned','Mismatch']]}))} if names else {}
+    if names and view in ('current','mine','today','assessment'):
+        from rehab.discharge_queue import current_counts
+        counts=current_counts(names)
+    elif names:
+        counts={key:grouped_counts(dt,names,filters) for key,dt,filters in (
+            ('assessment','Rehab Assessment Task',{'status':['in',['Assigned','In Progress']],'docstatus':0}),
+            ('review','Rehab Order',{'status':'Pending Review'}),('signature','Rehab Order',{'status':'Awaiting Signature'}),
+            ('therapy','Rehab Treatment Task',{'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']],'status':['!=','Cancelled']}),
+            ('nursing','Rehab Nursing Task',{'status':['in',['Assigned','Mismatch']]}))}
+    else:counts={}
     for row in rows:
         row['age']=age(row.pop('dob',None));row['tasks']={key:(values.get(row.name,0) if values is not None else None) for key,values in counts.items()}
+        row['encounter_unverified']=row.name in uncertain
         row['admission']=None
         if row.get('inpatient_record') and allowed('Inpatient Record',IP_FIELDS):
             records=visible_rows('Inpatient Record',{'name':row.inpatient_record,'patient':row.name},fields=['company','medical_department','status'])
