@@ -112,7 +112,11 @@ class GuardTests(unittest.TestCase):
         self.frappe = FakeFrappe()
         eligibility = types.ModuleType("rehab.eligibility")
         eligibility.assert_authorized_order = self.frappe.authorize
-        self.modules = patch.dict(sys.modules, {"frappe": self.frappe, "rehab.eligibility": eligibility})
+        hold = types.ModuleType('rehab.treatment_hold_api')
+        self.hold_calls = []
+        hold.assert_allowed = lambda order, therapist, task: self.hold_calls.append((order.name, therapist, task))
+        self.modules = patch.dict(sys.modules, {"frappe": self.frappe, "rehab.eligibility": eligibility,
+                                                "rehab.treatment_hold_api": hold})
         self.modules.start()
         self.addCleanup(self.modules.stop)
         path = Path(__file__).parents[1] / "rehab" / "guards.py"
@@ -167,6 +171,7 @@ class GuardTests(unittest.TestCase):
             with self.subTest(method=method):
                 self.guards.validate_therapy_session(self.session(), method)
                 self.assertEqual(self.frappe.events[-2:], ["lock_order", "count"])
+                self.assertEqual(self.hold_calls[-1], ('O1', None, None))
 
     def test_ca_unconfigured_blocks_session_even_with_authorized_looking_order(self):
         self.frappe.ca_configured = False

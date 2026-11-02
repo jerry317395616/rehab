@@ -28,6 +28,7 @@
      box.body.append(row);
     }
     pc.content.append(box.root);
+    await new window.RehabTreatmentHolds(pc).render();
     if(pc.episode_name&&data.episodes.some(e=>e.name===pc.episode_name))await this.details(pc.episode_name);
     else pc.episode_name=null;
    }catch(e){if(this.alive())pc.content.replaceChildren(C.notice(C.errorMessage(e),true));}

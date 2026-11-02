@@ -83,9 +83,49 @@ def source_patients(dt, filters=None, or_filters=None):
     return {r.patient for r in visible_rows(dt,filters,or_filters,['patient']) if r.patient}
 
 
-def queue_scope(view, company, department):
+def queue_scope(view, company, department, ended_from='', ended_to='', ended_reason='', ended_therapist=''):
     me=frappe.session.user;day=nowdate();common={k:v for k,v in (('company',company),('department',department)) if v}
     order_common={('clinical_department' if k=='department' else k):v for k,v in common.items()}
+    if view in ('paused','ended'):
+        from rehab import patient_episode_api as episodes
+        from rehab import treatment_hold_api as holds
+        dt = 'Rehab Treatment Hold' if view=='paused' else 'Rehab Patient Episode'
+        filters={'status':'Active' if view=='paused' else 'Closed'}
+        if company:filters['company']=company
+        names=frappe.get_all(dt,filters=filters,pluck='name',limit_page_length=MAX_CANDIDATES+1)
+        if len(names)>MAX_CANDIDATES:frappe.throw('记录过多，请缩小机构范围后查询。')
+        patients=set()
+        for name in names:
+            messages=list(getattr(frappe.local,'message_log',[]) or [])
+            try:
+                if view=='ended':
+                    doc,person,selected=episodes.read_episode(name)
+                    day=getdate(doc.closed_at)
+                    if ended_from and day<getdate(ended_from):continue
+                    if ended_to and day>getdate(ended_to):continue
+                    if ended_reason and ended_reason.casefold() not in (doc.close_reason or '').casefold():continue
+                    if ended_therapist:
+                        links=frappe.get_all('Rehab Patient Episode Link',filters={'episode':doc.name,'section':'orders','status':'Active'},pluck='name',limit_page_length=1001)
+                        if len(links)>1000:frappe.throw('关联记录过多，请联系管理员核对。')
+                        orders=[]
+                        for linkname in links:
+                            link,_,current=episodes.read_link(linkname,doc,allow_stale=True)
+                            if current:orders.append(link.source_name)
+                        if not orders or not allowed('Rehab Treatment Task',{'rehab_order','assigned_to','status'}):continue
+                        # Completed tasks freeze the assigned account and their
+                        # submitted session must match that practitioner.
+                        assigned=visible_rows('Rehab Treatment Task',{'rehab_order':['in',orders],'assigned_to':ended_therapist,'status':'Completed'},fields=['rehab_order','assigned_to'])
+                        if not assigned:continue
+                else:
+                    doc=frappe.get_doc(dt,name)
+                    person,selected=holds._visit(doc.patient,doc.encounter_key)
+                    if doc.company!=selected['company'] or not holds._can_show(doc):continue
+                if department and selected.get('department')!=department:continue
+                patients.add(person.name)
+            except (frappe.PermissionError,frappe.ValidationError,frappe.DoesNotExistError):
+                continue
+            finally:frappe.local.message_log=messages
+        return patients
     if view=='mine':
         sources=[('Rehab Order',order_common,{'requested_by':me,'clinical_reviewer':me,'assigned_therapist':me}),
             ('Rehab Assessment Task',common,{'assigned_to':me,'assigned_by':me}),
@@ -112,12 +152,14 @@ def grouped_counts(dt, patients, filters):
 
 
 @frappe.whitelist()
-def get_queue(search='',view='all',company='',department='',page=1):
+def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist=''):
     access();page=_page(page);search=_text(search,'检索词');company=_text(company,'机构',140);department=_text(department,'科室',140)
-    if view not in ('all','mine','today','assessment','inpatient','followup'):frappe.throw('患者队列无效。')
+    ended_reason=_text(ended_reason,'结束原因',140);ended_therapist=_text(ended_therapist,'治疗师',140)
+    if ended_from and ended_to and getdate(ended_from)>getdate(ended_to):frappe.throw('结束日期起点不能晚于终点。')
+    if view not in ('all','mine','today','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
     if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
     fields=['name','patient_name']+[f for f in ('sex','dob','inpatient_record') if fields_allowed('Patient',{f})]
-    scope=queue_scope(view,company,department)
+    scope=queue_scope(view,company,department,ended_from,ended_to,ended_reason,ended_therapist)
     def query(cols,start=0,length=0,order=None):
         q=frappe.get_list('Patient',fields=cols,start=start,limit_page_length=length,order_by=order,run=False)
         if scope is not None:

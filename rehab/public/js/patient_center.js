@@ -19,10 +19,10 @@
    const switches=this.el('div','pc-queue-switch');this.view_buttons={};for(const [value,label]of [['all','全部患者'],['mine','我的患者']]){const b=this.button(label,()=>{this.view=value;this.focus.input.value='';this.page_number=1;this.loadList();});b.dataset.view=value;switches.append(b);this.view_buttons[value]=b;}head.append(switches);
    const form=this.el('form','pc-search');this.search=C.field('患者姓名或编号',{placeholder:'姓名 / 拼音 / 患者编号'});this.search.input.setAttribute('autocomplete','off');this.search.input.addEventListener('keydown',e=>{if(e.key==='Escape'){this.search.input.value='';this.page_number=1;this.loadList();}});
    const bar=this.el('div','pc-search-line');this.query_button=this.button('查询',()=>this.searchPatients(),true);bar.append(this.search.wrap,this.query_button);form.append(bar);
-   const filters=this.el('div','pc-queue-filters');this.focus=C.field('患者队列筛选',{options:[{value:'',label:'全部状态'},{value:'today',label:'今日治疗'},{value:'assessment',label:'待评估'},{value:'inpatient',label:'在院患者'},{value:'followup',label:'出院随访'}]});
+   const filters=this.el('div','pc-queue-filters');this.focus=C.field('患者队列筛选',{options:[{value:'',label:'全部状态'},{value:'today',label:'今日治疗'},{value:'assessment',label:'待评估'},{value:'inpatient',label:'在院患者'},{value:'followup',label:'出院随访'},{value:'paused',label:'治疗暂停中'},{value:'ended',label:'康复过程已结束'}]});
    this.focus.input.addEventListener('change',()=>{this.view=this.focus.input.value||'all';this.page_number=1;this.loadList();});
    const advanced=this.button('筛选',()=>{this.advanced.hidden=!this.advanced.hidden;advanced.setAttribute('aria-expanded',String(!this.advanced.hidden));});advanced.setAttribute('aria-expanded','false');filters.append(this.focus.wrap,advanced);form.append(filters);
-   this.advanced=this.el('div','pc-advanced');this.advanced.hidden=true;this.company=C.linkField('机构','Company');this.department=C.linkField('科室','Medical Department');this.advanced.append(this.company.wrap,this.department.wrap,this.button('重置筛选',()=>{this.search.input.value='';this.focus.input.value='';this.view='all';this.company.control.set_value('');this.department.control.set_value('');this.searchPatients();}));form.append(this.advanced);
+   this.advanced=this.el('div','pc-advanced');this.advanced.hidden=true;this.company=C.linkField('机构','Company');this.department=C.linkField('科室','Medical Department');this.endedFrom=C.field('结束日期起',{type:'date'});this.endedTo=C.field('结束日期止',{type:'date'});this.endedReason=C.field('结束原因包含');this.endedTherapist=C.linkField('治疗师','User');this.advanced.append(this.company.wrap,this.department.wrap,this.endedFrom.wrap,this.endedTo.wrap,this.endedReason.wrap,this.endedTherapist.wrap,this.button('重置筛选',()=>{this.search.input.value='';this.focus.input.value='';this.view='all';this.company.control.set_value('');this.department.control.set_value('');this.endedFrom.input.value='';this.endedTo.input.value='';this.endedReason.input.value='';this.endedTherapist.control.set_value('');this.searchPatients();}));form.append(this.advanced);
    form.addEventListener('submit',e=>{e.preventDefault();this.searchPatients();});head.append(form);this.list_notice=this.el('div','pc-list-notice');head.append(this.list_notice);
    this.list=this.el('div','pc-patient-list');this.list.setAttribute('aria-label','患者列表');this.pager=this.el('div','pc-pager');this.queue.append(head,this.list,this.pager);
    this.workspace=this.el('section','pc-workspace');this.workspace.setAttribute('aria-label','当前患者诊疗工作区');this.identity=this.el('div','pc-identity');this.tabs=this.el('div','pc-tabs');this.tabs.setAttribute('role','tablist');this.tabs.setAttribute('aria-label','患者业务板块');this.content=this.el('div','pc-content');this.content.id='pc-patient-panel';this.content.setAttribute('role','tabpanel');this.content.setAttribute('tabindex','0');
@@ -43,7 +43,7 @@
    const request=++this.list_request,C=this.C,scroll=this.list.scrollTop;this.query_button.disabled=true;this.list_notice.replaceChildren(this.el('span','','正在读取患者…'));
    for(const [value,b]of Object.entries(this.view_buttons))b.setAttribute('aria-pressed',String(this.view===value));
    try{
-    const data=await C.api('rehab.patient_center_api.get_queue',{search:this.search.input.value.trim(),view:this.view,company:this.company.get(),department:this.department.get(),page:this.page_number});if(request!==this.list_request)return;
+    const data=await C.api('rehab.patient_center_api.get_queue',{search:this.search.input.value.trim(),view:this.view,company:this.company.get(),department:this.department.get(),page:this.page_number,ended_from:this.endedFrom.input.value,ended_to:this.endedTo.input.value,ended_reason:this.endedReason.input.value.trim(),ended_therapist:this.endedTherapist.get()});if(request!==this.list_request)return;
     this.total.textContent=data.total;this.list.replaceChildren();this.list_notice.replaceChildren();
     for(const p of data.patients){
      const row=this.button('',()=>{this.root.dataset.queueView='false';frappe.set_route('rehab-patients',p.name,this.tab);});row.className='pc-patient-row';row.dataset.patient=p.name;row.setAttribute('aria-pressed',String(p.name===this.selected_patient));
@@ -65,8 +65,15 @@
    const request=++this.detail_request;this.tab_request++;if(patient!==this.selected_patient){this.encounter='current';this.section_pages={};this.episode_name=null;}
    this.selected_patient=patient;this.root.dataset.hasPatient='true';this.identity.replaceChildren(this.el('div','pc-loading','正在核对患者身份…'));this.tabs.replaceChildren();this.content.replaceChildren(this.C.notice('正在读取患者诊疗资料…'));this.data=null;
    for(const row of this.list.querySelectorAll('[data-patient]'))row.setAttribute('aria-pressed',String(row.dataset.patient===patient));
-   try{const data=await this.C.api('rehab.patient_center_api.get_workspace',{patient,encounter:this.encounter,episode:this.episode_name||null});if(request!==this.detail_request)return;if(data.patient.name!==this.selected_patient)throw Error('患者资料不一致，请刷新重试。');this.data=data;this.encounter=data.encounter_key;this.renderIdentity();this.renderTabs();await this.renderTab();}
+   try{const data=await this.C.api('rehab.patient_center_api.get_workspace',{patient,encounter:this.encounter,episode:this.episode_name||null});if(request!==this.detail_request)return;if(data.patient.name!==this.selected_patient)throw Error('患者资料不一致，请刷新重试。');this.data=data;this.encounter=data.encounter_key;this.renderIdentity();this.renderTabs();this.loadHoldBadge(request);await this.renderTab();}
    catch(e){if(request===this.detail_request){this.identity.replaceChildren();this.content.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}}
+  }
+  async loadHoldBadge(request){
+   if(!this.data?.encounter)return;
+   try{const d=await this.C.api('rehab.treatment_hold_api.list_holds',{patient:this.selected_patient,encounter_key:this.encounter});
+    if(request!==this.detail_request)return;const n=d.rows.filter(r=>r.status==='Active').length;if(!n)return;
+    const button=this.button(`治疗暂停 ${n}`,()=>this.setTab('episodes'));button.classList.add('pc-tag','pc-tag-amber');button.title='查看当前账号可见的治疗暂停记录';this.identity.querySelector('.pc-name-line')?.append(button);
+   }catch(e){if(request===this.detail_request){const note=this.el('span','pc-tag pc-tag-amber','暂停状态待核对');note.title=this.C.errorMessage(e);this.identity.querySelector('.pc-name-line')?.append(note);}}
   }
   renderIdentity(){
    const C=this.C,d=this.data,p=d.patient,e=d.encounter;this.identity.replaceChildren();

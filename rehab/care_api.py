@@ -119,6 +119,8 @@ def get_record(name):return result(read_record(name))
 def create_record(treatment_task,nursing_task=None):
     require_access();parent,nursing,order=_parents(treatment_task,nursing_task,lock=True)
     _execution_access(parent,nursing,order)
+    from rehab.treatment_hold_api import assert_allowed
+    assert_allowed(order, parent.assigned_to, parent.name)
     kind="Nursing" if nursing else "TCM"
     if not nursing:
         from rehab.equipment_availability import assert_task_equipment
@@ -162,6 +164,9 @@ def _point_snapshots(schema,answers,company):
 def _prepare_record_update(name,expected_modified,answers,outcome,adverse_event,adverse_notes,actual_start,actual_end,submit=False):
     original=read_record(name);parent,nursing,order=_parents(original.treatment_task,original.nursing_task,lock=True)
     _execution_access(parent,nursing,order)
+    if submit:
+        from rehab.treatment_hold_api import assert_allowed
+        assert_allowed(order, parent.assigned_to, parent.name)
     doc=frappe.get_doc(RECORD,name,for_update=True);check_version(doc,expected_modified)
     if doc.status!="Draft" or doc.docstatus or doc.recorded_by!=frappe.session.user:frappe.throw("该记录不能继续填写。",frappe.PermissionError)
     template=frappe.get_doc("Rehab Clinical Template",doc.template,for_update=True)

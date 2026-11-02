@@ -176,6 +176,11 @@ def _resource(name, kind, order, lock=False):
 
 
 def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None):
+    from rehab.treatment_hold_api import assert_allowed
+    # A new booking has its own identity; a single existing task retains its
+    # identity on reschedule. Batch exclusions remain conservative.
+    task_identity = exclude if isinstance(exclude, str) else ('__new_task__' if not exclude else None)
+    assert_allowed(order, assignee, task_identity, lock=lock)
     start, end = _rule(interval, starts_at, ends_at)
     if not exclude:
         from rehab.assignment_api import assert_assignment
@@ -449,6 +454,8 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
     reason = _rule(validate_note, reason or "", "操作原因", required=action in ("not_completed", "cancel"), maximum=2000)
     before = _snapshot(doc)
     if action in ("accept", "complete"):
+        from rehab.treatment_hold_api import assert_allowed
+        assert_allowed(order, doc.assigned_to, doc.name)
         from rehab.appointment_link import validate_task
         validate_task(doc,True)
         assert_authorized_order(order.name, patient=doc.patient, therapy_type=doc.therapy_type, company=doc.company)
@@ -586,6 +593,8 @@ def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reaso
     for doc in docs:
         if not task_permission(doc, "read"):
             _deny()
+        from rehab.treatment_hold_api import assert_allowed
+        assert_allowed(order, doc.assigned_to, doc.name)
         from rehab.care_api import assert_task_change_allowed
         from rehab.prescription_policy import assert_unrecorded
         assert_unrecorded(doc)

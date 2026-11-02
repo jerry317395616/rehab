@@ -104,6 +104,9 @@ def validate_therapy_session(doc, method=None):
         doc.get("rehab_order"), patient=doc.get("patient"),
         therapy_type=doc.get("therapy_type"), company=doc.get("company"),
     )
+    from rehab.treatment_hold_api import assert_allowed
+    therapist = frappe.db.get_value('Healthcare Practitioner', doc.get('practitioner'), 'user_id') if doc.get('practitioner') else None
+    assert_allowed(order, therapist, doc.get('rehab_treatment_task'))
     _validate_session_identity(doc)
     _plan_for_session(doc)
     for field, doctype in (("appointment", "Patient Appointment"), ("service_request", "Service Request")):

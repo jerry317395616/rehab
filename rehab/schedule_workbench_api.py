@@ -106,6 +106,16 @@ def execution(order,status=None):
                 scope_note='仅医嘱条件；接单及完成时继续核验护理、设备、资质及疗程。')
 
 
+def task_execution(order, task):
+    value=execution(order,task.status)
+    if order and task.status in S.ACTIVE:
+        from rehab.treatment_hold_api import active_for
+        if active_for(order,task.assigned_to,task.name):
+            return dict(state='blocked',label='治疗已暂停',reason='此任务受暂停影响，须核对并解除所有适用暂停后继续。',order_ready=False,
+                        scope_note='暂停期间保留原排程；恢复后仍需核对医嘱、签章及资源。')
+    return value
+
+
 @frappe.whitelist()
 def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0,care_setting=''):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
@@ -140,7 +150,7 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     for task in tasks:
         task['tcm']=tcm.get((task.company,task.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
         if task.rehab_order not in orders:orders[task.rehab_order]=read_order(task.rehab_order)
-        task['execution']=execution(orders[task.rehab_order],task.status)
+        task['execution']=task_execution(orders[task.rehab_order],task)
         task.update(care_context(task,orders[task.rehab_order]))
         task['appointment_status']=None
         if task.get('native_appointment') and can_appointments:
@@ -268,7 +278,7 @@ def get_context(name):
     access();doc=S._read(name);linked=bool(doc.get('native_appointment'));doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
     directory=resource_directory({'company':doc.company,'department':doc.department},[doc.get('room'),doc.get('equipment')])
     for key in ('room','equipment'):task[key+'_label']=directory[task[key]].resource_name if task.get(key) in directory else ('资源名称不可读取' if task.get(key) else None)
-    order=read_order(doc.rehab_order);task['execution']=execution(order,doc.status)
+    order=read_order(doc.rehab_order);task['execution']=task_execution(order,doc)
     from rehab.tcm_board import classifications
     task['tcm']=classifications([doc]).get((doc.company,doc.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
     rule=None;issue=''
