@@ -44,7 +44,7 @@ def unresolved_orders(rows):
     return result
 
 
-def membership(view,company='',department='',include_details=False,care_setting='',include_matches=False):
+def membership(view,company='',department='',include_details=False,care_setting='',include_matches=False,therapist='',therapy_type=''):
     if view not in ('current','mine','today','assessment','discharge_pending'):raise ValueError('患者队列无效。')
     if care_setting not in ('','Inpatient','Outpatient','Bedside'):raise ValueError('就诊类型无效。')
     def matches(doc,state):
@@ -53,15 +53,16 @@ def membership(view,company='',department='',include_details=False,care_setting=
         return bool(doc and doc.get('care_setting')==care_setting and state==expected)
     common={k:v for k,v in (('company',company),('department',department)) if v}
     day=nowdate();mine=view=='mine';pending=view=='discharge_pending'
+    treatment_filters={**({'therapy_type':therapy_type} if therapy_type else {}),**({'assigned_to':therapist} if therapist else {})}
     tasks=visible_rows('Rehab Treatment Task',
-        {**common,'status':['in',ACTIVE_TASKS] if view!='today' else ['!=','Cancelled'],
+        {**common,**treatment_filters,'status':['in',ACTIVE_TASKS] if view!='today' else ['!=','Cancelled'],
          **({'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']]} if view=='today' else {})},
         ['rehab_order'],('assigned_to','scheduled_by') if mine else ()) if view!='assessment' else []
     sourced=list(tasks)
-    if view not in ('today','assessment'):
-        sourced+=visible_rows('Rehab Nursing Task',{**common,'status':['in',['Assigned','Verified','Mismatch']]},
+    if view not in ('today','assessment') and not therapist:
+        sourced+=visible_rows('Rehab Nursing Task',{**common,**({'therapy_type':therapy_type} if therapy_type else {}),'status':['in',['Assigned','Verified','Mismatch']]},
             ['rehab_order'],('assigned_to','assigned_by') if mine else ())
-        sourced+=visible_rows('Rehab Clinical Record',{**common,'status':'Draft'},['rehab_order'],('recorded_by',) if mine else ())
+        sourced+=visible_rows('Rehab Clinical Record',{**common,**({'therapy_type':therapy_type} if therapy_type else {}),'status':'Draft'},['rehab_order'],('recorded_by',) if mine else ())
     orders=order_sources(sourced)
     states=visible_states(orders)
     found=set();uncertain=set();encounters={}
@@ -80,7 +81,7 @@ def membership(view,company='',department='',include_details=False,care_setting=
             add(row.patient,order,state)
     if view not in ('today','assessment'):
         order_common={('clinical_department' if k=='department' else k):v for k,v in common.items()}
-        rows=visible_rows('Rehab Order',{**order_common,'status':['in',['Draft','Pending Review','Awaiting Signature','Authorized']]},
+        rows=visible_rows('Rehab Order',{**order_common,**({'therapy_type':therapy_type} if therapy_type else {}),**({'assigned_therapist':therapist} if therapist else {}),'status':['in',['Draft','Pending Review','Awaiting Signature','Authorized']]},
             ['care_setting','inpatient_record','patient_encounter','end_date','sessions_planned'],('requested_by','clinical_reviewer','assigned_therapist') if mine else ())
         states=visible_states({row.name:row for row in rows})
         unresolved=unresolved_orders(rows)
@@ -90,7 +91,7 @@ def membership(view,company='',department='',include_details=False,care_setting=
             state=states.get(row.name,'unknown')
             if ((state=='discharged') if pending else (state!='discharged')) and matches(row,state):
                 add(row.patient,row,state)
-    if view!='today':
+    if view!='today' and not therapist and not therapy_type:
         fields=['care_setting','inpatient_record','context_schema']+(['patient_encounter'] if care_setting=='Outpatient' else [])
         rows=visible_rows('Rehab Assessment Task',{**common,'status':['in',['Assigned','In Progress']],'docstatus':0},
             fields,('assigned_to','assigned_by') if mine else ())

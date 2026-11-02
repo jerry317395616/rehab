@@ -180,15 +180,16 @@ def grouped_counts(dt, patients, filters):
 
 
 @frappe.whitelist()
-def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to='',care_setting='',sort_by='name'):
+def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to='',care_setting='',sort_by='name',therapist='',therapy_type=''):
     access();page=_page(page);search=_text(search,'检索词');company=_text(company,'机构',140);department=_text(department,'科室',140)
+    therapist=_text(therapist,'在治治疗师',140);therapy_type=_text(therapy_type,'治疗项目',140)
     sort_by=sort_by or 'name'
     ended_reason=_text(ended_reason,'结束原因',140);ended_therapist=_text(ended_therapist,'治疗师',140)
     if ended_from and ended_to and getdate(ended_from)>getdate(ended_to):frappe.throw('结束日期起点不能晚于终点。')
     if view not in ('all','current','mine','today','discharge_pending','history','assessment','inpatient','followup','paused','ended'):frappe.throw('患者队列无效。')
     if care_setting not in ('','Inpatient','Outpatient','Bedside'):frappe.throw('就诊类型无效。')
     if sort_by not in ('name','bed','admitted_at','department_entered'):frappe.throw('患者排序方式无效。')
-    if care_setting and view not in ('current','mine','today','assessment','discharge_pending'):frappe.throw('当前队列不支持按在治类型筛选。')
+    if (care_setting or therapist or therapy_type) and view not in ('current','mine','today','assessment','discharge_pending'):frappe.throw('当前队列不支持按在治类型、治疗师或治疗项目筛选。')
     if not allowed('Patient',{'patient_name'}):frappe.throw('未获授权读取患者姓名。',frappe.PermissionError)
     fields=['name','patient_name']+[f for f in ('sex','dob','inpatient_record') if fields_allowed('Patient',{f})]
     uncertain=set();care_matches={}
@@ -197,7 +198,7 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
         history=discharged_admissions(company,department,discharged_from,discharged_to);scope=set(history)
     elif view in ('current','mine','today','assessment','discharge_pending'):
         from rehab.discharge_queue import membership
-        scope,uncertain,care_matches=membership(view,company,department,include_details=True,care_setting=care_setting,include_matches=True)
+        scope,uncertain,care_matches=membership(view,company,department,include_details=True,care_setting=care_setting,include_matches=True,therapist=therapist,therapy_type=therapy_type)
     else:
         scope=queue_scope(view,company,department,ended_from,ended_to,ended_reason,ended_therapist)
     def query(cols,start=0,length=0,order=None):

@@ -92,8 +92,15 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  await page.getByText('workspace',{exact:false}).waitFor();
  await page.evaluate(()=>{app.careButtons.Outpatient.click();});await page.waitForFunction(()=>window.lastQueueArgs?.care_setting==='Outpatient');
  assert.equal(await page.evaluate(()=>window.lastQueueArgs.view),'current');
+ await page.getByRole('button',{name:'筛选',exact:true}).click();
+ await page.getByLabel('在治治疗师（任务或医嘱）').fill('THERAPIST-1');
+ await page.getByLabel('在治治疗项目').fill('THERAPY-1');
+ await page.getByRole('button',{name:'查询',exact:true}).click();
+ await page.waitForFunction(()=>window.lastQueueArgs?.therapist==='THERAPIST-1'&&window.lastQueueArgs?.therapy_type==='THERAPY-1');
  await page.evaluate(()=>{app.view_buttons.all.click();});await page.waitForFunction(()=>window.lastQueueArgs?.view==='all');
  assert.equal(await page.evaluate(()=>window.lastQueueArgs.care_setting),'');
+ assert.equal(await page.evaluate(()=>window.lastQueueArgs.therapist),'');
+ assert.equal(await page.evaluate(()=>window.lastQueueArgs.therapy_type),'');
  assert.deepEqual(errors,[]);
  console.log('PASS patient profile, text safety, timeline, patient switching and mobile layout');
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exitCode=1;});
