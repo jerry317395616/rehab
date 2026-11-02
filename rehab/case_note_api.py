@@ -187,7 +187,8 @@ def preview_summary_sources(patient,company,encounter,sources):
 @frappe.whitelist(methods=['POST'])
 def get_notes(patient,encounter='all',page_number=1,episode=None):
     access();person=pc.patient_doc(patient);p=checked(page,page_number)
-    if encounter!='all':pc.encounter_context(person,checked(text,encounter,'就诊范围',160))
+    selected=None
+    if encounter!='all':_,selected=pc.encounter_context(person,checked(text,encounter,'就诊范围',160))
     filters={'patient':person.name}
     if episode:
         from rehab.patient_episode_api import selected_sources
@@ -202,6 +203,9 @@ def get_notes(patient,encounter='all',page_number=1,episode=None):
         try:doc,person,selected,payload=read(name);visible.append(result(doc,person,selected,payload))
         except frappe.PermissionError:
             frappe.local.message_log=messages;continue
+    if selected:
+        from rehab.patient_archive_audit import record
+        record(person,selected,'case_notes')
     return dict(rows=visible[(p-1)*20:p*20],page=p,has_more=len(visible)>p*20,can_write=can_write(),warning=WARNING)
 
 @frappe.whitelist(methods=['POST'])
@@ -237,6 +241,7 @@ def create(patient,company,encounter,kind,payload,request_id,related_note=None):
         if parent.patient!=person.name or parent.company!=company or parent.encounter_key!=encounter or parent.kind!=kind or parent.status not in ('Posted','Archived'):
             frappe.throw('回复或修订必须关联同一患者、机构、就诊和已完成的原记录。')
     payload=validate_payload(payload,kind,person,selected,company,kind=='Discussion',previous)
+    if previous and kind=='Summary' and not payload.get('revision_reason'):frappe.throw('建立小结修订稿须填写修订原因及依据。')
     key=request_key('case-note-create',request_id);request_digest=digest([person.name,company,encounter,kind,payload,related_note])
     old=frappe.db.get_value(NOTE,{'request_key':key},['name','request_digest'],as_dict=True)
     if old:
@@ -258,6 +263,7 @@ def edit(name,revision,payload):
     if str(doc.revision)!=str(revision):frappe.throw('记录已更新，请刷新后重试。')
     previous=read(doc.related_note)[3] if doc.related_note else None
     value=validate_payload(payload,'Summary',person,selected,doc.company,False,previous)
+    if doc.related_note and not value.get('revision_reason'):frappe.throw('小结修订稿须填写修订原因及依据。')
     doc.payload_json=canonical(value);doc.payload_digest=digest(value);doc.revision+=1
     save(doc,'edit');event(doc,'DraftEdited');return result(doc,person,selected,value)
 
@@ -269,6 +275,7 @@ def archive(name,revision,confirmed=False):
     if str(doc.revision)!=str(revision):frappe.throw('记录已更新，请刷新后重试。')
     if confirmed not in (True,1,'1'):frappe.throw('须确认已核对患者、就诊、小结正文及来源。')
     validate_payload(payload,'Summary',person,selected,doc.company,True)
+    if doc.related_note and not payload.get('revision_reason'):frappe.throw('小结修订归档前须填写修订原因及依据。')
     doc.status='Archived';doc.completed_at=now_datetime();doc.revision+=1
     save(doc,'archive');event(doc,'Archived');return result(doc,person,selected,payload)
 

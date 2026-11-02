@@ -11,8 +11,12 @@ window.callbacks={};window.frappe={boot:{user_info:{}},session:{user:'tester'},r
  ui:{make_app_page:({parent,title})=>{let body=document.createElement('section');parent.append(body);return {body,set_secondary_action(){}}},
  form:{make_control:({parent})=>{let input=document.createElement('input');parent.append(input);return {$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value}}}},
  call: async ({method,args})=>{const p=args.patient||'A';
-  if(method.endsWith('get_queue'))return {message:{patients:[],total:0,page:1,has_more:false}};
+  if(method.endsWith('get_queue'))return {message:args.view==='history'?{patients:[{name:'B',patient_name:'演示患者B',sex:'Male',age:50,tasks:{},history_encounter:{key:'ip:OLD',discharged_at:'2026-10-30'}}],total:1,page:1,has_more:false}:{patients:[],total:0,page:1,has_more:false}};
   if(method.endsWith('list_holds'))return {message:{rows:[],can_manage:false,can_stop:false,can_pause_task:false}};
+  if(method.endsWith('get_workspace')&&args.encounter==='ip:OLD'){const visit={key:'ip:OLD',name:'OLD',kind:'Inpatient Record',company:'H',department:'康复科',status:'Discharged',label:'住院记录',starts_at:'2026-10-01',ends_at:'2026-10-30',bed:null};return {message:{patient:{name:p,patient_name:'演示患者'+p,sex:'Male',age:50},encounter:visit,episode:null,encounter_key:'ip:OLD',encounters:[visit],metrics:{assessment:0,review:0,therapy:0,therapy_completed:0,nursing:0},todo:[],recent:[],allergy:{state:'unverified'},date:'2026-10-31',timezone:'Asia/Shanghai',capabilities:{}}};}
+  if(method.endsWith('get_financial_history'))return {message:{accessible:true,rows:[{name:'LINE',invoice:'INV',item_code:'演示费用',posting_date:'2026-10-29',docstatus:1,is_return:false,qty:'1',uom:'次',net_amount:'25',currency:'CNY',rehab_order:'ORDER'}],page:1,has_more:false}};
+  if(method.endsWith('get_signature_history'))return {message:{accessible:true,rows:[{name:'CASE',title:'演示签署',issued_at:'2026-10-29',status:'Collected',signature_verified:false,fresh:true,captures:[{actor_name:'演示医生',captured_at:'2026-10-29',signature_verified:false}]}],page:1,has_more:false}};
+  if(method.endsWith('get_audit_history'))return {message:{accessible:true,rows:[{actor:'tester',accessed_at:'2026-10-31 12:00:00',section:'workspace'}],page:1,has_more:false}};
   if(method.endsWith('get_workspace')){const visit={key:'pe:V',name:'V',kind:'Patient Encounter',company:'H',label:'门诊接诊',starts_at:'2026-10-31',bed:null};return {message:{patient:{name:p,patient_name:'演示患者'+p,sex:'Male',age:50},encounter:args.episode?visit:null,episode:args.episode?{name:args.episode,title:'康复过程'}:null,encounter_key:args.episode?'pe:V':'all',encounters:args.episode?[visit]:[],metrics:{assessment:0,review:0,therapy:0,therapy_completed:0,nursing:0},todo:[],recent:[],latest_assessment:args.episode?{name:'ASSESS',template_name_snapshot:'演示量表',total_score:12,stage:'Initial',submitted_at:'2026-10-31',conclusion:'演示评估结论'}:null,care_summary:args.episode?{title:'演示小结',at:'2026-10-31',goals:'演示康复目标',outcome:'演示阶段进展'}:null,allergy:{state:'unverified'},date:'2026-10-31',timezone:'Asia/Shanghai',capabilities:{}}};}
   if(method.endsWith('get_profile')){if(p==='A'&&window.holdA)await new Promise(r=>window.releaseA=r);return {message:{groups:{identity:{patient_name:'演示患者'+p,sex:'Male',dob:'1976-01-01'},contact:{email:p==='A'?'<img src=x onerror=alert(1)>':'b@example.invalid'},clinical:{allergies:null}},can_edit:false}};}
   if(method.endsWith('get_timeline'))return {message:{rows:[{kind:'assessments',name:'test',action:'AssessmentSubmitted',at:'2026-10-31 09:30:00',actor:'tester',scope:'patient',title:'演示评估'}],page:1,has_more:false,unavailable:[],scope:'患者全部记录'}};
@@ -64,6 +68,15 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  assert((await page.evaluate(()=>window.recordRequests)).every(r=>r.episode==='EP1'));
  await page.getByRole('button',{name:'退出过程筛选'}).click();
  await page.waitForFunction(()=>!app.episode_name);
+ await page.evaluate(async()=>{app.view='history';await app.loadList();app.list.querySelector('[data-patient="B"]').click();});
+ await page.waitForFunction(()=>app.encounter==='ip:OLD'&&app.data?.encounter?.status==='Discharged');
+ assert.equal(await page.getByText('历史住院 · 已出院',{exact:true}).count()>=1,true);
+ await page.getByRole('tab',{name:'费用与签名'}).click();
+ await page.getByText('演示费用 · INV').waitFor();
+ await page.getByText('演示签署').waitFor();
+ await page.getByText('演示医生 · 2026-10-29 · 未验签').waitFor();
+ await page.getByRole('button',{name:'查看访问记录'}).click();
+ await page.getByText('workspace',{exact:false}).waitFor();
  assert.deepEqual(errors,[]);
  console.log('PASS patient profile, text safety, timeline, patient switching and mobile layout');
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}})().catch(e=>{console.error(e);process.exitCode=1;});

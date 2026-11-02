@@ -20,7 +20,7 @@ def linked(person,selected,key,fields):
     return pc.visible_rows(spec['doctype'],spec['filters'],fields=fields)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['POST'])
 def get_financial_history(patient,encounter='current',page=1):
     """Only invoice lines explicitly linked to visible orders or sessions.
 
@@ -59,10 +59,12 @@ def get_financial_history(patient,encounter='current',page=1):
                 original_item=item.get('sales_invoice_item')))
             if len(rows)>LIMIT:frappe.throw('匹配的收费记录过多，请选择具体就诊范围。')
     start=(page-1)*pc.PAGE_SIZE
+    from rehab.patient_archive_audit import record
+    record(person,selected,'financial')
     return dict(accessible=True,rows=rows[start:start+pc.PAGE_SIZE],page=page,has_more=len(rows)>start+pc.PAGE_SIZE)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['POST'])
 def get_signature_history(patient,encounter='current',page=1):
     """Reuse consent's full participant/source permission checks on each case."""
     person,selected=context(patient,encounter);page=_page(page)
@@ -87,4 +89,22 @@ def get_signature_history(patient,encounter='current',page=1):
             signature_verified=bool(value['signature_verified']),captures=[dict(party=r.party,actor_name=r.actor_name,
                 captured_at=str(r.captured_at or ''),signature_verified=bool(r.signature_verified)) for r in value['captures']]))
     start=(page-1)*pc.PAGE_SIZE
+    from rehab.patient_archive_audit import record
+    record(person,selected,'signatures')
     return dict(accessible=True,rows=out[start:start+pc.PAGE_SIZE],page=page,has_more=len(out)>start+pc.PAGE_SIZE)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_audit_history(patient,encounter='current',page=1):
+    person,selected=context(patient,encounter);page=_page(page)
+    from rehab.permissions import is_manager
+    if not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):
+        return dict(accessible=False,rows=[],page=page,has_more=False)
+    if not selected or selected['kind']!='Inpatient Record' or not selected.get('source_access',True):
+        frappe.throw('请选择可读取的具体住院记录。',frappe.PermissionError)
+    rows=frappe.get_all('Rehab Patient Archive Access',filters={'patient':person.name,'company':selected['company'],
+        'encounter_key':selected['key']},fields=['name','actor','accessed_at','section'],
+        order_by='accessed_at desc,name desc',start=(page-1)*pc.PAGE_SIZE,limit_page_length=pc.PAGE_SIZE+1)
+    from rehab.patient_archive_audit import record
+    record(person,selected,'access_log')
+    return dict(accessible=True,rows=rows[:pc.PAGE_SIZE],page=page,has_more=len(rows)>pc.PAGE_SIZE)

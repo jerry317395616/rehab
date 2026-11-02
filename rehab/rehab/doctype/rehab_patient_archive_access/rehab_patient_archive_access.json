@@ -1,0 +1,73 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Patient Archive Access",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "patient",
+  "company",
+  "encounter_key",
+  "actor",
+  "accessed_at",
+  "section"
+ ],
+ "fields": [
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "就诊范围",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "查看人",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "accessed_at",
+   "label": "查看时间",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "section",
+   "label": "查看板块",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "accessed_at",
+ "sort_order": "DESC"
+}

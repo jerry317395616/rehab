@@ -372,7 +372,7 @@ def resource_labels(rows):
             if k in r:r[k+'_label']=labels.get(r[k])
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['POST'])
 def get_records(patient,section,encounter='current',page=1,episode=None):
     access();person=patient_doc(patient);page=_page(page)
     if section not in SPECS:frappe.throw('业务板块无效。')
@@ -380,6 +380,9 @@ def get_records(patient,section,encounter='current',page=1,episode=None):
     spec=episode_scope(person,section,episode) if episode else view_section_scope(person,selected,section)
     rows,available=rows_for(person,selected,section,limit=PAGE_SIZE+1,start=(page-1)*PAGE_SIZE,view=True,episode=episode)
     resource_labels(rows)
+    if selected:
+        from rehab.patient_archive_audit import record
+        record(person,selected,'records:'+section)
     return dict(doctype=spec['doctype'],title=spec['title'],accessible=available,scope=spec['scope'],scope_label=spec['scope_label'],reason=spec.get('reason'),rows=rows[:PAGE_SIZE],page=page,has_more=len(rows)>PAGE_SIZE)
 
 
@@ -427,7 +430,7 @@ def timeline_cases(person,selected,episode=None):
     return items
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['POST'])
 def get_timeline(patient,encounter='current',page=1,episode=None):
     """Read actual, authorized transition events; never infer an event from modified."""
     access();person=patient_doc(patient);page=_page(page)
@@ -468,11 +471,14 @@ def get_timeline(patient,encounter='current',page=1,episode=None):
                 actor=event['actor'],scope='episode',title='康复诊疗过程',event_id=episode['episode']['name']+':'+str(index)))
     if len(items)>MAX_CANDIDATES:frappe.throw('诊疗事件较多，请选择具体就诊范围。')
     items.sort(key=lambda row:(row['at'],row['kind'],row['event_id']),reverse=True)
+    if selected:
+        from rehab.patient_archive_audit import record
+        record(person,selected,'timeline')
     return dict(rows=items[(page-1)*PAGE_SIZE:page*PAGE_SIZE],page=page,has_more=len(items)>page*PAGE_SIZE,
         unavailable=unavailable,scope='本次康复过程的明确关联' if episode else '所选就诊及标注为患者级的记录' if selected else '患者全部记录')
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['POST'])
 def get_workspace(patient,encounter='current',episode=None):
     access();person=patient_doc(patient);options,selected,episode=episode_context(person,_text(encounter,'就诊',160),episode)
     day=nowdate();date_range=['between',[day+' 00:00:00',day+' 23:59:59']]
@@ -520,6 +526,9 @@ def get_workspace(patient,encounter='current',episode=None):
     allergy=person.get('allergies') if fields_allowed('Patient',{'allergies'}) and frappe.get_meta('Patient').has_field('allergies') else None
     allergy=dict(state='recorded',text=str(allergy)) if isinstance(allergy,str) and allergy.strip() else dict(state='unverified',text='待核实')
     live_visit=not selected or selected['kind']!='Inpatient Record' or selected.get('status') in ('Admitted','Discharge Scheduled')
+    if selected:
+        from rehab.patient_archive_audit import record
+        record(person,selected,'workspace')
     return dict(patient=dict(name=person.name,patient_name=person.patient_name,sex=person.get('sex') if fields_allowed('Patient',{'sex'}) else None,age=age(person.get('dob')) if fields_allowed('Patient',{'dob'}) else None),
         encounters=options,encounter=selected,encounter_key=selected['key'] if selected else 'all',episode=episode['episode'] if episode else None,metrics=metrics,todo=todo[:100],todo_truncated=source_truncated or len(todo)>100,
         recent=recent[:6],latest_assessment=assessments[0] if assessments else None,latest_assessment_scope='episode' if episode else 'patient',care_summary=summary,allergy=allergy,date=day,timezone=get_system_timezone(),

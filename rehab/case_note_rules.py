@@ -20,7 +20,8 @@ def parse(value):
     if isinstance(value,str):
         if len(value)>100000:raise ValueError('提交内容过大。')
         value=json.loads(value)
-    if not isinstance(value,dict) or set(value)!={'title','body','summary','participants','sources'}:raise ValueError('记录字段无效。')
+    required={'title','body','summary','participants','sources'}
+    if not isinstance(value,dict) or set(value) not in (required,required|{'revision_reason'}):raise ValueError('记录字段无效。')
     title=text(value['title'],'标题',140)
     body=text(value['body'],'讨论内容',8000,True)
     summary=value['summary']
@@ -38,7 +39,9 @@ def parse(value):
         if item['scope'] not in ('patient','encounter'):raise ValueError('来源范围无效。')
         parsed.append(dict(section=text(item['section'],'来源类型',40),name=text(item['name'],'来源编号',140),modified=text(item['modified'],'来源版本',40),scope=item['scope']))
     if len({(x['section'],x['name']) for x in parsed})!=len(parsed):raise ValueError('来源记录不可重复。')
-    return dict(title=title,body=body,summary=summary,participants=participants,sources=parsed)
+    result=dict(title=title,body=body,summary=summary,participants=participants,sources=parsed)
+    if 'revision_reason' in value:result['revision_reason']=text(value['revision_reason'],'修订原因及依据',2000,True)
+    return result
 
 def validate_kind(kind,payload,complete=False):
     if kind=='Discussion':
