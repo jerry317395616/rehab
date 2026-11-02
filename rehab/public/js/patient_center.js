@@ -51,8 +51,8 @@
     for(const p of data.patients){
      const row=this.button('',()=>{this.root.dataset.queueView='false';this.pending_history_encounter=p.history_encounter?.key||null;if(p.name===this.selected_patient){this.selectPatient(p.name);}else frappe.set_route('rehab-patients',p.name,this.tab);});row.className='pc-patient-row';row.dataset.patient=p.name;row.setAttribute('aria-pressed',String(p.name===this.selected_patient));
      const avatar=this.el('span','pc-avatar',this.initial(p.patient_name)),body=this.el('div','pc-patient-copy');body.append(this.el('strong','pc-patient-name',p.patient_name));
-     body.append(this.el('div','pc-patient-meta',[this.sex(p.sex),p.age!=null?`${p.age}岁`:null,p.admission?.bed||p.admission?.department].filter(Boolean).join(' · ')||'基本资料未完善'));
-     const badges=this.el('div','pc-patient-badges');if(this.view==='discharge_pending')badges.append(this.tag('已出院待处理'));else if(this.view==='history')badges.append(this.tag('历史住院 · 已出院','teal'));else if(p.encounter_unverified)badges.append(this.tag('就诊状态待核对'));for(const [key,label]of [['assessment','待评估'],['review','待确认'],['signature','待签章'],['therapy','今日治疗'],['nursing','待护理核对']])if(p.tasks[key]>0){badges.append(this.tag(`${label} ${p.tasks[key]}`,key==='therapy'?'teal':'amber'));if(badges.children.length>=2)break;}
+     body.append(this.el('div','pc-patient-meta',[this.sex(p.sex),p.age!=null?`${p.age}岁`:null,this.view==='history'?(p.history_encounter?.discharged_at?'出院 '+p.history_encounter.discharged_at.slice(0,10):null):(p.admission?.bed||p.admission?.department)].filter(Boolean).join(' · ')||'基本资料未完善'));
+     const badges=this.el('div','pc-patient-badges');if(this.view==='discharge_pending')badges.append(this.tag('已出院待处理'));else if(this.view==='history')badges.append(this.tag('历史住院 · 已出院','teal'));else if(p.encounter_unverified)badges.append(this.tag('就诊状态待核对'));for(const [key,label]of [['assessment','待评估'],['review','待确认'],['signature','待签章'],['therapy','今日治疗'],['nursing','待护理核对']])if(this.view!=='history'&&p.tasks[key]>0){badges.append(this.tag(`${label} ${p.tasks[key]}`,key==='therapy'?'teal':'amber'));if(badges.children.length>=2)break;}
      if(!badges.children.length)badges.append(this.el('span','pc-patient-meta',Object.values(p.tasks).some(n=>n===null)?'部分业务未获授权':'暂无可见待办'));
      body.append(badges,this.el('span','pc-patient-id',p.name));row.append(avatar,body,this.el('span','pc-chevron','›'));this.list.append(row);
     }
@@ -178,7 +178,7 @@
   }
   async historyFinancial(seq,patient,encounter){
    const C=this.C;this.content.replaceChildren(C.notice('正在核对费用与签署记录权限…'));
-   try{const [fees,signatures]=await Promise.all([C.api('rehab.patient_history_api.get_financial_history',{patient,encounter,page:this.section_pages.fees||1}),C.api('rehab.patient_history_api.get_signature_history',{patient,encounter,page:this.section_pages.signatures||1})]);
+   try{const [fees,orders,signatures]=await Promise.all([C.api('rehab.patient_history_api.get_financial_history',{patient,encounter,page:this.section_pages.fees||1}),C.api('rehab.patient_history_api.get_order_signatures',{patient,encounter,page:this.section_pages.order_signatures||1}),C.api('rehab.patient_history_api.get_signature_history',{patient,encounter,page:this.section_pages.signatures||1})]);
     if(seq!==this.tab_request||patient!==this.selected_patient||encounter!==this.encounter)return;this.content.replaceChildren();
     const feesBox=this.card('费用历史','仅显示明确关联本范围医嘱或执行记录的原始收费明细');
     feesBox.body.append(C.notice('以下为当前账号可见的原生发票明细，不是全部费用或结算总额；HIS 收费数据尚未接入。'));
@@ -186,11 +186,15 @@
     else if(!fees.rows.length)feesBox.body.append(this.el('p','pc-muted','没有可见且明确关联的收费明细。'));
     for(const r of fees.rows){const row=this.el('article','pc-record');row.append(this.button(`${r.item_code||'收费项目'} · ${r.invoice}`,()=>C.open('Sales Invoice',r.invoice)),this.el('div','pc-record-meta',`${r.posting_date} · ${['草稿','已提交','已取消'][r.docstatus]||'待核对'} · ${r.is_return?'退费':'收费'} · ${r.qty} ${r.uom||''} · 未税净额 ${r.net_amount} ${r.currency||''}`),this.el('div','pc-record-id',`医嘱 ${r.rehab_order}${r.session?' · 治疗 '+r.session:''}${r.return_against?' · 原发票 '+r.return_against:''}`));feesBox.body.append(row);}
     if(fees.accessible)this.historyPager(feesBox.body,fees,'fees');this.content.append(feesBox.root);
+    const orderBox=this.card('医嘱签章状态','显示原医嘱的签章记录；不在此处重新验签');
+    if(!orders.accessible)orderBox.body.append(C.notice('当前账号缺少医嘱签章字段权限。'));else if(!orders.rows.length)orderBox.body.append(this.el('p','pc-muted','当前范围内没有可见医嘱。'));
+    for(const r of orders.rows){const row=this.el('article','pc-record');row.append(this.button(`${r.therapy_type||'康复医嘱'} · ${r.name}`,()=>C.open('Rehab Order',r.name)),this.el('div','pc-record-meta',`${r.signature_verified?'记录显示已验签（本次未重新核验）':'未完成 CA 验签'}${r.signed_at?' · '+r.signed_at:''}${r.signed_by?' · '+C.userName(r.signed_by):''}${r.signature_provider?' · '+r.signature_provider:''}${r.signature_reference?' · 证据编号 '+r.signature_reference:''}`));orderBox.body.append(row);}
+    if(orders.accessible)this.historyPager(orderBox.body,orders,'order_signatures');this.content.append(orderBox.root);
     const signBox=this.card('签名与知情同意','仅显示明确关联本范围业务且当前有权查看的文书');signBox.body.append(C.notice('系统内采集不等同 CA 验签；请进入文书查看参与人、内容版本和流转记录。'));
     if(!signatures.accessible)signBox.body.append(C.notice('当前账号缺少关联业务所需的读取权限。'));
     else if(!signatures.rows.length)signBox.body.append(this.el('p','pc-muted','没有可见且明确关联的签署文书。'));
     for(const r of signatures.rows){const row=this.el('article','pc-record');row.append(this.el('strong','',r.title||'签署文书'),this.el('div','pc-record-meta',`${r.issued_at} · ${this.C.label(r.status)} · ${r.signature_verified?'已验证':'未完成 CA 验签'}${r.fresh?'':' · 来源已变化'}`));for(const c of r.captures)row.append(this.el('div','pc-record-meta',`${c.actor_name||'参与人'} · ${c.captured_at} · ${c.signature_verified?'已验证':'未验签'}`));row.append(this.button('查看签署文书',()=>{frappe.route_options={patient,company:this.data.encounter?.company||'',case_name:r.name};frappe.set_route('rehab-consents');}));signBox.body.append(row);}
-    if(signatures.accessible)this.historyPager(signBox.body,signatures,'signatures');this.content.append(signBox.root);if(this.data.encounter?.kind==='Inpatient Record'){const log=this.card('档案访问留痕','按权限查看当前住院档案的访问记录');const target=this.el('div');log.body.append(this.button('查看访问记录',()=>this.historyAudit(target,patient,encounter,1)),target);this.content.append(log.root);}
+    if(signatures.accessible)this.historyPager(signBox.body,signatures,'signatures');this.content.append(signBox.root);if(this.data.encounter?.kind==='Inpatient Record'){const log=this.card('档案访问留痕','按权限查看在患者档案中选中本次出院住院记录后的访问');const target=this.el('div');log.body.append(this.button('查看访问记录',()=>this.historyAudit(target,patient,encounter,1)),target);this.content.append(log.root);}
    }catch(e){if(seq===this.tab_request)this.content.replaceChildren(C.notice(C.errorMessage(e),true));}
   }
   async historyAudit(host,patient,encounter,page){

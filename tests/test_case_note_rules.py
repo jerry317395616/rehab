@@ -29,6 +29,10 @@ class CaseNoteRulesTests(unittest.TestCase):
         for key in ('signed','signature_verified','emr_archived'):
             v=sample();v[key]=True
             with self.assertRaises(ValueError):parse(v)
+    def test_revision_reason_is_optional_for_legacy_and_preserved_when_provided(self):
+        legacy=sample();self.assertNotIn('revision_reason',parse(legacy))
+        revised={**legacy,'revision_reason':'核对原执行记录后修订'}
+        self.assertEqual(parse(revised)['revision_reason'],'核对原执行记录后修订')
     def test_operation_restores_after_exception(self):
         with self.assertRaises(RuntimeError):
             with operation('edit'):

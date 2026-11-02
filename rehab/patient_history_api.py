@@ -108,3 +108,18 @@ def get_audit_history(patient,encounter='current',page=1):
     from rehab.patient_archive_audit import record
     record(person,selected,'access_log')
     return dict(accessible=True,rows=rows[:pc.PAGE_SIZE],page=page,has_more=len(rows)>pc.PAGE_SIZE)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_order_signatures(patient,encounter='current',page=1):
+    person,selected=context(patient,encounter);page=_page(page)
+    fields=['company','therapy_type','status','signature_verified','signature_provider','signature_reference','signed_by','signed_at']
+    orders=linked(person,selected,'orders',fields)
+    if orders is None:return dict(accessible=False,rows=[],page=page,has_more=False)
+    rows=[dict(name=r.name,therapy_type=r.therapy_type,status=r.status,signature_verified=bool(r.signature_verified),
+        signature_provider=r.signature_provider,signature_reference=r.signature_reference,signed_by=r.signed_by,
+        signed_at=str(r.signed_at or '')) for r in orders if not selected or r.company==selected['company']]
+    start=(page-1)*pc.PAGE_SIZE
+    from rehab.patient_archive_audit import record
+    record(person,selected,'order_signatures')
+    return dict(accessible=True,rows=rows[start:start+pc.PAGE_SIZE],page=page,has_more=len(rows)>start+pc.PAGE_SIZE)

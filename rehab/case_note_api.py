@@ -187,25 +187,25 @@ def preview_summary_sources(patient,company,encounter,sources):
 @frappe.whitelist(methods=['POST'])
 def get_notes(patient,encounter='all',page_number=1,episode=None):
     access();person=pc.patient_doc(patient);p=checked(page,page_number)
-    selected=None
-    if encounter!='all':_,selected=pc.encounter_context(person,checked(text,encounter,'就诊范围',160))
+    audit_selected=None
+    if encounter!='all':_,audit_selected=pc.encounter_context(person,checked(text,encounter,'就诊范围',160))
     filters={'patient':person.name}
     if episode:
         from rehab.patient_episode_api import selected_sources
-        selected=selected_sources(episode,person.name,encounter)
-        filters['name']=['in',selected['sources']['cases'] or ['__no_visible_episode_cases__']]
+        episode_selection=selected_sources(episode,person.name,encounter)
+        filters['name']=['in',episode_selection['sources']['cases'] or ['__no_visible_episode_cases__']]
     elif encounter!='all':filters['encounter_key']=encounter
     names=frappe.get_all(NOTE,filters=filters,pluck='name',order_by='modified desc,name desc',limit_page_length=1001)
     if len(names)>1000:frappe.throw('病例记录过多，请选择具体就诊范围。')
     visible=[]
     for name in names:
         messages=list(getattr(frappe.local,'message_log',[]) or [])
-        try:doc,person,selected,payload=read(name);visible.append(result(doc,person,selected,payload))
+        try:doc,note_person,note_selected,payload=read(name);visible.append(result(doc,note_person,note_selected,payload))
         except frappe.PermissionError:
             frappe.local.message_log=messages;continue
-    if selected:
+    if audit_selected:
         from rehab.patient_archive_audit import record
-        record(person,selected,'case_notes')
+        record(person,audit_selected,'case_notes')
     return dict(rows=visible[(p-1)*20:p*20],page=p,has_more=len(visible)>p*20,can_write=can_write(),warning=WARNING)
 
 @frappe.whitelist(methods=['POST'])
