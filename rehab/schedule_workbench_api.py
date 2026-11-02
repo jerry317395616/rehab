@@ -120,6 +120,17 @@ def task_execution(order, task):
     return value
 
 
+def order_execution(order):
+    value=execution(order)
+    if order:
+        from rehab.treatment_hold_api import active_for
+        holds=active_for(order,'__unassigned__','__new_task__')
+        if holds:
+            label='治疗已结束' if any(h.status=='Stopped' for h in holds) else '治疗已暂停'
+            return dict(state='blocked',label=label,reason='此医嘱所在范围暂停或停止执行，须先核对。',order_ready=False)
+    return value
+
+
 @frappe.whitelist()
 def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0,care_setting=''):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
@@ -273,7 +284,7 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
         if care_setting and row['care_setting']!=care_setting:continue
         row['capacity']=capacity(row)
         if row['capacity']['remaining']==0:continue
-        row['execution']=execution(read_order(row.name));rows.append(row)
+        row['execution']=order_execution(read_order(row.name));rows.append(row)
     return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),scope_note='当前日期有效且有剩余计划次数的候选医嘱，不代表患者当天已有预约；未核验的剩余次数明确标记。')
 
 
@@ -312,7 +323,7 @@ def get_context(name):
 def get_planning_options(rehab_order):
     access()
     if not read_order(rehab_order):S._deny('医嘱内容或执行规则字段不可完整读取，不能安排治疗。')
-    data=S.get_planning_options(rehab_order);data['execution']=execution(read_order(rehab_order))
+    data=S.get_planning_options(rehab_order);data['execution']=order_execution(read_order(rehab_order))
     from rehab.appointment_link import can_choose,columns_exist
     data['can_link_native_appointment']=bool(columns_exist() and can_choose())
     data['capacity']=capacity(S._order(rehab_order,planning=True));duration=None

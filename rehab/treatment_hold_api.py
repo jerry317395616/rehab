@@ -179,7 +179,7 @@ def list_holds(patient, encounter_key):
         doc = frappe.get_doc(HOLD, name)
         if _can_show(doc):
             rows.append(_public(doc))
-    return dict(rows=rows, can_manage=clinical_manager(), can_pause_task='Rehab Therapist' in frappe.get_roles())
+    return dict(rows=rows, can_manage=clinical_manager(), can_stop=can_stop(), can_pause_task='Rehab Therapist' in frappe.get_roles())
 
 
 @frappe.whitelist(methods=['POST'])

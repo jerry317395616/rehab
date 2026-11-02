@@ -14,6 +14,7 @@
     const data=await this.api('list_holds',{patient:this.patient,encounter_key:this.encounter});if(!this.alive())return;
     box.body.append(pc.el('p','pc-scope-note','暂停不修改已签署医嘱；恢复后仍需核对其他暂停、医嘱签章及排程资源。预计复核日期不会自动恢复治疗。'));
     if(data.can_manage||data.can_pause_task)box.body.append(pc.button('暂停治疗',()=>this.create(),true));
+    if(data.can_stop)box.body.append(pc.button('结束医嘱治疗',()=>this.create('stop')));
     if(!data.rows.length)box.body.append(pc.el('p','pc-no-tasks','当前没有可见的暂停记录。'));
     for(const row of data.rows){
      const item=pc.el('article','pc-record'),top=pc.el('div','pc-record-top');
@@ -28,12 +29,12 @@
     }
    }catch(e){if(this.alive())box.body.append(C.notice(C.errorMessage(e),true));}
   }
-  async create(){
+  async create(initialScope=null){
    const pc=this.pc,C=this.C;
    try{
     const data=await this.api('candidates',{patient:this.patient,encounter_key:this.encounter});if(!this.alive())return;
-    const d=new frappe.ui.Dialog({title:'暂停康复治疗',size:'large',fields:[{fieldname:'body',fieldtype:'HTML'},
-     {fieldname:'reason',fieldtype:'Small Text',label:'暂停原因',reqd:1},
+    const d=new frappe.ui.Dialog({title:'暂停或结束康复治疗',size:'large',fields:[{fieldname:'body',fieldtype:'HTML'},
+     {fieldname:'reason',fieldtype:'Small Text',label:'操作原因',reqd:1},
      {fieldname:'reference',fieldtype:'Small Text',label:'临床通知或处置依据'},
      {fieldname:'review_due',fieldtype:'Date',label:'预计复核日期'},
      {fieldname:'confirmed',fieldtype:'Check',label:'已核对患者、就诊和影响范围'}],primary_action_label:'确认暂停',primary_action:async values=>{
@@ -50,10 +51,10 @@
       }catch(e){frappe.msgprint(C.errorMessage(e));}finally{d.get_primary_btn().prop('disabled',false);}
      }});
     const root=d.fields_dict.body.$wrapper[0],request=uid();
-    const scope=C.field('操作与范围',{value:data.can_manage?'visit':'task',options:data.can_manage?[{value:'visit',label:'暂停本次就诊全部治疗'},{value:'order',label:'暂停指定康复医嘱'},{value:'therapist',label:'暂停指定治疗师负责的治疗'},{value:'task',label:'暂停单次治疗任务'},...(data.can_stop?[{value:'stop',label:'结束指定医嘱的康复治疗'}]:[])]:[{value:'task',label:'暂停本人负责的单次治疗任务'}]});
+    const scope=C.field('操作与范围',{value:initialScope==='stop'&&data.can_stop?'stop':data.can_manage?'visit':'task',options:data.can_manage?[{value:'visit',label:'暂停本次就诊全部治疗'},{value:'order',label:'暂停指定康复医嘱'},{value:'therapist',label:'暂停指定治疗师负责的治疗'},{value:'task',label:'暂停单次治疗任务'},...(data.can_stop?[{value:'stop',label:'结束指定医嘱的康复治疗'}]:[])]:[{value:'task',label:'暂停本人负责的单次治疗任务'}]});
     const order=C.field('康复医嘱',{options:[{value:'',label:'请选择医嘱'},...data.orders.map(r=>({value:r.name,label:`${r.therapy_type} · ${r.name}`}))]});
     const task=C.field('治疗任务',{options:[{value:'',label:'请选择治疗任务'}]}),therapist=C.linkField('限定治疗师','User'),preview=pc.el('p','pc-scope-note');
-    const update=()=>{const v=scope.input.value;order.wrap.hidden=!['order','task','stop'].includes(v);task.wrap.hidden=v!=='task';therapist.wrap.hidden=!['therapist','order'].includes(v);
+    const update=()=>{const v=scope.input.value;d.get_primary_btn().text(v==='stop'?'确认结束':'确认暂停');order.wrap.hidden=!['order','task','stop'].includes(v);task.wrap.hidden=v!=='task';therapist.wrap.hidden=!['therapist','order'].includes(v);
      const current=task.input.value;task.input.replaceChildren(new Option('请选择治疗任务',''));
      for(const row of data.tasks.filter(r=>r.rehab_order===order.input.value))task.input.add(new Option(`${row.therapy_type} · ${String(row.starts_at).slice(0,16)} · ${C.userName(row.assigned_to)}`,row.name));
      if([...task.input.options].some(x=>x.value===current))task.input.value=current;
