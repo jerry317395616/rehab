@@ -42,7 +42,8 @@
   "closed_at",
   "close_reason",
   "request_key",
-  "request_payload_digest"
+  "request_payload_digest",
+  "execution_schema"
  ],
  "fields": [
   {
@@ -297,6 +298,12 @@
    "label": "原始请求摘要",
    "fieldtype": "Data",
    "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "execution_schema",
+   "label": "实际执行流程版本",
+   "fieldtype": "Data",
    "read_only": 1
   }
  ],

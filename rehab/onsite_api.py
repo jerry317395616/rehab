@@ -28,8 +28,8 @@ def _scope(name,episode,expected_modified=None,lock=False):
     encounter=order_encounter(order)
     if (not encounter or parent.patient!=task.patient or parent.company!=task.company or
         parent.encounter_key!=encounter):frappe.throw('患者、就诊、疗程与任务不一致。',frappe.PermissionError)
-    links=frappe.get_all(episodes.LINK,filters=dict(episode=episode,section='orders',source_name=order.name,status='Active'),
-        pluck='name',limit_page_length=2)
+    links=[r.name for r in frappe.db.sql(f"select name from `tab{episodes.LINK}` where episode=%s and section='orders' and source_name=%s and status='Active' limit 2"+(' for update' if lock else ''),
+        (episode,order.name),as_dict=True)]
     if len(links)!=1:frappe.throw('本次任务缺少唯一有效的疗程医嘱关联。')
     link,_,current=episodes.read_link(links[0],parent,lock=lock)
     if not current:frappe.throw('疗程医嘱关联已变化，请重新核对。')

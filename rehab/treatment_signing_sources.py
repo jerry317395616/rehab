@@ -71,6 +71,10 @@ def snapshot(task, user, lock=False):
                   session={k: str(session.get(k)) if session.get(k) is not None else ''
                            for k in sorted(SESSION_FIELDS - {'exercises'})})
     result['session']['name'] = session.name
+    # Integer historical values retain their pre-extension signed projection.
+    from decimal import Decimal
+    duration=Decimal(str(session.duration))
+    if duration==duration.to_integral_value():result['session']['duration']=str(int(duration))
     result['session']['practitioner_user'] = practitioner.user_id
     result['session']['exercises'] = [{k: row.get(k) for k in EXERCISE_FIELDS} for row in session.exercises]
     result['clinical_records'] = []

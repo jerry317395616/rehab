@@ -9,16 +9,18 @@ STATES = {
 TABS = ('', 'pending', 'accepted', 'running', 'completed', 'unfinished')
 
 
-def state(status):
+def state(status,execution_status=None):
+    if status=='Accepted' and execution_status in ('Running','Ended','Interrupted'):
+        return {'Running':('running','执行中'),'Ended':('recorded','已结束 · 待临床提交'),'Interrupted':('unfinished','已中断 · 待交接')}[execution_status]
     if status not in STATES:
         raise ValueError('任务状态无法核对。')
     return STATES[status]
 
 
-def tab_matches(status, tab):
+def tab_matches(status, tab,execution_status=None):
     if tab not in TABS:
         raise ValueError('治疗任务视图无效。')
-    key, _ = state(status)
+    key, _ = state(status,execution_status)
     return not tab or key == tab or (tab == 'unfinished' and key == 'cancelled')
 
 

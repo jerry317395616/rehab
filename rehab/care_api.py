@@ -82,6 +82,9 @@ def _execution_access(parent,nursing,order):
     role="Rehab Nurse" if nursing else "Rehab Therapist"
     if expected!=frappe.session.user or role not in frappe.get_roles():frappe.throw("仅指定执行人可填写临床执行记录。",frappe.PermissionError)
     if parent.status!="Accepted":frappe.throw("请先完成治疗任务接单，再填写实际执行记录。")
+    if not nursing:
+        from rehab.execution_api import require_run
+        require_run(parent)
     if nursing and (nursing.status!="Verified" or not nursing.requires_execution):frappe.throw("护理须先核对一致，并配置为需要实际执行。")
     assert_authorized_order(order.name,patient=parent.patient,therapy_type=parent.therapy_type,company=parent.company)
     from rehab.nursing_api import assert_ready
@@ -184,6 +187,9 @@ def _prepare_record_update(name,expected_modified,answers,outcome,adverse_event,
     if any(value is not None and value.tzinfo is not None for value in (start,end)):
         frappe.throw("请使用站点本地时间填写实际执行起止，不包含时区偏移。")
     if submit and (not start or not end):frappe.throw("提交前请填写实际开始和结束时间。")
+    if not nursing:
+        from rehab.execution_api import require_run
+        require_run(parent,ended=submit,start=start,end=end)
     if start and (start<get_datetime(parent.starts_at) or start>get_datetime(parent.ends_at)):frappe.throw("实际开始时间须在排定时段内。")
     if end and (end>get_datetime(parent.ends_at) or end<get_datetime(parent.starts_at) or end>now_datetime()):frappe.throw("实际结束时间须在排定时段内，且不能晚于当前时间。")
     if start and end and end<=start:frappe.throw("实际结束时间须晚于开始时间。")

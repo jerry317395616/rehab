@@ -1,0 +1,238 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Treatment Execution",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "treatment_task",
+  "patient",
+  "company",
+  "rehab_order",
+  "episode",
+  "encounter_key",
+  "actor",
+  "schema_version",
+  "status",
+  "identity_check",
+  "risk_check",
+  "context_digest",
+  "snapshot_json",
+  "actual_location",
+  "actual_start",
+  "recorded_at",
+  "actual_end",
+  "ended_recorded_at",
+  "amount",
+  "unit",
+  "result",
+  "reaction",
+  "clinical_notice",
+  "request_key",
+  "request_digest",
+  "end_request_key",
+  "end_request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "treatment_task",
+   "label": "治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Rehab Treatment Task",
+   "unique": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Order"
+  },
+  {
+   "fieldname": "episode",
+   "label": "康复疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Patient Episode"
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "本次就诊",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "执行人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "schema_version",
+   "label": "执行版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "执行状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Running\nEnded\nInterrupted"
+  },
+  {
+   "fieldname": "identity_check",
+   "label": "身份核验",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Check"
+  },
+  {
+   "fieldname": "risk_check",
+   "label": "风险核验",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Check"
+  },
+  {
+   "fieldname": "context_digest",
+   "label": "开始依据摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "snapshot_json",
+   "label": "开始依据快照",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "actual_location",
+   "label": "实际执行地点",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actual_start",
+   "label": "实际开始",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "recorded_at",
+   "label": "开始录入时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actual_end",
+   "label": "实际结束",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ended_recorded_at",
+   "label": "结束录入时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "label": "实际完成量",
+   "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "unit",
+   "label": "实际量单位",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "result",
+   "label": "本次结果或中断经过",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reaction",
+   "label": "患者反应",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "clinical_notice",
+   "label": "执行后复核事项",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "end_request_key",
+   "label": "结束请求编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "end_request_digest",
+   "label": "结束请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

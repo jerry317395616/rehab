@@ -15,6 +15,10 @@ class RehabTreatmentTask(Document):
         if action not in ("schedule", "reschedule", "transfer", "accept", "complete", "not_completed", "cancel"):
             frappe.throw("治疗任务只能通过康复治疗排程操作。", frappe.PermissionError)
         old = self.get_doc_before_save()
+        from rehab.execution_rules import SCHEMA
+        if old and self.get('execution_schema')!=old.get('execution_schema'):
+            if action!='accept' or old.get('execution_schema') not in (None,'',SCHEMA) or self.get('execution_schema')!=SCHEMA:
+                frappe.throw('实际执行流程版本只能随本人接单确定，不能改写。',frappe.PermissionError)
         if self.is_new():
             if action != "schedule" or self.status != "Scheduled" or self.scheduled_by != frappe.session.user:
                 frappe.throw("治疗任务创建信息无效。", frappe.PermissionError)

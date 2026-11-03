@@ -1,0 +1,14 @@
+"""App-owned Property Setters preserve sub-minute actual duration in Healthcare."""
+import frappe
+
+def ensure_precision():
+    from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+    dt='Therapy Session';field=frappe.get_meta(dt).get_field('duration')
+    if not field or field.fieldtype not in ('Int','Float'):frappe.throw('治疗时长字段配置不兼容，请先核对。')
+    for prop,value,kind in (('fieldtype','Float','Select'),('precision','9','Int')):
+        existing=frappe.db.get_value('Property Setter',dict(doc_type=dt,field_name='duration',property=prop),['name','value'],as_dict=True)
+        if existing:
+            if existing.value!=value:frappe.throw('治疗时长已有不同配置，请保留原配置并核对。')
+        else:make_property_setter(dt,'duration',prop,value,kind)
+    frappe.clear_cache(doctype=dt)
+    frappe.db.updatedb(dt)

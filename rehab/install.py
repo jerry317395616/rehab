@@ -37,6 +37,8 @@ def after_migrate():
 def setup():
     ensure_roles()
     ensure_order_links()
+    from rehab.execution_install import ensure_precision
+    ensure_precision()
     ensure_assessment_scoring()
     ensure_master_permissions()
     ensure_equipment_indexes()

@@ -475,8 +475,12 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
             from rehab.course_api import assert_task_gate
             assert_task_gate(doc)
         _therapist(doc.assigned_to, order)
+        from rehab.execution_rules import SCHEMA
+        doc.execution_schema=SCHEMA
         doc.accepted_by, doc.accepted_at = frappe.session.user, now_datetime()
     elif action == "complete":
+        from rehab.execution_api import require_run
+        require_run(doc,ended=True)
         from rehab.care_api import assert_clinical_completion
         assert_clinical_completion(doc)
         if get_datetime(doc.ends_at) > now_datetime():
@@ -496,7 +500,7 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
         if not session.duration or session.duration <= 0:
             frappe.throw("完成任务需要有效的实际治疗时长。")
         session_start = get_datetime(str(session.start_date) + " " + str(session.start_time))
-        session_end = session_start + timedelta(minutes=session.duration)
+        session_end = session_start + timedelta(minutes=float(session.duration))
         if session_start < get_datetime(doc.starts_at) or session_end > get_datetime(doc.ends_at):
             frappe.throw("治疗记录的时间须在任务排定时段内。")
         from rehab.equipment_availability import assert_task_equipment

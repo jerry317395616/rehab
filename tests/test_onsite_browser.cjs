@@ -8,10 +8,14 @@ const fs=require('fs'),assert=require('assert/strict'),{chromium}=require('playw
    if(!crypto.randomUUID)crypto.randomUUID=()=>String(Math.random());window.route=['rehab-treatment-workstation','T1','verify'];window.calls=[];
    window.frappe={get_route:()=>route,set_route:(...args)=>{route=args;},router:{on(){}},ui:{make_app_page:({parent})=>({main:parent,set_secondary_action(){}})}};
    frappe.ui.form={make_control:({parent,df})=>{const root=document.createElement('label'),input=document.createElement('input');root.className='rv-field';root.textContent=df.label;input.setAttribute('aria-label',df.label);root.append(input);parent.append(root);return{$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value};}};
-   window.identity=null;window.riskCheck=null;window.checkHistory=[];
+   window.identity=null;window.riskCheck=null;window.checkHistory=[];window.runRecord=null;window.observations=[];
    window.backend=async(name,args)=>{calls.push({name,args});
     if(name.endsWith('get_task'))return{task:{name:'T1',patient:'P1',status:'Accepted',starts_at:'2026-11-04 09:00:00',ends_at:'2026-11-04 09:30:00',therapy_type:'床旁运动治疗',rehab_order:'O1',modified:'v1',execution:{order_ready:true},tcm:{state:'none'}},identity:{patient:'P1',patient_name:'【演示】陈某'},visit:{key:'ip:IP1',name:'IP1',department:'神经内科',bed:'12床'},episodes:[{name:'E1',status:'Active'}],episode:'E1',responsible_name:'张治疗师',current_user_name:'张治疗师',qualification:{available:true,passed:true},capabilities:{can_accept:false}};
     if(name.endsWith('get_state'))return{can_verify:true,clinical_ready:true,identity,history:checkHistory,risk_check:riskCheck,risk:identity?{assessed_at:'2026-11-04 08:00:00',allergies:'来源未记录过敏信息，仍须现场核实',disposition:'Precautions',precautions:'治疗时观察患者耐受情况',checks:[{key:'fall',label:'跌倒风险',result:'Precaution',finding:'须现场核对'}]}:null};
+    if(name.endsWith('get_execution'))return{execution:runRecord,observations,can_record:runRecord?.status==='Running',can_complete:runRecord?.status==='Ended',units:['次','组','分钟']};
+    if(name.endsWith('.start')){if(!args.actual_location||!args.location_confirmed)throw Error('请核实并确认本次实际执行地点。');runRecord={name:'RUN1',patient:'P1',company:'医院',rehab_order:'O1',treatment_task:'T1',episode:'E1',status:'Running',actor_name:'张治疗师',actual_location:args.actual_location,actual_start:'2026-11-04 09:03:00.123456',modified:'run-v1'};return{execution:runRecord};}
+    if(name.endsWith('.observe')){observations.unshift({content:args.content,observed_at:'2026-11-04 09:04:00',actor_name:'张治疗师'});return{observation:'OBS1'};}
+    if(name.endsWith('.finish')){if(!args.amount||!args.result||!args.reaction)throw Error('请填写实际完成量、本次结果和患者反应。');Object.assign(runRecord,{status:'Ended',actual_end:'2026-11-04 09:08:37.358023',amount:args.amount,unit:args.unit,result:args.result,reaction:args.reaction,modified:'run-v2'});return{execution:runRecord};}
     if(name.endsWith('verify_identity')){const matched=args.patient_id==='P1'&&args.episode_id==='E1';const row={name:matched?'ID1':'M1',kind:matched?'Identity':'Mismatch',actor_name:'张治疗师',checked_at:'2026-11-04 09:01:00',expires_at:'2026-11-04 09:16:00',note:matched?'人工核验依据':'核验不一致，已阻断'};checkHistory.unshift(row);identity=matched?row:null;return{matched,check:row,treatment_started:false};}
     if(name.endsWith('confirm_risk')){if(!args.onsite_clear||args.keys.length!==1)throw Error('请逐项核对全部风险及注意事项。');riskCheck={name:'R1',kind:'Risk',actor_name:'张治疗师',checked_at:'2026-11-04 09:02:00',note:'已核对'};checkHistory.unshift(riskCheck);return{matched:true,check:riskCheck,treatment_started:false};}
     throw Error(name);
@@ -32,8 +36,13 @@ const fs=require('fs'),assert=require('assert/strict'),{chromium}=require('playw
   await page.getByRole('button',{name:'保存身份核验',exact:true}).click();await page.getByRole('heading',{name:'风险注意事项与授权确认',exact:true}).waitFor();
   await page.getByRole('button',{name:'确认并准备开始',exact:true}).click();await page.getByRole('alert').filter({hasText:'请逐项核对全部风险'}).waitFor();
   await page.getByLabel('跌倒风险 · 需注意',{exact:true}).check();await page.getByLabel('已当面核实过敏及注意事项，现场无新增未处理风险',{exact:true}).check();
-  await page.getByRole('button',{name:'确认并准备开始',exact:true}).click();await page.getByRole('status').filter({hasText:'风险核验已保存'}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'确认开始治疗',exact:true}).count(),0);
+  await page.getByRole('button',{name:'确认并准备开始',exact:true}).click();await page.getByRole('heading',{name:'开始治疗与实际开始时间',exact:true}).waitFor();
+  await page.getByRole('button',{name:'确认开始治疗',exact:true}).click();await page.getByRole('alert').filter({hasText:'请核实并确认本次实际执行地点'}).waitFor();
+  await page.getByLabel('实际执行地点',{exact:true}).fill('【演示】神经内科12床旁');await page.getByLabel('已确认患者、项目及实际执行地点，可以开始本次治疗',{exact:true}).check();await page.getByRole('button',{name:'确认开始治疗',exact:true}).click();
+  await page.getByRole('heading',{name:'治疗进行中与观察记录',exact:true}).waitFor();await page.getByLabel('本次过程观察',{exact:true}).fill('【演示】已观察患者耐受情况');await page.getByRole('button',{name:'暂存观察',exact:true}).click();await page.getByRole('heading',{name:'过程观察留痕',exact:true}).waitFor();
+  await page.getByRole('button',{name:'结束并登记',exact:true}).click();await page.getByRole('heading',{name:'实际结束执行量与患者反应',exact:true}).waitFor();await page.getByRole('button',{name:'提交执行记录',exact:true}).click();await page.getByRole('alert').filter({hasText:'请填写实际完成量'}).waitFor();
+  await page.getByLabel('实际完成量',{exact:true}).fill('2');await page.getByLabel('实际量单位',{exact:true}).selectOption('组');await page.getByLabel('本次实际执行结果',{exact:true}).fill('【演示】实际完成两组');await page.getByLabel('患者反应',{exact:true}).fill('【演示】治疗后无新增不适');await page.getByRole('button',{name:'提交执行记录',exact:true}).click();await page.getByRole('heading',{name:'实际执行记录与独立签署状态',exact:true}).waitFor();
+  assert((await page.locator('.rv-ws-detail').innerText()).includes('本次登记不生成费用'));assert.equal(await page.getByRole('button',{name:'暂存观察',exact:true}).count(),0);
   assert.equal(await page.locator('.rv-ws-detail').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);assert.deepEqual(errors,[]);
   await page.screenshot({path:`D:/frappe/.codex-tmp/onsite-checks-${width}.png`});await page.close();console.log('ONSITE_IDENTITY_MISMATCH_RISK_OK',width);
  }}finally{await browser.close();}

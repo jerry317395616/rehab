@@ -96,25 +96,30 @@ def get_tasks(date=None,tab='',therapy_type='',scope='',patient='',encounter_key
     admissions=visible_states(sources);holds=board.board_holds(tasks)
     from rehab.tcm_board import classifications
     tcm=classifications(tasks);people={};names={};rows=[]
+    from rehab.execution_rules import RUN
+    runs={r.treatment_task:r for r in frappe.get_all(RUN,filters={'treatment_task':['in',[t.name for t in tasks]]},
+        fields=['name','treatment_task','patient','company','rehab_order','status','actual_start','actual_end'],limit_page_length=len(tasks))} if tasks else {}
     for task in tasks:
         order=care_order(task)
         if care_setting and (not order or order.care_setting!=care_setting):continue
         if task.patient not in people:
             person=pc.patient_doc(task.patient);person.apply_fieldlevel_read_permissions();people[task.patient]=person.get('patient_name')
         if task.assigned_to not in names:names[task.assigned_to]=staff_name(task.assigned_to)
-        key,label=state(task.status);ready=board.task_execution(sources[task.rehab_order],task,
+        run=runs.get(task.name) if order else None
+        if run and any(run.get(k)!=task.get(k) for k in ('patient','company','rehab_order')):frappe.throw('执行与任务来源不一致，请核对。')
+        key,label=state(task.status,run.status if run else None);ready=board.task_execution(sources[task.rehab_order],task,
             holds.get((task.patient,task.company),[]),admissions.get(task.rehab_order,'unknown'))
         own=bool(task.assigned_to==frappe.session.user and 'Rehab Therapist' in roles)
         rows.append(dict(name=task.name,patient=task.patient,patient_name=people[task.patient],
             starts_at=str(task.starts_at),ends_at=str(task.ends_at),therapy_type=task.therapy_type,
             rehab_order=task.rehab_order,assigned_to=task.assigned_to,assigned_to_name=names[task.assigned_to],
-            team=task.get('team_label'),state=key,state_label=label,status=task.status,
+            team=task.get('team_label'),state=key,state_label=label,status=task.status,actual_execution=run,
             care_setting=order.care_setting if order else None,modified=str(task.modified),execution=ready,
             tcm=tcm.get((task.company,task.therapy_type),{'state':'unknown'}),own=own,
             can_claim=own and task.status=='Scheduled' and bool(ready.get('order_ready')),
             claim_notice='仅当前责任治疗师可领取。' if not own else ready.get('reason') or ''))
-    totals={key:sum(tab_matches(r['status'],key) for r in rows) for key in TABS}
-    matching=[r for r in rows if tab_matches(r['status'],tab)]
+    totals={key:sum(tab_matches(r['status'],key,(r['actual_execution'] or {}).get('status')) for r in rows) for key in TABS}
+    matching=[r for r in rows if tab_matches(r['status'],tab,(r['actual_execution'] or {}).get('status'))]
     start=(page-1)*20
     return dict(rows=matching[start:start+20],total=len(matching),counts=totals,page=page,has_more=start+20<len(matching),
         date=day,now=str(now_datetime()),timezone=get_system_timezone(),scope=scope,
@@ -129,15 +134,21 @@ def get_task(name,patient='',encounter_key='',episode='',bedside=0):
     if patient and doc.patient!=patient:frappe.throw('任务与所选患者不一致。',frappe.PermissionError)
     from rehab.treatment_hold_rules import order_encounter
     actual=order_encounter(order) if order else None
+    from rehab.execution_api import by_task
+    run=by_task(doc) if order else None
+    if run and (any(run.get(k)!=doc.get(k) for k in ('patient','company','rehab_order')) or (episode and episode!=run.episode)):
+        frappe.throw('本次执行与所选任务或疗程不一致。',frappe.PermissionError)
+    if run:actual=run.encounter_key
     if encounter_key and actual!=encounter_key:frappe.throw('任务不属于所选就诊。',frappe.PermissionError)
-    selected_orders=episode_orders(patient or doc.patient,encounter_key or actual,episode)
+    selected_orders=[doc.rehab_order] if run and episode==run.episode else episode_orders(patient or doc.patient,encounter_key or actual,episode)
     if selected_orders is not None and doc.rehab_order not in selected_orders:frappe.throw('任务未明确关联所选疗程。',frappe.PermissionError)
     if bedside not in (0,1,'0','1'):frappe.throw('床旁视图参数无效。')
     if bedside in (1,'1') and not task_context_matches(doc,order,patient or doc.patient,encounter_key or actual or '',selected_orders):
         frappe.throw('请核对明确属于本次住院的床旁治疗任务。',frappe.PermissionError)
     value=board.get_context(doc.name);value['visit']=visit_identity(doc,order)
     value['episodes']=linked_episodes(doc.rehab_order,doc.patient,actual)
-    value['episode']=episode or (value['episodes'][0]['name'] if len(value['episodes'])==1 else None)
+    value['episode']=run.episode if run else episode or (value['episodes'][0]['name'] if len(value['episodes'])==1 else None)
+    if run:value['visit']['key']=run.encounter_key;value['visit']['name']=run.encounter_key[3:]
     value['responsible_name']=staff_name(doc.assigned_to);value['current_user_name']=staff_name(frappe.session.user)
     # Receipt is an existing, locked scheduling action. Display the exact
     # preflight error but do not persist a claim or infer that treatment began.

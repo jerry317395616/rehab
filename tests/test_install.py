@@ -40,11 +40,15 @@ class InstallationTests(unittest.TestCase):
         custom_docperm.update_custom_docperm = self.update_custom_docperm
         custom_field = types.ModuleType("frappe.custom.doctype.custom_field.custom_field")
         custom_field.create_custom_fields = self.create_custom_fields
+        # This fixture covers role/permission grants only. Actual duration
+        # metadata migration is verified on the isolated Frappe site.
+        execution_install=types.ModuleType('rehab.execution_install');execution_install.ensure_precision=lambda:None
         self.module_patch = patch.dict(sys.modules, {
             "frappe": fake,
             "frappe.permissions": permissions,
             "frappe.core.doctype.custom_docperm.custom_docperm": custom_docperm,
             "frappe.custom.doctype.custom_field.custom_field": custom_field,
+            'rehab.execution_install':execution_install,
         })
         self.module_patch.start()
         spec = importlib.util.spec_from_file_location(

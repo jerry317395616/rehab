@@ -51,7 +51,7 @@
         this.scope.input.value = 'visible'; this.project.control.set_value('');
         for (const key of Object.keys(opts)) if (key.startsWith('rehab_ws_')) delete opts[key];
       } else if (!id) { this.context = {}; this.returnToList = false; }
-      if (id && id !== 'queue') await this.open(id, ['claim', 'verify', 'bedside', 'risk', 'mismatch'].includes(mode) ? mode : 'verify');
+      if (id && id !== 'queue') await this.open(id, ['claim', 'verify', 'bedside', 'risk', 'mismatch','start','running','end','interrupt','recorded'].includes(mode) ? mode : 'verify');
       else await this.load();
     }
     async load() {
@@ -121,6 +121,10 @@
           try { data.onsite = await this.C.api('rehab.onsite_api.get_state', { name, episode: data.episode }); }
           catch (error) { data.onsite = { reason: this.C.errorMessage(error), history: [] }; }
         }
+        if(data.task.status!=='Scheduled'){
+          try{data.execution_state=await this.C.api('rehab.execution_api.get_execution',{name});const run=data.execution_state.execution;if(run){data.episode=run.episode;if(!['end','interrupt','recorded'].includes(mode))this.mode=run.status==='Running'?'running':'recorded';}}
+          catch(error){data.execution_state={reason:this.C.errorMessage(error)};}
+        }
         if (own !== this.seq) return; this.detailData = data; this.selected = name; this.onsiteDirty = false; this.pendingOnsite = null; this.renderDetail();
       } catch (error) { if (own === this.seq) { this.detail.replaceChildren(U.notice(this.C.errorMessage(error), true)); this.actions.append(U.button('返回任务', () => this.back())); } }
       finally { if (own === this.seq) this.root.removeAttribute('aria-busy'); }
@@ -131,6 +135,7 @@
       if (historical && mode !== 'claim') this.title.textContent = mode === 'bedside' ? '床旁任务历史详情' : '治疗任务历史详情';
       else if(mode==='risk')this.title.textContent='风险注意事项与授权确认';
       else if(mode==='mismatch')this.title.textContent='现场身份不一致，已阻断';
+      if(['start','running','end','interrupt','recorded'].includes(mode))this.title.textContent=({start:'开始治疗与实际开始时间',running:'治疗进行中与观察记录',end:'实际结束执行量与患者反应',interrupt:'中断治疗与现场交接事实',recorded:'实际执行记录与独立签署状态'})[mode];
       this.detail.replaceChildren(); this.claimNote = null;
       const identity = E('section', 'rv-ws-identity'), avatar = E('span', 'rv-ws-avatar', (data.identity.patient_name || '患').replace('【演示】', '').slice(0, 1));
       const person = E('div'); person.append(E('strong', '', data.identity.patient_name), E('small', '', data.identity.patient));
@@ -142,7 +147,7 @@
       ] : [
         ['本人岗位资质', data.qualification.passed ? '当前核验通过，提交时重新核验' : data.qualification.reason],
         ['患者范围', '当前任务及原始患者权限已核对'], ['排程责任', data.responsible_name],
-        ['任务状态', ({ Scheduled: '待领取', Accepted: '已接单，实际开始尚须另行登记', Completed: '已完成任务', 'Not Completed': '未完成', Cancelled: '已取消' })[task.status]],
+        ['任务状态', data.execution_state?.execution?({Running:'执行中',Ended:'实际结束已登记，临床提交及签署分别核对',Interrupted:'已中断，待异常交接'})[data.execution_state.execution.status]:({ Scheduled: '待领取', Accepted: '已接单，实际开始尚须另行登记', Completed: '已完成任务', 'Not Completed': '未完成', Cancelled: '已取消' })[task.status]],
         ['医嘱', task.execution?.order_ready ? '当前医嘱条件通过' : task.execution?.reason || '来源待核验']
       ]; check.body.append(U.pairs(facts)); grid.append(source.root, check.root); this.detail.append(grid);
       if (mode === 'claim') {
@@ -153,14 +158,17 @@
       } else if (historical) {
         const history=U.card('原任务记录');history.body.append(U.pairs([['领取时间',task.accepted_at?String(task.accepted_at).slice(0,19):'原任务未记录'],['原生治疗记录',task.therapy_session||'原任务未关联记录'],['关闭时间',task.closed_at?String(task.closed_at).slice(0,19):'原任务未记录'],['关闭原因',task.close_reason||'原任务未记录']]));
         this.detail.append(history.root,U.notice('历史任务只读查看。现场身份核验、实际执行时间、签署和费用状态以各自原始记录为准，本页不补造历史核验。'));
-      } else this.renderOnsite(data);
+        if(data.execution_state?.execution){const before=this.mode;this.mode='recorded';this.renderExecution(data);this.mode=before;}
+      } else if(['start','running','end','interrupt','recorded'].includes(mode))this.renderExecution(data);
+      else this.renderOnsite(data);
       this.actions.replaceChildren();
       if (mode === 'claim') { const claim = U.button('确认领取', () => this.claim(), true); claim.disabled = !data.capabilities.can_accept; claim.title = task.execution?.reason || data.qualification.reason; this.actions.append(claim); }
       else if (task.status === 'Scheduled') this.actions.append(U.button('进入领取确认', () => this.go({ name: task.name }, 'claim'), true));
-      else if(!historical)this.onsiteActions(data);
+      else if(!historical){if(['start','running','end','interrupt','recorded'].includes(mode))this.executionActions(data);else this.onsiteActions(data);}
       this.actions.append(U.button('查看医嘱来源', () => frappe.set_route('Form', 'Rehab Order', task.rehab_order)), U.button('取消', () => this.back()));
       if (data.task.tcm?.state === 'published') this.actions.append(U.button('中医专科记录', () => this.specialty({ name: task.name, tcm: task.tcm })));
       this.footerNote.textContent = mode === 'claim' ? '当前操作保留领取人、时间和交接说明；领取不代表开始治疗' : historical ? '历史任务只读；执行、签署、归档及费用分别核对' : '现场核验与实际开始分别留痕；核验不触发治疗、签署或计费';
+      if(data.execution_state?.execution)this.footerNote.textContent='实际执行以本次流水为准；临床提交、签署、归档及费用分别核对';
     }
     renderOnsite(data) {
       const U=this.U,E=U.E,state=data.onsite||{},card=U.card(this.mode==='risk'?'本次风险核验':'核验记录');
@@ -199,7 +207,7 @@
       const U=this.U,state=data.onsite||{},name=data.task.name;
       if(this.mode==='mismatch'){this.actions.append(U.button('记录后重新核验',()=>this.open(name,'verify'),true));return;}
       if(this.mode==='risk'){
-        const save=U.button('确认并准备开始',()=>this.onsiteSave('confirm_risk',{identity_check:state.identity?.name,keys:this.riskInputs.filter(x=>x.checked).map(x=>x.dataset.key),onsite_clear:this.onsiteInputs.clear?.input.checked?1:0},'risk'),true);save.disabled=!state.risk||!state.identity||!!state.risk_check;this.actions.append(save,U.button('返回身份核验',()=>this.onsiteBack('verify')));return;
+        const save=U.button('确认并准备开始',()=>state.risk_check?this.onsiteBack('start'):this.onsiteSave('confirm_risk',{identity_check:state.identity?.name,keys:this.riskInputs.filter(x=>x.checked).map(x=>x.dataset.key),onsite_clear:this.onsiteInputs.clear?.input.checked?1:0},'start'),true);save.disabled=!state.risk||!state.identity;this.actions.append(save,U.button('返回身份核验',()=>this.onsiteBack('verify')));return;
       }
       const save=U.button('保存身份核验',()=>{const f=this.onsiteInputs,args={method:f.method.input.value,face_confirmed:f.face.input.checked?1:0,note:f.note.input.value};for(const k of ['patient_id','patient_name','encounter','task_id','episode_id','code'])args[k]=f[k].input.value;this.onsiteSave('verify_identity',args,'risk');},true);save.disabled=!state.clinical_ready;
       const risk=U.button('继续风险核验',()=>this.onsiteBack('risk'));risk.disabled=!state.identity;
@@ -214,6 +222,44 @@
       try{const value=await this.C.api('rehab.onsite_api.'+method,{...payload,request_id:this.pendingOnsite.id});this.onsiteDirty=false;await this.open(data.task.name,value.matched?next:'mismatch');this.message.replaceChildren(U.notice(value.matched?'现场核验已保存；尚未登记实际开始治疗。':'身份不一致或就诊码无效，已留痕并阻断。',!value.matched));}
       catch(error){this.message.replaceChildren(U.notice(this.C.errorMessage(error)+' 保存结果不明确时，请先核对核验记录。',true),U.button('核对核验结果',()=>this.onsiteBack(this.mode)));}
       finally{this.busy=false;this.detail.inert=false;for(const [button,disabled] of buttons)if(button.isConnected)button.disabled=disabled;}
+    }
+    renderExecution(data){
+      const U=this.U,E=U.E,state=data.execution_state||{},run=state.execution,card=U.card(this.mode==='start'?'实际开始确认':this.mode==='running'?'本次实际执行':'本次执行记录');this.executionInputs={};this.detail.append(card.root);
+      if(state.reason)card.body.append(U.notice(state.reason,true));
+      if(this.mode==='start'){
+        card.body.append(U.pairs([['本次患者',data.identity.patient_name+' · '+data.identity.patient],['本次就诊 / 疗程',data.visit.key+' / '+data.episode],['身份核验',data.onsite?.identity?.checked_at||'未通过'],['风险核验',data.onsite?.risk_check?.checked_at||'未通过'],['实际开始时间','确认保存时取医院服务器时间，另存录入时间']]));
+        const location=this.onsiteField('实际执行地点'),confirmed=this.onsiteField('已确认患者、项目及实际执行地点，可以开始本次治疗','checkbox');this.executionInputs={location,confirmed};card.body.append(location.root,confirmed.root,U.notice('按下确认后登记实际开始。计划时间不会自动成为实际开始时间。'));
+      }else if(run){
+        card.body.append(U.pairs([['执行号',run.name],['执行人',run.actor_name],['实际地点',run.actual_location],['实际开始',String(run.actual_start)],['实际结束',run.actual_end?String(run.actual_end):'尚未登记'],['执行状态',({Running:'执行中',Ended:'已登记结束 · 待临床提交',Interrupted:'已中断 · 待异常交接'})[run.status]]]));
+        if(run.clinical_notice)card.body.append(U.notice(run.clinical_notice,true));
+        if(this.mode==='running'){
+          const content=this.onsiteField('本次过程观察','textarea');this.executionInputs={content};content.input.disabled=!state.can_record;card.body.append(content.root,U.notice('仅保存实际观察。计划时长到达不会自动结束治疗；结束和中断需明确登记。'));
+        }else if(['end','interrupt'].includes(this.mode)){
+          const grid=E('div','rv-grid'),amount=this.onsiteField('实际完成量','number'),unit=this.onsiteField('实际量单位','text',(state.units||[]).map(x=>({value:x,label:x}))),result=this.onsiteField(this.mode==='interrupt'?'中断经过、处置及待交接事项':'本次实际执行结果','textarea'),reaction=this.onsiteField('患者反应','textarea');
+          this.executionInputs={amount,unit,result,reaction};for(const field of [amount,unit,result,reaction])grid.append(field.root);card.body.append(grid,U.notice('确认保存时记录医院当前时间为本次结束或中断时间。实际量须按本次真实完成情况填写；尚未发生的内容不能代填。'));
+        }else{
+          card.body.append(U.pairs([['实际完成量',run.amount+' '+run.unit],['本次结果 / 中断经过',run.result],['患者反应',run.reaction],['临床提交与签署','另按原临床记录及本人签署流程核对'],['费用状态','本次登记不生成费用']]));
+        }
+        if(state.observations?.length){const history=U.card('过程观察留痕');for(const row of state.observations)history.body.append(U.pairs([['时间 / 人员',row.observed_at+' · '+row.actor_name],['观察',row.content]]));this.detail.append(history.root);}
+      }else card.body.append(U.notice('尚无已保存的实际开始，请先完成现场核验。',true));
+    }
+    executionActions(data){
+      const U=this.U,state=data.execution_state||{},run=state.execution;
+      if(this.mode==='start'){
+        const start=U.button('确认开始治疗',()=>this.executionSave('start',{episode:data.episode,expected_modified:data.task.modified,identity_check:data.onsite?.identity?.name,risk_check:data.onsite?.risk_check?.name,actual_location:this.executionInputs.location.input.value,location_confirmed:this.executionInputs.confirmed.input.checked?1:0},'running'),true);start.disabled=!data.onsite?.identity||!data.onsite?.risk_check;this.actions.append(start,U.button('返回风险核验',()=>this.onsiteBack('risk')));return;
+      }
+      if(run?.status==='Running'&&state.can_record){
+        if(this.mode==='running')this.actions.append(U.button('暂存观察',()=>this.executionSave('observe',{expected_modified:run.modified,content:this.executionInputs.content.input.value},'running'),true),U.button('结束并登记',()=>this.onsiteBack('end')),U.button('中断并交接',()=>this.onsiteBack('interrupt')));
+        else if(['end','interrupt'].includes(this.mode))this.actions.append(U.button(this.mode==='interrupt'?'确认中断并保留执行':'提交执行记录',()=>{const f=this.executionInputs;this.executionSave('finish',{expected_modified:run.modified,amount:f.amount.input.value,unit:f.unit.input.value,result:f.result.input.value,reaction:f.reaction.input.value,interrupted:this.mode==='interrupt'?1:0},'recorded');},true),U.button('返回过程',()=>this.onsiteBack('running')));
+      }
+      if(run?.status==='Ended'){const record=U.button('填写原生治疗记录',()=>{frappe.route_options={rehab_order:run.rehab_order,rehab_treatment_task:run.treatment_task,patient:run.patient,company:run.company,therapy_type:data.task.therapy_type,start_date:String(run.actual_start).slice(0,10),start_time:String(run.actual_start).slice(11),duration:run.duration_minutes};frappe.new_doc('Therapy Session');});record.disabled=!state.can_complete;this.actions.append(record);}
+    }
+    async executionSave(method,args,next){
+      if(this.busy)return;const data=this.detailData,U=this.U,payload={name:data.task.name,...args},signature=JSON.stringify([method,payload]);if(!this.pendingExecution||this.pendingExecution.signature!==signature)this.pendingExecution={signature,id:crypto.randomUUID()};
+      this.busy=true;this.detail.inert=true;const buttons=[...this.actions.querySelectorAll('button')].map(button=>[button,button.disabled]);for(const [button]of buttons)button.disabled=true;
+      try{const value=await this.C.api('rehab.execution_api.'+method,{...payload,request_id:this.pendingExecution.id});this.onsiteDirty=false;this.pendingExecution=null;await this.open(data.task.name,next);this.message.replaceChildren(U.notice(value.recovered?'已找到原保存结果，未重复登记。':'本次实际执行事实已保存；签署、归档与费用分别处理。'));}
+      catch(error){this.message.replaceChildren(U.notice(this.C.errorMessage(error)+' 请保留输入；结果未知时先查询原执行。',true),U.button('查询原执行结果',()=>this.onsiteBack(this.mode)));}
+      finally{this.busy=false;this.detail.inert=false;for(const [button,disabled]of buttons)if(button.isConnected)button.disabled=disabled;}
     }
     async claim() {
       const data = this.detailData, task = data.task, U = this.U; if (this.busy || !data.capabilities.can_accept) return;

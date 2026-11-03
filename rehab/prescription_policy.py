@@ -87,6 +87,8 @@ def assert_task(task,start=None,end=None,lock=True):
 
 
 def assert_unrecorded(task):
+    from rehab.execution_api import assert_unstarted
+    assert_unstarted(task)
     if not rules(frappe.get_doc('Rehab Order',task.rehab_order)):return
     if frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 limit 1 for update',(task.name,)):
         frappe.throw('任务已有未撤销的原生治疗记录，不能改期、转派或登记关闭；请先处理真实治疗记录。')
@@ -116,6 +118,8 @@ def assert_session(doc,order):
     rows=frappe.db.sql("select name from `tabRehab Treatment Task` where rehab_order=%s and patient=%s and assigned_to=%s and status='Accepted' and starts_at<=%s and ends_at>=%s order by name limit 2 for update nowait",(order.name,doc.patient,user or '',start,end),as_dict=True)
     if len(rows)!=1:frappe.throw('新版本医嘱须先接单，并在对应任务时段内登记治疗记录。')
     task=frappe.get_doc(TASK,rows[0].name,for_update=True);task.check_permission('read')
+    from rehab.execution_api import require_run
+    require_run(task,ended=True,start=start,end=end,writer=True)
     if not task.accepted_at or get_datetime(task.accepted_at)>start:frappe.throw('实际治疗开始时间不能早于此任务的接单时间。')
     from rehab.scheduling_api import _therapist
     _therapist(task.assigned_to,order)
