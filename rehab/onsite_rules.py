@@ -26,7 +26,7 @@ def fresh(check,context,actor,now,kind):
     try:
         return bool(check and check.get('kind')==kind and check.get('actor')==actor
             and check.get('context_digest')==digest(context)
-            and datetime.fromisoformat(str(check['checked_at']))<=now<datetime.fromisoformat(str(check['expires_at'])))
+            and datetime.fromisoformat(str(check.get('checked_at')))<=now<datetime.fromisoformat(str(check.get('expires_at'))))
     except (ValueError,KeyError,TypeError):return False
 
 def risk_ack(risk,keys,onsite_clear):

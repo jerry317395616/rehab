@@ -17,6 +17,9 @@ class OnsiteRulesTests(unittest.TestCase):
         now=datetime(2026,11,4,9);context=dict(task='T',visit='V',episode='E',order_version='v1')
         check=dict(kind='Identity',actor='therapist',context_digest=digest(context),checked_at=now,expires_at=now+timedelta(minutes=15))
         self.assertTrue(fresh(check,context,'therapist',now,'Identity'))
+        class FrappeDocumentLike:
+            def get(self,key):return check.get(key)
+        self.assertTrue(fresh(FrappeDocumentLike(),context,'therapist',now,'Identity'))
         self.assertFalse(fresh(check,context,'therapist',now+timedelta(minutes=15),'Identity'))
         self.assertFalse(fresh(check,context,'other',now,'Identity'))
         self.assertFalse(fresh(check,dict(context,order_version='v2'),'therapist',now,'Identity'))
