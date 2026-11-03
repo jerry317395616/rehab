@@ -121,7 +121,8 @@
           const actions = E('div', 'rv-actions');
           const open = button(owner.mode === 'history' ? '历史档案' : owner.mode === 'outpatient' ? '查看安排' : owner.mode === 'bedside' ? '查看任务' : '全景档案', event => {
             event.stopPropagation();
-            if (['outpatient', 'bedside'].includes(owner.mode)) owner.schedule(row);
+            if (owner.mode==='bedside')owner.bedside(row);
+            else if (owner.mode==='outpatient') owner.schedule(row);
             else owner.openArchive(row);
           });
           open.className = 'rv-link';open.disabled=row.schedule_available===false;open.title=row.schedule_notice||'';

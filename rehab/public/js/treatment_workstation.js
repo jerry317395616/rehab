@@ -1,0 +1,176 @@
+/* V3 task workspace. Receipt never supplies an actual treatment start. */
+(() => {
+  if (window.RehabTreatmentWorkstation) return;
+  const TABS = [['', '全部任务'], ['pending', '待领取'], ['accepted', '待执行'], ['running', '执行中'], ['completed', '已完成'], ['unfinished', '未完成或中断']];
+  class Workstation {
+    constructor(wrapper) {
+      this.U = window.RehabMedicalUI; this.C = window.rehab_clinical;
+      this.page = frappe.ui.make_app_page({ parent: wrapper, title: '治疗工作站', single_column: true });
+      this.root = this.U.E('div', 'rv-page rv-treatment-workstation'); this.page.main.append(this.root);
+      this.seq = 0; this.context = {}; this.tab = ''; this.pageNo = 1; this.selected = ''; this.notes = new Map();
+      this.build(); this.page.set_secondary_action('刷新', () => this.show(), 'refresh');
+      const widgets = () => document.body.classList.toggle('rehab-v3-treatment-active', frappe.get_route().includes('rehab-treatment-workstation'));
+      frappe.router?.on('change', widgets); widgets();
+      for (const [label, selector] of [['任务与预警', '.rt-dock'], ['康复助手', '.rai-dock']]) this.page.add_menu_item?.(label, () => document.querySelector(selector)?.click());
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && this.mode !== 'queue' && frappe.get_route().includes('rehab-treatment-workstation') && !document.querySelector('dialog[open]')) { event.preventDefault(); this.back(); }
+      });
+      window.addEventListener('beforeunload', event => { if (frappe.get_route().includes('rehab-treatment-workstation') && this.dirty()) { event.preventDefault(); event.returnValue = ''; } });
+    }
+    call(method, args = {}) { return this.C.api('rehab.treatment_workstation_api.' + method, args); }
+    build() {
+      const U = this.U, E = U.E;
+      const heading = E('header', 'rv-heading'), copy = E('div'); copy.append(E('p', 'rv-breadcrumb', '治疗管理 / 治疗工作站'));
+      this.title = E('h2', '', '我的治疗任务工作区'); copy.append(this.title); heading.append(copy, U.button('返回列表', () => this.back()));
+      this.root.append(heading); this.message = E('div'); this.root.append(this.message);
+      this.queue = E('div', 'rv-ws-queue'); this.tabs = E('nav', 'rv-tabs'); this.tabs.setAttribute('role', 'tablist'); this.tabs.setAttribute('aria-label', '治疗任务状态');
+      this.tabButtons = {};
+      for (const [key, label] of TABS) { const b = U.button(label, () => { this.tab = key; this.pageNo = 1; this.load(); }); b.className = 'rv-tab'; b.setAttribute('role', 'tab'); this.tabs.append(b); this.tabButtons[key] = b; }
+      this.queue.append(this.tabs); const form = E('form', 'rv-filter');
+      this.date = U.field('日期', { type: 'date' });
+      this.scope = U.field('责任人', { options: [{ value: '', label: '按当前岗位' }, { value: 'mine', label: '本人责任任务' }, { value: 'visible', label: '岗位可见任务' }] });
+      this.project = U.link('项目', 'Therapy Type');
+      form.append(this.date.root, this.scope.root, this.project.root, U.button('查询', () => { this.pageNo = 1; this.load(); }, true), U.button('重置', async () => {
+        this.tab = ''; this.pageNo = 1; this.scope.input.value = ''; await this.project.control.set_value(''); this.load();
+      })); form.addEventListener('submit', event => { event.preventDefault(); this.pageNo = 1; this.load(); }); this.queue.append(form);
+      this.limits = E('div', 'rv-ws-limits'); this.queue.append(this.limits);
+      const workspace = E('div', 'rv-workspace'); this.results = U.card('责任治疗任务'); this.results.body.className = 'rv-table-wrap'; this.aside = U.card('当前责任与状态'); this.aside.root.classList.add('rv-aside');
+      workspace.append(this.results.root, this.aside.root); this.queue.append(workspace); this.root.append(this.queue);
+      this.detail = E('div', 'rv-ws-detail'); this.detail.hidden = true; this.root.append(this.detail);
+      const footer = E('footer', 'rv-footer'); this.footerNote = E('span', 'rv-caption', '数据范围：当前岗位授权'); this.actions = E('div', 'rv-actions'); footer.append(this.footerNote, this.actions); this.root.append(footer);
+    }
+    query() { return { date: this.date.input.value || null, scope: this.scope.input.value, therapy_type: this.project.get(), tab: this.tab, page: this.pageNo, ...this.context }; }
+    async show() {
+      const route = frappe.get_route(), index = route.indexOf('rehab-treatment-workstation'), id = route[index + 1], mode = route[index + 2] || 'verify';
+      const opts = frappe.route_options || {}, entered = Object.hasOwn(opts, 'rehab_ws_patient');
+      if (entered) {
+        this.context = { patient: opts.rehab_ws_patient || '', encounter_key: opts.rehab_ws_encounter || '', episode: opts.rehab_ws_episode || '', care_setting: opts.rehab_ws_bedside ? 'Bedside' : '' };
+        this.returnToList = !!opts.rehab_ws_return; this.date.input.value = opts.rehab_ws_date || ''; this.pageNo = 1; this.tab = ''; this.selected = '';
+        // Keep the original read scope. A physician's read-only visit entry must
+        // not silently become an empty "my therapist tasks" query.
+        this.scope.input.value = 'visible'; this.project.control.set_value('');
+        for (const key of Object.keys(opts)) if (key.startsWith('rehab_ws_')) delete opts[key];
+      } else if (!id) { this.context = {}; this.returnToList = false; }
+      if (id && id !== 'queue') await this.open(id, ['claim', 'verify', 'bedside'].includes(mode) ? mode : 'verify');
+      else await this.load();
+    }
+    async load() {
+      const own = ++this.seq, U = this.U; this.mode = 'queue'; this.detailData = null; this.claimNote = null;
+      this.title.textContent = '我的治疗任务工作区'; this.queue.hidden = false; this.detail.hidden = true; this.message.replaceChildren(); this.actions.replaceChildren();
+      this.root.setAttribute('aria-busy', 'true'); this.results.body.replaceChildren(U.notice('正在读取当前授权治疗任务…'));
+      for (const [key, button] of Object.entries(this.tabButtons)) button.setAttribute('aria-selected', String(key === this.tab));
+      try {
+        const data = await this.call('get_tasks', this.query()); if (own !== this.seq) return;
+        this.data = data; this.date.input.value = data.date; this.scope.input.value = data.scope;
+        this.scope.input.querySelector('[value="mine"]').textContent = data.current_user_name + '（本人）';
+        if (!data.rows.some(row => row.name === this.selected)) this.selected = data.rows[0]?.name || '';
+        this.render();
+      } catch (error) { if (own === this.seq) { this.data = null; this.results.body.replaceChildren(); this.aside.body.replaceChildren(); this.message.replaceChildren(U.notice(this.C.errorMessage(error), true)); } }
+      finally { if (own === this.seq) this.root.removeAttribute('aria-busy'); }
+    }
+    row() { return this.data?.rows.find(row => row.name === this.selected); }
+    go(row, mode) { if (row) frappe.set_route('rehab-treatment-workstation', row.name, mode); }
+    render() {
+      const U = this.U, E = U.E, data = this.data;
+      this.limits.replaceChildren();
+      if (this.context.patient) { this.limits.append(U.notice('当前患者：' + this.context.patient + ' · 本次就诊：' + this.context.encounter_key.slice(3) + (this.context.episode ? ' · 疗程：' + this.context.episode : ''))); this.limits.append(U.button('清除患者限定', () => { this.context = {}; this.pageNo = 1; this.load(); })); }
+      this.results.head.querySelector('h3').textContent = data.scope === 'mine' ? data.current_user_name + '责任任务' : '当前岗位可见治疗任务';
+      this.results.body.replaceChildren();
+      if (!data.rows.length) {
+        const empty = E('div', 'rv-empty'); empty.append(E('h3', '', '当前条件下暂无治疗任务'), E('p', 'rv-caption', this.tab === 'running' ? '仅实际开始流水确认后才能列入执行中；领取任务和临床草稿不能替代实际开始。' : '请核对日期、责任范围及项目；清单仅包含当前账号可读取的任务。')); this.results.body.append(empty);
+      } else {
+        const table = E('table', 'rv-table'), head = E('thead'), tr = E('tr'), body = E('tbody');
+        for (const label of ['任务', '患者', '时间 / 项目', '医嘱', '状态', '操作']) tr.append(E('th', '', label)); head.append(tr); table.append(head);
+        for (const row of data.rows) {
+          const r = E('tr'); r.dataset.task = row.name; r.tabIndex = 0; r.setAttribute('aria-selected', String(row.name === this.selected));
+          const select = () => { this.selected = row.name; for (const n of body.children) n.setAttribute('aria-selected', String(n.dataset.task === row.name)); this.renderAside(); this.renderActions(); };
+          r.addEventListener('click', select); r.addEventListener('keydown', event => { if (event.target === r && ['Enter', ' '].includes(event.key)) { event.preventDefault(); select(); } });
+          const patient = E('div'); patient.append(E('strong', '', row.patient_name), E('small', '', row.patient));
+          const project = E('div', '', row.starts_at.slice(11, 16) + ' / ' + row.therapy_type); project.append(E('small', '', row.assigned_to_name));
+          const order = E('div'); order.append(U.badge(row.execution?.order_ready ? '当前条件通过' : row.execution?.label || '待核验', row.execution?.order_ready ? 'green' : 'amber'));
+          const actions = E('div', 'rv-actions'); const label = row.status === 'Scheduled' && row.own ? '领取' : row.tcm?.state === 'published' ? '专科记录' : '查看任务';
+          const action = U.button(label, event => { event.stopPropagation(); this.selected = row.name; if (label === '专科记录') this.specialty(row); else this.go(row, row.status === 'Scheduled' && row.own ? 'claim' : 'verify'); }); action.className = 'rv-link'; actions.append(action);
+          for (const value of [row.name, patient, project, order, U.badge(row.state_label, row.state === 'completed' ? 'green' : 'amber'), actions]) { const cell = E('td'); if (value instanceof Node) cell.append(value); else cell.textContent = value; r.append(cell); }
+          body.append(r);
+        }
+        table.append(body); this.results.body.append(table);
+      }
+      const pager = E('div', 'rv-pager'), nav = E('div', 'rv-actions'); const prev = U.button('上一页', () => { this.pageNo--; this.load(); }), next = U.button('下一页', () => { this.pageNo++; this.load(); });
+      prev.disabled = data.page <= 1; next.disabled = !data.has_more; nav.append(prev, next); pager.append(E('span', '', `共 ${data.total} 项任务 · 第 ${data.page} 页`), nav); this.results.body.append(pager);
+      this.footerNote.textContent = '数据范围：当前岗位授权 · 医院时间 ' + data.timezone; this.renderAside(); this.renderActions();
+    }
+    renderAside() {
+      this.aside.body.replaceChildren(this.U.pairs([['登录人员', this.data.current_user_name], ['本人任务', '以当前分派责任为准；代班须先完成有效派工'], ['中医项目', '使用对应专科表单入口'], ['到达状态', '与执行状态分别记录'], ['费用', '执行、签署与费用状态分别跟踪'], ['数据更新', this.data.now.slice(0, 19)]]));
+    }
+    renderActions() {
+      const U = this.U, row = this.row(); this.actions.replaceChildren();
+      for (const [label, mode] of [['领取任务', 'claim'], ['执行前核验', 'verify'], ['床旁移动执行', 'bedside']]) {
+        const button = U.button(label, () => this.go(row, mode), mode === 'verify'); button.disabled = !row || mode === 'bedside' && row.care_setting !== 'Bedside' || mode === 'claim' && (!row.own || row.status !== 'Scheduled'); this.actions.append(button);
+      }
+      const specialty = U.button('中医专科记录', () => this.specialty(row)); specialty.disabled = !row || row.tcm?.state !== 'published'; this.actions.append(specialty);
+      if (this.returnToList) this.actions.append(U.button('返回患者列表', () => frappe.set_route('rehab-patient-list')));
+    }
+    async open(name, mode) {
+      const own = ++this.seq, U = this.U; this.mode = mode; this.currentTask = name; this.detailData = null; this.queue.hidden = true; this.detail.hidden = false;
+      this.message.replaceChildren(); this.actions.replaceChildren(); this.root.setAttribute('aria-busy', 'true'); this.detail.replaceChildren(U.notice('正在核对患者、就诊与任务来源…'));
+      this.title.textContent = mode === 'claim' ? '任务领取与责任确认' : mode === 'bedside' ? '移动床旁执行核验' : '治疗前患者任务二次核对';
+      try {
+        const data = await this.call('get_task', { name, patient: this.context.patient || '', encounter_key: this.context.encounter_key || '', episode: this.context.episode || '', bedside: mode === 'bedside' ? 1 : 0 });
+        if (own !== this.seq) return; this.detailData = data; this.selected = name; this.renderDetail();
+      } catch (error) { if (own === this.seq) { this.detail.replaceChildren(U.notice(this.C.errorMessage(error), true)); this.actions.append(U.button('返回任务', () => this.back())); } }
+      finally { if (own === this.seq) this.root.removeAttribute('aria-busy'); }
+    }
+    renderDetail() {
+      const U = this.U, E = U.E, data = this.detailData, task = data.task, mode = this.mode;
+      this.detail.replaceChildren(); this.claimNote = null;
+      const identity = E('section', 'rv-ws-identity'), avatar = E('span', 'rv-ws-avatar', (data.identity.patient_name || '患').replace('【演示】', '').slice(0, 1));
+      const person = E('div'); person.append(E('strong', '', data.identity.patient_name), E('small', '', data.identity.patient));
+      identity.append(avatar, person, U.pairs([['当前就诊', data.visit.name || '关联待核对']]), U.pairs([['康复疗程', data.episode || (data.episodes.length > 1 ? '多个关联疗程，请核对' : '尚无可见明确关联')]]), U.button('查看全景档案', () => this.archive(data))); this.detail.append(identity);
+      const grid = E('div', 'rv-grid'); const source = U.card(mode === 'claim' ? '拟领取任务' : mode === 'bedside' ? '床旁任务' : '患者与任务来源');
+      source.body.append(U.pairs([['任务', task.name], ['患者', data.identity.patient_name + ' · ' + data.identity.patient], ['项目', task.therapy_type], ['责任团队', task.team_label || '未记录可见团队'], ['计划时间', String(task.starts_at).slice(0, 16) + ' — ' + String(task.ends_at).slice(11, 16)], ['当前责任', data.responsible_name], ['病区 / 床位', (data.visit.department || '病区待核对') + ' / ' + (data.visit.bed || '床位未记录')]]));
+      const check = U.card(mode === 'claim' ? '领取资格' : '执行前逐项核对'); const facts = [
+        ['本人岗位资质', data.qualification.passed ? '当前核验通过，提交时重新核验' : data.qualification.reason],
+        ['患者范围', '当前任务及原始患者权限已核对'], ['排程责任', data.responsible_name],
+        ['任务状态', ({ Scheduled: '待领取', Accepted: '已接单，实际开始尚须另行登记', Completed: '已完成任务', 'Not Completed': '未完成', Cancelled: '已取消' })[task.status]],
+        ['医嘱', task.execution?.order_ready ? '当前医嘱条件通过' : task.execution?.reason || '来源待核验']
+      ]; check.body.append(U.pairs(facts)); grid.append(source.root, check.root); this.detail.append(grid);
+      if (mode === 'claim') {
+        const notes = U.card('领取备注'), fields = E('div', 'rv-grid');
+        const actor = U.field('执行人', { value: data.current_user_name, readonly: true }), method = U.field('领取方式', { value: '本人责任接单', readonly: true }); fields.append(actor.root, method.root);
+        this.claimNote = U.field('交接说明', { type: 'textarea', value: this.notes.get(task.name) || '' }); this.claimNote.input.readOnly=!data.qualification.available;this.claimNote.root.classList.add('rv-wide'); fields.append(this.claimNote.root); notes.body.append(fields); this.detail.append(notes.root);
+        this.claimNote.input.addEventListener('input', () => this.notes.set(task.name, this.claimNote.input.value));
+      } else {
+        const onsite = U.card('现场二次核对'); onsite.body.append(U.pairs([['患者身份', '尚未登记本次现场核验，不以进入页面代替核验'], ['本次就诊与疗程', '须与当前任务逐项核对'], ['签到到达', '签到不能替代本次身份核验'], ['风险与注意事项', '须核对当前有效风险来源，不沿用排程时的已读状态']])); this.detail.append(onsite.root);
+        this.detail.append(U.notice(data.preflight_notice));
+      }
+      this.actions.replaceChildren();
+      if (mode === 'claim') { const claim = U.button('确认领取', () => this.claim(), true); claim.disabled = !data.capabilities.can_accept; claim.title = task.execution?.reason || data.qualification.reason; this.actions.append(claim); }
+      else if (task.status === 'Scheduled') this.actions.append(U.button('进入领取确认', () => this.go({ name: task.name }, 'claim'), true));
+      this.actions.append(U.button('查看医嘱来源', () => frappe.set_route('Form', 'Rehab Order', task.rehab_order)), U.button('取消', () => this.back()));
+      if (data.task.tcm?.state === 'published') this.actions.append(U.button('中医专科记录', () => this.specialty({ name: task.name, tcm: task.tcm })));
+      this.footerNote.textContent = mode === 'claim' ? '当前操作保留领取人、时间和交接说明；领取不代表开始治疗' : '现场核验尚未提交；禁止把任务查看、签到或接单视为治疗已开始';
+    }
+    async claim() {
+      const data = this.detailData, task = data.task, U = this.U; if (this.busy || !data.capabilities.can_accept) return;
+      this.busy = true; this.detail.inert = true; for (const button of this.actions.querySelectorAll('button')) button.disabled = true;
+      try {
+        await this.call('claim', { name: task.name, expected_modified: task.modified, note: this.claimNote.input.value, patient: this.context.patient || '', encounter_key: this.context.encounter_key || '', episode: this.context.episode || '' });
+        this.notes.delete(task.name); await this.open(task.name, 'verify'); this.message.replaceChildren(U.notice('任务领取已保存。实际开始治疗仍需独立完成身份、风险及现场核验。'));
+      } catch (error) {
+        this.message.replaceChildren(U.notice(this.C.errorMessage(error) + ' 请先核对当前任务状态，再决定后续操作。', true), U.button('核对领取结果', () => this.open(task.name, 'verify')));
+      } finally { this.busy = false; this.detail.inert = false; if (this.mode === 'claim' && this.detailData === data) this.renderDetail(); }
+    }
+    dirty() { return !!(this.mode === 'claim' && this.claimNote?.input.value); }
+    back() {
+      if (this.busy) return;
+      if (this.dirty()) {
+        const d = this.U.dialog('离开领取确认', { drawer: false }); d.body.append(this.U.notice('领取说明尚未提交。可以继续编辑，或放弃本次说明返回任务。'));
+        d.actions.append(this.U.button('继续编辑', d.finish), this.U.button('放弃说明并返回', () => { this.notes.delete(this.currentTask); d.finish(); frappe.set_route('rehab-treatment-workstation', 'queue'); })); return;
+      }
+      if (this.mode !== 'queue') frappe.set_route('rehab-treatment-workstation', 'queue'); else frappe.set_route('rehab-patient-list');
+    }
+    archive(data) { frappe.route_options = { rehab_list_patient: data.identity.patient, rehab_list_encounter: data.visit.key || 'all', ...(data.episode ? { rehab_list_episode: data.episode } : {}) }; frappe.set_route('rehab-patients', data.identity.patient, 'overview'); }
+    specialty(row) { if (row?.tcm?.state === 'published') frappe.set_route('rehab-care', row.name); }
+  }
+  window.RehabTreatmentWorkstation = Workstation;
+})();
