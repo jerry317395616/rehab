@@ -91,6 +91,7 @@ def screen_encounter(encounter,rule):
         case=read_case(cases[-1],True)
         if case.status in ('Confirmed','Dismissed') and case.review_digest!=current['source_digest']:
             case.status='New';save(case,'rematch');log(case,doc,'Rematched','门诊来源变化后重新匹配，须再次复核。',current)
+            frappe.publish_realtime('rehab_outpatient_screening_changed',{},user=case.recipient,after_commit=True)
         if case.status!='Assigned' or case.review_digest==current['source_digest']:
             from rehab.screening_notice import dispatch
             dispatch(case,doc,current);return result(case)
@@ -118,6 +119,19 @@ def inbox(company=None,mine=1,page=1):
         doc=frappe.get_doc(CASE,name)
         if source_authorized(doc):cases.append({k:doc.get(k) for k in FIELDS if k!='tasks_json'})
     return dict(cases=cases[(page-1)*20:page*20],page=page,has_more=len(cases)>page*20)
+
+@frappe.whitelist(methods=['POST'])
+def get_my_attention():
+    access();base=dict(age_min=None,age_max=None,vitals=[])
+    if not frappe.has_permission('Patient Encounter','read') or not allowed(base):
+        return dict(available=False,count=None,cases=[],has_more=False,reason='无权完整读取门诊接诊来源。')
+    names=frappe.get_all(CASE,filters={'recipient':frappe.session.user,'status':'New'},pluck='name',order_by='creation desc,name desc',limit_page_length=3001)
+    if len(names)>3000:frappe.throw('门诊筛查通知超过安全核验范围。')
+    rows=[]
+    for name in names:
+        doc=frappe.get_doc(CASE,name)
+        if source_authorized(doc):rows.append(dict(name=doc.name,creation=str(doc.creation)))
+    return dict(available=True,count=len(rows),cases=rows[:12],has_more=len(rows)>12)
 
 @frappe.whitelist(methods=['POST'])
 def events(name):
@@ -148,7 +162,7 @@ def review_case(name,expected_modified,source_digest,decision,reason):
     if current['source_digest']!=source_digest:frappe.throw('临床来源已变化，请重新复核。',frappe.TimestampMismatchError)
     if decision=='confirm' and (not current['active'] or current['match']['state']!='Matched'):frappe.throw('不再匹配或失效的记录不能确认介入。')
     case.status='Confirmed' if decision=='confirm' else 'Dismissed';case.reviewed_by=frappe.session.user;case.reviewed_at=now_datetime();case.review_note=checked(text,reason,'复核意见',2000);case.review_digest=source_digest
-    save(case,'review');log(case,rule,decision,case.review_note,current);return result(case)
+    save(case,'review');log(case,rule,decision,case.review_note,current);frappe.publish_realtime('rehab_outpatient_screening_changed',{},user=case.recipient,after_commit=True);return result(case)
 
 @frappe.whitelist(methods=['POST'])
 @atomic
@@ -161,6 +175,7 @@ def assign(name,expected_modified,source_digest,assignments,stage,due_date,remar
     assigned=assign_assessments(patient=case.patient,company=case.company,care_setting='Outpatient',department=current['source']['department'],stage=stage,due_date=due_date,
         assignments=assignments,remarks=remarks,request_id=request_id,patient_encounter=case.patient_encounter)
     case.status='Assigned';case.tasks_json=canonical([x['name'] for x in assigned['tasks']]);save(case,'assign');log(case,rule,'AssessmentAssigned','按已复核门诊筛查分派评估。',current)
+    frappe.publish_realtime('rehab_outpatient_screening_changed',{},user=case.recipient,after_commit=True)
     return result(case)
 
 def projection(company,department,offset,limit,at,rules,unavailable,encounters=None,include_refs=False):

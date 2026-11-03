@@ -3,7 +3,7 @@
  if(!window.RehabScreening)return;
  const C=window.rehab_clinical,{el,button,field,linkField,panel,notice,pairs,table,errorMessage}=C;
  const api=(m,args={})=>C.api('rehab.screening_outpatient_api.'+m,args),id=()=>crypto.randomUUID().replaceAll('-','');
- const labels={New:'待复核',Confirmed:'已确认介入',Dismissed:'本次不介入',Assigned:'已派评估',Matched:'规则匹配',Unknown:'数据待核对',NotMatched:'未匹配',Unconfigured:'无门诊规则',Closed:'门诊已关闭',High:'高风险',Moderate:'中风险',Review:'需复核',Initial:'初期',Interim:'中期',Final:'末期'};
+ const labels={'Rehab Physician':'康复医生','Rehab Therapist':'治疗师','Rehab Nurse':'护士',New:'待复核',Confirmed:'已确认介入',Dismissed:'本次不介入',Assigned:'已派评估',Matched:'规则匹配',Unknown:'数据待核对',NotMatched:'未匹配',Unconfigured:'无门诊规则',Closed:'门诊已关闭',High:'高风险',Moderate:'中风险',Review:'需复核',Initial:'初期',Interim:'中期',Final:'末期'};
  const label=v=>labels[v]||v||'—';
  const P=window.RehabScreening.prototype;
  P.outpatientRadar=async function(seq){

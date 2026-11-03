@@ -145,6 +145,8 @@ def export_page(name,page=1):
         if not frappe.has_permission(dt,'export'):frappe.throw('台账需要原生患者与住院记录的导出权限。',frappe.PermissionError)
     result=get_census(name,page)
     if result['status']!='Completed':frappe.throw('统计尚未完整完成。')
+    if result.get('outpatient_included') and not frappe.has_permission('Patient Encounter','export'):
+        frappe.throw('导出含门诊接诊的台账需要门诊接诊原生导出权限。',frappe.PermissionError)
     output=io.StringIO(newline='');writer=csv.writer(output)
     if int(page)==1:writer.writerow(['快照','截至时间','患者编号','患者姓名','就诊类型','就诊记录','科室','状态','规则','版本','风险','部位','病种','判断','缺失项'])
     for row in result['rows']:
