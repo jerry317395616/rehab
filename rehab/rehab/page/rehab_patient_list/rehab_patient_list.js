@@ -1,5 +1,5 @@
 frappe.pages['rehab-patient-list'].on_page_load=wrapper=>{
- wrapper.rehab_list_ready=frappe.require(['/assets/rehab/js/clinical.js','/assets/rehab/css/medical_ui.css?v=v3-20261103.css'])
+ wrapper.rehab_list_ready=frappe.require(['/assets/rehab/js/clinical.js','/assets/rehab/css/medical_ui.css?v=v3b-20261103.css'])
   .then(()=>frappe.require('/assets/rehab/js/medical_ui.js?v=v3-20261103.js'))
   .then(()=>frappe.require('/assets/rehab/js/patient_list.js?v=v3-20261103.js'))
   .then(()=>{wrapper.rehab_patient_list=new window.RehabPatientList(wrapper);});
