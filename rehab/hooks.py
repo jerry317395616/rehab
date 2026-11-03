@@ -318,6 +318,9 @@ for _referral_doctype in ('Rehab Referral','Rehab Referral Event'):
 
 permission_query_conditions['Rehab Screening Notice']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Screening Notice']='rehab.insurance_sources.no_generic_permission'
+for _geriatric_doctype in ('Rehab Geriatric Assessment','Rehab Geriatric Assessment Event'):
+    permission_query_conditions[_geriatric_doctype]='rehab.insurance_sources.no_generic_query'
+    has_permission[_geriatric_doctype]='rehab.insurance_sources.no_generic_permission'
 
 for _outpatient_screening_doctype in ('Rehab Outpatient Screening Case','Rehab Outpatient Screening Event'):
     permission_query_conditions[_outpatient_screening_doctype]='rehab.insurance_sources.no_generic_query'

@@ -1,0 +1,29 @@
+{
+ "doctype": "Page",
+ "name": "rehab-geriatric-assessment",
+ "page_name": "rehab-geriatric-assessment",
+ "title": "老年综合评估",
+ "module": "Rehab",
+ "standard": "Yes",
+ "system_page": 0,
+ "roles": [
+  {
+   "role": "Rehab Manager"
+  },
+  {
+   "role": "Rehab Physician"
+  },
+  {
+   "role": "Rehab Clinical Reviewer"
+  },
+  {
+   "role": "Rehab Therapist"
+  },
+  {
+   "role": "Rehab Auditor"
+  },
+  {
+   "role": "Rehab Nurse"
+  }
+ ]
+}
