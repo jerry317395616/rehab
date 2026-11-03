@@ -50,7 +50,10 @@
       }
       this.renderActions();
     }
-    fill(raw){for(const key of KEYS)if(this.fields[key]){const input=this.fields[key].input;input.value=raw?.[key]||'';if(key==='actual_end'&&raw?.[key]&&!input.value){input.type='text';input.value=raw[key];}}this.fields.time_mode.input.value=raw?.time_mode||'Now';this.toggleTime();}
+    fill(raw){for(const key of KEYS)if(this.fields[key]){const input=this.fields[key].input,value=raw?.[key]||'';
+      if(key==='unit'&&value&&![...input.options].some(o=>o.value===value)){const option=this.U.E('option','','待核对：'+value);option.value=value;input.append(option);}
+      input.value=value;if(['actual_end','amount'].includes(key)&&value&&!input.value){input.type='text';input.value=value;}
+    }this.fields.time_mode.input.value=raw?.time_mode||'Now';this.toggleTime();}
     toggleTime(){const recorded=this.fields.time_mode.input.value==='Recorded';this.fields.actual_end.root.hidden=!recorded;this.fields.entry_reason.root.hidden=!recorded;}
     changed(key){
       if(this.busy||this.pending)return;this.toggleTime();this.app.onsiteDirty=this.dirty();
@@ -89,7 +92,7 @@
         const value=await this.api('save_draft',{expected_modified:this.run.modified,form_kind:this.kind,content_json:JSON.stringify(raw),request_id:request.id,draft_revision:request.revision});
         if(!this.active())return false;
         this.current=value.current_draft;if(!value.is_current){this.note('原保存请求已找到，但服务器已有其他版本。请先核对当前草稿；本页输入保留。',true);return false;}
-        this.baseline=raw;this.memory.delete(this.key);this.app.onsiteDirty=false;this.note('本人草稿 V'+this.current.revision+' 已保存 · '+this.current.recorded_at+'；未完成治疗、签署或计费。');this.pendingSave=null;
+        this.baseline=raw;this.memory.delete(this.key);this.app.onsiteDirty=false;this.showErrors([]);this.app.title.textContent=this.kind==='Interrupt'?'中断治疗与现场交接事实':'实际结束执行量与患者反应';this.card.root.querySelector('h3').textContent='实际结束登记';this.note('本人草稿 V'+this.current.revision+' 已保存 · '+this.current.recorded_at+'；未完成治疗、签署或计费。');this.pendingSave=null;
         if(after)after();return true;
       }catch(error){
         if(this.active()){this.note(this.app.C.errorMessage(error)+' 本页内容保留，草稿保存尚未确认。',true);this.status.append(this.button('核对服务器草稿',()=>this.checkDraft()));}return false;
