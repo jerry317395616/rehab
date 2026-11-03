@@ -66,7 +66,7 @@
       if(patient && patient!==this.patient_filter.get()){
         if(!await this.canLeave())return;
         await this.patient_filter.control.set_value(patient);this.scope='visible';this.scopeControl.input.value=this.scope;this.view='all';this.viewControl.input.value='all';
-        if(!options.task){this.selected_task='';this.task_data=null;++this.taskRequest;this.empty();}
+        if(!options.task){this.selected_task='';this.task_data=null;++this.taskRequest;this.markSection('tasks');this.empty();}
       }
       await this.loadQueue();
       if(options.task)await this.loadTask(options.task);
@@ -259,7 +259,7 @@
           this.task_data.task.modified=result.task.modified;this.task_data.task.status=result.task.status;this.task_data.task.assessed_at=result.task.assessed_at;
           const states=this.workspace.querySelector('.aw-task-states');if(states?.firstChild)states.replaceChild(this.C.badge(result.task.status),states.firstChild);
           this.savedRevision=revision;this.dirty=this.revision!==revision;this.autosavePaused=false;
-          if(submit){const next={...this.task_data,...result};this.render(next);this.taskNotice.replaceChildren(this.C.notice('评估已在系统内归档，评分与结论已冻结。CA尚未接入。'));await this.loadQueue();}
+          if(submit){const next={...this.task_data,...result};this.view='results';this.viewControl.input.value=this.view;this.render(next);this.taskNotice.replaceChildren(this.C.notice('评估已在系统内归档，评分与结论已冻结。CA尚未接入。'));await this.loadQueue();}
           else{this.savedLabel.textContent=this.dirty?'已保存部分修改，仍有新输入':`已保存 ${String(result.task.modified).slice(11,19)}（医院时间）`;this.taskNotice.replaceChildren();await this.loadQueue();}
           return true;
         }catch(e){if(token===this.taskRequest){this.autosavePaused=true;this.conflict=e?.exc_type==='TimestampMismatchError'||e?.responseJSON?.exc_type==='TimestampMismatchError';this.savedLabel.textContent='保存未成功 · 输入已保留';const message=this.C.notice(this.C.errorMessage(e),true);message.append(this.button('重新读取服务器版本',async()=>{if(await this.canLeave()){this.dirty=false;await this.loadTask(name,true);}}));this.taskNotice.replaceChildren(message);}return false;}
@@ -320,7 +320,7 @@
         if(args.care_setting!=='Outpatient'&&!args.inpatient_record)throw Error('请选择患者当前的住院记录。');
         const fingerprint=JSON.stringify(args);if(a.request?.fingerprint!==fingerprint)a.request={fingerprint,id:crypto.randomUUID()};args.request_id=a.request.id;a.submitting=true;dialog.get_primary_btn().prop('disabled',true);a.controls=[...a.body.querySelectorAll('button,input,textarea,select')].map(e=>[e,e.disabled]);for(const[e]of a.controls)e.disabled=true;a.notice.replaceChildren(this.C.notice('正在创建评估任务…'));
         const result=await this.call('assign',args);a.dirty=false;a.closing=true;dialog.hide();frappe.show_alert({message:`已安排 ${result.tasks.length} 项评估${result.reused?'（恢复上次结果）':''}`,indicator:'green'});
-        this.scope='visible';this.scopeControl.input.value=this.scope;this.view='pending';this.viewControl.input.value=this.view;this.searchControl.input.value='';this.stageControl.input.value='';await this.patient_filter.control.set_value(args.patient);await this.companyControl.control.set_value('');await this.departmentControl.control.set_value('');this.page_number=1;this.expandedPatient=args.patient;await this.loadQueue();
+        this.scope='visible';this.scopeControl.input.value=this.scope;this.view='pending';this.viewControl.input.value=this.view;this.selected_task='';this.task_data=null;++this.taskRequest;this.root.classList.remove('aw-mobile-detail');this.markSection('tasks');this.empty();this.searchControl.input.value='';this.stageControl.input.value='';await this.patient_filter.control.set_value(args.patient);await this.companyControl.control.set_value('');await this.departmentControl.control.set_value('');this.page_number=1;this.expandedPatient=args.patient;await this.loadQueue();
       }catch(e){a.notice.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}finally{a.submitting=false;for(const[e,disabled]of a.controls||[])e.disabled=disabled;a.controls=[];dialog.get_primary_btn().prop('disabled',false);}
     }
   }
