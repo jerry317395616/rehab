@@ -4,7 +4,8 @@ Facts must be assembled from permission-checked native records by a server colle
 This module has no HTTP endpoint, database writes, arbitrary expressions or authorization.
 """
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, InvalidOperation, localcontext, Context
+from decimal import Decimal, InvalidOperation, localcontext, Context,ROUND_HALF_UP
+from fractions import Fraction
 from functools import wraps
 import json
 import re
@@ -53,6 +54,22 @@ def number(value, positive=False):
     s=format(value,'f')
     return s.rstrip('0').rstrip('.') if '.' in s else s
 
+
+def time_decimal(value):
+    """Clinical time permits microsecond/minute quotients; money stays at8dp."""
+    if isinstance(value,(bool,float)) or not isinstance(value,(str,int,Decimal)):raise ValueError('实际分钟须使用明确的十进制时间值。')
+    try:
+        result=Decimal(value)
+        if not result.is_finite() or result<0 or result>Decimal('1000000000000') or result.as_tuple().exponent < -60:raise ValueError()
+        return result
+    except (InvalidOperation,ValueError):raise ValueError('实际分钟无效或超过可表示时间精度。') from None
+
+def time_fraction(value):
+    value=time_decimal(value)
+    if value.normalize().as_tuple().exponent>=-8:return Fraction(value)
+    micros=value*60000000;rounded=micros.quantize(Decimal(1),rounding=ROUND_HALF_UP)
+    if abs(micros-rounded)>Decimal('0.031'):raise ValueError('实际分钟与微秒级时间来源不一致。')
+    return Fraction(int(rounded),60000000)
 
 def exact_arithmetic(fn):
     @wraps(fn)
@@ -241,7 +258,7 @@ def event(value):
     result={k:text(value[k],k) for k in ('id','therapy_type','item_code')}
     if value['care_setting'] not in SETTINGS:raise ValueError('服务场景无效。')
     result.update(care_setting=value['care_setting'],department=text(value['department'],'实际科室'),service_at=instant(value['service_at']),posting_at=instant(value['posting_at']) if value['posting_at'] is not None else None,planned=boolean(value['planned']),currency=text(value['currency'],'实际币种',3,True) if value['currency'] is not None else None)
-    for k in ('sessions','minutes','quantity','amount'):result[k]=decimal(value[k]) if value[k] is not None else None
+    for k in ('sessions','minutes','quantity','amount'):result[k]=(time_decimal(value[k]) if k=='minutes' else decimal(value[k])) if value[k] is not None else None
     if not isinstance(value['actors'],dict) or not set(value['actors'])<=set(ROLES):raise ValueError('资质来源岗位无效。')
     actors={}
     for role,a in value['actors'].items():
@@ -283,7 +300,7 @@ def evaluate(policy,facts):
             c=mapping(e)
             if c is None:return None
             n=e[{'Session':'sessions','Minute':'minutes','InvoiceQuantity':'quantity'}[c['unit_basis']]]
-            return None if n is None or n<=0 else n*decimal(c['units_per_basis'],True)
+            return None if n is None or n<=0 else (time_fraction(n) if c['unit_basis']=='Minute' else Fraction(n))*Fraction(decimal(c['units_per_basis'],True))
         for e in current:
             c=mapping(e)
             if not c:unknown('当前治疗与收费项目没有本版本标准编码映射。','catalog',e['id'])
@@ -328,8 +345,9 @@ def evaluate(policy,facts):
                             if any(x is None for x in amounts):issue='实际数量或金额来源不足，不能使用默认值。'
                             elif kind=='max_amount' and any(x['currency']!=p['currency'] for x in eligible):issue='原生金额币种不一致，不能自行折算。'
                             else:
-                                total=sum(amounts,Decimal(0));failed=total>decimal(p['maximum'],True)
-                                values.update(observed=format(total.normalize(),'f'),maximum=p['maximum'])
+                                total=sum(amounts,Fraction(0) if kind=='max_units' else Decimal(0));failed=total>decimal(p['maximum'],True)
+                                display=Decimal(total.numerator)/Decimal(total.denominator) if isinstance(total,Fraction) else total
+                                values.update(observed=format(display.normalize(),'f'),maximum=p['maximum'])
                 if issue:unknown(issue,r['key'],e['id'])
                 else:finding(r['key'],e['id'],'Risk' if failed else 'Pass',r['title']+('：触发已配置条件。' if failed else '：本次未触发已配置条件。'),severity=r['severity'],**values)
     except (ValueError,TypeError,KeyError,OverflowError) as exc:unknown(str(exc) if isinstance(exc,ValueError) else '实际来源结构无效，不能判定通过。')

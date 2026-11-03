@@ -1,7 +1,9 @@
 """Explicit service, intent and posting measures; never infer clinical permission."""
 from datetime import datetime
 from decimal import Decimal
+from fractions import Fraction
 from rehab.insurance_rules import normalize_policy,obj,instant,day,decimal,boolean,strings,SETTINGS,STAGES,ROLES,in_period,exact_arithmetic
+from rehab.insurance_rules import time_decimal,time_fraction
 from rehab.insurance_ledger_rules import signed
 from rehab.patient_portal_rules import text,digest
 
@@ -9,6 +11,7 @@ FACT_SCHEMA='rehab-insurance-facts-v2'
 EVENT_FIELDS=('id','occurrence','domain','therapy_type','item_code','care_setting','department','service_at','service_precision','ends_at','posting_date','planned','sessions','minutes','quantity','quantity_uom','net_amount','insurance_amount','currency','direction','order_sessions','actors')
 
 
+@exact_arithmetic
 def event(v,current=False):
     obj(v,EVENT_FIELDS);r={k:text(v[k],k) for k in ('id','occurrence','therapy_type','item_code','department')}
     if v['domain'] not in ('Order','Service','Charge') or v['care_setting'] not in SETTINGS:raise ValueError('服务或财务来源类型、场景不明确。')
@@ -16,7 +19,7 @@ def event(v,current=False):
     if v['service_precision'] not in ('Date','Exact'):raise ValueError('须保留原始服务时间精度。')
     r['service_precision']=v['service_precision'];r['service_at']=day(v['service_at']) if v['service_precision']=='Date' else instant(v['service_at']);r['ends_at']=instant(v['ends_at']) if v['ends_at'] else None
     r['posting_date']=day(v['posting_date']) if v['posting_date'] else None
-    for k in ('sessions','minutes','order_sessions'):r[k]=decimal(v[k]) if v[k] is not None else None
+    for k in ('sessions','minutes','order_sessions'):r[k]=(time_decimal(v[k]) if k=='minutes' else decimal(v[k])) if v[k] is not None else None
     for k in ('quantity','net_amount','insurance_amount'):r[k]=signed(v[k]) if v[k] is not None else None
     for k in ('quantity_uom','currency','direction'):r[k]=text(v[k],k,140,True) if v[k] is not None else None
     r['actors']={}
@@ -28,7 +31,9 @@ def event(v,current=False):
     elif r['domain']=='Service':
         if r['service_precision']!='Exact' or not r['ends_at'] or r['ends_at']<=r['service_at'] or r['sessions']!=1 or r['minutes'] is None or r['minutes']<=0:raise ValueError('实际或拟执行服务须明确唯一发生次数及完整时段。')
         delta=r['ends_at']-r['service_at']
-        if Decimal(delta.days*86400000000+delta.seconds*1000000+delta.microseconds)!=r['minutes']*60000000:raise ValueError('服务开始、结束和实际分钟数须一致。')
+        micros=Decimal(delta.days*86400000000+delta.seconds*1000000+delta.microseconds)
+        if abs(micros-r['minutes']*60000000)>Decimal('0.031'):raise ValueError('服务开始、结束和实际分钟数须一致。')
+        r['minutes']=micros/60000000
     else:
         if r['service_precision']!='Exact' or not r['ends_at'] or r['ends_at']<=r['service_at']:raise ValueError('计费须关联明确的原实际治疗时段。')
         if r['planned'] or not r['posting_date'] or not r['currency'] or not r['quantity_uom'] or r['quantity'] is None or r['net_amount'] is None or r['insurance_amount'] is None:raise ValueError('计费必须有原生实际明细、币种、单位及过账日。')
@@ -174,7 +179,7 @@ def evaluate_v2(policy,facts,target_ids=None):
                                 present={k[0] for k,v in amounts.items() if v>0}
                             failed=len(present)>=2 if q['mode']=='AnyPair' else entries<=present
                         else:
-                            total=Decimal(0)
+                            total=Fraction(0) if kind=='max_units' else Decimal(0)
                             for x in eligible:
                                 mc=mapping(x)
                                 if kind=='max_amount':
@@ -184,12 +189,14 @@ def evaluate_v2(policy,facts,target_ids=None):
                                 elif mc['unit_basis']=='InvoiceQuantity':
                                     if x['domain']!='Charge' or x['quantity_uom']!=mc['source_uom']:issue='原生计费数量或计量单位与本版明确依据不一致。';continue
                                     if q['financial_basis']=='GrossDebits' and x['direction']=='Credit':continue
-                                    total+=x['quantity']*decimal(mc['units_per_basis'],True)
+                                    total+=Fraction(x['quantity'])*Fraction(decimal(mc['units_per_basis'],True))
                                 else:
                                     quantity=x['sessions'] if mc['unit_basis']=='Session' else x['minutes']
                                     if x['domain']!='Service' or quantity is None:issue='治疗次数或实际分钟数来源不足。';continue
-                                    total+=quantity*decimal(mc['units_per_basis'],True)
-                            failed=total>decimal(q['maximum'],True);values=dict(observed=str(total.normalize()),maximum=q['maximum'])
+                                    total+=(time_fraction(quantity) if mc['unit_basis']=='Minute' else Fraction(quantity))*Fraction(decimal(mc['units_per_basis'],True))
+                            failed=total>decimal(q['maximum'],True)
+                            display=Decimal(total.numerator)/Decimal(total.denominator) if isinstance(total,Fraction) else total
+                            values=dict(observed=str(display.normalize()),maximum=q['maximum'])
                 if issue:unknown(issue,r['key'],e['id'])
                 else:add(r['key'],e['id'],'Risk' if failed else 'Pass',r['title']+('：触发明确配置的条件。' if failed else '：本次未触发配置条件。'),r['severity'],**values)
     except (ValueError,TypeError,KeyError,OverflowError) as ex:unknown(str(ex) if isinstance(ex,ValueError) else '实际规则事实结构无效，不能按默认值判定通过。')

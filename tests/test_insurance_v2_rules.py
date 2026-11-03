@@ -40,6 +40,18 @@ def combination(presence='PerformedServices',**changes):
 class ExplicitMeasures(unittest.TestCase):
     def result(self,p=None,f=None):return evaluate(p or policy(),f or facts())
     def observed(self,r):return r['findings'][-1]['observed']
+    def test_microsecond_minutes_use_timestamps_and_exact_aggregate_comparison(self):
+        p=policy(basis='Minute');p['rules'][0]['params']['maximum']='2'
+        rows=[service(str(i),start=f'2026-10-25 10:0{i}:00',minutes=0.666666667) for i in range(3)]
+        r=self.result(p,facts([rows[-1]],rows[:-1]));self.assertEqual(r['status'],'Pass');self.assertEqual(self.observed(r),'2')
+        rows[-1]=service('2',start='2026-10-25 10:02:00',minutes=0.666666683)
+        self.assertEqual(self.result(p,facts([rows[-1]],rows[:-1]))['status'],'Blocked')
+    def test_native_precision9_is_allowed_but_wrong_time_and_financial_precision_are_not(self):
+        s=service(minutes=5.616666667);p=policy(basis='Minute');p['rules'][0]['params']['maximum']='6'
+        self.assertEqual(self.result(p,facts([s]))['status'],'Pass')
+        s['minutes']='5.6166666';self.assertEqual(self.result(p,facts([s]))['status'],'Blocked')
+        from rehab.insurance_rules import decimal
+        with self.assertRaises(ValueError):decimal('0.000000001')
     def test_v2_normalizes_without_changing_input(self):
         p=policy();before=copy.deepcopy(p);self.assertEqual(normalize_policy(p),p);self.assertEqual(p,before)
     def test_every_new_basis_is_required(self):

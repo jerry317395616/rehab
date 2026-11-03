@@ -127,7 +127,7 @@ def assemble(context,records):
         start=None;end=None;minutes=None
         try:
             from rehab.execution_history_rules import native_interval
-            start,end=native_interval(r);minutes=decimal(r['duration'],True)
+            start,end=native_interval(r);minutes=Decimal(str(r['duration']))
             if end>clock:raise ValueError('已提交治疗的实际结束时间晚于本次采集时刻。')
             ip=admissions.get(o.get('inpatient_record'))
             if ip and (not ip.get('admitted_datetime') or start<datetime.fromisoformat(ip['admitted_datetime']) or ip.get('discharge_datetime') and end>datetime.fromisoformat(ip['discharge_datetime'])):raise ValueError('实际治疗时间超出原生住院范围。')
