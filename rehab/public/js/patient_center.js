@@ -37,6 +37,7 @@
    const changed=area!==this.area;if(changed){this.area=area;this.care_setting='';this.page_number=1;this.view=area==='section-discharged'?'history':'current';this.focus.input.value=this.view==='history'?'history':'';this.tab=area==='section-courses'?'episodes':'overview';}
    const patient=(area?route[2]:route[1])||frappe.route_options?.patient||this.selected_patient;
    if(frappe.route_options?.patient)delete frappe.route_options.patient;
+   if(frappe.route_options?.rehab_list_patient===patient){this.pending_history_encounter=frappe.route_options.rehab_list_encounter||'all';delete frappe.route_options.rehab_list_patient;delete frappe.route_options.rehab_list_encounter;}
    const routeTab=area?route[3]:route[2],tab=TABS.some(t=>t[0]===routeTab)?routeTab:this.tab;
    if(this.local_tab_change&&patient===this.selected_patient&&this.data){this.local_tab_change=false;this.tab=tab;this.renderTabs();await this.renderTab();return;}
    this.local_tab_change=false;this.loadList();

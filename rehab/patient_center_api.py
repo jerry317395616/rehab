@@ -181,6 +181,10 @@ def grouped_counts(dt, patients, filters):
 
 @frappe.whitelist()
 def get_queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to='',care_setting='',sort_by='name',therapist='',therapy_type=''):
+    return _queue(**locals())
+
+
+def _queue(search='',view='all',company='',department='',page=1,ended_from='',ended_to='',ended_reason='',ended_therapist='',discharged_from='',discharged_to='',care_setting='',sort_by='name',therapist='',therapy_type='',page_size=PAGE_SIZE):
     access();page=_page(page);search=_text(search,'检索词');company=_text(company,'机构',140);department=_text(department,'科室',140)
     therapist=_text(therapist,'在治治疗师',140);therapy_type=_text(therapy_type,'治疗项目',140)
     sort_by=sort_by or 'name'
@@ -240,7 +244,7 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
                 if bed['state']=='current' and bed.get('bed_name'):
                     keys[r.name]=(natural(admission.medical_department),natural(bed['bed_name']))
         visible.sort(key=lambda r:(r.name not in keys,keys.get(r.name,'' if sort_by!='bed' else ()),str(r.patient_name or '').casefold(),r.name))
-    total=len(visible);rows=visible[(page-1)*PAGE_SIZE:page*PAGE_SIZE]
+    total=len(visible);rows=visible[(page-1)*page_size:page*page_size]
     names=[r.name for r in rows];day=nowdate()
     if names and view in ('current','mine','today','assessment'):
         from rehab.discharge_queue import current_counts
@@ -258,11 +262,11 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
         row['history_encounter']=history.get(row.name)
         matches=care_matches.get(row.name,[])
         available_keys=set()
-        if care_setting and len(matches)==1:
+        if len(matches)==1:
             options,_=encounter_context(frappe.get_doc('Patient',row.name),'all')
             available_keys={item['key'] for item in options}
         row['care_encounter']=matches[0] if len(matches)==1 and matches[0] in available_keys else None
-        row['care_needs_selection']=bool(care_setting and not row['care_encounter'])
+        row['care_needs_selection']=bool(view in ('current','mine','today','assessment','discharge_pending') and not row['care_encounter'])
         row['admission']=None
         if row.get('inpatient_record') and allowed('Inpatient Record',IP_FIELDS):
             records=visible_rows('Inpatient Record',{'name':row.inpatient_record,'patient':row.name},fields=['company','medical_department','status'])
@@ -270,7 +274,7 @@ def get_queue(search='',view='all',company='',department='',page=1,ended_from=''
                 record=records[0];bed=current_admission(row.name,record.company,record.name)
                 row['admission']=dict(name=record.name,department=record.medical_department,status=record.status,bed=bed.get('bed_name') if bed['state']=='current' else None)
         row.pop('inpatient_record',None)
-    return dict(patients=rows,total=total,page=page,page_size=PAGE_SIZE,has_more=page*PAGE_SIZE<total,date=day)
+    return dict(patients=rows,total=total,page=page,page_size=page_size,has_more=page*page_size<total,date=day)
 
 
 def encounter_context(person, selection='current'):

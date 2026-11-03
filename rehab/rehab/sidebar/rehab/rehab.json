@@ -26,36 +26,27 @@
   },
   {
    "type": "Link",
-   "label": "科室工作台（待完善）",
+   "label": "科室工作台",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "layout-dashboard",
    "child": 1,
    "is_default_module": 1,
-   "route": "g01-02"
+   "route": "v3-01-02"
   },
   {
    "type": "Link",
-   "label": "消息中心（待完善）",
+   "label": "消息中心",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "layout-dashboard",
    "child": 1,
    "is_default_module": 1,
-   "route": "g01-03"
-  },
-  {
-   "type": "Link",
-   "label": "康复业务总览",
-   "link_type": "Workspace",
-   "link_to": "Rehab Overview",
-   "icon": "chart-no-axes-combined",
-   "is_default_module": 1,
-   "child": 1
+   "route": "v3-01-03"
   },
   {
    "type": "Section Break",
-   "label": "患者与档案",
+   "label": "患者中心",
    "icon": "users",
    "collapsible": 1,
    "indent": 1,
@@ -63,7 +54,16 @@
   },
   {
    "type": "Link",
-   "label": "康复患者档案",
+   "label": "患者列表",
+   "link_type": "Page",
+   "link_to": "rehab-patient-list",
+   "icon": "users",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
+   "label": "全景档案",
    "link_type": "Page",
    "link_to": "rehab-patients",
    "icon": "users",
@@ -71,19 +71,21 @@
    "is_default_module": 1
   },
   {
-   "type": "Section Break",
-   "label": "早期筛查与转介",
-   "icon": "scan-heart",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 0
+   "type": "Link",
+   "label": "疗程管理",
+   "link_type": "Page",
+   "link_to": "rehab-patients",
+   "icon": "users",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "section-courses"
   },
   {
    "type": "Link",
-   "label": "康复风险筛查",
+   "label": "风险筛查",
    "link_type": "Page",
    "link_to": "rehab-screening",
-   "icon": "scan-heart",
+   "icon": "users",
    "child": 1,
    "is_default_module": 1
   },
@@ -92,23 +94,13 @@
    "label": "临床转介",
    "link_type": "Page",
    "link_to": "rehab-referrals",
-   "icon": "scan-heart",
+   "icon": "users",
    "child": 1,
    "is_default_module": 1
   },
   {
-   "type": "Link",
-   "label": "筛查规则",
-   "link_type": "Page",
-   "link_to": "rehab-screening",
-   "icon": "scan-heart",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "rules"
-  },
-  {
    "type": "Section Break",
-   "label": "康复评估",
+   "label": "评估与诊疗",
    "icon": "clipboard-list",
    "collapsible": 1,
    "indent": 1,
@@ -117,15 +109,6 @@
   {
    "type": "Link",
    "label": "康复评估",
-   "link_type": "Page",
-   "link_to": "rehab-assessments",
-   "icon": "clipboard-check",
-   "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "type": "Link",
-   "label": "评估任务",
    "link_type": "Page",
    "link_to": "rehab-assessments",
    "icon": "clipboard-list",
@@ -135,17 +118,7 @@
   },
   {
    "type": "Link",
-   "label": "评估实施",
-   "link_type": "Page",
-   "link_to": "rehab-assessments",
-   "icon": "clipboard-list",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "menu-implementation"
-  },
-  {
-   "type": "Link",
-   "label": "评估结果",
+   "label": "评估报告",
    "link_type": "Page",
    "link_to": "rehab-assessments",
    "icon": "clipboard-list",
@@ -155,612 +128,225 @@
   },
   {
    "type": "Link",
-   "label": "老年综合评估",
+   "label": "目标与方案",
    "link_type": "Page",
-   "link_to": "rehab-geriatric-assessment",
+   "link_to": "rehab-menu-guide",
    "icon": "clipboard-list",
    "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "type": "Link",
-   "label": "量表管理",
-   "link_type": "Page",
-   "link_to": "rehab-assessment-library",
-   "icon": "clipboard-list",
-   "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "label": "康复评估任务",
-   "type": "Link",
-   "link_type": "DocType",
-   "link_to": "Rehab Assessment Task",
-   "child": 1,
    "is_default_module": 1,
-   "icon": "clipboard-list"
-  },
-  {
-   "type": "Link",
-   "label": "患者评估",
-   "link_type": "DocType",
-   "link_to": "Patient Assessment",
-   "child": 1,
-   "icon": "clipboard-list"
-  },
-  {
-   "label": "评估快捷话术",
-   "type": "Link",
-   "link_type": "DocType",
-   "link_to": "Rehab Assessment Phrase",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "clipboard-list"
-  },
-  {
-   "type": "Link",
-   "label": "评估量表模板",
-   "link_type": "DocType",
-   "link_to": "Patient Assessment Template",
-   "child": 1,
-   "icon": "clipboard-list"
-  },
-  {
-   "type": "Link",
-   "label": "评估参数",
-   "link_type": "DocType",
-   "link_to": "Patient Assessment Parameter",
-   "child": 1,
-   "icon": "clipboard-list"
-  },
-  {
-   "type": "Section Break",
-   "label": "康复方案与临床路径",
-   "icon": "route",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "康复目标（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g05-01"
-  },
-  {
-   "type": "Link",
-   "label": "治疗方案（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g05-02"
-  },
-  {
-   "type": "Link",
-   "label": "治疗组套（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g05-03"
-  },
-  {
-   "type": "Link",
-   "label": "临床路径（未启用）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g05-04"
-  },
-  {
-   "type": "Link",
-   "label": "多学科协作（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g05-05"
-  },
-  {
-   "label": "疗程与节点评估",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-courses",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "route"
-  },
-  {
-   "label": "方案推荐与合并医嘱",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-protocols",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "route"
-  },
-  {
-   "type": "Link",
-   "label": "治疗计划",
-   "link_type": "DocType",
-   "link_to": "Therapy Plan",
-   "child": 1,
-   "icon": "calendar"
-  },
-  {
-   "type": "Link",
-   "label": "疗程方案模板",
-   "link_type": "DocType",
-   "link_to": "Therapy Plan Template",
-   "child": 1,
-   "icon": "route"
-  },
-  {
-   "type": "Section Break",
-   "label": "康复医嘱",
-   "icon": "notebook-pen",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "医嘱开立（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g06-01"
-  },
-  {
-   "type": "Link",
-   "label": "医嘱确认（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g06-02"
+   "route": "v3-03-03"
   },
   {
    "type": "Link",
    "label": "医嘱管理",
-   "link_type": "DocType",
-   "link_to": "Rehab Order",
-   "icon": "notebook-pen",
-   "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "type": "Link",
-   "label": "医嘱输出与同步（待完善）",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "clipboard-list",
    "child": 1,
    "is_default_module": 1,
-   "route": "g06-04"
+   "route": "v3-03-04"
   },
   {
    "type": "Link",
-   "label": "服务申请",
-   "link_type": "DocType",
-   "link_to": "Service Request",
+   "label": "临床路径",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "clipboard-list",
    "child": 1,
-   "icon": "notebook-pen"
+   "is_default_module": 1,
+   "route": "v3-03-05"
+  },
+  {
+   "type": "Link",
+   "label": "多学科协作",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "clipboard-list",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-03-06"
   },
   {
    "type": "Section Break",
-   "label": "排程与资源调度",
-   "icon": "calendar-clock",
+   "label": "治疗管理",
+   "icon": "activity",
    "collapsible": 1,
    "indent": 1,
-   "keep_closed": 1
+   "keep_closed": 0
   },
   {
    "type": "Link",
    "label": "治疗排程",
    "link_type": "Page",
    "link_to": "rehab-schedule",
-   "icon": "calendar-clock",
-   "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "type": "Link",
-   "label": "排程看板（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g07-02"
-  },
-  {
-   "type": "Link",
-   "label": "调整与异常（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g07-03"
-  },
-  {
-   "type": "Link",
-   "label": "排程规则（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g07-04"
-  },
-  {
-   "label": "智能排程方案",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-optimizer",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "label": "跨医嘱频次规则",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-scheduling-limits",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "label": "分区资源大屏",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-resource-board",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "type": "Link",
-   "label": "排程场地与设备",
-   "link_type": "DocType",
-   "link_to": "Rehab Resource",
-   "child": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "type": "Link",
-   "label": "治疗区域配置",
-   "link_type": "DocType",
-   "link_to": "Rehab Treatment Area",
-   "child": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "type": "Link",
-   "label": "专用大屏授权",
-   "link_type": "DocType",
-   "link_to": "Rehab Display Scope",
-   "child": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "type": "Link",
-   "label": "治疗师资质与班次",
-   "link_type": "DocType",
-   "link_to": "Rehab Staff Shift",
-   "child": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "type": "Link",
-   "label": "治疗预约",
-   "link_type": "DocType",
-   "link_to": "Patient Appointment",
-   "child": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "type": "Link",
-   "label": "治疗场地",
-   "link_type": "DocType",
-   "link_to": "Healthcare Service Unit",
-   "child": 1,
-   "icon": "calendar-clock"
-  },
-  {
-   "type": "Section Break",
-   "label": "签到与候诊",
-   "icon": "qr-code",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "患者签到（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g08-01"
-  },
-  {
-   "type": "Link",
-   "label": "候诊与叫号（待建设）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g08-02"
-  },
-  {
-   "type": "Link",
-   "label": "身份核验（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g08-03"
-  },
-  {
-   "label": "就诊签到与服务评价",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-service-experience",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "qr-code"
-  },
-  {
-   "label": "现场签到终端",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-checkin-stations",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "qr-code"
-  },
-  {
-   "type": "Section Break",
-   "label": "治疗执行",
    "icon": "activity",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "我的治疗任务（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g09-01"
-  },
-  {
-   "type": "Link",
-   "label": "治疗记录（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g09-02"
-  },
-  {
-   "type": "Link",
-   "label": "任务交接（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g09-03"
-  },
-  {
-   "type": "Link",
-   "label": "执行查询（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g09-04"
-  },
-  {
-   "type": "Link",
-   "label": "治疗记录",
-   "link_type": "DocType",
-   "link_to": "Therapy Session",
-   "child": 1,
-   "icon": "activity"
-  },
-  {
-   "type": "Link",
-   "label": "康复治疗任务",
-   "link_type": "DocType",
-   "link_to": "Rehab Treatment Task",
-   "child": 1,
-   "icon": "activity"
-  },
-  {
-   "type": "Section Break",
-   "label": "中医康复",
-   "icon": "leaf",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "中医项目（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g10-01"
-  },
-  {
-   "type": "Link",
-   "label": "中医治疗记录",
-   "link_type": "Page",
-   "link_to": "rehab-care",
-   "icon": "leaf",
    "child": 1,
    "is_default_module": 1
   },
   {
    "type": "Link",
-   "label": "中医疗效（待完善）",
+   "label": "签到候诊",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "activity",
    "child": 1,
    "is_default_module": 1,
-   "route": "g10-03"
+   "route": "v3-04-02"
   },
   {
    "type": "Link",
-   "label": "中医基础配置（待完善）",
+   "label": "治疗工作站",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "activity",
    "child": 1,
    "is_default_module": 1,
-   "route": "g10-04"
+   "route": "v3-04-03"
   },
   {
    "type": "Link",
-   "label": "临床专项表单",
-   "link_type": "DocType",
-   "link_to": "Rehab Clinical Template",
-   "child": 1,
-   "icon": "leaf"
-  },
-  {
-   "type": "Link",
-   "label": "中医技术分类",
-   "link_type": "DocType",
-   "link_to": "Rehab TCM Category",
-   "child": 1,
-   "icon": "leaf"
-  },
-  {
-   "type": "Link",
-   "label": "经络与穴位字典",
-   "link_type": "DocType",
-   "link_to": "Rehab Acupoint",
-   "child": 1,
-   "icon": "leaf"
-  },
-  {
-   "type": "Link",
-   "label": "穴位字典临床核验",
-   "link_type": "Page",
-   "link_to": "rehab-acupoint-review",
-   "child": 1,
-   "icon": "leaf"
-  },
-  {
-   "type": "Link",
-   "label": "专项执行记录",
-   "link_type": "DocType",
-   "link_to": "Rehab Clinical Record",
-   "child": 1,
-   "icon": "leaf"
-  },
-  {
-   "type": "Section Break",
-   "label": "康复护理",
-   "icon": "heart-pulse",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "护理医嘱（待完善）",
+   "label": "交接与异常",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "activity",
    "child": 1,
    "is_default_module": 1,
-   "route": "g11-01"
+   "route": "v3-04-04"
   },
   {
    "type": "Link",
-   "label": "护理协同",
+   "label": "护理工作站",
    "link_type": "Page",
    "link_to": "rehab-nursing",
+   "icon": "activity",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
+   "label": "执行记录",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "activity",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-04-06"
+  },
+  {
+   "type": "Section Break",
+   "label": "专科与科研",
+   "icon": "stethoscope",
+   "collapsible": 1,
+   "indent": 1,
+   "keep_closed": 1
+  },
+  {
+   "type": "Link",
+   "label": "中医工作站",
+   "link_type": "Page",
+   "link_to": "rehab-care",
+   "icon": "stethoscope",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
+   "label": "运动与作业治疗",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "stethoscope",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-05-02"
+  },
+  {
+   "type": "Link",
+   "label": "言语与吞咽康复",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "stethoscope",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-05-03"
+  },
+  {
+   "type": "Link",
+   "label": "老年综合评估",
+   "link_type": "Page",
+   "link_to": "rehab-geriatric-assessment",
+   "icon": "stethoscope",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
+   "label": "VR认知训练",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "stethoscope",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-05-05"
+  },
+  {
+   "type": "Link",
+   "label": "脑机接口与科研",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "stethoscope",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-05-06"
+  },
+  {
+   "type": "Section Break",
+   "label": "患者服务",
+   "icon": "heart-pulse",
+   "collapsible": 1,
+   "indent": 1,
+   "keep_closed": 1
+  },
+  {
+   "type": "Link",
+   "label": "随访管理",
+   "link_type": "Page",
+   "link_to": "rehab-followups",
    "icon": "heart-pulse",
    "child": 1,
    "is_default_module": 1
   },
   {
    "type": "Link",
-   "label": "护理工作量（待完善）",
+   "label": "家庭训练",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "heart-pulse",
    "child": 1,
    "is_default_module": 1,
-   "route": "g11-03"
+   "route": "v3-06-02"
   },
   {
    "type": "Link",
-   "label": "护理任务",
-   "link_type": "DocType",
-   "link_to": "Nursing Task",
+   "label": "宣教管理",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "heart-pulse",
    "child": 1,
-   "icon": "heart-pulse"
+   "is_default_module": 1,
+   "route": "v3-06-03"
   },
   {
    "type": "Link",
-   "label": "用药申请",
-   "link_type": "DocType",
-   "link_to": "Medication Request",
+   "label": "服务与授权",
+   "link_type": "Page",
+   "link_to": "rehab-patient-services",
+   "icon": "heart-pulse",
    "child": 1,
-   "icon": "heart-pulse"
-  },
-  {
-   "type": "Link",
-   "label": "康复护理任务",
-   "link_type": "DocType",
-   "link_to": "Rehab Nursing Task",
-   "child": 1,
-   "icon": "heart-pulse"
-  },
-  {
-   "type": "Link",
-   "label": "护理清单模板",
-   "link_type": "DocType",
-   "link_to": "Nursing Checklist Template",
-   "child": 1,
-   "icon": "heart-pulse"
+   "is_default_module": 1
   },
   {
    "type": "Section Break",
-   "label": "康复文书与签署",
+   "label": "文书与质控",
    "icon": "file-text",
    "collapsible": 1,
    "indent": 1,
@@ -768,46 +354,57 @@
   },
   {
    "type": "Link",
-   "label": "康复文书（待完善）",
+   "label": "文书中心",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "file-text",
    "child": 1,
    "is_default_module": 1,
-   "route": "g12-01"
+   "route": "v3-07-01"
   },
   {
    "type": "Link",
-   "label": "电子签署（待完善）",
+   "label": "签署与归档",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "file-text",
    "child": 1,
    "is_default_module": 1,
-   "route": "g12-02"
+   "route": "v3-07-02"
   },
   {
    "type": "Link",
-   "label": "归档与调阅（待完善）",
+   "label": "质控工作台",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "file-text",
    "child": 1,
    "is_default_module": 1,
-   "route": "g12-03"
+   "route": "v3-07-03"
   },
   {
-   "label": "知情同意与多方签署",
    "type": "Link",
+   "label": "问题整改",
    "link_type": "Page",
-   "link_to": "rehab-consents",
+   "link_to": "rehab-menu-guide",
+   "icon": "file-text",
    "child": 1,
    "is_default_module": 1,
-   "icon": "file-text"
+   "route": "v3-07-04"
+  },
+  {
+   "type": "Link",
+   "label": "指标与规则",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "file-text",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-07-05"
   },
   {
    "type": "Section Break",
-   "label": "收费与医保",
+   "label": "费用与医保",
    "icon": "wallet",
    "collapsible": 1,
    "indent": 1,
@@ -815,245 +412,95 @@
   },
   {
    "type": "Link",
-   "label": "收费目录（待完善）",
+   "label": "计费工作台",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "wallet",
    "child": 1,
    "is_default_module": 1,
-   "route": "g13-01"
+   "route": "v3-08-01"
   },
   {
    "type": "Link",
-   "label": "治疗计费（待完善）",
+   "label": "对账与退费",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "wallet",
    "child": 1,
    "is_default_module": 1,
-   "route": "g13-02"
+   "route": "v3-08-02"
   },
   {
    "type": "Link",
-   "label": "医保规则（待完善）",
+   "label": "收费目录",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "wallet",
    "child": 1,
    "is_default_module": 1,
-   "route": "g13-03"
+   "route": "v3-08-03"
   },
   {
    "type": "Link",
-   "label": "对账与退费（待完善）",
+   "label": "医保规则",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "wallet",
    "child": 1,
    "is_default_module": 1,
-   "route": "g13-04"
-  },
-  {
-   "label": "医保目录与资质核验",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-insurance",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "wallet"
-  },
-  {
-   "label": "医保适用与患者分类",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-insurance-cases",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "wallet"
-  },
-  {
-   "label": "医保证据审计",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-insurance-audit",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "wallet"
-  },
-  {
-   "type": "Link",
-   "label": "治疗收费",
-   "link_type": "DocType",
-   "link_to": "Sales Invoice",
-   "child": 1,
-   "icon": "wallet"
-  },
-  {
-   "type": "Link",
-   "label": "收付款记录",
-   "link_type": "DocType",
-   "link_to": "Payment Entry",
-   "child": 1,
-   "icon": "wallet"
+   "route": "v3-08-04"
   },
   {
    "type": "Section Break",
-   "label": "质控与诊疗安全",
-   "icon": "shield-check",
+   "label": "科室运营",
+   "icon": "chart-column",
    "collapsible": 1,
    "indent": 1,
    "keep_closed": 1
   },
   {
    "type": "Link",
-   "label": "质控工作台（待完善）",
+   "label": "运营分析",
    "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g14-01"
-  },
-  {
-   "type": "Link",
-   "label": "质控检查（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g14-02"
-  },
-  {
-   "type": "Link",
-   "label": "问题整改（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g14-03"
-  },
-  {
-   "type": "Link",
-   "label": "质控配置与报表（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g14-04"
-  },
-  {
-   "label": "预警中心",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-alerts",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "shield-check"
-  },
-  {
-   "label": "统计与质控",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-analysis",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "shield-check"
-  },
-  {
-   "label": "质控病例证据",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-quality-cases",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "shield-check"
-  },
-  {
-   "label": "质控取数与资源",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-quality-data",
-   "child": 1,
-   "is_default_module": 1,
-   "icon": "shield-check"
-  },
-  {
-   "type": "Section Break",
-   "label": "患者服务与随访",
-   "icon": "house",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "患者服务",
-   "link_type": "Page",
-   "link_to": "rehab-patient-services",
-   "icon": "house",
+   "link_to": "rehab-analytics",
+   "icon": "chart-column",
    "child": 1,
    "is_default_module": 1
   },
   {
    "type": "Link",
-   "label": "家庭训练（待完善）",
+   "label": "工作量与绩效",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "chart-column",
    "child": 1,
    "is_default_module": 1,
-   "route": "g15-02"
+   "route": "v3-09-02"
   },
   {
    "type": "Link",
-   "label": "随访管理",
-   "link_type": "Page",
-   "link_to": "rehab-followups",
-   "icon": "house",
-   "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "type": "Link",
-   "label": "随访异常（待完善）",
+   "label": "报表中心",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "chart-column",
    "child": 1,
    "is_default_module": 1,
-   "route": "g15-04"
+   "route": "v3-09-03"
   },
   {
    "type": "Link",
-   "label": "随访计划档案",
-   "link_type": "DocType",
-   "link_to": "Rehab Followup Plan",
+   "label": "学科运营",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "chart-column",
    "child": 1,
-   "icon": "house"
-  },
-  {
-   "type": "Link",
-   "label": "实际随访记录",
-   "link_type": "DocType",
-   "link_to": "Rehab Followup Record",
-   "child": 1,
-   "icon": "house"
-  },
-  {
-   "type": "Link",
-   "label": "随访规则与内容模板",
-   "link_type": "DocType",
-   "link_to": "Rehab Followup Template",
-   "child": 1,
-   "icon": "house"
+   "is_default_module": 1,
+   "route": "v3-09-04"
   },
   {
    "type": "Section Break",
-   "label": "设备与物联",
-   "icon": "stethoscope",
+   "label": "设备管理",
+   "icon": "monitor",
    "collapsible": 1,
    "indent": 1,
    "keep_closed": 1
@@ -1063,111 +510,56 @@
    "label": "设备台账",
    "link_type": "Page",
    "link_to": "rehab-equipment",
-   "icon": "stethoscope",
+   "icon": "monitor",
    "child": 1,
    "is_default_module": 1
   },
   {
    "type": "Link",
-   "label": "设备运维（待完善）",
+   "label": "设备运维",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "monitor",
    "child": 1,
    "is_default_module": 1,
-   "route": "g16-02"
+   "route": "v3-10-02"
   },
   {
    "type": "Link",
-   "label": "设备接入（未启用）",
+   "label": "设备接入",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
+   "icon": "monitor",
    "child": 1,
    "is_default_module": 1,
-   "route": "g16-03"
-  },
-  {
-   "type": "Link",
-   "label": "设备统计（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g16-04"
+   "route": "v3-10-03"
   },
   {
    "type": "Section Break",
-   "label": "专科训练与科研",
-   "icon": "dumbbell",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "运动与作业治疗（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g17-01"
-  },
-  {
-   "type": "Link",
-   "label": "言语与吞咽康复（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g17-02"
-  },
-  {
-   "type": "Link",
-   "label": "VR认知训练（未启用）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g17-03"
-  },
-  {
-   "type": "Link",
-   "label": "脑机接口与科研（未启用）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g17-04"
-  },
-  {
-   "type": "Link",
-   "label": "运动训练动作",
-   "link_type": "DocType",
-   "link_to": "Exercise Type",
-   "child": 1,
-   "icon": "dumbbell"
-  },
-  {
-   "type": "Link",
-   "label": "训练难度",
-   "link_type": "DocType",
-   "link_to": "Exercise Difficulty Level",
-   "child": 1,
-   "icon": "dumbbell"
-  },
-  {
-   "type": "Section Break",
-   "label": "知识库与宣教",
+   "label": "知识与模板",
    "icon": "book-open",
    "collapsible": 1,
    "indent": 1,
    "keep_closed": 1
+  },
+  {
+   "type": "Link",
+   "label": "量表管理",
+   "link_type": "Page",
+   "link_to": "rehab-assessment-library",
+   "icon": "book-open",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
+   "label": "诊疗模板",
+   "link_type": "Page",
+   "link_to": "rehab-menu-guide",
+   "icon": "book-open",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-11-02"
   },
   {
    "type": "Link",
@@ -1180,112 +572,12 @@
   },
   {
    "type": "Link",
-   "label": "患者宣教（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g18-02"
-  },
-  {
-   "type": "Link",
    "label": "AI辅助",
    "link_type": "Page",
    "link_to": "rehab-assistant",
    "icon": "book-open",
    "child": 1,
    "is_default_module": 1
-  },
-  {
-   "type": "Section Break",
-   "label": "统计与科室运营",
-   "icon": "chart-column",
-   "collapsible": 1,
-   "indent": 1,
-   "keep_closed": 1
-  },
-  {
-   "type": "Link",
-   "label": "运营驾驶舱",
-   "link_type": "Page",
-   "link_to": "rehab-analytics",
-   "icon": "chart-column",
-   "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "type": "Link",
-   "label": "工作量与绩效（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g19-02"
-  },
-  {
-   "type": "Link",
-   "label": "报表中心（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g19-03"
-  },
-  {
-   "type": "Link",
-   "label": "学科运营（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-guide",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g19-04"
-  },
-  {
-   "label": "患者接诊与康复服务",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-patient-activity",
-   "icon": "chart-column",
-   "child": 1,
-   "is_default_module": 1
-  },
-  {
-   "label": "学科运营",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-discipline",
-   "is_default_module": 1,
-   "child": 1,
-   "icon": "chart-column"
-  },
-  {
-   "label": "直播课程管理",
-   "type": "Link",
-   "link_type": "Page",
-   "link_to": "rehab-live-center",
-   "is_default_module": 1,
-   "child": 1,
-   "icon": "chart-column"
-  },
-  {
-   "type": "Link",
-   "label": "患者康复进展",
-   "link_type": "Page",
-   "link_to": "patient-progress",
-   "child": 1,
-   "icon": "chart-column"
-  },
-  {
-   "type": "Link",
-   "label": "计划与完成次数对比",
-   "link_type": "Report",
-   "link_to": "Planned vs Actual Therapy Session",
-   "child": 1,
-   "icon": "chart-column"
   },
   {
    "type": "Section Break",
@@ -1297,217 +589,73 @@
   },
   {
    "type": "Link",
-   "label": "组织与人员（待完善）",
+   "label": "组织与人员",
    "link_type": "Page",
    "link_to": "rehab-menu-admin",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g20-01"
-  },
-  {
-   "type": "Link",
-   "label": "角色与权限（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-admin",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g20-02"
-  },
-  {
-   "type": "Link",
-   "label": "基础字典（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-admin",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g20-03"
-  },
-  {
-   "type": "Link",
-   "label": "接口与数据（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-admin",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g20-04"
-  },
-  {
-   "type": "Link",
-   "label": "安全与审计（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-admin",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g20-05"
-  },
-  {
-   "type": "Link",
-   "label": "运维与升级（待完善）",
-   "link_type": "Page",
-   "link_to": "rehab-menu-admin",
-   "icon": "circle-alert",
-   "child": 1,
-   "is_default_module": 1,
-   "route": "g20-06"
-  },
-  {
-   "type": "Link",
-   "label": "患者档案",
-   "link_type": "DocType",
-   "link_to": "Patient",
-   "child": 1,
-   "icon": "users"
-  },
-  {
-   "type": "Link",
-   "label": "患者接诊",
-   "link_type": "DocType",
-   "link_to": "Patient Encounter",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "生命体征",
-   "link_type": "DocType",
-   "link_to": "Vital Signs",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "临床记录",
-   "link_type": "DocType",
-   "link_to": "Clinical Note",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "患者病历",
-   "link_type": "Page",
-   "link_to": "patient_history",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "医疗记录",
-   "link_type": "DocType",
-   "link_to": "Patient Medical Record",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "治疗组与成员",
-   "link_type": "DocType",
-   "link_to": "Rehab Therapy Team",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "医务人员",
-   "link_type": "DocType",
-   "link_to": "Healthcare Practitioner",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "人员排班",
-   "link_type": "DocType",
-   "link_to": "Practitioner Schedule",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "人员可用时段",
-   "link_type": "DocType",
-   "link_to": "Practitioner Availability",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "治疗项目",
-   "link_type": "DocType",
-   "link_to": "Therapy Type",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "身体部位",
-   "link_type": "DocType",
-   "link_to": "Body Part",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "病历展示设置",
-   "link_type": "DocType",
-   "link_to": "Patient History Settings",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "医疗科室",
-   "link_type": "DocType",
-   "link_to": "Medical Department",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "预约类型",
-   "link_type": "DocType",
-   "link_to": "Appointment Type",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "场地类型",
-   "link_type": "DocType",
-   "link_to": "Healthcare Service Unit Type",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "医疗设置",
-   "link_type": "DocType",
-   "link_to": "Healthcare Settings",
-   "child": 1,
-   "icon": "settings"
-  },
-  {
-   "type": "Link",
-   "label": "医嘱事件",
-   "link_type": "DocType",
-   "link_to": "Rehab Order Event",
-   "child": 1,
-   "icon": "history",
-   "is_default_module": 1
-  },
-  {
-   "type": "Link",
-   "label": "康复设置",
-   "link_type": "DocType",
-   "link_to": "Rehab Settings",
-   "child": 1,
    "icon": "settings",
-   "is_default_module": 1
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-12-01"
+  },
+  {
+   "type": "Link",
+   "label": "角色与权限",
+   "link_type": "Page",
+   "link_to": "rehab-menu-admin",
+   "icon": "settings",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-12-02"
+  },
+  {
+   "type": "Link",
+   "label": "基础字典",
+   "link_type": "Page",
+   "link_to": "rehab-menu-admin",
+   "icon": "settings",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-12-03"
+  },
+  {
+   "type": "Link",
+   "label": "流程与排程规则",
+   "link_type": "Page",
+   "link_to": "rehab-menu-admin",
+   "icon": "settings",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-12-04"
+  },
+  {
+   "type": "Link",
+   "label": "接口与数据",
+   "link_type": "Page",
+   "link_to": "rehab-menu-admin",
+   "icon": "settings",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-12-05"
+  },
+  {
+   "type": "Link",
+   "label": "安全与审计",
+   "link_type": "Page",
+   "link_to": "rehab-menu-admin",
+   "icon": "settings",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-12-06"
+  },
+  {
+   "type": "Link",
+   "label": "运行维护",
+   "link_type": "Page",
+   "link_to": "rehab-menu-admin",
+   "icon": "settings",
+   "child": 1,
+   "is_default_module": 1,
+   "route": "v3-12-07"
   }
  ]
 }
