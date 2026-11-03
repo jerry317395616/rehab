@@ -176,6 +176,11 @@ def finish(name,expected_modified,amount,unit,result,reaction,request_id,interru
     _version(run,expected_modified)
     if run.status!='Running':frappe.throw('本次执行已经结束或中断。')
     prepared=assert_prepared(run,draft_revision,request_id,payload)
+    if prepared and time_mode=='Now':
+        # The first server-confirmed submission fixes the proposed physical
+        # stop. Retrying after a lost response must not lengthen the dose.
+        try:end,_=end_time(get_datetime(run.actual_start),now,'Recorded',str(prepared.recorded_at),'原现场确认时间')
+        except ValueError as error:frappe.throw(str(error))
     notices=[];messages=list(getattr(frappe.local,'message_log',[]) or [])
     try:onsite._clinical(task,order)
     except (frappe.ValidationError,frappe.PermissionError) as error:notices.append(str(error))

@@ -29,7 +29,7 @@
       }
       const grid=E('div','rv-grid');
       grid.append(U.field('实际开始',{value:String(this.run.actual_start),readonly:true}).root);
-      const definitions=[['time_mode','结束登记方式','text',[{value:'Now',label:'现场结束：提交时取院内当前时间'},{value:'Recorded',label:'补录实际结束：填写真实时间和说明'}]],['actual_end','实际结束','datetime-local'],['entry_reason','补录说明','textarea'],['amount','实际完成量','number'],['unit','实际量单位','text',[{value:'',label:'请选择实际量单位'},...(this.state.units||[]).map(x=>({value:x,label:x}))]],['result',this.kind==='Interrupt'?'中断经过、处置及待交接事项':'本次实际执行结果','textarea'],['reaction','患者反应','textarea']];
+      const definitions=[['time_mode','结束登记方式','text',[{value:'Now',label:'现场结束：首次确认时取院内当前时间'},{value:'Recorded',label:'补录实际结束：填写真实时间和说明'}]],['actual_end','实际结束','datetime-local'],['entry_reason','补录说明','textarea'],['amount','实际完成量','number'],['unit','实际量单位','text',[{value:'',label:'请选择实际量单位'},...(this.state.units||[]).map(x=>({value:x,label:x}))]],['result',this.kind==='Interrupt'?'中断经过、处置及待交接事项':'本次实际执行结果','textarea'],['reaction','患者反应','textarea']];
       for(const [key,label,type,options] of definitions){
         const f=U.field(label,{type,options});this.fields[key]=f;f.input.dataset.endField=key;
         if(['result','reaction','entry_reason'].includes(key))f.root.classList.add('rv-wide');
@@ -138,7 +138,7 @@
       this.state.execution=this.run;const layout=this.card.root.parentElement;layout.classList.add('rv-execution-recovery');if(this.app.executionAside)this.app.executionAside.hidden=true;
       this.card.root.querySelector('h3').textContent='原提交请求';this.card.body.replaceChildren();this.status=E('div','rv-execution-draft-status');this.card.body.append(this.status);
       this.recoveryBanner?.remove();const notice=U.notice(saved?'已找到原提交结果。沿用原执行流水，不产生第二份治疗或费用。':'本次提交结果尚未确认。请先查询原请求，保留原业务标识和录入内容。',!saved);if(saved)notice.classList.add('rv-notice-success');this.recoveryBanner=notice;layout.parentElement.insertBefore(notice,layout);
-      this.card.body.append(U.pairs([['任务',this.data.task.name],['执行流水',this.run.name],['请求标识',this.pending?.id||draft?.submission_id||'请从本人原请求核对'],['最近确认草稿',draft?'V'+draft.revision+' · '+draft.recorded_at:'尚未确认'],['当前查询结果',saved?'原执行记录已保存':({Prepared:'尚未发现结束保存，可沿用原请求重试',Superseded:'原待提交版本已被明确取消或替代',Conflict:'本任务已有其他已保存执行，请核对'})[result?.status]||'尚未确认成功'],['有效执行记录数',saved?'1 份':'不推测成功']]));
+      this.card.body.append(U.pairs([['任务',this.data.task.name],['执行流水',this.run.name],['请求标识',this.pending?.id||draft?.submission_id||'请从本人原请求核对'],['原确认结束时间',draft?.proposed_end||this.run.actual_end||'尚未确认'],['最近确认草稿',draft?'V'+draft.revision+' · '+draft.recorded_at:'尚未确认'],['当前查询结果',saved?'原执行记录已保存':({Prepared:'尚未发现结束保存，可沿用原请求重试',Superseded:'原待提交版本已被明确取消或替代',Conflict:'本任务已有其他已保存执行，请核对'})[result?.status]||'尚未确认成功'],['有效执行记录数',saved?'1 份':'不推测成功']]));
       this.links?.root.remove();const links=U.card('关联去重结果'),wrap=E('div','rv-table-wrap'),table=E('table','rv-table'),head=E('thead'),tr=E('tr'),body=E('tbody');
       for(const label of ['对象','标识','现状','说明'])tr.append(E('th','',label));head.append(tr);table.append(head,body);
       for(const values of [['实际执行',this.run.name,({Running:'进行中',Ended:'实际结束已登记',Interrupted:'已中断'})[this.run.status],'沿用原流水'],['临床文书',this.data.task.therapy_session||'未关联原生治疗记录','提交与归档另行核对','本次登记不自动生成已提交文书'],['治疗师签名与患者确认','按原文书分别关联','分别核对','不以提交成功代替本人签署或确认'],['收费请求','未由本次登记创建','独立核对原费用状态','不重建或重复发送收费']]){const row=E('tr');for(const value of values)row.append(E('td','',value));body.append(row);}
@@ -170,7 +170,8 @@
       d.body.append(this.U.notice('将先核对原执行。若尚未保存结束，取消当前待提交版本并返回修改；已保存的实际执行不能撤回。'));
       d.actions.append(this.button('继续核对',d.finish),this.button('确认取消并修改',async()=>{
         d.setBusy(true);try{const value=await this.api('discard_draft',{expected_modified:this.run.modified,draft_revision:this.current.name,request_id:crypto.randomUUID()});
-          const raw=this.current.content;this.memory.set(this.run.name+':'+(this.current.form_kind||this.kind),{raw,actor:this.run.actor,based_on:this.run.modified,revision:value.current_draft.name});this.pending=null;this.baseline=this.read();this.app.onsiteDirty=false;d.finish();await this.app.open(this.data.task.name,this.current.form_kind==='Interrupt'?'interrupt':'end');
+          const raw={...this.current.content};if(raw.time_mode==='Now'&&this.current.proposed_end){raw.time_mode='Recorded';raw.actual_end=String(this.current.proposed_end).replace(' ','T');raw.entry_reason='';}
+          this.memory.set(this.run.name+':'+(this.current.form_kind||this.kind),{raw,actor:this.run.actor,based_on:this.run.modified,revision:value.current_draft.name});this.pending=null;this.baseline=this.read();this.app.onsiteDirty=false;d.finish();await this.app.open(this.data.task.name,this.current.form_kind==='Interrupt'?'interrupt':'end');
         }catch(error){d.body.append(this.U.notice(this.app.C.errorMessage(error)+' 请查询是否已有原执行结果。',true));d.setBusy(false);}
       },true));
     }

@@ -21,7 +21,8 @@ def public(row,run):
     if not row:return None
     raw=checked(bind,row,run)
     return dict(name=row.name,execution=run.name,status=row.status,form_kind=row.form_kind,revision=row.revision,recorded_at=row.recorded_at,
-        based_on=row.based_on,content=raw,submission_id=row.submission_id if row.status in ('Prepared','Consumed') else None)
+        based_on=row.based_on,content=raw,submission_id=row.submission_id if row.status in ('Prepared','Consumed') else None,
+        proposed_end=run.actual_end if row.status=='Consumed' else (row.recorded_at if raw['time_mode']=='Now' else raw['actual_end']) if row.status=='Prepared' else None)
 
 
 def own(run,task):
