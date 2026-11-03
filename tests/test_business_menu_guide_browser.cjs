@@ -6,5 +6,6 @@ const src=p=>fs.readFileSync(p,'utf8');
  for(const file of ['rehab/public/js/clinical.js','rehab/public/js/menu_catalog.js','rehab/public/js/menu_guide.js'])await p.addScriptTag({content:src(file)});
  await p.evaluate(()=>{window.view=new RehabMenuGuide(document.getElementById('root'));view.show();});await p.getByRole('heading',{name:'治疗方案'}).waitFor();assert((await p.locator('body').innerText()).includes('完整功能尚未'));await p.getByRole('button',{name:'治疗计划'}).click();assert.deepEqual(await p.evaluate(()=>target),['List','Therapy Plan']);
  await p.evaluate(()=>{route=['rehab-menu-guide','g17-03'];view.show();});await p.getByRole('heading',{name:'VR认知训练'}).waitFor();assert((await p.locator('body').innerText()).includes('按医院采购'));assert.equal(await p.locator('button').count(),0);
+ await p.evaluate(()=>{route=['rehab-menu-admin','g20-02'];view.show();});await p.getByRole('heading',{name:'角色与权限'}).waitFor();await p.getByRole('button',{name:'用户权限'}).click();assert.deepEqual(await p.evaluate(()=>target),['List','User Permission']);
  await p.evaluate(()=>{route=['rehab-menu-guide','invalid'];view.show();});assert((await p.locator('body').innerText()).includes('没有找到该功能入口'));assert.deepEqual(errors,[]);await p.close();console.log('BUSINESS_MENU_GUIDE_UI_PASS',width);
  }}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

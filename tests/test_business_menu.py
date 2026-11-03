@@ -14,8 +14,9 @@ class BusinessMenuTest(unittest.TestCase):
         keys=[(x.get('link_type'),x.get('link_to'),x.get('route','')) for x in links]
         self.assertEqual(len(keys),len(set(keys)))
         entries={x['key']:x for group in catalog for x in group['items']}
-        guides=[x for x in links if x.get('link_to')=='rehab-menu-guide']
+        guides=[x for x in links if x.get('link_to') in ('rehab-menu-guide','rehab-menu-admin')]
         self.assertEqual({x['route'] for x in guides},{k for k,v in entries.items() if v['status']!='available'})
+        self.assertTrue(all((x['link_to']=='rehab-menu-admin')==x['route'].startswith('g20-') for x in guides))
         self.assertTrue(all(('待完善' in x['label'] or '待建设' in x['label'] or '未启用' in x['label']) for x in guides))
         for guide in guides:
             item=entries[guide['route']]
