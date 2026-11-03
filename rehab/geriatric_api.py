@@ -1,7 +1,7 @@
 """Encounter-scoped, permission-checked geriatric assessment records."""
 import json
 import frappe
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import now_datetime
 from rehab import assessment_api as A
 from rehab.assessment_rules import digest
 from rehab.geriatric_models import operation
@@ -25,6 +25,8 @@ def can_finalize(): return frappe.session.user=='Administrator' or 'Rehab Physic
 
 def source(patient, encounter, company=None):
     access(); doc=visit(patient,encounter,expected_company=company)
+    time_fields={'status','admitted_datetime','discharge_datetime'} if encounter.startswith('ip:') else {'encounter_date'}
+    if not fields_allowed(doc.doctype,time_fields):frappe.throw('无权核对本次就诊时间范围。',frappe.PermissionError)
     if not fields_allowed('Patient',{'patient_name'}) or not A._visible_link('Medical Department',doc.medical_department):
         frappe.throw('无权读取患者身份或就诊科室。',frappe.PermissionError)
     person=readable_document('Patient',patient)
@@ -121,7 +123,9 @@ def update(name,expected_modified,value,finalize=False):
     if final and not can_finalize():frappe.throw('须由康复医师确认并归档。',frappe.PermissionError)
     if isinstance(value,str):value=checked(json.loads,value)
     value=checked(normalize,value,final)
-    if value['assessed_at'] and get_datetime(value['assessed_at'])>now_datetime():frappe.throw('实际评估时间不能晚于当前医院时间。')
+    from rehab.assessment_context import validate_time
+    validate_time(frappe._dict(assessed_at=value['assessed_at'],inpatient_record=doc.encounter_key[3:] if doc.encounter_key.startswith('ip:') else None,
+        patient_encounter=doc.encounter_key[3:] if doc.encounter_key.startswith('pe:') else None),require=final)
     refs=references(value,doc.patient,doc.encounter_key,doc.company)
     doc.content_json=json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'));doc.content_digest=digest(value)
     if final:doc.status='Final';doc.finalized_by=frappe.session.user;doc.finalized_at=now_datetime()
