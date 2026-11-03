@@ -2,7 +2,7 @@
  "doctype": "Page",
  "name": "rehab-assessments",
  "page_name": "rehab-assessments",
- "title": "康复评估工作台",
+ "title": "康复评估",
  "module": "Rehab",
  "standard": "Yes",
  "roles": [

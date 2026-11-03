@@ -6,10 +6,10 @@
       this.C = window.rehab_clinical; this.wrapper = wrapper;
       this.reportUI=new window.RehabAssessmentReports(this);this.historyUI=new window.RehabAssessmentHistory(this);
       wrapper.classList.add('assessment-workbench-page');
-      this.page = frappe.ui.make_app_page({parent: wrapper, title: '康复评估工作台', single_column: true});
+      this.page = frappe.ui.make_app_page({parent: wrapper, title: '康复评估', single_column: true});
       this.root = this.C.el('div', 'rehab-clinical aw'); this.page.body.append(this.root);
       this.queueRequest = 0; this.taskRequest = 0; this.historyRequest = 0; this.expandRequest = 0;
-      this.page_number = 1; this.view = 'pending'; this.selected_task = ''; this.expandedPatient = '';
+      this.page_number = 1; this.view = 'pending'; this.section='tasks'; this.selected_task = ''; this.expandedPatient = '';
       this.revision = 0; this.savedRevision = 0; this.dirty = false; this.pending = false;
       this.scope = frappe.user_roles.some(r => ['Rehab Manager','Rehab Physician','Rehab Auditor','System Manager'].includes(r)) ? 'visible' : 'mine';
       this.build(); this.page.add_inner_button('量表与逐项评分规则',()=>frappe.set_route('rehab-assessment-library')); this.page.set_secondary_action('刷新', () => this.refresh(), 'refresh');
@@ -18,7 +18,7 @@
         if (!frappe.get_route().includes('rehab-assessments')) {
           this.reportUI.closeAll();this.historyUI.close();
           clearTimeout(this.autosaveTimer);
-          if (this.dirty) frappe.show_alert({message: '评估还有未保存修改，请返回评估工作台继续保存。', indicator: 'orange'}, 8);
+          if (this.dirty) frappe.show_alert({message: '评估还有未保存修改，请返回康复评估继续保存。', indicator: 'orange'}, 8);
         }
       });
     }
@@ -27,9 +27,11 @@
     call(method, args={}) { return this.C.api(API+method, args); }
     build() {
       const top = this.el('div','aw-topbar'), copy = this.el('div');
-      copy.append(this.el('strong','','评估任务'), this.dateLabel=this.el('span','aw-muted'));
+      copy.append(this.el('strong','','康复评估'), this.el('span','aw-intro','从任务派工到评估归档，围绕本次就诊完成工作。'), this.dateLabel=this.el('span','aw-muted'));
       this.assignButton = this.button('＋ 安排评估', () => this.openAssignment(), true); this.assignButton.hidden=true;
       top.append(copy,this.assignButton); this.root.append(top);
+      this.sectionNav=this.el('nav','aw-section-nav');this.sectionNav.setAttribute('aria-label','康复评估业务环节');this.sectionButtons={};
+      for(const [key,label,description] of [['tasks','评估任务','查看待办与安排评估'],['implementation','评估实施','填写量表和临床结论'],['results','评估结果','查询归档和历史对比']]){const b=this.button('',()=>this.switchSection(key));b.className='aw-section-button';b.append(this.el('strong','',label),this.el('span','',description));this.sectionButtons[key]=b;this.sectionNav.append(b);}this.root.append(this.sectionNav);this.markSection('tasks');
       this.chips = this.el('div','aw-chips'); this.chips.setAttribute('aria-label','评估待办类别'); this.chipButtons={};
       for (const [key,label] of [['pending','全部待办'],['today','今日到期'],['progress','评估中'],['overdue','逾期'],['completed','今日归档']]) {
         const b=this.button('',()=>this.changeView(key)); b.className='aw-chip'; b.dataset.view=key;
@@ -38,7 +40,7 @@
       }
       this.root.append(this.chips);const shell=this.el('div','aw-shell');
       this.sidebar=this.el('aside','aw-queue');const filters=this.el('form','aw-filters');
-      const head=this.el('div','aw-queue-head');head.append(this.el('h3','','患者待办'),this.patientTotal=this.el('span','aw-count','—')); filters.append(head);
+      const head=this.el('div','aw-queue-head');head.append(this.queueTitle=this.el('h3','','患者待办'),this.patientTotal=this.el('span','aw-count','—')); filters.append(head);
       this.scopeControl=this.C.field('任务范围',{options:[{value:'mine',label:'我的评估'},{value:'dispatched',label:'我派工的'},{value:'visible',label:'全部可见任务'}],value:this.scope});
       this.scopeControl.input.addEventListener('change',()=>{this.scope=this.scopeControl.input.value;this.search();});
       this.searchControl=this.C.field('患者、量表或任务检索',{placeholder:'姓名、拼音、首字母或编号'});
@@ -48,7 +50,7 @@
       this.patient_filter=this.C.linkField('限定患者','Patient');
       this.stageControl=this.C.field('评估阶段',{options:[{value:'',label:'全部阶段'},...['Initial','Interim','Final'].map(value=>({value,label:this.C.label(value)}))]});
       this.companyControl=this.C.linkField('机构','Company');this.departmentControl=this.C.linkField('科室','Medical Department');
-      this.viewControl=this.C.field('记录类别',{options:[{value:'pending',label:'待完成'},{value:'today',label:'今日到期'},{value:'progress',label:'评估中'},{value:'overdue',label:'逾期'},{value:'completed',label:'今日归档'},{value:'all',label:'全部记录（含历史）'}],value:this.view});
+      this.viewControl=this.C.field('记录类别',{options:[{value:'pending',label:'待完成'},{value:'today',label:'今日到期'},{value:'progress',label:'评估中'},{value:'overdue',label:'逾期'},{value:'completed',label:'今日归档'},{value:'results',label:'全部已归档结果'},{value:'all',label:'全部记录（含历史）'}],value:this.view});
       this.viewControl.input.addEventListener('change',()=>this.changeView(this.viewControl.input.value));
       extra.append(this.patient_filter.wrap,this.stageControl.wrap,this.companyControl.wrap,this.departmentControl.wrap,this.viewControl.wrap,this.button('重置筛选',()=>this.resetFilters()));
       filters.append(extra);filters.addEventListener('submit',e=>{e.preventDefault();this.search();});
@@ -72,12 +74,14 @@
       else if(this.dirty && !this.autosavePaused)this.scheduleSave();
     }
     empty() {
-      const node=this.el('div','aw-empty');node.append(this.el('div','aw-empty-symbol','＋'),this.el('h3','','选择患者，开始评估'),this.el('p','','从左侧待办中选择患者和量表。患者身份、填写进度和保存状态会持续显示。'));
+      const result=this.section==='results',node=this.el('div','aw-empty');node.append(this.el('div','aw-empty-symbol',result?'✓':'＋'),this.el('h3','',result?'选择患者，查看评估结果':'选择患者，开始评估'),this.el('p','',result?'从左侧选择患者和已归档量表，查看评分、结论、历史趋势及报告。':'从左侧待办中选择患者和量表。患者身份、填写进度和保存状态会持续显示。'));
       this.workspace.replaceChildren(node);
     }
+    markSection(section){this.section=section;for(const [key,b] of Object.entries(this.sectionButtons||{}))b.setAttribute('aria-current',key===section?'page':'false');if(this.queueTitle)this.queueTitle.textContent=section==='results'?'归档患者':'患者待办';}
+    async switchSection(section){if(section==='implementation'&&this.task_data&&this.task_data.task.status!=='Completed'){this.markSection(section);this.root.classList.add('aw-mobile-detail');return;}await this.changeView(section==='results'?'results':'pending',section);}
     filters() {return {search:this.searchControl.input.value.trim(),view:this.view,scope:this.scope,patient:this.patient_filter.get(),company:this.companyControl.get(),department:this.departmentControl.get(),stage:this.stageControl.input.value};}
-    async resetFilters(){await Promise.all([this.patient_filter.control.set_value(''),this.companyControl.control.set_value(''),this.departmentControl.control.set_value('')]);this.searchControl.input.value='';this.stageControl.input.value='';this.view='pending';this.viewControl.input.value=this.view;await this.search();}
-    async changeView(view){this.view=view;this.viewControl.input.value=view;await this.search();}
+    async resetFilters(){await Promise.all([this.patient_filter.control.set_value(''),this.companyControl.control.set_value(''),this.departmentControl.control.set_value('')]);this.searchControl.input.value='';this.stageControl.input.value='';await this.changeView('pending');}
+    async changeView(view,section=null){if(!await this.canLeave()){this.viewControl.input.value=this.view;return;}this.reportUI.closeAll();this.historyUI.close();this.selected_task='';this.task_data=null;++this.taskRequest;this.root.classList.remove('aw-mobile-detail');this.view=view;this.viewControl.input.value=view;this.markSection(section||(['completed','results'].includes(view)?'results':'tasks'));this.empty();await this.search();}
     async search(){this.page_number=1;this.expandedPatient='';++this.expandRequest;await this.loadQueue();}
     async loadQueue() {
       const token=++this.queueRequest,args={...this.filters(),page:this.page_number};this.queryButton.disabled=true;
@@ -92,10 +96,10 @@
           const block=this.el('section','aw-patient');block.dataset.patient=row.patient;
           const b=this.button('',()=>this.expandPatient(row.patient));b.className='aw-patient-head';b.setAttribute('aria-expanded','false');
           const title=this.el('div','aw-patient-title');title.append(this.el('strong','',row.patient_name),this.el('span','aw-count',row.task_count+'项'));
-          const date=this.el('span',row.first_due<d.date&&this.view!=='completed'&&this.view!=='all'?'aw-overdue':'aw-muted',`最早到期 ${row.first_due}`);
+          const isResult=this.view==='results'||this.view==='completed',date=this.el('span',row.first_due<d.date&&!isResult&&this.view!=='all'?'aw-overdue':'aw-muted',isResult?`最近归档 ${row.last_submitted||'请查看具体记录'}`:`最早到期 ${row.first_due}`);
           b.append(title,this.el('span','aw-patient-id',row.patient),date);block.append(b,this.el('div','aw-patient-tasks'));this.patientList.append(block);
         }
-        if(!d.patients.length)this.patientList.append(this.el('div','aw-list-empty','当前范围没有评估任务。可调整待办类别或任务范围。'));
+        if(!d.patients.length)this.patientList.append(this.el('div','aw-list-empty',this.section==='results'?'当前授权范围没有已归档结果。可调整患者、科室或任务范围。':'当前范围没有评估任务。可调整待办类别或任务范围。'));
         this.pager.replaceChildren(this.el('span','',`共 ${d.total} 位 · 第 ${d.page} 页`));
         const prev=this.button('上一页',()=>{--this.page_number;this.expandedPatient='';this.loadQueue();}),next=this.button('下一页',()=>{++this.page_number;this.expandedPatient='';this.loadQueue();});
         prev.disabled=d.page<=1;next.disabled=!d.has_more;const actions=this.el('div');actions.append(prev,next);this.pager.append(actions);
@@ -145,7 +149,7 @@
     }
     render(d) {
       clearTimeout(this.autosaveTimer);this.task_data=d;this.dirty=false;this.revision=0;this.savedRevision=0;this.autosavePaused=false;this.conflict=false;
-      const t=d.task,p=d.identity;this.workspace.replaceChildren();
+      const t=d.task,p=d.identity;this.markSection(t.status==='Completed'?'results':'implementation');this.workspace.replaceChildren();
       const identity=this.el('header','aw-identity'),top=this.el('div','aw-identity-top');
       const back=this.button('‹ 待办',()=>this.root.classList.remove('aw-mobile-detail'));back.classList.add('aw-mobile-back');
       const name=this.el('div','aw-identity-name');name.append(this.el('h2','',p.patient_name),this.el('span','aw-demographics',`${p.sex==='Male'?'男':p.sex==='Female'?'女':p.sex||'性别未记录'} · ${p.age==null?'年龄未记录':p.age+'岁'}`));
@@ -160,6 +164,7 @@
       this.editor=this.el('div','aw-editor');this.formScroll=this.el('div','aw-form-scroll');this.formScroll.tabIndex=-1;this.support=this.el('aside','aw-support');this.support.setAttribute('aria-label','评估参考资料');
       this.progress=this.el('div','aw-progress');this.progressText=this.el('strong');this.progressBar=this.el('progress');this.progressBar.setAttribute('aria-label','评分完成进度');this.jumpButton=this.button('定位未完成',()=>this.jumpMissing());
       this.progress.append(this.progressText,this.progressBar,this.jumpButton);this.formScroll.append(this.progress);
+      if(t.status==='Completed'){const summary=this.el('section','aw-result-summary'),copy=this.el('div');copy.append(this.el('span','aw-result-label','已归档评估结果'),this.el('strong','',`${t.total_score??'—'} 分`),this.el('span','aw-muted',`实际评估 ${t.assessed_at||'未登记'} · 归档 ${t.submitted_at||'未登记'}`));const actions=this.el('div','aw-result-actions');actions.append(this.button('查看历史评估与趋势',()=>this.loadHistory()),this.button('打印评估报告',()=>this.reportUI.open({name:t.name,kind:'single',scope:'episode',metric:0})));summary.append(copy,actions);this.formScroll.append(summary);}
       const timing=this.el('section','aw-timing');this.timeField=this.C.field(`实际评估时间（${d.timezone}）`,{type:'datetime-local',value:this.localTime(t.assessed_at)});this.timeField.input.disabled=!d.capabilities.can_edit;
       this.loadedTimeDisplay=this.timeField.input.value;this.timeField.input.step='1';
       this.timeField.input.addEventListener('input',()=>this.markDirty());timing.append(this.timeField.wrap);

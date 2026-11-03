@@ -64,6 +64,7 @@ def view_filters(view):
     if view == 'overdue': return {**view_filters('pending'), 'due_date': ['<', day]}
     if view == 'progress': return {'status': 'In Progress', 'docstatus': 0}
     if view == 'completed': return {'status': 'Completed', 'docstatus': 1, 'submitted_at': ['between', [day+' 00:00:00', day+' 23:59:59.999999']]}
+    if view == 'results': return {'status': 'Completed', 'docstatus': 1}
     if view == 'all': return {}
     frappe.throw('评估待办类别无效。')
 
@@ -91,8 +92,10 @@ def get_queue(search='', view='pending', scope='visible', patient='', company=''
         rows = query([{'COUNT': 'name', 'as': 'total'}], {**base, **view_filters(key)}, search, order_by=None, limit_page_length=0)
         counts[key] = int(rows[0].total) if rows else 0
     filters = {**base, **view_filters(view)}
-    grouped = query(['patient', {'COUNT': 'name', 'as': 'task_count'}, {'MIN': 'due_date', 'as': 'first_due'}], filters,
-                    search, group_by='patient', order_by='first_due asc, patient asc',
+    group_fields = ['patient', {'COUNT': 'name', 'as': 'task_count'}, {'MIN': 'due_date', 'as': 'first_due'}]
+    if view in ('results', 'completed'): group_fields.append({'MAX': 'submitted_at', 'as': 'last_submitted'})
+    grouped = query(group_fields, filters,
+                    search, group_by='patient', order_by='last_submitted desc, patient asc' if view in ('results', 'completed') else 'first_due asc, patient asc',
                     start=(page-1)*PAGE_SIZE, limit_page_length=PAGE_SIZE)
     # Count distinct patients with a grouped subquery; COUNT API differs across Frappe versions.
     all_groups = query(['patient'], filters, search, group_by='patient', order_by=None, limit_page_length=0)
@@ -113,7 +116,7 @@ def get_tasks(patient, search='', view='pending', scope='visible', company='', d
     access(); page = page_number(page)
     filters = {**base_filters(scope, patient, company, department, stage), **view_filters(view)}
     fields = [f for f in A.LIST_FIELDS if f in QUEUE_FIELDS or f in ('name', 'modified')]
-    rows = query(fields, filters, text(search, '检索词', 100), order_by='due_date asc, name asc',
+    rows = query(fields, filters, text(search, '检索词', 100), order_by='submitted_at desc, name desc' if view in ('results', 'completed') else 'due_date asc, name asc',
                  start=(page-1)*PAGE_SIZE, limit_page_length=PAGE_SIZE+1)
     return dict(tasks=rows[:PAGE_SIZE], page=page, has_more=len(rows)>PAGE_SIZE)
 
