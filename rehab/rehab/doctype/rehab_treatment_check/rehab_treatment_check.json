@@ -35,8 +35,7 @@
    "read_only": 1,
    "reqd": 1,
    "search_index": 1,
-   "options": "Rehab Treatment Task",
-   "unique": 1
+   "options": "Rehab Treatment Task"
   },
   {
    "fieldname": "patient",
