@@ -369,7 +369,8 @@ def get_schedule_context(patient,encounter_key='',appointment='',date=None):
     pc.access()
     from rehab.schedule_workbench_api import access
     access()
-    from rehab.patient_schedule_context import resolve
+    from rehab.patient_schedule_context import resolve,task_filters
     result=resolve(patient,encounter_key,appointment,date)
     if not result:frappe.throw('请选择明确的就诊或预约。')
+    task_filters(result)
     return result

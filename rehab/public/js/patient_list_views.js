@@ -89,7 +89,7 @@
         case 'patient': return this.patientCell(row);
         case 'encounter': {
           const value = E('div', '', visit?.name || row.encounter_reference?.name || row.outpatient_source?.appointment || '请选择本次就诊');
-          if (!row.encounter_key && row.outpatient_source?.appointment) value.append(E('small','','尚未接诊 · 预约来源'));
+          if (!row.encounter_key && row.outpatient_source?.appointment) value.append(E('small','','预约来源 · 接诊待核对'));
           if (row.episode_name) value.append(E('small', '', row.episode_title || row.episode_name));
           return value;
         }
@@ -124,8 +124,9 @@
             if (['outpatient', 'bedside'].includes(owner.mode)) owner.schedule(row);
             else owner.openArchive(row);
           });
-          open.className = 'rv-link';
+          open.className = 'rv-link';open.disabled=row.schedule_available===false;open.title=row.schedule_notice||'';
           actions.append(open);
+          if(owner.mode==='outpatient'&&row.outpatient_source?.appointment){const native=button('查看预约',event=>{event.stopPropagation();frappe.set_route('Form','Patient Appointment',row.outpatient_source.appointment);});native.className='rv-link';actions.append(native);}
           if (owner.mode === 'history') {
             const follow = button('转入院后随访', event => { event.stopPropagation(); owner.followup(row); });
             follow.className = 'rv-link'; follow.disabled = !visit; actions.append(follow);

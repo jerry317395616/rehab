@@ -52,8 +52,11 @@ def patients(values):
             state='unavailable' if ap else 'none', label='预约时段未获授权' if ap else '无原生预约', starts_at=None, ends_at=None)
         project = ap.get('therapy_type') if ap else None
         if project and not _visible_link('Therapy Type', project):project = None
+        schedule_available=bool(source['encounter'] or pc.allowed('Rehab Treatment Task',{'native_appointment'}))
         rows.append(dict(name=person.name, patient_name=person.get('patient_name'), age=pc.age(person.get('dob')), sex=person.get('sex'),
             tasks={}, care_encounter='pe:' + source['encounter'] if source['encounter'] else None,
             care_needs_selection=False, history_encounter=None, encounter_unverified=not source['encounter'],
-            outpatient_source=source, appointment_status=state['label'], appointment_slot=slot, appointment_project=project))
+            outpatient_source=source, appointment_status=state['label'], appointment_slot=slot, appointment_project=project,
+            schedule_available=schedule_available,
+            schedule_notice='' if schedule_available else '接诊关联待核对；当前岗位未获授权核对预约与康复任务的关联，请先查看原始预约。'))
     return rows
