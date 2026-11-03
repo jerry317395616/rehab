@@ -60,7 +60,8 @@
       shell.append(this.sidebar,this.workspace);this.root.append(shell);this.empty();
     }
     async show() {
-      const options={...(frappe.route_options||{})},patient=this.C.patientContext('rehab-assessments');
+      const options={...(frappe.route_options||{})},route=frappe.get_route(),index=route.indexOf('rehab-assessments'),menuSections={'menu-tasks':'tasks','menu-implementation':'implementation','menu-results':'results'},section=menuSections[route[index+1]];
+      let patient;if(section){patient=options.patient||'';if(frappe.route_options)delete frappe.route_options.patient;if(!await this.canLeave()){frappe.set_route('rehab-assessments');return;}this.reportUI.closeAll();this.historyUI.close();this.selected_task='';this.task_data=null;++this.taskRequest;this.root.classList.remove('aw-mobile-detail');this.view=section==='results'?'results':'pending';this.viewControl.input.value=this.view;this.markSection(section);this.empty();}else patient=this.C.patientContext('rehab-assessments');
       if(frappe.route_options){delete frappe.route_options.task;delete frappe.route_options.assign_assessment;delete frappe.route_options.course_node_stage;if(!Object.keys(frappe.route_options).length)frappe.route_options=null;}
       if(['Initial','Interim','Final'].includes(options.course_node_stage)){this.stage=options.course_node_stage;this.stageControl.input.value=this.stage;}
       if(patient && patient!==this.patient_filter.get()){
