@@ -108,7 +108,10 @@ def task_details(row,day):
     if not (row.get('encounter_key') or appointment_only) or not pc.allowed('Rehab Treatment Task',fields):return None
     if appointment_only and not pc.allowed('Rehab Treatment Task',{'native_appointment'}):return None
     query={'patient':row['name'],'status':['!=','Cancelled'],'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']]}
-    if appointment_only:query.update(company=row['outpatient_source']['company'],native_appointment=row['outpatient_source']['appointment'])
+    if appointment_only:
+        from rehab.patient_schedule_context import task_filters
+        source=row['outpatient_source'];query.update(company=source['company'],**task_filters(dict(
+            patient=row['name'],company=source['company'],encounter_key='',appointment=source['appointment'])))
     result=[]
     from rehab.treatment_hold_rules import order_encounter
     for task in pc.visible_rows('Rehab Treatment Task',query,fields=sorted(fields),order='starts_at,name'):

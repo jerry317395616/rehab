@@ -57,4 +57,12 @@ def task_filters(context):
     if not context:return {}
     if context['encounter_key']:return {'rehab_order':['in',order_names(context) or ['__no_visible_visit_orders__']]}
     if not pc.allowed('Rehab Treatment Task',{'native_appointment'}):frappe.throw('未获授权读取任务的原生预约关联。',frappe.PermissionError)
-    return {'native_appointment':context['appointment']}
+    # The native link is protected from generic Desk filtering. Resolve only
+    # bounded identifiers after the explicit field guard; callers still query
+    # these names through normal row/document permission checks before returning
+    # any task, count, resource, or clinical fact.
+    names=frappe.get_all('Rehab Treatment Task',filters={'patient':context['patient'],
+        'company':context['company'],'native_appointment':context['appointment']},pluck='name',
+        limit_page_length=pc.MAX_CANDIDATES+1)
+    if len(names)>pc.MAX_CANDIDATES:frappe.throw('预约关联任务超过核验范围，请联系管理员核对。')
+    return {'name':['in',names or ['__no_visible_appointment_tasks__']]}
