@@ -85,6 +85,12 @@ def validate_content(content,company):
     if not _visible_link('Company',company):frappe.throw('无权读取机构。',frappe.PermissionError)
     for name in value['diagnoses']+value.get('excluded_diagnoses',[]):
         if not _visible_link('Diagnosis',name):frappe.throw('无权读取所选诊断，请先核对诊断字典权限。',frappe.PermissionError)
+    from rehab.referral_api import clinical_physician
+    for route in value.get('department_routes',[]):
+        if not _visible_link('Medical Department',route['department']) or not clinical_physician(route['recipient']):
+            frappe.throw('临床通知须指定有权读取的实际科室及启用的临床医师账号。')
+        if not _visible_link('Company',company,route['recipient']) or not _visible_link('Medical Department',route['department'],route['recipient']) or not allowed(value,route['recipient']):
+            frappe.throw('临床通知接收人须具备所选机构、科室及规则原始字段的读取权限。')
     recipient=value['recipient']
     if not staff(recipient) or not _visible_link('Company',company,recipient) or not allowed(value,recipient) or not {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse'}.intersection(frappe.get_roles(recipient)):
         frappe.throw('收件人须为已启用、可读本机构及所需原始字段的康复医护系统账号。')
@@ -334,6 +340,8 @@ def screen_admission(admission,rule):
             case.status='New';save(case,'rematch')
             event(doc,'Rematched','临床来源已变化且重新匹配，原复核保留，须再次临床核对。',case,current['source_digest'],current['source'])
         if case.status!='Assigned' or case.review_digest==current['source_digest']:
+            from rehab.screening_notice import dispatch
+            dispatch(case,doc,current)
             return case_result(case)
         if len(chain)>=MAX_CYCLES:frappe.throw('同次住院的筛查记录超过完整核对范围，请联系管理员。')
         # The completed dispatch stays immutable. A single deterministic
@@ -343,7 +351,9 @@ def screen_admission(admission,rule):
         inpatient_record=admission,recipient=doc.recipient,status='New',source_digest=current['source_digest'],source_vital=(source.get('vital') or {}).get('name'),case_key=key)),'screen')
     action='FollowupMatched' if chain else 'Matched'
     reason='已分派评估后来源变化并重新匹配，须再次临床核对；原评估保留。' if chain else '来源匹配，已进入指定医护的站内筛查收件箱。'
-    event(doc,action,reason,case,current['source_digest'],current['source']);return case_result(case)
+    event(doc,action,reason,case,current['source_digest'],current['source'])
+    from rehab.screening_notice import dispatch
+    dispatch(case,doc,current);return case_result(case)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -366,7 +376,9 @@ def case_result(case):
     if case.name not in chain:frappe.throw('筛查记录关联不完整，请联系管理员核对。')
     index=chain.index(case.name);previous=chain[index-1] if index else None
     if previous and not _visible_link(CASE,previous):previous=None
-    return dict(case={k:case.get(k) for k in CFIELDS},rule={k:doc.get(k) for k in RFIELDS},content=json.loads(doc.content_json),current=current,
+    from rehab.screening_notice import counts
+    department_notices=counts(case)
+    return dict(department_notices=department_notices,case={k:case.get(k) for k in CFIELDS},rule={k:doc.get(k) for k in RFIELDS},content=json.loads(doc.content_json),current=current,
                 previous_case=previous,
                 review_stale=case.review_digest!=current['source_digest'],can_review=reviewer() and case.status!='Assigned',
                 can_assign=can_assign() and case.status=='Confirmed' and case.review_digest==current['source_digest'] and current['active'] and current['match']['state']=='Matched')

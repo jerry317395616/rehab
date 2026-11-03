@@ -1,0 +1,125 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Screening Notice",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "screening_case",
+  "rule",
+  "patient",
+  "company",
+  "inpatient_record",
+  "department",
+  "recipient",
+  "source_vital",
+  "source_digest",
+  "state",
+  "recorded_at",
+  "notice_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "screening_case",
+   "label": "筛查记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Screening Case",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "rule",
+   "label": "规则版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Screening Rule",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "inpatient_record",
+   "label": "住院记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Inpatient Record",
+   "reqd": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "临床科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department",
+   "reqd": 1
+  },
+  {
+   "fieldname": "recipient",
+   "label": "临床通知接收人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "筛查输入摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "state",
+   "label": "站内通知状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Ready\nPermission Blocked",
+   "reqd": 1
+  },
+  {
+   "fieldname": "recorded_at",
+   "label": "建立时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "notice_key",
+   "label": "去重键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "source_vital",
+   "label": "体征来源",
+   "fieldtype": "Link",
+   "options": "Vital Signs",
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

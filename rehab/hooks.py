@@ -315,3 +315,6 @@ has_permission['Rehab Department Entry']='rehab.insurance_sources.no_generic_per
 for _referral_doctype in ('Rehab Referral','Rehab Referral Event'):
     permission_query_conditions[_referral_doctype]='rehab.insurance_sources.no_generic_query'
     has_permission[_referral_doctype]='rehab.insurance_sources.no_generic_permission'
+
+permission_query_conditions['Rehab Screening Notice']='rehab.insurance_sources.no_generic_query'
+has_permission['Rehab Screening Notice']='rehab.insurance_sources.no_generic_permission'

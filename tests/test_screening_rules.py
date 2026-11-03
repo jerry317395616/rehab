@@ -27,6 +27,13 @@ class ScreeningTests(unittest.TestCase):
         self.assertFalse(effective_on(new,'2026-12-02'))
         with self.assertRaises(ValueError):normalize(rule(valid_from='2026-12-02'))
 
+    def test_department_routes_are_explicit_and_preserve_legacy_digest(self):
+        self.assertNotIn('department_routes',normalize(rule()))
+        routes=[{'department':'内科','recipient':'doctor@example.invalid'},{'department':'外科','recipient':'other@example.invalid'}]
+        self.assertEqual(len(normalize(rule(department_routes=routes))['department_routes']),2)
+        with self.assertRaises(ValueError):normalize(rule(department_routes=[routes[0],routes[0]]))
+        with self.assertRaises(ValueError):normalize(rule(department_routes=[{'department':'内科','recipient':''}]))
+
     def test_exact_diagnosis(self):
         self.assertEqual(self.match()['state'],'Matched')
         self.assertEqual(self.match(diagnoses=['TEST AB'])['state'],'NotMatched')

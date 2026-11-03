@@ -63,13 +63,17 @@
       const exclusionRows=el('div'),excluded=[];box.body.append(el('h4','','排除诊断（可选）'),notice('已登记住院诊断命中任一排除项时，本规则不匹配；未命中不代表已排除所有禁忌，仍须临床核对。'),exclusionRows);
       const addExclusion=value=>{const row=el('div','rc-actions'),link=linkField('排除诊断项目','Diagnosis',value||'');const record={link,row};excluded.push(record);row.append(link.wrap,button('移除排除诊断',()=>{excluded.splice(excluded.indexOf(record),1);row.remove();}));exclusionRows.append(row);};
       (c.excluded_diagnoses||[]).forEach(addExclusion);box.body.append(button('增加排除诊断',()=>addExclusion()));
+      const routeRows=el('div'),departmentRoutes=[];box.body.append(el('h4','','临床科室介入通知（可选）'),notice('患者匹配时，只向对应申请科室中明确配置且有权读取原始资料的临床医师建立站内通知。未配置或权限不足不会视为已送达。'),routeRows);
+      const addRoute=(value={})=>{const row=el('div','rc-actions'),department=linkField('患者所在科室','Medical Department',value.department||''),recipient=linkField('临床通知接收医师','User',value.recipient||''),item={row,department,recipient};departmentRoutes.push(item);row.append(department.wrap,recipient.wrap,button('移除通知对象',()=>{departmentRoutes.splice(departmentRoutes.indexOf(item),1);row.remove();}));routeRows.append(row);};
+      (c.department_routes||[]).forEach(addRoute);box.body.append(button('增加科室通知对象',()=>addRoute()));
       const vitalRows=el('div'),vitals=[];box.body.append(el('h4','','生命体征条件（全部满足；留空则不使用）'),vitalRows);
       const addVital=(value={field:'pulse',minimum:null,maximum:null})=>{const row=el('div','rk-form-grid'),kind=field('体征项目',{options:opts(['temperature','pulse','respiratory_rate','bp_systolic','bp_diastolic']),value:value.field}),lo=field('体征下限',{type:'number',value:value.minimum??''}),hi=field('体征上限',{type:'number',value:value.maximum??''}),record={row,kind,lo,hi};vitals.push(record);row.append(kind.wrap,lo.wrap,hi.wrap,button('移除体征',()=>{vitals.splice(vitals.indexOf(record),1);row.remove();}));vitalRows.append(row);};
       c.vitals.forEach(addVital);box.body.append(button('增加体征条件',()=>addVital()),button('保存规则草稿',()=>this.perform(async()=>{
-        await Promise.all([...diagnoses,...excluded].map(x=>x.link.ready));const value={...c};for(const [k,f] of Object.entries(fields))value[k]=['age_min','age_max','admission_hours_max','vital_max_age_hours'].includes(k)?num(f.input):f.input.value;
+        await Promise.all([...diagnoses,...excluded].map(x=>x.link.ready).concat(departmentRoutes.flatMap(x=>[x.department.ready,x.recipient.ready])));const value={...c};for(const [k,f] of Object.entries(fields))value[k]=['age_min','age_max','admission_hours_max','vital_max_age_hours'].includes(k)?num(f.input):f.input.value;
         if(!value.valid_from&&!Object.hasOwn(c,'valid_from'))delete value.valid_from;
         value.diagnoses=diagnoses.map(x=>x.link.get());value.vitals=vitals.map(x=>({field:x.kind.input.value,minimum:num(x.lo.input),maximum:num(x.hi.input)}));value.automatic=auto.input.checked;
         if(excluded.length||Object.hasOwn(c,'excluded_diagnoses'))value.excluded_diagnoses=excluded.map(x=>x.link.get());
+        if(departmentRoutes.length||Object.hasOwn(c,'department_routes'))value.department_routes=departmentRoutes.map(x=>({department:x.department.get(),recipient:x.recipient.get()}));
         const result=d&&!copy?await call('update_rule',{name:d.name,expected_modified:d.modified,content:value}):await call('create_rule',{company:this.company,content:value,copy_from:copy?d.name:null,request_id:this.editorRequest||(this.editorRequest=id())});this.editorRequest=null;this.go('rule',result.rule.name);
       }),true));this.editorRequest=null;this.body.replaceChildren(box.root);
     }
@@ -97,6 +101,7 @@
       if(this.options.can_assign)box.body.append(button('分派所选患者的评估',()=>this.perform(async()=>{if(!this.selected.size)throw new Error('请先选择已确认的筛查记录。');const selected=[];for(const row of this.selected.values()){const value=await call('get_case',{name:row.name});if(!value.can_assign)throw new Error('所选记录已变化或不能分派，请先复核。');selected.push(value);}await this.batchEditor(selected);})));this.paging(data,box.body);this.body.replaceChildren(box.root);
     }
     async caseDetail(data){const c=data.case,s=data.current.source,box=panel('早期康复介入复核',s.patient_name+' · '+c.patient);box.body.append(pairs([['住院号',c.inpatient_record],['科室',s.department],['状态',label(c.status)],['规则',data.rule.title+' v'+data.rule.version],['风险',label(data.content.risk)],['部位',label(data.content.region)],['病种组',data.content.disease_group],['当前匹配',label(data.current.match.state)],['规则当前有效',data.current.active?'是':'否'],['原始住院诊断',s.diagnoses.join('、')],['入院时间',s.admitted_at],['来源体征',s.vital?.name||'未使用或不可用'],['复核人',C.userName(c.reviewed_by)],['复核意见',c.review_note]]),el('h4','','规则建议（须人工确认）'),el('p','',data.content.suggestion),el('p','',data.content.reference));
+      if(data.department_notices)box.body.append(notice(`临床科室站内通知历史：已建立 ${data.department_notices.ready} 条；因权限不足未建立 ${data.department_notices.blocked} 条。接收人的当前权限仍须实时核对。`));
       if(data.review_stale)box.body.append(notice(c.review_digest?'临床来源已变化，原复核不能用于新分派。':'尚未完成临床复核。',true));
       if(data.previous_case)box.body.append(button('查看上一轮筛查',()=>this.go('case',data.previous_case)));
       box.body.append(el('p','',[...data.current.match.reasons,...data.current.match.missing,...data.current.match.unmatched].map(label).join('；')));

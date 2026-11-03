@@ -84,6 +84,7 @@ def normalize(value):
     # Older published rules retain their original canonical form and digest.
     if isinstance(value,dict) and 'excluded_diagnoses' in value:keys+=' excluded_diagnoses'
     if isinstance(value,dict) and 'valid_from' in value:keys+=' valid_from'
+    if isinstance(value,dict) and 'department_routes' in value:keys+=' department_routes'
     closed(value, keys)
     if value['schema'] != 'rehab-screening-v1':
         raise ValueError('筛查规则版本无效。')
@@ -109,6 +110,18 @@ def normalize(value):
             raise ValueError('排除诊断不能重复。')
         if set(out['diagnoses']).intersection(out['excluded_diagnoses']):
             raise ValueError('同一诊断不能同时作为纳入及排除条件。')
+    if 'department_routes' in value:
+        routes=value['department_routes']
+        if not isinstance(routes,list) or len(routes)>100:
+            raise ValueError('科室通知配置最多 100 项。')
+        clean=[]
+        for route in routes:
+            closed(route,'department recipient')
+            clean.append(dict(department=text(route['department'],'申请科室'),recipient=text(route['recipient'],'临床通知接收人')))
+        clean.sort(key=lambda row:(row['department'],row['recipient']))
+        if len({(row['department'],row['recipient']) for row in clean})!=len(clean):
+            raise ValueError('相同科室和接收人不能重复配置。')
+        out['department_routes']=clean
     for key in ('age_min', 'age_max'):
         out[key] = number(value[key], key, 0, 130, integer=True)
     if out['age_min'] is not None and out['age_max'] is not None and out['age_min'] > out['age_max']:
