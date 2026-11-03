@@ -1,0 +1,182 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Execution Draft",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "execution",
+  "treatment_task",
+  "patient",
+  "company",
+  "rehab_order",
+  "episode",
+  "encounter_key",
+  "actor",
+  "context_digest",
+  "based_on",
+  "revision",
+  "status",
+  "form_kind",
+  "content_json",
+  "content_digest",
+  "recorded_at",
+  "submission_id",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "execution",
+   "label": "原执行流水",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Treatment Execution",
+   "search_index": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "treatment_task",
+   "label": "原治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Treatment Task",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "原患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "原康复医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Order",
+   "reqd": 1
+  },
+  {
+   "fieldname": "episode",
+   "label": "原康复疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Episode",
+   "reqd": 1
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "原就诊标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "原执行人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "search_index": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "context_digest",
+   "label": "原执行来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "based_on",
+   "label": "原执行版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "草稿版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "search_index": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "草稿状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Saved\nPrepared\nDiscarded\nConsumed",
+   "search_index": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "form_kind",
+   "label": "登记方式",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "End\nInterrupt",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "本人草稿内容",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "recorded_at",
+   "label": "服务器保存时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "submission_id",
+   "label": "原提交请求标识",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "recorded_at",
+ "sort_order": "DESC"
+}

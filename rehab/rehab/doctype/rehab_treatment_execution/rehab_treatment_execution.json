@@ -26,6 +26,8 @@
   "recorded_at",
   "actual_end",
   "ended_recorded_at",
+  "end_time_source",
+  "end_entry_reason",
   "amount",
   "unit",
   "result",
@@ -177,6 +179,18 @@
    "fieldname": "amount",
    "label": "实际完成量",
    "fieldtype": "Float",
+   "read_only": 1
+  },
+  {
+   "fieldname": "end_time_source",
+   "label": "结束时间登记方式",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "end_entry_reason",
+   "label": "实际时间补录说明",
+   "fieldtype": "Small Text",
    "read_only": 1
   },
   {

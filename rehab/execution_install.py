@@ -17,3 +17,5 @@ def ensure_precision():
         for columns,name in ((['rehab_order'],'rehab_execution_order'),(['patient','company','actual_start'],'rehab_execution_history_scope'),
             (['status','patient'],'rehab_execution_live_patient'),(['status','actor'],'rehab_execution_live_actor')):
             frappe.db.add_index(RUN,columns,name)
+    from rehab.execution_draft_rules import DRAFT
+    if frappe.db.table_exists(DRAFT):frappe.db.add_index(DRAFT,['execution','revision'],'rehab_execution_draft_revision')

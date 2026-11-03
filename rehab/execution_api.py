@@ -10,7 +10,7 @@ from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 
 FIELDS=('name','treatment_task','patient','company','rehab_order','episode','encounter_key','actor','status',
- 'actual_location','actual_start','recorded_at','actual_end','ended_recorded_at','amount','unit','result','reaction','clinical_notice','modified')
+ 'actual_location','actual_start','recorded_at','actual_end','ended_recorded_at','end_time_source','end_entry_reason','amount','unit','result','reaction','clinical_notice','modified')
 
 def by_task(task,lock=False):
     rows=frappe.db.sql(f'select name from `tab{RUN}` where treatment_task=%s limit 1'+(' for update' if lock else ''),(task.name,),as_dict=True)
@@ -75,7 +75,10 @@ def get_execution(name):
         order_by='creation desc,name desc',limit_page_length=100) if run else []
     for row in rows:row['actor_name']=workstation.staff_name(row.actor)
     own=bool(run and run.actor==frappe.session.user and task.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles())
+    from rehab.execution_draft_api import latest,public as draft_public
+    from frappe.utils import get_system_timezone
     return dict(execution=public(run),observations=rows,can_record=bool(own and run.status=='Running'),can_complete=bool(own and run.status=='Ended'),units=UNITS,
+        draft=draft_public(latest(run),run) if own else None,can_save_draft=bool(own and run.status=='Running'),time_zone=get_system_timezone(),
         server_now=str(now_datetime()),note='实际执行、临床提交、签名与费用分别核对。')
 
 @frappe.whitelist(methods=['POST'])
@@ -153,33 +156,41 @@ def observe(name,expected_modified,content,request_id):
 @frappe.whitelist(methods=['POST'])
 @atomic
 @controlled_write
-def finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=0):
+def finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=0,time_mode='Now',actual_end='',entry_reason='',draft_revision=''):
     if interrupted not in (0,1,'0','1'):frappe.throw('结束方式无效。')
     interrupted=interrupted in (1,'1')
     task,order,run=_read(name,True);_own(task,run)
     try:amount,unit,result,reaction=end_values(amount,unit,result,reaction,interrupted)
     except ValueError as error:frappe.throw(str(error))
-    key=request_key('execution-finish',request_id);payload=digest([run.name,amount,unit,result,reaction,interrupted])
+    from rehab.execution_draft_rules import end_time,submission_digest
+    from rehab.execution_draft_api import assert_prepared,consume
+    now=now_datetime()
+    try:
+        end,reason=end_time(get_datetime(run.actual_start),now,time_mode,actual_end,entry_reason)
+        payload=submission_digest(run.name,amount,unit,result,reaction,interrupted,time_mode,actual_end,entry_reason)
+    except ValueError as error:frappe.throw(str(error))
+    key=request_key('execution-finish',request_id)
     if run.end_request_key:
         if run.end_request_key!=key or run.end_request_digest!=payload:frappe.throw('本次执行已结束或中断，请核对原保存结果，不能覆盖。')
         return dict(execution=public(run),recovered=True,billing_created=False)
     _version(run,expected_modified)
     if run.status!='Running':frappe.throw('本次执行已经结束或中断。')
-    now=now_datetime()
-    if now<=get_datetime(run.actual_start):frappe.throw('服务器时间未晚于开始时间，请核对院内时间。')
+    prepared=assert_prepared(run,draft_revision,request_id,payload)
     notices=[];messages=list(getattr(frappe.local,'message_log',[]) or [])
     try:onsite._clinical(task,order)
     except (frappe.ValidationError,frappe.PermissionError) as error:notices.append(str(error))
     finally:frappe.local.message_log=messages
-    if now>get_datetime(task.ends_at):notices.append('实际结束超出排定时段，须复核执行偏差；原始时间保留。')
+    if end>get_datetime(task.ends_at):notices.append('实际结束超出排定时段，须复核执行偏差；原始时间保留。')
+    if time_mode=='Recorded':notices.append('本人补录实际结束时间；实际发生与录入时间分别保留，须按院内规则复核。')
     from rehab.prescription_policy import rules
     from rehab.prescription_rules import interval_error
     try:
         value=rules(order)
-        error=interval_error(value,get_datetime(run.actual_start),now,bool(task.equipment)) if value else '缺少冻结的结构化治疗规则。'
+        error=interval_error(value,get_datetime(run.actual_start),end,bool(task.equipment)) if value else '缺少冻结的结构化治疗规则。'
         if error:notices.append(error)
     except (frappe.ValidationError,ValueError) as error:notices.append(str(error))
-    run.update(dict(status='Interrupted' if interrupted else 'Ended',actual_end=now,ended_recorded_at=now,amount=amount,unit=unit,result=result,reaction=reaction,
+    run.update(dict(status='Interrupted' if interrupted else 'Ended',actual_end=end,ended_recorded_at=now,end_time_source=time_mode,end_entry_reason=reason,amount=amount,unit=unit,result=result,reaction=reaction,
         clinical_notice='；'.join(notices)[:4000],end_request_key=key,end_request_digest=payload))
     with operation('interrupt' if interrupted else 'end'):run.save(ignore_permissions=True)
+    consume(run,prepared,request_id)
     return dict(execution=public(run),recovered=False,billing_created=False)

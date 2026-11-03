@@ -18,7 +18,7 @@ class TreatmentExecution(Preserved):
         old=self.get_doc_before_save()
         if not old or old.status!='Running' or action() not in ('end','interrupt') or self.actor!=frappe.session.user or self.status!=('Ended' if action()=='end' else 'Interrupted'):
             frappe.throw('只有原执行人可以登记本次执行的结束或中断。',frappe.PermissionError)
-        mutable={'status','actual_end','ended_recorded_at','amount','unit','result','reaction','clinical_notice','end_request_key','end_request_digest'}
+        mutable={'status','actual_end','ended_recorded_at','end_time_source','end_entry_reason','amount','unit','result','reaction','clinical_notice','end_request_key','end_request_digest'}
         for df in self.meta.fields:
             if df.fieldtype in ('Section Break','Column Break','Tab Break') or df.fieldname in mutable:continue
             if str(old.get(df.fieldname) or '')!=str(self.get(df.fieldname) or ''):
