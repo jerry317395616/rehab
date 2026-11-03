@@ -47,7 +47,7 @@ def visit(patient,encounter,user=None,expected_company=None):
 
 def participant(doc,user=None):
     user=user or frappe.session.user
-    if not enabled(user) or not (user in (doc.requester,doc.recipient) or is_manager(user)):
+    if not enabled(user) or not (user in (doc.requester,doc.recipient,doc.feedback_recipient) or is_manager(user)):
         return False
     try:
         visit(doc.patient,doc.encounter_key,user,doc.company)
@@ -77,7 +77,7 @@ def save(doc,action):
 
 def snapshot(doc):
     return dict(patient=doc.patient,company=doc.company,encounter_key=doc.encounter_key,source_department=doc.source_department,
-        requester=doc.requester,recipient=doc.recipient,target_department=doc.target_department,status=doc.status,
+        requester=doc.requester,feedback_recipient=doc.feedback_recipient or doc.requester,recipient=doc.recipient,target_department=doc.target_department,status=doc.status,
         application=json.loads(doc.application_json),feedback=json.loads(doc.feedback_json) if doc.feedback_json else None)
 
 def log(doc,action,reason):
@@ -100,13 +100,15 @@ def get_options():
 @frappe.whitelist(methods=['POST'])
 def list_referrals(box='received',page=1):
     user=frappe.session.user
-    if not enabled(user) or box not in ('received','sent') or (box=='sent' and not clinical_physician(user)) or (box=='received' and not rehab_clinician(user)):
+    if not enabled(user) or box not in ('received','sent','feedback') or (box in ('sent','feedback') and not clinical_physician(user)) or (box=='received' and not rehab_clinician(user)):
         frappe.throw('当前账号不能访问此转介收件箱。',frappe.PermissionError)
     try:page=int(page)
     except (ValueError,TypeError):frappe.throw('页码无效。')
     if not 1<=page<=10000:frappe.throw('页码无效。')
-    field='recipient' if box=='received' else 'requester'
-    names=frappe.get_all(REFERRAL,filters={field:user},pluck='name',order_by='modified desc,name desc',limit_page_length=MAX+1)
+    field={'received':'recipient','sent':'requester','feedback':'feedback_recipient'}[box]
+    filters={field:user}
+    if box=='feedback':filters['status']='Feedback'
+    names=frappe.get_all(REFERRAL,filters=filters,pluck='name',order_by='modified desc,name desc',limit_page_length=MAX+1)
     if len(names)>MAX:frappe.throw('转介候选超过安全核对范围，请联系管理员。')
     visible=[]
     for name in names:
@@ -131,7 +133,7 @@ def get_referral(name):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def submit(patient,encounter,recipient,target_department,content,request_id):
+def submit(patient,encounter,recipient,target_department,content,request_id,feedback_recipient=''):
     user=frappe.session.user
     if not clinical_physician(user):frappe.throw('仅临床医师可提交转介。',frappe.PermissionError)
     source=visit(patient,encounter,user);department=source.medical_department
@@ -139,15 +141,22 @@ def submit(patient,encounter,recipient,target_department,content,request_id):
     recipient=checked(text,recipient,'康复接收人',140);target_department=checked(text,target_department,'接收科室',140)
     if not _visible_link('Medical Department',target_department,user):frappe.throw('无权读取接收科室。',frappe.PermissionError)
     recipient_ok(recipient,patient,encounter,source.company,department,target_department)
+    feedback_recipient=checked(text,feedback_recipient or user,'申请科室反馈接收人',140)
+    if feedback_recipient!=user:
+        if not clinical_physician(feedback_recipient) or not frappe.db.exists('Healthcare Practitioner',{'user_id':feedback_recipient,'status':'Active','department':department}):
+            frappe.throw('反馈接收人须为申请科室已登记的在岗临床医师。',frappe.PermissionError)
+        visit(patient,encounter,feedback_recipient,source.company)
+        if not all(_visible_link('Medical Department',x,feedback_recipient) for x in (department,target_department)):
+            frappe.throw('反馈接收人无权读取申请或接收科室。',frappe.PermissionError)
     if isinstance(content,str):content=checked(json.loads,content)
     value=checked(application,content);actor_lock();key=request_key('clinical-referral',request_id)
-    sig=digest([patient,encounter,recipient,target_department,value])
+    sig=digest([patient,encounter,recipient,target_department,feedback_recipient,value])
     existing=frappe.db.get_value(REFERRAL,{'request_key':key},['name','request_digest'],as_dict=True)
     if existing:
         if existing.request_digest!=sig:frappe.throw('同一请求编号不能用于不同转介。')
         return get_referral(existing.name)
     doc=save(frappe.get_doc(dict(doctype=REFERRAL,patient=patient,company=source.company,encounter_key=encounter,
-        source_department=department,requester=user,recipient=recipient,target_department=target_department,status='Submitted',
+        source_department=department,requester=user,feedback_recipient=feedback_recipient,recipient=recipient,target_department=target_department,status='Submitted',
         application_json=canonical(value),application_digest=digest(value),request_key=key,request_digest=sig)),'submit')
     log(doc,'Submitted','');notify([recipient]);return get_referral(doc.name)
 
@@ -169,10 +178,11 @@ def act(name,expected_modified,action,reason='',content=None,recipient='',target
         if not _visible_link('Medical Department',target_department,user):frappe.throw('无权读取接收科室。',frappe.PermissionError)
         recipient_ok(recipient,doc.patient,doc.encounter_key,doc.company,doc.source_department,target_department)
         if not _visible_link('Medical Department',target_department,doc.requester):frappe.throw('申请人无权读取目标科室，无法接收该转派反馈。',frappe.PermissionError)
+        if doc.feedback_recipient and not _visible_link('Medical Department',target_department,doc.feedback_recipient):frappe.throw('申请科室反馈接收人无权读取目标科室。',frappe.PermissionError)
         if (recipient,target_department)==(doc.recipient,doc.target_department):frappe.throw('请选择不同的接收人或团队。')
         doc.recipient=recipient;doc.target_department=target_department
     elif action in ('feedback','correct_feedback'):
         if isinstance(content,str):content=checked(json.loads,content)
         value=checked(feedback,content);doc.feedback_json=canonical(value);doc.feedback_digest=digest(value);doc.status='Feedback'
-    save(doc,action);log(doc,action,reason);notify([doc.requester,old_recipient,doc.recipient])
+    save(doc,action);log(doc,action,reason);notify([doc.requester,old_recipient,doc.recipient]+([doc.feedback_recipient] if action in ('feedback','correct_feedback') and doc.feedback_recipient else []))
     return dict(name=doc.name,status=doc.status,transferred=True) if action=='transfer' and not participant(doc,user) else get_referral(doc.name)

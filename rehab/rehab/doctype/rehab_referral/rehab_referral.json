@@ -13,6 +13,7 @@
   "encounter_key",
   "source_department",
   "requester",
+  "feedback_recipient",
   "recipient",
   "target_department",
   "status",
@@ -133,6 +134,14 @@
    "fieldtype": "Data",
    "read_only": 1,
    "reqd": 1
+  },
+  {
+   "fieldname": "feedback_recipient",
+   "label": "申请科室反馈接收人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1,
+   "search_index": 1
   }
  ],
  "permissions": [],

@@ -305,8 +305,11 @@ def case_chain(rule,admission):
 def get_radar(company,department=None,page=1):
     filters(company,department);page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
+    base=dict(age_min=None,age_max=None,vitals=[])
+    if not frappe.has_permission('Inpatient Record','read') or not allowed(base):
+        return dict(available=False,rows=[],page=page,has_more=False,as_of=str(now_datetime()),rules=0,unavailable_rules=0,scope='当前账号缺少住院原始来源权限，不能将空列表理解为没有患者或风险。',can_assign=False)
     rules,unavailable=rules_for(company);at=now_datetime();rows,more=projection(company,department,(page-1)*30,30,at,rules,unavailable)
-    return dict(rows=rows,page=page,has_more=more,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页的可见在院患者；未匹配不代表低风险。',can_assign=can_assign())
+    return dict(available=True,rows=rows,page=page,has_more=more,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页的可见在院患者；未匹配不代表低风险。',can_assign=can_assign())
 
 
 @frappe.whitelist(methods=['POST'])

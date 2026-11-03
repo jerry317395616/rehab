@@ -9,6 +9,7 @@
  P.outpatientRadar=async function(seq){
   if(!this.company){this.body.replaceChildren(notice('请选择机构。'));return;}
   const data=await api('radar',{company:this.company,department:this.department||null,page:this.pageNo});if(seq!==this.seq)return;
+  if(data.available===false){this.body.replaceChildren(notice(data.scope,true));return;}
   const box=panel('当日门诊筛查',data.scope),dept=linkField('门诊科室筛选','Medical Department',this.department||'');
   box.body.append(dept.wrap,button('筛选门诊患者',()=>this.perform(async()=>{await dept.ready;this.department=dept.get();this.pageNo=1;this.go('outpatient');})),pairs([['筛查时间',data.as_of],['可用门诊规则',data.rules],['因权限不可用规则',data.unavailable_rules],['本页接诊',data.rows.length]]),notice('仅使用当日明确关联的门诊诊断和体征；缺失、未匹配或无规则不能视为没有风险。'),this.visuals(data.rows));
   for(const row of data.rows){const item=el('article','rs-item');item.append(el('h4','',row.patient_name+' · '+row.patient),el('p','',row.encounter+' · '+(row.department||'科室未记录')+' · '+label(row.state)));

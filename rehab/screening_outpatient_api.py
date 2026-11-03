@@ -212,9 +212,12 @@ def radar(company,department=None,page=1):
     from rehab.screening_api import filters
     filters(company,department);page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
+    base=dict(age_min=None,age_max=None,vitals=[])
+    if not frappe.has_permission('Patient Encounter','read') or not allowed(base):
+        return dict(available=False,rows=[],page=page,has_more=False,as_of=str(now_datetime()),rules=0,unavailable_rules=0,scope='当前账号缺少门诊原始来源权限，不能将空列表理解为没有患者或风险。')
     rules,unavailable=rules_for(company,'Outpatient');at=now_datetime()
     rows,more=projection(company,department,(page-1)*30,31,at,rules,unavailable)
-    return dict(rows=rows[:30],page=page,has_more=more or len(rows)>30,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页授权范围内的当日门诊接诊；未匹配不代表无风险。')
+    return dict(available=True,rows=rows[:30],page=page,has_more=more or len(rows)>30,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页授权范围内的当日门诊接诊；未匹配不代表无风险。')
 
 
 def scan_rule(rule):
