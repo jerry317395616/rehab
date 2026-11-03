@@ -14,7 +14,7 @@ from rehab.knowledge_permissions import staff, reviewer
 from rehab.permissions import is_manager
 from rehab.protocol_api import checked, actor_lock, request_key, version
 from rehab.protocol_permissions import fields_allowed, ASSIGNMENT_FIELDS
-from rehab.screening_rules import RULE, CASE, EVENT, BATCH, normalize, normalize_screen_batch, canonical, text, evaluate, screening_operation
+from rehab.screening_rules import RULE, CASE, EVENT, BATCH, normalize, normalize_screen_batch, canonical, text, evaluate, effective_on, screening_operation
 from rehab.screening_sources import facts, allowed, admission_scope
 from rehab.screening_permissions import permission
 from rehab.screening_cycles import MAX_CYCLES, first_key, next_key, ordered_cases
@@ -77,7 +77,7 @@ def event(rule,action,reason,case=None,source_digest=None,source=None):
 
 
 def active(rule, at=None):
-    return rule.status=='Published' and json.loads(rule.content_json)['review_due_on'] >= str((at or now_datetime()).date())
+    return rule.status=='Published' and effective_on(json.loads(rule.content_json),(at or now_datetime()).date())
 
 
 def validate_content(content,company):
@@ -95,7 +95,7 @@ def rule_result(doc):
     return dict(rule={k:doc.get(k) for k in RFIELDS},content=json.loads(doc.content_json),
                 can_edit=doc.status=='Draft' and can_write() and (is_manager() or doc.created_by==frappe.session.user),
                 can_review=doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by),
-                can_withdraw=doc.status=='Published' and can_write(),can_copy=can_write(),active=active(doc))
+                can_withdraw=doc.status in ('Published','Scheduled') and can_write(),can_copy=can_write(),active=active(doc))
 
 
 @frappe.whitelist()
@@ -117,7 +117,7 @@ def get_rules(company=None,status=None,page=1):
     filters={}
     if company:filters['company']=company
     if status:
-        if status not in ('Draft','In Review','Published','Superseded','Withdrawn'):frappe.throw('规则状态无效。')
+        if status not in ('Draft','In Review','Scheduled','Published','Superseded','Withdrawn'):frappe.throw('规则状态无效。')
         filters['status']=status
     rows=frappe.get_list(RULE,filters=filters,fields=RFIELDS,order_by='modified desc,name desc',limit_start=(page-1)*20,limit_page_length=21)
     return dict(rules=rows[:20],page=page,has_more=len(rows)>20)
@@ -176,14 +176,50 @@ def change_rule(name,expected_modified,action,reason,assigned_reviewer=None,conf
             if value['review_due_on']<today():frappe.throw('规则复审日期已过。')
             # Company current-read lock serializes competing publications of the family.
             frappe.db.sql('select name from tabCompany where name=%s for update nowait',(doc.company,))
-            for row in frappe.db.sql(f'select name from `tab{RULE}` where family=%s and status=%s for update',(doc.family,'Published'),as_dict=True):
-                prior=frappe.get_doc(RULE,row.name,for_update=True);prior.status='Superseded';prior.active_key=None;save(prior,'transition');event(prior,'Superseded','同系列新版本发布。')
-            doc.status='Published';doc.active_key=digest([doc.company,doc.family]);doc.reviewed_by=frappe.session.user;doc.reviewed_at=now_datetime()
+            scheduled=frappe.db.sql(f'select name from `tab{RULE}` where family=%s and status=%s for update',(doc.family,'Scheduled'),as_dict=True)
+            if scheduled:frappe.throw('同系列已有待生效版本，请先撤回或等待其生效。')
+            if value.get('valid_from','')>today():
+                doc.status='Scheduled';doc.active_key=None
+            else:
+                supersede_published(doc)
+                doc.status='Published';doc.active_key=digest([doc.company,doc.family])
+            doc.reviewed_by=frappe.session.user;doc.reviewed_at=now_datetime()
         else:doc.status='Draft';doc.reviewer=None
     elif action=='withdraw' and caps['can_withdraw']:
         doc.status='Withdrawn';doc.active_key=None
     else:frappe.throw('当前账号或状态不允许此规则操作。',frappe.PermissionError)
     doc.review_note=reason;save(doc,'transition');event(doc,action,reason);return rule_result(doc)
+
+
+def supersede_published(doc):
+    for row in frappe.db.sql(f'select name from `tab{RULE}` where family=%s and status=%s for update',(doc.family,'Published'),as_dict=True):
+        prior=frappe.get_doc(RULE,row.name,for_update=True)
+        prior.status='Superseded';prior.active_key=None;save(prior,'transition');event(prior,'Superseded','同系列新版本生效。')
+
+
+def activate_scheduled():
+    # Future versions never replace the current version before their approved date.
+    original=frappe.session.user
+    cursor_key='rehab_screening_activation_cursor_v1';cursor=frappe.cache.get_value(cursor_key) or ''
+    query=f"select name from `tab{RULE}` where status='Scheduled' and JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.valid_from'))<=%s and JSON_UNQUOTE(JSON_EXTRACT(content_json,'$.review_due_on'))>=%s and name>%s order by name limit 50"
+    rows=frappe.db.sql(query,(today(),today(),cursor),as_dict=True)
+    if not rows and cursor:rows=frappe.db.sql(query,(today(),today(),''),as_dict=True)
+    for row in rows:
+        try:
+            frappe.set_user('Administrator')
+            doc=frappe.get_doc(RULE,row.name,for_update=True)
+            frappe.db.sql(f'select name from `tab{RULE}` where family=%s and version=1 for update nowait',(doc.family,))
+            frappe.db.sql('select name from tabCompany where name=%s for update nowait',(doc.company,))
+            value=validate_content(doc.content_json,doc.company)
+            if doc.status!='Scheduled' or not effective_on(value,now_datetime().date()):
+                frappe.db.rollback();continue
+            supersede_published(doc);doc.status='Published';doc.active_key=digest([doc.company,doc.family]);save(doc,'transition')
+            event(doc,'Activated','已审核版本按生效日期启用。');frappe.db.commit()
+        except Exception as error:
+            frappe.db.rollback();frappe.log_error(title='Rehab scheduled screening rule activation failed',message=type(error).__name__)
+        finally:
+            frappe.db.rollback();frappe.set_user(original)
+            frappe.cache.set_value(cursor_key,row.name,expires_in_sec=86400)
 
 
 def rules_for(company):
@@ -450,6 +486,7 @@ def get_event(name):
 
 def tick():
     """Bounded internal inbox scan; no email, WeChat, clinical writes or grants."""
+    activate_scheduled()
     original=frappe.session.user
     cursor_key='rehab_screening_rule_cursor_v1';cursor=frappe.cache.get_value(cursor_key) or ''
     query=f"select sr.name,sr.recipient from `tab{RULE}` sr inner join tabUser su on su.name=sr.recipient and su.enabled=1 and su.user_type='System User' where sr.status='Published' and JSON_EXTRACT(sr.content_json,'$.automatic')=true and JSON_UNQUOTE(JSON_EXTRACT(sr.content_json,'$.review_due_on'))>=%s and sr.name>%s order by sr.name limit 10"

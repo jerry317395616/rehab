@@ -50,7 +50,7 @@
    if(data.status==='Queued'){box.body.append(notice('后台处理中，可离开此页，稍后从快照历史查看。'));const route=JSON.stringify(frappe.get_route());this.poll=setTimeout(()=>{if(JSON.stringify(frappe.get_route())===route)this.show();},4000);}
    else if(data.status==='Failed')box.body.append(notice(data.error_note,true));
    else{const s=data.summary;box.body.append(pairs([['完整采集患者',s.patients],['数据库所选范围完整授权',data.complete_scope?'是':'否，仅为可见子集'],['因字段权限不可用的规则',data.unavailable_rules],['快照摘要',data.digest]]),notice('本图覆盖该快照全部患者，表格分页不改变统计口径。未匹配不代表低风险。',!data.complete_scope));
-    box.body.append(this.visuals(s),table(['筛查状态','人数'],Object.entries(s.states),r=>[label(r[0]),r[1]]),table(['科室','人数'],Object.entries(s.departments),r=>r));
+    box.body.append(this.visuals(s),el('h4','','风险等级分布（患者可能属于多个等级）'),table(['风险等级','人数'],Object.entries(s.risk),r=>[label(r[0]),r[1]]),table(['筛查状态','人数'],Object.entries(s.states),r=>[label(r[0]),r[1]]),table(['科室','人数'],Object.entries(s.departments),r=>r));
     box.body.append(button('导出完整快照台账',()=>this.perform(async()=>{const chunks=['\ufeff'];let page=1;while(true){const value=await api('export_page',{name:data.name,page});if(value.digest!==data.digest)throw new Error('快照摘要变化，请重新打开。');chunks.push(value.content);if(!value.has_more)break;page++;}download(chunks.join(''),'康复筛查快照-'+data.name+'.csv');this.message.append(notice('已导出全部 '+s.patients+' 名患者。'));})));
     box.body.append(table(['患者','住院号','科室','筛查状态'],data.rows,r=>[r.patient_name+' · '+r.patient,r.admission,r.department,label(r.state)]));this.paging(data,box.body);
    }this.body.replaceChildren(box.root);

@@ -77,7 +77,7 @@
    "label": "状态",
    "fieldtype": "Select",
    "read_only": 1,
-   "options": "Draft\nIn Review\nPublished\nSuperseded\nWithdrawn",
+   "options": "Draft\nIn Review\nScheduled\nPublished\nSuperseded\nWithdrawn",
    "reqd": 1,
    "in_list_view": 1,
    "search_index": 1

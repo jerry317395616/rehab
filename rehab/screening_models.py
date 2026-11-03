@@ -26,7 +26,7 @@ class ScreeningDocument(Document):
                 same(self,old,mutable)
                 if operation()=='edit' and old.status!='Draft':frappe.throw('仅草稿可以编辑。')
             elif operation()!='create' or self.status!='Draft' or self.created_by!=frappe.session.user:frappe.throw('新规则须从本人草稿开始。')
-            if self.status=='Published' and (not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.review_note or not self.reviewed_at):frappe.throw('规则须经过独立临床审核。')
+            if self.status in ('Published','Scheduled') and (not self.reviewed_by or self.reviewed_by in (self.created_by,self.last_edited_by) or not self.review_note or not self.reviewed_at):frappe.throw('规则须经过独立临床审核。')
             if (self.active_key or None)!=(digest([self.company,self.family]) if self.status=='Published' else None):frappe.throw('规则发布键不一致。')
         elif self.doctype==CASE:
             if old:

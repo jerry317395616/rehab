@@ -1,7 +1,7 @@
 from datetime import datetime
 import copy
 import unittest
-from rehab.screening_rules import normalize,evaluate,normalize_screen_batch
+from rehab.screening_rules import normalize,evaluate,normalize_screen_batch,effective_on
 
 
 def rule(**changes):
@@ -15,6 +15,17 @@ class ScreeningTests(unittest.TestCase):
 
     def facts(self,**changes):return dict(diagnoses=['TEST A'],admitted_at='2026-10-25 00:00:00',dob='2000-10-26',vital=None)|changes
     def match(self,r=None,**facts):return evaluate(normalize(r or rule()),self.facts(**facts),self.now)
+
+    def test_effective_date_keeps_legacy_and_bounds_new_versions(self):
+        legacy=normalize(rule())
+        self.assertNotIn('valid_from',legacy)
+        self.assertTrue(effective_on(legacy,'2026-11-01'))
+        new=normalize(rule(valid_from='2026-11-15'))
+        self.assertFalse(effective_on(new,'2026-11-14'))
+        self.assertTrue(effective_on(new,'2026-11-15'))
+        self.assertTrue(effective_on(new,'2026-12-01'))
+        self.assertFalse(effective_on(new,'2026-12-02'))
+        with self.assertRaises(ValueError):normalize(rule(valid_from='2026-12-02'))
 
     def test_exact_diagnosis(self):
         self.assertEqual(self.match()['state'],'Matched')

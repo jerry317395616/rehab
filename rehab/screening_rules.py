@@ -83,6 +83,7 @@ def normalize(value):
     keys='schema title diagnoses diagnosis_mode age_min age_max admission_hours_max vitals vital_max_age_hours risk region disease_group suggestion reference review_due_on recipient automatic'
     # Older published rules retain their original canonical form and digest.
     if isinstance(value,dict) and 'excluded_diagnoses' in value:keys+=' excluded_diagnoses'
+    if isinstance(value,dict) and 'valid_from' in value:keys+=' valid_from'
     closed(value, keys)
     if value['schema'] != 'rehab-screening-v1':
         raise ValueError('筛查规则版本无效。')
@@ -132,7 +133,18 @@ def normalize(value):
         raise ValueError('生命体征条件必须同时指定数据有效时长。')
     if date.fromisoformat(value['review_due_on']).isoformat() != value['review_due_on']:
         raise ValueError('复审日期无效。')
+    if 'valid_from' in value:
+        if not isinstance(value['valid_from'],str) or date.fromisoformat(value['valid_from']).isoformat()!=value['valid_from']:
+            raise ValueError('生效日期无效。')
+        if value['valid_from']>value['review_due_on']:
+            raise ValueError('生效日期不能晚于复审日期。')
     return out
+
+
+def effective_on(value, day):
+    # Legacy rules had no separately scheduled start; retain their original meaning.
+    day=day.isoformat() if isinstance(day,date) else str(day)
+    return (not value.get('valid_from') or value['valid_from']<=day) and value['review_due_on']>=day
 
 
 def evaluate(rule, facts, now):
