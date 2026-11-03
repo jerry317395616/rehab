@@ -1,0 +1,94 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Outpatient Screening Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "screening_case",
+  "rule",
+  "actor",
+  "action",
+  "reason",
+  "event_time",
+  "source_digest",
+  "source_vital",
+  "source_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "screening_case",
+   "label": "门诊筛查记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Outpatient Screening Case",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "rule",
+   "label": "规则版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Screening Rule",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "当时输入摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_vital",
+   "label": "当时体征",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Vital Signs"
+  },
+  {
+   "fieldname": "source_json",
+   "label": "当时输入快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

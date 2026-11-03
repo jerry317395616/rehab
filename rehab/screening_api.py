@@ -228,14 +228,14 @@ def activate_scheduled():
             frappe.cache.set_value(cursor_key,row.name,expires_in_sec=86400)
 
 
-def rules_for(company):
+def rules_for(company,care_setting='Inpatient'):
     rows=frappe.get_list(RULE,filters={'company':company,'status':'Published'},fields=['name'],limit_page_length=101)
     if len(rows)>100:frappe.throw('当前机构启用规则超过 100 条，请缩小规则配置后重试。')
     visible=[];unavailable=0
     for row in rows:
-        doc=read(RULE,row.name)
-        if active(doc):
-            if allowed(json.loads(doc.content_json)):visible.append(doc)
+        doc=read(RULE,row.name);content=json.loads(doc.content_json)
+        if active(doc) and content.get('care_setting','Inpatient')==care_setting:
+            if allowed(content):visible.append(doc)
             else:unavailable+=1
     return visible,unavailable
 
@@ -327,6 +327,7 @@ def screen_admission(admission,rule):
     access()
     if not can_screen():frappe.throw('仅康复医护或管理者可以手动建立筛查通知；审计账号仅可读取。',frappe.PermissionError)
     doc=read(RULE,rule,True)
+    if json.loads(doc.content_json).get('care_setting','Inpatient')!='Inpatient':frappe.throw('门诊规则不能用于住院筛查。')
     if not active(doc):frappe.throw('规则尚未发布、已撤回或需要复审。')
     current=inspect(admission,doc)
     if not current['source']['current'] or current['match']['state']!='Matched':frappe.throw('当前患者未满足本规则，不能建立匹配通知。')
@@ -509,6 +510,9 @@ def tick():
             frappe.set_user(row.recipient)
             doc=read(RULE,row.name,True);value=json.loads(doc.content_json)
             if not active(doc) or not value['automatic']:continue
+            if value.get('care_setting','Inpatient')=='Outpatient':
+                from rehab.screening_outpatient_api import scan_rule
+                scan_rule(doc);frappe.db.commit();continue
             scope=admission_scope(value)
             candidates=frappe.db.sql("select name from `tabInpatient Record` where name in ("+scope+") and company=%s and status in ('Admitted','Discharge Scheduled') and docstatus!=2 and name>%s order by name limit 30",(doc.company,doc.scan_cursor or ''),as_dict=True)
             for candidate in candidates:

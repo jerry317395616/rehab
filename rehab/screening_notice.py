@@ -15,30 +15,40 @@ class RehabScreeningNotice(Document):
     def validate(self):
         if self.docstatus or not self.is_new() or not _write.get():
             frappe.throw('筛查通知只能由受控匹配流程追加。',frappe.PermissionError)
-        case=frappe.get_doc('Rehab Screening Case',self.screening_case)
-        if (case.rule,case.patient,case.company,case.inpatient_record)!=(self.rule,self.patient,self.company,self.inpatient_record):
+        outpatient=bool(self.outpatient_case)
+        if outpatient==bool(self.screening_case) or outpatient!=bool(self.patient_encounter) or outpatient==bool(self.inpatient_record):
+            frappe.throw('筛查通知须明确关联一种就诊及其筛查来源。')
+        case=frappe.get_doc('Rehab Outpatient Screening Case' if outpatient else 'Rehab Screening Case',self.outpatient_case if outpatient else self.screening_case)
+        source=case.patient_encounter if outpatient else case.inpatient_record
+        if (case.rule,case.patient,case.company,source)!=(self.rule,self.patient,self.company,self.patient_encounter if outpatient else self.inpatient_record):
             frappe.throw('筛查通知与来源不一致。')
-        if self.notice_key!=digest([self.screening_case,self.recipient,self.source_digest,self.state]):
-            frappe.throw('筛查通知去重键不一致。')
+        key=notice_key(case,self.recipient,self.source_digest,self.state)
+        if self.notice_key!=key:frappe.throw('筛查通知去重键不一致。')
     def on_trash(self,*args,**kwargs):frappe.throw('筛查通知保留历史，不能删除。',frappe.PermissionError)
     before_rename=on_trash
     before_cancel=on_trash
     before_discard=on_trash
 
 
+def notice_key(case,recipient,source_digest,state):
+    parts=[case.name,recipient,source_digest,state]
+    return digest(['outpatient',*parts] if case.doctype=='Rehab Outpatient Screening Case' else parts)
+
+
 def recipient_authorized(recipient,case,rule,source_vital=None):
     from rehab.referral_api import clinical_physician
     if not clinical_physician(recipient) or not allowed(json.loads(rule.content_json),recipient):return False
-    for dt,name in (('Patient',case.patient),('Company',case.company),('Inpatient Record',case.inpatient_record)):
-        if not _visible_link(dt,name,recipient):return False
-    ip=frappe.get_doc('Inpatient Record',case.inpatient_record)
-    if (ip.patient,ip.company)!=(case.patient,case.company) or not ip.medical_department or not _visible_link('Medical Department',ip.medical_department,recipient):return False
+    outpatient=case.doctype=='Rehab Outpatient Screening Case'
+    kind='Patient Encounter' if outpatient else 'Inpatient Record';name=case.patient_encounter if outpatient else case.inpatient_record
+    for dt,link in (('Patient',case.patient),('Company',case.company),(kind,name)):
+        if not _visible_link(dt,link,recipient):return False
+    visit=frappe.get_doc(kind,name)
+    if (visit.patient,visit.company)!=(case.patient,case.company) or not visit.medical_department or not _visible_link('Medical Department',visit.medical_department,recipient):return False
     if source_vital:
         if not _visible_link('Vital Signs',source_vital,recipient):return False
-        vital=frappe.get_doc('Vital Signs',source_vital)
-        if (vital.patient,vital.company,vital.inpatient_record)!=(case.patient,case.company,case.inpatient_record):return False
+        vital=frappe.get_doc('Vital Signs',source_vital);linked=vital.encounter if outpatient else vital.inpatient_record
+        if (vital.patient,vital.company,linked)!=(case.patient,case.company,name):return False
     return True
-
 
 def dispatch(case,rule,current):
     """Persist each configured attempt. A notice is visible only while source access remains valid."""
@@ -48,11 +58,12 @@ def dispatch(case,rule,current):
         user=route['recipient'];vital=(source.get('vital') or {}).get('name')
         valid=recipient_authorized(user,case,rule,vital)
         state='Ready' if valid else 'Permission Blocked'
-        key=digest([case.name,user,current['source_digest'],state])
+        key=notice_key(case,user,current['source_digest'],state)
         if frappe.db.exists(NOTICE,{'notice_key':key}):continue
-        doc=frappe.get_doc(dict(doctype=NOTICE,screening_case=case.name,rule=rule.name,patient=case.patient,company=case.company,
-            inpatient_record=case.inpatient_record,department=department,recipient=user,source_vital=vital,
-            source_digest=current['source_digest'],state=state,recorded_at=now_datetime(),notice_key=key))
+        outpatient=case.doctype=='Rehab Outpatient Screening Case'
+        link={'outpatient_case':case.name,'patient_encounter':case.patient_encounter} if outpatient else {'screening_case':case.name,'inpatient_record':case.inpatient_record}
+        doc=frappe.get_doc(dict(doctype=NOTICE,**link,rule=rule.name,patient=case.patient,company=case.company,
+            department=department,recipient=user,source_vital=vital,source_digest=current['source_digest'],state=state,recorded_at=now_datetime(),notice_key=key))
         token=_write.set(True)
         try:doc.insert(ignore_permissions=True)
         finally:_write.reset(token)
@@ -60,7 +71,8 @@ def dispatch(case,rule,current):
 
 
 def counts(case):
-    rows=frappe.get_all(NOTICE,filters={'screening_case':case.name},fields=['state'],limit_page_length=MAX+1)
+    field='outpatient_case' if case.doctype=='Rehab Outpatient Screening Case' else 'screening_case'
+    rows=frappe.get_all(NOTICE,filters={field:case.name},fields=['state'],limit_page_length=MAX+1)
     if len(rows)>MAX:frappe.throw('科室通知过多，请联系管理员核对。')
     return dict(ready=sum(x.state=='Ready' for x in rows),blocked=sum(x.state=='Permission Blocked' for x in rows))
 
@@ -76,13 +88,15 @@ def get_my_notices(page=1):
     if len(names)>MAX:frappe.throw('通知候选超过完整核对范围，请联系管理员。')
     rows=[]
     for name in names:
-        doc=frappe.get_doc(NOTICE,name);case=frappe.get_doc('Rehab Screening Case',doc.screening_case);rule=frappe.get_doc('Rehab Screening Rule',doc.rule)
-        if (case.rule,case.patient,case.company,case.inpatient_record)!=(doc.rule,doc.patient,doc.company,doc.inpatient_record):continue
+        doc=frappe.get_doc(NOTICE,name);outpatient=bool(doc.outpatient_case)
+        case=frappe.get_doc('Rehab Outpatient Screening Case' if outpatient else 'Rehab Screening Case',doc.outpatient_case if outpatient else doc.screening_case);rule=frappe.get_doc('Rehab Screening Rule',doc.rule)
+        source=case.patient_encounter if outpatient else case.inpatient_record
+        if (case.rule,case.patient,case.company,source)!=(doc.rule,doc.patient,doc.company,doc.patient_encounter if outpatient else doc.inpatient_record):continue
         if not recipient_authorized(user,case,rule,doc.source_vital):continue
         if not _visible_link('Medical Department',doc.department,user):continue
         value=json.loads(rule.content_json)
         if digest(value)!=rule.content_digest:frappe.throw('筛查规则内容摘要不一致，请联系管理员。')
-        rows.append(dict(name=doc.name,patient=doc.patient,inpatient_record=doc.inpatient_record,department=doc.department,
+        rows.append(dict(name=doc.name,patient=doc.patient,inpatient_record=doc.inpatient_record,patient_encounter=doc.patient_encounter,department=doc.department,
             recorded_at=str(doc.recorded_at),rule=rule.title,version=rule.version,risk=value['risk'],suggestion=value['suggestion']))
     return dict(rows=rows[(page-1)*20:page*20],page=page,has_more=len(rows)>page*20,
         notice='站内通知仅说明当时筛查匹配，临床资料可能已变化；请重新核对，不能视为接诊结论或已送达外部 HIS。')

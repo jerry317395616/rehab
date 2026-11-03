@@ -81,7 +81,7 @@ def scan_admission(admission,cursor=''):
         try:
             frappe.set_user(row.recipient)
             rule=api.read(api.RULE,row.name,True);content=json.loads(rule.content_json)
-            if rule.company!=source.company or not api.active(rule) or not content['automatic']:
+            if rule.company!=source.company or not api.active(rule) or not content['automatic'] or content.get('care_setting','Inpatient')!='Inpatient':
                 frappe.db.rollback();continue
             current=api.inspect(admission,rule)
             if current['source']['current'] and current['match']['state']=='Matched':

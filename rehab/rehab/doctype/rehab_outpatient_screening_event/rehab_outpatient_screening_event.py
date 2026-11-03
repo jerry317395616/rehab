@@ -1,0 +1,1 @@
+from rehab.screening_outpatient_models import RehabOutpatientScreeningEvent

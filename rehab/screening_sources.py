@@ -18,6 +18,9 @@ def vital_fields(rule):
 
 
 def allowed(rule, user=None):
+    if rule.get('care_setting','Inpatient')=='Outpatient':
+        from rehab.screening_outpatient_sources import allowed as outpatient_allowed
+        return outpatient_allowed(rule,user)
     user = user or frappe.session.user
     return (fields_allowed('Inpatient Record', IP_FIELDS, user) and fields_allowed('Patient', patient_fields(rule), user)
             and (user == 'Administrator' or not frappe.get_meta('Patient Encounter Diagnosis').get_field('diagnosis').permlevel)

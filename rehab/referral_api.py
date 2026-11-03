@@ -24,7 +24,7 @@ def clinical_physician(user=None):
     user=user or frappe.session.user
     if not enabled(user):return False
     if user=='Administrator' or 'Rehab Physician' in frappe.get_roles(user):return True
-    return bool('Physician' in frappe.get_roles(user) and frappe.db.exists('Healthcare Practitioner',{'user_id':user}))
+    return bool('Physician' in frappe.get_roles(user) and frappe.db.exists('Healthcare Practitioner',{'user_id':user,'status':'Active'}))
 
 def rehab_clinician(user=None):
     user=user or frappe.session.user

@@ -34,6 +34,14 @@ class ScreeningTests(unittest.TestCase):
         with self.assertRaises(ValueError):normalize(rule(department_routes=[routes[0],routes[0]]))
         with self.assertRaises(ValueError):normalize(rule(department_routes=[{'department':'内科','recipient':''}]))
 
+    def test_outpatient_rules_do_not_assume_an_admission_time(self):
+        r=normalize(rule(care_setting='Outpatient'))
+        facts={'care_setting':'Outpatient','diagnoses':['TEST A'],'dob':'2000-01-01','vital':None}
+        self.assertEqual(evaluate(r,facts,self.now)['state'],'Matched')
+        self.assertEqual(evaluate(normalize(rule()),facts,self.now)['state'],'Unknown')
+        with self.assertRaises(ValueError):normalize(rule(care_setting='Outpatient',admission_hours_max=24))
+        self.assertNotIn('care_setting',normalize(rule()))
+
     def test_exact_diagnosis(self):
         self.assertEqual(self.match()['state'],'Matched')
         self.assertEqual(self.match(diagnoses=['TEST AB'])['state'],'NotMatched')

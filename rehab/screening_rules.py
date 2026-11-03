@@ -85,6 +85,7 @@ def normalize(value):
     if isinstance(value,dict) and 'excluded_diagnoses' in value:keys+=' excluded_diagnoses'
     if isinstance(value,dict) and 'valid_from' in value:keys+=' valid_from'
     if isinstance(value,dict) and 'department_routes' in value:keys+=' department_routes'
+    if isinstance(value,dict) and 'care_setting' in value:keys+=' care_setting'
     closed(value, keys)
     if value['schema'] != 'rehab-screening-v1':
         raise ValueError('筛查规则版本无效。')
@@ -95,6 +96,8 @@ def normalize(value):
         raise ValueError('诊断匹配方式、风险或身体部位无效。')
     if type(value['automatic']) is not bool:
         raise ValueError('自动筛查须为明确的开关。')
+    if value.get('care_setting','Inpatient') not in ('Inpatient','Outpatient'):
+        raise ValueError('请选择住院或门诊筛查规则。')
     diagnoses = value['diagnoses']
     if not isinstance(diagnoses, list) or not 1 <= len(diagnoses) <= 30:
         raise ValueError('须选择 1 至 30 个已核对的诊断。')
@@ -127,6 +130,8 @@ def normalize(value):
     if out['age_min'] is not None and out['age_max'] is not None and out['age_min'] > out['age_max']:
         raise ValueError('年龄下限不能超过上限。')
     out['admission_hours_max'] = number(value['admission_hours_max'], '入院小时上限', 1, 8760)
+    if value.get('care_setting','Inpatient')=='Outpatient' and out['admission_hours_max'] is not None:
+        raise ValueError('门诊规则不能使用住院入院时窗。')
     if not isinstance(value['vitals'], list) or len(value['vitals']) > len(VITALS):
         raise ValueError('生命体征条件无效。')
     seen = set(); out['vitals'] = []
@@ -163,16 +168,19 @@ def effective_on(value, day):
 def evaluate(rule, facts, now):
     """Three-valued ALL: unavailable required evidence cannot become low risk."""
     reasons, unknown, failed = [], [], []
-    diagnoses = facts.get('diagnoses')
+    setting=rule.get('care_setting','Inpatient')
+    if setting!=facts.get('care_setting','Inpatient'):
+        return dict(state='Unknown',reasons=[],missing=['规则不适用于当前就诊类型'],unmatched=[])
+    diagnoses = facts.get('diagnoses');diagnosis_label='门诊诊断' if setting=='Outpatient' else '住院诊断'
     if not diagnoses:
-        unknown.append('住院诊断缺失或不可读')
+        unknown.append(diagnosis_label+'缺失或不可读')
     else:
         matching = sorted(set(diagnoses).intersection(rule['diagnoses']))
         passed = bool(matching) if rule['diagnosis_mode'] == 'Any' else set(rule['diagnoses']).issubset(diagnoses)
-        (reasons if passed else failed).append('住院诊断匹配' if passed else '住院诊断未满足规则')
+        (reasons if passed else failed).append(diagnosis_label+('匹配' if passed else '未满足规则'))
         if rule.get('excluded_diagnoses'):
             excluded=set(diagnoses).intersection(rule['excluded_diagnoses'])
-            (failed if excluded else reasons).append('住院诊断命中排除条件' if excluded else '已登记住院诊断未命中排除条件')
+            (failed if excluded else reasons).append(diagnosis_label+'命中排除条件' if excluded else '已登记'+diagnosis_label+'未命中排除条件')
     if rule['age_min'] is not None or rule['age_max'] is not None:
         try:
             born = date.fromisoformat(facts['dob']); today = now.date()
@@ -183,16 +191,17 @@ def evaluate(rule, facts, now):
             (reasons if passed else failed).append('年龄符合范围' if passed else '年龄未满足规则')
         except (KeyError, ValueError, TypeError):
             unknown.append('出生日期缺失、不可读或无效')
-    try:
-        admitted = datetime.fromisoformat(facts['admitted_at'])
-        hours = (now-admitted).total_seconds()/3600
-        if hours < 0:
-            raise ValueError()
-        if rule['admission_hours_max'] is not None:
-            passed = hours <= rule['admission_hours_max']
-            (reasons if passed else failed).append('处于规则入院时窗' if passed else '已超过规则入院时窗')
-    except (KeyError, TypeError, ValueError):
-        unknown.append('入院时间缺失或无效')
+    if setting=='Inpatient':
+        try:
+            admitted = datetime.fromisoformat(facts['admitted_at'])
+            hours = (now-admitted).total_seconds()/3600
+            if hours < 0:
+                raise ValueError()
+            if rule['admission_hours_max'] is not None:
+                passed = hours <= rule['admission_hours_max']
+                (reasons if passed else failed).append('处于规则入院时窗' if passed else '已超过规则入院时窗')
+        except (KeyError, TypeError, ValueError):
+            unknown.append('入院时间缺失或无效')
     if rule['vitals']:
         vital = facts.get('vital')
         try:

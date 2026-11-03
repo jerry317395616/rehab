@@ -9,10 +9,12 @@
  "track_changes": 0,
  "field_order": [
   "screening_case",
+  "outpatient_case",
   "rule",
   "patient",
   "company",
   "inpatient_record",
+  "patient_encounter",
   "department",
   "recipient",
   "source_vital",
@@ -28,7 +30,6 @@
    "fieldtype": "Link",
    "read_only": 1,
    "options": "Rehab Screening Case",
-   "reqd": 1,
    "search_index": 1
   },
   {
@@ -60,8 +61,7 @@
    "label": "住院记录",
    "fieldtype": "Link",
    "read_only": 1,
-   "options": "Inpatient Record",
-   "reqd": 1
+   "options": "Inpatient Record"
   },
   {
    "fieldname": "department",
@@ -116,6 +116,21 @@
    "label": "体征来源",
    "fieldtype": "Link",
    "options": "Vital Signs",
+   "read_only": 1
+  },
+  {
+   "fieldname": "outpatient_case",
+   "label": "门诊筛查记录",
+   "fieldtype": "Link",
+   "options": "Rehab Outpatient Screening Case",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient_encounter",
+   "label": "门诊接诊",
+   "fieldtype": "Link",
+   "options": "Patient Encounter",
    "read_only": 1
   }
  ],

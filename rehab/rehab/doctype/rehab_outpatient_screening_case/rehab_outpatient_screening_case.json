@@ -1,0 +1,138 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Outpatient Screening Case",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "rule",
+  "patient",
+  "company",
+  "patient_encounter",
+  "recipient",
+  "status",
+  "source_digest",
+  "source_vital",
+  "case_key",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
+  "review_digest",
+  "tasks_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "rule",
+   "label": "规则版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Screening Rule",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient_encounter",
+   "label": "门诊接诊",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient Encounter",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient",
+   "label": "康复接收人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "New\nConfirmed\nDismissed\nAssigned",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原始输入摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_vital",
+   "label": "原始体征",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Vital Signs"
+  },
+  {
+   "fieldname": "case_key",
+   "label": "筛查周期键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "临床复核人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "复核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "复核意见",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_digest",
+   "label": "复核输入摘要",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tasks_json",
+   "label": "评估任务",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON"
+  }
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}
