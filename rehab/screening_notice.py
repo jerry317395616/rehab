@@ -81,6 +81,7 @@ def get_my_notices(page=1):
         if not recipient_authorized(user,case,rule,doc.source_vital):continue
         if not _visible_link('Medical Department',doc.department,user):continue
         value=json.loads(rule.content_json)
+        if digest(value)!=rule.content_digest:frappe.throw('筛查规则内容摘要不一致，请联系管理员。')
         rows.append(dict(name=doc.name,patient=doc.patient,inpatient_record=doc.inpatient_record,department=doc.department,
             recorded_at=str(doc.recorded_at),rule=rule.title,version=rule.version,risk=value['risk'],suggestion=value['suggestion']))
     return dict(rows=rows[(page-1)*20:page*20],page=page,has_more=len(rows)>page*20,
