@@ -6,7 +6,7 @@ from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
 from rehab.patient_portal_rules import canonical
 from rehab.permissions import is_manager
-from rehab.protocol_api import checked, request_key, version
+from rehab.protocol_api import actor_lock, checked, request_key, version
 from rehab.protocol_permissions import fields_allowed
 from rehab.referral_models import operation
 from rehab.referral_rules import application, feedback, transition, text
@@ -90,6 +90,14 @@ def notify(users):
         frappe.publish_realtime('rehab_referral_changed',{},user=user,after_commit=True)
 
 @frappe.whitelist(methods=['POST'])
+def get_options():
+    user=frappe.session.user
+    if not enabled(user):frappe.throw('当前账号不能访问临床转介。',frappe.PermissionError)
+    submit=clinical_physician(user);receive=rehab_clinician(user)
+    if not (submit or receive):frappe.throw('当前岗位不能使用临床转介。',frappe.PermissionError)
+    return dict(can_submit=submit,can_receive=receive,notice='站内转介，须按实际就诊、岗位和授权范围核对。')
+
+@frappe.whitelist(methods=['POST'])
 def list_referrals(box='received',page=1):
     user=frappe.session.user
     if not enabled(user) or box not in ('received','sent') or (box=='sent' and not clinical_physician(user)) or (box=='received' and not rehab_clinician(user)):
@@ -132,7 +140,7 @@ def submit(patient,encounter,recipient,target_department,content,request_id):
     if not _visible_link('Medical Department',target_department,user):frappe.throw('无权读取接收科室。',frappe.PermissionError)
     recipient_ok(recipient,patient,encounter,source.company,department,target_department)
     if isinstance(content,str):content=checked(json.loads,content)
-    value=checked(application,content);key=request_key('clinical-referral',request_id)
+    value=checked(application,content);actor_lock();key=request_key('clinical-referral',request_id)
     sig=digest([patient,encounter,recipient,target_department,value])
     existing=frappe.db.get_value(REFERRAL,{'request_key':key},['name','request_digest'],as_dict=True)
     if existing:

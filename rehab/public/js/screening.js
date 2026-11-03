@@ -18,7 +18,7 @@
         this.company=this.company||this.options.companies[0]?.name||'';
         const company=field('筛查机构',{options:[{value:'',label:'请选择机构'},...this.options.companies.map(x=>({value:x.name,label:x.name}))],value:this.company});
         company.input.addEventListener('change',()=>{this.company=company.input.value;this.department='';this.selected.clear();this.radarSelection.clear();this.pageNo=1;this.show();});
-        const bar=el('div','rc-actions');bar.append(company.wrap,button('患者雷达',()=>this.go()),button('筛查收件箱',()=>this.go('inbox')),button('规则库',()=>this.go('rules')),button('样本验证',()=>this.go('validation')),button('刷新',()=>this.show()));this.root.append(bar,this.message,this.body);
+        const bar=el('div','rc-actions');bar.append(company.wrap,button('患者雷达',()=>this.go()),button('筛查收件箱',()=>this.go('inbox')),button('临床转介',()=>frappe.set_route('rehab-referrals')),button('规则库',()=>this.go('rules')),button('样本验证',()=>this.go('validation')),button('刷新',()=>this.show()));this.root.append(bar,this.message,this.body);
         const [,view,name]=frappe.get_route();
         if(view)this.radarSelection.clear();
         if(view==='rule'||view==='edit'){const data=await call('get_rule',{name});if(seq!==this.seq)return;this.company=data.rule.company;company.input.value=this.company;this.options=await call('get_options',{company:this.company});if(seq!==this.seq)return;if(view==='edit'&&data.can_edit)this.editor(data);else await this.ruleDetail(data);}
