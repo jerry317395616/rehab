@@ -91,23 +91,25 @@ def _public(doc):
     return result
 
 
-def _latest(task,episode,actor,kinds):
-    names=frappe.get_all(CHECK,filters=dict(treatment_task=task.name,episode=episode,actor=actor,kind=['in',kinds]),
-        pluck='name',order_by='creation desc,name desc',limit_page_length=1)
-    return frappe.get_doc(CHECK,names[0]) if names else None
+def _latest(task,episode,actor,kinds,lock=False):
+    # Current reads after the task lock must see a just-committed mismatch,
+    # including under MariaDB repeatable-read isolation.
+    rows=frappe.db.sql(f'select name from `tab{CHECK}` where treatment_task=%s and episode=%s and actor=%s and kind in %s order by creation desc,name desc limit 1'+(' for update' if lock else ''),
+        (task.name,episode,actor,tuple(kinds)),as_dict=True)
+    return frappe.get_doc(CHECK,rows[0].name,for_update=lock) if rows else None
 
 
-def _identity(task,parent,snapshot,name=''):
-    latest=_latest(task,parent.name,frappe.session.user,['Identity','Mismatch'])
+def _identity(task,parent,snapshot,name='',lock=False):
+    latest=_latest(task,parent.name,frappe.session.user,['Identity','Mismatch'],lock)
     if (not latest or (name and latest.name!=name) or not fresh(latest,snapshot,frappe.session.user,now_datetime(),'Identity')):
         frappe.throw('本次身份核验缺失、已失效或存在后续不一致记录，请重新核验。')
     return latest
 
 
-def _previous(key,payload,task,episode):
-    name=frappe.db.get_value(CHECK,{'request_key':key},'name')
-    if not name:return None
-    doc=frappe.get_doc(CHECK,name)
+def _previous(key,payload,task,episode,lock=False):
+    rows=frappe.db.sql(f'select name from `tab{CHECK}` where request_key=%s limit 1'+(' for update' if lock else ''),(key,),as_dict=True)
+    if not rows:return None
+    doc=frappe.get_doc(CHECK,rows[0].name,for_update=lock)
     if doc.request_digest!=payload or doc.treatment_task!=task or doc.episode!=episode or doc.actor!=frappe.session.user:
         frappe.throw('请求编号已用于其他核验，请核对原保存结果。')
     return doc
@@ -186,6 +188,8 @@ def verify_identity(name,episode,expected_modified,method,request_id,patient_id=
         _scope(name,episode)
         return dict(check=_public(previous),matched=previous.kind=='Identity',treatment_started=False,billing_created=False)
     task,order,parent,snapshot=_scope(name,episode,expected_modified,True);_own(task,parent)
+    previous=_previous(key,payload,name,episode,True)
+    if previous:return dict(check=_public(previous),matched=previous.kind=='Identity',treatment_started=False,billing_created=False)
     if method=='Manual' and not note:frappe.throw('人工核验须记录实际核验依据，请勿填写他人资料。')
     expected=dict(patient=task.patient,encounter=snapshot['encounter'],task=task.name,episode=parent.name)
     messages=list(getattr(frappe.local,'message_log',[]) or [])
@@ -214,8 +218,11 @@ def confirm_risk(name,episode,expected_modified,identity_check,keys,onsite_clear
     if previous:
         _scope(name,episode)
         return dict(check=_public(previous),matched=True,treatment_started=False,billing_created=False)
-    task,order,parent,snapshot=_scope(name,episode,expected_modified,True);_own(task,parent);_clinical(task,order)
-    identity=_identity(task,parent,snapshot,identity_check);risk=_risk(task,order)
+    task,order,parent,snapshot=_scope(name,episode,expected_modified,True);_own(task,parent)
+    previous=_previous(key,payload,name,episode,True)
+    if previous:return dict(check=_public(previous),matched=True,treatment_started=False,billing_created=False)
+    _clinical(task,order)
+    identity=_identity(task,parent,snapshot,identity_check,True);risk=_risk(task,order)
     try:risk_ack(risk,keys,onsite_clear)
     except ValueError as error:frappe.throw(str(error))
     return _save(task,parent,dict(snapshot,risk=risk),'Risk','Checklist','已逐项核对当前风险与注意事项，并确认现场无新增未处理风险。',
