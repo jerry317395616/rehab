@@ -103,10 +103,8 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     now=now_datetime()
     # Actual overruns remain running after the planned slot ends. Serialize
     # against them under the same patient/user locks as scheduling.
-    from rehab.patient_history_scope import capture as patient_scope,lock_patients
-    identity_scope=patient_scope(task.patient);lock_patients(identity_scope)
-    if frappe.db.sql(f"select name from `tab{RUN}` where status='Running' and (patient in %s or actor=%s) limit 1 for update",(tuple(identity_scope['patients']),task.assigned_to)):
-        frappe.throw('患者或执行人尚有未结束的实际治疗，请先核对原执行及交接情况。')
+    from rehab.execution_history import assert_live_people
+    assert_live_people(task)
     from rehab.insurance_reservation import assert_task as assert_financial_reservation
     assert_financial_reservation(task)
     from rehab.execution_history import assert_live_resources

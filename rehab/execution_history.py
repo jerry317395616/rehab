@@ -95,6 +95,14 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
                 open=period['open'] if period else False))
     return result
 
+def assert_live_people(task):
+    """Serialize physical starts across all approved original patient IDs."""
+    from rehab.patient_history_scope import capture,lock_patients
+    identity=capture(task.patient);lock_patients(identity)
+    if frappe.db.sql(f"select name from `tab{RUN}` where status='Running' and (patient in %s or actor=%s) limit 1 for update",(tuple(identity['patients']),task.assigned_to)):
+        frappe.throw('患者或执行人尚有未结束的实际治疗，请先核对原执行及交接情况。')
+
+
 def assert_live_resources(task):
     """The existing resource model reserves each room/equipment resource exclusively."""
     for name in sorted({task.get('room'),task.get('equipment')}-{None,''}):
