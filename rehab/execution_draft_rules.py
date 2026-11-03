@@ -71,4 +71,11 @@ def bind(row,run):
     if any(row.get(a)!=run.get(b) for a,b in fields):raise ValueError('草稿与原执行的患者、就诊、疗程或执行人不一致。')
     raw=content(row.get('content_json'))
     if canonical(raw)!=row.get('content_json') or digest(raw)!=row.get('content_digest'):raise ValueError('草稿内容摘要不一致。')
+    if row.get('status')=='Consumed':
+        flag=row.get('form_kind')=='Interrupt'
+        values=end_values(raw['amount'],raw['unit'],raw['result'],raw['reaction'],flag)
+        if (not row.get('submission_id') or run.get('end_request_key')!=digest([run['actor'],'execution-finish',row['submission_id']]) or
+            run.get('status')!=('Interrupted' if flag else 'Ended') or
+            run.get('end_request_digest')!=submission_digest(run['name'],*values,flag,raw['time_mode'],raw['actual_end'],raw['entry_reason'])):
+            raise ValueError('已保存草稿回执与原结束请求或执行内容不一致。')
     return raw

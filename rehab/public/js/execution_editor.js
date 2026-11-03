@@ -61,7 +61,10 @@
       const U=this.U,d=U.dialog('核对本页保留内容',{drawer:false});
       d.body.append(U.notice('本页还有未确认输入。请对照服务器当前版本，不会自动覆盖。'));
       for(const [title,raw]of [['服务器当前草稿',this.current?.content],['本页未确认输入',memory.raw]]){const c=U.card(title);c.body.append(U.pairs(KEYS.map(k=>[({time_mode:'登记方式',actual_end:'实际结束',entry_reason:'补录说明',amount:'实际量',unit:'单位',result:'结果或中断经过',reaction:'患者反应'})[k],raw?.[k]])));d.body.append(c.root);}
-      d.actions.append(this.button('采用服务器草稿',()=>{this.memory.delete(this.key);d.finish();}),this.button('保留本页输入继续核对',()=>{this.fill(memory.raw);this.app.onsiteDirty=this.dirty();this.note('已保留本页输入；重新保存时按当前服务器版本核对。');d.finish();}));
+      d.actions.append(this.button('采用服务器草稿',()=>{this.memory.delete(this.key);this.baseline=this.read();this.app.onsiteDirty=false;
+        if(this.current?.form_kind&&this.current.form_kind!==this.kind){d.finish();this.app.open(this.data.task.name,this.current.form_kind==='Interrupt'?'interrupt':'end');return;}
+        this.fill(this.current?.content);this.baseline=this.read();this.note('已采用服务器当前草稿；尚未正式提交执行。');d.finish();
+      }),this.button('保留本页输入继续核对',()=>{this.fill(memory.raw);this.app.onsiteDirty=this.dirty();this.note('已保留本页输入；重新保存时按当前服务器版本核对。');d.finish();}));
     }
     showErrors(errors){
       this.errors=errors;for(const f of Object.values(this.fields)){f.input.removeAttribute('aria-invalid');f.input.removeAttribute('aria-describedby');f.help.hidden=true;f.root.classList.remove('rv-field-invalid');}

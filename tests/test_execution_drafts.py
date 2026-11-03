@@ -57,5 +57,16 @@ class EndDraftRules(unittest.TestCase):
         row['content_json']=canonical(content({'reaction':'tampered'}))
         with self.assertRaises(ValueError):bind(row,run)
 
+    def test_consumed_receipt_must_match_the_original_saved_end_request(self):
+        raw=content(dict(amount='2',unit='组',result='本次结果',reaction='本次反应'))
+        run=dict(name='E',treatment_task='T',patient='P',company='C',rehab_order='O',episode='EP',encounter_key='ip:V',actor='therapist',context_digest='digest',status='Ended',end_request_key=digest(['therapist','execution-finish','original-id']),end_request_digest=submission_digest('E',2.0,'组','本次结果','本次反应',False))
+        row=dict(run,execution='E',status='Consumed',form_kind='End',submission_id='original-id',content_json=canonical(raw),content_digest=digest(raw))
+        self.assertEqual(bind(row,run),raw)
+        for key,value in [('submission_id','other-id'),('form_kind','Interrupt')]:
+            changed=dict(row);changed[key]=value
+            with self.assertRaises(ValueError):bind(changed,run)
+        changed=content(dict(raw,reaction='changed receipt'));row.update(content_json=canonical(changed),content_digest=digest(changed))
+        with self.assertRaises(ValueError):bind(row,run)
+
 
 if __name__=='__main__':unittest.main()

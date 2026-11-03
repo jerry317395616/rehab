@@ -255,7 +255,7 @@
           const grid=E('div','rv-grid'),amount=this.onsiteField('实际完成量','number'),unit=this.onsiteField('实际量单位','text',(state.units||[]).map(x=>({value:x,label:x}))),result=this.onsiteField(this.mode==='interrupt'?'中断经过、处置及待交接事项':'本次实际执行结果','textarea'),reaction=this.onsiteField('患者反应','textarea');
           this.executionInputs={amount,unit,result,reaction};for(const field of [amount,unit,result,reaction])grid.append(field.root);card.body.append(grid,U.notice('确认保存时记录医院当前时间为本次结束或中断时间。实际量须按本次真实完成情况填写；尚未发生的内容不能代填。'));
         }else{
-          card.body.append(U.pairs([['实际完成量',run.amount+' '+run.unit],['本次结果 / 中断经过',run.result],['患者反应',run.reaction],['结束登记方式',run.end_time_source==='Recorded'?'本人补录实际时间':'现场结束'],['结束录入时间',run.ended_recorded_at||'原记录未提供'],['实际时间补录说明',run.end_entry_reason||'不适用'],['临床提交与签署','另按原临床记录及本人签署流程核对'],['费用状态','本次登记不生成费用']]));
+          card.body.append(U.pairs([['实际完成量',run.amount+' '+run.unit],['本次结果 / 中断经过',run.result],['患者反应',run.reaction],['结束登记方式',({Recorded:'本人补录实际时间',Now:'现场确认结束'})[run.end_time_source]||'原记录未标明登记方式'],['结束录入时间',run.ended_recorded_at||'原记录未提供'],['实际时间补录说明',run.end_entry_reason||(run.end_time_source==='Now'?'不适用':'原记录未提供')],['临床提交与签署','另按原临床记录及本人签署流程核对'],['费用状态','本次登记不生成费用']]));
         }
         if(state.observations?.length){const history=U.card('过程观察留痕');for(const row of state.observations)history.body.append(U.pairs([['时间 / 人员',row.observed_at+' · '+row.actor_name],['观察',row.content]]));this.detail.append(history.root);}
       }else card.body.append(U.notice('尚无已保存的实际开始，请先完成现场核验。',true));
