@@ -12,7 +12,7 @@
       this.page_number = 1; this.view = 'pending'; this.section='tasks'; this.selected_task = ''; this.expandedPatient = '';
       this.revision = 0; this.savedRevision = 0; this.dirty = false; this.pending = false;
       this.scope = frappe.user_roles.some(r => ['Rehab Manager','Rehab Physician','Rehab Auditor','System Manager'].includes(r)) ? 'visible' : 'mine';
-      this.build(); this.page.add_inner_button('量表与逐项评分规则',()=>frappe.set_route('rehab-assessment-library')); this.page.set_secondary_action('刷新', () => this.refresh(), 'refresh');
+      this.build(); this.page.add_inner_button('量表管理',()=>frappe.set_route('rehab-assessment-library')); this.page.set_secondary_action('刷新', () => this.refresh(), 'refresh');
       window.addEventListener('beforeunload', e => { if (this.dirty || this.savePromise) { e.preventDefault(); e.returnValue = ''; } });
       frappe.router.on('change', () => {
         if (!frappe.get_route().includes('rehab-assessments')) {

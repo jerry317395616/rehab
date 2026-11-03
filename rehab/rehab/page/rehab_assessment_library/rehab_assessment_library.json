@@ -1,4 +1,4 @@
 {
- "doctype":"Page","name":"rehab-assessment-library","page_name":"rehab-assessment-library","title":"量表与逐项评分规则","module":"Rehab","standard":"Yes",
+ "doctype":"Page","name":"rehab-assessment-library","page_name":"rehab-assessment-library","title":"量表管理","module":"Rehab","standard":"Yes",
  "roles":[{"role":"Rehab Manager"},{"role":"Rehab Physician"},{"role":"Rehab Clinical Reviewer"},{"role":"Rehab Therapist"},{"role":"Rehab Nurse"},{"role":"Rehab Auditor"}]
 }
