@@ -92,6 +92,9 @@ def screen_encounter(encounter,rule):
         if case.status in ('Confirmed','Dismissed') and case.review_digest!=current['source_digest']:
             case.status='New';save(case,'rematch');log(case,doc,'Rematched','门诊来源变化后重新匹配，须再次复核。',current)
             frappe.publish_realtime('rehab_outpatient_screening_changed',{},user=case.recipient,after_commit=True)
+        if case.status=='New':
+            last=frappe.db.get_value(EVENT,{'screening_case':case.name},'source_digest',order_by='creation desc,name desc')
+            if last!=current['source_digest']:log(case,doc,'Rematched','门诊输入变化后仍匹配，保留本次原始输入。',current)
         if case.status!='Assigned' or case.review_digest==current['source_digest']:
             from rehab.screening_notice import dispatch
             dispatch(case,doc,current);return result(case)
@@ -191,14 +194,16 @@ def projection(company,department,offset,limit,at,rules,unavailable,encounters=N
     for name in names:
         source=facts(name,base)
         if not source['current']:continue
-        matches=[];sources={(False,()):source}
+        matches=[];sources={(False,()):source};inputs={}
         for rule in rules:
             value=json.loads(rule.content_json);key=(value['age_min'] is not None or value['age_max'] is not None,tuple(r['field'] for r in value['vitals']))
             if key not in sources:sources[key]=facts(name,value)
-            item=inspect(name,rule,at,source=sources[key]);matches.append(dict(rule=rule.name,title=rule.title,version=rule.version,source_digest=item['source_digest'],risk=value['risk'],region=value['region'],disease_group=value['disease_group'],**item['match']))
+            item=inspect(name,rule,at,source=sources[key])
+            if include_refs:inputs[rule.name]=item['source']
+            matches.append(dict(rule=rule.name,title=rule.title,version=rule.version,source_digest=item['source_digest'],risk=value['risk'],region=value['region'],disease_group=value['disease_group'],**item['match']))
         state='Matched' if any(x['state']=='Matched' for x in matches) else 'Unknown' if unavailable or any(x['state']=='Unknown' for x in matches) else 'NotMatched' if matches else 'Unconfigured'
         row=dict(care_setting='Outpatient',encounter=name,patient=source['patient'],patient_name=source['patient_name'],department=source['department'],state=state,matches=matches)
-        if include_refs:row['source_refs']=dict(encounter=dict(name=name,patient=source['patient'],company=source['company']),vitals=[dict(name=x['vital']['name'],patient=source['patient'],company=source['company'],encounter=name) for x in sources.values() if x.get('vital')])
+        if include_refs:row['input_snapshots']=inputs;row['source_refs']=dict(encounter=dict(name=name,patient=source['patient'],company=source['company']),vitals=[dict(name=x['vital']['name'],patient=source['patient'],company=source['company'],encounter=name) for x in sources.values() if x.get('vital')])
         rows.append(row)
     return rows,len(names)==limit
 

@@ -19,6 +19,7 @@
   "recipient",
   "source_vital",
   "source_digest",
+  "source_json",
   "state",
   "recorded_at",
   "notice_key"
@@ -132,6 +133,14 @@
    "fieldtype": "Link",
    "options": "Patient Encounter",
    "read_only": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "当时筛查输入快照",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "reqd": 1
   }
  ],
  "permissions": [],

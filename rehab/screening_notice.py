@@ -6,6 +6,7 @@ from frappe.model.document import Document
 from frappe.utils import now_datetime
 from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest
+from rehab.screening_rules import canonical
 from rehab.screening_sources import allowed
 
 NOTICE='Rehab Screening Notice';MAX=1000
@@ -22,6 +23,14 @@ class RehabScreeningNotice(Document):
         source=case.patient_encounter if outpatient else case.inpatient_record
         if (case.rule,case.patient,case.company,source)!=(self.rule,self.patient,self.company,self.patient_encounter if outpatient else self.inpatient_record):
             frappe.throw('筛查通知与来源不一致。')
+        try:
+            source=json.loads(self.source_json)
+            expected_encounter=self.patient_encounter if outpatient else self.inpatient_record
+            actual_encounter=source.get('encounter') if outpatient else source.get('admission')
+            if digest(source)!=self.source_digest or (source.get('patient'),source.get('company'),actual_encounter)!=(self.patient,self.company,expected_encounter):
+                raise ValueError('筛查输入快照不一致。')
+            if (source.get('vital') or {}).get('name')!=(self.source_vital or None):raise ValueError('体征来源不一致。')
+        except (ValueError,TypeError,KeyError):frappe.throw('筛查通知输入快照不一致。')
         key=notice_key(case,self.recipient,self.source_digest,self.state)
         if self.notice_key!=key:frappe.throw('筛查通知去重键不一致。')
     def on_trash(self,*args,**kwargs):frappe.throw('筛查通知保留历史，不能删除。',frappe.PermissionError)
@@ -63,7 +72,7 @@ def dispatch(case,rule,current):
         outpatient=case.doctype=='Rehab Outpatient Screening Case'
         link={'outpatient_case':case.name,'patient_encounter':case.patient_encounter} if outpatient else {'screening_case':case.name,'inpatient_record':case.inpatient_record}
         doc=frappe.get_doc(dict(doctype=NOTICE,**link,rule=rule.name,patient=case.patient,company=case.company,
-            department=department,recipient=user,source_vital=vital,source_digest=current['source_digest'],state=state,recorded_at=now_datetime(),notice_key=key))
+            department=department,recipient=user,source_vital=vital,source_json=canonical(source),source_digest=current['source_digest'],state=state,recorded_at=now_datetime(),notice_key=key))
         token=_write.set(True)
         try:doc.insert(ignore_permissions=True)
         finally:_write.reset(token)
@@ -97,6 +106,30 @@ def get_my_notices(page=1):
         value=json.loads(rule.content_json)
         if digest(value)!=rule.content_digest:frappe.throw('筛查规则内容摘要不一致，请联系管理员。')
         rows.append(dict(name=doc.name,patient=doc.patient,inpatient_record=doc.inpatient_record,patient_encounter=doc.patient_encounter,department=doc.department,
-            recorded_at=str(doc.recorded_at),rule=rule.title,version=rule.version,risk=value['risk'],suggestion=value['suggestion']))
+            recorded_at=str(doc.recorded_at),rule=rule.title,version=rule.version,risk=value['risk'],suggestion=value['suggestion'],has_snapshot=bool(doc.source_json)))
     return dict(rows=rows[(page-1)*20:page*20],page=page,has_more=len(rows)>page*20,
         notice='站内通知仅说明当时筛查匹配，临床资料可能已变化；请重新核对，不能视为接诊结论或已送达外部 HIS。')
+
+@frappe.whitelist(methods=['POST'])
+def get_notice(name):
+    from rehab.referral_api import clinical_physician
+    from rehab.screening_rules import text
+    from rehab.protocol_api import checked
+    user=frappe.session.user
+    if not clinical_physician(user):frappe.throw('当前账号不能查看临床科室通知。',frappe.PermissionError)
+    doc=frappe.get_doc(NOTICE,checked(text,name,'通知编号',140))
+    if doc.recipient!=user or doc.state!='Ready':frappe.throw('无权查看此通知。',frappe.PermissionError)
+    outpatient=bool(doc.outpatient_case)
+    case=frappe.get_doc('Rehab Outpatient Screening Case' if outpatient else 'Rehab Screening Case',doc.outpatient_case if outpatient else doc.screening_case)
+    rule=frappe.get_doc('Rehab Screening Rule',doc.rule)
+    expected=doc.patient_encounter if outpatient else doc.inpatient_record
+    linked=case.patient_encounter if outpatient else case.inpatient_record
+    if (case.rule,case.patient,case.company,linked)!=(doc.rule,doc.patient,doc.company,expected) or not recipient_authorized(user,case,rule,doc.source_vital) or not _visible_link('Medical Department',doc.department,user):
+        frappe.throw('无权读取通知的原始临床来源。',frappe.PermissionError)
+    try:
+        source=json.loads(doc.source_json)
+        actual=source.get('encounter') if outpatient else source.get('admission')
+        if digest(source)!=doc.source_digest or digest(json.loads(rule.content_json))!=rule.content_digest or (source.get('patient'),source.get('company'),actual,source.get('department'))!=(doc.patient,doc.company,expected,doc.department) or (source.get('vital') or {}).get('name')!=(doc.source_vital or None):raise ValueError()
+    except (ValueError,TypeError):frappe.throw('通知快照或规则摘要不一致。')
+    return dict(recorded_at=str(doc.recorded_at),rule=rule.title,version=rule.version,source=source,source_digest=doc.source_digest,
+        notice='以下是匹配时的原始输入；当前病情可能已变化，须重新临床核对。')

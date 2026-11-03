@@ -271,12 +271,13 @@ def projection(company,department,offset,limit,at,rules,unavailable,admissions=N
     for row in rows:
         source=facts(row.name,base)
         if not source['current']:continue
-        matches=[];sources={(False,()):source}
+        matches=[];sources={(False,()):source};inputs={}
         for rule in rules:
             value=json.loads(rule.content_json)
             key=(value['age_min'] is not None or value['age_max'] is not None,tuple(r['field'] for r in value['vitals']))
             if key not in sources:sources[key]=facts(row.name,value)
             checked_source=inspect(row.name,rule,at,source=sources[key])
+            if include_refs:inputs[rule.name]=checked_source['source']
             matches.append(dict(rule=rule.name,title=rule.title,version=rule.version,source_digest=checked_source['source_digest'],
                                 risk=json.loads(rule.content_json)['risk'],region=json.loads(rule.content_json)['region'],disease_group=json.loads(rule.content_json)['disease_group'],**checked_source['match']))
         matched=[m for m in matches if m['state']=='Matched']
@@ -284,6 +285,7 @@ def projection(company,department,offset,limit,at,rules,unavailable,admissions=N
         results.append(dict(admission=row.name,patient=source['patient'],patient_name=source['patient_name'],department=source['department'],
                             state=state,matches=matches,unavailable_rules=unavailable))
         if include_refs:
+            results[-1]['input_snapshots']=inputs
             results[-1]['source_refs']=dict(admission=dict(name=row.name,patient=source['patient'],company=source['company']),
                 vitals=[dict(name=s['vital']['name'],patient=source['patient'],company=source['company'],inpatient_record=row.name) for s in sources.values() if s.get('vital')])
     return results,len(rows)==limit
@@ -340,6 +342,10 @@ def screen_admission(admission,rule):
         if case.status in ('Confirmed','Dismissed') and case.review_digest!=current['source_digest']:
             case.status='New';save(case,'rematch')
             event(doc,'Rematched','临床来源已变化且重新匹配，原复核保留，须再次临床核对。',case,current['source_digest'],current['source'])
+        if case.status=='New':
+            last=frappe.db.get_value(EVENT,{'screening_case':case.name,'source_json':['is','set']},'source_digest',order_by='creation desc,name desc')
+            if last!=current['source_digest']:
+                event(doc,'Rematched','临床输入变化后仍匹配，保留本次原始输入。',case,current['source_digest'],current['source'])
         if case.status!='Assigned' or case.review_digest==current['source_digest']:
             from rehab.screening_notice import dispatch
             dispatch(case,doc,current)
