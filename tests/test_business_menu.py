@@ -16,7 +16,7 @@ class BusinessMenuTest(unittest.TestCase):
         entries={x['key']:x for group in catalog for x in group['items']}
         guides=[x for x in links if x.get('link_to') in ('rehab-menu-guide','rehab-menu-admin')]
         self.assertEqual({x['route'] for x in guides},{k for k,v in entries.items() if v['status']!='available'})
-        self.assertTrue(all((x['link_to']=='rehab-menu-admin')==x['route'].startswith('v3-12-') for x in guides))
+        self.assertTrue(all((x['link_to']=='rehab-menu-admin')==(x['route'].startswith('v3-12-') or entries[x['route']]['status']=='optional') for x in guides))
         self.assertEqual(len(links),57)
         manifest=json.loads(Path('docs/ui_v3_manifest.json').read_text(encoding='utf-8'))
         self.assertEqual([x['label'] for x in links],[x['label'] for group in manifest['navigation'].values() for x in group])
