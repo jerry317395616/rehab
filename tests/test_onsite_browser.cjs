@@ -1,0 +1,40 @@
+const fs=require('fs'),assert=require('assert/strict'),{chromium}=require('playwright');
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.REHAB_TEST_BROWSER});
+ try{for(const width of [390,1440,1920]){
+  const page=await browser.newPage({viewport:{width,height:1080}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.setContent('<html><meta charset="utf-8"><body style="margin:0"><main id="app"></main></body></html>');
+  await page.evaluate(()=>{
+   if(!crypto.randomUUID)crypto.randomUUID=()=>String(Math.random());window.route=['rehab-treatment-workstation','T1','verify'];window.calls=[];
+   window.frappe={get_route:()=>route,set_route:(...args)=>{route=args;},router:{on(){}},ui:{make_app_page:({parent})=>({main:parent,set_secondary_action(){}})}};
+   frappe.ui.form={make_control:({parent,df})=>{const root=document.createElement('label'),input=document.createElement('input');root.className='rv-field';root.textContent=df.label;input.setAttribute('aria-label',df.label);root.append(input);parent.append(root);return{$input:{attr:(k,v)=>input.setAttribute(k,v)},set_value:v=>input.value=v,get_value:()=>input.value};}};
+   window.identity=null;window.riskCheck=null;window.checkHistory=[];
+   window.backend=async(name,args)=>{calls.push({name,args});
+    if(name.endsWith('get_task'))return{task:{name:'T1',patient:'P1',status:'Accepted',starts_at:'2026-11-04 09:00:00',ends_at:'2026-11-04 09:30:00',therapy_type:'床旁运动治疗',rehab_order:'O1',modified:'v1',execution:{order_ready:true},tcm:{state:'none'}},identity:{patient:'P1',patient_name:'【演示】陈某'},visit:{key:'ip:IP1',name:'IP1',department:'神经内科',bed:'12床'},episodes:[{name:'E1',status:'Active'}],episode:'E1',responsible_name:'张治疗师',current_user_name:'张治疗师',qualification:{available:true,passed:true},capabilities:{can_accept:false}};
+    if(name.endsWith('get_state'))return{can_verify:true,clinical_ready:true,identity,history:checkHistory,risk_check:riskCheck,risk:identity?{assessed_at:'2026-11-04 08:00:00',allergies:'来源未记录过敏信息，仍须现场核实',disposition:'Precautions',precautions:'治疗时观察患者耐受情况',checks:[{key:'fall',label:'跌倒风险',result:'Precaution',finding:'须现场核对'}]}:null};
+    if(name.endsWith('verify_identity')){const matched=args.patient_id==='P1'&&args.episode_id==='E1';const row={name:matched?'ID1':'M1',kind:matched?'Identity':'Mismatch',actor_name:'张治疗师',checked_at:'2026-11-04 09:01:00',expires_at:'2026-11-04 09:16:00',note:matched?'人工核验依据':'核验不一致，已阻断'};checkHistory.unshift(row);identity=matched?row:null;return{matched,check:row,treatment_started:false};}
+    if(name.endsWith('confirm_risk')){if(!args.onsite_clear||args.keys.length!==1)throw Error('请逐项核对全部风险及注意事项。');riskCheck={name:'R1',kind:'Risk',actor_name:'张治疗师',checked_at:'2026-11-04 09:02:00',note:'已核对'};checkHistory.unshift(riskCheck);return{matched:true,check:riskCheck,treatment_started:false};}
+    throw Error(name);
+   };
+  });
+  for(const file of ['medical_ui.css','treatment_workstation.css'])await page.addStyleTag({content:fs.readFileSync('rehab/public/css/'+file,'utf8')});
+  for(const file of ['clinical.js','medical_ui.js','treatment_workstation.js'])await page.addScriptTag({content:fs.readFileSync('rehab/public/js/'+file,'utf8')});
+  await page.evaluate(async()=>{rehab_clinical.api=backend;window.app=new RehabTreatmentWorkstation(document.querySelector('#app'));await app.show();});
+  assert.equal(await page.getByRole('button',{name:'继续风险核验',exact:true}).count(),1,await page.locator('.rv-ws-detail').innerText());
+  assert.equal(await page.getByRole('button',{name:'继续风险核验',exact:true}).isDisabled(),true);
+  await page.getByLabel('患者编号',{exact:true}).fill('WRONG-PATIENT');await page.getByLabel('人工核验依据（人工方式必填，请勿填写他人资料）',{exact:true}).fill('核对纸质资料');
+  await page.getByRole('button',{name:'保存身份核验',exact:true}).click();await page.getByRole('heading',{name:'现场身份不一致，已阻断',exact:true}).waitFor();
+  assert(!(await page.locator('.rv-ws-detail').innerText()).includes('WRONG-PATIENT'));await page.getByRole('button',{name:'记录后重新核验',exact:true}).click();
+  const values={'患者编号':'P1','患者姓名':'【演示】陈某','本次就诊标识（含 ip: 或 pe:）':'ip:IP1','治疗任务编号':'T1','康复疗程编号':'E1','人工核验依据（人工方式必填，请勿填写他人资料）':'纸质腕带与当面姓名编号核对'};
+  for(const [label,value]of Object.entries(values))await page.getByLabel(label,{exact:true}).fill(value);
+  await page.getByLabel('已当面核实患者身份及本次治疗项目',{exact:true}).check();
+  await page.getByRole('button',{name:'取消',exact:true}).click();await page.getByRole('button',{name:'继续编辑',exact:true}).click();assert.equal(await page.getByLabel('患者编号',{exact:true}).inputValue(),'P1');
+  await page.getByRole('button',{name:'保存身份核验',exact:true}).click();await page.getByRole('heading',{name:'风险注意事项与授权确认',exact:true}).waitFor();
+  await page.getByRole('button',{name:'确认并准备开始',exact:true}).click();await page.getByRole('alert').filter({hasText:'请逐项核对全部风险'}).waitFor();
+  await page.getByLabel('跌倒风险 · 需注意',{exact:true}).check();await page.getByLabel('已当面核实过敏及注意事项，现场无新增未处理风险',{exact:true}).check();
+  await page.getByRole('button',{name:'确认并准备开始',exact:true}).click();await page.getByRole('status').filter({hasText:'风险核验已保存'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'确认开始治疗',exact:true}).count(),0);
+  assert.equal(await page.locator('.rv-ws-detail').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);assert.deepEqual(errors,[]);
+  await page.screenshot({path:`D:/frappe/.codex-tmp/onsite-checks-${width}.png`});await page.close();console.log('ONSITE_IDENTITY_MISMATCH_RISK_OK',width);
+ }}finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1});

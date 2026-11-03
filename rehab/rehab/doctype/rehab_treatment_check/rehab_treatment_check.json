@@ -1,0 +1,168 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Treatment Check",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "treatment_task",
+  "patient",
+  "company",
+  "rehab_order",
+  "encounter_key",
+  "episode",
+  "actor",
+  "context_digest",
+  "snapshot_json",
+  "kind",
+  "method",
+  "checked_at",
+  "expires_at",
+  "parent_check",
+  "note",
+  "input_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "treatment_task",
+   "label": "治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "options": "Rehab Treatment Task",
+   "unique": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Order"
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "本次就诊",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "episode",
+   "label": "康复疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Episode",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "核验人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "context_digest",
+   "label": "来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "snapshot_json",
+   "label": "核验依据快照",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "核验类型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Identity\nMismatch\nRisk"
+  },
+  {
+   "fieldname": "method",
+   "label": "核验方式",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checked_at",
+   "label": "核验时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "label": "本次核验有效期",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_check",
+   "label": "身份核验记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Treatment Check"
+  },
+  {
+   "fieldname": "note",
+   "label": "核验说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "input_digest",
+   "label": "输入摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": []
+}

@@ -51,7 +51,7 @@
         this.scope.input.value = 'visible'; this.project.control.set_value('');
         for (const key of Object.keys(opts)) if (key.startsWith('rehab_ws_')) delete opts[key];
       } else if (!id) { this.context = {}; this.returnToList = false; }
-      if (id && id !== 'queue') await this.open(id, ['claim', 'verify', 'bedside'].includes(mode) ? mode : 'verify');
+      if (id && id !== 'queue') await this.open(id, ['claim', 'verify', 'bedside', 'risk', 'mismatch'].includes(mode) ? mode : 'verify');
       else await this.load();
     }
     async load() {
@@ -116,7 +116,12 @@
       this.title.textContent = mode === 'claim' ? '任务领取与责任确认' : mode === 'bedside' ? '移动床旁执行核验' : '治疗前患者任务二次核对';
       try {
         const data = await this.call('get_task', { name, patient: this.context.patient || '', encounter_key: this.context.encounter_key || '', episode: this.context.episode || '', bedside: mode === 'bedside' ? 1 : 0 });
-        if (own !== this.seq) return; this.detailData = data; this.selected = name; this.renderDetail();
+        if (own !== this.seq) return;
+        if (data.episode && data.task.status !== 'Scheduled') {
+          try { data.onsite = await this.C.api('rehab.onsite_api.get_state', { name, episode: data.episode }); }
+          catch (error) { data.onsite = { reason: this.C.errorMessage(error), history: [] }; }
+        }
+        if (own !== this.seq) return; this.detailData = data; this.selected = name; this.onsiteDirty = false; this.pendingOnsite = null; this.renderDetail();
       } catch (error) { if (own === this.seq) { this.detail.replaceChildren(U.notice(this.C.errorMessage(error), true)); this.actions.append(U.button('返回任务', () => this.back())); } }
       finally { if (own === this.seq) this.root.removeAttribute('aria-busy'); }
     }
@@ -124,6 +129,8 @@
       const U = this.U, E = U.E, data = this.detailData, task = data.task, mode = this.mode;
       const historical = ['Completed', 'Not Completed', 'Cancelled'].includes(task.status);
       if (historical && mode !== 'claim') this.title.textContent = mode === 'bedside' ? '床旁任务历史详情' : '治疗任务历史详情';
+      else if(mode==='risk')this.title.textContent='风险注意事项与授权确认';
+      else if(mode==='mismatch')this.title.textContent='现场身份不一致，已阻断';
       this.detail.replaceChildren(); this.claimNote = null;
       const identity = E('section', 'rv-ws-identity'), avatar = E('span', 'rv-ws-avatar', (data.identity.patient_name || '患').replace('【演示】', '').slice(0, 1));
       const person = E('div'); person.append(E('strong', '', data.identity.patient_name), E('small', '', data.identity.patient));
@@ -146,32 +153,83 @@
       } else if (historical) {
         const history=U.card('原任务记录');history.body.append(U.pairs([['领取时间',task.accepted_at?String(task.accepted_at).slice(0,19):'原任务未记录'],['原生治疗记录',task.therapy_session||'原任务未关联记录'],['关闭时间',task.closed_at?String(task.closed_at).slice(0,19):'原任务未记录'],['关闭原因',task.close_reason||'原任务未记录']]));
         this.detail.append(history.root,U.notice('历史任务只读查看。现场身份核验、实际执行时间、签署和费用状态以各自原始记录为准，本页不补造历史核验。'));
-      } else {
-        const onsite = U.card('现场二次核对'); onsite.body.append(U.pairs([['患者身份', '尚未登记本次现场核验，不以进入页面代替核验'], ['本次就诊与疗程', '须与当前任务逐项核对'], ['签到到达', '签到不能替代本次身份核验'], ['风险与注意事项', '须核对当前有效风险来源，不沿用排程时的已读状态']])); this.detail.append(onsite.root);
-        this.detail.append(U.notice(data.preflight_notice));
-      }
+      } else this.renderOnsite(data);
       this.actions.replaceChildren();
       if (mode === 'claim') { const claim = U.button('确认领取', () => this.claim(), true); claim.disabled = !data.capabilities.can_accept; claim.title = task.execution?.reason || data.qualification.reason; this.actions.append(claim); }
       else if (task.status === 'Scheduled') this.actions.append(U.button('进入领取确认', () => this.go({ name: task.name }, 'claim'), true));
+      else if(!historical)this.onsiteActions(data);
       this.actions.append(U.button('查看医嘱来源', () => frappe.set_route('Form', 'Rehab Order', task.rehab_order)), U.button('取消', () => this.back()));
       if (data.task.tcm?.state === 'published') this.actions.append(U.button('中医专科记录', () => this.specialty({ name: task.name, tcm: task.tcm })));
-      this.footerNote.textContent = mode === 'claim' ? '当前操作保留领取人、时间和交接说明；领取不代表开始治疗' : historical ? '历史任务只读；执行、签署、归档及费用分别核对' : '现场核验尚未提交；禁止把任务查看、签到或接单视为治疗已开始';
+      this.footerNote.textContent = mode === 'claim' ? '当前操作保留领取人、时间和交接说明；领取不代表开始治疗' : historical ? '历史任务只读；执行、签署、归档及费用分别核对' : '现场核验与实际开始分别留痕；核验不触发治疗、签署或计费';
+    }
+    renderOnsite(data) {
+      const U=this.U,E=U.E,state=data.onsite||{},card=U.card(this.mode==='risk'?'本次风险核验':'核验记录');
+      this.onsiteInputs={};this.riskInputs=[];
+      if(!data.episode){
+        card.body.append(U.notice('请明确选择本次任务已关联的康复疗程；没有有效关联时，请在全景档案先核对。',true));
+        const choices=(data.episodes||[]).filter(x=>x.status==='Active');
+        if(choices.length){const select=U.field('本次康复疗程',{options:[{value:'',label:'请选择'},...choices.map(x=>({value:x.name,label:x.title+' · '+x.name}))]});card.body.append(select.root,U.button('使用所选疗程',()=>{if(!select.input.value)return;this.context={...this.context,patient:data.identity.patient,encounter_key:data.visit.key,episode:select.input.value};this.open(data.task.name,this.mode);}));}
+        this.detail.append(card.root);return;
+      }
+      if(state.reason)card.body.append(U.notice(state.reason,true));
+      if(this.mode==='mismatch') {
+        card.body.append(U.notice('本次输入与任务身份不一致或就诊码无效。已保存阻断记录，未登记身份核验通过。请重新核对患者、就诊、疗程与任务。',true));
+      } else if(this.mode==='risk') {
+        if(state.risk&&state.identity){
+          const risk=state.risk;
+          card.body.append(U.pairs([['风险评估时间',risk.assessed_at],['过敏来源',risk.allergies],['医嘱注意事项',risk.precautions||'未另列注意事项'],['身份核验',state.identity.checked_at+' · '+state.identity.actor_name]]));
+          for(const item of risk.checks){const input=this.onsiteField(item.label+' · '+({'Clear':'已核清','Precaution':'需注意','Contraindicated':'禁忌','Unknown':'未核实'})[item.result],'checkbox');input.input.dataset.key=item.key;input.input.checked=!!state.risk_check;input.input.disabled=!!state.risk_check;this.riskInputs.push(input.input);card.body.append(input.root,E('p','rv-caption',item.finding||'来源未填写说明'));}
+          const clear=this.onsiteField('已当面核实过敏及注意事项，现场无新增未处理风险','checkbox');clear.input.checked=!!state.risk_check;clear.input.disabled=!!state.risk_check;this.onsiteInputs.clear=clear;card.body.append(clear.root);
+          if(state.risk_check)card.body.append(U.notice('风险核验已保存：'+state.risk_check.checked_at+'。实际开始仍须独立登记，当前尚未开始治疗。'));
+        } else card.body.append(U.notice('须先完成当前有效的身份核验，才能读取并确认本次风险。'));
+      } else {
+        if(state.identity)card.body.append(U.notice('当前身份核验有效：'+state.identity.checked_at+' · '+state.identity.actor_name+'；有效至 '+state.identity.expires_at));
+        card.body.append(U.notice('就诊码须由本系统当前签发；任务条码不能替代患者身份。人工核验须当面核对姓名及患者编号，并核对本次就诊、疗程和项目。'));
+        const grid=E('div','rv-grid'),method=this.onsiteField('核验方式','text',[{value:'Manual',label:'人工 + 当面核对'},{value:'Code',label:'就诊码 + 当面核对'}]);this.onsiteInputs.method=method;grid.append(method.root);
+        const manual=E('div','rv-grid rv-wide');for(const [key,label] of [['patient_id','患者编号'],['patient_name','患者姓名'],['encounter','本次就诊标识（含 ip: 或 pe:）'],['task_id','治疗任务编号'],['episode_id','康复疗程编号']]){const field=this.onsiteField(label);this.onsiteInputs[key]=field;manual.append(field.root);}
+        const code=this.onsiteField('扫描或输入本系统就诊码');this.onsiteInputs.code=code;code.root.classList.add('rv-wide');code.root.hidden=true;grid.append(manual,code.root);
+        method.input.addEventListener('change',()=>{manual.hidden=method.input.value!=='Manual';code.root.hidden=method.input.value!=='Code';});
+        const face=this.onsiteField('已当面核实患者身份及本次治疗项目','checkbox'),note=this.onsiteField('人工核验依据（人工方式必填，请勿填写他人资料）','textarea');this.onsiteInputs.face=face;this.onsiteInputs.note=note;note.root.classList.add('rv-wide');grid.append(face.root,note.root);card.body.append(grid);
+      }
+      this.detail.append(card.root);
+      if(state.history?.length){const history=U.card('现场核验留痕'),table=E('table','rv-table'),head=E('thead'),tr=E('tr'),body=E('tbody');for(const label of ['类型','时间','人员','说明'])tr.append(E('th','',label));head.append(tr);table.append(head);for(const row of state.history){const r=E('tr');for(const value of [({Identity:'身份一致',Mismatch:'不一致 / 码无效，已阻断',Risk:'风险逐项确认'})[row.kind],row.checked_at,row.actor_name,row.note||'已保存原始核验依据'])r.append(E('td','',value));body.append(r);}table.append(body);history.body.classList.add('rv-table-wrap');history.body.append(table);this.detail.append(history.root);}
+    }
+    onsiteField(label,type='text',options=null){const field=this.U.field(label,{type,options});if(type==='checkbox')field.root.classList.add('rv-ws-check');for(const event of ['input','change'])field.input.addEventListener(event,()=>this.onsiteDirty=true);return field;}
+    onsiteActions(data){
+      const U=this.U,state=data.onsite||{},name=data.task.name;
+      if(this.mode==='mismatch'){this.actions.append(U.button('记录后重新核验',()=>this.open(name,'verify'),true));return;}
+      if(this.mode==='risk'){
+        const save=U.button('确认并准备开始',()=>this.onsiteSave('confirm_risk',{identity_check:state.identity?.name,keys:this.riskInputs.filter(x=>x.checked).map(x=>x.dataset.key),onsite_clear:this.onsiteInputs.clear?.input.checked?1:0},'risk'),true);save.disabled=!state.risk||!state.identity||!!state.risk_check;this.actions.append(save,U.button('返回身份核验',()=>this.onsiteBack('verify')));return;
+      }
+      const save=U.button('保存身份核验',()=>{const f=this.onsiteInputs,args={method:f.method.input.value,face_confirmed:f.face.input.checked?1:0,note:f.note.input.value};for(const k of ['patient_id','patient_name','encounter','task_id','episode_id','code'])args[k]=f[k].input.value;this.onsiteSave('verify_identity',args,'risk');},true);save.disabled=!state.clinical_ready;
+      const risk=U.button('继续风险核验',()=>this.onsiteBack('risk'));risk.disabled=!state.identity;
+      const mismatch=U.button('身份不一致',()=>this.onsiteSave('verify_identity',{method:'Mismatch'},'mismatch'));mismatch.disabled=!state.can_verify;
+      this.actions.append(save,risk,U.button('重新扫描',()=>this.onsiteBack('verify')),mismatch);
+    }
+    onsiteBack(mode){if(this.onsiteDirty){const d=this.U.dialog('未保存现场核验',{drawer:false});d.body.append(this.U.notice('输入尚未保存。放弃后返回；已保存核验记录持续保留。'));d.actions.append(this.U.button('继续编辑',d.finish),this.U.button('放弃输入并返回',()=>{d.finish();this.open(this.currentTask,mode);}));}else this.open(this.currentTask,mode);}
+    async onsiteSave(method,args,next){
+      if(this.busy)return;const data=this.detailData,U=this.U,payload={name:data.task.name,episode:data.episode,expected_modified:data.task.modified,...args},signature=JSON.stringify([method,payload]);
+      if(!this.pendingOnsite||this.pendingOnsite.signature!==signature)this.pendingOnsite={signature,id:crypto.randomUUID()};
+      this.busy=true;this.detail.inert=true;const buttons=[...this.actions.querySelectorAll('button')].map(button=>[button,button.disabled]);for(const [button] of buttons)button.disabled=true;
+      try{const value=await this.C.api('rehab.onsite_api.'+method,{...payload,request_id:this.pendingOnsite.id});this.onsiteDirty=false;await this.open(data.task.name,value.matched?next:'mismatch');this.message.replaceChildren(U.notice(value.matched?'现场核验已保存；尚未登记实际开始治疗。':'身份不一致或就诊码无效，已留痕并阻断。',!value.matched));}
+      catch(error){this.message.replaceChildren(U.notice(this.C.errorMessage(error)+' 保存结果不明确时，请先核对核验记录。',true),U.button('核对核验结果',()=>this.onsiteBack(this.mode)));}
+      finally{this.busy=false;this.detail.inert=false;for(const [button,disabled] of buttons)if(button.isConnected)button.disabled=disabled;}
     }
     async claim() {
       const data = this.detailData, task = data.task, U = this.U; if (this.busy || !data.capabilities.can_accept) return;
       this.busy = true; this.detail.inert = true; for (const button of this.actions.querySelectorAll('button')) button.disabled = true;
       try {
-        await this.call('claim', { name: task.name, expected_modified: task.modified, note: this.claimNote.input.value, patient: this.context.patient || '', encounter_key: this.context.encounter_key || '', episode: this.context.episode || '' });
+        await this.call('claim', { name: task.name, expected_modified: task.modified, note: this.claimNote.input.value, patient: this.context.patient || data.identity.patient, encounter_key: this.context.encounter_key || data.visit.key || '', episode: data.episode || '' });
         this.notes.delete(task.name); await this.open(task.name, 'verify'); this.message.replaceChildren(U.notice('任务领取已保存。实际开始治疗仍需独立完成身份、风险及现场核验。'));
       } catch (error) {
         this.message.replaceChildren(U.notice(this.C.errorMessage(error) + ' 请先核对当前任务状态，再决定后续操作。', true), U.button('核对领取结果', () => this.open(task.name, 'verify')));
       } finally { this.busy = false; this.detail.inert = false; if (this.mode === 'claim' && this.detailData === data) this.renderDetail(); }
     }
-    dirty() { return !!(this.mode === 'claim' && this.claimNote?.input.value); }
+    dirty() { return !!(this.mode === 'claim' && this.claimNote?.input.value||this.onsiteDirty); }
     back() {
       if (this.busy) return;
       if (this.dirty()) {
-        const d = this.U.dialog('离开领取确认', { drawer: false }); d.body.append(this.U.notice('领取说明尚未提交。可以继续编辑，或放弃本次说明返回任务。'));
+        const d = this.U.dialog('离开当前核验', { drawer: false }); d.body.append(this.U.notice('当前输入尚未提交。可以继续编辑，或放弃本次输入返回任务。'));
         d.actions.append(this.U.button('继续编辑', d.finish), this.U.button('放弃说明并返回', () => { this.notes.delete(this.currentTask); d.finish(); frappe.set_route('rehab-treatment-workstation', 'queue'); })); return;
       }
       if (this.mode !== 'queue') frappe.set_route('rehab-treatment-workstation', 'queue'); else frappe.set_route('rehab-patient-list');
