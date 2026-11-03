@@ -42,6 +42,7 @@ class EndDraftRules(unittest.TestCase):
     def test_pre_existing_request_hash_is_preserved_and_backfill_binds_time_and_reason(self):
         old=digest(['E',2.0,'组','result','reaction',False])
         self.assertEqual(submission_digest('E',2.0,'组','result','reaction',False),old)
+        self.assertEqual(submission_digest('E',2.0,'组','result','reaction',False,reason='   '),old)
         a=submission_digest('E',2.0,'组','result','reaction',False,'Recorded','2026-11-04T09:37','reason')
         self.assertEqual(a,submission_digest('E',2.0,'组','result','reaction',False,'Recorded','2026-11-04 09:37:00','reason'))
         self.assertNotEqual(a,old);self.assertNotEqual(a,submission_digest('E',2.0,'组','result','reaction',False,'Recorded','2026-11-04T09:38','reason'))

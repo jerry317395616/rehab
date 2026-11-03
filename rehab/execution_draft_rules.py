@@ -47,7 +47,7 @@ def validate(value,start,now,interrupted=False):
     # Independent fields receive their own error; missing clinical input is
     # retained by the draft endpoint and blocks only formal submission.
     if raw['time_mode']=='Recorded' and not raw['entry_reason'].strip():errors.append(dict(field='entry_reason',message='补录实际时间须填写真实补录说明。'))
-    try:end_time(start,now,raw['time_mode'],raw['actual_end'],raw['entry_reason'] or ('validate-time-only' if raw['time_mode']=='Recorded' else ''))
+    try:end_time(start,now,raw['time_mode'],raw['actual_end'],raw['entry_reason'].strip() or ('validate-time-only' if raw['time_mode']=='Recorded' else ''))
     except ValueError as error:errors.append(dict(field='actual_end',message=str(error)))
     for key,fallback in (('amount',{'unit':'次','result':'x','reaction':'x'}),('unit',{'amount':'1','result':'x','reaction':'x'}),('result',{'amount':'1','unit':'次','reaction':'x'}),('reaction',{'amount':'1','unit':'次','result':'x'})):
         sample=dict(fallback);sample[key]=raw[key]
@@ -57,6 +57,7 @@ def validate(value,start,now,interrupted=False):
 
 
 def submission_digest(run_name,amount,unit,result,reaction,interrupted,mode='Now',actual_end='',reason=''):
+    reason=reason.strip()
     values=[run_name,amount,unit,result,reaction,interrupted]
     # Preserve retries of lifecycle records created before private drafts.
     if mode!='Now' or actual_end or reason:
