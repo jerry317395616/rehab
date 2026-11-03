@@ -6,6 +6,8 @@
   constructor(wrapper){
    this.C=window.rehab_clinical;this.U=window.RehabMedicalUI;this.page=frappe.ui.make_app_page({parent:wrapper,title:'患者列表',single_column:true});this.root=this.U.E('div','rv-page rv-patient-list');this.page.main.append(this.root);this.mode='current';this.filters={sort_by:'department_entered'};this.pageNo=1;this.seq=0;this.selected='';this.build();
    this.page.set_secondary_action('刷新',()=>this.load(),'refresh');
+   const syncWidgets=()=>document.body.classList.toggle('rehab-v3-content-active',frappe.get_route().includes('rehab-patient-list'));frappe.router?.on('change',syncWidgets);syncWidgets();
+   for(const [label,selector]of [['任务与预警','.rt-dock'],['康复助手','.rai-dock']])this.page.add_menu_item?.(label,()=>{const dock=document.querySelector(selector);if(dock)dock.click();else frappe.show_alert?.('功能正在加载，请稍后重试。');});
    frappe.realtime?.on('rehab_admission_changed',()=>{if(frappe.get_route().includes('rehab-patient-list'))this.admissionChanged();});
   }
   call(method,args={}){return this.C.api('rehab.patient_list_api.'+method,args);}

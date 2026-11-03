@@ -9,3 +9,7 @@
 @media(max-width:1100px){.rv-workspace{grid-template-columns:minmax(0,1fr) 230px}.rv-page{padding:18px 18px 0}.rv-footer{margin-left:-18px;margin-right:-18px}.rv-table td{padding:13px 12px}}
 @media(max-width:720px){.rv-page{padding:16px 12px 0}.rv-heading h2{font-size:22px}.rv-metrics{gap:8px}.rv-metric{padding:10px}.rv-metric strong{font-size:25px}.rv-metric .rv-caption{display:none}.rv-workspace{grid-template-columns:1fr}.rv-aside{display:none}.rv-filter{padding:12px}.rv-filter .rv-field{min-width:130px}.rv-table{min-width:680px}.rv-footer{margin-left:-12px;margin-right:-12px;padding:12px;flex-direction:column;align-items:stretch}.rv-footer>.rv-caption{display:none}.rv-footer .rv-actions{justify-content:flex-end}.rv-button{font-size:13px;padding:8px 10px}.rv-grid{grid-template-columns:1fr;gap:16px}.rv-drawer{width:100vw}.rv-dialog-head,.rv-dialog-body{padding:18px}.rv-dialog-head h2{font-size:21px}.rv-dialog-foot{padding:12px;flex-wrap:wrap}.rv-dialog-foot>.rv-caption{display:none}.rv-tab{padding:12px 14px}}
 @media(prefers-reduced-motion:reduce){.rv-skeleton{animation:none}}
+/* Floating launchers move to this Frappe page's menu so they cannot cover
+   clinical actions. Opened panels retain their existing behavior and guards. */
+body.rehab-v3-content-active .rt-dock,body.rehab-v3-content-active .rai-dock{display:none!important}
+.rv-page .rv-field .form-control,.rv-dialog .rv-field .form-control{background:#fff}
