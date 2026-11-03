@@ -101,6 +101,16 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
         return dict(execution=public(existing),recovered=True,billing_created=False)
     identity,risk_check_doc,risk=ready(task,order,parent,snapshot,identity_check,risk_check)
     now=now_datetime()
+    # Actual overruns remain running after the planned slot ends. Serialize
+    # against them under the same patient/user locks as scheduling.
+    if frappe.db.sql(f"select name from `tab{RUN}` where status='Running' and (patient=%s or actor=%s) limit 1 for update",(task.patient,task.assigned_to)):
+        frappe.throw('患者或执行人尚有未结束的实际治疗，请先核对原执行及交接情况。')
+    from rehab.insurance_reservation import assert_task as assert_financial_reservation
+    assert_financial_reservation(task)
+    from rehab.care_catalog import requires_tcm_record
+    if requires_tcm_record(task.company,task.therapy_type):
+        from rehab.course_api import assert_task_gate
+        assert_task_gate(task,actual_start=now)
     try:start_window(task,now)
     except ValueError as error:frappe.throw(str(error))
     if frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 limit 1 for update',(name,)) or frappe.db.sql("select name from `tabRehab Clinical Record` where treatment_task=%s and status in ('Draft','Submitted') limit 1 for update",(name,)):
