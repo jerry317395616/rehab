@@ -7,6 +7,22 @@ from rehab.patient_list_outpatient import AP_FIELDS, PE_FIELDS
 from rehab.patient_list_outpatient_rules import eligible
 
 
+def projected_admission(patient, key):
+    """An assigned order can expose its own identifier, not native visit facts."""
+    if not key.startswith('ip:') or not key[3:]:frappe.throw('住院关联不可读取。',frappe.PermissionError)
+    fields={'patient','company','care_setting','inpatient_record','patient_encounter'}
+    if not pc.allowed('Rehab Order',fields):frappe.throw('住院关联不可读取。',frappe.PermissionError)
+    orders=pc.visible_rows('Rehab Order',{'patient':patient,'inpatient_record':key[3:],
+        'patient_encounter':['is','not set'],'care_setting':['in',['Inpatient','Bedside']]},fields=sorted(fields))
+    companies={row.company for row in orders}
+    # Internal consistency only. Do not return the hidden source's owner,
+    # status, dates, department or occupancy to the caller.
+    source=frappe.db.get_value('Inpatient Record',key[3:],['patient','company','docstatus'],as_dict=True)
+    if not orders or len(companies)!=1 or not source or source.patient!=patient or source.company not in companies or source.docstatus==2:
+        frappe.throw('住院关联不可核实或超出授权范围。',frappe.PermissionError)
+    return dict(key=key,name=key[3:],kind='Inpatient Record',company=source.company,source_access=False)
+
+
 def resolve(patient='', encounter_key='', appointment='', date=None):
     if not encounter_key and not appointment:return None
     patient=pc._text(patient,'患者',140);encounter_key=pc._text(encounter_key,'就诊',145);appointment=pc._text(appointment,'预约',140)
@@ -22,7 +38,11 @@ def resolve(patient='', encounter_key='', appointment='', date=None):
             visit=dict(key=encounter_key,name=doc.name,kind='Patient Encounter',company=doc.company)
             if doc.medical_department and not _visible_link('Medical Department',doc.medical_department):frappe.throw('接诊科室不可读取。',frappe.PermissionError)
         else:
-            _,visit=pc.encounter_context(person,encounter_key)
+            messages=list(getattr(frappe.local,'message_log',[]) or [])
+            try:_,visit=pc.encounter_context(person,encounter_key)
+            except frappe.PermissionError:
+                frappe.local.message_log=messages
+                visit=projected_admission(patient,encounter_key)
             if not visit or visit['key']!=encounter_key:frappe.throw('本次就诊不可读取。',frappe.PermissionError)
     if appointment:
         if not pc.allowed('Patient Appointment',AP_FIELDS):frappe.throw('未获授权核对所选预约。',frappe.PermissionError)
@@ -37,6 +57,7 @@ def resolve(patient='', encounter_key='', appointment='', date=None):
     if not _visible_link('Company',company):frappe.throw('机构不可读取。',frappe.PermissionError)
     return dict(patient=patient,company=company,encounter_key=encounter_key,appointment=appointment,date=day,
         label='本次就诊 '+visit['name'] if visit else '本次预约 '+appointment,
+        source_access=visit.get('source_access',True) if visit else True,
         care_setting='Outpatient' if not visit or visit['kind']=='Patient Encounter' else '')
 
 
