@@ -14,7 +14,7 @@ class CensusDocument(Document):
     def validate(self):
         self.guard();old=self.get_doc_before_save()
         refs=json.loads(self.refs_json or '{}')
-        if set(refs)!={'rules','admissions','vitals'} or any(not isinstance(v,list) for v in refs.values()):frappe.throw('统计来源清单无效。')
+        if set(refs) not in ({'rules','admissions','vitals'},{'rules','admissions','vitals','encounters','outpatient_vitals'},{'rules','admissions','vitals','encounters','outpatient_vitals','scope_unavailable'}) or any(not isinstance(v,list) for v in refs.values()):frappe.throw('统计来源清单无效。')
         if old:
             same(self,old,{'status','finished_at','error_note','refs_json','data_json','data_digest','scanned','complete_scope'})
             if old.status!='Queued' or self.status not in ('Completed','Failed'):frappe.throw('统计快照已经冻结。')

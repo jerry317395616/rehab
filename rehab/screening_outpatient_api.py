@@ -51,8 +51,8 @@ def chain(rule,encounter):
     rows=frappe.get_all(CASE,filters={'rule':rule,'patient_encounter':encounter},fields=['name','case_key'],limit_page_length=MAX_CYCLES+1)
     return checked(ordered_cases,rows,rule,encounter)
 
-def inspect(encounter,rule,at=None):
-    value=json.loads(rule.content_json);source=facts(encounter,value)
+def inspect(encounter,rule,at=None,source=None):
+    value=json.loads(rule.content_json);source=source if source is not None else facts(encounter,value)
     if source['company']!=rule.company:frappe.throw('门诊机构与筛查规则不一致。')
     match=checked(evaluate,value,source,at or now_datetime())
     if not source['current']:match.update(state='Closed',missing=['门诊不属于当前日期或已取消'])
@@ -163,27 +163,38 @@ def assign(name,expected_modified,source_digest,assignments,stage,due_date,remar
     case.status='Assigned';case.tasks_json=canonical([x['name'] for x in assigned['tasks']]);save(case,'assign');log(case,rule,'AssessmentAssigned','按已复核门诊筛查分派评估。',current)
     return result(case)
 
+def projection(company,department,offset,limit,at,rules,unavailable,encounters=None,include_refs=False):
+    base=dict(age_min=None,age_max=None,vitals=[]);scope=encounter_scope(base)
+    condition="pe.company=%s and pe.encounter_date=%s and (pe.encounter_time is null or pe.encounter_time<=%s) and pe.docstatus!=2 and pe.status in ('Open','Ordered','Completed') and pe.name in ("+scope+")"
+    args=[company,str(at.date()),str(at.time())]
+    if department:condition+=' and pe.medical_department=%s';args.append(department)
+    if encounters is not None:
+        if not encounters:return [],False
+        condition+=' and pe.name in %s';args.append(tuple(encounters))
+    names=frappe.db.sql('select pe.name from `tabPatient Encounter` pe where '+condition+' order by pe.name limit %s offset %s',args+[limit,offset],pluck=True)
+    rows=[]
+    for name in names:
+        source=facts(name,base)
+        if not source['current']:continue
+        matches=[];sources={(False,()):source}
+        for rule in rules:
+            value=json.loads(rule.content_json);key=(value['age_min'] is not None or value['age_max'] is not None,tuple(r['field'] for r in value['vitals']))
+            if key not in sources:sources[key]=facts(name,value)
+            item=inspect(name,rule,at,source=sources[key]);matches.append(dict(rule=rule.name,title=rule.title,version=rule.version,source_digest=item['source_digest'],risk=value['risk'],region=value['region'],disease_group=value['disease_group'],**item['match']))
+        state='Matched' if any(x['state']=='Matched' for x in matches) else 'Unknown' if unavailable or any(x['state']=='Unknown' for x in matches) else 'NotMatched' if matches else 'Unconfigured'
+        row=dict(care_setting='Outpatient',encounter=name,patient=source['patient'],patient_name=source['patient_name'],department=source['department'],state=state,matches=matches)
+        if include_refs:row['source_refs']=dict(encounter=dict(name=name,patient=source['patient'],company=source['company']),vitals=[dict(name=x['vital']['name'],patient=source['patient'],company=source['company'],encounter=name) for x in sources.values() if x.get('vital')])
+        rows.append(row)
+    return rows,len(names)==limit
+
 @frappe.whitelist(methods=['POST'])
 def radar(company,department=None,page=1):
     from rehab.screening_api import filters
     filters(company,department);page=checked(int,page)
     if not 1<=page<=10000:frappe.throw('页码无效。')
-    base=dict(age_min=None,age_max=None,vitals=[]);scope=encounter_scope(base);rules,unavailable=rules_for(company,'Outpatient');at=now_datetime()
-    condition="pe.company=%s and pe.encounter_date=%s and pe.docstatus!=2 and pe.status in ('Open','Ordered','Completed') and pe.name in ("+scope+")"
-    args=[company,nowdate()]
-    if department:condition+=' and pe.medical_department=%s';args.append(department)
-    names=frappe.db.sql('select pe.name from `tabPatient Encounter` pe where '+condition+' order by pe.name limit %s offset %s',args+[31,(page-1)*30],pluck=True)
-    rows=[]
-    for name in names[:30]:
-        source=facts(name,base)
-        if not source['current']:continue
-        matches=[]
-        for rule in rules:
-            item=inspect(name,rule,at);value=json.loads(rule.content_json)
-            matches.append(dict(rule=rule.name,title=rule.title,version=rule.version,source_digest=item['source_digest'],risk=value['risk'],region=value['region'],disease_group=value['disease_group'],**item['match']))
-        state='Matched' if any(x['state']=='Matched' for x in matches) else 'Unknown' if unavailable or any(x['state']=='Unknown' for x in matches) else 'NotMatched' if matches else 'Unconfigured'
-        rows.append(dict(encounter=name,patient=source['patient'],patient_name=source['patient_name'],department=source['department'],state=state,matches=matches))
-    return dict(rows=rows,page=page,has_more=len(names)>30,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页授权范围内的当日门诊接诊；未匹配不代表无风险。')
+    rules,unavailable=rules_for(company,'Outpatient');at=now_datetime()
+    rows,more=projection(company,department,(page-1)*30,31,at,rules,unavailable)
+    return dict(rows=rows[:30],page=page,has_more=more or len(rows)>30,as_of=str(at),rules=len(rules),unavailable_rules=unavailable,scope='当前页授权范围内的当日门诊接诊；未匹配不代表无风险。')
 
 
 def scan_rule(rule):
