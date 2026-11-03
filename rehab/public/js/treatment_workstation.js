@@ -136,6 +136,7 @@
       else if(mode==='risk')this.title.textContent='风险注意事项与授权确认';
       else if(mode==='mismatch')this.title.textContent='现场身份不一致，已阻断';
       if(['start','running','end','interrupt','recorded'].includes(mode))this.title.textContent=({start:'开始治疗与实际开始时间',running:'治疗进行中与观察记录',end:'实际结束执行量与患者反应',interrupt:'中断治疗与现场交接事实',recorded:'实际执行记录与独立签署状态'})[mode];
+      const executionView=['start','running','end','interrupt','recorded'].includes(mode);this.executionAside=null;
       this.detail.replaceChildren(); this.claimNote = null;
       const identity = E('section', 'rv-ws-identity'), avatar = E('span', 'rv-ws-avatar', (data.identity.patient_name || '患').replace('【演示】', '').slice(0, 1));
       const person = E('div'); person.append(E('strong', '', data.identity.patient_name), E('small', '', data.identity.patient));
@@ -149,7 +150,14 @@
         ['患者范围', '当前任务及原始患者权限已核对'], ['排程责任', data.responsible_name],
         ['任务状态', data.execution_state?.execution?({Running:'执行中',Ended:'实际结束已登记，临床提交及签署分别核对',Interrupted:'已中断，待异常交接'})[data.execution_state.execution.status]:({ Scheduled: '待领取', Accepted: '已接单，实际开始尚须另行登记', Completed: '已完成任务', 'Not Completed': '未完成', Cancelled: '已取消' })[task.status]],
         ['医嘱', task.execution?.order_ready ? '当前医嘱条件通过' : task.execution?.reason || '来源待核验']
-      ]; check.body.append(U.pairs(facts)); grid.append(source.root, check.root); this.detail.append(grid);
+      ];
+      if(executionView){
+        source.root.querySelector('h3').textContent=mode==='start'?'开始前摘要':'原始任务';check.root.querySelector('h3').textContent=mode==='start'?'开始条件':'独立业务状态';
+        check.body.append(U.pairs(mode==='start'?[
+          ['任务已领取',task.status==='Accepted'?'已领取，开始时重核':'未领取'],['身份二次核验',data.onsite?.identity?.checked_at||'未通过'],['风险与注意事项',data.onsite?.risk_check?.checked_at||'未通过'],['医嘱仍有效',task.execution?.order_ready?'当前条件通过，保存时重核':task.execution?.reason||'待核对'],['无重复执行',data.execution_state?.execution?'已有执行':'确认保存时核对']
+        ]:[['执行登记',data.execution_state?.execution?.status==='Running'?'进行中':'已保存实际停止事实'],['临床文书','提交结果需独立核对'],['治疗师签名','以本人验签证据为准'],['患者确认','以本人确认或院内合规例外记录为准'],['费用','本次登记不生成费用']]));
+        if(mode==='start'){grid.append(source.root,check.root);this.detail.append(grid);}else this.executionAside=check.root;
+      }else{check.body.append(U.pairs(facts));grid.append(source.root,check.root);this.detail.append(grid);}
       if (mode === 'claim') {
         const notes = U.card('领取备注'), fields = E('div', 'rv-grid');
         const actor = U.field('执行人', { value: data.current_user_name, readonly: true }), method = U.field('领取方式', { value: '本人责任接单', readonly: true }); fields.append(actor.root, method.root);
@@ -165,7 +173,7 @@
       if (mode === 'claim') { const claim = U.button('确认领取', () => this.claim(), true); claim.disabled = !data.capabilities.can_accept; claim.title = task.execution?.reason || data.qualification.reason; this.actions.append(claim); }
       else if (task.status === 'Scheduled') this.actions.append(U.button('进入领取确认', () => this.go({ name: task.name }, 'claim'), true));
       else if(!historical){if(['start','running','end','interrupt','recorded'].includes(mode))this.executionActions(data);else this.onsiteActions(data);}
-      this.actions.append(U.button('查看医嘱来源', () => frappe.set_route('Form', 'Rehab Order', task.rehab_order)), U.button('取消', () => this.back()));
+      if(!executionView)this.actions.append(U.button('查看医嘱来源', () => frappe.set_route('Form', 'Rehab Order', task.rehab_order)), U.button('取消', () => this.back()));
       if (data.task.tcm?.state === 'published') this.actions.append(U.button('中医专科记录', () => this.specialty({ name: task.name, tcm: task.tcm })));
       this.footerNote.textContent = mode === 'claim' ? '当前操作保留领取人、时间和交接说明；领取不代表开始治疗' : historical ? '历史任务只读；执行、签署、归档及费用分别核对' : '现场核验与实际开始分别留痕；核验不触发治疗、签署或计费';
       if(data.execution_state?.execution)this.footerNote.textContent='实际执行以本次流水为准；临床提交、签署、归档及费用分别核对';
@@ -224,13 +232,14 @@
       finally{this.busy=false;this.detail.inert=false;for(const [button,disabled] of buttons)if(button.isConnected)button.disabled=disabled;}
     }
     renderExecution(data){
-      const U=this.U,E=U.E,state=data.execution_state||{},run=state.execution,card=U.card(this.mode==='start'?'实际开始确认':this.mode==='running'?'本次实际执行':'本次执行记录');this.executionInputs={};this.detail.append(card.root);
+      const U=this.U,E=U.E,state=data.execution_state||{},run=state.execution,card=U.card(this.mode==='start'?'开始登记':this.mode==='running'?'本次实际执行':'执行完成记录');this.executionInputs={};
+      if(this.executionAside){const layout=E('div','rv-workspace');layout.append(card.root,this.executionAside);this.executionAside.classList.add('rv-aside');this.detail.append(layout);}else this.detail.append(card.root);
       if(state.reason)card.body.append(U.notice(state.reason,true));
       if(this.mode==='start'){
-        card.body.append(U.pairs([['本次患者',data.identity.patient_name+' · '+data.identity.patient],['本次就诊 / 疗程',data.visit.key+' / '+data.episode],['身份核验',data.onsite?.identity?.checked_at||'未通过'],['风险核验',data.onsite?.risk_check?.checked_at||'未通过'],['实际开始时间','确认保存时取医院服务器时间，另存录入时间']]));
-        const location=this.onsiteField('实际执行地点'),confirmed=this.onsiteField('已确认患者、项目及实际执行地点，可以开始本次治疗','checkbox');this.executionInputs={location,confirmed};card.body.append(location.root,confirmed.root,U.notice('按下确认后登记实际开始。计划时间不会自动成为实际开始时间。'));
+        const fields=E('div','rv-grid');for(const [label,value]of [['实际开始',data.onsite?.server_now||'确认时取医院当前时间'],['开始方式','现场开始'],['设备会话','以已对接设备的独立回执为准']])fields.append(U.field(label,{value,readonly:true}).root);
+        const location=this.onsiteField('实际执行地点'),confirmed=this.onsiteField('已确认患者、项目及实际执行地点，可以开始本次治疗','checkbox');this.executionInputs={location,confirmed};fields.append(location.root);card.body.append(fields,confirmed.root,U.notice('按下确认后登记医院实际开始及录入时间。计划时间不会自动成为实际开始。'));
       }else if(run){
-        card.body.append(U.pairs([['执行号',run.name],['执行人',run.actor_name],['实际地点',run.actual_location],['实际开始',String(run.actual_start)],['实际结束',run.actual_end?String(run.actual_end):'尚未登记'],['执行状态',({Running:'执行中',Ended:'已登记结束 · 待临床提交',Interrupted:'已中断 · 待异常交接'})[run.status]]]));
+        const fields=E('div','rv-grid');for(const [label,value]of [['执行流水',run.name],['实际开始',String(run.actual_start).slice(0,19)],['实际结束',run.actual_end?String(run.actual_end).slice(0,19):this.mode==='running'?'尚未登记':'确认时取医院当前时间'],['实际执行人',run.actor_name],['实际地点',run.actual_location],['关联医嘱',run.rehab_order]])fields.append(U.field(label,{value,readonly:true}).root);card.body.append(fields,U.notice(({Running:'执行中',Ended:'已登记结束 · 待临床提交',Interrupted:'已中断 · 待异常交接'})[run.status]));
         if(run.clinical_notice)card.body.append(U.notice(run.clinical_notice,true));
         if(this.mode==='running'){
           const content=this.onsiteField('本次过程观察','textarea');this.executionInputs={content};content.input.disabled=!state.can_record;card.body.append(content.root,U.notice('仅保存实际观察。计划时长到达不会自动结束治疗；结束和中断需明确登记。'));
