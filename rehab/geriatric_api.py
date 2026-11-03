@@ -1,7 +1,7 @@
 """Encounter-scoped, permission-checked geriatric assessment records."""
 import json
 import frappe
-from frappe.utils import now_datetime
+from frappe.utils import getdate, now_datetime, nowdate
 from rehab import assessment_api as A
 from rehab.assessment_rules import digest
 from rehab.geriatric_models import operation
@@ -103,6 +103,10 @@ def create(patient,encounter,request_id):
         if not fields_allowed('Patient',{'inpatient_record'}) or not fields_allowed('Inpatient Record',{'status'}):frappe.throw('无权核对当前住院状态。',frappe.PermissionError)
         if person.get('inpatient_record')!=doc.name or doc.status not in ('Admitted','Discharge Scheduled'):
             frappe.throw('新评估须关联患者当前有效的住院；既往评估可通过历史查询。')
+    else:
+        if not fields_allowed('Patient Encounter',{'status'}):frappe.throw('无权核对门诊接诊状态。',frappe.PermissionError)
+        if doc.status in ('Cancelled','Canceled') or not doc.encounter_date or getdate(doc.encounter_date)>getdate(nowdate()):
+            frappe.throw('新评估须关联未取消且已发生的门诊接诊。')
     actor_lock();key=request_key('geriatric-assessment',request_id);fingerprint=digest([patient,encounter,doc.company])
     previous=frappe.db.get_value(RECORD,{'request_key':key},['name','request_digest'],as_dict=True)
     if previous:
