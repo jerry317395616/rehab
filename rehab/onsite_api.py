@@ -118,7 +118,10 @@ def _save(task,parent,snapshot,kind,method,note,key,payload,inputs=None,parent_c
     doc=frappe.get_doc(dict(doctype=CHECK,treatment_task=task.name,patient=task.patient,company=task.company,
         rehab_order=task.rehab_order,encounter_key=snapshot['encounter'],episode=parent.name,actor=frappe.session.user,
         kind=kind,method=method,checked_at=now,expires_at=now+timedelta(minutes=15),parent_check=parent_check,
-        context_digest=digest(snapshot),snapshot_json=canonical(snapshot),note=note,
+        context_digest=digest(snapshot),snapshot_json=canonical(dict(context=snapshot,evidence=
+            dict(face_to_face_confirmed=True) if kind=='Identity' else
+            dict(confirmed_keys=[r['key'] for r in snapshot['risk']['checks']],onsite_clear=True) if kind=='Risk' else
+            dict(blocked=True))),note=note,
         input_digest=digest(inputs) if inputs is not None else None,request_key=key,request_digest=payload))
     with operation('check'):doc.insert(ignore_permissions=True)
     return dict(check=_public(doc),matched=kind!='Mismatch',treatment_started=False,billing_created=False)

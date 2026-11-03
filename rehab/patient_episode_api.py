@@ -38,7 +38,15 @@ def log(episode,action,link=None,reason=''):
 
 def visit(person,key,company=None,native=False):
     key=checked(identifier,key,'就诊关联');reference=checked(context,key)
-    _,selected=pc.encounter_context(person,key)
+    messages=list(getattr(frappe.local,'message_log',[]) or [])
+    try:_,selected=pc.encounter_context(person,key)
+    except frappe.PermissionError:
+        if native or reference['kind']!='Inpatient Record':raise
+        frappe.local.message_log=messages
+        # Only identifiers already present on the caller's readable assigned
+        # order; read_episode still requires a current verified source link.
+        from rehab.patient_schedule_context import projected_admission
+        selected=projected_admission(person.name,key)
     if not selected or selected['key']!=key or (company and selected['company']!=company):deny()
     if native and not _visible_link(reference['kind'],reference['name']):deny()
     return selected
