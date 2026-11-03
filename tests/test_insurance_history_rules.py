@@ -21,6 +21,10 @@ class HistoryRules(unittest.TestCase):
     def test_actual_service_and_billing_are_separate(self):
         h=self.run_value();self.assertTrue(h['source_complete']);self.assertEqual(h['counts']['actual_services'],1);self.assertEqual(h['counts']['active_plans'],0);self.assertEqual(h['financial_totals'][0]['submitted_net_amount'],'9')
         self.assertFalse(h['insurance_rule_check_performed']);self.assertFalse(h['clinical_execution_authorized'])
+    def test_fractional_native_minutes_keep_the_actual_microsecond_interval(self):
+        h=self.run_value(lambda c,r:r['sessions'][0].update(duration='5.616666667'))
+        self.assertTrue(h['source_complete']);self.assertEqual(h['services'][0]['ends_at'],'2026-10-26 10:05:37')
+        self.assertEqual(h['counts']['actual_services'],1)
     def test_full_credit_does_not_erase_the_performed_service(self):
         h=self.run_value(lambda c,r:credit(r));self.assertTrue(h['source_complete']);self.assertEqual(h['counts']['actual_services'],1);self.assertEqual(h['counts']['financial_rows'],2);self.assertEqual(h['financial_totals'][0]['submitted_net_qty'],'0');self.assertEqual(h['financial_totals'][0]['submitted_net_insurance_amount'],'0')
     def test_partial_credit_keeps_exact_signed_native_values(self):

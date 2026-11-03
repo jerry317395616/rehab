@@ -107,6 +107,8 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
         frappe.throw('患者或执行人尚有未结束的实际治疗，请先核对原执行及交接情况。')
     from rehab.insurance_reservation import assert_task as assert_financial_reservation
     assert_financial_reservation(task)
+    from rehab.execution_history import assert_live_resources
+    assert_live_resources(task)
     from rehab.care_catalog import requires_tcm_record
     if requires_tcm_record(task.company,task.therapy_type):
         from rehab.course_api import assert_task_gate
@@ -116,7 +118,7 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     if frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 limit 1 for update',(name,)) or frappe.db.sql("select name from `tabRehab Clinical Record` where treatment_task=%s and status in ('Draft','Submitted') limit 1 for update",(name,)):
         frappe.throw('本任务已有实际临床记录，不能补造现场开始；请核对既有执行来源。')
     from rehab.prescription_policy import assert_task
-    assert_task(task,lock=True)
+    assert_task(task,start=now,end=task.ends_at,lock=True)
     if not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",
         (task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at)):
         frappe.throw('当前至排定结束缺少覆盖本机构、科室及项目的已核验资质班次。')

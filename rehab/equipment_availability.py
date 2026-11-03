@@ -128,6 +128,6 @@ def assert_task_equipment(task, start=None, end=None, lock=True):
     resource = frappe.get_doc("Rehab Resource", task.equipment, for_update=lock)
     if resource.company != task.company or resource.department != task.department:
         frappe.throw("治疗设备所属机构或科室已变化，请核对。")
-    if task.get("equipment_asset") and task.equipment_asset != resource.get("asset"):
+    if (task.get('equipment_asset') or None)!=(resource.get('asset') or None):
         frappe.throw("治疗设备资产关联与排程快照不一致。")
     assert_available(resource, start or task.starts_at, end or task.ends_at, lock)

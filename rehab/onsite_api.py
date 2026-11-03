@@ -35,7 +35,7 @@ def _scope(name,episode,expected_modified=None,lock=False):
     if not current:frappe.throw('疗程医嘱关联已变化，请重新核对。')
     if not pc.allowed('Patient',{'patient_name'}):frappe.throw('患者身份字段未获授权。',frappe.PermissionError)
     snapshot=dict(schema=SCHEMA,task={k:task.get(k) for k in ('name','patient','company','rehab_order','modified',
-        'assigned_to','accepted_at','status','starts_at','ends_at','room','equipment')},
+        'assigned_to','accepted_at','status','starts_at','ends_at','room','equipment','equipment_asset')},
         order={k:order.get(k) for k in ('name','modified','order_digest','content_schema','status')},
         patient=dict(name=person.name,modified=person.modified,patient_name=person.patient_name),
         encounter=encounter,episode=dict(name=parent.name,status=parent.status,modified=parent.modified),

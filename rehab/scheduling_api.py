@@ -214,17 +214,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     if not shifts:
         frappe.throw("执行人在该时段没有覆盖此机构、科室和治疗项目的已核验班次。")
     # Resource conflicts deliberately ignore record visibility. Return no patient/task identifiers.
-    conditions, values = ["patient=%s", "assigned_to=%s", "room=%s"], [order.patient, assignee, room]
-    if equipment:
-        conditions.append("equipment=%s"); values.append(equipment)
-    query = f"select name from `tab{TASK}` where status in ('Scheduled','Accepted','Completed') "
-    query += "and starts_at < %s and ends_at > %s and (" + " or ".join(conditions) + ")"
-    params = [end, start, *values]
-    if exclude:
-        excluded = [exclude] if isinstance(exclude, str) else exclude
-        query += " and name not in (" + ",".join(["%s"] * len(excluded)) + ")"
-        params.extend(excluded)
-    if frappe.db.sql(query + (" for update" if lock else ""), params):
+    from rehab.execution_history import occupancy
+    if occupancy([order.patient],[assignee],[room,equipment],start,end,lock,exclude,order.company):
         frappe.throw("所选时段的患者、治疗师、场地或设备已有占用，请调整排程。")
     # Native treatment records occupy both the patient and practitioner account.
     from rehab.native_calendar import therapy_sessions

@@ -40,7 +40,8 @@ def occupancy(patients,users,resources,start,end,exclude_appointment=None):
     clauses=[];params=[]
     for field,values in (('patient',patients),('assigned_to',users),('room',resources),('equipment',resources)):
         clause,part=in_clause(field,values);clauses.append(clause);params.extend(part)
-    rows=frappe.db.sql("select patient,assigned_to,room,equipment,starts_at,ends_at from `tabRehab Treatment Task` where status in ('Scheduled','Accepted','Completed') and starts_at<%s and ends_at>%s and ("+' or '.join(clauses)+') limit 20001',[end,start,*params],as_dict=True)
+    from rehab.execution_history import occupancy as actual_occupancy
+    rows=actual_occupancy(patients,users,resources,start,end)
     if len(rows)>20000:frappe.throw('排程占用范围过大，请缩小日期或资源范围。')
     for row in rows:
         period=(get_datetime(row.starts_at),get_datetime(row.ends_at))

@@ -34,15 +34,30 @@ def validate(order,rows):
 
 class Ledger:
     def __init__(self,order,lock=False):
-        self.order=order;self.rules=rules(order);self.tasks=[];self.sessions=[]
+        self.order=order;self.rules=rules(order);self.tasks=[];self.sessions=[];self.periods={}
         if not self.rules:return
+        from rehab import execution_history as history
+        from rehab.execution_rules import RUN
         suffix=' for update nowait' if lock else ''
-        self.tasks=frappe.db.sql("select name,status,starts_at,ends_at,equipment,therapy_session from `tabRehab Treatment Task` where rehab_order=%s and status in ('Scheduled','Accepted','Completed') order by name limit 20001"+suffix,(order.name,),as_dict=True)
-        self.sessions=frappe.db.sql("select name,docstatus,start_date,start_time,duration,rehab_treatment_task from `tabTherapy Session` where rehab_order=%s and docstatus!=2 order by name limit 20001"+suffix,(order.name,),as_dict=True)
-        if len(self.tasks)>20000 or len(self.sessions)>20000:frappe.throw('医嘱排程及治疗记录过多，须核对后再继续。')
+        self.tasks=history.select(TASK,history.TASK_FIELDS,"rehab_order=%s and status in ('Scheduled','Accepted','Completed')",(order.name,),lock)
+        self.sessions=history.select('Therapy Session','name,rehab_order,patient,company,therapy_type,docstatus,start_date,start_time,duration,rehab_treatment_task','rehab_order=%s and docstatus!=2',(order.name,),lock)
+        runs=history.select(RUN,history.RUN_FIELDS,'rehab_order=%s',(order.name,),lock)
+        tasks={r.name:r for r in self.tasks}
+        extra={r.treatment_task for r in runs}|{r.rehab_treatment_task for r in self.sessions if r.rehab_treatment_task}
+        tasks.update({r.name:r for r in history.task_rows(extra-set(tasks),lock)})
+        if not extra.issubset(tasks):frappe.throw('实际记录缺少关联治疗任务，须核对来源。')
+        all_runs={r.name:r for r in runs}
+        all_runs.update({r.name:r for r in history.by_tasks(tasks,lock)})
+        self.tasks=list(tasks.values());self.periods=history.periods(tasks,list(all_runs.values()))
+        if len(self.tasks)>history.MAX or len(all_runs)>history.MAX:frappe.throw('医嘱执行历史范围过大，不能截断。')
+        for row in [*self.tasks,*self.sessions]:
+            if row.rehab_order!=order.name or any(row.get(k)!=order.get(k) for k in ('patient','company','therapy_type')):
+                frappe.throw('实际历史与医嘱来源不一致，请先核对。')
 
     def occurrences(self,exclude_tasks=(),exclude_session=None):
-        excluded=set([exclude_tasks] if isinstance(exclude_tasks,str) else (exclude_tasks or []));tasks={r.name:r for r in self.tasks if r.name not in excluded}
+        from rehab.execution_history import checked
+        from rehab.execution_history_rules import native_interval,match_native
+        excluded=set([exclude_tasks] if isinstance(exclude_tasks,str) else (exclude_tasks or []));tasks={r.name:r for r in self.tasks}
         sessions={r.name:r for r in self.sessions if r.name!=exclude_session};by_task={}
         for session in sessions.values():
             if session.rehab_treatment_task:
@@ -51,19 +66,32 @@ class Ledger:
         result=[];used=set()
         for name,task in tasks.items():
             session=by_task.get(name) or sessions.get(task.therapy_session)
+            period=self.periods.get(name)
+            if task.status not in ('Scheduled','Accepted','Completed') and not period:
+                if session:frappe.throw('已关闭任务仍有实际记录来源待核对。')
+                continue
             if task.status=='Completed' and not session:frappe.throw('已完成任务缺少有效提交的治疗记录。')
             start,end=get_datetime(task.starts_at),get_datetime(task.ends_at)
             if session:
+                if session.rehab_treatment_task!=name:frappe.throw('任务与原生实际记录的冻结关联不一致。')
+                a,b=checked(native_interval,session)
+                if period:checked(match_native,period,session)
+                elif a<start or b>end:frappe.throw('原生实际记录超出排定时段，请核对原始来源。')
                 used.add(session.name)
-                if task.status=='Completed':
-                    if session.docstatus!=1:frappe.throw('已完成任务缺少有效提交的治疗记录。')
-                    start=get_datetime(str(session.start_date)+' '+str(session.start_time));end=start+timedelta(minutes=float(session.duration))
-            result.append({'key':name,'start':start,'end':end,'equipment':bool(task.equipment)})
+                if task.status=='Completed' and session.docstatus!=1:frappe.throw('已完成任务缺少有效提交的治疗记录。')
+                if session.docstatus==1:start,end=a,b
+            if name in excluded:continue
+            if period:start,end=period['start'],period['end']
+            result.append({'key':name,'start':start,'end':end,'equipment':bool(task.equipment),
+                'source':period['source'] if period else 'native-session' if session and session.docstatus==1 else 'reservation',
+                'open':period['open'] if period else False,'interrupted':period['interrupted'] if period else False,
+                'actual_end':period['actual_end'] if period else end if session and session.docstatus==1 else None})
         for session in sessions.values():
             if session.name in used or session.rehab_treatment_task in excluded:continue
             if not session.start_date or session.start_time is None or not session.duration:frappe.throw('已登记治疗记录缺少完整时段，不能判定结构化频次。')
-            start=get_datetime(str(session.start_date)+' '+str(session.start_time))
-            result.append({'key':'session_'+session.name,'start':start,'end':start+timedelta(minutes=float(session.duration)),
+            if session.rehab_treatment_task:frappe.throw('原生实际记录与任务关联缺失，不能按独立记录重复计数。')
+            start,end=checked(native_interval,session)
+            result.append({'key':'session_'+session.name,'start':start,'end':end,
                 'equipment':bool(next((r.equipment for r in self.tasks if r.name==session.rehab_treatment_task),False))})
         return result
 

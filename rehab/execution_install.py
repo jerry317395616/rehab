@@ -12,3 +12,8 @@ def ensure_precision():
         else:make_property_setter(dt,'duration',prop,value,kind)
     frappe.clear_cache(doctype=dt)
     frappe.db.updatedb(dt)
+    from rehab.execution_rules import RUN
+    if frappe.db.table_exists(RUN):
+        for columns,name in ((['rehab_order'],'rehab_execution_order'),(['patient','company','actual_start'],'rehab_execution_history_scope'),
+            (['status','patient'],'rehab_execution_live_patient'),(['status','actor'],'rehab_execution_live_actor')):
+            frappe.db.add_index(RUN,columns,name)

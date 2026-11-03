@@ -88,8 +88,9 @@ def validate_occurrences(value,occurrences,anchor,total=None):
     rows=sorted(occurrences,key=lambda r:(r['start'],r['end'],r.get('key','')))
     if total is not None and len(rows)>total:raise ValueError('排程与实际治疗的合计次数超过医嘱总次数。')
     for row in rows:
+        if row.get('interrupted'):raise ValueError('本医嘱存在中断执行，须先完成异常处置与临床复核，不能按完整治疗继续安排。')
         error=interval_error(value,row['start'],row['end'],row.get('equipment',True))
-        if error:raise ValueError(error)
+        if error:raise ValueError('已保存实际执行与原医嘱时段要求不一致，须复核偏差；原始时间不会改写。' if row.get('source')=='actual-execution' else error)
     for a,b in zip(rows,rows[1:]):
         if b['start']<a['end']+timedelta(minutes=value['gap_minutes']):raise ValueError('相邻治疗间隔不符合已签署的结构化医嘱。')
     if value['period_kind']=='Calendar':

@@ -126,9 +126,8 @@ def assemble(context,records):
             if t and t.get('department')!=o.get('clinical_department'):issue('department_mismatch','Therapy Session',r['name'],'实际治疗任务与原医嘱科室不一致。')
         start=None;end=None;minutes=None
         try:
-            start=moment(r['start_date'],r['start_time']);minutes=decimal(r['duration'],True);micros=minutes*60000000
-            if micros!=micros.to_integral_value():raise ValueError('原生治疗时长超出可表示的实际时间精度。')
-            end=start+timedelta(microseconds=int(micros))
+            from rehab.execution_history_rules import native_interval
+            start,end=native_interval(r);minutes=decimal(r['duration'],True)
             if end>clock:raise ValueError('已提交治疗的实际结束时间晚于本次采集时刻。')
             ip=admissions.get(o.get('inpatient_record'))
             if ip and (not ip.get('admitted_datetime') or start<datetime.fromisoformat(ip['admitted_datetime']) or ip.get('discharge_datetime') and end>datetime.fromisoformat(ip['discharge_datetime'])):raise ValueError('实际治疗时间超出原生住院范围。')

@@ -59,7 +59,8 @@ def validate_native_appointment(doc,method=None):
     period=appointment_period(doc)
     if not period:return
     user=practitioner_user(doc.get('practitioner'));start,end=period
-    if doc.get('patient') and frappe.db.sql("select name from `tabRehab Treatment Task` where status in ('Scheduled','Accepted','Completed') and starts_at<%s and ends_at>%s and (patient=%s or assigned_to=%s) and name!=%s limit 1 for update nowait",(end,start,doc.patient,user or '',bound.name if bound else '')):
+    from rehab.execution_history import occupancy
+    if doc.get('patient') and occupancy([doc.patient],[user],[],start,end,True,[bound.name] if bound else (),doc.get('company')):
         frappe.throw('患者或医务人员在该时段已有康复治疗排程，请先协调时段后再保存原生预约。')
     if doc.get('service_unit'):
         from rehab.service_unit_capacity import mapped_rooms,assert_capacity

@@ -32,7 +32,7 @@ def normalize(value):
     projects=[_text(p,'治疗项目') for p in projects]
     if len(projects)!=len(set(projects)):raise ValueError('同组治疗项目不能重复。')
     if value['period_kind'] not in ('Calendar','Rolling'):raise ValueError('请选择固定日历周期或滚动时间窗。')
-    if value['history_scope']!='LocalOnly':raise ValueError('当前只核对本系统已登记排程及原生实际记录，不证明外部HIS完整。')
+    if value['history_scope']!='LocalOnly':raise ValueError('当前只核对本系统已登记排程、现场执行及原生记录，不证明外部HIS完整。')
     result={k:integer(value[k],label) for k,label in (('period_days','周期天数'),('period_limit','合计次数上限'),('gap_minutes','项目组相邻服务最少间隔分钟'))}
     if not 1<=result['period_days']<=366 or not 0<=result['period_limit']<=10000 or not 0<=result['gap_minutes']<=527040:raise ValueError('周期、次数或间隔超出支持范围；这些输入边界不是临床推荐值。')
     start,end,review=(_date(value[k],label) for k,label in (('valid_from','生效日期'),('valid_to','结束日期'),('review_due_on','复审日期')))
