@@ -68,7 +68,7 @@
     changeDay(delta){if(!this.date.input.value){this.notice.replaceChildren(this.C.notice('请先选择治疗日期。',true));return;}const d=new Date(this.date.input.value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+delta);this.date.input.value=d.toISOString().slice(0,10);this.poolPage=1;this.close();this.load();}
     async show(){
       this.syncLayout();const route=frappe.get_route(),index=route.indexOf('rehab-schedule'),task=index>=0?route[index+1]:'';const patient=frappe.route_options?.patient;const options=frappe.route_options||{};
-      if(patient){this.encounterFilter=options.rehab_list_encounter||'';this.appointmentFilter=options.rehab_list_appointment||'';}
+      if(patient){this.close();this.encounterFilter=options.rehab_list_encounter||'';this.appointmentFilter=options.rehab_list_appointment||'';}
       if(options.rehab_list_date)this.date.input.value=options.rehab_list_date;
       if(options.rehab_patient_list_return){this.listReturn=true;this.search.input.value='';this.status.input.value='';this.care.input.value='';this.admissionView.input.value='current';this.reviewOnly=false;this.planFilter='';await Promise.all([this.company.control.set_value(''),this.department.control.set_value(''),this.area.control.set_value('')]);}
       for(const key of ['rehab_list_encounter','rehab_list_appointment','rehab_list_date','rehab_patient_list_return'])delete options[key];
