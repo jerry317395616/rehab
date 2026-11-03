@@ -23,7 +23,7 @@ class Ledger:
     def __init__(self,patient,company,projects,start,end,lock=False):
         self.patient=patient;self.company=company;self.projects=set(projects);self.tasks={};self.sessions={};self.periods={}
         suffix=' for update nowait' if lock else '';marks=','.join(['%s']*len(projects));args=[patient,company,*projects,end,start]
-        tasks=frappe.db.sql('select '+TASK_FIELDS+' from `tabRehab Treatment Task` where patient=%s and company=%s and therapy_type in ('+marks+") and (starts_at is null or ends_at is null or (starts_at<%s and ends_at>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
+        tasks=frappe.db.sql('select '+TASK_FIELDS+' from `tabRehab Treatment Task` where patient=%s and company=%s and therapy_type in ('+marks+") and (starts_at is null or ends_at is null or ends_at<=starts_at or (starts_at<%s and ends_at>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
         sessions=frappe.db.sql('select '+SESSION_FIELDS+' from `tabTherapy Session` where patient=%s and company=%s and therapy_type in ('+marks+") and docstatus!=2 and (start_date is null or start_time is null or duration is null or duration<=0 or (timestamp(start_date,start_time)<%s and timestampadd(MICROSECOND,round(duration*60000000),timestamp(start_date,start_time))>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
         self.tasks={r.name:r for r in tasks};self.sessions={r.name:r for r in sessions}
         # Actual execution is independently selected by actual time. A long
@@ -72,6 +72,8 @@ class Ledger:
             _actual(session)
             if session.rehab_treatment_task:
                 task=self.tasks.get(session.rehab_treatment_task)
+                from rehab.execution_rules import SCHEMA
+                if task and task.get('execution_schema')==SCHEMA and task.name not in self.periods:fail()
                 if not task or (task.status not in ('Accepted','Completed') and task.name not in self.periods) or any(session.get(k)!=task.get(k) for k in ('patient','company','therapy_type','rehab_order')):fail()
                 a,b=_actual(session)
                 if task.name in self.periods:

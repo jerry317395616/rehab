@@ -56,7 +56,8 @@ class Ledger:
 
     def occurrences(self,exclude_tasks=(),exclude_session=None):
         from rehab.execution_history import checked
-        from rehab.execution_history_rules import native_interval,match_native
+        from rehab.execution_history_rules import native_interval,match_native,instant
+        from rehab.execution_rules import SCHEMA
         excluded=set([exclude_tasks] if isinstance(exclude_tasks,str) else (exclude_tasks or []));tasks={r.name:r for r in self.tasks}
         sessions={r.name:r for r in self.sessions if r.name!=exclude_session};by_task={}
         for session in sessions.values():
@@ -71,8 +72,10 @@ class Ledger:
                 if session:frappe.throw('已关闭任务仍有实际记录来源待核对。')
                 continue
             if task.status=='Completed' and not session:frappe.throw('已完成任务缺少有效提交的治疗记录。')
-            start,end=get_datetime(task.starts_at),get_datetime(task.ends_at)
+            start,end=checked(instant,task.starts_at),checked(instant,task.ends_at)
+            if end<=start:frappe.throw('原治疗任务缺少有效计划时段，须先核对来源。')
             if session:
+                if task.get('execution_schema')==SCHEMA and not period:frappe.throw('本版实际治疗缺少对应的现场执行流水，请核对原始来源。')
                 if session.rehab_treatment_task!=name:frappe.throw('任务与原生实际记录的冻结关联不一致。')
                 a,b=checked(native_interval,session)
                 if period:checked(match_native,period,session)
