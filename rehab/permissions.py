@@ -4,6 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
+    if doc.get('share_doctype') in ('Rehab Referral','Rehab Referral Event'):
+        frappe.throw('转介仅通过来源权限及参与人核对访问，不能额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Home Training Plan','Rehab Home Training Record','Rehab Home Training Event','Rehab Department Entry'):
         frappe.throw('家庭训练资料只按患者与就诊权限访问，不支持额外共享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab MPI Identity','Rehab MPI Merge Request','Rehab MPI Event'):

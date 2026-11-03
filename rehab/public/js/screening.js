@@ -8,7 +8,7 @@
   const check=(title,value=false)=>{const f=field(title,{type:'checkbox'});f.input.checked=value===true;return f;};
   const empty=()=>({schema:'rehab-screening-v1',title:'',diagnoses:[],diagnosis_mode:'Any',age_min:null,age_max:null,admission_hours_max:null,vitals:[],vital_max_age_hours:null,risk:'Review',region:'WholeBody',disease_group:'',suggestion:'',reference:'',review_due_on:'',recipient:'',automatic:false});
   class RehabScreening{
-    constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'早期康复筛查',single_column:true});this.root=el('div','rehab-clinical');this.page.main.append(this.root);this.seq=0;this.busy=false;this.pageNo=1;this.selected=new Map();this.radarSelection=new Map();}
+    constructor(wrapper){this.page=frappe.ui.make_app_page({parent:wrapper,title:'早期筛查与转介',single_column:true});this.root=el('div','rehab-clinical');this.page.main.append(this.root);this.seq=0;this.busy=false;this.pageNo=1;this.selected=new Map();this.radarSelection=new Map();}
     go(...path){this.pageNo=1;const route=['rehab-screening',...path];if(JSON.stringify(route)===JSON.stringify(frappe.get_route()))this.show();else frappe.set_route(...route);}
     async perform(fn){if(this.busy)return;this.busy=true;this.message.replaceChildren();try{await fn();}catch(e){this.message.replaceChildren(notice(errorMessage(e),true));}finally{this.busy=false;if(this.reload){this.reload=false;this.show();}}}
     async show(){

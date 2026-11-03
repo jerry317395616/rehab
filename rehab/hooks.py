@@ -310,3 +310,8 @@ for _home_doctype in ('Rehab Home Training Plan','Rehab Home Training Record','R
 # Department entry records are available only through visit-authorized APIs.
 permission_query_conditions['Rehab Department Entry']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Department Entry']='rehab.insurance_sources.no_generic_permission'
+
+# Referral documents are only readable through source- and participant-checked APIs.
+for _referral_doctype in ('Rehab Referral','Rehab Referral Event'):
+    permission_query_conditions[_referral_doctype]='rehab.insurance_sources.no_generic_query'
+    has_permission[_referral_doctype]='rehab.insurance_sources.no_generic_permission'

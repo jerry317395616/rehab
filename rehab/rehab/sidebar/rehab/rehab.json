@@ -31,7 +31,7 @@
   {"label": "预警中心", "type": "Link", "link_type": "Page", "link_to": "rehab-alerts", "child": 0, "is_default_module": 1},
   {"label": "康复知识库", "type": "Link", "link_type": "Page", "link_to": "rehab-knowledge", "child": 0, "is_default_module": 1},
   {"label": "方案推荐与合并医嘱", "type": "Link", "link_type": "Page", "link_to": "rehab-protocols", "child": 0, "is_default_module": 1},
-  {"label": "早期康复筛查", "type": "Link", "link_type": "Page", "link_to": "rehab-screening", "child": 0, "is_default_module": 1},
+  {"label": "早期筛查与转介", "type": "Link", "link_type": "Page", "link_to": "rehab-screening", "child": 0, "is_default_module": 1},
   {"label": "统计与质控", "type": "Link", "link_type": "Page", "link_to": "rehab-analysis", "child": 0, "is_default_module": 1},
   {"label": "质控病例证据", "type": "Link", "link_type": "Page", "link_to": "rehab-quality-cases", "child": 0, "is_default_module": 1},
   {"label": "质控取数与资源", "type": "Link", "link_type": "Page", "link_to": "rehab-quality-data", "child": 0, "is_default_module": 1},
