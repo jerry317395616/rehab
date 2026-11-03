@@ -2,6 +2,7 @@
 (() => {
   if (window.RehabPatientListViews) return;
   const SORTS = [
+    { value: 'appointment_time', label: '预约时段 从早到晚' },
     { value: 'department_entered', label: '实际入科时间 从近到远' },
     { value: 'bed', label: '科室 → 床号' },
     { value: 'admitted_at', label: '实际入院时间 从近到远' },
@@ -29,7 +30,7 @@
     }
     sortOptions(mode = this.owner.mode) {
       const keys = new Set((this.schemas[mode] || []).map(x => x.key));
-      const fields = { department_entered: 'entered_at', bed: 'bed', admitted_at: 'admitted_at', name: 'patient' };
+      const fields = { appointment_time:'slots', department_entered: 'entered_at', bed: 'bed', admitted_at: 'admitted_at', name: 'patient' };
       return SORTS.filter(x => keys.has(fields[x.value]));
     }
     columns(mode = this.owner.mode) {
@@ -87,7 +88,8 @@
       switch (key) {
         case 'patient': return this.patientCell(row);
         case 'encounter': {
-          const value = E('div', '', visit?.name || row.encounter_reference?.name || '请选择本次就诊');
+          const value = E('div', '', visit?.name || row.encounter_reference?.name || row.outpatient_source?.appointment || '请选择本次就诊');
+          if (!row.encounter_key && row.outpatient_source?.appointment) value.append(E('small','','尚未接诊 · 预约来源'));
           if (row.episode_name) value.append(E('small', '', row.episode_title || row.episode_name));
           return value;
         }
@@ -98,12 +100,16 @@
         case 'discharged_at': return visit?.ends_at?.slice(0, 10) || '—';
         case 'episodes': return row.episodes?.map(x => x.name + ' / ' + (x.status === 'Closed' ? '已结束' : '进行中')).join('、') || '未关联疗程';
         case 'followup_status': return badge(...this.followupLabel(row));
-        case 'slots': return tasks.map(x => x.starts_at.slice(11, 16) + '–' + x.ends_at.slice(11, 16)).join('、') || '未安排治疗';
-        case 'project': return tasks.map(x => x.therapy_type).join('、') || '—';
+        case 'slots': {
+          const box=E('div','',row.appointment_slot?.label||'无原生预约');
+          if(tasks.length)box.append(E('small','','治疗 '+tasks.map(x=>x.starts_at.slice(11,16)+'–'+x.ends_at.slice(11,16)).join('、')));
+          return box;
+        }
+        case 'project': return [...new Set([row.appointment_project,...tasks.map(x=>x.therapy_type)].filter(Boolean))].join('、')||'项目未记录';
         case 'checkin': return badge(row.appointment_status || '无预约签到记录', 'amber');
         case 'tasks': return row.today_tasks === null ? '未获授权' : tasks.map(x => x.starts_at.slice(11, 16) + ' ' + x.therapy_type).join('、') || '当日暂无安排';
         case 'order_status': return badge(tasks.length && tasks.every(x => x.order_status === '已确认') ? '已确认' : '待核对', 'amber');
-        case 'department': return visit?.department || '—';
+        case 'department': return visit?.department || row.outpatient_source?.department || '—';
         case 'bed': return bed || '未记录';
         case 'entered_at': return row.entered_at?.slice(0, 19) || '未登记';
         case 'admitted_at': return visit?.kind === 'Inpatient Record' ? visit.starts_at?.slice(0, 19) || '未记录' : '—';
@@ -165,7 +171,7 @@
       const next = button('下一页', () => { owner.pageNo++; owner.load(); });
       previous.disabled = data.page <= 1; next.disabled = !data.has_more;
       actions.append(previous, next);
-      const unit = owner.mode === 'history' ? '次出院就诊' : owner.filters.status === 'ended' ? '个已结束疗程' : '条患者就诊';
+      const unit = owner.mode === 'history' ? '次出院就诊' : owner.mode === 'outpatient' ? '条门诊接诊 / 预约' : owner.filters.status === 'ended' ? '个已结束疗程' : '条患者就诊';
       pager.append(E('span', '', `共 ${data.total} ${unit} · 第 ${data.page} 页`), actions);
       owner.results.body.append(pager);
       owner.results.body.scrollLeft = owner.tableScrollLeft || 0;

@@ -18,7 +18,7 @@ def filters(value=None,validate_scope=True):
     if not isinstance(value,dict) or set(value)-FIELDS:frappe.throw('患者筛选条件无效。')
     result={k:pc._text(v,k,140) for k,v in value.items()}
     result.setdefault('sort_by','name')
-    if result['sort_by'] not in ('name','bed','admitted_at','department_entered'):frappe.throw('患者排序方式无效。')
+    if result['sort_by'] not in ('name','bed','admitted_at','department_entered','appointment_time'):frappe.throw('患者排序方式无效。')
     if result.get('care_setting','') not in ('','Inpatient','Outpatient','Bedside'):frappe.throw('就诊类型无效。')
     if result.get('status','') not in ('','current','paused','ended'):frappe.throw('疗程状态无效。')
     if result.get('date'):result['date']=str(getdate(result['date']))
@@ -38,7 +38,8 @@ def teams_for(patients,team=''):
         if team:frappe.throw('当前账号不能按责任治疗组筛选。',frappe.PermissionError)
         return []
     if not patients:return []
-    rows=pc.visible_rows('Rehab Treatment Task',{'patient':['in',patients],'status':['!=','Cancelled'],**({'therapy_team':team} if team else {})},fields=sorted(required))
+    optional={'native_appointment'} if pc.allowed('Rehab Treatment Task',{'native_appointment'}) else set()
+    rows=pc.visible_rows('Rehab Treatment Task',{'patient':['in',sorted(set(patients))],'status':['!=','Cancelled'],**({'therapy_team':team} if team else {})},fields=sorted(required|optional))
     result=[]
     for task in rows:
         if not task.therapy_team or not _visible_link('Rehab Therapy Team',task.therapy_team):continue
@@ -50,13 +51,14 @@ def teams_for(patients,team=''):
         key=order_encounter(order)
         label=frappe.get_doc('Rehab Therapy Team',task.therapy_team).get('team_name')
         result.append(dict(patient=task.patient,key=key,order=order.name,task=task.name,
-            therapist=task.assigned_to,team=task.therapy_team,label=label or task.therapy_team))
+            therapist=task.assigned_to,team=task.therapy_team,label=label or task.therapy_team,appointment=task.get('native_appointment')))
     return result
 
 def row_teams(row,key,sources):
     result={}
     for source in sources:
         if source['patient']!=row['name'] or source['key']!=key:continue
+        if row.get('outpatient_source') and not key and source.get('appointment')!=row['outpatient_source']['appointment']:continue
         if row.get('list_status')=='ended' and source['order'] not in row.get('_episode_orders',[]):continue
         if row.get('list_status')=='paused' and not any(
             (not scope['order'] or scope['order']==source['order']) and
@@ -69,37 +71,16 @@ def row_teams(row,key,sources):
 def visit_row(row,mode):
     person=pc.patient_doc(row['name'])
     key=(row.get('history_encounter') or {}).get('key') or row.get('care_encounter')
+    if row.get('outpatient_source') and key and not pc.allowed('Patient Encounter',{'patient','company','medical_department','encounter_date','practitioner'}):
+        row['encounter_reference']=dict(key=key,name=key[3:],kind='Patient Encounter',source_access=False)
+        return None
     options,selected=pc.encounter_context(person,key or 'all')
     row['encounter_reference']={**{k:selected.get(k) for k in ('key','name','kind')},'source_access':selected.get('source_access',True)} if selected else None
     return selected if selected and selected.get('source_access',True) else None
 
 def outpatient_patients(v):
-    """Native same-day outpatient visits/appointments, including unscheduled care.
-
-    Inpatient and emergency encounters and cancelled sources are excluded. An
-    appointment alone never becomes an invented clinical encounter.
-    """
-    day=v.get('date') or nowdate();common={k:v[k] for k in ('company',) if v.get(k)};by_patient={}
-    for dt,date_field,department_field,required,statuses in (
-        ('Patient Encounter','encounter_date','medical_department',{'encounter_date','medical_department','inpatient_record','emergency_record','status','docstatus'},{'Open','Ordered','Completed'}),
-        ('Patient Appointment','appointment_date','department',{'appointment_date','department','inpatient_record','emergency_record','status','docstatus'},{'Scheduled','Open','Confirmed','Checked In','Checked Out','Closed'})):
-        if not pc.allowed(dt,{'patient','company',*required}):continue
-        if dt=='Patient Encounter' and day>nowdate():continue
-        query={**common,date_field:day,'docstatus':['!=',2]}
-        if v.get('department'):query[department_field]=v['department']
-        for row in pc.visible_rows(dt,query,fields=sorted({'patient','company',*required})):
-            if row.inpatient_record or row.emergency_record or row.status not in statuses:continue
-            by_patient.setdefault(row.patient,[]).append((dt,row))
-    rows=[]
-    for patient,sources in by_patient.items():
-        person=pc.patient_doc(patient);person.apply_fieldlevel_read_permissions();search=v.get('search','').casefold()
-        if search and not any(search in str(person.get(k) or '').casefold() for k in ('name','patient_name','rehab_name_search')):continue
-        visits=[r for dt,r in sources if dt=='Patient Encounter'];appointments=[r for dt,r in sources if dt=='Patient Appointment']
-        checked=any(r.status in ('Checked In','Checked Out') for r in appointments)
-        if v.get('checkin') and (checked!=(v['checkin']=='Checked In')):continue
-        key='pe:'+visits[0].name if len(visits)==1 else None
-        rows.append(dict(name=patient,patient_name=person.get('patient_name'),age=pc.age(person.get('dob')),sex=person.get('sex'),tasks={},care_encounter=key,care_needs_selection=not key,history_encounter=None,encounter_unverified=not key,appointment_status='已签到' if checked else '未签到' if appointments else '无预约签到记录'))
-    return rows
+    from rehab.patient_list_outpatient import patients
+    return patients(v)
 
 def history_patients(v):
     required=pc.IP_FIELDS|{'docstatus'}
@@ -123,14 +104,19 @@ def history_patients(v):
 
 def task_details(row,day):
     fields={'patient','company','rehab_order','therapy_type','starts_at','ends_at','status'}
-    if not row.get('encounter_key') or not pc.allowed('Rehab Treatment Task',fields):return None
+    appointment_only=bool(row.get('outpatient_source') and not row.get('encounter_key'))
+    if not (row.get('encounter_key') or appointment_only) or not pc.allowed('Rehab Treatment Task',fields):return None
+    if appointment_only and not pc.allowed('Rehab Treatment Task',{'native_appointment'}):return None
+    query={'patient':row['name'],'status':['!=','Cancelled'],'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']]}
+    if appointment_only:query.update(company=row['outpatient_source']['company'],native_appointment=row['outpatient_source']['appointment'])
     result=[]
     from rehab.treatment_hold_rules import order_encounter
-    for task in pc.visible_rows('Rehab Treatment Task',{'patient':row['name'],'status':['!=','Cancelled'],'starts_at':['between',[day+' 00:00:00',day+' 23:59:59']]},fields=sorted(fields),order='starts_at,name'):
+    for task in pc.visible_rows('Rehab Treatment Task',query,fields=sorted(fields),order='starts_at,name'):
         required={'patient','company','care_setting','inpatient_record','patient_encounter','status','signature_verified'}
         if not pc.allowed('Rehab Order',required):continue
         order=pc.readable_document('Rehab Order',task.rehab_order)
-        if not order or order.patient!=row['name'] or order.company!=task.company or order_encounter(order)!=row['encounter_key']:continue
+        if not order or order.patient!=row['name'] or order.company!=task.company or (not appointment_only and order_encounter(order)!=row['encounter_key']):continue
+        if appointment_only and (order.care_setting!='Outpatient' or order.inpatient_record):continue
         result.append(dict(name=task.name,therapy_type=task.therapy_type,starts_at=str(task.starts_at),ends_at=str(task.ends_at),status=task.status,order_status='已确认' if order.status=='Authorized' and order.signature_verified else '待确认'))
     return result
 
@@ -159,7 +145,7 @@ def get_list(mode='current',values=None,page=1):
         at=str(entry.entered_at) if entry else ''
         if v.get('entered_from') and (not at or at[:10]<v['entered_from']):continue
         if v.get('entered_to') and (not at or at[:10]>v['entered_to']):continue
-        row.update(encounter=visit,encounter_key=key,row_key=row['name']+'::'+(key or 'unselected')+('::'+row['episode_name'] if row.get('episode_name') else ''),team_names=list(team.values()),entered_at=at)
+        row.update(encounter=visit,encounter_key=key,row_key=row['name']+'::'+(key or (row.get('outpatient_source') or {}).get('source_key') or 'unselected')+('::'+row['episode_name'] if row.get('episode_name') else ''),team_names=list(team.values()),entered_at=at)
         row.pop('_episode_orders',None);row.pop('_pause_scopes',None)
         rows.append(row)
     if mode=='history':
@@ -174,7 +160,9 @@ def get_list(mode='current',values=None,page=1):
     # incidental database order. Time fields are real source times, not inferred.
     rows.sort(key=lambda r:(r['name'],r['row_key']))
     key=v['sort_by']
-    if key in ('department_entered','admitted_at'):
+    if key=='appointment_time':
+        rows.sort(key=lambda r:(not bool((r.get('appointment_slot') or {}).get('starts_at')),(r.get('appointment_slot') or {}).get('starts_at') or ''))
+    elif key in ('department_entered','admitted_at'):
         stamp=lambda r:r['entered_at'] if key=='department_entered' else (r['encounter'] or {}).get('starts_at','')
         known=[r for r in rows if stamp(r)];missing=[r for r in rows if not stamp(r)]
         known.sort(key=stamp,reverse=True);rows=known+missing
@@ -196,7 +184,7 @@ def get_list(mode='current',values=None,page=1):
     # Counts share exactly the current authorized search scope, not global totals.
     metrics=dict(total=len({r['name'] for r in rows}),inpatient=len({r['name'] for r in rows if r['encounter'] and r['encounter']['kind']=='Inpatient Record'}),outpatient=len({r['name'] for r in rows if r['encounter'] and r['encounter']['kind']=='Patient Encounter'}))
     return dict(rows=page_rows,metrics=metrics,total=len(rows),page=page,page_size=20,has_more=page*20<len(rows),
-        mode=mode,filters=v,date=nowdate(),as_of=str(now_datetime()),timezone=get_system_timezone(),column_schema=schema,count_basis='当前筛选及岗位授权范围；按患者去重，未核实就诊不计入住院或门诊分类。')
+        mode=mode,filters=v,date=v.get('date') or nowdate(),as_of=str(now_datetime()),timezone=get_system_timezone(),outpatient_summary=dict(patients=len({r['name'] for r in rows}),encounters=len({r['encounter_key'] for r in rows if r['encounter_key']}),appointments=len({r['outpatient_source']['appointment'] for r in rows if r.get('outpatient_source') and r['outpatient_source']['appointment']})) if mode=='outpatient' else None,column_schema=schema,count_basis='当前筛选及岗位授权范围；按患者去重，未核实就诊不计入住院或门诊分类。')
 
 @frappe.whitelist(methods=['POST'])
 def get_views():
@@ -245,7 +233,7 @@ def column_schema(mode):
         'admitted_at':ip,'entered_at':ip or pe,'team':team,
         'discharged_at':ip,'episodes':ip or pe,
         'followup_status':pc.allowed('Rehab Followup Plan',{'patient','company','inpatient_record','status'}),
-        'slots':task or appointment,'project':pc.allowed('Rehab Treatment Task',{'therapy_type'}) or pc.allowed('Patient Appointment',{'appointment_type'}),
+        'slots':task or pc.allowed('Patient Appointment',{'patient','company','appointment_date','status','appointment_time','duration','appointment_based_on_check_in'}),'project':pc.allowed('Rehab Treatment Task',{'therapy_type'}) or pc.allowed('Patient Appointment',{'appointment_type'}),
         'checkin':appointment,'tasks':task,
         'last_assessment':pc.allowed('Rehab Assessment Task',{'patient',*pc.SPECS['assessments'][3],'inpatient_record','patient_encounter'}),
         'pending_tasks':pc.allowed('Rehab Treatment Task',{'patient',*pc.SPECS['treatments'][3]}),
@@ -263,7 +251,7 @@ def _column_value(value,mode,strict=True):
 
 def sort_options(schema):
     keys={x['key'] for x in schema}
-    result=[]
+    result=[dict(value='appointment_time',label='预约时段 从早到晚')] if 'slots' in keys else []
     for key,column,label in (('department_entered','entered_at','实际入科时间 从近到远'),
             ('bed','bed','科室 → 床号'),('admitted_at','admitted_at','实际入院时间 从近到远'),
             ('name','patient','患者姓名')):
@@ -374,3 +362,14 @@ def request_access(reason,search='',request_id=None):
     try:doc.insert(ignore_permissions=True)
     finally:creating.reset(token)
     return dict(name=doc.name,status='Pending',access_granted=False,reused=False)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_schedule_context(patient,encounter_key='',appointment='',date=None):
+    pc.access()
+    from rehab.schedule_workbench_api import access
+    access()
+    from rehab.patient_schedule_context import resolve
+    result=resolve(patient,encounter_key,appointment,date)
+    if not result:frappe.throw('请选择明确的就诊或预约。')
+    return result
