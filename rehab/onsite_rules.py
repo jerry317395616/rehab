@@ -4,7 +4,7 @@ from contextvars import ContextVar
 from datetime import datetime
 import hashlib,json
 
-SCHEMA='onsite-execution-v1'
+SCHEMA='onsite-check-v1'
 CHECK='Rehab Treatment Check'
 _action=ContextVar('rehab_onsite_action',default=None)
 
@@ -35,4 +35,3 @@ def risk_ack(risk,keys,onsite_clear):
     if not isinstance(keys,list) or any(not isinstance(k,str) for k in keys) or len(keys)!=len(set(keys)) or set(keys)!={r['key'] for r in risk['checks']}:
         raise ValueError('请逐项核对全部当前风险及注意事项。')
     if onsite_clear not in (True,1,'1'):raise ValueError('现场出现新风险或尚未核实，请先交医师复核。')
-

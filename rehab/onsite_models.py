@@ -11,4 +11,3 @@ class TreatmentCheck(Document):
     before_rename=on_trash
     before_cancel=on_trash
     before_discard=on_trash
-
