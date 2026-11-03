@@ -12,7 +12,7 @@ from rehab.insurance_history_rules import KINDS,MAX_ROWS,source_kind,assemble,cl
 
 FIELDS={
  'Rehab Order':('name','patient','company','therapy_type','care_setting','clinical_department','inpatient_record','requested_by','reviewed_by','status'),
- 'Rehab Treatment Task':('name','patient','company','rehab_order','therapy_type','department','assigned_to','starts_at','ends_at','status','therapy_session'),
+ 'Rehab Treatment Task':('name','patient','company','rehab_order','therapy_type','department','assigned_to','starts_at','ends_at','status','therapy_session','accepted_at','room','equipment','equipment_asset','execution_schema'),
  'Therapy Session':('name','patient','company','rehab_order','rehab_treatment_task','therapy_type','therapy_plan','practitioner','docstatus','start_date','start_time','duration'),
  'Therapy Type':('name','item','disabled'),
  'Medical Department':('name',),
@@ -113,6 +113,10 @@ def _collect_scope(kind,name,anchor,reader):
         tasks=reader.names('tasks_scope','Rehab Treatment Task',{'patient':patient,'company':company})
         if orders:tasks|=reader.names('tasks_order','Rehab Treatment Task',{'rehab_order':['in',sorted(orders)]})
         task_rows=reader.rows('Rehab Treatment Task',tasks)
+        from rehab.insurance_execution_sources import discover,seal
+        execution_rows=discover(reader,patient,company,tasks,orders)
+        extra_execution_tasks={r['treatment_task'] for r in execution_rows if r.get('treatment_task')}-tasks
+        task_rows+=reader.exact('Rehab Treatment Task',extra_execution_tasks);tasks|=extra_execution_tasks
         clinical_names=reader.names('clinical_scope','Rehab Clinical Record',{'patient':patient,'company':company})
         clinical_names|=reader.names('clinical_unattributed','Rehab Clinical Record',{'patient':['is','not set'],'company':company})
         if tasks:clinical_names|=reader.names('clinical_tasks','Rehab Clinical Record',{'treatment_task':['in',sorted(tasks)]})
@@ -171,7 +175,14 @@ def _collect_scope(kind,name,anchor,reader):
         # even when they were omitted from the patient header scope.
         extra_sessions={r['reference_dn'] for r in full.values() if r.get('reference_dt')=='Therapy Session' and r.get('reference_dn')}-session_names
         session_rows+=reader.exact('Therapy Session',extra_sessions)
-        for r in session_rows:
+        extra_tasks={r['rehab_treatment_task'] for r in session_rows if r.get('rehab_treatment_task')}-tasks
+        task_rows+=reader.exact('Rehab Treatment Task',extra_tasks);tasks|=extra_tasks
+        # Close late invoice/session references too. A malformed execution
+        # header must not evade discovery through a legacy source reference.
+        execution_rows=discover(reader,patient,company,tasks,orders)
+        extra_tasks={r['treatment_task'] for r in execution_rows if r.get('treatment_task')}-tasks
+        task_rows+=reader.exact('Rehab Treatment Task',extra_tasks);tasks|=extra_tasks
+        for r in [*session_rows,*task_rows]:
             if r.get('rehab_order') and r['rehab_order'] not in orders:
                 order_rows+=reader.exact('Rehab Order',{r['rehab_order']});orders.add(r['rehab_order'])
         extra_admissions={r['inpatient_record'] for r in order_rows if r.get('inpatient_record')}-{r['name'] for r in admission_rows}
@@ -185,6 +196,8 @@ def _collect_scope(kind,name,anchor,reader):
         configured=timezone_rows[0][0] if timezone_rows else None;zone=get_system_timezone()
         if configured and configured!=zone:frappe.throw('当前医院时区与原生时钟缓存不一致，须刷新配置后重新采集。')
         context=dict(patient=patient,company=company,customer=p[0].customer,as_of=str(now_datetime()),time_zone=zone,timezone_configured=bool(configured))
+        records['executions']=seal(execution_rows,task_rows,context['as_of'])
         value=checked(clinical_sources,checked(assemble,context,records),records);evidence=reader.evidence();evidence['scope']=dict(patient=patient,company=company,time_zone=zone,configured_time_zone=configured)
+        evidence['execution_sources']=records['executions']
         if len(json.dumps(evidence,ensure_ascii=False).encode())>8*1024*1024:frappe.throw('完整原始来源超过本次在线封存大小，不能丢弃部分来源后保存。')
         return dict(anchor=dict(kind=kind,name=name,patient=patient,company=company),history=value,evidence=evidence)

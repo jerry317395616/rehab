@@ -116,7 +116,10 @@ def _qualifications(company,order,service,roles,proof):
     return result
 
 
-def _raw_records(evidence):return {group:copy.deepcopy(evidence['records'].get(dt,[])) for dt,group in RECORD_GROUPS.items()}
+def _raw_records(evidence):
+    result={group:copy.deepcopy(evidence['records'].get(dt,[])) for dt,group in RECORD_GROUPS.items()}
+    result['executions']=copy.deepcopy(evidence.get('execution_sources',[]))
+    return result
 
 
 def _overlay(rows,row):return [r for r in rows if r['name']!=row['name']]+[row]

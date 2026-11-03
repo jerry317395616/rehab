@@ -18,7 +18,13 @@ def project_clinical(history,records,proposal):
     if competing:raise ValueError('同一专项或护理执行对象存在其他有效记录，须核对原始唯一来源。')
     if not d.get('actual_start') or not d.get('actual_end'):raise ValueError('启用实时医保校验后，保存实际专项或护理内容须有完整实际起止；空白草稿不代表执行授权。')
     start=datetime.fromisoformat(str(d['actual_start']));end=datetime.fromisoformat(str(d['actual_end']))
-    if start.tzinfo or end.tzinfo or not datetime.fromisoformat(t['starts_at'])<=start<end<=datetime.fromisoformat(t['ends_at']) or end>datetime.fromisoformat(h['as_of']):raise ValueError('实际执行须位于原任务时段内，使用完整医院本地时间且已经结束。')
+    if start.tzinfo or end.tzinfo or not start<end<=datetime.fromisoformat(h['as_of']):raise ValueError('实际执行须使用完整医院本地时间且已经结束。')
+    executions=[r for r in raw.get('executions',[]) if r.get('treatment_task')==t['name']]
+    if executions:
+        if len(executions)!=1 or executions[0]['status']!='Ended':raise ValueError('本次临床执行须对应唯一已正常结束的现场执行；中断和进行中事实须先复核。')
+        a,b=datetime.fromisoformat(executions[0]['actual_start']),datetime.fromisoformat(executions[0]['actual_end'])
+        if not ((start,end)==(a,b) if d['kind']=='TCM' else a<=start<end<=b):raise ValueError('临床实际时段须与原现场执行一致，护理须位于该实际时段内。')
+    elif not datetime.fromisoformat(t['starts_at'])<=start<end<=datetime.fromisoformat(t['ends_at']):raise ValueError('未采用现场执行流程的历史记录须位于原任务时段内。')
     if d['kind']=='Nursing':
         nursing=next((n for n in raw['nursing_tasks'] if n['name']==d.get('nursing_task')),None)
         if not nursing or (nursing.get('patient'),nursing.get('company'),nursing.get('treatment_task'),nursing.get('therapy_type'),nursing.get('assigned_to'))!=(h['patient'],h['company'],t['name'],t['therapy_type'],d['recorded_by']):raise ValueError('护理执行须明确对应当前人员的同患者同任务原派工。')
@@ -46,5 +52,7 @@ def project_clinical(history,records,proposal):
     # reconciliation must still pair the real archived form exactly once.
     h['plans']=[p for p in h['plans'] if p['source_name']!=t['name']]
     current={k:d.get(k) for k in CLINICAL_FIELDS};raw['clinical_records']=[r for r in raw['clinical_records'] if r['name']!=d['name']]+[current]
+    from rehab.insurance_execution_rules import reconcile
+    h=reconcile(h,raw,current_intent=service['id'])
     h=clinical_sources(h,raw,current_intent=d['name'])
     return h,raw,service
