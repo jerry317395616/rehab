@@ -37,7 +37,7 @@
    const changed=area!==this.area;if(changed){this.area=area;this.care_setting='';this.page_number=1;this.view=area==='section-discharged'?'history':'current';this.focus.input.value=this.view==='history'?'history':'';this.tab=area==='section-courses'?'episodes':'overview';}
    const patient=(area?route[2]:route[1])||frappe.route_options?.patient||this.selected_patient;
    if(frappe.route_options?.patient)delete frappe.route_options.patient;
-   if(frappe.route_options?.rehab_list_patient===patient){this.pending_history_encounter=frappe.route_options.rehab_list_encounter||'all';delete frappe.route_options.rehab_list_patient;delete frappe.route_options.rehab_list_encounter;}
+   if(frappe.route_options?.rehab_list_patient===patient){this.pending_history_encounter=frappe.route_options.rehab_list_encounter||'all';this.pending_list_episode=frappe.route_options.rehab_list_episode||null;delete frappe.route_options.rehab_list_patient;delete frappe.route_options.rehab_list_encounter;delete frappe.route_options.rehab_list_episode;}
    const routeTab=area?route[3]:route[2],tab=TABS.some(t=>t[0]===routeTab)?routeTab:this.tab;
    if(this.local_tab_change&&patient===this.selected_patient&&this.data){this.local_tab_change=false;this.tab=tab;this.renderTabs();await this.renderTab();return;}
    this.local_tab_change=false;this.loadList();
@@ -71,7 +71,7 @@
   sex(value){return ({Male:'男',Female:'女',Other:'其他'})[value]||value||'';}
   async selectPatient(patient){
    const request=++this.detail_request;this.tab_request++;if(patient!==this.selected_patient){this.encounter='current';this.section_pages={};this.episode_name=null;}
-   if(this.pending_history_encounter){this.encounter=this.pending_history_encounter;this.episode_name=null;this.section_pages={};this.pending_history_encounter=null;}this.selected_patient=patient;this.root.dataset.hasPatient='true';this.identity.replaceChildren(this.el('div','pc-loading','正在核对患者身份…'));this.tabs.replaceChildren();this.content.replaceChildren(this.C.notice('正在读取患者诊疗资料…'));this.data=null;
+   if(this.pending_history_encounter){this.encounter=this.pending_history_encounter;this.episode_name=null;this.section_pages={};this.pending_history_encounter=null;}if(this.pending_list_episode){this.episode_name=this.pending_list_episode;this.pending_list_episode=null;}this.selected_patient=patient;this.root.dataset.hasPatient='true';this.identity.replaceChildren(this.el('div','pc-loading','正在核对患者身份…'));this.tabs.replaceChildren();this.content.replaceChildren(this.C.notice('正在读取患者诊疗资料…'));this.data=null;
    for(const row of this.list.querySelectorAll('[data-patient]'))row.setAttribute('aria-pressed',String(row.dataset.patient===patient));
    try{const data=await this.C.api('rehab.patient_center_api.get_workspace',{patient,encounter:this.encounter,episode:this.episode_name||null});if(request!==this.detail_request)return;if(data.patient.name!==this.selected_patient)throw Error('患者资料不一致，请刷新重试。');this.data=data;this.encounter=data.encounter_key;this.renderIdentity();this.renderTabs();this.loadHoldBadge(request);this.loadMPIBadge(request);await this.renderTab();}
    catch(e){if(request===this.detail_request){this.identity.replaceChildren();this.content.replaceChildren(this.C.notice(this.C.errorMessage(e),true));}}
