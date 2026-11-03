@@ -150,6 +150,10 @@ def create_record(treatment_task,nursing_task=None):
         "answers_json":json.dumps(answers,ensure_ascii=False,sort_keys=True),"point_snapshots":"{}","signature_status":"Not Connected",
         "record_schema":"clinical-record-v2","care_course":course['course'] if course else None,
         "course_session_index":course['session_index'] if course else None})
+    if not nursing:
+        from rehab.execution_api import require_run
+        execution=require_run(parent)
+        if execution:doc.actual_start=execution.actual_start;doc.actual_end=execution.actual_end
     with care_operation("record_create"):doc.insert(ignore_permissions=True)
     return {**result(doc),"reused":False}
 

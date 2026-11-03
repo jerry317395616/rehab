@@ -83,6 +83,8 @@ def get_execution(name):
 @controlled_write
 def start(name,episode,expected_modified,identity_check,risk_check,actual_location,location_confirmed,request_id):
     workstation.access();task=scheduling._read(name)
+    identity_check=workstation.text(identity_check,'本次身份核验');risk_check=workstation.text(risk_check,'本次风险核验')
+    if not identity_check or not risk_check:frappe.throw('请明确本次已保存的身份及风险核验记录，不能自动沿用其他核验。')
     location=workstation.text(actual_location,'实际执行地点',140)
     if not location or location_confirmed not in (1,'1',True):frappe.throw('请核实并确认本次实际执行地点。')
     key=request_key('execution-start',request_id);payload=digest([name,episode,identity_check,risk_check,location])
