@@ -47,8 +47,12 @@ def visit(patient,encounter,user=None,expected_company=None):
 
 def participant(doc,user=None):
     user=user or frappe.session.user
-    if not enabled(user) or not (user in (doc.requester,doc.recipient,doc.feedback_recipient) or is_manager(user)):
-        return False
+    if not enabled(user):return False
+    requester=user==doc.requester and clinical_physician(user)
+    recipient=user==doc.recipient and rehab_clinician(user)
+    feedback=(user==doc.feedback_recipient and user!=doc.requester and clinical_physician(user) and
+        bool(frappe.db.exists('Healthcare Practitioner',{'user_id':user,'status':'Active','department':doc.source_department})))
+    if not (requester or recipient or feedback or is_manager(user)):return False
     try:
         visit(doc.patient,doc.encounter_key,user,doc.company)
         return bool(_visible_link('Medical Department',doc.source_department,user) and _visible_link('Medical Department',doc.target_department,user))
@@ -169,6 +173,7 @@ def act(name,expected_modified,action,reason='',content=None,recipient='',target
     reason=checked(text,reason,'操作依据',4000,action in ('return','transfer','correct_feedback'))
     old_recipient=doc.recipient
     if action=='resubmit':
+        recipient_ok(doc.recipient,doc.patient,doc.encounter_key,doc.company,doc.source_department,doc.target_department)
         if isinstance(content,str):content=checked(json.loads,content)
         value=checked(application,content);doc.application_json=canonical(value);doc.application_digest=digest(value);doc.status='Submitted'
     elif action=='return':doc.status='Returned'
@@ -182,6 +187,9 @@ def act(name,expected_modified,action,reason='',content=None,recipient='',target
         if (recipient,target_department)==(doc.recipient,doc.target_department):frappe.throw('请选择不同的接收人或团队。')
         doc.recipient=recipient;doc.target_department=target_department;doc.status='Submitted'
     elif action in ('feedback','correct_feedback'):
+        targets={doc.requester,doc.feedback_recipient or doc.requester}
+        if not all(participant(doc,target) for target in targets):
+            frappe.throw('申请科室的反馈接收人当前无权读取本次就诊，请先核对岗位及来源权限。',frappe.PermissionError)
         if isinstance(content,str):content=checked(json.loads,content)
         value=checked(feedback,content);doc.feedback_json=canonical(value);doc.feedback_digest=digest(value);doc.status='Feedback'
     save(doc,action);log(doc,action,reason);notify([doc.requester,old_recipient,doc.recipient]+([doc.feedback_recipient] if action in ('feedback','correct_feedback') and doc.feedback_recipient else []))
