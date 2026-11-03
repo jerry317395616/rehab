@@ -122,13 +122,17 @@
     }
     renderDetail() {
       const U = this.U, E = U.E, data = this.detailData, task = data.task, mode = this.mode;
+      const historical = ['Completed', 'Not Completed', 'Cancelled'].includes(task.status);
+      if (historical && mode !== 'claim') this.title.textContent = mode === 'bedside' ? '床旁任务历史详情' : '治疗任务历史详情';
       this.detail.replaceChildren(); this.claimNote = null;
       const identity = E('section', 'rv-ws-identity'), avatar = E('span', 'rv-ws-avatar', (data.identity.patient_name || '患').replace('【演示】', '').slice(0, 1));
       const person = E('div'); person.append(E('strong', '', data.identity.patient_name), E('small', '', data.identity.patient));
       identity.append(avatar, person, U.pairs([['当前就诊', data.visit.name || '关联待核对']]), U.pairs([['康复疗程', data.episode || (data.episodes.length > 1 ? '多个关联疗程，请核对' : '尚无可见明确关联')]]), U.button('查看全景档案', () => this.archive(data))); this.detail.append(identity);
       const grid = E('div', 'rv-grid'); const source = U.card(mode === 'claim' ? '拟领取任务' : mode === 'bedside' ? '床旁任务' : '患者与任务来源');
       source.body.append(U.pairs([['任务', task.name], ['患者', data.identity.patient_name + ' · ' + data.identity.patient], ['项目', task.therapy_type], ['责任团队', task.team_label || '未记录可见团队'], ['计划时间', String(task.starts_at).slice(0, 16) + ' — ' + String(task.ends_at).slice(11, 16)], ['当前责任', data.responsible_name], ['病区 / 床位', (data.visit.department || '病区待核对') + ' / ' + (data.visit.bed || '床位未记录')]]));
-      const check = U.card(mode === 'claim' ? '领取资格' : '执行前逐项核对'); const facts = [
+      const check = U.card(mode === 'claim' ? '领取资格' : historical ? '历史任务状态' : '执行前逐项核对'); const facts = historical ? [
+        ['原任务责任人',data.responsible_name],['任务状态',({'Completed':'已完成','Not Completed':'未完成','Cancelled':'已取消'})[task.status]],['医嘱来源',task.rehab_order],['签署与费用','各自核对原始记录，不由任务状态推断']
+      ] : [
         ['本人岗位资质', data.qualification.passed ? '当前核验通过，提交时重新核验' : data.qualification.reason],
         ['患者范围', '当前任务及原始患者权限已核对'], ['排程责任', data.responsible_name],
         ['任务状态', ({ Scheduled: '待领取', Accepted: '已接单，实际开始尚须另行登记', Completed: '已完成任务', 'Not Completed': '未完成', Cancelled: '已取消' })[task.status]],
@@ -137,8 +141,11 @@
       if (mode === 'claim') {
         const notes = U.card('领取备注'), fields = E('div', 'rv-grid');
         const actor = U.field('执行人', { value: data.current_user_name, readonly: true }), method = U.field('领取方式', { value: '本人责任接单', readonly: true }); fields.append(actor.root, method.root);
-        this.claimNote = U.field('交接说明', { type: 'textarea', value: this.notes.get(task.name) || '' }); this.claimNote.input.readOnly=!data.qualification.available;this.claimNote.root.classList.add('rv-wide'); fields.append(this.claimNote.root); notes.body.append(fields); this.detail.append(notes.root);
+        this.claimNote = U.field('交接说明', { type: 'textarea', value: this.notes.get(task.name) || '' }); this.claimNote.input.readOnly=!data.qualification.available||task.status!=='Scheduled';this.claimNote.root.classList.add('rv-wide'); fields.append(this.claimNote.root); notes.body.append(fields); this.detail.append(notes.root);
         this.claimNote.input.addEventListener('input', () => this.notes.set(task.name, this.claimNote.input.value));
+      } else if (historical) {
+        const history=U.card('原任务记录');history.body.append(U.pairs([['领取时间',task.accepted_at?String(task.accepted_at).slice(0,19):'原任务未记录'],['原生治疗记录',task.therapy_session||'原任务未关联记录'],['关闭时间',task.closed_at?String(task.closed_at).slice(0,19):'原任务未记录'],['关闭原因',task.close_reason||'原任务未记录']]));
+        this.detail.append(history.root,U.notice('历史任务只读查看。现场身份核验、实际执行时间、签署和费用状态以各自原始记录为准，本页不补造历史核验。'));
       } else {
         const onsite = U.card('现场二次核对'); onsite.body.append(U.pairs([['患者身份', '尚未登记本次现场核验，不以进入页面代替核验'], ['本次就诊与疗程', '须与当前任务逐项核对'], ['签到到达', '签到不能替代本次身份核验'], ['风险与注意事项', '须核对当前有效风险来源，不沿用排程时的已读状态']])); this.detail.append(onsite.root);
         this.detail.append(U.notice(data.preflight_notice));
@@ -148,7 +155,7 @@
       else if (task.status === 'Scheduled') this.actions.append(U.button('进入领取确认', () => this.go({ name: task.name }, 'claim'), true));
       this.actions.append(U.button('查看医嘱来源', () => frappe.set_route('Form', 'Rehab Order', task.rehab_order)), U.button('取消', () => this.back()));
       if (data.task.tcm?.state === 'published') this.actions.append(U.button('中医专科记录', () => this.specialty({ name: task.name, tcm: task.tcm })));
-      this.footerNote.textContent = mode === 'claim' ? '当前操作保留领取人、时间和交接说明；领取不代表开始治疗' : '现场核验尚未提交；禁止把任务查看、签到或接单视为治疗已开始';
+      this.footerNote.textContent = mode === 'claim' ? '当前操作保留领取人、时间和交接说明；领取不代表开始治疗' : historical ? '历史任务只读；执行、签署、归档及费用分别核对' : '现场核验尚未提交；禁止把任务查看、签到或接单视为治疗已开始';
     }
     async claim() {
       const data = this.detailData, task = data.task, U = this.U; if (this.busy || !data.capabilities.can_accept) return;
