@@ -74,8 +74,8 @@ def bind(row,run):
     if row.get('status')=='Consumed':
         flag=row.get('form_kind')=='Interrupt'
         values=end_values(raw['amount'],raw['unit'],raw['result'],raw['reaction'],flag)
-        if (not row.get('submission_id') or run.get('end_request_key')!=digest([run['actor'],'execution-finish',row['submission_id']]) or
+        if (not row.get('submission_id') or run.get('end_request_key')!=digest([run.get('actor'),'execution-finish',row.get('submission_id')]) or
             run.get('status')!=('Interrupted' if flag else 'Ended') or
-            run.get('end_request_digest')!=submission_digest(run['name'],*values,flag,raw['time_mode'],raw['actual_end'],raw['entry_reason'])):
+            run.get('end_request_digest')!=submission_digest(run.get('name'),*values,flag,raw['time_mode'],raw['actual_end'],raw['entry_reason'])):
             raise ValueError('已保存草稿回执与原结束请求或执行内容不一致。')
     return raw
