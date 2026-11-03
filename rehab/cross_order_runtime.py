@@ -22,26 +22,28 @@ def _actual(row):
 class Ledger:
     def __init__(self,patient,company,projects,start,end,lock=False):
         self.patient=patient;self.company=company;self.projects=set(projects);self.tasks={};self.sessions={};self.periods={}
-        suffix=' for update nowait' if lock else '';marks=','.join(['%s']*len(projects));args=[patient,company,*projects,end,start]
-        tasks=frappe.db.sql('select '+TASK_FIELDS+' from `tabRehab Treatment Task` where patient=%s and company=%s and therapy_type in ('+marks+") and (starts_at is null or ends_at is null or ends_at<=starts_at or (starts_at<%s and ends_at>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
-        sessions=frappe.db.sql('select '+SESSION_FIELDS+' from `tabTherapy Session` where patient=%s and company=%s and therapy_type in ('+marks+") and docstatus!=2 and (start_date is null or start_time is null or duration is null or duration<=0 or (timestamp(start_date,start_time)<%s and timestampadd(MICROSECOND,round(duration*60000000),timestamp(start_date,start_time))>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
+        from rehab.patient_history_scope import capture
+        self.identity_scope=capture(patient);self.patients=set(self.identity_scope['patients'])
+        suffix=' for update nowait' if lock else '';marks=','.join(['%s']*len(projects));args=[tuple(sorted(self.patients)),company,*projects,end,start]
+        tasks=frappe.db.sql('select '+TASK_FIELDS+' from `tabRehab Treatment Task` where patient in %s and company=%s and therapy_type in ('+marks+") and (starts_at is null or ends_at is null or ends_at<=starts_at or (starts_at<%s and ends_at>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
+        sessions=frappe.db.sql('select '+SESSION_FIELDS+' from `tabTherapy Session` where patient in %s and company=%s and therapy_type in ('+marks+") and docstatus!=2 and (start_date is null or start_time is null or duration is null or duration<=0 or (timestamp(start_date,start_time)<%s and timestampadd(MICROSECOND,round(duration*60000000),timestamp(start_date,start_time))>%s)) order by name limit "+str(MAX_HISTORY+1)+suffix,args,as_dict=True)
         self.tasks={r.name:r for r in tasks};self.sessions={r.name:r for r in sessions}
         # Actual execution is independently selected by actual time. A long
         # overrun must remain visible even if its planned slot is out of range.
         from rehab import execution_history as history
         from rehab.execution_rules import RUN
-        runs=history.select(RUN,history.RUN_FIELDS,"patient=%s and company=%s and (status='Running' or status not in ('Ended','Interrupted') or actual_start is null or actual_end is null or actual_end<=actual_start or actual_start<%s and actual_end>%s)",(patient,company,end,start),lock)
+        runs=history.select(RUN,history.RUN_FIELDS,"patient in %s and company=%s and (status='Running' or status not in ('Ended','Interrupted') or actual_start is null or actual_end is null or actual_end<=actual_start or actual_start<%s and actual_end>%s)",(tuple(sorted(self.patients)),company,end,start),lock)
         referenced={r.treatment_task for r in runs}
         retained={**self.tasks,**{r.name:r for r in history.task_rows(referenced-set(self.tasks),lock)}}
         relevant=[]
         for run in runs:
             task=retained.get(run.treatment_task)
-            if not task or (task.patient,task.company)!=(patient,company):fail()
+            if not task or task.patient not in self.patients or task.company!=company:fail()
             if task.therapy_type in self.projects:relevant.append(run)
         all_periods=history.periods(retained,relevant)
         for name,period in all_periods.items():
             task=retained[name]
-            if (task.patient,task.company)!=(patient,company):fail()
+            if task.patient not in self.patients or task.company!=company:fail()
             if task.therapy_type in self.projects:self.tasks[name]=task;self.periods[name]=period
         # Follow retained links beyond the date filter, then validate their full
         # identity. A missing/mismatched pair must not disappear from counting.
@@ -66,9 +68,9 @@ class Ledger:
     def occurrences(self,exclude_tasks=(),exclude_session=None):
         excluded={exclude_tasks} if isinstance(exclude_tasks,str) else set(exclude_tasks or ());by_task={};used=set();result=[]
         for row in self.tasks.values():
-            if (row.patient,row.company)!=(self.patient,self.company) or row.therapy_type not in self.projects:fail()
+            if row.patient not in self.patients or row.company!=self.company or row.therapy_type not in self.projects:fail()
         for session in self.sessions.values():
-            if (session.patient,session.company)!=(self.patient,self.company) or session.therapy_type not in self.projects:fail()
+            if session.patient not in self.patients or session.company!=self.company or session.therapy_type not in self.projects:fail()
             _actual(session)
             if session.rehab_treatment_task:
                 task=self.tasks.get(session.rehab_treatment_task)
@@ -114,7 +116,9 @@ def _bounds(value,start,end):
 
 def assert_proposals(patient,company,proposals,exclude_tasks=(),exclude_session=None,lock=False):
     if not proposals:return
-    if lock:frappe.db.sql('select name from tabPatient where name=%s for update nowait',(patient,))
+    if lock:
+        from rehab.patient_history_scope import capture,lock_patients
+        lock_patients(capture(patient))
     start=min(r['start'] for r in proposals);end=max(r['end'] for r in proposals);projects={r['therapy_type'] for r in proposals}
     for rule in current_segments(company):
         value=rule['value']
@@ -143,9 +147,11 @@ def session_gate(doc,method=None):
 
 
 def assert_batch(orders,assignments,lock=False):
+    from rehab.patient_history_scope import cohorts
+    identities=cohorts([o.patient for o in orders.values()])
     groups={}
     for row in assignments:
-        order=orders[row['rehab_order']];groups.setdefault((order.patient,order.company),[]).append(dict(key=row['job'],therapy_type=order.therapy_type,start=get_datetime(row['starts_at']),end=get_datetime(row['ends_at'])))
+        order=orders[row['rehab_order']];primary=identities[order.patient]['primary_patient'];groups.setdefault((primary,order.company),[]).append(dict(key=row['job'],therapy_type=order.therapy_type,start=get_datetime(row['starts_at']),end=get_datetime(row['ends_at'])))
     for (patient,company),rows in sorted(groups.items()):assert_proposals(patient,company,rows,lock=lock)
 
 
@@ -154,8 +160,10 @@ def _us(at,anchor):
 
 
 def compile_limits(orders,order_alias,anchor,end):
+    from rehab.patient_history_scope import cohorts
+    identities=cohorts([o.patient for o in orders.values()])
     groups={};result={}
-    for order in orders.values():groups.setdefault((order.patient,order.company),[]).append(order)
+    for order in orders.values():groups.setdefault((identities[order.patient]['primary_patient'],order.company),[]).append(order)
     for (patient,company),members in sorted(groups.items()):
         projects={o.therapy_type for o in members}
         for rule in current_segments(company):

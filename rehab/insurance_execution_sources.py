@@ -19,7 +19,7 @@ def discover(reader,patient,company,tasks,orders):
         if names:predicates.append(field+' in %s');params.append(tuple(sorted(names)))
     from rehab.insurance_history_rules import MAX_ROWS
     rows=bounded(frappe.db.sql('select '+RUN_FIELDS+',modified from `tab'+RUN+'` where '+' or '.join(predicates)+' order by name limit '+str(MAX_ROWS+1)+' lock in share mode',params,as_dict=True))
-    reader.membership['actual_execution_scope']=dict(doctype=RUN,names=[r.name for r in rows])
+    reader.membership[reader.namespace+'actual_execution_scope']=dict(doctype=RUN,names=[r.name for r in rows])
     return rows
 
 
@@ -38,7 +38,8 @@ def authorize_frozen(evidence,patient,company,user):
     rows=evidence.get('execution_sources',[])
     if not rows:return
     reader=Reader(user);tasks=reader.exact('Rehab Treatment Task',{r['treatment_task'] for r in rows})
-    if any((t['patient'],t['company'])!=(patient,company) for t in tasks):frappe.throw('已封存实际执行的原任务患者或机构已变化，不能投影旧历史。')
+    mapped={t['name']:t for t in tasks}
+    if any((mapped[r['treatment_task']]['patient'],mapped[r['treatment_task']]['company'])!=(r['patient'],company) for r in rows):frappe.throw('已封存实际执行的原任务患者或机构已变化，不能投影旧历史。')
     # Existing native history collection has already checked full Therapy
     # Session field authority, including actual time, duration and practitioner.
     names={r['name'] for r in rows}

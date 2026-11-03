@@ -68,7 +68,7 @@ class LedgerCoalescingTests(unittest.TestCase):
         periods={task.name:run_period(task,run,datetime(2026,11,4,12))}
         for i,m in enumerate(self.mods):
             ledger=m.Ledger.__new__(m.Ledger);ledger.periods=periods
-            if i:ledger.patient='P';ledger.company='C';ledger.projects={'PT'};ledger.tasks={task.name:task};ledger.sessions={s.name:s for s in sessions}
+            if i:ledger.patient='P';ledger.patients={'P'};ledger.company='C';ledger.projects={'PT'};ledger.tasks={task.name:task};ledger.sessions={s.name:s for s in sessions}
             else:ledger.tasks=[task];ledger.sessions=sessions
             yield ledger
     def test_one_physical_event_before_and_after_native_submission(self):

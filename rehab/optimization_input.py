@@ -37,6 +37,11 @@ def in_clause(field,values):
 def occupancy(patients,users,resources,start,end,exclude_appointment=None):
     """Global conflicts intentionally omit names, diagnoses and record text."""
     people={name:[] for name in patients};staff={name:[] for name in users};places={name:[] for name in resources}
+    from rehab.patient_history_scope import cohorts
+    identities=cohorts(patients)
+    def add_patient(source,period):
+        for requested,identity in identities.items():
+            if source in identity['patients']:people[requested].append(period)
     clauses=[];params=[]
     for field,values in (('patient',patients),('assigned_to',users),('room',resources),('equipment',resources)):
         clause,part=in_clause(field,values);clauses.append(clause);params.extend(part)
@@ -45,7 +50,7 @@ def occupancy(patients,users,resources,start,end,exclude_appointment=None):
     if len(rows)>20000:frappe.throw('排程占用范围过大，请缩小日期或资源范围。')
     for row in rows:
         period=(get_datetime(row.starts_at),get_datetime(row.ends_at))
-        if row.patient in people:people[row.patient].append(period)
+        add_patient(row.patient,period)
         if row.assigned_to in staff:staff[row.assigned_to].append(period)
         for key in (row.room,row.equipment):
             if key in places:places[key].append(period)
@@ -55,7 +60,7 @@ def occupancy(patients,users,resources,start,end,exclude_appointment=None):
     for row in rows:
         if not row.starts_at or not row.ends_at:continue
         period=(get_datetime(row.starts_at),get_datetime(row.ends_at))
-        if row.patient in people:people[row.patient].append(period)
+        add_patient(row.patient,period)
         if row.user_id in staff:staff[row.user_id].append(period)
     from rehab.native_calendar import appointments
     rows=appointments(patients,users,start,end,exclude_appointment=exclude_appointment)
@@ -63,7 +68,7 @@ def occupancy(patients,users,resources,start,end,exclude_appointment=None):
     for row in rows:
         left=get_datetime(row.starts_at);right=get_datetime(row.ends_at)
         period=(left,right)
-        if row.patient in people:people[row.patient].append(period)
+        add_patient(row.patient,period)
         if row.user_id in staff:staff[row.user_id].append(period)
     return ({k:merge_periods(v) for k,v in people.items()},{k:merge_periods(v) for k,v in staff.items()},{k:merge_periods(v) for k,v in places.items()})
 
@@ -122,7 +127,9 @@ class InputBuilder:
         self.people_busy,self.staff_busy,self.resource_busy=occupancy(patients,list(self.users),list(self.resources),self.anchor,self.end)
         self.equipment=EquipmentSnapshot(list(self.resources.values()));self.equipment_cache={};self.diagnostics=[]
         self.actor_alias={key:'t'+str(i) for i,key in enumerate(sorted(self.users))};self.room_alias={key:'r'+str(i) for i,key in enumerate(sorted(self.resources))}
-        self.equipment_alias={key:'e'+str(i) for i,key in enumerate(sorted(self.resources))};self.patient_alias={key:'p'+str(i) for i,key in enumerate(sorted(patients))}
+        from rehab.patient_history_scope import cohorts
+        identities=cohorts(patients);primary={k:v['primary_patient'] for k,v in identities.items()};aliases={k:'p'+str(i) for i,k in enumerate(sorted(set(primary.values())))}
+        self.equipment_alias={key:'e'+str(i) for i,key in enumerate(sorted(self.resources))};self.patient_alias={k:aliases[v] for k,v in primary.items()}
         self.order_alias={key:'o'+str(i) for i,key in enumerate(sorted(self.orders))}
         self.unit_alias={key:'u'+str(i) for i,key in enumerate(sorted({r.native_service_unit for r in self.resources.values() if r.resource_type=='Room' and r.native_service_unit}))}
         self.native_appointments={};self.appointment_busy={}

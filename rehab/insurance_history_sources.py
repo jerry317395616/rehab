@@ -11,6 +11,7 @@ from rehab.patient_portal_rules import digest
 from rehab.insurance_history_rules import KINDS,MAX_ROWS,source_kind,assemble,clinical_sources
 
 FIELDS={
+ 'Patient':('name','customer'),
  'Rehab Order':('name','patient','company','therapy_type','care_setting','clinical_department','inpatient_record','requested_by','reviewed_by','status'),
  'Rehab Treatment Task':('name','patient','company','rehab_order','therapy_type','department','assigned_to','starts_at','ends_at','status','therapy_session','accepted_at','room','equipment','equipment_asset','execution_schema'),
  'Therapy Session':('name','patient','company','rehab_order','rehab_treatment_task','therapy_type','therapy_plan','practitioner','docstatus','start_date','start_time','duration'),
@@ -24,6 +25,7 @@ FIELDS={
 }
 CLASSIFIERS=('name','parent','item_code','reference_dt','reference_dn','rehab_order','sales_invoice_item')
 NUMERIC={'docstatus','disabled','is_return','duration','qty','stock_qty','conversion_factor','amount','net_amount','insurance_coverage_amount'}
+GROUPS={'Rehab Order':'orders','Rehab Treatment Task':'tasks','Therapy Session':'sessions','Sales Invoice':'invoices','Sales Invoice Item':'items','Therapy Type':'therapies','Inpatient Record':'admissions','Medical Department':'departments','Rehab Clinical Record':'clinical_records','Rehab Nursing Task':'nursing_tasks'}
 
 
 def require_fields(dt,fields,user):
@@ -39,7 +41,7 @@ def bounded(values):
 
 
 class Reader:
-    def __init__(self,user):self.user=user;self.membership={};self.raw={};self.parents={}
+    def __init__(self,user):self.user=user;self.membership={};self.raw={};self.parents={};self.namespace=''
     def require(self,dt,fields):require_fields(dt,fields,self.user)
     def visible(self,dt,filters,names):return {r.name for r in read_list(dt,filters=filters,fields=['name'],user=self.user,limit_page_length=MAX_ROWS+1)}
     def names(self,label,dt,filters):
@@ -47,7 +49,7 @@ class Reader:
         names=bounded(set(read_all(dt,filters=filters,pluck='name',limit_page_length=MAX_ROWS+1)))
         visible=self.visible(dt,filters,names)
         if names!=visible:deny('当前原始历史读取范围不完整；隐藏记录不能按零治疗或零费用处理。')
-        self.membership[label]=dict(doctype=dt,names=sorted(names));return names
+        self.membership[self.namespace+label]=dict(doctype=dt,names=sorted(names));return names
     def rows(self,dt,names,fields=None):
         names=bounded(set(names));fields=fields or FIELDS[dt];self.require(dt,fields)
         result=[];ordered=sorted(names)
@@ -73,7 +75,7 @@ class Reader:
         rows=bounded(frappe.db.sql('select name,parent from `tabSales Invoice Item` where '+where+' order by name limit '+str(MAX_ROWS+1)+' lock in share mode',args,as_dict=True))
         if any(not r.name or not r.parent for r in rows):frappe.throw('原始收费明细缺少身份或父单据。')
         self.invoice_headers({r.parent for r in rows})
-        self.membership[label]=dict(doctype='Sales Invoice Item',names=[r.name for r in rows]);return {r.name for r in rows}
+        self.membership[self.namespace+label]=dict(doctype='Sales Invoice Item',names=[r.name for r in rows]);return {r.name for r in rows}
     def evidence(self):return dict(schema='rehab-insurance-history-evidence-v1',membership=self.membership,records={dt:[records[n] for n in sorted(records)] for dt,records in sorted(self.raw.items())})
 
 
@@ -90,6 +92,43 @@ def collect(kind,name,user=None):
 
 
 def _collect_scope(kind,name,anchor,reader):
+    """A fixed source graph across the current independently approved MPI group."""
+    from rehab.patient_history_scope import capture
+    with current_sources():
+        patient,company=anchor.patient,anchor.company
+        if not patient or not company:frappe.throw('实际来源必须明确患者及机构。')
+        identity=capture(patient);members=identity['patients']
+        people=reader.exact('Patient',members)
+        executions={}
+        for member in members:
+            reader.namespace='patient:'+member+':'
+            # Invoice closure is patient-specific. Cross-patient references
+            # remain inconsistencies, including within one MPI identity.
+            reader.parents={}
+            value=_collect_patient(kind,name,frappe._dict(patient=member,company=company),reader)
+            for row in value['evidence']['execution_sources']:
+                old=executions.get(row['name'])
+                if old is not None and old!=row:frappe.throw('读取期间实际执行的原患者归属发生变化。')
+                executions[row['name']]=row
+        reader.namespace=''
+        evidence=reader.evidence();evidence['execution_sources']=[executions[k] for k in sorted(executions)];evidence['identity_scope']=identity
+        evidence['scope']=dict(patient=patient,patients=members,company=company,time_zone=value['history']['time_zone'],configured_time_zone=value['evidence']['scope']['configured_time_zone'])
+        context=scope_context(dict(evidence=evidence,history=value['history']),patient,company,str(now_datetime()))
+        records={group:evidence['records'].get(dt,[]) for dt,group in GROUPS.items()};records['executions']=evidence['execution_sources']
+        history=checked(clinical_sources,checked(assemble,context,records),records)
+        if len(json.dumps(evidence,ensure_ascii=False).encode())>8*1024*1024:frappe.throw('完整主索引历史超过在线封存大小，不能丢弃部分旧标识历史。')
+        return dict(anchor=dict(kind=kind,name=name,patient=patient,company=company),history=history,evidence=evidence)
+
+
+def scope_context(collected,patient,company,as_of):
+    evidence=collected['evidence'];people={r['name']:r['customer'] for r in evidence['records']['Patient']}
+    members=evidence['scope'].get('patients',[patient])
+    if patient not in members or set(members)!=set(people):frappe.throw('原患者与已核对的完整身份范围不一致。')
+    return dict(patient=patient,company=company,customer=people[patient],patient_members=members,patient_customers=people,as_of=as_of,
+        time_zone=collected['history']['time_zone'],timezone_configured=collected['history']['timezone_configured'])
+
+
+def _collect_patient(kind,name,anchor,reader):
     """Private source mechanism. The public collector always supplies Reader.
 
     A clinical gate may supply its own private, non-projecting scoped reader
@@ -103,7 +142,7 @@ def _collect_scope(kind,name,anchor,reader):
         # row/gap shared reads keep all membership and return edges coherent.
         p=frappe.db.sql('select name,customer from tabPatient where name=%s lock in share mode nowait',(patient,),as_dict=True)
         if len(p)!=1:frappe.throw('原患者来源缺失。')
-        reader.raw['Patient']={patient:{k:str(v) if v is not None else None for k,v in p[0].items()}}
+        reader.raw.setdefault('Patient',{})[patient]={k:str(v) if v is not None else None for k,v in p[0].items()}
         # Internal dictionary coverage predicate only. Hidden unrelated master
         # data is not projected or stored. Any type actually used by this
         # patient's records still requires full current record/field authority.

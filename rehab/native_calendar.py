@@ -21,6 +21,8 @@ def practitioner_user(name):return frappe.db.get_value('Healthcare Practitioner'
 
 def therapy_sessions(patients,users,start,end,lock=False,limit=20001):
     """Return complete native treatment occupancy or reject unknown earlier intervals."""
+    from rehab.patient_history_scope import expanded
+    patients=expanded(patients)
     clauses=[];params=[]
     for field,values in (('s.patient',patients),('p.user_id',users)):
         values=sorted({value for value in values if value})
@@ -45,7 +47,8 @@ def lock_native_people(doc,method=None):
     patients={d.get('patient') for d in (doc,old) if d and d.get('patient')}
     users={practitioner_user(d.get('practitioner')) for d in (doc,old) if d and d.get('practitioner')}
     users.discard(None)
-    for patient in sorted(patients):frappe.db.sql('select name from tabPatient where name=%s for update',(patient,))
+    from rehab.patient_history_scope import cohorts,lock_patients
+    for value in cohorts(patients).values():lock_patients(value)
     for user in sorted(users):frappe.db.sql('select name from tabUser where name=%s for update',(user,))
     from rehab.service_unit_capacity import lock_units
     lock_units([d.get('service_unit') for d in (doc,old) if d])
@@ -71,6 +74,8 @@ def validate_native_appointment(doc,method=None):
 def appointments(patients,users,start,end,lock=False,limit=20001,exclude_appointment=None):
     # Queue/check-in visits without a determined interval occupy their day.
     # No identifiers, titles or patient names from other visits are returned.
+    from rehab.patient_history_scope import expanded
+    patients=expanded(patients)
     unknown='(a.appointment_based_on_check_in=1 or a.duration is null or a.duration<=0 or a.appointment_time is null)'
     begins=f'(case when {unknown} then timestamp(a.appointment_date) else timestamp(a.appointment_date,a.appointment_time) end)'
     finishes=f'(case when {unknown} then timestampadd(DAY,1,timestamp(a.appointment_date)) else timestampadd(MINUTE,a.duration,timestamp(a.appointment_date,a.appointment_time)) end)'

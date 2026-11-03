@@ -143,7 +143,8 @@ def _save(doc, action, before=None, reason=""):
 
 
 def _lock_people(patient, people):
-    frappe.db.sql("select name from tabPatient where name=%s for update", (patient,))
+    from rehab.patient_history_scope import capture,lock_patients
+    lock_patients(capture(patient))
     for user in sorted(set(people)):
         frappe.db.sql("select name from tabUser where name=%s for update", (user,))
 
@@ -655,9 +656,11 @@ def validate_native_reservations(doc, method=None):
             if duration>0:end=start+timedelta(minutes=duration)
     except (ValueError, TypeError, OverflowError):
         start=end=None
+    from rehab.patient_history_scope import capture as patient_scope
+    patient_members=tuple(patient_scope(doc.patient)['patients'])
     if start is None or end is None or end<=start:
-        query=f"select name from `tab{TASK}` where status in ('Scheduled','Accepted','Completed') and (patient=%s or assigned_to=%s)"
-        values=[doc.patient,account or ""]
+        query=f"select name from `tab{TASK}` where status in ('Scheduled','Accepted','Completed') and (patient in %s or assigned_to=%s)"
+        values=[patient_members,account or ""]
         if earliest is not None:query+=' and ends_at>%s';values.append(earliest)
         if frappe.db.sql(query+' limit 1 for update nowait',values):
             frappe.throw('患者或治疗师已有可能冲突的康复排程；请先填写并核对治疗记录的日期、开始时间和正时长。')
@@ -673,7 +676,7 @@ def validate_native_reservations(doc, method=None):
     linked_column = ', native_appointment' if columns_exist() else ''
     rows = frappe.db.sql(f"select name, rehab_order, patient, assigned_to, status, starts_at, ends_at{linked_column} from `tab{TASK}` "
         "where status in ('Scheduled','Accepted','Completed') and starts_at < %s and ends_at > %s "
-        "and (patient=%s or assigned_to=%s) for update", (end, start, doc.patient, account or ""), as_dict=True)
+        "and (patient in %s or assigned_to=%s) for update", (end, start, patient_members, account or ""), as_dict=True)
     for row in rows:
         matches = (row.status == "Accepted" and row.rehab_order == doc.get("rehab_order")
             and row.patient == doc.patient and row.assigned_to == account

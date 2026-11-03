@@ -55,13 +55,13 @@ def clinical_sources(history,records,current_intent=None):
     for row in forms.values():
         def issue(code,message):issues.append(dict(code=code,source_type='Rehab Clinical Record',source_name=row['name'],message=message))
         t=tasks.get(row.get('treatment_task'))
-        if (row.get('patient'),row.get('company'))!=(history['patient'],history['company']) or not t or row.get('therapy_type')!=t.get('therapy_type'):issue('clinical_record_context','专项或护理记录的实际患者、机构、任务或项目不一致。');continue
+        if row.get('patient') not in history.get('patient_members',[history['patient']]) or row.get('company')!=history['company'] or not t or row.get('patient')!=t.get('patient') or row.get('therapy_type')!=t.get('therapy_type'):issue('clinical_record_context','专项或护理记录的实际患者、机构、任务或项目不一致。');continue
         if row['name']==current_intent:continue # Private, explicit current intent; never public historical evidence.
         if str(row.get('docstatus'))!='1' or row.get('status')!='Submitted':issue('uncertain_clinical_record','未提交或已取消的专项/护理记录不能证明服务未发生，须保留原始来源并完成正式核对。');continue
         if row.get('kind') not in ('TCM','Nursing') or not row.get('recorded_by') or not row.get('content_digest'):issue('clinical_record_identity','临床表单种类、真实记录人或提交摘要不完整。');continue
         if row['kind']=='Nursing':
             n=nursing.get(row.get('nursing_task'))
-            if not n or (n['patient'],n['company'],n['treatment_task'],n['therapy_type'])!=(history['patient'],history['company'],t['name'],t['therapy_type']):issue('nursing_record_context','护理表单未对应同患者、同机构、同治疗任务及项目的原始护理任务。');continue
+            if not n or (n['patient'],n['company'],n['treatment_task'],n['therapy_type'])!=(t['patient'],history['company'],t['name'],t['therapy_type']):issue('nursing_record_context','护理表单未对应同患者、同机构、同治疗任务及项目的原始护理任务。');continue
             seen_nursing[n['name']].append(row['name'])
         if row['kind']=='TCM':seen[t['name']].append(row['name'])
         matches=[s for s in history['services'] if s['task']==t['name']]
@@ -76,7 +76,7 @@ def clinical_sources(history,records,current_intent=None):
     for task,names in seen_nursing.items():
         if len(names)>1:issues.append(dict(code='duplicate_nursing_record',source_type='Rehab Nursing Task',source_name=task,message='同一护理任务存在多份已提交执行表单，须核对唯一原始来源。'))
     for n in nursing.values():
-        t=tasks.get(n.get('treatment_task'));valid=bool(t and (n.get('patient'),n.get('company'),n.get('therapy_type'))==(history['patient'],history['company'],t['therapy_type']) and n.get('status') in ('Assigned','Verified','Mismatch','Completed','Not Completed','Cancelled'))
+        t=tasks.get(n.get('treatment_task'));valid=bool(t and t.get('patient') in history.get('patient_members',[history['patient']]) and (n.get('patient'),n.get('company'),n.get('therapy_type'))==(t['patient'],history['company'],t['therapy_type']) and n.get('status') in ('Assigned','Verified','Mismatch','Completed','Not Completed','Cancelled'))
         if not valid:issues.append(dict(code='nursing_task_context',source_type='Rehab Nursing Task',source_name=n['name'],message='原护理任务的患者、机构、项目或状态不明确。'))
         elif n['status']=='Completed' and (not n.get('completed_by') or not n.get('completed_at') or not any(r.get('nursing_task')==n['name'] and r.get('kind')=='Nursing' and r.get('docstatus')=='1' and r.get('status')=='Submitted' for r in forms.values())):issues.append(dict(code='nursing_completion_without_record',source_type='Rehab Nursing Task',source_name=n['name'],message='已完成护理缺少真实完成人、时间或已提交护理表单，不能按未发生处理。'))
     history['clinical_records']=list(forms.values());history['nursing_tasks']=list(nursing.values());history['counts']['clinical_records']=len(forms);history['issues']+=issues;history['counts']['issues']=len(history['issues']);history['source_complete']=not history['issues']
@@ -86,6 +86,11 @@ def clinical_sources(history,records,current_intent=None):
 
 @exact_arithmetic
 def assemble(context,records):
+    from rehab.patient_history_rules import assemble_history
+    return assemble_history(context,records,_assemble_patient)
+
+
+def _assemble_patient(context,records):
     groups={k:index(records[k]) for k in ('orders','tasks','sessions','invoices','items','therapies','admissions','departments')}
     patient,company=context['patient'],context['company'];clock=datetime.fromisoformat(context['as_of'])
     if clock.tzinfo:raise ValueError('采集时刻须为医院本地时间。')

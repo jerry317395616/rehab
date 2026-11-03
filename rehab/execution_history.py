@@ -39,6 +39,8 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
     """
     from frappe.utils import get_datetime
     from rehab.execution_history_rules import fail
+    from rehab.patient_history_scope import expanded
+    patients=expanded(patients)
     start=get_datetime(start);end=get_datetime(end);clauses=[];params=[]
     for field,values in (('patient',patients),('assigned_to',users),('room',resources),('equipment',resources)):
         values=sorted({v for v in values if v})

@@ -10,7 +10,7 @@ from decimal import Decimal
 import frappe
 from frappe.utils import now_datetime,today,get_time,getdate,get_datetime
 from rehab.insurance_current import current_sources,read_doc,read_all,verify_evidence
-from rehab.insurance_history_sources import Reader,FIELDS as HISTORY_FIELDS,_collect_scope
+from rehab.insurance_history_sources import Reader,FIELDS as HISTORY_FIELDS,_collect_scope,scope_context,GROUPS
 from rehab.insurance_history_rules import assemble,clinical_sources,moment,num
 from rehab.insurance_sources import FIELDS as MASTER_FIELDS
 from rehab.insurance_rules import normalize_policy,normalize_credential,evaluate,day,decimal
@@ -21,7 +21,7 @@ from rehab.funding_rules import TYPES,in_period
 from rehab.insurance_action_rules import fingerprint
 
 STAGES={'Rehab Order':'Order','Rehab Treatment Task':'Schedule','Therapy Session':'Execution','Sales Invoice':'Billing','Rehab Clinical Record':'Execution'}
-RECORD_GROUPS={'Rehab Order':'orders','Rehab Treatment Task':'tasks','Therapy Session':'sessions','Sales Invoice':'invoices','Sales Invoice Item':'items','Therapy Type':'therapies','Inpatient Record':'admissions','Medical Department':'departments','Rehab Clinical Record':'clinical_records','Rehab Nursing Task':'nursing_tasks'}
+RECORD_GROUPS=GROUPS
 ORDER=('name','patient','company','therapy_type','care_setting','clinical_department','inpatient_record','requested_by','reviewed_by','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','status','prescription_json','order_digest')
 CLINICAL=('name','treatment_task','nursing_task','rehab_order','patient','company','department','care_setting','therapy_type','kind','template','template_digest','schema_snapshot','answers_json','point_snapshots','outcome','adverse_event','adverse_notes','actual_start','actual_end','recorded_by','record_schema','care_course','course_session_index','status','content_digest')
 NURSING=(*HISTORY_FIELDS['Rehab Nursing Task'],'rehab_order','requires_execution','checked_by','checked_at','identity_checked','project_checked','frequency_checked')
@@ -228,7 +228,7 @@ def collect_action(doc,configuration=None):
                     if t['name']==doc.rehab_treatment_task:t['therapy_session']=intent['name']
             elif stage=='Billing':
                 raw['invoices']=[r for r in raw['invoices'] if r['name']!=doc.name];header={k:str(proposal.get(k)) if proposal.get(k) is not None else None for k in HISTORY_FIELDS[dt]};raw['invoices'].append(header);raw['items']=[r for r in raw['items'] if r['parent']!=doc.name]+[{k:str(r.get(k)) if r.get(k) is not None else None for k in HISTORY_FIELDS['Sales Invoice Item']} for r in proposal['items']]
-            context=dict(patient=doc.patient,company=doc.company,customer=c['evidence']['records']['Patient'][0]['customer'],as_of=base['clock'],time_zone=c['history']['time_zone'],timezone_configured=c['history']['timezone_configured']);h=checked(clinical_sources,checked(assemble,context,raw),raw)
+            context=scope_context(c,doc.patient,doc.company,base['clock']);h=checked(clinical_sources,checked(assemble,context,raw),raw)
             projected=dict(anchor=c['anchor'],history=h,evidence=dict(records={dt:raw[group] for dt,group in RECORD_GROUPS.items()}),proposal=proposal)
             roles=sorted({role for r in payload['rules'] if stage in r['stages'] and r['kind']=='qualification' for role in r['params']['roles']});actors={};qualifications=[]
             current=[dict(source_name=doc.name,rehab_order=doc.name,starts_at=str(max(day(str(doc.start_date)),day(today()))),assigned_to=doc.assigned_therapist)] if stage=='Order' else [s for s in h['plans'] if s['source_name']==intent['name']] if stage=='Schedule' else [s for s in h['services'] if s['source_name']==intent['name']] if stage=='Execution' else [s for s in h['services'] if any(r.get('reference_dn')==s['source_name'] for r in proposal['items'])]

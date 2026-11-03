@@ -42,7 +42,7 @@ def reconcile(history,records,current_intent=None):
     for r in sources.values():
         t=tasks.get(r.get('treatment_task'))
         if (set(r)!=SOURCE_KEYS or r.get('schema')!=SOURCE_SCHEMA or not t or
-            (r.get('patient'),r.get('company'))!=(history['patient'],history['company']) or
+            r.get('patient') not in history.get('patient_members',[history['patient']]) or r.get('company')!=history['company'] or
             any(r.get(k)!=t.get(k) for k in ('patient','company','rehab_order')) or r.get('actor')!=t.get('assigned_to') or
             r.get('task_digest')!=task_digest(t) or not re.fullmatch('[0-9a-f]{64}',str(r.get('source_digest') or '')) or
             t.get('status') not in ('Accepted','Completed','Not Completed')):
@@ -71,7 +71,7 @@ def reconcile(history,records,current_intent=None):
             code='execution_running' if r['status']=='Running' else 'execution_interrupted' if r['status']=='Interrupted' else 'execution_pending_native'
             issue(code,r['name'],'保留已开始的实际执行事实；尚未形成一致的正式治疗依据，不能按零历史或完整可计费服务放行。')
         delta=end-start if end else None
-        rows.append(dict(name=r['name'],treatment_task=t['name'],status=r['status'],actual_start=str(start),actual_end=str(end) if end else None,
+        rows.append(dict(name=r['name'],patient=r['patient'],treatment_task=t['name'],status=r['status'],actual_start=str(start),actual_end=str(end) if end else None,
             minutes=num(Decimal(delta.days*86400000000+delta.seconds*1000000+delta.microseconds)/60000000) if delta else None,
             native_session=native['name'] if native else None,clinical_intent=intent,reconciled=bool(native or intent),billable_service_created=False))
         if native:matches[0]['execution_source']=r['name']

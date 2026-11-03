@@ -3,7 +3,7 @@ import json
 import frappe
 from rehab.insurance_current import current_sources,read_doc
 from rehab.insurance_action_sources import _identity,_policy,_ClinicalReader,_raw_records,_qualifications,fingerprint,RECORD_GROUPS
-from rehab.insurance_history_sources import _collect_scope
+from rehab.insurance_history_sources import _collect_scope,scope_context
 from rehab.insurance_history_rules import assemble
 from rehab.insurance_care_rules import project_clinical
 from rehab.insurance_fact_rules import assemble_facts,service_occurrence
@@ -40,7 +40,7 @@ def collect_clinical(doc,cfg):
                 if row['name']==doc.name or row.get('docstatus')!='1' or row.get('status')!='Submitted':continue
                 native=read_doc('Rehab Clinical Record',row['name'])
                 if record_digest(native)!=row.get('content_digest'):frappe.throw('同患者已归档专项或护理原始摘要不一致，不能按完整历史放行。')
-            context=dict(patient=doc.patient,company=doc.company,customer=c['evidence']['records']['Patient'][0]['customer'],as_of=base['clock'],time_zone=c['history']['time_zone'],timezone_configured=c['history']['timezone_configured'])
+            context=scope_context(c,doc.patient,doc.company,base['clock'])
             h,projected_raw,service=checked(project_clinical,checked(assemble,context,raw),raw,intent['data'])
             projected=dict(anchor=dict(kind='clinical',name=service['source_name'],patient=doc.patient,company=doc.company),history=h,evidence=dict(records={dt:projected_raw[group] for dt,group in RECORD_GROUPS.items()}))
             roles=sorted({role for r in payload['rules'] if 'Execution' in r['stages'] and r['kind']=='qualification' for role in r['params']['roles']});qualifications=[];actors={service_occurrence(service):_qualifications(doc.company,order,service,roles,qualifications)}
