@@ -45,7 +45,7 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(NHC_PDF_URL,'https://www.nhc.gov.cn/cms-search/downFiles/5953de87ca0c4a1ab921dc68af92c1f8.pdf')
     def test_census_deduplicates_patient_within_each_dimension(self):
         match=dict(state='Matched',risk='High',region='UpperLimb',disease_group='TEST')
-        s=summarize([dict(state='Matched',department='TEST',matches=[match,match]),dict(state='Unknown',department='',matches=[])])
+        s=summarize([dict(patient='TEST-P1',state='Matched',department='TEST',matches=[match,match]),dict(patient='TEST-P2',state='Unknown',department='',matches=[])])
         self.assertEqual(s['patients'],2);self.assertEqual(s['regions']['UpperLimb'],1);self.assertEqual(s['states']['Unknown'],1)
 
 
