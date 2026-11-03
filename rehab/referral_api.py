@@ -180,7 +180,7 @@ def act(name,expected_modified,action,reason='',content=None,recipient='',target
         if not _visible_link('Medical Department',target_department,doc.requester):frappe.throw('申请人无权读取目标科室，无法接收该转派反馈。',frappe.PermissionError)
         if doc.feedback_recipient and not _visible_link('Medical Department',target_department,doc.feedback_recipient):frappe.throw('申请科室反馈接收人无权读取目标科室。',frappe.PermissionError)
         if (recipient,target_department)==(doc.recipient,doc.target_department):frappe.throw('请选择不同的接收人或团队。')
-        doc.recipient=recipient;doc.target_department=target_department
+        doc.recipient=recipient;doc.target_department=target_department;doc.status='Submitted'
     elif action in ('feedback','correct_feedback'):
         if isinstance(content,str):content=checked(json.loads,content)
         value=checked(feedback,content);doc.feedback_json=canonical(value);doc.feedback_digest=digest(value);doc.status='Feedback'

@@ -55,7 +55,7 @@ def transition(status, action, *, is_requester=False, is_recipient=False, is_reh
     if action == 'accept' and status == 'Submitted' and is_recipient and is_rehab_clinician:
         return 'Accepted'
     if action == 'transfer' and status in ('Submitted', 'Accepted') and is_recipient and is_rehab_clinician:
-        return status
+        return 'Submitted'
     if action == 'feedback' and status == 'Accepted' and is_recipient and is_rehab_clinician:
         return 'Feedback'
     if action == 'correct_feedback' and status == 'Feedback' and is_recipient and is_rehab_clinician:

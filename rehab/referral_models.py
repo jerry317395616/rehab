@@ -38,7 +38,7 @@ class RehabReferral(Retained):
                 'return': ({'Submitted'}, 'Returned', {'status'}),
                 'resubmit': ({'Returned'}, 'Submitted', {'status','application_json','application_digest'}),
                 'accept': ({'Submitted'}, 'Accepted', {'status'}),
-                'transfer': ({'Submitted','Accepted'}, old.status, {'recipient','target_department'}),
+                'transfer': ({'Submitted','Accepted'}, 'Submitted', {'status','recipient','target_department'}),
                 'feedback': ({'Accepted'}, 'Feedback', {'status','feedback_json','feedback_digest'}),
                 'correct_feedback': ({'Feedback'}, 'Feedback', {'feedback_json','feedback_digest'}),
             }

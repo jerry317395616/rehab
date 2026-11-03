@@ -15,7 +15,7 @@ class ReferralRulesTests(unittest.TestCase):
         with self.assertRaises(ValueError):transition('Submitted','accept',is_requester=True)
     def test_transfer_and_clinical_feedback_require_recipient(self):
         self.assertEqual(transition('Submitted','accept',is_recipient=True,is_rehab_clinician=True),'Accepted')
-        self.assertEqual(transition('Accepted','transfer',is_recipient=True,is_rehab_clinician=True),'Accepted')
+        self.assertEqual(transition('Accepted','transfer',is_recipient=True,is_rehab_clinician=True),'Submitted')
         self.assertEqual(transition('Accepted','feedback',is_recipient=True,is_rehab_clinician=True),'Feedback')
         with self.assertRaises(ValueError):transition('Submitted','feedback',is_recipient=True,is_rehab_clinician=True)
         with self.assertRaises(ValueError):transition('Accepted','feedback',is_rehab_clinician=True)
