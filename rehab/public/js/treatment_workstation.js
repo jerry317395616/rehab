@@ -114,6 +114,7 @@
     }
     async open(name, mode) {
       this.editor?.detach();this.editor=null;
+      this.executionUncertain=null;
       const own = ++this.seq, U = this.U; this.mode = mode; this.currentTask = name; this.detailData = null; this.queue.hidden = true; this.detail.hidden = false;
       this.message.replaceChildren(); this.actions.replaceChildren(); this.root.setAttribute('aria-busy', 'true'); this.detail.replaceChildren(U.notice('正在核对患者、就诊与任务来源…'));
       this.title.textContent = mode === 'claim' ? '任务领取与责任确认' : mode === 'bedside' ? '移动床旁执行核验' : '治疗前患者任务二次核对';
@@ -274,18 +275,22 @@
       if(state.draft?.status==='Consumed')this.actions.append(U.button('核对本次提交回执',()=>this.open(data.task.name,'recovery')));
     }
     async executionSave(method,args,next){
-      if(this.busy)return;const data=this.detailData,U=this.U,payload={name:data.task.name,...args},signature=JSON.stringify([method,payload]);if(!this.pendingExecution||this.pendingExecution.signature!==signature)this.pendingExecution={signature,id:crypto.randomUUID()};
+      if(this.busy||this.executionUncertain?.data===this.detailData)return;const data=this.detailData,U=this.U,payload={name:data.task.name,...args},signature=JSON.stringify([method,payload]);if(!this.pendingExecution||this.pendingExecution.signature!==signature)this.pendingExecution={signature,id:crypto.randomUUID()};
       this.busy=true;this.detail.inert=true;const buttons=[...this.actions.querySelectorAll('button')].map(button=>[button,button.disabled]);for(const [button]of buttons)button.disabled=true;
       try{const value=await this.C.api('rehab.execution_api.'+method,{...payload,request_id:this.pendingExecution.id});this.onsiteDirty=false;this.pendingExecution=null;await this.open(data.task.name,next);this.message.replaceChildren(U.notice(value.recovered?'已找到原保存结果，未重复登记。':'本次实际执行事实已保存；签署、归档与费用分别处理。'));}
-      catch(error){this.message.replaceChildren(U.notice(this.C.errorMessage(error)+' 请保留输入；结果未知时先查询原请求。',true),U.button('查询原执行结果',()=>this.queryExecutionOriginal(data,method,args,next,this.pendingExecution.id)));}
-      finally{this.busy=false;this.detail.inert=false;for(const [button,disabled]of buttons)if(button.isConnected)button.disabled=disabled;}
+      catch(error){
+        if(!error?.exc_type&&!error?.responseJSON?.exc_type){this.executionUncertain={data,method,args,next,id:this.pendingExecution.id,controls:[...this.detail.querySelectorAll('input,select,textarea')].map(el=>[el,el.disabled]),buttons};for(const [el]of this.executionUncertain.controls)el.disabled=true;}
+        const id=this.pendingExecution.id;this.message.replaceChildren(U.notice(this.C.errorMessage(error)+' 请保留输入；结果未知时先查询原请求。',true),U.button('查询原执行结果',()=>this.queryExecutionOriginal(data,method,args,next,id)));
+      }
+      finally{this.busy=false;this.detail.inert=false;for(const [button,disabled]of buttons)if(button.isConnected)button.disabled=this.executionUncertain?.data===data?true:disabled;}
     }
     async queryExecutionOriginal(data,method,args,next,id){
       if(this.busy||this.detailData!==data)return;this.busy=true;
       try{const result=await this.C.api('rehab.execution_draft_api.query_request',{name:data.task.name,method,request_id:id});if(this.detailData!==data)return;
         if(result.status==='Saved'){this.pendingExecution=null;this.onsiteDirty=false;await this.open(data.task.name,next);this.message.replaceChildren(this.U.notice('已找到原请求保存结果，沿用原执行流水，未重复登记。'));}
         else{this.message.replaceChildren(this.U.notice(result.status==='Conflict'?'本任务已有其他已保存执行，请核对原流水。':'本次查询尚未发现原请求保存结果；保留当前内容和原请求标识。',true));
-          if(result.can_retry)this.message.append(this.U.button('沿用原请求重试',()=>{this.pendingExecution={signature:JSON.stringify([method,{name:data.task.name,...args}]),id};this.executionSave(method,args,next);}));
+          if(result.can_retry)this.message.append(this.U.button('沿用原请求重试',()=>{const uncertain=this.executionUncertain;for(const [el,disabled]of [...(uncertain?.controls||[]),...(uncertain?.buttons||[])])if(el.isConnected)el.disabled=disabled;this.executionUncertain=null;this.pendingExecution={signature:JSON.stringify([method,{name:data.task.name,...args}]),id};this.executionSave(method,args,next);}));
+          if(result.execution)this.message.append(this.U.button('打开原执行流水',()=>this.open(data.task.name,result.execution.status==='Running'?'running':'recorded')));
         }
       }catch(error){if(this.detailData===data)this.message.replaceChildren(this.U.notice(this.C.errorMessage(error)+' 尚未确认原结果，请保留当前页面。',true),this.U.button('查询原执行结果',()=>this.queryExecutionOriginal(data,method,args,next,id)));}
       finally{this.busy=false;}
