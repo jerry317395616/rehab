@@ -1,5 +1,5 @@
 import unittest
-from rehab.schedule_change_rules import booking_chain,change_action,mutation,mutating,seal,BOOKING
+from rehab.schedule_change_rules import booking_chain,change_action,mutation,mutating,seal,BOOKING,CHANGE
 
 class BookingRulesTests(unittest.TestCase):
  def test_booking_digest_survives_datetime_database_roundtrip(self):
@@ -9,6 +9,9 @@ class BookingRulesTests(unittest.TestCase):
   left=Doc(recorded_at=datetime(2026,11,5,10,20,30,123456),treatment_task='T1',source_json='{}')
   right=Doc(left,recorded_at='2026-11-05 10:20:30.123456')
   self.assertEqual(seal(left),seal(right))
+ def test_optional_select_default_is_stable_across_frappe_insert(self):
+  class Doc(dict):doctype=CHANGE
+  self.assertEqual(seal(Doc(action='Reschedule',next_step=None)),seal(Doc(action='Reschedule',next_step='')))
  def test_history_is_single_complete_chain_independent_of_query_order(self):
   rows=[dict(name='new',previous_booking='old'),dict(name='old',previous_booking=None),dict(name='cancel',previous_booking='new')]
   self.assertEqual([r['name'] for r in booking_chain(rows)],['old','new','cancel'])
