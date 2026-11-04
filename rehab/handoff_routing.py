@@ -11,6 +11,8 @@ from rehab.transfer_rules import source_scope,source_orders
 ROUTE_FIELDS=('name','modified','company','department','therapy_team','lead','enabled','valid_from','valid_to')
 LEAD_ROLES={'Rehab Manager','Rehab Physician','Rehab Therapist'}
 
+def routing_day():return getdate(now_datetime())
+
 def query(user=None):
     user=user or frappe.session.user
     if not is_manager(user):return '1=0'
@@ -66,7 +68,7 @@ class Notice(Document):
 
 def routes(snapshot,current=True):
     rows=frappe.db.sql(f'select '+','.join('`'+key+'`' for key in ROUTE_FIELDS)+f' from `tab{ROUTING}` where company=%s and enabled=1 order by name'+(' lock in share mode' if current else ''),(snapshot['company'],),as_dict=True)
-    return [select_route(rows,t['company'],t['department'],t.get('therapy_team'),getdate(now_datetime())) for t in snapshot['tasks']]
+    return [select_route(rows,t['company'],t['department'],t.get('therapy_team'),routing_day()) for t in snapshot['tasks']]
 
 def lead_scope(snapshot,user):
     selected=routes(snapshot)
@@ -143,6 +145,19 @@ def synchronize(config):
         # for clinical decision locks in reverse order; current inbox reads
         # independently suppress requests that have meanwhile become terminal.
         request=frappe.get_doc(REQUEST,row.name);capture(request,api.decision(request,current=False),only_leads=True,current=False)
+
+def tick():
+    """Reconcile effective-date boundaries; no clinical or external delivery action."""
+    if frappe.conf.get('maintenance_mode') or frappe.conf.get('pause_scheduler') or frappe.conf.get('disable_async'):return
+    if frappe.session.user!='Administrator':frappe.throw('仅系统调度可运行交接组长待办核对。',frappe.PermissionError)
+    rows=frappe.db.sql(f'select name from `tab{ROUTING}` where enabled=1 and valid_from<=%s and (valid_to is null or valid_to>=%s) order by name limit 2001',(routing_day(),routing_day()),as_dict=True)
+    if len(rows)>2000:frappe.throw('交接组长配置核对范围过大，请联系康复管理员核对。')
+    for row in rows:synchronize(frappe.get_doc(ROUTING,row.name))
+
+def ensure_job():
+    if not frappe.db.table_exists(ROUTING) or not frappe.db.table_exists(NOTICE):return
+    from frappe.core.doctype.scheduled_job_type.scheduled_job_type import insert_single_event
+    insert_single_event('Cron','rehab.handoff_routing.tick','* * * * *')
 
 def summary(request,snapshot,page=1):
     from rehab.transfer_rules import REQUEST,DECISION
