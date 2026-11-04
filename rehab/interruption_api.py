@@ -230,6 +230,8 @@ def create_makeup(name,review_event,content,rehab_order,assigned_to,starts_at,en
         scheduling._read(old.related_task)
         return dict(task=old.related_task,recovered=True,billing_created=False)
     target=target_order(task,run,rehab_order,True)
+    from rehab.eligibility import assert_authorized_order
+    assert_authorized_order(target.name,patient=task.patient,therapy_type=task.therapy_type,company=task.company)
     if get_datetime(starts_at)<=get_datetime(run.actual_end):frappe.throw('新补做任务必须晚于原实际中断时间，不能补写为已发生治疗。')
     result=scheduling.schedule(target.name,assigned_to,starts_at,ends_at,room,equipment,content,risk_acknowledged,
         request_id=digest(['makeup',request_id]),therapy_team=therapy_team)
