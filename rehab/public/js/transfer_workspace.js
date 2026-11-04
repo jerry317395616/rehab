@@ -56,6 +56,7 @@
    this.field('task','任务',{value:t.name,readonly:true},grid);this.field('patient','患者',{value:t.patient_name+' · '+t.patient,readonly:true},grid);
    this.field('project','项目 / 时间',{value:t.therapy_type+' / '+t.starts_at+' — '+t.ends_at,readonly:true},grid);this.field('from','原责任人',{value:data.responsible_name,readonly:true},grid);
    const ep=this.field('episode','康复疗程 *',{options:[{value:'',label:'请选择明确关联疗程'},...data.episodes.map(r=>({value:r.name,label:r.title+' · '+r.name}))],value:data.episodes.length===1?data.episodes[0].name:''},grid);
+   ep.root.classList.add('rv-span-all');ep.root.hidden=!future&&data.episodes.length===1;
    this.field('receiver',future?'接收治疗师 *':'接收人 *',{options:[{value:'',label:'请选择接收治疗师'},...data.therapists.map(r=>({value:r.name,label:r.full_name||'未维护姓名'}))]},grid);
    if(future){
     this.field('mode','转派范围 *',{options:[{value:'remaining',label:'本医嘱范围内已有未来任务'},...(data.can_permanent?[{value:'permanent',label:'已有未来任务及本医嘱以后新排任务'}]:[])],value:'remaining'},grid);
@@ -63,7 +64,8 @@
     this.field('effective_to','结束时间（留空至本医嘱结束）',{type:'datetime-local'},grid);
     const info=E('p','rv-caption','本次范围绑定所选疗程中的原医嘱 '+t.rehab_order+'、项目与原责任人。其他医嘱分别申请，历史实际执行和其他项目持续保留。');grid.append(info);
    }else this.field('mode','转派类型',{value:'仅本次任务',readonly:true},grid);
-   this.field('reason','转派原因 *',{type:'textarea'},grid).root.classList.add('rv-span-all');this.field('handoff','交接内容 *',{type:'textarea'},grid).root.classList.add('rv-span-all');
+   const reason=this.field('reason','转派原因 *',{type:future?'textarea':'text'},grid);reason.root.classList.add('rv-span-all');reason.input.maxLength=2000;
+   this.field('handoff','交接内容 *',{type:'textarea'},grid).root.classList.add('rv-span-all');
    this.conditions=U.card(future?'范围预览':'接收资格');this.conditions.body.append(U.notice('尚未核对拟接收人。提交前核对每条任务的资质、患者授权、班次和资源；申请不代表已获治疗或计费授权。'));parent.append(this.conditions.root);
    if(future){this.previewButton=U.button('预览未来任务',()=>this.previewScope());parent.append(this.previewButton);}
    const submit=U.button(future?'提交长期转派':'发送转派申请',()=>this.submitRequest(),true);actions.append(submit,U.button('取消',()=>this.leave(()=>frappe.set_route('rehab-handoffs'))));
@@ -87,7 +89,7 @@
   incoming(data,mode){
    const U=this.U,E=U.E,r=data.request;this.hero(r,this.body);const summary=U.card(mode==='transfer-result'?'当前有效责任':'待接收交接');summary.root.classList.add('rv-transfer-summary');summary.body.append(U.pairs([['交接单',r.name],['转派类型',r.mode==='single'?'单次转派':r.mode==='permanent'?'本医嘱持续转派':'范围内未来任务'],['任务',r.source_task],['转出人',r.from_name],['拟接收人',r.receiver_name],['当前状态',STATUS[data.status]]]));this.body.append(summary.root);
    const content=U.card('交接内容'),paper=E('article','rv-transfer-paper');paper.append(E('p','rv-caption',r.company),E('h3','','交接内容'),E('p','',r.patient_name+' · '+r.therapy_type),E('p','',r.handoff),E('p','rv-caption','转派原因：'+r.reason));content.body.append(paper);this.body.append(content.root);
-   const scope=U.card('任务范围与当前责任');scope.body.append(this.table(['任务','原定时间','当前状态','当前责任人'],data.tasks.map((t,i)=>[t.name,t.starts_at+' — '+t.ends_at,this.C.label(data.current[i].status),data.current[i].assigned_name])));this.body.append(scope.root);
+   const scope=U.card('任务范围与当前责任');scope.body.append(this.table(['任务','原定时间','当前状态','当前责任人'],data.tasks.map((t,i)=>[t.name,t.starts_at+' — '+t.ends_at,({Scheduled:'待执行前接单',Accepted:'已接单',Completed:'已完成',Cancelled:'已取消','Not Completed':'未完成'}[data.current[i].status]||data.current[i].status),data.current[i].assigned_name])));this.body.append(scope.root);
    if(data.source_changed&&data.status==='Pending')this.note('任务、医嘱或疗程已变化，不能直接接收旧交接；可说明原因拒绝，或由转出人撤回后重新申请。',true);
    if(data.decision){const record=U.card('处理证据');record.body.append(U.pairs([['处理时间',data.decision.creation],['结果',STATUS[data.status]],['说明',data.decision.reason],['建议可用时间',data.decision.suggested_at],['执行与费用','交接不产生实际执行、签章或费用']]));this.body.append(record.root);}
    if(mode==='transfer-reject'&&data.can_receive){this.refusal(data);return;}
@@ -102,7 +104,7 @@
    this.field('request','交接单',{value:r.name,readonly:true},grid);this.field('recipient','接收人',{value:r.receiver_name,readonly:true},grid);
    this.field('category','原因类别 *',{options:[{value:'',label:'请选择原因类别'},{value:'时间冲突',label:'时间冲突'},{value:'资质或排班变化',label:'资质或排班变化'},{value:'患者临床条件待核对',label:'患者临床条件待核对'},{value:'其他',label:'其他'}]},grid);
    this.field('reason','冲突说明 *',{type:'textarea'},grid).root.classList.add('rv-span-all');this.field('suggested_at','建议可用时间',{type:'datetime-local'},grid);this.field('notice','通知对象',{value:r.from_name+'、申请人 '+r.actor_name,readonly:true},grid);
-   const retained=U.card('拒绝后责任');retained.body.append(U.pairs([['本次转派','尚未生效'],['原责任人',r.from_name+'保留'],['原预约','由原责任人与排程岗位继续协调'],['历史申请','保留拒绝原因，进入站内交接待办']]));d.body.append(retained.root);
+   const retained=U.card('拒绝后责任');retained.root.classList.add('rv-transfer-retained');retained.body.append(U.pairs([['本次转派','尚未生效'],['原责任人',r.from_name+'保留'],['原预约','由原责任人与排程岗位继续协调'],['历史申请','保留拒绝原因，进入站内交接待办']]));d.body.append(retained.root);
    d.actions.append(U.button('提交拒绝并通知',()=>{const v=this.values();if(!v.category||!String(v.reason||'').trim()){this.note('请选择原因类别并填写冲突说明。',true);return;}this.mutate('reject',{name:r.name,expected_digest:r.source_digest,reason_category:v.category,reason:v.reason,suggested_at:v.suggested_at||null});},true),U.button('返回交接',()=>this.leave(()=>frappe.set_route('rehab-handoffs',r.name,'transfer-receive'))));
   }
   withdraw(data){const d=this.U.dialog('撤回未生效申请',{drawer:false}),f=this.U.field('撤回原因 *',{type:'textarea'});d.body.append(f.root);d.actions.append(this.U.button('确认撤回',()=>{if(!f.input.value.trim())return;d.finish();this.mutate('withdraw',{name:data.request.name,expected_digest:data.request.source_digest,reason:f.input.value});},true),this.U.button('返回',d.finish));}
