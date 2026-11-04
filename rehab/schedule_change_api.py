@@ -119,6 +119,7 @@ def preview(action,name,expected_modified,episode,starts_at=None,ends_at=None,ro
   external_notifications_sent=False,clinical_execution_authorized=False,billing_created=False)
 
 def read_change(name):
+ if not T.staff():T.deny()
  schema();d=B.checked(frappe.get_doc(CHANGE,T.text(name,'预约变更',140)));t,o=source(d.treatment_task)
  if (d.patient,d.company,d.rehab_order)!=(t.patient,t.company,t.rehab_order):T.deny()
  if d.result_task!=t.name:
