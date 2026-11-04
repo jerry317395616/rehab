@@ -66,14 +66,19 @@ def invalidate(task,reason):
   doc.update(dict(status='Voided',service_key=None,voided_by=frappe.session.user,voided_at=now_datetime(),void_reason=reason))
   save(doc);event(doc,'Arrival invalidated after booking change',reason)
 
-def values(action,name,expected_modified,episode,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None):
+def values(action,name,expected_modified,episode,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None):
  action=T.checked(change_action,action,next_step)
- return dict(action=action,name=T.text(name,'原治疗任务',140),expected_modified=str(get_datetime(expected_modified)),episode=T.text(episode,'康复疗程',140),
+ result=dict(action=action,name=T.text(name,'原治疗任务',140),expected_modified=str(get_datetime(expected_modified)),episode=T.text(episode,'康复疗程',140),
   starts_at=str(get_datetime(starts_at)) if starts_at else None,ends_at=str(get_datetime(ends_at)) if ends_at else None,room=room or None,equipment=equipment or None,therapy_team=therapy_team or None,next_step=next_step or None,followup_of=followup_of or None)
+ if assigned_to is not None:result['assigned_to']=T.text(assigned_to,'拟执行人',140)
+ return result
 
 def prepare(v):
  t,o=source(v['name'])
  if not S._planner():T.deny()
+ if v['action']!='Replan' and v.get('assigned_to') and v['assigned_to']!=t.assigned_to:frappe.throw('原任务更换执行人须走本人接收的转派流程。')
+ if v['action']=='Replan' and v.get('assigned_to') and v['assigned_to']!=t.assigned_to:
+  S._order(o.name,lock=True);S._lock_people(t.patient,[t.assigned_to,v['assigned_to']])
  t,o=S._locked_task(t.name,v['expected_modified'])
  from rehab.onsite_api import _scope
  t,o,parent,scope=_scope(t.name,v['episode'],expected_modified=v['expected_modified'],lock=True)
@@ -93,21 +98,22 @@ def prepare(v):
  value=dict(actor=frappe.session.user,task=freeze(t,SOURCE),order=freeze(o,T.ORDER_FIELDS),episode=freeze(parent,('name','modified','patient','company','encounter_key','status')),
   episode_scope=json.loads(json.dumps(scope,default=str)),booking=rows[-1].name if rows else None,credentials=credentials(t,True),targets=notices,proposal=v)
  if v['action']!='Cancel':
+  assigned=v.get('assigned_to') or t.assigned_to
   if v['action']=='Replan':
    from rehab.treatment_hold_api import assert_allowed
-   assert_allowed(o,t.assigned_to,t.name)
+   assert_allowed(o,assigned,t.name)
   S._order(o.name,planning=True)
   if parent.status in ('Ended','Closed'):frappe.throw('已结束疗程不能创建新的预约安排。')
-  S._planning_payload(o.name,t.assigned_to,v['starts_at'],v['ends_at'],v['room'],v['equipment'],'',1)
+  S._planning_payload(o.name,assigned,v['starts_at'],v['ends_at'],v['room'],v['equipment'],'',1)
   if v['action']=='Reschedule' and all(str(v[k] or '')==str(t.get(k) or '') for k in ('starts_at','ends_at','room','equipment','therapy_team')):frappe.throw('新安排与原预约相同，请先调整时间或资源。')
-  S._slot(o,t.assigned_to,v['starts_at'],v['ends_at'],v['room'],v['equipment'],exclude=t.name if v['action']=='Reschedule' else None,therapy_team=v['therapy_team'])
+  S._slot(o,assigned,v['starts_at'],v['ends_at'],v['room'],v['equipment'],exclude=t.name if v['action']=='Reschedule' else None,therapy_team=v['therapy_team'])
  return t,o,parent,value
 
 @frappe.whitelist(methods=['POST'])
 @atomic
 @controlled_write
-def preview(action,name,expected_modified,episode,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None):
- v=values(action,name,expected_modified,episode,starts_at,ends_at,room,equipment,therapy_team,next_step,followup_of);t,o,p,s=prepare(v)
+def preview(action,name,expected_modified,episode,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None):
+ v=values(action,name,expected_modified,episode,starts_at,ends_at,room,equipment,therapy_team,next_step,followup_of,assigned_to);t,o,p,s=prepare(v)
  return dict(preview_token=digest(s),source_task=t.name,patient=t.patient,episode=p.name,encounter=p.encounter_key,targets=s['targets'],
   impacts=[dict(object='原预约',current=s['booking'] or '既有任务计划',handling='保留旧版本及原执行责任'),dict(object='签到与到诊凭据',current='仅核对本任务范围',handling='旧凭据留痕终止，历史保留；新安排重新签到'),dict(object='其他预约与原医嘱',current='范围外',handling='继续保留，未停止医嘱或登记实际未完成'),dict(object='治疗与收费',current='本次无执行事实',handling='本操作不生成实际执行、签章或收费')],
   external_notifications_sent=False,clinical_execution_authorized=False,billing_created=False)
@@ -160,7 +166,7 @@ def safe_receipt(fn):
    if not own and isinstance(error,frappe.TimestampMismatchError):raise
    frappe.db.rollback()
    if own:
-    args=signature(fn).bind(*a,**kw);args.apply_defaults();args=dict(args.arguments);rid=args.pop('request_id');v=values(**{k:args[k] for k in ('action','name','expected_modified','episode','starts_at','ends_at','room','equipment','therapy_team','next_step','followup_of')});p=request_payload(v,args['preview_token'],args['reason'],args['notice_text'],args['acknowledged'],args['targets_confirmed']);r=recover_payload(request_key('schedule-change',rid),p)
+    args=signature(fn).bind(*a,**kw);args.apply_defaults();args=dict(args.arguments);rid=args.pop('request_id');v=values(**{k:args[k] for k in ('action','name','expected_modified','episode','starts_at','ends_at','room','equipment','therapy_team','next_step','followup_of','assigned_to')});p=request_payload(v,args['preview_token'],args['reason'],args['notice_text'],args['acknowledged'],args['targets_confirmed']);r=recover_payload(request_key('schedule-change',rid),p)
     if r:return r
    if isinstance(error,frappe.TimestampMismatchError):raise
    frappe.local.response['rehab_keep_request']=True;frappe.throw('预约来源正在更新，本次整笔回滚。请查询原结果或使用同一请求编号重试。')
@@ -169,9 +175,9 @@ def safe_receipt(fn):
 @frappe.whitelist(methods=['POST'])
 @atomic
 @safe_receipt
-def confirm(action,name,expected_modified,episode,preview_token,reason,request_id,notice_text='',acknowledged=0,targets_confirmed=0,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None):
+def confirm(action,name,expected_modified,episode,preview_token,reason,request_id,notice_text='',acknowledged=0,targets_confirmed=0,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None):
  if not T.staff():T.deny()
- v=values(action,name,expected_modified,episode,starts_at,ends_at,room,equipment,therapy_team,next_step,followup_of);payload=request_payload(v,preview_token,reason,notice_text,acknowledged,targets_confirmed);key=request_key('schedule-change',request_id)
+ v=values(action,name,expected_modified,episode,starts_at,ends_at,room,equipment,therapy_team,next_step,followup_of,assigned_to);payload=request_payload(v,preview_token,reason,notice_text,acknowledged,targets_confirmed);key=request_key('schedule-change',request_id)
  old=recover_payload(key,payload)
  if old:return old
  t,o,parent,s=prepare(v)
@@ -186,7 +192,7 @@ def confirm(action,name,expected_modified,episode,preview_token,reason,request_i
  elif action=='Reschedule':
   with mutation(frappe.session.user,t.name,'reschedule'):result=S.reschedule(t.name,str(t.modified),v['starts_at'],v['ends_at'],v['room'],v['equipment'],payload['reason'],1,v['therapy_team'])
  else:
-  result=S.schedule(o.name,t.assigned_to,v['starts_at'],v['ends_at'],v['room'],v['equipment'],notes='原取消预约 '+v['followup_of']+'：'+payload['reason'],request_id=request_id,risk_acknowledged=1,therapy_team=v['therapy_team'])
+  result=S.schedule(o.name,v.get('assigned_to') or t.assigned_to,v['starts_at'],v['ends_at'],v['room'],v['equipment'],notes='原取消预约 '+v['followup_of']+'：'+payload['reason'],request_id=request_id,risk_acknowledged=1,therapy_team=v['therapy_team'])
  new=frappe.get_doc(S.TASK,result['task']['name']);after=B.history(new,True)
  if not after:frappe.throw('未生成本次预约版本，不能提交不完整结果。')
  if action!='Replan':invalidate(t,'预约'+('取消' if action=='Cancel' else '改约')+'，旧签到与到诊凭据留痕终止：'+payload['reason'][:500])
@@ -243,12 +249,12 @@ def inbox():
 @frappe.whitelist(methods=['POST'])
 @atomic
 @controlled_write
-def insurance_context(action,name,expected_modified,episode,preview_token,reason,request_id,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None):
- v=values(action,name,expected_modified,episode,starts_at,ends_at,room,equipment,therapy_team,next_step,followup_of);t,o,p,s=prepare(v)
+def insurance_context(action,name,expected_modified,episode,preview_token,reason,request_id,starts_at=None,ends_at=None,room=None,equipment=None,therapy_team=None,next_step=None,followup_of=None,assigned_to=None):
+ v=values(action,name,expected_modified,episode,starts_at,ends_at,room,equipment,therapy_team,next_step,followup_of,assigned_to);t,o,p,s=prepare(v)
  if digest(s)!=preview_token:frappe.throw('影响范围已变化，请先重新预览。')
  reason=T.text(reason,'实际变更原因',2000)
  if action=='Cancel':return dict(active=False)
- proposal=dict(assigned_to=t.assigned_to,starts_at=v['starts_at'],ends_at=v['ends_at'],room=v['room'],equipment=v['equipment'],therapy_team=v['therapy_team'],risk_acknowledged=1)
+ proposal=dict(assigned_to=v.get('assigned_to') or t.assigned_to,starts_at=v['starts_at'],ends_at=v['ends_at'],room=v['room'],equipment=v['equipment'],therapy_team=v['therapy_team'],risk_acknowledged=1)
  if action=='Reschedule':proposal.update(expected_modified=str(t.modified),reason=reason)
  else:proposal.update(rehab_order=o.name,notes='原取消预约 '+v['followup_of']+'：'+reason,request_id=request_id)
  return dict(active=True,context=dict(doctype=S.TASK,name=t.name if action=='Reschedule' else None,action='reschedule' if action=='Reschedule' else 'schedule',values=proposal))

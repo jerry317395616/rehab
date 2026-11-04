@@ -49,7 +49,7 @@
     let context;
     if(method==='rehab.schedule_change_api.confirm'){
       if(args.action==='Cancel')return true;
-      const values=Object.fromEntries(['action','name','expected_modified','episode','preview_token','reason','request_id','starts_at','ends_at','room','equipment','therapy_team','next_step','followup_of'].filter(k=>args[k]!==undefined).map(k=>[k,args[k]]));
+      const values=Object.fromEntries(['action','name','expected_modified','episode','preview_token','reason','request_id','starts_at','ends_at','room','equipment','therapy_team','next_step','followup_of','assigned_to'].filter(k=>args[k]!==undefined).map(k=>[k,args[k]]));
       const response=await frappe.call({method:'rehab.schedule_change_api.insurance_context',args:values,type:'POST',silent:true});if(response.exc||!response.message)throw Error('本次预约变更预核验未完成，原输入继续保留。');return response.message.active===false?true:guard(response.message.context);
     }
     if(method==='rehab.transfer_api.accept'){
