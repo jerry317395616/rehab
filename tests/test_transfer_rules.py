@@ -1,5 +1,5 @@
 import copy,unittest
-from rehab.transfer_rules import validate_scope,task_snapshot,source_matches,operation,action,source_scope,reading
+from rehab.transfer_rules import validate_scope,task_snapshot,source_matches,operation,action,source_scope,reading,source_orders,range_kind
 
 class TransferScopeTests(unittest.TestCase):
     def setUp(self):
@@ -36,4 +36,27 @@ class TransferScopeTests(unittest.TestCase):
                 self.assertEqual(reading('receiver')['tasks'],('T1',))
                 self.assertIsNone(reading('other'))
                 raise RuntimeError()
+        self.assertIsNone(reading('receiver'))
+    def test_explicit_multiple_orders_keep_patient_project_and_original_owner(self):
+        orders=[dict(name=n,patient='P1',company='C1',therapy_type='PT') for n in ('O1','O2')]
+        other={**self.next,'rehab_order':'O2'}
+        self.assertEqual(len(validate_scope([self.t,other],self.t,'remaining',orders=orders)),2)
+        for key in ('patient','company','therapy_type','assigned_to'):
+            with self.subTest(key=key),self.assertRaises(ValueError):validate_scope([self.t,{**other,key:'FOREIGN'}],self.t,'remaining',orders=orders)
+        with self.assertRaises(ValueError):validate_scope([self.t,{**other,'rehab_order':'O3'}],self.t,'remaining',orders=orders)
+        with self.assertRaises(ValueError):validate_scope([self.t,other],self.t,'remaining',orders=[orders[0],{**orders[1],'patient':'FOREIGN'}])
+    def test_snapshot_range_never_silently_falls_back_to_one_order(self):
+        first=dict(name='O1',patient='P1',company='C1',therapy_type='PT')
+        second={**first,'name':'O2'};value=dict(order=first,mode='remaining',scope_kind='episode-project',orders=[first,second])
+        self.assertEqual(source_orders(value),[first,second])
+        for rows in ([],[second],[first,first],[first,{**second,'company':'OTHER'}]):
+            with self.subTest(rows=rows),self.assertRaises(ValueError):source_orders({**value,'orders':rows})
+        with self.assertRaises(ValueError):source_orders({**value,'scope_kind':'order'})
+        with self.assertRaises(ValueError):range_kind('episode-project','single')
+    def test_multi_order_read_scope_is_exact_actor_bound_and_nested(self):
+        with source_scope('receiver','P1','C1','O1',['T1','T2'],['O1','O2']):
+            self.assertEqual(reading('receiver')['orders'],('O1','O2'))
+            self.assertIsNone(reading('someone_else'))
+            with source_scope('receiver','P2','C2','O3',['T3']):self.assertEqual(reading('receiver')['orders'],('O3',))
+            self.assertEqual(reading('receiver')['orders'],('O1','O2'))
         self.assertIsNone(reading('receiver'))

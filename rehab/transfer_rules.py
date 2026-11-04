@@ -23,9 +23,9 @@ def operation(value):
 def action():return _operation.get()
 
 @contextmanager
-def source_scope(actor,patient,company,order,tasks):
+def source_scope(actor,patient,company,order,tasks,orders=None):
     """Server-only, exact source scope after personal pending-request validation."""
-    token=_reading.set(dict(actor=actor,patient=patient,company=company,order=order,tasks=tuple(tasks)))
+    token=_reading.set(dict(actor=actor,patient=patient,company=company,order=order,orders=tuple(orders or [order]),tasks=tuple(tasks)))
     try:yield
     finally:_reading.reset(token)
 
@@ -38,15 +38,38 @@ def frozen(value,fields):
 
 def task_snapshot(task):return frozen(task,TASK_FIELDS)
 
-def validate_scope(tasks,source,mode,start=None,end=None):
+def range_kind(value,mode):
+    if value not in ('order','episode-project') or mode=='single' and value!='order':
+        raise ValueError('单次转派限原任务；长期范围须明确选择原医嘱或本疗程同项目。')
+    return value
+
+def source_orders(value):
+    rows=value['orders'] if 'orders' in value else [value['order']]
+    names=[r['name'] for r in rows]
+    if not rows or len(rows)>100 or len(set(names))!=len(names) or value['order'] not in rows:
+        raise ValueError('转派医嘱范围不完整或重复。')
+    for row in rows:
+        if any(row.get(k)!=value['order'].get(k) for k in ('patient','company','therapy_type')):
+            raise ValueError('转派医嘱不能混入其他患者、机构或治疗项目。')
+    if range_kind(value.get('scope_kind','order'),value['mode'])=='order' and len(rows)!=1:
+        raise ValueError('原医嘱转派不能扩展到其他医嘱。')
+    return rows
+
+def validate_scope(tasks,source,mode,start=None,end=None,orders=None):
     if mode not in ('single','remaining','permanent'):raise ValueError('转派范围无效。')
     if not tasks or len(tasks)>100:raise ValueError('一次转派须包含1至100条明确任务，请缩小范围。')
     names=[row['name'] for row in tasks]
     if len(set(names))!=len(names) or source['name'] not in names:raise ValueError('原任务必须位于完整转派范围内，且不能重复。')
     if mode=='single' and names!=[source['name']]:raise ValueError('单次转派只能包含原任务。')
+    allowed={row['name'] for row in orders} if orders is not None else {source['rehab_order']}
+    if orders is not None:
+        for row in orders:
+            if any(row.get(k)!=source.get(k) for k in ('patient','company','therapy_type')):
+                raise ValueError('转派医嘱与原任务患者、机构或项目不一致。')
+    if source['rehab_order'] not in allowed:raise ValueError('原医嘱必须位于明确范围内。')
     periods=[]
     for task in tasks:
-        if any(task.get(k)!=source.get(k) for k in ('patient','company','rehab_order','therapy_type','assigned_to')):
+        if any(task.get(k)!=source.get(k) for k in ('patient','company','therapy_type','assigned_to')) or task.get('rehab_order') not in allowed:
             raise ValueError('转派范围不能混入其他患者、医嘱、项目或原责任人的任务。')
         if task.get('status') not in ('Scheduled','Accepted'):raise ValueError('已关闭任务不能转派。')
         if task.get('native_appointment') or task.get('therapy_session'):raise ValueError('范围包含原生预约或实际治疗记录，请先核对原业务。')

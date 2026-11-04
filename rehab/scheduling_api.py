@@ -72,7 +72,7 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return False
     from rehab.transfer_rules import reading
     scope=reading(user)
-    pending=bool(scope and (doc.patient,doc.company,doc.rehab_order)==(scope['patient'],scope['company'],scope['order']) and doc.name in scope['tasks'])
+    pending=bool(scope and (doc.patient,doc.company)==(scope['patient'],scope['company']) and doc.rehab_order in scope['orders'] and doc.name in scope['tasks'])
     return (pending or is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by)
         or ("Rehab Nurse" in frappe.get_roles(user) and bool(frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}))))
 
