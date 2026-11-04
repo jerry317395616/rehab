@@ -12,6 +12,7 @@ from rehab.screening_api import atomic
 from rehab.consent_rules import (TEMPLATE, CASE, SIGNATURE, EVENT, WARNING, PARTIES, ROLES,
     canonical, digest, operation, template_content, roster, capture)
 from rehab.consent_sources import deny, source, participant, current, field_scope, filtered_read
+from rehab.execution_rules import RUN
 
 
 def access():
@@ -21,6 +22,11 @@ def access():
 
 def author():
     return staff() and (is_manager() or 'Rehab Physician' in frappe.get_roles())
+
+
+def can_issue(doctype, doc=None):
+    return bool(author() or (doctype == RUN and doc and doc.actor == frappe.session.user
+        and staff() and 'Rehab Therapist' in frappe.get_roles()))
 
 
 def save(doc, action):
@@ -56,7 +62,26 @@ def template_result(doc):
 @frappe.whitelist(methods=['POST'])
 def get_sources(source_doctype, company, patient=None):
     access()
-    if not author() or not _visible_link('Company', company) or not field_scope(source_doctype, frappe.session.user): deny()
+    if not _visible_link('Company', company) or not field_scope(source_doctype, frappe.session.user): deny()
+    if source_doctype == RUN:
+        # The private execution table has no generic list permission. First
+        # select authorized native task rows, then recheck each exact run.
+        filters = {'company': company, 'status': ['in', ['Accepted', 'Completed']]}
+        if not author():
+            if 'Rehab Therapist' not in frappe.get_roles(): deny()
+            filters['assigned_to'] = frappe.session.user
+        if patient:
+            if not _visible_link('Patient', patient): deny()
+            filters['patient'] = patient
+        tasks = frappe.get_list('Rehab Treatment Task', filters=filters, pluck='name',
+            order_by='modified desc', limit_page_length=51)
+        rows = []
+        for task in tasks[:50]:
+            run = frappe.db.get_value(RUN, {'treatment_task': task, 'status': 'Ended'}, 'name')
+            value = filtered_read(lambda: source(RUN, run, frappe.session.user)) if run else None
+            if value: rows.append(dict(name=run, patient=value[0].patient))
+        return dict(rows=rows, has_more=len(tasks)>50)
+    if not author(): deny()
     filters={'company': company}
     if patient:
         if not _visible_link('Patient', patient): deny()
@@ -79,13 +104,13 @@ def get_options(company=None, source_doctype=None, source_name=None):
     if company and not _visible_link('Company', company):
         deny()
     if source_name:
-        if not author(): deny()
         doc, _ = source(source_doctype, checked(text, source_name, '来源编号'), frappe.session.user)
+        if not can_issue(source_doctype, doc): deny()
         if company and company != doc.company: deny()
         company = doc.company
     else:
         doc = None
-    if company and author():
+    if company and (author() or (doc and can_issue(source_doctype, doc))):
         for row in frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User'}, fields=['name', 'full_name'], limit_page_length=5001):
             if filtered_read(lambda: staff(row.name) and _visible_link('Company', company, row.name)):
                 parties = [p for p in ROLES if filtered_read(lambda: participant(p, row.name, doc))] if doc else []
@@ -96,7 +121,7 @@ def get_options(company=None, source_doctype=None, source_name=None):
                 if not filtered_read(lambda: live(grant)): continue
                 grants.append(dict(name=name, expires_on=str(grant.expires_on)))
     return dict(companies=frappe.get_list('Company', pluck='name', limit_page_length=1000), users=users,
-        accesses=grants, company=company, can_author=author(), warning=WARNING, provider_status='NotConfigured')
+        accesses=grants, company=company, can_author=author(), can_issue=bool(doc and can_issue(source_doctype, doc)), warning=WARNING, provider_status='NotConfigured')
 
 
 @frappe.whitelist(methods=['POST'])
@@ -220,18 +245,19 @@ def result(case, snapshot, fresh, party=None, patient=False):
 @atomic
 def issue(template_name, source_doctype, source_name, access_name, participants, issue_key):
     actor_lock()
-    if not author(): deny()
+    if not author() and not (source_doctype == RUN and staff() and 'Rehab Therapist' in frappe.get_roles()): deny()
     issue_key=checked(text, issue_key, '发出请求编号', 80)
     tpl=template(template_name, True)
     if tpl.status!='Published': frappe.throw('请选择已独立审核发布的模板。')
     doc, original=source(source_doctype, checked(text, source_name, '来源编号'), frappe.session.user, True)
+    if not can_issue(source_doctype, doc): deny()
     purpose={'Rehab Order':'ClinicalConsent', 'Rehab Assessment Task':'AssessmentSigning',
-             'Rehab Treatment Task':'TreatmentSigning'}[source_doctype]
+             'Rehab Treatment Task':'TreatmentSigning', RUN:'TreatmentSigning'}[source_doctype]
     if tpl.company!=doc.company or tpl.purpose!=purpose: frappe.throw('模板的机构和用途须与来源一致。')
     grant=frappe.get_doc('Rehab Patient Access', checked(text, access_name, '本人授权'), for_update=True)
     person=live(grant, lock=True)
     if grant.patient!=doc.patient or grant.company!=doc.company: deny()
-    if source_doctype=='Rehab Treatment Task':
+    if source_doctype in ('Rehab Treatment Task', RUN):
         source(source_doctype, doc.name, grant.granted_by, lock=True)
     value=json.loads(tpl.content_json)
     actors=checked(roster, participants, value['parties'], grant.portal_user)
@@ -250,6 +276,12 @@ def issue(template_name, source_doctype, source_name, access_name, participants,
         previous=frappe.get_doc(CASE, old)
         if previous.snapshot_digest!=digest(snapshot) or previous.access!=grant.name: frappe.throw('该请求编号已用于其他内容，请刷新后重新发出。')
         return get_case(old)
+    if source_doctype == RUN:
+        if frappe.db.exists(CASE, {'source_doctype': RUN, 'source_name': doc.name,
+                'status': ['in', ['Open', 'Collected']]}) or frappe.db.exists(CASE,
+                {'source_doctype': 'Rehab Treatment Task', 'source_name': doc.treatment_task,
+                 'status': ['in', ['Open', 'Collected']]}):
+            frappe.throw('本次执行已有待签或已采集文书，请打开原文书；修订须先按文书流程关闭原待签版本。')
     case=save(frappe.get_doc(dict(doctype=CASE, template=tpl.name, company=doc.company, patient=doc.patient, access=grant.name,
         portal_user=grant.portal_user, source_doctype=source_doctype, source_name=doc.name, source_digest=digest(original),
         snapshot_json=canonical(snapshot), snapshot_digest=digest(snapshot), status='Open', signature_verified=0,

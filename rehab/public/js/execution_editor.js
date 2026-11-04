@@ -131,7 +131,7 @@
       const p=this.pending,d=p.prepared,raw=d.content;
       const value=await this.app.C.api('rehab.execution_api.finish',{name:this.data.task.name,expected_modified:d.based_on,amount:raw.amount,unit:raw.unit,result:raw.result,reaction:raw.reaction,interrupted:d.form_kind==='Interrupt'?1:0,time_mode:raw.time_mode,actual_end:raw.actual_end,entry_reason:raw.entry_reason,request_id:p.id,draft_revision:d.name});
       if(!this.active())return;
-      this.pending=null;this.app.onsiteDirty=false;this.baseline=this.read();this.memory.delete(this.key);this.setBusy(false);await this.app.open(this.data.task.name,'recorded');
+      this.pending=null;this.app.onsiteDirty=false;this.baseline=this.read();this.memory.delete(this.key);this.setBusy(false);await this.app.open(this.data.task.name,this.kind==='Interrupt'?'recorded':'signing');
       this.app.message.replaceChildren(this.U.notice(value.recovered?'已找到原执行保存结果，未重复登记。':'本次实际执行已保存；临床文书、本人签署、患者确认与费用分别核对。'));
     }
     renderRecovery(result=null){

@@ -29,7 +29,7 @@ const fs=require('fs'),assert=require('assert/strict'),{chromium}=require('playw
    };
   });
   for(const file of ['medical_ui.css','treatment_workstation.css'])await page.addStyleTag({content:fs.readFileSync('rehab/public/css/'+file,'utf8')});
-  for(const file of ['clinical.js','medical_ui.js','execution_editor.js','treatment_workstation.js'])await page.addScriptTag({content:fs.readFileSync('rehab/public/js/'+file,'utf8')});
+  for(const file of ['clinical.js','medical_ui.js','execution_editor.js','execution_signing.js','treatment_workstation.js'])await page.addScriptTag({content:fs.readFileSync('rehab/public/js/'+file,'utf8')});
   await page.evaluate(async()=>{rehab_clinical.api=backend;window.app=new RehabTreatmentWorkstation(document.querySelector('#app'));await app.show();});
   assert.equal(await page.getByRole('button',{name:'继续风险核验',exact:true}).count(),1,await page.locator('.rv-ws-detail').innerText());
   assert.equal(await page.getByRole('button',{name:'继续风险核验',exact:true}).isDisabled(),true);

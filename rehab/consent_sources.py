@@ -8,6 +8,7 @@ from rehab.patient_portal_api import as_user, live
 from rehab.knowledge_permissions import staff
 from rehab.consent_rules import ROLES, digest
 from rehab.treatment_signing_sources import TASK_FIELDS, scope as treatment_scope, snapshot as treatment_snapshot
+from rehab.execution_rules import RUN
 
 # Rehab Order is not submittable: native get_permitted_fields deliberately omits
 # its framework docstatus column. It is checked internally, never projected.
@@ -32,6 +33,9 @@ def filtered_read(fn):
 
 
 def field_scope(doctype, user):
+    if doctype == RUN:
+        from rehab.execution_document_sources import scope
+        return scope(user)
     if doctype not in FIELDS or not fields_allowed(doctype, FIELDS[doctype], user):
         return False
     if doctype == 'Rehab Treatment Task' and not treatment_scope(user):
@@ -47,6 +51,12 @@ def source(doctype, name, user, lock=False, ready=True):
     if not staff(user) or not field_scope(doctype, user):
         deny()
     with as_user(user):
+        if doctype == RUN:
+            from rehab.execution_document_sources import source as execution_source
+            doc, snapshot = execution_source(name, user, lock)
+            if not native_scope(doc.patient, doc.company, user):
+                deny()
+            return doc, snapshot
         if not _visible_link(doctype, name):
             deny()
         if lock:
@@ -90,8 +100,8 @@ def participant(party, user, doc):
     eligible = bool(staff(user) and ROLES[party] in frappe.get_roles(user) and
                 native_scope(doc.patient, doc.company, user) and field_scope(doc.doctype, user) and
                 fields_allowed('User', {'full_name'}, user))
-    if eligible and doc.doctype == 'Rehab Treatment Task':
-        if party == 'Therapist' and user != doc.assigned_to:
+    if eligible and doc.doctype in ('Rehab Treatment Task', RUN):
+        if party == 'Therapist' and user != (doc.actor if doc.doctype == RUN else doc.assigned_to):
             return False
         return bool(filtered_read(lambda: source(doc.doctype, doc.name, user, ready=False)))
     return eligible
@@ -99,15 +109,18 @@ def participant(party, user, doc):
 
 def current(case, lock=False):
     """The original issuer's delegation is re-evaluated on every read and write."""
-    if not staff(case.issued_by) or (case.issued_by != 'Administrator' and not {'Rehab Physician', 'Rehab Manager'}.intersection(frappe.get_roles(case.issued_by))):
+    execution_issuer = case.source_doctype == RUN and 'Rehab Therapist' in frappe.get_roles(case.issued_by)
+    if not staff(case.issued_by) or (case.issued_by != 'Administrator' and not execution_issuer and not {'Rehab Physician', 'Rehab Manager'}.intersection(frappe.get_roles(case.issued_by))):
         deny()
     doc, snapshot = source(case.source_doctype, case.source_name, case.issued_by, lock, ready=False)
+    if execution_issuer and not {'Rehab Physician', 'Rehab Manager'}.intersection(frappe.get_roles(case.issued_by)) and doc.actor != case.issued_by:
+        deny()
     if doc.patient != case.patient or doc.company != case.company:
         deny()
     grant = frappe.get_doc('Rehab Patient Access', case.access, for_update=lock)
     if grant.patient != case.patient or grant.company != case.company or grant.portal_user != case.portal_user:
         deny()
-    if case.source_doctype == 'Rehab Treatment Task':
+    if case.source_doctype in ('Rehab Treatment Task', RUN):
         source(case.source_doctype, case.source_name, grant.granted_by, lock, ready=False)
     if not fields_allowed('Patient', {'patient_name'}, case.issued_by):
         deny()
@@ -121,6 +134,8 @@ def current(case, lock=False):
         eligible = doc.docstatus == 0 and doc.status in ('Awaiting Signature', 'Authorized') and doc.reviewed_at
     elif doc.doctype == 'Rehab Treatment Task':
         eligible = doc.docstatus == 0 and doc.status == 'Completed'
+    elif doc.doctype == RUN:
+        eligible = doc.docstatus == 0 and doc.status == 'Ended'
     else:
         eligible = doc.docstatus == 1 and doc.status == 'Completed'
     return doc, stored, bool(eligible and identity_current and digest(snapshot) == case.source_digest)

@@ -229,8 +229,8 @@ doc_events = {
     "Journal Entry": {"before_validate":"rehab.billing_returns.classify_native_insurance_credit"},
     "Sales Invoice": {
         "before_validate": ["rehab.billing_returns.normalize_original_insurance","rehab.insurance_pricing.prepare_return_prices"],
-        "validate": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.calculate_return_totals","rehab.insurance_pricing.canonical_money","rehab.insurance_pricing.validate_reserved_prices",'rehab.insurance_action_gate.gate'],
-        "before_submit": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.prepare_native_return",'rehab.insurance_action_gate.gate'],
+        "validate": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.calculate_return_totals","rehab.insurance_pricing.canonical_money","rehab.insurance_pricing.validate_reserved_prices",'rehab.insurance_action_gate.gate','rehab.execution_document_gate.invoice_gate'],
+        "before_submit": ["rehab.guards.validate_sales_invoice","rehab.funding_guard.invoice_gate","rehab.billing_returns.prepare_native_return",'rehab.insurance_action_gate.gate','rehab.execution_document_gate.invoice_gate'],
         "on_submit": "rehab.billing_returns.refresh_native_return_markers",
         "on_cancel": "rehab.billing_returns.refresh_native_return_markers",
     },
