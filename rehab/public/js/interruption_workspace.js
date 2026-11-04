@@ -67,7 +67,7 @@
    for(const [label,value]of [['执行流水',r.name],['患者',data.task.patient_name+' · '+r.patient],['治疗开始',r.actual_start]])grid.append(U.field(label,{value,readonly:true}).root);
    if(data.can_register){
     if(r.status==='Running'){
-     this.field('time_mode','中断时间登记方式',{options:[{value:'Now',label:'现场中断：首次保存时取院内当前时间'},{value:'Recorded',label:'补录真实中断时间'}]},grid);
+     this.field('time_mode','中断时间登记方式',{value:'Now',options:[{value:'Now',label:'现场中断：首次保存时取院内当前时间'},{value:'Recorded',label:'补录真实中断时间'}]},grid);
      this.field('actual_end','实际中断时间',{type:'datetime-local'},grid);this.field('entry_reason','实际时间补录说明',{type:'textarea'},grid);
      this.field('amount','已完成实际量 *',{type:'number'},grid).input.step='any';this.field('unit','实际量单位 *',{options:[{value:'',label:'请选择'},...data.units.map(value=>({value,label:value}))]},grid);
      this.field('result','已发生治疗及中断经过 *',{type:'textarea'},grid);this.field('reaction','患者反应 *',{type:'textarea'},grid);
