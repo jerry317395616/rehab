@@ -12,4 +12,3 @@ class Preserved(Document):
     before_cancel=on_trash
     before_rename=on_trash
     before_discard=on_trash
-
