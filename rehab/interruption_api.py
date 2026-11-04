@@ -216,7 +216,16 @@ def get_makeup_options(name,rehab_order=None):
     task,order,run,handoff=source(name)
     if not handoff or not scheduling._planner() or not scheduling.task_permission(task,'read'):deny()
     target=target_order(task,run,rehab_order or order.name)
-    return scheduling.get_planning_options(target.name)
+    options=scheduling.get_planning_options(target.name)
+    # Proposals only; current qualification/availability is rechecked at save.
+    # Field- or resource-restricted original values must not escape via defaults.
+    defaults={}
+    if task.assigned_to in {row.name for row in options['therapists']}:defaults['assigned_to']=task.assigned_to
+    for field,rows in (('room',options['resources']),('equipment',options['resources']),('therapy_team',options['teams'])):
+        if fields_allowed(scheduling.TASK,{field}) and task.get(field) in {row.name for row in rows}:
+            defaults[field]=task.get(field)
+    options['suggested_defaults']=defaults
+    return options
 
 @frappe.whitelist(methods=['POST'])
 @atomic
