@@ -19,3 +19,6 @@ def ensure_precision():
             frappe.db.add_index(RUN,columns,name)
     from rehab.execution_draft_rules import DRAFT
     if frappe.db.table_exists(DRAFT):frappe.db.add_index(DRAFT,['execution','revision'],'rehab_execution_draft_revision')
+    from rehab.consent_rules import CASE
+    if frappe.db.table_exists(CASE):
+        frappe.db.add_index(CASE,['source_doctype','source_name','creation'],'rehab_execution_document_source')
