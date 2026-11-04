@@ -25,11 +25,11 @@ def lead_eligible(route,user):
     if not staff(user) or not (user=='Administrator' or LEAD_ROLES.intersection(frappe.get_roles(user))):return False
     if not all(_visible_link(dt,route.get(k),user) for dt,k in (('Company','company'),('Medical Department','department'))):return False
     if route.get('therapy_team'):
-        if not _visible_link('Rehab Therapy Team',route['therapy_team'],user):return False
+        if not _visible_link('Rehab Therapy Team',route.get('therapy_team'),user):return False
         from rehab.protocol_permissions import fields_allowed
         if not fields_allowed('Rehab Therapy Team',{'enabled','company','department'},user):return False
-        team=frappe.get_doc('Rehab Therapy Team',route['therapy_team'])
-        if not team.enabled or (team.company,team.department)!=(route['company'],route['department']):return False
+        team=frappe.get_doc('Rehab Therapy Team',route.get('therapy_team'))
+        if not team.enabled or (team.company,team.department)!=(route.get('company'),route.get('department')):return False
     return True
 
 class Routing(Document):

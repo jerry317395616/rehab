@@ -1,5 +1,6 @@
 frappe.ui.form.on('Rehab Handoff Routing',{
  setup(frm){
+  frm.fields_dict.lead.is_title_link=()=>true;
   frm.set_query('therapy_team',()=>({filters:{company:frm.doc.company,department:frm.doc.department,enabled:1}}));
   frm.set_query('lead',()=>({filters:{enabled:1,user_type:'System User'}}));
  },
