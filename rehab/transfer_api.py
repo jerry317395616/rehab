@@ -64,8 +64,8 @@ def snapshot(request):
     checked(validate_scope,value['tasks'],next(t for t in value['tasks'] if t['name']==request.source_task),request.mode,value['effective_from'],value['effective_to'],orders)
     if set(t['rehab_order'] for t in value['tasks'])!={o['name'] for o in orders}:frappe.throw('转派医嘱清单与任务来源不一致。')
     return value
-def decision(request):
-    rows=frappe.db.sql(f'select * from `tab{DECISION}` where transfer_request=%s limit 2 lock in share mode',(request.name,),as_dict=True)
+def decision(request,current=True):
+    rows=frappe.db.sql(f'select * from `tab{DECISION}` where transfer_request=%s limit 2'+(' lock in share mode' if current else ''),(request.name,),as_dict=True)
     if len(rows)>1:frappe.throw('同一转派存在多份终结记录，请联系管理员核对。')
     if not rows:return None
     d=frappe.get_doc(dict(doctype=DECISION,**rows[0]))

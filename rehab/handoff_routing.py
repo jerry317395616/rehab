@@ -64,8 +64,8 @@ class Notice(Document):
     before_rename=on_trash
     before_discard=on_trash
 
-def routes(snapshot):
-    rows=frappe.db.sql(f'select '+','.join('`'+key+'`' for key in ROUTE_FIELDS)+f' from `tab{ROUTING}` where company=%s and enabled=1 order by name lock in share mode',(snapshot['company'],),as_dict=True)
+def routes(snapshot,current=True):
+    rows=frappe.db.sql(f'select '+','.join('`'+key+'`' for key in ROUTE_FIELDS)+f' from `tab{ROUTING}` where company=%s and enabled=1 order by name'+(' lock in share mode' if current else ''),(snapshot['company'],),as_dict=True)
     return [select_route(rows,t['company'],t['department'],t.get('therapy_team'),getdate(now_datetime())) for t in snapshot['tasks']]
 
 def lead_scope(snapshot,user):
@@ -80,8 +80,8 @@ def source_access(request,snapshot,user):
     with source_scope(user,request.patient,request.company,request.rehab_order,[t['name'] for t in snapshot['tasks']],[o['name'] for o in source_orders(snapshot)]):
         return all(_visible_link('Rehab Order',o['name'],user) for o in source_orders(snapshot))
 
-def current_leads(request,snapshot):
-    selected=routes(snapshot);users={r.lead for r in selected if r};result=[]
+def current_leads(request,snapshot,current=True):
+    selected=routes(snapshot,current);users={r.lead for r in selected if r};result=[]
     for user in sorted(users):
         if all(r and r.lead==user and lead_eligible(r,user) for r in selected) and source_access(request,snapshot,user):
             result.append(dict(user=user,routes=[{k:str(r.get(k)) if r.get(k) is not None else None for k in ROUTE_FIELDS} for r in selected]))
@@ -106,9 +106,9 @@ def append(request,snapshot,decision,user,roles,route_rows):
     with writing(doc.content_digest):doc.insert(ignore_permissions=True)
     return doc.name
 
-def capture(request,decision=None,only_leads=False):
+def capture(request,decision=None,only_leads=False,current=True):
     from rehab import transfer_api as api
-    snapshot=api.snapshot(request);leads,_=current_leads(request,snapshot);targets={}
+    snapshot=api.snapshot(request);leads,_=current_leads(request,snapshot,current);targets={}
     if not only_leads:
         for user,role in ((request.actor,'Requester'),(request.from_therapist,'SourceTherapist'),(request.receiver,'Receiver')):targets.setdefault(user,set()).add(role)
     for row in leads:targets.setdefault(row['user'],set()).add('TeamLead')
@@ -135,11 +135,14 @@ def synchronize(config):
         "where r.company=%s and (d.name is null or d.decision='Rejected') "
         "and JSON_CONTAINS(JSON_EXTRACT(r.source_json,'$.tasks[*].department'),JSON_QUOTE(%s)) "
         f'and not exists (select 1 from `tab{REQUEST}` n where n.source_task=r.source_task and (n.creation>r.creation or (n.creation=r.creation and n.name>r.name))) '
-        'order by r.name limit 2001 lock in share mode')
+        'order by r.name limit 2001')
     rows=frappe.db.sql(sql,(config.company,config.department),as_dict=True)
     if len(rows)>2000:frappe.throw('当前范围待跟进交接过多，请先缩小配置范围并核对待办。')
     for row in rows:
-        request=frappe.get_doc(REQUEST,row.name);capture(request,api.decision(request),only_leads=True)
+        # A native config save already holds its own routing row. Do not wait
+        # for clinical decision locks in reverse order; current inbox reads
+        # independently suppress requests that have meanwhile become terminal.
+        request=frappe.get_doc(REQUEST,row.name);capture(request,api.decision(request,current=False),only_leads=True,current=False)
 
 def summary(request,snapshot,page=1):
     from rehab.transfer_rules import REQUEST,DECISION
