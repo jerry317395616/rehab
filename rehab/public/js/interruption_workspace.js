@@ -7,14 +7,14 @@
   constructor(wrapper){
    this.U=window.RehabMedicalUI;this.C=window.rehab_clinical;this.page=frappe.ui.make_app_page({parent:wrapper,title:'交接与异常',single_column:true});
    this.root=this.U.E('div','rv-page rv-interruptions');this.page.main.append(this.root);this.seq=0;this.pageNo=1;this.memory=new Map();
-   this.page.set_secondary_action('刷新',()=>this.transfer?.active()?this.transfer.leave(()=>this.show()):this.leave(()=>this.show()),'refresh');
+   this.page.set_secondary_action('刷新',()=>this.change?.active()?this.change.leave(()=>this.show()):this.transfer?.active()?this.transfer.leave(()=>this.show()):this.leave(()=>this.show()),'refresh');
    const widgets=()=>document.body.classList.toggle('rehab-v3-interruption-active',this.active());frappe.router?.on('change',widgets);widgets();
    for(const [label,selector]of [['任务与预警','.rt-dock'],['康复助手','.rai-dock']])this.page.add_menu_item?.(label,()=>document.querySelector(selector)?.click());
    frappe.router?.on('change',()=>{if(!this.active()&&this.name&&this.fields&&(this.dirty()||this.pending))this.remember();});
    window.addEventListener('beforeunload',event=>{if(this.active()&&(this.dirty()||this.pending)){event.preventDefault();event.returnValue='';}});
    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&this.active()&&this.name&&!document.querySelector('dialog[open]'))this.leave(()=>frappe.set_route('rehab-handoffs'));});
   }
-  active(){const r=frappe.get_route(),i=r.indexOf('rehab-handoffs');return i>=0&&!String(r[i+2]||'').startsWith('transfer-');}
+  active(){const r=frappe.get_route(),i=r.indexOf('rehab-handoffs');return i>=0&&!/^(transfer|change)-/.test(String(r[i+2]||''));}
   call(method,args={}){return this.C.api('rehab.interruption_api.'+method,args);}
   snapshot(){return JSON.stringify(Object.fromEntries(Object.entries(this.fields||{}).map(([key,f])=>[key,f.input?.type==='checkbox'?f.input.checked:f.get?f.get():f.input?.value])));}
   dirty(){return this.fields&&this.baseline!==this.snapshot();}
@@ -29,7 +29,8 @@
   async show(){
    const user=frappe.session?.user||'';if(this.user!==user){this.memory.clear();this.pending=null;}else if(this.name&&this.fields&&(this.dirty()||this.pending))this.remember();this.user=user;
    const current=frappe.get_route(),position=current.indexOf('rehab-handoffs');
-   if(String(current[position+2]||'').startsWith('transfer-')){this.seq++;this.transfer||=new window.RehabTransferWorkspace(this);await this.transfer.show(current[position+1],current[position+2]);return;}
+   if(String(current[position+2]||'').startsWith('change-')){this.seq++;this.transfer?.hide();this.change||=new window.RehabScheduleChangeWorkspace(this);await this.change.show(current[position+1],current[position+2],current[position+3]||'');return;}
+   this.change?.hide();if(String(current[position+2]||'').startsWith('transfer-')){this.seq++;this.transfer||=new window.RehabTransferWorkspace(this);await this.transfer.show(current[position+1],current[position+2]);return;}
    this.transfer?.hide();this.root.hidden=false;
    const route=frappe.get_route(),i=route.indexOf('rehab-handoffs');this.name=route[i+1]||'';this.mode=route[i+2]||'register';this.pending=null;
    if(this.name)await this.open(this.name,this.mode);else await this.queue();
@@ -45,6 +46,7 @@
   async queue(){
    const version=++this.seq;this.name='';this.frame('交接与异常处理队列');const U=this.U,E=U.E;
    if(window.renderRehabTransferQueue)await window.renderRehabTransferQueue(this,this.body,version);
+   if(window.renderRehabScheduleChanges)await window.renderRehabScheduleChanges(this,this.body,version);
    const filter=E('form','rv-filter'),patient=U.link('患者','Patient',this.patient||''),status=U.field('处理状态',{options:[{value:'',label:'全部中断'},...Object.entries(LABELS).filter(([key])=>key!=='Running').map(([value,label])=>({value,label}))],value:this.status||''});
    filter.append(patient.root,status.root,U.button('查询',()=>{this.patient=patient.get();this.status=status.input.value;this.pageNo=1;this.queue();},true));filter.addEventListener('submit',event=>event.preventDefault());this.body.append(filter);
    const card=U.card('中断与补做待处理事项');card.body.className='rv-table-wrap';this.body.append(card.root);
@@ -54,7 +56,7 @@
     else{const table=E('table','rv-table'),head=E('thead'),tr=E('tr');for(const label of ['原任务 / 执行','患者 / 项目','实际中断','原执行责任','负责医护接收人','状态','操作'])tr.append(E('th','',label));head.append(tr);table.append(head);const body=E('tbody');
      for(const row of data.rows){const t=E('tr');for(const values of [[row.name,row.execution],[row.patient_name,row.therapy_type],[row.actual_end],[row.actor_name],[row.receiver_name]]){const td=E('td','',values[0]);if(values[1])td.append(E('small','',values[1]));t.append(td);}const state=E('td');state.append(U.badge(LABELS[row.status]||row.status,row.status==='MakeupScheduled'?'green':'amber'));const action=E('td'),b=U.button('查看',()=>frappe.set_route('rehab-handoffs',row.name,row.status==='NeedsHandoff'?'register':'review'));b.className='rv-link';action.append(b);t.append(state,action);body.append(t);}table.append(body);card.body.append(table);}
     const pager=E('div','rv-pager');pager.append(U.button('上一页',()=>{if(this.pageNo>1){this.pageNo--;this.queue();}}),E('span','','第 '+data.page+' 页 · '+data.total+' 条'),U.button('下一页',()=>{if(data.has_more){this.pageNo++;this.queue();}}));pager.firstChild.disabled=data.page<=1;pager.lastChild.disabled=!data.has_more;card.body.append(pager);
-    this.body.append(U.notice('转派申请须由拟接收治疗师本人处理。中断交接、医师复核和关联补做独立保留原实际事实；改约与取消影响确认继续完善。'));
+    this.body.append(U.notice('转派由拟接收治疗师本人处理。改约、取消、医嘱停止与实际未完成分别留痕；已有实际执行进入中断及临床复核流程。'));
    }catch(error){if(version===this.seq){card.body.replaceChildren();this.note(this.C.errorMessage(error),true);}}
   }
   async open(name,mode){

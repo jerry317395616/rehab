@@ -43,6 +43,8 @@ def setup():
     ensure_indexes()
     from rehab.transfer_install import ensure_indexes as transfer_indexes
     transfer_indexes()
+    from rehab.schedule_change_install import ensure_indexes as booking_indexes
+    booking_indexes()
     ensure_assessment_scoring()
     ensure_master_permissions()
     ensure_equipment_indexes()

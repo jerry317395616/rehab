@@ -123,7 +123,7 @@ def assert_task(task,start=None,end=None,lock=True):
 def assert_unrecorded(task):
     from rehab.execution_api import assert_unstarted
     assert_unstarted(task)
-    if not rules(frappe.get_doc('Rehab Order',task.rehab_order)):return
+    if task.get('therapy_session'):frappe.throw('任务已关联原生治疗记录，不能改期、转派或登记关闭。')
     if frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 limit 1 for update',(task.name,)):
         frappe.throw('任务已有未撤销的原生治疗记录，不能改期、转派或登记关闭；请先处理真实治疗记录。')
 

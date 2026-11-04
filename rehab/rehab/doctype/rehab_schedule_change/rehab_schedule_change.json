@@ -1,0 +1,199 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Schedule Change",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "treatment_task",
+  "result_task",
+  "patient",
+  "company",
+  "rehab_order",
+  "episode",
+  "encounter_key",
+  "actor",
+  "action",
+  "reason",
+  "next_step",
+  "notice_text",
+  "before_booking",
+  "after_booking",
+  "followup_of",
+  "source_json",
+  "source_digest",
+  "outcome_json",
+  "request_key",
+  "request_digest",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "treatment_task",
+   "label": "原治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Task"
+  },
+  {
+   "fieldname": "result_task",
+   "label": "结果治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Task"
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "原医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Order"
+  },
+  {
+   "fieldname": "episode",
+   "label": "康复疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Patient Episode"
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "本次就诊",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "action",
+   "label": "处理方式",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Reschedule\nCancel\nReplan"
+  },
+  {
+   "fieldname": "reason",
+   "label": "实际变更原因",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "next_step",
+   "label": "取消后续去向",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "\nReplan\nMedicalReview\nNoFurther"
+  },
+  {
+   "fieldname": "notice_text",
+   "label": "通知说明",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 0
+  },
+  {
+   "fieldname": "before_booking",
+   "label": "原预约版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Booking"
+  },
+  {
+   "fieldname": "after_booking",
+   "label": "结果预约版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Booking"
+  },
+  {
+   "fieldname": "followup_of",
+   "label": "原取消记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "Rehab Schedule Change",
+   "unique": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "原始影响范围",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原始影响摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "outcome_json",
+   "label": "处理结果证据",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "幂等请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "完整内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

@@ -145,6 +145,8 @@ def _save(doc, action, before=None, reason=""):
             "from_status": (before or {}).get("status", ""), "to_status": doc.status,
             "reason": reason, "before_snapshot": json.dumps(before or {}, ensure_ascii=False),
             "after_snapshot": json.dumps(_snapshot(doc), ensure_ascii=False)}).insert(ignore_permissions=True)
+        from rehab.treatment_bookings import record
+        record(doc,action)
     return _public(doc)
 
 
@@ -430,6 +432,9 @@ def _locked_task(name, expected_modified):
 @atomic_task_action
 @controlled_write
 def change_task(name, action, expected_modified, reason="", therapy_session=None):
+    if action=='cancel':
+        from rehab.schedule_change_rules import mutating
+        if not mutating(frappe.session.user,name,'cancel'):frappe.throw('取消预约须进入“交接与异常”的影响确认，明确后续去向和通知对象。')
     doc,before,reason=_prepare_change(name,action,expected_modified,reason,therapy_session)
     saved=_save(doc, action, before, reason)
     if action in ('complete','not_completed','cancel'):
@@ -515,6 +520,8 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
 @controlled_write
 def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None, reason="", risk_acknowledged=0, therapy_team=None):
     _access()
+    from rehab.schedule_change_rules import mutating
+    if not mutating(frappe.session.user,name,'reschedule'):frappe.throw('改约须先进入“交接与异常”核对原预约、签到和通知影响。')
     if not _planner():
         _deny()
     doc, order = _locked_task(name, expected_modified)

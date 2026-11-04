@@ -69,6 +69,7 @@ def get_my_tasks():
     from rehab.order_review_inbox import section as review_section
     from rehab.followup_reminder import section as followup_section
     from rehab.transfer_api import inbox as transfer_inbox
+    from rehab.schedule_change_api import inbox as schedule_inbox
     roles=set(frappe.get_roles());now=now_datetime()
-    return dict(transfers=transfer_inbox(),reviews=review_section(roles,now),followups=followup_section(roles,now),assessments=section('assessments',roles,now),treatments=section('treatments',roles,now),nursing=section('nursing',roles,now),
+    return dict(schedule_changes=schedule_inbox(),transfers=transfer_inbox(),reviews=review_section(roles,now),followups=followup_section(roles,now),assessments=section('assessments',roles,now),treatments=section('treatments',roles,now),nursing=section('nursing',roles,now),
                 as_of=str(now),timezone=get_system_timezone(),external_notifications_sent=False)

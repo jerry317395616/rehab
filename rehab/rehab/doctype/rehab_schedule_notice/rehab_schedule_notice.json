@@ -1,0 +1,77 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Schedule Notice",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "schedule_change",
+  "recipient",
+  "actor",
+  "role_label",
+  "queued_at",
+  "notice_key",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "schedule_change",
+   "label": "改约取消记录",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Schedule Change"
+  },
+  {
+   "fieldname": "recipient",
+   "label": "站内通知对象",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "actor",
+   "label": "登记人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "role_label",
+   "label": "建立时职责",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "queued_at",
+   "label": "加入站内待办时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "notice_key",
+   "label": "通知唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "完整内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

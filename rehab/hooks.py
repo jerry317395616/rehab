@@ -12,7 +12,7 @@ auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
-app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=transfer-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=handoff-notice-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
+app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=booking-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=booking-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
 extend_doctype_class = {
     'File':['rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
@@ -327,6 +327,9 @@ for _referral_doctype in ('Rehab Referral','Rehab Referral Event'):
 
 permission_query_conditions['Rehab Screening Notice']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Screening Notice']='rehab.insurance_sources.no_generic_permission'
+for _booking_type in ('Rehab Treatment Booking','Rehab Schedule Change','Rehab Schedule Notice'):
+    permission_query_conditions[_booking_type]='rehab.insurance_sources.no_generic_query'
+    has_permission[_booking_type]='rehab.insurance_sources.no_generic_permission'
 for _geriatric_doctype in ('Rehab Geriatric Assessment','Rehab Geriatric Assessment Event'):
     permission_query_conditions[_geriatric_doctype]='rehab.insurance_sources.no_generic_query'
     has_permission[_geriatric_doctype]='rehab.insurance_sources.no_generic_permission'

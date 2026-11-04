@@ -1,0 +1,129 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Treatment Booking",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "treatment_task",
+  "patient",
+  "company",
+  "rehab_order",
+  "previous_booking",
+  "action",
+  "actor",
+  "recorded_at",
+  "source_json",
+  "source_digest",
+  "booking_key",
+  "predecessor_key",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "treatment_task",
+   "label": "治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Task"
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "原医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Order"
+  },
+  {
+   "fieldname": "previous_booking",
+   "label": "前一预约版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "Rehab Treatment Booking"
+  },
+  {
+   "fieldname": "action",
+   "label": "版本动作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "recorded_at",
+   "label": "登记时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "原始计划快照",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "快照摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "booking_key",
+   "label": "版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "predecessor_key",
+   "label": "前序唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "完整内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}
