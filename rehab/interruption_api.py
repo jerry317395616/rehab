@@ -272,7 +272,7 @@ def reviewed_sources(runs,lock=False):
     if not runs or not frappe.db.table_exists(HANDOFF):return result
     for run in runs:
         if run.get('status')!='Interrupted':continue
-        run=frappe.get_doc(execution.RUN,run['name'],for_update=lock)
+        run=frappe.get_doc(execution.RUN,run.get('name'),for_update=lock)
         handoff=by_execution(run,lock)
         if not handoff:continue
         current=last_review(events(handoff,lock))
