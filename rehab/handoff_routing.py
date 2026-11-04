@@ -65,7 +65,7 @@ class Notice(Document):
     before_discard=on_trash
 
 def routes(snapshot):
-    rows=frappe.db.sql(f'select '+','.join(ROUTE_FIELDS)+f' from `tab{ROUTING}` where company=%s and enabled=1 order by name lock in share mode',(snapshot['company'],),as_dict=True)
+    rows=frappe.db.sql(f'select '+','.join('`'+key+'`' for key in ROUTE_FIELDS)+f' from `tab{ROUTING}` where company=%s and enabled=1 order by name lock in share mode',(snapshot['company'],),as_dict=True)
     return [select_route(rows,t['company'],t['department'],t.get('therapy_team'),getdate(now_datetime())) for t in snapshot['tasks']]
 
 def lead_scope(snapshot,user):
@@ -89,7 +89,7 @@ def current_leads(request,snapshot):
     return result,state
 
 def candidate_sql(actor='%(actor)s',asof='%(asof)s'):
-    return (f'exists (select 1 from `tab{ROUTING}` hc where hc.lead={actor} and hc.enabled=1 '
+    return (f'exists (select 1 from `tab{ROUTING}` hc where hc.`lead`={actor} and hc.enabled=1 '
         f'and hc.valid_from<={asof} and (hc.valid_to is null or hc.valid_to>={asof}) and hc.company=r.company '
         "and JSON_CONTAINS(JSON_EXTRACT(r.source_json,'$.tasks[*].department'),JSON_QUOTE(hc.department)) "
         "and (coalesce(hc.therapy_team,'')='' or JSON_CONTAINS(JSON_EXTRACT(r.source_json,'$.tasks[*].therapy_team'),JSON_QUOTE(hc.therapy_team))))")
