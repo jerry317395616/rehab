@@ -57,6 +57,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Interruption Handoff','Rehab Interruption Event')},
     'Rehab Execution Draft':'rehab.insurance_sources.no_generic_query',
     'Rehab Treatment Hold':'rehab.insurance_sources.no_generic_query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Case Note','Rehab Case Note Event')},
@@ -130,6 +131,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Interruption Handoff','Rehab Interruption Event')},
     'Rehab Execution Draft':'rehab.insurance_sources.no_generic_permission',
     'Rehab Treatment Hold':'rehab.insurance_sources.no_generic_permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Case Note','Rehab Case Note Event')},

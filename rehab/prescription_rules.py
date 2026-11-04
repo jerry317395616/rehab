@@ -88,7 +88,14 @@ def validate_occurrences(value,occurrences,anchor,total=None):
     rows=sorted(occurrences,key=lambda r:(r['start'],r['end'],r.get('key','')))
     if total is not None and len(rows)>total:raise ValueError('排程与实际治疗的合计次数超过医嘱总次数。')
     for row in rows:
-        if row.get('interrupted'):raise ValueError('本医嘱存在中断执行，须先完成异常处置与临床复核，不能按完整治疗继续安排。')
+        if row.get('interrupted'):
+            if not row.get('interruption_review'):raise ValueError('本医嘱存在中断执行，须先完成异常处置与临床复核，不能按完整治疗继续安排。')
+            # A trusted server-side physician review accepts the original
+            # partial-time deviation. This exposure still counts toward total,
+            # period and gap limits; it never becomes a completed service.
+            if row.get('source')!='actual-execution' or not row.get('actual_end') or row['end']<=row['start']:
+                raise ValueError('已复核中断须保留完整的原始实际发生时段。')
+            continue
         error=interval_error(value,row['start'],row['end'],row.get('equipment',True))
         if error:raise ValueError('已保存实际执行与原医嘱时段要求不一致，须复核偏差；原始时间不会改写。' if row.get('source')=='actual-execution' else error)
     for a,b in zip(rows,rows[1:]):

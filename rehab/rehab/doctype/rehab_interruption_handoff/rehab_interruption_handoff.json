@@ -1,0 +1,158 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Interruption Handoff",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "execution",
+  "treatment_task",
+  "patient",
+  "company",
+  "rehab_order",
+  "episode",
+  "encounter_key",
+  "actor",
+  "receiver",
+  "reason",
+  "handling",
+  "recorded_at",
+  "facts_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "execution",
+   "label": "原执行",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Execution",
+   "unique": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "treatment_task",
+   "label": "原治疗任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Task",
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "原患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Patient",
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "原医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Order",
+   "search_index": 1
+  },
+  {
+   "fieldname": "episode",
+   "label": "原康复疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Patient Episode",
+   "search_index": 1
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "原就诊",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "原执行治疗师",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "receiver",
+   "label": "负责医护接收人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "中断原因",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "handling",
+   "label": "现场处理及交接事项",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "recorded_at",
+   "label": "交接录入时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "facts_digest",
+   "label": "原中断事实摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "原请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "原请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

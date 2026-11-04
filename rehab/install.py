@@ -39,6 +39,8 @@ def setup():
     ensure_order_links()
     from rehab.execution_install import ensure_precision
     ensure_precision()
+    from rehab.interruption_install import ensure_indexes
+    ensure_indexes()
     ensure_assessment_scoring()
     ensure_master_permissions()
     ensure_equipment_indexes()

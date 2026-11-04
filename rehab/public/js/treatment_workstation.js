@@ -278,11 +278,12 @@
         const start=U.button('确认开始治疗',()=>this.executionSave('start',{episode:data.episode,expected_modified:data.task.modified,identity_check:data.onsite?.identity?.name,risk_check:data.onsite?.risk_check?.name,actual_location:this.executionInputs.location.input.value,location_confirmed:this.executionInputs.confirmed.input.checked?1:0},'running'),true);start.disabled=!data.onsite?.identity||!data.onsite?.risk_check;this.actions.append(start,U.button('返回风险核验',()=>this.onsiteBack('risk')));return;
       }
       if(run?.status==='Running'&&state.can_record){
-        if(this.mode==='running')this.actions.append(U.button('暂存观察',()=>this.executionSave('observe',{expected_modified:run.modified,content:this.executionInputs.content.input.value},'running'),true),U.button('结束并登记',()=>this.onsiteBack('end')),U.button('中断并交接',()=>this.onsiteBack('interrupt')));
+        if(this.mode==='running')this.actions.append(U.button('暂存观察',()=>this.executionSave('observe',{expected_modified:run.modified,content:this.executionInputs.content.input.value},'running'),true),U.button('结束并登记',()=>this.onsiteBack('end')),U.button('中断并交接',()=>{if(this.onsiteDirty){const d=U.dialog('尚有未保存过程观察',{drawer:false});d.body.append(U.notice('请先保存实际过程观察，再进入中断交接；当前输入继续保留。'));d.actions.append(U.button('返回保存观察',d.finish));return;}frappe.set_route('rehab-handoffs',data.task.name,'register');}));
         else if(['end','interrupt'].includes(this.mode))this.actions.append(U.button(this.mode==='interrupt'?'确认中断并保留执行':'提交执行记录',()=>{const f=this.executionInputs;this.executionSave('finish',{expected_modified:run.modified,amount:f.amount.input.value,unit:f.unit.input.value,result:f.result.input.value,reaction:f.reaction.input.value,interrupted:this.mode==='interrupt'?1:0},'recorded');},true),U.button('返回过程',()=>this.onsiteBack('running')));
       }
       if(run?.status==='Ended'){const record=U.button('填写原生治疗记录',()=>{frappe.route_options={rehab_order:run.rehab_order,rehab_treatment_task:run.treatment_task,patient:run.patient,company:run.company,therapy_type:data.task.therapy_type,start_date:String(run.actual_start).slice(0,10),start_time:String(run.actual_start).slice(11),duration:run.duration_minutes};frappe.new_doc('Therapy Session');});record.disabled=!state.can_complete;this.actions.append(record);}
       if(run?.status==='Ended')this.actions.append(U.button('治疗师签名与患者确认',()=>this.open(data.task.name,'signing'),true));
+      if(run?.status==='Interrupted')this.actions.append(U.button('中断交接与医师复核',()=>frappe.set_route('rehab-handoffs',data.task.name,'review'),true));
       if(state.draft?.status==='Consumed')this.actions.append(U.button('核对本次提交回执',()=>this.open(data.task.name,'recovery')));
     }
     async executionSave(method,args,next){

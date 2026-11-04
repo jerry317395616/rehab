@@ -1,0 +1,127 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Interruption Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "handoff",
+  "actor",
+  "action",
+  "event_time",
+  "decision",
+  "content",
+  "review_event",
+  "related_task",
+  "payload_json",
+  "facts_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "handoff",
+   "label": "原中断交接",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Interruption Handoff",
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "本人操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "处理类型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Received\nReview\nHandling\nMakeup"
+  },
+  {
+   "fieldname": "event_time",
+   "label": "本人操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "decision",
+   "label": "医师复核结论",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "\nAllowMakeup\nHold\nNoFurther"
+  },
+  {
+   "fieldname": "content",
+   "label": "本人处理内容",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "review_event",
+   "label": "所引用医师复核",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "Rehab Interruption Event",
+   "search_index": 1
+  },
+  {
+   "fieldname": "related_task",
+   "label": "关联新补做任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 0,
+   "options": "Rehab Treatment Task",
+   "search_index": 1
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "冻结处理依据",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 0
+  },
+  {
+   "fieldname": "facts_digest",
+   "label": "原中断事实摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "原请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "原请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

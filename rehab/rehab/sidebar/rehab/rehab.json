@@ -206,11 +206,10 @@
    "type": "Link",
    "label": "交接与异常",
    "link_type": "Page",
-   "link_to": "rehab-menu-guide",
+   "link_to": "rehab-handoffs",
    "icon": "activity",
    "child": 1,
-   "is_default_module": 1,
-   "route": "v3-04-04"
+   "is_default_module": 1
   },
   {
    "type": "Link",

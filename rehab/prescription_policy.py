@@ -49,6 +49,8 @@ class Ledger:
         all_runs={r.name:r for r in runs}
         all_runs.update({r.name:r for r in history.by_tasks(tasks,lock)})
         self.tasks=list(tasks.values());self.periods=history.periods(tasks,list(all_runs.values()))
+        from rehab.interruption_api import reviewed_sources
+        self.interruption_reviews=reviewed_sources(list(all_runs.values()),lock)
         if len(self.tasks)>history.MAX or len(all_runs)>history.MAX:frappe.throw('医嘱执行历史范围过大，不能截断。')
         for row in [*self.tasks,*self.sessions]:
             if row.rehab_order!=order.name or any(row.get(k)!=order.get(k) for k in ('patient','company','therapy_type')):
@@ -88,6 +90,7 @@ class Ledger:
             result.append({'key':name,'start':start,'end':end,'equipment':bool(task.equipment),
                 'source':period['source'] if period else 'native-session' if session and session.docstatus==1 else 'reservation',
                 'open':period['open'] if period else False,'interrupted':period['interrupted'] if period else False,
+                'interruption_review':getattr(self,'interruption_reviews',{}).get(name),
                 'actual_end':period['actual_end'] if period else end if session and session.docstatus==1 else None})
         for session in sessions.values():
             if session.name in used or session.rehab_treatment_task in excluded:continue
