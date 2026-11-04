@@ -251,7 +251,7 @@ def get_queue(page=1,status='',patient=''):
     filters={'status':'Interrupted'}
     if patient:filters['patient']=patient
     from rehab.assessment_api import _query_for
-    visible_orders=_query_for('Rehab Order')
+    visible_orders=_query_for('Rehab Order',frappe.session.user)
     names=frappe.db.sql(f'select r.treatment_task from `tab{execution.RUN}` r where r.status=%s and r.rehab_order in ({visible_orders})'+
         (' and r.patient=%s' if patient else '')+f' order by r.actual_end desc,r.name limit {MAX+1}',('Interrupted',patient) if patient else ('Interrupted',),as_dict=True)
     if len(names)>MAX:frappe.throw('中断记录超过2000条，请先按患者缩小范围，不能截断队列。')
