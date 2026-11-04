@@ -27,19 +27,21 @@
     const memory=this.memory.get(name+':'+mode),context=this.context();
     if(memory&&JSON.stringify(memory.context)===JSON.stringify(context)){for(const [k,v]of Object.entries(memory.values)){const f=this.fields[k];if(!f||f.input.readOnly)continue;if(f.input.type==='checkbox')f.input.checked=!!v;else f.input.value=v;}this.pending=memory.pending;}
     else if(memory)this.memory.delete(name+':'+mode);
-    if(this.teamPanel&&this.fields.therapy_team.input.value!=='__keep')this.teamPanel.hidden=false;this.renderPending();
+    if(this.teamPanel&&this.fields.therapy_team.input.value!=='__keep')this.teamPanel.hidden=false;this.refreshContext();this.renderPending();
    }catch(e){if(version===this.seq){this.note(this.C.errorMessage(e),true);const old=this.memory.get(name+':'+mode);if(old?.pending&&old.context?.actor===this.user&&old.pending.args.name===name){this.pending=old.pending;this.renderPending();}}}
   }
   hide(){this.remember();this.closeSheet();this.root.hidden=true;document.body.classList.remove('rehab-v3-transfer-active');}
   frame(title){
-   const U=this.U,E=U.E;this.root.replaceChildren();const head=E('header','rv-heading'),copy=E('div');copy.append(E('p','rv-breadcrumb','治疗管理 / 交接与异常'),E('h2','',title));head.append(copy,U.button('返回列表',()=>this.leave(()=>frappe.set_route('rehab-handoffs'))));
+   const U=this.U,E=U.E;this.contextEpisode=null;this.root.replaceChildren();const head=E('header','rv-heading'),copy=E('div');copy.append(E('p','rv-breadcrumb','治疗管理 / 交接与异常'),E('h2','',title));head.append(copy,U.button('返回列表',()=>this.leave(()=>frappe.set_route('rehab-handoffs'))));
    this.message=E('div','rv-transfer-message');this.body=E('div','rv-transfer-body');this.actions=E('div','rv-actions');const footer=E('footer','rv-footer');footer.append(E('span','rv-caption','接收前原责任继续明确，执行前重新核验'),this.actions);this.root.append(head,this.message,this.body,footer);
   }
   note(value,error=false){const n=this.U.notice(value,error);(this.sheet?.message||this.message).replaceChildren(n);if(error){n.tabIndex=-1;n.focus({preventScroll:true});n.scrollIntoView({block:'nearest'});}}
   field(key,label,options={},parent){const f=this.U.field(label,options);f.input.dataset.transferField=key;this.fields[key]=f;parent?.append(f.root);return f;}
+  refreshContext(){if(this.contextEpisode&&this.fields.episode)this.contextEpisode.textContent=this.fields.episode.input.value||'请明确选择康复疗程';}
   hero(source,parent){
-   const U=this.U,E=U.E,c=U.card('');c.root.classList.add('rv-transfer-patient');c.head.remove();const avatar=E('span','rv-transfer-avatar',String(source.patient_name||'患').replace(/【演示】/g,'').trim().slice(0,1));const who=E('div','rv-transfer-who');who.append(E('strong','',source.patient_name),E('small','',source.patient));
-   c.body.append(avatar,who,U.pairs([['当前就诊',source.encounter_key||source.encounter],['康复疗程',source.episode||'请在下方明确选择']]),U.button('查看全景档案',()=>this.leave(()=>{frappe.route_options={rehab_list_patient:source.patient,rehab_list_encounter:source.encounter_key||source.encounter,rehab_list_episode:source.episode||''};frappe.set_route('rehab-patients',source.patient,'overview');})));parent.append(c.root);
+   const U=this.U,E=U.E,c=U.card('');c.root.classList.add('rv-transfer-patient','rv-transfer-context');c.root.setAttribute('aria-label','当前患者、就诊与疗程');c.head.remove();const avatar=E('span','rv-transfer-avatar',String(source.patient_name||'患').replace(/【演示】/g,'').trim().slice(0,1));const who=E('div','rv-transfer-who');who.append(E('strong','',source.patient_name),E('small','',source.patient));
+   const facts=U.pairs([['当前就诊',source.encounter_key||source.encounter],['康复疗程',source.episode||'请在下方明确选择']]);this.contextEpisode=facts.querySelectorAll('dd')[1];
+   c.body.append(avatar,who,facts,U.button('查看全景档案',()=>this.leave(()=>{frappe.route_options={rehab_list_patient:source.patient,rehab_list_encounter:source.encounter_key||source.encounter,rehab_list_episode:this.fields.episode?.input.value||source.episode||''};frappe.set_route('rehab-patients',source.patient,'overview');})));parent.append(c.root);
   }
   sheetForm(title){
    const d=this.U.dialog(title,{drawer:true});this.sheet=d;d.root.classList.add('rv-transfer-sheet');d.message=this.U.E('div','rv-transfer-message');d.body.prepend(d.message);
@@ -70,7 +72,7 @@
    this.conditions=U.card(future?'范围预览':'接收资格');this.conditions.body.append(U.notice('尚未核对拟接收人。提交前核对每条任务的资质、患者授权、班次和资源；申请不代表已获治疗或计费授权。'));parent.append(this.conditions.root);
    if(future){this.previewButton=U.button('预览未来任务',()=>this.previewScope());parent.append(this.previewButton);}
    const submit=U.button(future?'提交长期转派':'发送转派申请',()=>this.submitRequest(),true);actions.append(submit,U.button('取消',()=>this.leave(()=>frappe.set_route('rehab-handoffs'))));
-   for(const [key,f]of Object.entries(this.fields))f.input.addEventListener('input',()=>{this.preview=null;if(['episode','receiver','mode','effective_from','effective_to','therapy_team'].includes(key))this.conditions.body.replaceChildren(U.notice('接收人或范围已变化，请重新核对接收条件。'));});
+   for(const [key,f]of Object.entries(this.fields))f.input.addEventListener('input',()=>{this.preview=null;if(key==='episode')this.refreshContext();if(['episode','receiver','mode','effective_from','effective_to','therapy_team'].includes(key))this.conditions.body.replaceChildren(U.notice('接收人或范围已变化，请重新核对接收条件。'));});
    if(!data.episodes.length)this.note('该任务尚无可读取且有效的疗程医嘱关联，请先在档案中核对，不能跨就诊猜测疗程。',true);
    if(future&&!data.can_permanent){submit.disabled=true;this.note('长期转派由具有当前任务权限的排程岗位发起。',true);}
   }
