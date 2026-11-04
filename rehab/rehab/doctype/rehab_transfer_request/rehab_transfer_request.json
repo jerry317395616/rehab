@@ -1,0 +1,198 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Transfer Request",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "source_task",
+  "patient",
+  "company",
+  "rehab_order",
+  "episode",
+  "encounter_key",
+  "actor",
+  "from_therapist",
+  "receiver",
+  "mode",
+  "effective_from",
+  "effective_to",
+  "reason",
+  "handoff",
+  "therapy_team",
+  "team_mode",
+  "source_json",
+  "source_digest",
+  "content_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "source_task",
+   "label": "原任务",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Treatment Task",
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "原医嘱",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Order",
+   "reqd": 1
+  },
+  {
+   "fieldname": "episode",
+   "label": "康复疗程",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Episode",
+   "reqd": 1
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "本次就诊",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "申请人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "from_therapist",
+   "label": "原治疗师",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "receiver",
+   "label": "拟接收人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "mode",
+   "label": "范围",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "single\nremaining\npermanent",
+   "reqd": 1
+  },
+  {
+   "fieldname": "effective_from",
+   "label": "开始生效",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "effective_to",
+   "label": "结束范围",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "转派原因",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "handoff",
+   "label": "交接内容",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "therapy_team",
+   "label": "治疗组",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Therapy Team"
+  },
+  {
+   "fieldname": "team_mode",
+   "label": "治疗组方式",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Keep\nFixed",
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "原始范围",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "原始内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "原请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "原请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

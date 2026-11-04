@@ -47,6 +47,10 @@
   }
   async function guardMethod(method,args){
     let context;
+    if(method==='rehab.transfer_api.accept'){
+      const response=await frappe.call({method:'rehab.transfer_api.preview_accept',args:{name:args.name,expected_digest:args.expected_digest,request_id:crypto.randomUUID().replaceAll('-',''),confirmed:true},type:'POST',silent:true});
+      if(response.exc||!response.message)throw Error('本次接收预核验未完成，请保留原交接后重试。');return reviewGroups(response.message.groups);
+    }
     if(['rehab.care_api.save_record','rehab.care_api.submit_record','rehab.care_workbench_api.save_record','rehab.care_workbench_api.submit_record','rehab.nursing_workbench_api.save_record','rehab.nursing_workbench_api.submit_record'].includes(method)){
       const {name,...values}=args;return guard({doctype:'Rehab Clinical Record',name,action:method.endsWith('.submit_record')?'submit':'save',values});
     }
@@ -59,10 +63,7 @@
     else if(method.startsWith('rehab.scheduling_api.')){
       const m=method.split('.').pop();if(m==='schedule')context={doctype:'Rehab Treatment Task',name:null,action:'schedule',values:args};
       else if(m==='change_task'&&['accept','complete'].includes(args.action)){const {name,action,...values}=args;context={doctype:'Rehab Treatment Task',name,action,values};}
-      else if(m==='transfer'){
-        const status=await request('get_status',{doctype:'Rehab Treatment Task',name:args.name,action:'transfer'});if(status.active===false)return true;
-        const r=await request('preview_transfer',{...args,request_id:crypto.randomUUID().replaceAll('-',''),confirmed:true});return reviewGroups(r.groups);
-      }else if(m==='reschedule'){const {name,...values}=args;context={doctype:'Rehab Treatment Task',name,action:m,values};}
+      else if(m==='reschedule'){const {name,...values}=args;context={doctype:'Rehab Treatment Task',name,action:m,values};}
     }else if(method==='rehab.insurance_pricing_api.create_invoice')context={doctype:'Sales Invoice',name:args.task,action:'create',values:{expected_modified:args.expected_modified}};
     if(context)return guard(context);return true;
   }

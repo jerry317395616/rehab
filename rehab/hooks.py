@@ -12,7 +12,7 @@ auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
-app_include_js=['/assets/rehab/js/insurance_action_ui.js','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=outpatient-20261103','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
+app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=transfer-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=transfer-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
 extend_doctype_class = {
     'File':['rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
@@ -57,6 +57,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Transfer Request','Rehab Transfer Decision')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Interruption Handoff','Rehab Interruption Event')},
     'Rehab Execution Draft':'rehab.insurance_sources.no_generic_query',
     'Rehab Treatment Hold':'rehab.insurance_sources.no_generic_query',
@@ -131,6 +132,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Transfer Request','Rehab Transfer Decision')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Interruption Handoff','Rehab Interruption Event')},
     'Rehab Execution Draft':'rehab.insurance_sources.no_generic_permission',
     'Rehab Treatment Hold':'rehab.insurance_sources.no_generic_permission',

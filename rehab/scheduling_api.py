@@ -55,7 +55,10 @@ def task_query(user=None):
         actor = frappe.db.escape(user)
         delegated = (f" or exists (select 1 from `tabRehab Nursing Task` nt where nt.treatment_task=`tab{TASK}`.name and nt.assigned_to={actor})"
                      if "Rehab Nurse" in frappe.get_roles(user) else "")
-        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated})")
+        from rehab.transfer_rules import reading
+        scope=reading(user)
+        pending=' or `tab'+TASK+'`.name in ('+','.join(frappe.db.escape(n) for n in scope['tasks'])+')' if scope and scope['tasks'] else ''
+        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated}{pending})")
     return " and ".join(result)
 
 
@@ -67,7 +70,10 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return False
     if not _visible_link("Patient", doc.patient, user) or not _visible_link("Company", doc.company, user):
         return False
-    return (is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by)
+    from rehab.transfer_rules import reading
+    scope=reading(user)
+    pending=bool(scope and (doc.patient,doc.company,doc.rehab_order)==(scope['patient'],scope['company'],scope['order']) and doc.name in scope['tasks'])
+    return (pending or is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by)
         or ("Rehab Nurse" in frappe.get_roles(user) and bool(frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}))))
 
 
@@ -539,24 +545,11 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None, expected_assignment_token=None):
-    prepared,reason=_prepare_transfer(name,expected_modified,assigned_to,mode,reason,therapy_team,expected_assignment_token)
-    from rehab.insurance_action_gate import batch
-    result=[]
-    with batch([doc for doc,before in prepared]):
-        for doc,before in prepared:
-            result.append(_save(doc,"transfer",before,reason))
-            from rehab.nursing_api import reset_after_replanning
-            reset_after_replanning(doc,"治疗任务已转派，须重新核对："+reason)
-    assignment = None
-    if mode == 'permanent':
-        from rehab.assignment_api import append
-        target = next(doc for doc, before in prepared if doc.name == name)
-        assignment = append(_order(target.rehab_order, lock=True), 'Set', target.starts_at,
-            expected_assignment_token, reason, assigned_to, 'Keep' if therapy_team is None else 'Fixed',
-            therapy_team or None, target.name)
-    return {"tasks": result, "scope": "permanent" if mode == 'permanent' else "existing_remaining_tasks" if mode == "remaining" else "single",
-            "assignment": assignment}
+def transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None, expected_assignment_token=None,episode=None,preview_token=None,handoff=None,request_id=None,effective_from=None,effective_to=None):
+    if not all((episode,preview_token,handoff,request_id)):
+        frappe.throw('转派已改为本人接收流程，请进入“交接与异常”选择明确疗程、预览范围并发送转派申请；接收前原责任人保留。')
+    from rehab.transfer_api import request
+    return request(name,expected_modified,assigned_to,episode,preview_token,reason,handoff,request_id,mode,therapy_team,effective_from,effective_to,expected_assignment_token)
 
 
 def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None, expected_assignment_token=None):

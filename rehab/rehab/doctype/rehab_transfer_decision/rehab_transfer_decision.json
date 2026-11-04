@@ -1,0 +1,111 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Transfer Decision",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "field_order": [
+  "transfer_request",
+  "actor",
+  "decision",
+  "reason_category",
+  "reason",
+  "suggested_at",
+  "source_digest",
+  "result_json",
+  "content_digest",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "transfer_request",
+   "label": "交接申请",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Transfer Request",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "本人操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "decision",
+   "label": "处理结果",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Accepted\nRejected\nWithdrawn",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason_category",
+   "label": "拒绝类别",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "处理说明",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "suggested_at",
+   "label": "建议可用时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原申请来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "result_json",
+   "label": "实际处理范围",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "处理内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "本次请求标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "本次请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

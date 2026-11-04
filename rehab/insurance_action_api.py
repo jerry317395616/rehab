@@ -182,6 +182,10 @@ def read(name,recompute=True):
     access();d=frappe.get_doc(TYPES['check'],checked(text,name,'本次实时医保核验回执'));v=json.loads(d.payload_json)
     if canonical(v)!=d.payload_json or digest(v)!=d.payload_digest:frappe.throw('实时医保核验原始回执摘要不一致。')
     if d.actor!=frappe.session.user:deny('本次风险预核验及确认只供实际操作人员访问。')
+    binding=(v['intent'].get('batch') or [v['intent']])[0]
+    if binding.get('transfer_request'):
+        from rehab.transfer_api import read_insurance_receipt
+        return read_insurance_receipt(d,v,recompute)
     target=authority(v);current=False
     if not recompute:return d,v,None
     try:

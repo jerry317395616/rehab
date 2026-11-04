@@ -41,6 +41,8 @@ def setup():
     ensure_precision()
     from rehab.interruption_install import ensure_indexes
     ensure_indexes()
+    from rehab.transfer_install import ensure_indexes as transfer_indexes
+    transfer_indexes()
     ensure_assessment_scoring()
     ensure_master_permissions()
     ensure_equipment_indexes()

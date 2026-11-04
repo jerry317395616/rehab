@@ -167,7 +167,10 @@ def _identity(doc):
     # Read from the database, never trust a client-supplied version/flag. After
     # a successful save a new modified value makes this action receipt stale.
     original=frappe.db.sql('select modified from `tab'+dt+'` where name=%s lock in share mode',(doc.name,)) if doc.name and not new else []
-    return plain(dict(doctype=dt,name=name,native_name=doc.name if not new else None,original_version=str(original[0][0]) if original else None,data=data))
+    value=plain(dict(doctype=dt,name=name,native_name=doc.name if not new else None,original_version=str(original[0][0]) if original else None,data=data))
+    if dt=='Rehab Treatment Task' and getattr(doc,'_rehab_transfer_request',None):
+        value.update(transfer_request=doc._rehab_transfer_request,transfer_digest=doc._rehab_transfer_digest)
+    return value
 
 
 def collect_action(doc,configuration=None):

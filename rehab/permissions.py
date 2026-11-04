@@ -4,6 +4,8 @@ ROLES = {"Rehab Manager", "Rehab Physician", "Rehab Clinical Reviewer", "Rehab T
 
 
 def validate_share(doc, method=None):
+    if doc.get('share_doctype') in ('Rehab Transfer Request','Rehab Transfer Decision'):
+        frappe.throw('转派申请及本人责任记录仅通过受控入口访问，不能额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Interruption Handoff','Rehab Interruption Event'):
         frappe.throw('中断交接及医师复核仅按原任务、医嘱和当前参与范围读取，不支持额外共享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Treatment Execution','Rehab Execution Observation','Rehab Execution Draft'):
@@ -114,6 +116,9 @@ def _access_condition(user, table):
     if "Rehab Therapist" in roles:
         task_access = (f" or exists (select 1 from `tabRehab Treatment Task` rt "
                        f"where rt.rehab_order={table}.name and rt.assigned_to={escaped})")
+        from rehab.transfer_rules import reading
+        scope=reading(user)
+        if scope:task_access+=f" or {table}.name={frappe.db.escape(scope['order'])}"
     if "Rehab Nurse" in roles:
         task_access += (f" or exists (select 1 from `tabRehab Nursing Task` nt "
                         f"where nt.rehab_order={table}.name and nt.assigned_to={escaped})")
@@ -151,6 +156,9 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
     ):
         return True
     if "Rehab Therapist" in roles and action in ("read", "select", "print", "report"):
+        from rehab.transfer_rules import reading
+        scope=reading(user)
+        if scope and (doc.name,doc.patient,doc.company)==(scope['order'],scope['patient'],scope['company']):return True
         if frappe.db.exists("Rehab Treatment Task", {"rehab_order": doc.name, "assigned_to": user}):return True
     if "Rehab Nurse" in roles and action in ("read", "select", "print", "report"):
         return bool(frappe.db.exists("Rehab Nursing Task", {"rehab_order": doc.name, "assigned_to": user}))

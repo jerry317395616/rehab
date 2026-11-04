@@ -16,6 +16,7 @@
  function openTask(kind,row){clear();if(kind==='reviews')frappe.set_route('Form','Rehab Order',row.name);
   else if(kind==='assessments'){frappe.route_options={patient:row.patient,task:row.name};frappe.set_route('rehab-assessments');}
   else if(kind==='nursing')frappe.set_route('rehab-nursing','nursing-task',row.name);
+  else if(kind==='transfers')frappe.set_route('rehab-handoffs',row.name,'transfer-receive');
   else if(kind==='followups')frappe.set_route('rehab-followups','task',row.name);
   else frappe.set_route('rehab-schedule',row.name);}
  function render(data,alerts,messages,screening,outpatient){body.replaceChildren();const box=el('section','','rt-section');box.append(el('h3','我的待处理预警 · '+(alerts?alerts.count:'暂不可用')),
@@ -32,17 +33,17 @@
   if(messages?.applicable!==false){const section=el('section','','rt-section');section.append(el('h3','近24小时本人收到的患者留言 · '+(messages?messages.count:'暂不可用')),el('p','来信数量不是未读数量；请进入完整对话核对。','rt-muted'));
    if(messages){for(const row of messages.messages){const item=el('article','','rt-item');item.append(el('strong',row.patient_name||'患者姓名不可用'),el('p',`${row.company} · ${row.sent_at}`,'rt-muted'),button('查看团队留言',()=>{clear();frappe.route_options={...(frappe.route_options||{}),rehab_patient_company:row.company};frappe.set_route('rehab-patient-services','thread',row.access);}));section.append(item);}if(!messages.messages.length)section.append(el('p','近期没有本人收到的患者留言。','rt-muted'));if(messages.has_more)section.append(el('p','仅显示最近5条，请进入患者服务查看完整记录。','rt-muted'));}else section.append(el('p','暂时无法读取本人患者留言，请核对网络和权限。','rt-error'));body.append(section);}
   if(!data){body.append(el('p','暂时无法读取本人任务，请核对网络和权限。','rt-error'));summary.textContent='部分信息暂不可用';dock.textContent='任务与预警 · 待刷新';return;}
-  for(const [kind,title] of [['reviews','我的临床确认'],['assessments','我的评估'],['treatments','我的治疗'],['nursing','我的护理'],['followups','我的随访']]){
+  for(const [kind,title] of [['transfers','我的转派交接'],['reviews','我的临床确认'],['assessments','我的评估'],['treatments','我的治疗'],['nursing','我的护理'],['followups','我的随访']]){
    const section=el('section','','rt-section'),group=data[kind];if(!group||group.applicable===false)continue;section.append(el('h3',title+' · '+(group.available?group.count:'不可用')));
    if(!group.available)section.append(el('p',group.reason||'当前无法读取此类任务。','rt-muted'));
    for(const row of group.rows){const item=el('article','','rt-item');item.append(el('strong',row.patient_name||'患者姓名不可用'),
-     el('p',kind==='reviews'?`${row.therapy_type} · 提交 ${row.submitted_at||'时间不可用'} · 待临床确认`:kind==='followups'?`${row.node_label} · 随访日期 ${row.due_on} · ${row.source_valid?'待随访':'出院来源待核对'}`:kind==='assessments'?`${labels[row.stage]||row.stage} · 到期 ${row.due_date} · ${labels[row.status]||row.status}`:kind==='nursing'?`${row.therapy_type} · ${row.due_at} · ${labels[row.status]||row.status} · ${row.requires_execution?'需实际护理':'仅需核对'}`:`${row.therapy_type} · ${row.starts_at} · ${labels[row.status]||row.status}`,'rt-muted'),
+     el('p',kind==='transfers'?`${row.handoff_status==='Rejected'?'接收人已拒绝，待跟进':'待本人接收或跟进'} · ${row.from_name} → ${row.receiver_name}`:kind==='reviews'?`${row.therapy_type} · 提交 ${row.submitted_at||'时间不可用'} · 待临床确认`:kind==='followups'?`${row.node_label} · 随访日期 ${row.due_on} · ${row.source_valid?'待随访':'出院来源待核对'}`:kind==='assessments'?`${labels[row.stage]||row.stage} · 到期 ${row.due_date} · ${labels[row.status]||row.status}`:kind==='nursing'?`${row.therapy_type} · ${row.due_at} · ${labels[row.status]||row.status} · ${row.requires_execution?'需实际护理':'仅需核对'}`:`${row.therapy_type} · ${row.starts_at} · ${labels[row.status]||row.status}`,'rt-muted'),
      button('打开任务',()=>openTask(kind,row)));section.append(item);}
    if(group.available&&!group.rows.length)section.append(el('p','当前没有待处理任务。','rt-muted'));
    if(group.has_more)section.append(el('p','仅显示前 12 项，请打开对应工作台查看完整任务。','rt-muted'));
    body.append(section);
   }
-  const groups=[data.reviews,data.assessments,data.treatments,data.nursing,data.followups].filter(x=>x&&x.applicable!==false),unknown=groups.some(x=>!x.available),total=groups.reduce((a,x)=>a+(x.count||0),0);
+  const groups=[data.transfers,data.reviews,data.assessments,data.treatments,data.nursing,data.followups].filter(x=>x&&x.applicable!==false),unknown=groups.some(x=>!x.available),total=groups.reduce((a,x)=>a+(x.count||0),0);
   summary.textContent=`本人待处理任务 ${total} 项${unknown?'（部分不可用）':''} · ${data.as_of} · ${data.timezone}`;
   dock.textContent=`任务 ${unknown?'—':total} · 预警 ${alerts?alerts.count:'—'} · 筛查 ${screening?screening.count:'—'}${messages?.applicable===false?'':` · 近24小时来信 ${messages?messages.count:'—'}`}`;
  }
