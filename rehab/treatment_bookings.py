@@ -30,10 +30,14 @@ def append(task,action,previous=None,source=None):
  return save(frappe.get_doc(dict(doctype=BOOKING,treatment_task=task.name,patient=task.patient,company=task.company,rehab_order=task.rehab_order,previous_booking=previous.name if previous else None,
   action=action,actor=frappe.session.user,recorded_at=now_datetime(),source_json=canonical(value),source_digest=digest(value),booking_key=key,predecessor_key=digest([task.name,previous.name if previous else 'root']))))
 
-def record(task,action):
+def record(task,action,reason=''):
  if action not in ('schedule','reschedule','transfer','cancel','complete','not_completed') or not frappe.db.table_exists(BOOKING):return
  rows=history(task,True);prior=rows[-1] if rows else None;old=task.get_doc_before_save()
  if old and not prior:prior=append(task,'Adopted',source=old)
  if old and prior and json.loads(prior.source_json)!=freeze(old,PLAN):frappe.throw('当前任务与预约版本不一致，请核对历史后再处理。')
- return append(task,{'schedule':'Scheduled','reschedule':'Rescheduled','transfer':'Transferred','cancel':'Cancelled','complete':'Completed','not_completed':'NotCompleted'}[action],prior)
+ result=append(task,{'schedule':'Scheduled','reschedule':'Rescheduled','transfer':'Transferred','cancel':'Cancelled','complete':'Completed','not_completed':'NotCompleted'}[action],prior)
+ if action in ('reschedule','transfer','cancel'):
+  from rehab.schedule_change_api import invalidate
+  invalidate(task,'预约'+{'reschedule':'改约','transfer':'责任转派','cancel':'取消'}[action]+'，旧签到及到诊凭据留痕终止：'+reason[:500])
+ return result
 

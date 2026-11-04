@@ -146,7 +146,7 @@ def _save(doc, action, before=None, reason=""):
             "reason": reason, "before_snapshot": json.dumps(before or {}, ensure_ascii=False),
             "after_snapshot": json.dumps(_snapshot(doc), ensure_ascii=False)}).insert(ignore_permissions=True)
         from rehab.treatment_bookings import record
-        record(doc,action)
+        record(doc,action,reason)
     return _public(doc)
 
 
