@@ -10,6 +10,7 @@ from rehab.knowledge_permissions import staff
 from rehab.protocol_api import request_key
 from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
+from rehab.transfer_writes import receipt_write
 from rehab.interruption_rules import required_text
 from rehab.transfer_rules import REQUEST,DECISION,TASK_FIELDS,ORDER_FIELDS,task_snapshot,frozen,validate_scope,source_matches,source_scope,request_digest,decision_digest,operation,canonical,digest
 
@@ -154,7 +155,7 @@ def preview(name,expected_modified,assigned_to,episode,mode='single',therapy_tea
     return preview_result(task,docs,order,value)
 @frappe.whitelist(methods=['POST'])
 @atomic
-@controlled_write
+@receipt_write
 def request(name,expected_modified,assigned_to,episode,preview_token,reason,handoff,request_id,mode='single',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None):
     if not staff():deny()
     reason=text(reason,'转派原因',2000);handoff=text(handoff,'交接内容')
@@ -216,7 +217,7 @@ def previous_decision(r,key,payload):
     return None
 @frappe.whitelist(methods=['POST'])
 @atomic
-@controlled_write
+@receipt_write
 def accept(name,expected_digest,acknowledged,request_id):
     r,s,_=read(name);scheduling._order(r.rehab_order,lock=True) if frappe.session.user!=r.receiver else frappe.get_doc('Rehab Order',r.rehab_order,for_update=True)
     if frappe.session.user!=r.receiver or acknowledged not in (1,True,'1'):deny()
@@ -239,7 +240,7 @@ def accept(name,expected_digest,acknowledged,request_id):
     notify(r);return receipt(r,d)
 @frappe.whitelist(methods=['POST'])
 @atomic
-@controlled_write
+@receipt_write
 def reject(name,expected_digest,reason_category,reason,request_id,suggested_at=None):
     r,s,_=read(name);frappe.get_doc('Rehab Order',r.rehab_order,for_update=True)
     if frappe.session.user!=r.receiver or 'Rehab Therapist' not in frappe.get_roles():deny()
@@ -254,7 +255,7 @@ def reject(name,expected_digest,reason_category,reason,request_id,suggested_at=N
     notify(r);return receipt(r,d)
 @frappe.whitelist(methods=['POST'])
 @atomic
-@controlled_write
+@receipt_write
 def withdraw(name,expected_digest,reason,request_id):
     r,s,task=read(name);frappe.get_doc('Rehab Order',r.rehab_order,for_update=True)
     if not can_withdraw(r,task):deny()
@@ -361,8 +362,31 @@ def recover_decision(name,action,request_id):
     if action not in ('accept','reject','withdraw'):frappe.throw('处理操作无效。')
     r,s,_=read(name)
     key=request_key('transfer-'+action,request_id);d=decision(r)
-    if not d or d.actor!=frappe.session.user or d.request_key!=key:return dict(found=False)
+    if not d:return dict(found=False)
+    if d.actor!=frappe.session.user or d.request_key!=key:return dict(found=False,terminal=True,**receipt(r,d,False))
     return dict(found=True,**receipt(r,d,True))
+
+def recorded_result(action,args):
+    """Read-only recovery after rollback; never replay a clinical mutation."""
+    if not staff():deny()
+    if action=='request':
+        key=request_key('transfer-request',args['request_id'])
+        name=frappe.db.get_value(REQUEST,{'request_key':key},'name')
+        if not name:return None
+        payload=dict(name=args['name'],expected_modified=str(get_datetime(args['expected_modified'])),assigned_to=args['assigned_to'],episode=args['episode'],preview_token=args['preview_token'],reason=text(args['reason'],'转派原因',2000),handoff=text(args['handoff'],'交接内容'),mode=args['mode'],therapy_team=args['therapy_team'],effective_from=str(get_datetime(args['effective_from'])) if args['effective_from'] else None,effective_to=str(get_datetime(args['effective_to'])) if args['effective_to'] else None,expected_assignment_token=args['expected_assignment_token'])
+        r,s,_=read(name)
+        if r.request_digest!=digest(payload):frappe.throw('原请求编号已有不同内容，请查询原交接，不能覆盖。')
+        return receipt(r,decision(r),True)
+    r,s,_=read(args['name']);d=decision(r)
+    if not d:return None
+    key=request_key('transfer-'+action,args['request_id'])
+    if action=='accept':payload=[args['name'],args['expected_digest'],'Accepted',args['acknowledged'] in (1,True,'1')]
+    elif action=='reject':payload=[args['name'],args['expected_digest'],text(args['reason_category'],'拒绝原因类别',140),text(args['reason'],'拒绝原因及冲突说明',2000),str(get_datetime(args['suggested_at'])) if args['suggested_at'] else None]
+    elif action=='withdraw':payload=[args['name'],args['expected_digest'],text(args['reason'],'撤回原因',2000)]
+    else:return None
+    if d.actor!=frappe.session.user or d.request_key!=key:return None
+    if d.request_digest!=digest(payload):frappe.throw('原请求编号已有不同处理内容，请查询原结果。')
+    return receipt(r,d,True)
 
 def inbox():
     try:

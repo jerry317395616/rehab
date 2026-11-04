@@ -76,7 +76,7 @@
   requestValues(){const v=this.values(),t=this.data.task,future=this.mode==='transfer-future';return{name:t.name,expected_modified:t.modified,assigned_to:v.receiver,episode:v.episode,mode:future?v.mode:'single',...(future?{effective_from:v.effective_from,effective_to:v.effective_to||null}:{}),...(future&&v.mode==='permanent'?{expected_assignment_token:this.data.assignment.token}:{})};}
   async previewScope(){
    if(this.busy||this.pending)return null;const args=this.requestValues();if(!args.assigned_to||!args.episode){this.note('请选择明确关联疗程和接收治疗师。',true);return null;}
-   this.setBusy(true);try{const p=await this.call('preview',args);this.preview={args:JSON.stringify(args),data:p};this.conditions.body.replaceChildren();this.conditions.body.append(this.U.pairs([['项目资质与班次','本次范围核对通过；接收时重新核验'],['患者授权','当前接收人核对通过'],['时间与资源','本次逐条核对通过'],['原任务责任','接收人确认前持续保留']]));this.conditions.body.append(this.table(['任务','开始时间','结束时间','状态'],p.tasks.map(t=>[t.name,t.starts_at,t.ends_at,'待接收后生效'])));return p;}
+   this.setBusy(true);try{const p=await this.call('preview',args);this.preview={args:JSON.stringify(args),data:p};this.conditions.body.replaceChildren();this.conditions.body.append(this.U.pairs([['项目资质与班次','本次范围核对通过；接收时重新核验'],['患者资料授权','当前资料访问范围核对通过'],['时间与资源','本次逐条核对通过'],['原任务责任','接收人确认前持续保留']]));this.conditions.body.append(this.table(['任务','开始时间','结束时间','状态'],p.tasks.map(t=>[t.name,t.starts_at,t.ends_at,'待接收后生效'])));this.conditions.body.append(this.U.notice('交接确认与执行前身份、风险、医嘱及签章核验分别记录。'));return p;}
    catch(e){this.preview=null;this.note(this.C.errorMessage(e),true);return null;}finally{this.setBusy(false);}
   }
   async submitRequest(){
@@ -120,15 +120,15 @@
    if(this.busy||!this.pending)return;const p=this.pending,version=this.seq;this.setBusy(true);let phase='preflight';
    try{
     if(p.method==='accept'&&window.RehabInsuranceAction)await window.RehabInsuranceAction.guardMethod('rehab.transfer_api.accept',p.args);
-    phase='write';const response=await frappe.call({method:'rehab.transfer_api.'+p.method,args:p.args,type:'POST',silent:true});if(response.exc||!response.message)throw Error('服务器回执待核对，请查询原结果。');if(version!==this.seq)return;await this.saved(response.message);
-   }catch(e){if(version===this.seq){this.note(this.C.errorMessage(e),true);if(phase==='preflight'||e?.exc_type||e?.responseJSON?.exc_type)this.pending=null;this.renderPending();}}
+    phase='write';p.sent=true;const response=await frappe.call({method:'rehab.transfer_api.'+p.method,args:p.args,type:'POST',silent:true});if(response.exc||!response.message)throw Error('服务器回执待核对，请查询原结果。');if(version!==this.seq)return;await this.saved(response.message);
+   }catch(e){if(version===this.seq){this.note(this.C.errorMessage(e),true);const keep=e?.rehab_keep_request||e?.responseJSON?.rehab_keep_request||phase==='preflight'&&p.sent;if(!keep&&(phase==='preflight'||e?.exc_type||e?.responseJSON?.exc_type))this.pending=null;this.renderPending();}}
    finally{if(version===this.seq)this.setBusy(false);}
   }
   async saved(result){this.pending=null;this.memory.delete(this.name+':'+this.mode);this.baseline=this.capture();this.closeSheet();frappe.set_route('rehab-handoffs',result.request,result.status==='Pending'?'transfer-receive':'transfer-result');}
   renderPending(){
    const parent=this.sheet?.message||this.message;parent.querySelector('.rv-transfer-recovery')?.remove();if(!this.pending)return;const p=this.pending,box=this.U.E('div','rv-transfer-recovery');box.append(this.U.notice('该请求回执尚待核对，继续使用原请求编号，避免重复交接。'),this.U.button('查询原转派结果',()=>this.recover()),this.U.button('重试原请求',()=>this.sendPending()));parent.append(box);
   }
-  async recover(){if(this.busy||!this.pending)return;const p=this.pending;this.setBusy(true);try{const r=await this.call(p.method==='request'?'recover_request':'recover_decision',p.method==='request'?{request_id:p.args.request_id}:{name:p.args.name,action:p.method,request_id:p.args.request_id});if(r.found)await this.saved(r);else this.note('尚未查到原请求结果，可使用相同编号重试；原输入继续保留。');}catch(e){this.note(this.C.errorMessage(e),true);}finally{this.setBusy(false);this.renderPending();}}
+  async recover(){if(this.busy||!this.pending)return;const p=this.pending;this.setBusy(true);try{const r=await this.call(p.method==='request'?'recover_request':'recover_decision',p.method==='request'?{request_id:p.args.request_id}:{name:p.args.name,action:p.method,request_id:p.args.request_id});if(r.found||r.terminal)await this.saved(r);else this.note('尚未查到原请求结果，可使用相同编号重试；原输入继续保留。');}catch(e){this.note(this.C.errorMessage(e),true);}finally{this.setBusy(false);this.renderPending();}}
   leave(go){
    if(this.busy)return;if(!this.dirty()&&!this.pending){this.closeSheet();go();return;}
    const d=this.U.dialog('当前交接尚未提交',{drawer:false});d.body.append(this.U.notice(this.pending?'原请求回执待核对，请保留本页后继续查询同一结果。':'可以保留当前输入后返回，或放弃尚未提交的内容。'));
