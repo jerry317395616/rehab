@@ -1,5 +1,6 @@
 """Explicit impact confirmation. No execution, signature, charge or external delivery."""
 import json
+from datetime import timedelta
 from functools import wraps
 import frappe
 from frappe.utils import now_datetime,get_datetime,get_system_timezone
@@ -147,11 +148,13 @@ def safe_receipt(fn):
   from inspect import signature
   own=not frappe.db.transaction_writes
   try:return fn(*a,**kw)
-  except (QueryDeadlockError,QueryTimeoutError):
+  except (QueryDeadlockError,QueryTimeoutError,frappe.TimestampMismatchError) as error:
+   if not own and isinstance(error,frappe.TimestampMismatchError):raise
    frappe.db.rollback()
    if own:
     args=signature(fn).bind(*a,**kw);args.apply_defaults();args=dict(args.arguments);rid=args.pop('request_id');v=values(**{k:args[k] for k in ('action','name','expected_modified','episode','starts_at','ends_at','room','equipment','therapy_team','next_step','followup_of')});p=request_payload(v,args['preview_token'],args['reason'],args['notice_text'],args['acknowledged'],args['targets_confirmed']);r=recover_payload(request_key('schedule-change',rid),p)
     if r:return r
+   if isinstance(error,frappe.TimestampMismatchError):raise
    frappe.local.response['rehab_keep_request']=True;frappe.throw('预约来源正在更新，本次整笔回滚。请查询原结果或使用同一请求编号重试。')
  return wrapper
 
@@ -218,7 +221,7 @@ def get_queue(page=1,patient=None):
 def inbox():
  if not T.staff():return dict(applicable=False,available=True,rows=[],count=0)
  if not frappe.db.table_exists(NOTICE):return dict(applicable=True,available=False,rows=[],count=0)
- rows=frappe.db.sql(f'select schedule_change from `tab{NOTICE}` where recipient=%s and queued_at>=%s order by creation desc,name desc limit 1001',(frappe.session.user,now_datetime()-__import__('datetime').timedelta(days=7)),as_dict=True)
+ rows=frappe.db.sql(f'select schedule_change from `tab{NOTICE}` where recipient=%s and queued_at>=%s order by creation desc,name desc limit 1001',(frappe.session.user,now_datetime()-timedelta(days=7)),as_dict=True)
  if len(rows)>1000:return dict(applicable=True,available=False,rows=[],count=0,reason='预约通知较多，请到交接与异常核对。')
  result=[]
  for row in rows:
