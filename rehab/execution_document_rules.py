@@ -11,6 +11,21 @@ EXECUTION_FIELDS = ('name', 'treatment_task', 'patient', 'company', 'rehab_order
     'amount', 'unit', 'result', 'reaction')
 
 
+def binding_state(active_count, legacy, chosen, document):
+    """Absence, denied access and stale content are different read outcomes."""
+    if active_count > 1 or active_count and legacy:
+        return 'Ambiguous'
+    if legacy:
+        return 'Legacy'
+    if chosen and not document:
+        return 'Restricted'
+    if document:
+        if not document.get('fresh'):
+            return 'Stale'
+        return document.get('status') or 'Restricted'
+    return 'Missing'
+
+
 def execution_source(task, run, observations, now):
     period = run_period(task, run, now)
     if period['open'] or period['interrupted']:

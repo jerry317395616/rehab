@@ -7,7 +7,7 @@ import types
 import unittest
 from unittest.mock import patch
 
-from rehab.execution_document_rules import execution_source, capture_rows
+from rehab.execution_document_rules import execution_source, capture_rows, binding_state
 from rehab.execution_rules import SCHEMA
 from rehab.onsite_rules import digest, canonical
 
@@ -30,6 +30,16 @@ def fixture():
 
 
 class ExecutionDocumentTests(unittest.TestCase):
+    def test_missing_restricted_stale_and_conflicting_binding_outcomes_are_distinct(self):
+        self.assertEqual(binding_state(0, False, False, None), 'Missing')
+        self.assertEqual(binding_state(1, False, True, None), 'Restricted')
+        self.assertEqual(binding_state(1, False, True, {'fresh':False,'status':'Open'}), 'Stale')
+        self.assertEqual(binding_state(2, False, True, {'fresh':True,'status':'Open'}), 'Ambiguous')
+        self.assertEqual(binding_state(1, True, True, {'fresh':True,'status':'Open'}), 'Ambiguous')
+        self.assertEqual(binding_state(0, True, False, None), 'Legacy')
+        for status in ('Open','Collected','Declined','Withdrawn','Cancelled'):
+            self.assertEqual(binding_state(1, False, True, {'fresh':True,'status':status}), status)
+
     def test_source_before_native_completion_keeps_actual_overrun_and_no_private_snapshot(self):
         task, run, observations, now = fixture()
         value = execution_source(task, run, observations, now)

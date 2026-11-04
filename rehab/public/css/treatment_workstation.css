@@ -6,3 +6,7 @@
 .rv-treatment-workstation .rv-ws-identity{position:sticky;top:48px;z-index:10}.rv-treatment-workstation .rv-field{scroll-margin-top:198px}@media(max-width:720px){.rv-treatment-workstation .rv-field{scroll-margin-top:308px}}
 
 .rv-treatment-workstation .rv-ws-document{width:68%;max-width:900px;margin:0 auto;padding:28px;border:1px solid var(--rv-line);box-shadow:0 3px 12px #193b6410;overflow-wrap:anywhere}.rv-ws-document h3,.rv-ws-document>p:first-child{text-align:center;margin-bottom:24px}.rv-ws-document p{line-height:1.9;margin:18px 0}.rv-ws-document .rv-ws-preserve{white-space:pre-wrap}@media(max-width:720px){.rv-treatment-workstation .rv-ws-document{width:100%;padding:18px}.rv-treatment-workstation .rv-table-wrap{max-width:100%;overflow:auto}}
+
+.rv-execution-recovery-links .rv-card-head{flex-wrap:wrap}.rv-execution-recovery-links .rv-table{table-layout:fixed}.rv-execution-recovery-links .rv-table td{overflow-wrap:anywhere;white-space:normal}.rv-execution-recovery-links .rv-table th{white-space:normal}.rv-recovery-parties{margin:18px 0;padding-top:18px;border-top:1px solid var(--rv-line)}.rv-recovery-parties h4{font-size:14px;color:#345571;margin-bottom:16px}.rv-execution-recovery-links .rv-notice{margin-top:14px}
+
+@media(max-width:720px){.rv-execution-recovery-links .rv-table{min-width:680px}}

@@ -5,7 +5,7 @@ from rehab.execution_rules import RUN
 from rehab.execution_api import _read
 from rehab.consent_sources import source, filtered_read
 from rehab.consent_rules import CASE, SIGNATURE, PARTIES
-from rehab.execution_document_rules import capture_rows
+from rehab.execution_document_rules import capture_rows, binding_state
 from rehab.protocol_permissions import fields_allowed
 
 
@@ -106,13 +106,14 @@ def get_state(name):
     bills = local_bills(task, records)
     legacy = frappe.db.exists(CASE, {'source_doctype': 'Rehab Treatment Task', 'source_name': task.name,
         'status': ['in', ['Open', 'Collected']]})
+    binding_status = binding_state(len(active), bool(legacy), bool(chosen), current)
     can_create = bool(not active and not legacy and can_issue(RUN, run))
     reason = ('本次执行存在多份在用文书，请到文书中心核对。' if len(active) > 1 else
         '原任务已有旧版待签文书，请到文书中心核对，不能重复发出。' if legacy else
         '原文书需要独立权限或来源核对。' if chosen and not current else
         '文书来源或本人授权已变化，请核对原版本。' if current and not current['fresh'] else
         'CA服务尚未接入；本人采集保持未验证，不能作为已签文书或收费依据。')
-    return dict(source=snapshot, actor_name=staff_name(run.actor), document=current,
+    return dict(source=snapshot, actor_name=staff_name(run.actor), document=current, binding_status=binding_status,
         can_create=can_create, can_result=False, reason=reason,
         native_records=records, local_bills=bills,
         archive=dict(status='Unverified', label='尚无可核对的归档回执', receipt=None),

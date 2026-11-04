@@ -56,7 +56,7 @@
       else await this.load();
     }
     async load() {
-      this.editor?.detach();this.editor=null;
+      this.editor?.detach();this.editor=null;this.signing=null;
       const own = ++this.seq, U = this.U; this.mode = 'queue'; this.detailData = null; this.claimNote = null;
       this.title.textContent = '我的治疗任务工作区'; this.queue.hidden = false; this.detail.hidden = true; this.message.replaceChildren(); this.actions.replaceChildren();
       this.root.setAttribute('aria-busy', 'true'); this.results.body.replaceChildren(U.notice('正在读取当前授权治疗任务…'));
@@ -113,7 +113,7 @@
       if (this.returnToList) this.actions.append(U.button('返回患者列表', () => frappe.set_route('rehab-patient-list')));
     }
     async open(name, mode) {
-      this.editor?.detach();this.editor=null;
+      this.editor?.detach();this.editor=null;this.signing=null;
       this.executionUncertain=null;
       const own = ++this.seq, U = this.U; this.mode = mode; this.currentTask = name; this.detailData = null; this.queue.hidden = true; this.detail.hidden = false;
       this.message.replaceChildren(); this.actions.replaceChildren(); this.root.setAttribute('aria-busy', 'true'); this.detail.replaceChildren(U.notice('正在核对患者、就诊与任务来源…'));
@@ -129,9 +129,9 @@
           try{data.execution_state=await this.C.api('rehab.execution_api.get_execution',{name});const run=data.execution_state.execution;if(run){data.episode=run.episode;if(data.execution_state.draft?.status==='Prepared')this.mode='recovery';else if(run.status!=='Running'&&['end','interrupt'].includes(mode))this.mode=run.status==='Ended'?'signing':'recorded';else if(!['end','interrupt','recorded','recovery','signing','completion'].includes(mode))this.mode=run.status==='Running'?'running':run.status==='Ended'?'signing':'recorded';}}
           catch(error){data.execution_state={reason:this.C.errorMessage(error)};}
         }
-        if(data.execution_state?.execution?.status==='Ended'&&['signing','completion'].includes(this.mode)){
+        if(data.execution_state?.execution?.status==='Ended'&&['signing','completion','recovery'].includes(this.mode)){
           try{data.execution_document_state=await this.C.api('rehab.execution_document_api.get_state',{name});if(this.mode==='completion'&&!data.execution_document_state.can_result)this.mode='signing';}
-          catch(error){data.execution_document_state={reason:this.C.errorMessage(error)};this.mode='signing';}
+          catch(error){data.execution_document_state={reason:this.C.errorMessage(error)};if(this.mode!=='recovery')this.mode='signing';}
         }
         if (own !== this.seq) return; this.detailData = data; this.selected = name; this.onsiteDirty = false; this.pendingOnsite = null; this.renderDetail();
       } catch (error) { if (own === this.seq) { this.detail.replaceChildren(U.notice(this.C.errorMessage(error), true)); this.actions.append(U.button('返回任务', () => this.back())); } }

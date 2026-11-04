@@ -83,7 +83,7 @@
       const a=this.app.actions;a.replaceChildren();
       if(this.pending){a.append(this.button('查询原请求',()=>this.recover(),true));return;}
       if(this.state.can_record&&this.run.status==='Running')a.append(this.button(this.errors.length?'修正后提交':this.kind==='Interrupt'?'确认中断并保留执行':'提交执行记录',()=>this.submit(),true),this.button('保存草稿',()=>this.save()),this.button('返回过程',()=>this.leave('running')));
-      else a.append(this.button('打开原执行记录',()=>this.app.open(this.data.task.name,'recorded'),true));
+      else a.append(this.button('打开原执行记录',()=>this.openOriginal(),true));
     }
     async save(after=null){
       if(this.busy||this.pending)return false;
@@ -134,6 +134,52 @@
       this.pending=null;this.app.onsiteDirty=false;this.baseline=this.read();this.memory.delete(this.key);this.setBusy(false);await this.app.open(this.data.task.name,this.kind==='Interrupt'?'recorded':'signing');
       this.app.message.replaceChildren(this.U.notice(value.recovered?'已找到原执行保存结果，未重复登记。':'本次实际执行已保存；临床文书、本人签署、患者确认与费用分别核对。'));
     }
+    openOriginal(){return this.app.open(this.data.task.name,this.run.status==='Ended'?'signing':'recorded');}
+    validateBindings(value){
+      const source=value?.source,run=this.run;
+      if(!source||source.name!==run.name||source.treatment_task!==this.data.task.name||!source.execution||source.execution.name!==run.name||source.execution.treatment_task!==this.data.task.name)throw Error('关联数据与本次原执行不一致，请重新核对。');
+      for(const key of ['patient','company','rehab_order','episode','encounter_key'])if(!run[key]||source[key]!==run[key]||source.execution[key]!==run[key])throw Error('关联数据与原患者、就诊、疗程或医嘱不一致，已停止展示。');
+      const clock=x=>String(x||'').replace('T',' ').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+      for(const key of ['actual_start','actual_end'])if(!run[key]||clock(source.execution[key])!==clock(run[key]))throw Error('原执行时间已变化，请重新载入原执行后核对。');
+      if(value.document){const original=value.document.source;if(!value.document.name||!original||original.name!==run.name||original.treatment_task!==this.data.task.name||['patient','company','rehab_order','episode','encounter_key'].some(k=>original[k]!==run[k]))throw Error('关联文书不属于原患者、就诊、疗程及执行，已停止展示。');}
+      return value;
+    }
+    async refreshBindings(){
+      if(this.bindingsLoading||this.run.status!=='Ended')return;
+      const runName=this.run.name,seq=(this.bindingSeq||0)+1;this.bindingSeq=seq;this.bindingsLoading=true;this.bindingValue=null;this.bindingError='';this.data.execution_document_state=null;this.renderLinks();
+      try{
+        const value=await this.app.C.api('rehab.execution_document_api.get_state',{name:this.data.task.name});
+        if(!this.active()||this.run.name!==runName||this.bindingSeq!==seq)return;
+        this.bindingValue=this.validateBindings(value);this.data.execution_document_state=this.bindingValue;
+      }catch(error){if(this.active()&&this.bindingSeq===seq)this.bindingError=this.app.C.errorMessage(error)+' 原执行保存结果保持不变，关联信息尚未核对。';}
+      finally{if(this.active()&&this.bindingSeq===seq){this.bindingsLoading=false;this.renderLinks();}}
+    }
+    renderLinks(){
+      const U=this.U,E=U.E,run=this.run;
+      if(!this.links){this.links=U.card('关联去重结果');this.links.root.classList.add('rv-execution-recovery-links');this.card.root.parentElement.parentElement.append(this.links.root);this.refreshLinks=this.button('重新核对关联',()=>this.refreshBindings());this.links.head.append(this.refreshLinks);}
+      this.refreshLinks.disabled=!!this.bindingsLoading||run.status!=='Ended';this.links.root.setAttribute('aria-busy',String(!!this.bindingsLoading));this.links.body.replaceChildren();
+      const value=this.bindingValue,doc=value?.document,labels={Missing:'尚未绑定固定待签文书',Restricted:'文书需独立权限核对',Stale:'来源或授权已变化',Ambiguous:'多份关联，需核对',Legacy:'原任务旧版文书需核对',Open:'待各方本人采集',Collected:'已收齐采集，未验签',Declined:'已拒绝',Withdrawn:'已撤回',Cancelled:'已关闭'};
+      const readLabel=this.bindingsLoading?'正在读取原关联':this.bindingError?'关联读取未完成':run.status==='Interrupted'?'中断事实另按异常交接处理':'关联信息尚未读取';
+      const bills=value?.local_bills||[],records=value?.native_records||[],request=this.receiptRequest||'';
+      const rows=[
+        ['临床执行',run.name,({Running:'进行中',Ended:'实际结束已登记',Interrupted:'已中断'})[run.status]||'待核对','沿用原执行流水，不新建治疗'],
+        ['签署文书',doc?doc.name+' · 模板 V'+doc.version:'未取得可调阅文书标识',value?labels[value.binding_status]||'原文书状态待核对':readLabel,doc?'继续原固定版本；采集与验签分别核对':'从原执行继续核对文书，不自动发出第二份'],
+        ['收费请求',bills.length?'本地原单：'+bills.map(b=>b.name).join('、'):'未取得可调阅收费请求标识',value?bills.length?'已找到本地单据；HIS回执未核对':value.fee?.label||'费用结果待独立核对':readLabel,'本地收费单不等于 HIS 回执；不重建或重复发送收费'],
+        ['请求回执',request||'原记录未提供请求标识',this.recoverySaved?'原请求保存结果已核对':this.recoveryResult?.status==='Conflict'?'此请求与已保存结果不符':'原请求尚未核对','保留原请求标识；只读查询不会再次提交结束']
+      ];
+      const wrap=E('div','rv-table-wrap'),table=E('table','rv-table'),head=E('thead'),tr=E('tr'),body=E('tbody');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','关联结果表，可左右滚动');
+      for(const label of ['对象','标识','现状','说明'])tr.append(E('th','',label));head.append(tr);table.append(head,body);
+      for(const values of rows){const row=E('tr');for(const text of values)row.append(E('td','',text));body.append(row);}wrap.append(table);this.links.body.append(wrap);
+      if(this.bindingError)this.links.body.append(U.notice(this.bindingError,true));
+      if(value){
+        if(value.reason)this.links.body.append(U.notice(value.reason));
+        if(doc?.parties?.length){const parties=E('section','rv-recovery-parties');parties.append(E('h4','','原文书的本人采集状态'),U.pairs(doc.parties.map(p=>[p.role+' · '+p.name,p.status+' · '+p.method+(p.captured_at?' · '+p.captured_at:'')])));this.links.body.append(parties);}
+        if(doc?.can_open)this.links.body.append(this.button('打开关联原文书',()=>frappe.set_route('rehab-consents','case',doc.name)));
+        if(records.length)this.links.body.append(U.pairs([['可调阅原生治疗记录',records.map(r=>r.name+' · '+r.status).join('；')]]));
+        if(bills.length)this.links.body.append(U.pairs([['可调阅本地收费单',bills.map(b=>b.name+' · '+({0:'草稿',1:'已提交本地单',2:'已取消本地单'}[b.docstatus]||'待核对')+' · '+b.status).join('；')]]));
+        this.links.body.append(U.pairs([['归档回执',value.archive?.label||'尚无可核对的归档回执'],['HIS 收费回执',value.fee?.his_receipt?'须到计费工作台核对原回执':'尚无已核对回执，不推断成功或失败']]));
+      }
+    }
     renderRecovery(result=null){
       this.recoveryResult=result;
       const U=this.U,E=U.E;this.app.mode='recovery';this.app.title.textContent='重复提交与网络恢复结果核对';this.summary.hidden=true;
@@ -141,16 +187,16 @@
       if(!this.pending&&draft?.submission_id)this.pending={id:draft.submission_id,prepared:draft,raw:draft.content,stage:'finish'};
       if(result?.execution)this.run=result.execution;
       const saved=result?.status==='Saved'||!result&&this.run.status!=='Running'&&draft?.status==='Consumed';
+      const knownWithoutReceipt=!result&&this.run.status!=='Running'&&!draft?.submission_id&&!this.pending?.id;
+      this.recoverySaved=!!saved;this.receiptRequest=result?.request_id||this.pending?.id||draft?.submission_id||'';
+      if(!this.bindingValue&&this.data.execution_document_state){try{this.bindingValue=this.validateBindings(this.data.execution_document_state);}catch(error){this.bindingError=this.data.execution_document_state.reason||this.app.C.errorMessage(error);}}
       this.state.execution=this.run;const layout=this.card.root.parentElement;layout.classList.add('rv-execution-recovery');if(this.app.executionAside)this.app.executionAside.hidden=true;
       this.card.root.querySelector('h3').textContent='原提交请求';this.card.body.replaceChildren();this.status=E('div','rv-execution-draft-status');this.card.body.append(this.status);
-      this.recoveryBanner?.remove();const notice=U.notice(saved?'已找到原提交结果。沿用原执行流水，不产生第二份治疗或费用。':'本次提交结果尚未确认。请先查询原请求，保留原业务标识和录入内容。',!saved);if(saved)notice.classList.add('rv-notice-success');this.recoveryBanner=notice;layout.parentElement.insertBefore(notice,layout);
-      this.card.body.append(U.pairs([['任务',this.data.task.name],['执行流水',this.run.name],['请求标识',this.pending?.id||draft?.submission_id||'请从本人原请求核对'],['原确认结束时间',draft?.proposed_end||this.run.actual_end||'尚未确认'],['最近确认草稿',draft?'V'+draft.revision+' · '+draft.recorded_at:'尚未确认'],['当前查询结果',saved?'原执行记录已保存':({Prepared:'尚未发现结束保存，可沿用原请求重试',Superseded:'原待提交版本已被明确取消或替代',Conflict:'本任务已有其他已保存执行，请核对'})[result?.status]||'尚未确认成功'],['有效执行记录数',saved?'1 份':'不推测成功']]));
-      this.links?.root.remove();const links=U.card('关联去重结果'),wrap=E('div','rv-table-wrap'),table=E('table','rv-table'),head=E('thead'),tr=E('tr'),body=E('tbody');
-      for(const label of ['对象','标识','现状','说明'])tr.append(E('th','',label));head.append(tr);table.append(head,body);
-      for(const values of [['实际执行',this.run.name,({Running:'进行中',Ended:'实际结束已登记',Interrupted:'已中断'})[this.run.status],'沿用原流水'],['临床文书',this.data.task.therapy_session||'未关联原生治疗记录','提交与归档另行核对','本次登记不自动生成已提交文书'],['治疗师签名与患者确认','按原文书分别关联','分别核对','不以提交成功代替本人签署或确认'],['收费请求','未由本次登记创建','独立核对原费用状态','不重建或重复发送收费']]){const row=E('tr');for(const value of values)row.append(E('td','',value));body.append(row);}
-      wrap.append(table);links.body.append(wrap);layout.parentElement.append(links.root);this.links=links;
+      this.recoveryBanner?.remove();const notice=U.notice(saved?'已找到原提交结果。沿用原执行流水，不产生第二份治疗或费用。':knownWithoutReceipt?'本任务已有已保存的实际执行；原提交请求标识未保留，不能推断请求回执。':'本次提交结果尚未确认。请先查询原请求，保留原业务标识和录入内容。',!saved&&!knownWithoutReceipt);if(saved)notice.classList.add('rv-notice-success');this.recoveryBanner=notice;layout.parentElement.insertBefore(notice,layout);
+      this.card.body.append(U.pairs([['任务',this.data.task.name],['执行流水',this.run.name],['请求标识',this.receiptRequest||'原记录未提供请求标识'],['原确认结束时间',draft?.proposed_end||this.run.actual_end||'尚未确认'],['最近确认草稿',draft?'V'+draft.revision+' · '+draft.recorded_at:'原记录未提供草稿回执'],['当前查询结果',saved?'原执行记录已保存':knownWithoutReceipt?'已保存执行事实；原请求尚未核对':({Prepared:'尚未发现结束保存，可沿用原请求重试',Superseded:'原待提交版本已被明确取消或替代',Conflict:'本任务已有其他已保存执行，请核对'})[result?.status]||'尚未确认成功'],['有效执行记录数',saved||knownWithoutReceipt?'1 份':'不推测成功']]));
+      this.renderLinks();
       this.app.actions.replaceChildren();
-      if(saved||result?.status==='Conflict'){this.pending=null;this.baseline=this.read();this.memory.delete(this.key);this.app.onsiteDirty=false;this.app.actions.append(this.button('打开原执行记录',()=>this.app.open(this.data.task.name,'recorded'),true),this.button('返回任务',()=>frappe.set_route('rehab-treatment-workstation','queue')));return;}
+      if(saved||result?.status==='Conflict'||knownWithoutReceipt){this.pending=null;this.baseline=this.read();this.memory.delete(this.key);this.app.onsiteDirty=false;this.app.actions.append(this.button('打开原执行记录',()=>this.openOriginal(),true),this.button('返回任务',()=>frappe.set_route('rehab-treatment-workstation','queue')));return;}
       this.app.actions.append(this.button('查询原请求',()=>this.recover(),true));
       if(result?.can_retry&&this.pending?.prepared)this.app.actions.append(this.button('沿用原请求重试',()=>this.retry()));
       if(result?.status==='Not Found'&&this.pending?.stage==='prepare')this.app.actions.append(this.button('沿用原请求确认提交',()=>this.retryPrepare()));
@@ -159,7 +205,7 @@
     }
     async recover(){
       if(this.busy||!this.pending)return;this.setBusy(true);
-      try{const value=await this.api('query_request',{method:this.pending.stage==='prepare'?'prepare_finish':'finish',request_id:this.pending.id});if(this.active()){this.pending.prepared=value.draft?.status==='Prepared'?value.draft:this.pending.prepared;this.renderRecovery(value);}}
+      try{const value=await this.api('query_request',{method:this.pending.stage==='prepare'?'prepare_finish':'finish',request_id:this.pending.id});if(this.active()){this.pending.prepared=value.draft?.status==='Prepared'?value.draft:this.pending.prepared;this.renderRecovery(value);if(this.run.status==='Ended'&&['Saved','Conflict'].includes(value.status))await this.refreshBindings();}}
       catch(error){if(this.active())this.note(this.app.C.errorMessage(error)+' 尚未确认原结果，不能创建新提交。请保留当前页面。',true);}
       finally{if(this.active())this.setBusy(false);}
     }

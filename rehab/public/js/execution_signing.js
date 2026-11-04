@@ -18,9 +18,10 @@
       if (!s.source) { this.app.detail.append(U.notice(s.reason || '待签文书来源尚未核对，请重新读取。', true)); return; }
       const src = current?.source || s.source, execution = src.execution || {}, summary = U.card('待签执行摘要');
       const patientName=current?.patient_name||this.data.identity.patient_name,actorName=current?.parties?.find(p=>p.party==='Therapist')?.name||s.actor_name;
+      const unboundLabel=({Missing:'尚未绑定固定版本',Restricted:'文书需独立权限核对',Stale:'关联来源已变化',Ambiguous:'多份文书关联需核对',Legacy:'原任务旧版文书需核对'})[s.binding_status]||(s.can_create?'尚未绑定固定版本':'文书关联待核对');
       const paper = E('article', 'rv-ws-document');
       paper.append(E('p', 'rv-caption', src.company), E('h3', '', '待签执行摘要'),
-        E('p', 'rv-caption', current ? '文书：' + current.name + ' / 模板 V' + current.version + ' · ' + ({ Open: '待本人采集', Collected: '已收齐采集，未验签', Declined: '已拒绝', Withdrawn: '已撤回', Cancelled: '已关闭' }[current.status] || '待核对') : '文书：尚未绑定固定版本 · 实际结束已登记 · 费用独立核对'),
+        E('p', 'rv-caption', current ? '文书：' + current.name + ' / 模板 V' + current.version + ' · ' + ({ Open: '待本人采集', Collected: '已收齐采集，未验签', Declined: '已拒绝', Withdrawn: '已撤回', Cancelled: '已关闭' }[current.status] || '待核对') : '文书：'+unboundLabel+' · 实际结束已登记 · 费用独立核对'),
         E('hr'), E('p', '', '任务 ' + src.treatment_task + '；执行 ' + src.name + '；医嘱 ' + src.rehab_order + '。'),
         E('p', '', '患者 ' + patientName + '；' + src.therapy_type + '；实际 ' + execution.actual_start + ' 至 ' + execution.actual_end + '；完成 ' + execution.amount + ' ' + execution.unit + '。'),
         E('p', '', '执行者 ' + actorName + '；地点 ' + execution.actual_location + '。'),
@@ -34,8 +35,8 @@
       for (const label of ['角色', '人员', '方式', '当前状态', '操作']) header.append(E('th', '', label));
       const head = E('thead'); head.append(header); table.append(head);
       const parties = current?.parties || [
-        { party: 'Therapist', role: '执行治疗师', name: s.actor_name, method: '本人签署', status: '尚未绑定文书' },
-        { party: 'Patient', role: '患者确认', name: this.data.identity.patient_name, method: '患者本人确认', status: '尚未绑定文书' }
+        { party: 'Therapist', role: '执行治疗师', name: s.actor_name, method: '本人签署', status: unboundLabel },
+        { party: 'Patient', role: '患者确认', name: this.data.identity.patient_name, method: '患者本人确认', status: unboundLabel }
       ];
       for (const p of parties) {
         const row = E('tr');
