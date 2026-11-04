@@ -154,8 +154,11 @@ def query_request(name,method,request_id):
         if prior_rows:
             old=frappe.get_doc(DRAFT,prior_rows[0].name,for_update=True)
             if not run:frappe.throw('原提交与本次执行不一致。')
-            checked(bind,old,run)
-            if old.status!='Prepared' or old.submission_id!=request_id:frappe.throw('原提交确认回执不一致，请核对原执行。')
+            raw=checked(bind,old,run)
+            if old.status!='Prepared' or old.submission_id!=request_id or not old.recorded_at or old.form_kind not in ('End','Interrupt'):frappe.throw('原提交确认回执不一致，请核对原执行。')
+            if run.end_request_key==request_key('execution-finish',request_id):
+                flag=old.form_kind=='Interrupt';values=checked(end_values,raw['amount'],raw['unit'],raw['result'],raw['reaction'],flag)
+                if run.end_request_digest!=checked(submission_digest,run.name,*values,flag,raw['time_mode'],raw['actual_end'],raw['entry_reason']):frappe.throw('原提交确认内容与已保存的结束事实不一致，请核对原回执。')
             request_recorded_at=str(old.recorded_at)
         if run and run.end_request_key:status='Saved' if run.end_request_key==request_key('execution-finish',request_id) else 'Conflict'
         elif run and current and current.status=='Prepared' and current.submission_id==request_id:status='Prepared'
