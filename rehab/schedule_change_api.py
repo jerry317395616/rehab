@@ -32,7 +32,7 @@ def get_options(name):
  from rehab.treatment_workstation_api import linked_episodes
  from rehab.treatment_hold_rules import order_encounter
  episodes=linked_episodes(o.name,t.patient,order_encounter(o))
- values=S.get_planning_options(o.name) if S._planner() and t.status in ('Scheduled','Accepted','Cancelled') else None
+ values=S.get_planning_options(o.name) if S._planner() and t.status in ('Scheduled','Accepted','Cancelled') and o.status in ('Pending Review','Awaiting Signature','Authorized') else None
  bookings=B.history(t)
  return dict(task={**freeze(t,PUBLIC_TASK),'patient_name':t.patient_name,'assigned_name':T.person(t.assigned_to)},episodes=episodes,encounter=order_encounter(o),planning=values,
   can_manage=S._planner(),bookings=[booking_view(d,bookings[i+1] if i+1<len(bookings) else None) for i,d in enumerate(bookings)],timezone=get_system_timezone(),external_delivery='NotConfigured')
@@ -91,8 +91,11 @@ def prepare(v):
  if v['action']!='Replan':S._rule(S.transition,t.status,'cancel' if v['action']=='Cancel' else 'reschedule',manager=True)
  rows=B.history(t,True);notices=targets(t,o)
  value=dict(actor=frappe.session.user,task=freeze(t,SOURCE),order=freeze(o,T.ORDER_FIELDS),episode=freeze(parent,('name','modified','patient','company','encounter_key','status')),
-  episode_scope=scope,booking=rows[-1].name if rows else None,credentials=credentials(t,True),targets=notices,proposal=v)
+  episode_scope=json.loads(json.dumps(scope,default=str)),booking=rows[-1].name if rows else None,credentials=credentials(t,True),targets=notices,proposal=v)
  if v['action']!='Cancel':
+  if v['action']=='Replan':
+   from rehab.treatment_hold_api import assert_allowed
+   assert_allowed(o,t.assigned_to,t.name)
   S._order(o.name,planning=True)
   if parent.status in ('Ended','Closed'):frappe.throw('已结束疗程不能创建新的预约安排。')
   S._planning_payload(o.name,t.assigned_to,v['starts_at'],v['ends_at'],v['room'],v['equipment'],'',1)

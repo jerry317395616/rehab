@@ -17,7 +17,7 @@ _operation=ContextVar('rehab_schedule_change_operation',default=None)
 _mutation=ContextVar('rehab_schedule_change_mutation',default=None)
 
 def freeze(doc,fields):return {k:str(doc.get(k)) if doc.get(k) is not None else None for k in fields}
-def seal(doc):return digest({k:doc.get(k) for k in FIELDS[doc.doctype]})
+def seal(doc):return digest(freeze(doc,FIELDS[doc.doctype]))
 @contextmanager
 def operation(value):
  token=_operation.set(value)
