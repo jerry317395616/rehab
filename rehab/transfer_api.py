@@ -77,11 +77,11 @@ def read_task(name,current=False):
     rows=frappe.db.sql(f'select * from `tab{scheduling.TASK}` where name=%s'+(' lock in share mode' if current else ''),(name,),as_dict=True)
     if len(rows)!=1:frappe.throw('原任务来源缺失，请联系管理员核对。')
     return frappe.get_doc(dict(doctype=scheduling.TASK,**rows[0]))
-def scope_names(order,therapist,start,end=None):
+def scope_names(order,therapist,start,end=None,write_lock=True):
     sql=f"select name from `tab{scheduling.TASK}` where rehab_order=%s and assigned_to=%s and status in ('Scheduled','Accepted') and starts_at>=%s"
     args=[order,therapist,start]
     if end:sql+=' and ends_at<=%s';args.append(end)
-    return [r.name for r in frappe.db.sql(sql+' order by name limit 101 for update',tuple(args),as_dict=True)]
+    return [r.name for r in frappe.db.sql(sql+' order by name limit 101'+(' for update' if write_lock else ' lock in share mode'),tuple(args),as_dict=True)]
 @contextmanager
 def authorized_sources(r,s):
     # No Patient/Company/native field authorization is gained by this scope.
@@ -282,9 +282,10 @@ def get_state(name):
     changed=(not source_matches(s,[t.as_dict() for t in current]) or len(order)!=1 or frozen(order[0],ORDER_FIELDS)!=s['order'] or
         len(parent)!=1 or frozen(parent[0],('name','modified','patient','company','encounter_key','status'))!=s['episode'] or
         any(frappe.db.exists('Rehab Treatment Execution',{'treatment_task':t.name}) for t in current))
+    if not d and r.mode!='single':changed=changed or set(scope_names(r.rehab_order,r.from_therapist,s['effective_from'],s['effective_to'],False))!={t['name'] for t in s['tasks']}
     value={k:r.get(k) for k in ('name','source_task','patient','company','rehab_order','episode','encounter_key','actor','from_therapist','receiver','mode','effective_from','effective_to','reason','handoff','source_digest','creation')}
     value.update(patient_name=task.patient_name,therapy_type=task.therapy_type,actor_name=person(r.actor),from_name=person(r.from_therapist),receiver_name=person(r.receiver))
-    return dict(request=value,status=d.decision if d else 'Pending',decision={k:d.get(k) for k in ('name','decision','actor','creation','reason_category','reason','suggested_at')} if d else None,tasks=[dict(name=t['name'],starts_at=t['starts_at'],ends_at=t['ends_at'],status=t['status']) for t in s['tasks']],current=[dict(name=t.name,status=t.status,assigned_to=t.assigned_to,assigned_name=person(t.assigned_to)) for t in current],source_changed=changed,
+    return dict(request=value,status=d.decision if d else 'Pending',decision=dict(**{k:d.get(k) for k in ('name','decision','actor','creation','reason_category','reason','suggested_at')},actor_name=person(d.actor)) if d else None,tasks=[dict(name=t['name'],starts_at=t['starts_at'],ends_at=t['ends_at'],status=t['status']) for t in s['tasks']],current=[dict(name=t.name,status=t.status,assigned_to=t.assigned_to,assigned_name=person(t.assigned_to)) for t in current],source_changed=changed,can_view_task=scheduling.task_permission(task,'read'),
         can_receive=bool(not d and frappe.session.user==r.receiver and receiver_ok(task,r.receiver)),can_withdraw=bool(not d and can_withdraw(r,task)),timezone=get_system_timezone(),clinical_execution_authorized=False,billing_authorized=False)
 @frappe.whitelist(methods=['POST'])
 def get_queue(patient=None,status='Pending',page=1):

@@ -39,7 +39,7 @@
   field(key,label,options={},parent){const f=this.U.field(label,options);f.input.dataset.transferField=key;this.fields[key]=f;parent?.append(f.root);return f;}
   hero(source,parent){
    const U=this.U,E=U.E,c=U.card('');c.root.classList.add('rv-transfer-patient');c.head.remove();const avatar=E('span','rv-transfer-avatar',String(source.patient_name||'患').replace(/【演示】/g,'').trim().slice(0,1));const who=E('div','rv-transfer-who');who.append(E('strong','',source.patient_name),E('small','',source.patient));
-   c.body.append(avatar,who,U.pairs([['当前就诊',source.encounter_key||source.encounter],['康复疗程',source.episode||'请在下方明确选择']]));parent.append(c.root);
+   c.body.append(avatar,who,U.pairs([['当前就诊',source.encounter_key||source.encounter],['康复疗程',source.episode||'请在下方明确选择']]),U.button('查看全景档案',()=>this.leave(()=>{frappe.route_options={rehab_list_patient:source.patient,rehab_list_encounter:source.encounter_key||source.encounter,rehab_list_episode:source.episode||''};frappe.set_route('rehab-patients',source.patient,'overview');})));parent.append(c.root);
   }
   sheetForm(title){
    const d=this.U.dialog(title,{drawer:true});this.sheet=d;d.root.classList.add('rv-transfer-sheet');d.message=this.U.E('div','rv-transfer-message');d.body.prepend(d.message);
@@ -87,7 +87,8 @@
    this.pending={method:'request',args:{...args,preview_token:p.preview_token,reason:v.reason,handoff:v.handoff,request_id:crypto.randomUUID()}};this.remember();await this.sendPending();
   }
   incoming(data,mode){
-   const U=this.U,E=U.E,r=data.request;this.hero(r,this.body);const summary=U.card(mode==='transfer-result'?'当前有效责任':'待接收交接');summary.root.classList.add('rv-transfer-summary');summary.body.append(U.pairs([['交接单',r.name],['转派类型',r.mode==='single'?'单次转派':r.mode==='permanent'?'本医嘱持续转派':'范围内未来任务'],['任务',r.source_task],['转出人',r.from_name],['拟接收人',r.receiver_name],['当前状态',STATUS[data.status]]]));this.body.append(summary.root);
+   const U=this.U,E=U.E,r=data.request;this.hero(r,this.body);const summary=U.card(mode==='transfer-result'?'当前有效责任':'待接收交接');summary.root.classList.add('rv-transfer-summary');summary.body.append(U.pairs([['交接单',r.name],['转派类型',r.mode==='single'?'单次转派':r.mode==='permanent'?'本医嘱持续转派':'范围内未来任务'],['任务',r.source_task],['转出人',r.from_name],['拟接收人',r.receiver_name],['当前状态',STATUS[data.status]]]));
+   if(mode==='transfer-result'){const columns=E('div','rv-transfer-result-columns'),timeline=U.card('责任链'),rows=[[r.creation,'发送转派申请',r.actor_name,'原责任人 '+r.from_name+' 在接收前持续保留']];if(data.decision)rows.push([data.decision.creation,STATUS[data.status],data.decision.actor_name||r.receiver_name,data.status==='Accepted'?'接收人本人确认，原责任记录持续保留':'本次转派未生效，任务与原责任持续保留']);for(const [at,title,actor,note]of rows){const item=E('div','rv-transfer-chain-item');item.append(E('time','',at||'时间待核对'),E('strong','',title),E('p','',actor),E('small','',note));timeline.body.append(item);}columns.append(timeline.root,summary.root);this.body.append(columns);}else this.body.append(summary.root);
    const content=U.card('交接内容'),paper=E('article','rv-transfer-paper');paper.append(E('p','rv-caption',r.company),E('h3','','交接内容'),E('p','',r.patient_name+' · '+r.therapy_type),E('p','',r.handoff),E('p','rv-caption','转派原因：'+r.reason));content.body.append(paper);this.body.append(content.root);
    const scope=U.card('任务范围与当前责任');scope.body.append(this.table(['任务','原定时间','当前状态','当前责任人'],data.tasks.map((t,i)=>[t.name,t.starts_at+' — '+t.ends_at,({Scheduled:'待执行前接单',Accepted:'已接单',Completed:'已完成',Cancelled:'已取消','Not Completed':'未完成'}[data.current[i].status]||data.current[i].status),data.current[i].assigned_name])));this.body.append(scope.root);
    if(data.source_changed&&data.status==='Pending')this.note('任务、医嘱或疗程已变化，不能直接接收旧交接；可说明原因拒绝，或由转出人撤回后重新申请。',true);
@@ -97,6 +98,7 @@
    if(data.can_withdraw)this.actions.append(U.button('撤回未生效申请',()=>this.withdraw(data)));
    if(data.status==='Rejected'&&data.can_withdraw===false&&[r.actor,r.from_therapist].includes(this.user))this.actions.append(U.button('重新分派',()=>frappe.set_route('rehab-handoffs',r.source_task,'transfer-single')));
    this.actions.append(U.button('返回队列',()=>this.leave(()=>frappe.set_route('rehab-handoffs'))));
+   if(mode==='transfer-result'&&data.can_view_task)this.actions.prepend(U.button('查看治疗任务',()=>frappe.set_route('rehab-treatment-workstation',r.source_task),true));
    if(data.status==='Accepted')this.body.append(U.notice('拟接收人已本人确认，责任按本次处理记录生效。任务进入待执行前接单与核验；原核验不沿用，尚未形成实际执行或费用。'));
   }
   refusal(data){
