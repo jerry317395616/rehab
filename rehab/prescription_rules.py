@@ -93,7 +93,7 @@ def validate_occurrences(value,occurrences,anchor,total=None):
             # A trusted server-side physician review accepts the original
             # partial-time deviation. This exposure still counts toward total,
             # period and gap limits; it never becomes a completed service.
-            if row.get('source')!='actual-execution' or not row.get('actual_end') or row['end']<=row['start']:
+            if row.get('source')!='actual-execution' or row.get('actual_end')!=row['end'] or row['end']<=row['start']:
                 raise ValueError('已复核中断须保留完整的原始实际发生时段。')
             continue
         error=interval_error(value,row['start'],row['end'],row.get('equipment',True))

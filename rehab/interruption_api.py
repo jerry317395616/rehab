@@ -55,6 +55,9 @@ def source(name,lock=False):
     run=execution.by_task(task,lock)
     if not run or run.status not in ('Running','Interrupted') or run.actor!=task.assigned_to or any(run.get(k)!=task.get(k) for k in ('patient','company','rehab_order')):
         frappe.throw('本入口仅处理原任务的进行中或已中断实际执行。')
+    from rehab.execution_history import checked as checked_history
+    from rehab.execution_history_rules import run_period
+    checked_history(run_period,task.as_dict(),run.as_dict(),now_datetime())
     handoff=by_execution(run,lock)
     participant=bool(handoff and handoff.receiver==frappe.session.user)
     doctor=can_review(order)

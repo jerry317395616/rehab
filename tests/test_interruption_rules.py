@@ -28,7 +28,7 @@ class InterruptionSafetyTests(unittest.TestCase):
         for total,limit,gap in ((1,2,15),(2,1,15),(2,2,14)):
             with self.subTest(total=total,limit=limit,gap=gap),self.assertRaises(ValueError):validate_occurrences(prescription(period_limit=limit),self.rows(gap),date(2026,11,4),total)
     def test_reviewed_partial_requires_physical_source_and_original_actual_end(self):
-        for change in ({'interruption_review':None},{'source':'reservation'},{'actual_end':None}):
+        for change in ({'interruption_review':None},{'source':'reservation'},{'actual_end':None},{'actual_end':datetime(2026,11,4,9,6)}):
             rows=self.rows();rows[0].update(change)
             with self.subTest(change=change),self.assertRaises(ValueError):validate_occurrences(prescription(),rows,date(2026,11,4),2)
     def test_other_complete_and_proposed_records_keep_normal_duration_gate(self):
