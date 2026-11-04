@@ -127,11 +127,16 @@ def get_state(name):
  for key in ('before','after'):out[key]={**{k:v for k,v in out[key].items() if k in PUBLIC_TASK},'assigned_name':T.person(out[key].get('assigned_to'))}
  notices=frappe.get_all(NOTICE,filters={'schedule_change':d.name},fields=['recipient','role_label','queued_at'],order_by='creation,name',limit_page_length=101)
  if len(notices)>100:frappe.throw('通知记录超出完整展示范围。')
- follow=frappe.db.get_value(CHANGE,{'followup_of':d.name},'name')
+ follow=frappe.db.get_value(CHANGE,{'followup_of':d.name},'name');has_followup=bool(follow)
+ if follow:
+  messages=list(frappe.local.message_log or [])
+  try:read_change(follow)
+  except frappe.PermissionError:follow=None
+  finally:frappe.local.message_log=messages
  return dict(name=d.name,action=d.action,reason=d.reason,next_step=d.next_step,notice_text=d.notice_text,patient=t.patient,patient_name=t.patient_name,episode=d.episode,encounter=d.encounter_key,
   actor_name=T.person(d.actor),recorded_at=str(d.creation),task=d.treatment_task,result_task=d.result_task,before_booking=d.before_booking,after_booking=d.after_booking,
   outcome=out,notices=[dict(name=T.person(n.recipient),role=n.role_label,queued_at=str(n.queued_at)) for n in notices],followup=follow,
-  can_replan=S._planner() and d.action=='Cancel' and d.next_step=='Replan' and not follow,external_notifications_sent=False,billing_created=False)
+  followup_restricted=has_followup and not follow,can_replan=S._planner() and d.action=='Cancel' and d.next_step=='Replan' and not has_followup,external_notifications_sent=False,billing_created=False)
 
 def request_payload(v,preview_token,reason,notice_text,acknowledged,targets_confirmed):
  if acknowledged not in (1,'1',True) or targets_confirmed not in (1,'1',True):frappe.throw('请先核对实际影响范围及本次通知对象。')
