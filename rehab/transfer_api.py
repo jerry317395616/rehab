@@ -197,7 +197,7 @@ def prepare_accept(name,expected_digest):
             d._rehab_transfer_request=r.name
             d._rehab_transfer_digest=r.source_digest
             d.update(booking_labels(order,r.receiver,d.room,d.get('therapy_team') if s['therapy_team'] is None else s['therapy_team'] or None,d.starts_at,d.ends_at))
-            d.update(assigned_to=r.receiver,status='Scheduled',accepted_at=None,accepted_by=None)
+            d.update(dict(assigned_to=r.receiver,status='Scheduled',accepted_at=None,accepted_by=None))
     return r,s,order,docs
 def previous_decision(r,key,payload):
     d=decision(r)

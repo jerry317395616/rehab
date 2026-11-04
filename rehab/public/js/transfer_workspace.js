@@ -23,10 +23,11 @@
    try{
     const create=['transfer-single','transfer-future'].includes(mode),data=await this.call(create?'get_options':'get_state',{name});if(version!==this.seq)return;this.data=data;
     if(create)this.editor(data,mode==='transfer-future');else this.incoming(data,mode);
+    this.baseline=this.capture();
     const memory=this.memory.get(name+':'+mode),context=this.context();
-    if(memory&&JSON.stringify(memory.context)===JSON.stringify(context)){for(const [k,v]of Object.entries(memory.values)){const f=this.fields[k];if(!f)continue;if(f.input.type==='checkbox')f.input.checked=!!v;else f.input.value=v;}this.pending=memory.pending;}
+    if(memory&&JSON.stringify(memory.context)===JSON.stringify(context)){for(const [k,v]of Object.entries(memory.values)){const f=this.fields[k];if(!f||f.input.readOnly)continue;if(f.input.type==='checkbox')f.input.checked=!!v;else f.input.value=v;}this.pending=memory.pending;}
     else if(memory)this.memory.delete(name+':'+mode);
-    this.baseline=this.capture();this.renderPending();
+    this.renderPending();
    }catch(e){if(version===this.seq)this.note(this.C.errorMessage(e),true);}
   }
   hide(){this.remember();this.closeSheet();this.root.hidden=true;document.body.classList.remove('rehab-v3-transfer-active');}
@@ -66,7 +67,7 @@
    this.conditions=U.card(future?'范围预览':'接收资格');this.conditions.body.append(U.notice('尚未核对拟接收人。提交前核对每条任务的资质、患者授权、班次和资源；申请不代表已获治疗或计费授权。'));parent.append(this.conditions.root);
    if(future){this.previewButton=U.button('预览未来任务',()=>this.previewScope());parent.append(this.previewButton);}
    const submit=U.button(future?'提交长期转派':'发送转派申请',()=>this.submitRequest(),true);actions.append(submit,U.button('取消',()=>this.leave(()=>frappe.set_route('rehab-handoffs'))));
-   for(const f of Object.values(this.fields))f.input.addEventListener('input',()=>{this.preview=null;});
+   for(const [key,f]of Object.entries(this.fields))f.input.addEventListener('input',()=>{this.preview=null;if(['episode','receiver','mode','effective_from','effective_to'].includes(key))this.conditions.body.replaceChildren(U.notice('接收人或范围已变化，请重新核对接收条件。'));});
    if(!data.episodes.length)this.note('该任务尚无可读取且有效的疗程医嘱关联，请先在档案中核对，不能跨就诊猜测疗程。',true);
    if(future&&!data.can_permanent){submit.disabled=true;this.note('长期转派由具有当前任务权限的排程岗位发起。',true);}
   }
