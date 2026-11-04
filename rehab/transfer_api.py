@@ -44,7 +44,7 @@ def get_options(name):
     return dict(**data,task={k:task.get(k) for k in ('name','patient','patient_name','company','rehab_order','therapy_type','department','assigned_to','starts_at','ends_at','modified','status')},
         responsible_name=person(task.assigned_to),episodes=[row for row in linked_episodes(order.name,task.patient,order_encounter(order)) if row['status']=='Active'],encounter_key=order_encounter(order),timezone=get_system_timezone())
 def basic(task):
-    return bool(staff() and _visible_link('Patient',task.patient) and _visible_link('Company',task.company) and fields_allowed('Patient',{'patient_name'}) and
+    return bool(staff() and all(_visible_link(dt,task.get(key)) for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','department'),('Therapy Type','therapy_type'))) and fields_allowed('Patient',{'patient_name'}) and
         fields_allowed(scheduling.TASK,READ_TASK) and fields_allowed('Rehab Order',READ_ORDER))
 def persisted(doc,kind):
     content=request_digest(doc) if kind==REQUEST else decision_digest(doc)
@@ -176,7 +176,7 @@ def request(name,expected_modified,assigned_to,episode,preview_token,reason,hand
     task,docs,order,value=prepare(name,expected_modified,assigned_to,episode,mode,therapy_team,effective_from,effective_to,expected_assignment_token)
     if preview_token!=digest(value):frappe.throw('任务、疗程或派工范围已变化，请重新预览，原申请尚未发送。',frappe.TimestampMismatchError)
     pending_conflicts(order,[d.name for d in docs])
-    r=persisted(frappe.get_doc(dict(doctype=REQUEST,source_task=name,patient=task.patient,company=task.company,rehab_order=order.name,episode=episode,encounter_key=value['encounter'],actor=frappe.session.user,from_therapist=task.assigned_to,receiver=assigned_to,mode=mode,effective_from=value['effective_from'],effective_to=value['effective_to'],reason=reason,handoff=handoff,therapy_team=therapy_team,team_mode=value['team_mode'],source_json=canonical(value),source_digest=digest(value),request_key=key,request_digest=digest(payload))),REQUEST)
+    r=persisted(frappe.get_doc(dict(doctype=REQUEST,source_task=name,patient=task.patient,company=task.company,rehab_order=order.name,episode=episode,encounter_key=value['encounter'],actor=frappe.session.user,from_therapist=task.assigned_to,receiver=assigned_to,mode=mode,effective_from=value['effective_from'],effective_to=value['effective_to'],reason=reason,handoff=handoff,therapy_team=therapy_team or None,team_mode=value['team_mode'],source_json=canonical(value),source_digest=digest(value),request_key=key,request_digest=digest(payload))),REQUEST)
     notify(r);return receipt(r,None,False)
 def receipt(r,d,recovered=False):
     return dict(request=r.name,status=d.decision if d else 'Pending',decision=d.name if d else None,source_task=r.source_task,recovered=recovered,responsibility_changed=bool(d and d.decision=='Accepted'),clinical_execution_authorized=False,billing_authorized=False)
@@ -286,6 +286,8 @@ def get_state(name):
     if not d and r.mode!='single':changed=changed or set(scope_names(r.rehab_order,r.from_therapist,s['effective_from'],s['effective_to'],False))!={t['name'] for t in s['tasks']}
     value={k:r.get(k) for k in ('name','source_task','patient','company','rehab_order','episode','encounter_key','actor','from_therapist','receiver','mode','effective_from','effective_to','reason','handoff','source_digest','creation')}
     value.update(patient_name=task.patient_name,therapy_type=task.therapy_type,actor_name=person(r.actor),from_name=person(r.from_therapist),receiver_name=person(r.receiver))
+    value['team_mode']=r.team_mode
+    value['team_label']=('个人派工' if not r.therapy_team else frappe.db.get_value('Rehab Therapy Team',r.therapy_team,'team_name') if _visible_link('Rehab Therapy Team',r.therapy_team) and fields_allowed('Rehab Therapy Team',{'team_name'}) else '当前治疗组名称不可读取') if r.team_mode=='Fixed' else '保留原治疗组'
     return dict(request=value,status=d.decision if d else 'Pending',decision=dict(**{k:d.get(k) for k in ('name','decision','actor','creation','reason_category','reason','suggested_at')},actor_name=person(d.actor)) if d else None,tasks=[dict(name=t['name'],starts_at=t['starts_at'],ends_at=t['ends_at'],status=t['status']) for t in s['tasks']],current=[dict(name=t.name,status=t.status,assigned_to=t.assigned_to,assigned_name=person(t.assigned_to)) for t in current],source_changed=changed,can_view_task=scheduling.task_permission(task,'read'),
         can_receive=bool(not d and frappe.session.user==r.receiver and receiver_ok(task,r.receiver)),can_withdraw=bool(not d and can_withdraw(r,task)),timezone=get_system_timezone(),clinical_execution_authorized=False,billing_authorized=False)
 @frappe.whitelist(methods=['POST'])
