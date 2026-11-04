@@ -329,12 +329,12 @@ def get_queue(patient=None,status='Pending',page=1):
     filters={'patient':patient} if patient else {}
     if patient and not _visible_link('Patient',patient):deny()
     # No generic permissions exist on private tables; every row is reauthorized.
-    from rehab.handoff_routing import candidate_sql
+    from rehab.handoff_routing import candidate_sql,routing_day
     actor=frappe.session.user;where=''
     if not (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()):where=' and (r.actor=%(actor)s or r.from_therapist=%(actor)s or r.receiver=%(actor)s or '+candidate_sql()+')'
     if patient:where+=' and r.patient=%(patient)s'
     if status!='all':where+=(' and d.name is null' if status=='Pending' else ' and d.decision=%(status)s')
-    names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where 1=1'+where+f' order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,patient=patient,status=status,asof=now_datetime().date()),as_dict=True)
+    names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where 1=1'+where+f' order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,patient=patient,status=status,asof=routing_day()),as_dict=True)
     if len(names)>MAX:frappe.throw('交接查询范围过大，请先按患者缩小范围。')
     rows=[]
     for row in names:
@@ -432,9 +432,9 @@ def recorded_result(action,args):
 def inbox():
     try:
         if not staff():deny()
-        from rehab.handoff_routing import candidate_sql
+        from rehab.handoff_routing import candidate_sql,routing_day
         actor=frappe.session.user
-        names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where ((r.receiver=%(actor)s and d.name is null) or ((r.actor=%(actor)s or r.from_therapist=%(actor)s or '+candidate_sql()+f') and (d.name is null or d.decision=\'Rejected\'))) and not exists (select 1 from `tab{REQUEST}` n where n.source_task=r.source_task and (n.creation>r.creation or (n.creation=r.creation and n.name>r.name))) order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,asof=now_datetime().date()),as_dict=True)
+        names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where ((r.receiver=%(actor)s and d.name is null) or ((r.actor=%(actor)s or r.from_therapist=%(actor)s or '+candidate_sql()+f') and (d.name is null or d.decision=\'Rejected\'))) and not exists (select 1 from `tab{REQUEST}` n where n.source_task=r.source_task and (n.creation>r.creation or (n.creation=r.creation and n.name>r.name))) order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,asof=routing_day()),as_dict=True)
         if len(names)>MAX:frappe.throw('待接收交接查询范围过大。')
         values=[]
         for row in names:
