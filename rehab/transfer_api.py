@@ -67,14 +67,19 @@ def decision(request):
 def read(name,lock=False):
     if not staff():deny()
     name=text(name,'转派申请',140);r=frappe.get_doc(REQUEST,name,for_update=lock);s=snapshot(r)
-    task=read_task(r.source_task)
+    task=read_task(r.source_task,current=lock)
     if (task.patient,task.company,task.rehab_order)!=(r.patient,r.company,r.rehab_order) or not basic(task):deny()
     if not (frappe.session.user in (r.actor,r.from_therapist,r.receiver) or scheduling._planner() and scheduling.task_permission(task,'read')):deny()
     return r,s,task
-def read_task(name):
-    rows=frappe.db.sql(f'select * from `tab{scheduling.TASK}` where name=%s lock in share mode',(name,),as_dict=True)
+def read_task(name,current=False):
+    rows=frappe.db.sql(f'select * from `tab{scheduling.TASK}` where name=%s'+(' lock in share mode' if current else ''),(name,),as_dict=True)
     if len(rows)!=1:frappe.throw('原任务来源缺失，请联系管理员核对。')
     return frappe.get_doc(dict(doctype=scheduling.TASK,**rows[0]))
+def scope_names(order,therapist,start,end=None):
+    sql=f"select name from `tab{scheduling.TASK}` where rehab_order=%s and assigned_to=%s and status in ('Scheduled','Accepted') and starts_at>=%s"
+    args=[order,therapist,start]
+    if end:sql+=' and ends_at<=%s';args.append(end)
+    return [r.name for r in frappe.db.sql(sql+' order by name limit 101 for update',tuple(args),as_dict=True)]
 @contextmanager
 def authorized_sources(r,s):
     # No Patient/Company/native field authorization is gained by this scope.
@@ -108,7 +113,7 @@ def prepare(name,expected_modified,assigned_to,episode,mode='single',therapy_tea
     if mode=='permanent' and effective_to:frappe.throw('有明确结束时间的转派只调整范围内已有任务，不能写入无结束时间的永久派工规则。')
     filters={'rehab_order':order.name,'assigned_to':task.assigned_to,'status':['in',list(scheduling.ACTIVE)],'starts_at':['>=',start]}
     if end:filters['ends_at']=['<=',end]
-    names=[task.name] if mode=='single' else frappe.get_all(scheduling.TASK,filters=filters,pluck='name',limit_page_length=101)
+    names=[task.name] if mode=='single' else scope_names(order.name,task.assigned_to,start,end)
     docs=[frappe.get_doc(scheduling.TASK,n,for_update=True) for n in sorted(names)]
     checked(validate_scope,[d.as_dict() for d in docs],task.as_dict(),mode,start,end)
     if any(not basic(d) or not scheduling.task_permission(d,'read') for d in docs):deny()
@@ -179,6 +184,8 @@ def prepare_accept(name,expected_digest):
     if r.source_digest!=expected_digest:frappe.throw('交接版本不一致，请重新读取。')
     if decision(r):frappe.throw('该转派已经处理，请查询原责任记录。')
     if frappe.session.user!=r.receiver or not receiver_ok(original,r.receiver):deny()
+    account=frappe.db.sql('select enabled,user_type from tabUser where name=%s for update',(r.receiver,),as_dict=True)
+    if not account or not account[0].enabled or account[0].user_type!='System User':deny()
     docs=[frappe.get_doc(scheduling.TASK,t['name'],for_update=True) for t in s['tasks']]
     if not source_matches(s,[d.as_dict() for d in docs]) or frozen(order,ORDER_FIELDS)!=s['order']:frappe.throw('任务或医嘱已开始、关闭或变更，不能接收旧交接。',frappe.TimestampMismatchError)
     with authorized_sources(r,s):
@@ -188,7 +195,7 @@ def prepare_accept(name,expected_digest):
         if r.mode!='single':
             filters={'rehab_order':r.rehab_order,'assigned_to':r.from_therapist,'status':['in',list(scheduling.ACTIVE)],'starts_at':['>=',s['effective_from']]}
             if s['effective_to']:filters['ends_at']=['<=',s['effective_to']]
-            if set(frappe.get_all(scheduling.TASK,filters=filters,pluck='name',limit_page_length=101))!={d.name for d in docs}:frappe.throw('未来任务范围已变化，请由转出人重新预览申请。')
+            if set(scope_names(r.rehab_order,r.from_therapist,s['effective_from'],s['effective_to']))!={d.name for d in docs}:frappe.throw('未来任务范围已变化，请由转出人重新预览申请。')
         from rehab.assignment_api import check_token,history
         check_token(history(order),s['assignment_token'])
         validate_tasks(docs,order,r.receiver,s['therapy_team'])
@@ -265,9 +272,10 @@ def notify(r):
     frappe.db.after_commit.add(send)
 @frappe.whitelist(methods=['POST'])
 def get_state(name):
-    r,s,task=read(name);d=decision(r);current=[read_task(t['name']) for t in s['tasks']]
-    if any((t.patient,t.company,t.rehab_order)!=(r.patient,r.company,r.rehab_order) for t in current):frappe.throw('范围内任务来源不一致，请联系管理员核对。')
+    r,s,task=read(name)
     order=frappe.db.sql('select * from `tabRehab Order` where name=%s lock in share mode',(r.rehab_order,),as_dict=True)
+    current=[read_task(t['name'],current=True) for t in s['tasks']];d=decision(r)
+    if any((t.patient,t.company,t.rehab_order)!=(r.patient,r.company,r.rehab_order) for t in current):frappe.throw('范围内任务来源不一致，请联系管理员核对。')
     parent=frappe.db.sql('select * from `tabRehab Patient Episode` where name=%s lock in share mode',(r.episode,),as_dict=True)
     changed=(not source_matches(s,[t.as_dict() for t in current]) or len(order)!=1 or frozen(order[0],ORDER_FIELDS)!=s['order'] or
         len(parent)!=1 or frozen(parent[0],('name','modified','patient','company','encounter_key','status'))!=s['episode'] or
@@ -295,6 +303,7 @@ def get_queue(patient=None,status='Pending',page=1):
     for row in names:
         try:value=get_state(row.name)
         except frappe.PermissionError:continue
+        if status!='all' and value['status']!=status:continue
         rows.append(dict(**value['request'],status=value['status'],task_count=len(value['tasks']),source_changed=value['source_changed'],can_receive=value['can_receive']))
     total=len(rows);start=(page-1)*20
     return dict(rows=rows[start:start+20],total=total,page=page,has_more=total>start+20,external_notifications_sent=False)
