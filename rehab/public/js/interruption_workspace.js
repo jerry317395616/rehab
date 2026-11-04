@@ -8,6 +8,8 @@
    this.U=window.RehabMedicalUI;this.C=window.rehab_clinical;this.page=frappe.ui.make_app_page({parent:wrapper,title:'交接与异常',single_column:true});
    this.root=this.U.E('div','rv-page rv-interruptions');this.page.main.append(this.root);this.seq=0;this.pageNo=1;this.memory=new Map();
    this.page.set_secondary_action('刷新',()=>this.leave(()=>this.show()),'refresh');
+   const widgets=()=>document.body.classList.toggle('rehab-v3-interruption-active',this.active());frappe.router?.on('change',widgets);widgets();
+   for(const [label,selector]of [['任务与预警','.rt-dock'],['康复助手','.rai-dock']])this.page.add_menu_item?.(label,()=>document.querySelector(selector)?.click());
    frappe.router?.on('change',()=>{if(!this.active()&&this.name&&this.fields&&(this.dirty()||this.pending))this.remember();});
    window.addEventListener('beforeunload',event=>{if(this.active()&&(this.dirty()||this.pending)){event.preventDefault();event.returnValue='';}});
    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&this.active()&&this.name&&!document.querySelector('dialog[open]'))this.leave(()=>frappe.set_route('rehab-handoffs'));});
@@ -60,7 +62,7 @@
     this.baseline=this.snapshot();this.renderPending();
    }catch(error){if(version===this.seq){this.data=null;this.body.replaceChildren();this.note(this.C.errorMessage(error),true);}}
   }
-  identity(){const U=this.U,r=this.data.execution,t=this.data.task,c=U.card(t.patient_name+' · '+t.patient);c.root.classList.add('rv-interruption-identity');c.body.append(U.pairs([['本次就诊',r.encounter_key],['康复疗程',r.episode],['原医嘱 / 项目',r.rehab_order+' / '+t.therapy_type],['原执行责任',r.actor_name]]));this.body.append(c.root);}
+  identity(){const U=this.U,r=this.data.execution,t=this.data.task,c=U.card(t.patient_name+' · '+t.patient);c.root.classList.add('rv-interruption-identity');c.body.append(U.pairs([['本次就诊',r.encounter_key],['康复疗程',r.episode],['原医嘱 / 项目',r.rehab_order+' / '+t.therapy_type],['原执行责任',r.actor_name]]));for(const value of c.body.querySelectorAll('dd'))value.title=value.textContent;this.body.append(c.root);}
   original(){const U=this.U,r=this.data.execution,c=U.card('原始中断记录');c.root.classList.add('rv-interruption-original');c.body.append(U.pairs([['原任务',r.treatment_task],['原执行',r.name],['实际开始 / 中断',r.actual_start+' / '+(r.actual_end||'尚未结束')],['实际完成量',r.amount==null?'尚未登记':r.amount+' '+r.unit],['状态',r.status==='Interrupted'?'已中断，原事实保留':'执行中'],['患者反应',r.reaction],['临床复核',this.data.review?DECISIONS[this.data.review.decision]+' · '+this.data.review.actor_name:'待授权医师复核']]));return c;}
   registration(){
    const U=this.U,E=U.E,data=this.data,r=data.execution,layout=E('div','rv-workspace'),c=U.card('中断记录'),aside=U.card('保留与阻断'),grid=E('div','rv-grid');layout.append(c.root,aside.root);this.body.append(layout);
