@@ -18,7 +18,7 @@
   closeSheet(){if(this.sheet){this.sheet.root._transferNavigating=true;this.sheet.finish();this.sheet=null;}}
   async show(name,mode){
    this.remember();this.closeSheet();if(this.user!==frappe.session.user)this.memory.clear();this.user=frappe.session.user;this.name=name;this.mode=mode;this.root.hidden=false;this.host.root.hidden=true;document.body.classList.add('rehab-v3-transfer-active');
-   const version=++this.seq;this.busy=false;this.disabledBefore=new Map();this.fields={};this.teamPanel=null;this.baseline='{}';this.pending=null;this.preview=null;this.data=null;
+   const version=++this.seq;this.busy=false;this.disabledBefore=new Map();this.fields={};this.teamPanel=null;this.conditions=null;this.previewButton=null;this.baseline='{}';this.pending=null;this.preview=null;this.data=null;
    this.frame(mode==='transfer-future'?'长期转派范围与未来任务预览':mode==='transfer-single'?'单次任务转派申请':mode==='transfer-result'?'交接处理结果与责任时间轴':'接收交接与责任确认');
    try{
     const create=['transfer-single','transfer-future'].includes(mode),data=await this.call(create?'get_options':'get_state',{name});if(version!==this.seq)return;this.data=data;
@@ -79,8 +79,26 @@
   requestValues(){const v=this.values(),t=this.data.task,future=this.mode==='transfer-future';return{name:t.name,expected_modified:t.modified,assigned_to:v.receiver,episode:v.episode,mode:future?v.mode:'single',...(v.therapy_team!==undefined&&v.therapy_team!=='__keep'?{therapy_team:v.therapy_team}:{}),...(future?{range_scope:'episode-project',effective_from:v.effective_from,effective_to:v.effective_to||null}:{}),...(future&&v.mode==='permanent'?{expected_assignment_token:this.data.assignment.token}:{})};}
   async previewScope(){
    if(this.busy||this.pending)return null;const args=this.requestValues();if(!args.assigned_to||!args.episode){this.note('请选择明确关联疗程和接收治疗师。',true);return null;}
-   this.setBusy(true);try{const p=await this.call('preview',args);this.preview={args:JSON.stringify(args),data:p};this.conditions.body.replaceChildren();this.conditions.body.append(this.U.pairs([['项目资质与班次','本次范围核对通过；接收时重新核验'],['患者资料授权','当前资料访问范围核对通过'],['时间与资源','本次逐条核对通过'],['原任务责任','接收人确认前持续保留'],['医嘱 / 任务范围',(p.order_count||1)+' 条医嘱 · '+p.tasks.length+' 条任务']]));this.conditions.body.append(this.table(['任务','来源医嘱','开始时间','结束时间','状态'],p.tasks.map(t=>[t.name,t.rehab_order||this.data.task.rehab_order,t.starts_at,t.ends_at,'待接收后生效'])));this.conditions.body.append(this.U.notice('交接确认与执行前身份、风险、医嘱及签章核验分别记录。'));return p;}
-   catch(e){this.preview=null;this.note(this.C.errorMessage(e),true);return null;}finally{this.setBusy(false);}
+   const version=this.seq,key=JSON.stringify(args),current=()=>version===this.seq&&this.active()&&key===JSON.stringify(this.requestValues());this.preview=null;this.setBusy(true);this.conditions.body.replaceChildren(this.U.notice('正在逐条核对任务范围与接收条件…'));
+   try{const future=this.mode==='transfer-future',p=await this.call(future?'preview_scope':'preview',args);if(!current())return null;
+    if(future){this.renderDiagnostics(p);if(!p.can_request||!p.diagnostics?.ready||!p.preview_token)return null;}
+    else{this.conditions.body.replaceChildren(this.U.pairs([['项目资质与班次','本次范围核对通过；接收时重新核验'],['患者资料授权','当前资料访问范围核对通过'],['时间与资源','本次逐条核对通过'],['原任务责任','接收人确认前持续保留']]));}
+    this.preview={args:key,data:p};return p;
+   }catch(e){if(current()){this.conditions.body.replaceChildren(this.U.notice('本次核对未完成，请重新预览。',true));this.note(this.C.errorMessage(e),true);}return null;}finally{if(version===this.seq)this.setBusy(false);}
+  }
+  renderDiagnostics(p){
+   const U=this.U,E=U.E,r=p.diagnostics;this.conditions.body.replaceChildren();if(!r?.rows?.length){this.conditions.body.append(U.notice('未取得完整范围结果，请重新预览。',true));return;}
+   this.conditions.body.append(U.pairs([['医嘱 / 任务范围',(p.order_count||1)+' 条医嘱 · '+r.total+' 条任务'],['本次核对',r.ready?'本次逐条核对通过':r.ready_count+' 条通过 · '+r.blocked_count+' 条待处理'],['原任务责任','接收人确认前持续保留']]));
+   const wrap=E('div','rv-table-wrap'),table=E('table','rv-table rv-transfer-diagnostics'),head=E('thead'),tr=E('tr');for(const label of ['任务','来源医嘱','原定时间','核对结果','处理入口'])tr.append(E('th','',label));head.append(tr);table.append(head);const body=E('tbody');
+   for(const row of r.rows){const line=E('tr');line.dataset.diagnosticTask=row.name;line.append(E('td','',row.name),E('td','',row.rehab_order),E('td','',row.starts_at+' — '+row.ends_at));const result=E('td'),actions=E('td');result.append(E('strong',row.ready?'rv-transfer-pass':'rv-transfer-blocked',row.ready?'通过':'待处理'));
+    for(const problem of row.issues){const note=E('p','rv-transfer-issue');note.append(E('strong','',problem.label+'：'),E('span','',problem.message));result.append(note);}
+    const destinations=new Set(row.issues.map(i=>i.action));for(const action of destinations){const label={receiver:'调整接收人',schedule:'调整排程',inspect_task:'查看原任务',queue:'查看交接队列'}[action];if(label)actions.append(U.button(label,()=>this.resolveDiagnostic(row,action)));}
+    line.append(result,actions);body.append(line);
+   }table.append(body);wrap.append(table);this.conditions.body.append(wrap,U.notice(r.ready?'接收时重新核验全部范围；交接确认与执行前身份、风险、医嘱及签章核验分别记录。':'存在待处理任务，整批暂不能提交。处理后请返回并重新核对全部范围。',!r.ready));
+  }
+  resolveDiagnostic(row,action){
+   if(this.busy||this.pending)return;if(action==='receiver'){const field=this.fields.receiver;field.root.scrollIntoView({block:'center'});field.input.focus({preventScroll:true});return;}
+   this.leave(()=>{if(action==='queue'){frappe.set_route('rehab-handoffs');return;}frappe.route_options={rehab_transfer_return:{actor:this.user,source_task:this.name,target_task:row.name,mode:'transfer-future'}};frappe.set_route('rehab-schedule',row.name);});
   }
   async submitRequest(){
    if(this.pending||this.busy)return;const v=this.values();if(!String(v.reason||'').trim()||!String(v.handoff||'').trim()){this.note('请填写转派原因和交接内容。',true);return;}
@@ -128,7 +146,7 @@
   table(headers,rows){const U=this.U,E=U.E,wrap=E('div','rv-table-wrap'),table=E('table','rv-table'),head=E('thead'),tr=E('tr');for(const h of headers)tr.append(E('th','',h));head.append(tr);table.append(head);const body=E('tbody');for(const values of rows){const tr=E('tr');for(const v of values)tr.append(E('td','',v||'—'));body.append(tr);}table.append(body);wrap.append(table);return wrap;}
   mutate(method,args){if(this.busy||this.pending)return;this.pending={method,args:{...args,request_id:crypto.randomUUID()}};this.remember();this.sendPending();}
   setBusy(value){
-   if(value&&!this.busy)this.disabledBefore=new Map([...this.actions.querySelectorAll('button'),...Object.values(this.fields).map(f=>f.input)].map(e=>[e,e.disabled]));
+   if(value&&!this.busy)this.disabledBefore=new Map([...this.actions.querySelectorAll('button'),...(this.conditions?.body.querySelectorAll('button')||[]),...(this.previewButton?[this.previewButton]:[]),...Object.values(this.fields).map(f=>f.input)].map(e=>[e,e.disabled]));
    this.busy=value;this.sheet?.setBusy(value);if(value)for(const e of this.disabledBefore.keys())e.disabled=true;else for(const [e,disabled]of this.disabledBefore||[])e.disabled=disabled;
   }
   async sendPending(){

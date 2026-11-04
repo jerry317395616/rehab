@@ -109,7 +109,7 @@ def _unstarted(task):
     from rehab.prescription_policy import assert_unrecorded
     from rehab.care_api import assert_task_change_allowed
     assert_unrecorded(task);assert_task_change_allowed(task,'transfer')
-def prepare(name,expected_modified,assigned_to,episode,mode='single',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None,range_scope='order'):
+def prepare(name,expected_modified,assigned_to,episode,mode='single',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None,range_scope='order',diagnostics=False):
     task=scheduling._read(name)
     if not basic(task) or not can_initiate(task):deny()
     if mode!='single' and not scheduling._planner():deny()
@@ -133,17 +133,17 @@ def prepare(name,expected_modified,assigned_to,episode,mode='single',therapy_tea
     else:names=[task.name] if mode=='single' else scope_names(order.name,task.assigned_to,start,end)
     docs=[frappe.get_doc(scheduling.TASK,n,for_update=True) for n in sorted(names)]
     order_values=[frozen(o,ORDER_FIELDS) for o in orders.values()]
-    checked(validate_scope,[d.as_dict() for d in docs],task.as_dict(),mode,start,end,order_values)
+    checked(validate_scope,[d.as_dict() for d in docs],task.as_dict(),mode,start,end,order_values,operational=not diagnostics)
     if any(not basic(d) or not scheduling.task_permission(d,'read') for d in docs):deny()
-    if any(not receiver_ok(d,assigned_to) for d in docs):deny()
-    for o in orders.values():scheduling._order(o.name,planning=True)
+    if not diagnostics and any(not receiver_ok(d,assigned_to) for d in docs):deny()
+    for o in orders.values():scheduling._order(o.name,planning=not diagnostics)
     associations=ranges.links(parent,orders,encounter,True)
     from rehab.assignment_api import context
     assignment=context(order)
     if mode=='permanent':
         from rehab.assignment_api import check_token,history
         check_token(history(order),expected_assignment_token)
-    validate_tasks(docs,orders,assigned_to,therapy_team)
+    if not diagnostics:validate_tasks(docs,orders,assigned_to,therapy_team)
     value=dict(patient=task.patient,company=task.company,encounter=encounter,episode=frozen(parent,('name','modified','patient','company','encounter_key','status')),
         order=frozen(order,ORDER_FIELDS),tasks=[task_snapshot(d) for d in docs],receiver=assigned_to,mode=mode,
         therapy_team=therapy_team,team_mode='Keep' if therapy_team is None else 'Fixed',effective_from=str(start),effective_to=str(end) if end else None,assignment_token=assignment['token'])
@@ -174,6 +174,20 @@ def preview(name,expected_modified,assigned_to,episode,mode='single',therapy_tea
     task,docs,order,value=prepare(name,expected_modified,assigned_to,episode,mode,therapy_team,effective_from,effective_to,expected_assignment_token,range_scope)
     pending_conflicts(order,[d.name for d in docs])
     return preview_result(task,docs,order,value)
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+@controlled_write
+def preview_scope(name,expected_modified,assigned_to,episode,mode='remaining',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None,range_scope='episode-project'):
+    if mode not in ('remaining','permanent'):frappe.throw('逐条范围预览用于长期转派，请明确未来任务范围。')
+    task,docs,order,value=prepare(name,expected_modified,assigned_to,episode,mode,therapy_team,effective_from,effective_to,expected_assignment_token,range_scope,diagnostics=True)
+    from rehab.transfer_diagnostics import report
+    orders=ranges.current_orders(value,True)
+    if not ranges.matches_orders(value,orders):frappe.throw('医嘱来源已变化，请重新预览。',frappe.TimestampMismatchError)
+    results=report(docs,orders,assigned_to,therapy_team)
+    response=preview_result(task,docs,order,value)
+    response.update(diagnostics=results,can_request=results['ready'],preview_token=digest(value) if results['ready'] else None)
+    return response
 @frappe.whitelist(methods=['POST'])
 @atomic
 @receipt_write

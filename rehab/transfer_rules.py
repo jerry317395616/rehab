@@ -55,7 +55,7 @@ def source_orders(value):
         raise ValueError('原医嘱转派不能扩展到其他医嘱。')
     return rows
 
-def validate_scope(tasks,source,mode,start=None,end=None,orders=None):
+def validate_scope(tasks,source,mode,start=None,end=None,orders=None,operational=True):
     if mode not in ('single','remaining','permanent'):raise ValueError('转派范围无效。')
     if not tasks or len(tasks)>100:raise ValueError('一次转派须包含1至100条明确任务，请缩小范围。')
     names=[row['name'] for row in tasks]
@@ -71,15 +71,15 @@ def validate_scope(tasks,source,mode,start=None,end=None,orders=None):
     for task in tasks:
         if any(task.get(k)!=source.get(k) for k in ('patient','company','therapy_type','assigned_to')) or task.get('rehab_order') not in allowed:
             raise ValueError('转派范围不能混入其他患者、医嘱、项目或原责任人的任务。')
-        if task.get('status') not in ('Scheduled','Accepted'):raise ValueError('已关闭任务不能转派。')
-        if task.get('native_appointment') or task.get('therapy_session'):raise ValueError('范围包含原生预约或实际治疗记录，请先核对原业务。')
+        if operational and task.get('status') not in ('Scheduled','Accepted'):raise ValueError('已关闭任务不能转派。')
+        if operational and (task.get('native_appointment') or task.get('therapy_session')):raise ValueError('范围包含原生预约或实际治疗记录，请先核对原业务。')
         left=datetime.fromisoformat(str(task['starts_at']));right=datetime.fromisoformat(str(task['ends_at']))
         if right<=left:raise ValueError('原任务计划时段无效。')
         if start and left<datetime.fromisoformat(str(start)):raise ValueError('任务早于转派生效范围。')
         if end and right>datetime.fromisoformat(str(end)):raise ValueError('任务超出转派结束范围。')
         periods.append((left,right))
     periods.sort()
-    if any(a[1]>b[0] for a,b in zip(periods,periods[1:])):raise ValueError('范围内任务时段重叠，不能同时转派给同一治疗师。')
+    if operational and any(a[1]>b[0] for a,b in zip(periods,periods[1:])):raise ValueError('范围内任务时段重叠，不能同时转派给同一治疗师。')
     return sorted(tasks,key=lambda row:row['name'])
 
 def source_matches(snapshot,tasks):
