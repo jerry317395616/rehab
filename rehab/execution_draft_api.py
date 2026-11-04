@@ -142,7 +142,7 @@ def query_request(name,method,request_id):
     if run:_own(task,run)
     if method not in ('start','observe','finish','prepare_finish'):frappe.throw('原请求类型无效。')
     prefix={'start':'execution-start','observe':'execution-observe','finish':'execution-finish','prepare_finish':'execution-draft-prepare'}[method]
-    key=request_key(prefix,request_id);status='Not Found';observation=None;current=latest(run,True) if run else None
+    key=request_key(prefix,request_id);status='Not Found';observation=None;request_recorded_at=None;current=latest(run,True) if run else None
     if method=='start' and run:status='Saved' if run.request_key==key else 'Conflict'
     elif method=='observe':
         rows=frappe.db.sql('select name,execution,actor from `tab'+OBSERVATION+'` where request_key=%s limit 1 for update nowait',(key,),as_dict=True)
@@ -150,14 +150,16 @@ def query_request(name,method,request_id):
             if not run or rows[0].execution!=run.name or rows[0].actor!=frappe.session.user:frappe.throw('原请求不属于本次实际执行。',frappe.PermissionError)
             observation=rows[0].name;status='Saved'
     elif method in ('finish','prepare_finish'):
+        prior_rows=frappe.db.sql('select name from `tab'+DRAFT+'` where request_key=%s limit 1 for update nowait',(request_key('execution-draft-prepare',request_id),),as_dict=True)
+        if prior_rows:
+            old=frappe.get_doc(DRAFT,prior_rows[0].name,for_update=True)
+            if not run:frappe.throw('原提交与本次执行不一致。')
+            checked(bind,old,run)
+            if old.status!='Prepared' or old.submission_id!=request_id:frappe.throw('原提交确认回执不一致，请核对原执行。')
+            request_recorded_at=str(old.recorded_at)
         if run and run.end_request_key:status='Saved' if run.end_request_key==request_key('execution-finish',request_id) else 'Conflict'
         elif run and current and current.status=='Prepared' and current.submission_id==request_id:status='Prepared'
-        else:
-            prior_rows=frappe.db.sql('select name from `tab'+DRAFT+'` where request_key=%s limit 1 for update nowait',(request_key('execution-draft-prepare',request_id),),as_dict=True)
-            if prior_rows:
-                old=frappe.get_doc(DRAFT,prior_rows[0].name,for_update=True)
-                if not run:frappe.throw('原提交与本次执行不一致。')
-                checked(bind,old,run);status='Superseded'
+        elif prior_rows:status='Superseded'
     retry=status=='Prepared' or status=='Not Found' and (method=='start' and not run or method=='observe' and run and run.status=='Running' or method=='prepare_finish' and run and run.status=='Running')
     return dict(status=status,method=method,request_id=request_id,execution=execution_public(run),draft=public(current,run) if run else None,observation=observation,
-        can_retry=bool(retry),server_now=str(now_datetime()),billing_created=False)
+        request_recorded_at=request_recorded_at,can_retry=bool(retry),server_now=str(now_datetime()),billing_created=False)

@@ -133,6 +133,10 @@
           try{data.execution_document_state=await this.C.api('rehab.execution_document_api.get_state',{name});if(this.mode==='completion'&&!data.execution_document_state.can_result)this.mode='signing';}
           catch(error){data.execution_document_state={reason:this.C.errorMessage(error)};if(this.mode!=='recovery')this.mode='signing';}
         }
+        if(this.mode==='recovery'&&data.execution_state?.can_query_request&&data.execution_state.draft?.status==='Consumed'){
+          try{data.execution_recovery_receipt=await this.C.api('rehab.execution_draft_api.query_request',{name,method:'finish',request_id:data.execution_state.draft.submission_id});}
+          catch(error){data.execution_recovery_reason=this.C.errorMessage(error);}
+        }
         if (own !== this.seq) return; this.detailData = data; this.selected = name; this.onsiteDirty = false; this.pendingOnsite = null; this.renderDetail();
       } catch (error) { if (own === this.seq) { this.detail.replaceChildren(U.notice(this.C.errorMessage(error), true)); this.actions.append(U.button('返回任务', () => this.back())); } }
       finally { if (own === this.seq) this.root.removeAttribute('aria-busy'); }

@@ -77,7 +77,7 @@ def get_execution(name):
     own=bool(run and run.actor==frappe.session.user and task.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles())
     from rehab.execution_draft_api import latest,public as draft_public
     from frappe.utils import get_system_timezone
-    return dict(execution=public(run),observations=rows,can_record=bool(own and run.status=='Running'),can_complete=bool(own and run.status=='Ended'),units=UNITS,
+    return dict(execution=public(run),observations=rows,can_record=bool(own and run.status=='Running'),can_complete=bool(own and run.status=='Ended'),can_query_request=own,units=UNITS,
         draft=draft_public(latest(run),run) if own else None,can_save_draft=bool(own and run.status=='Running'),time_zone=get_system_timezone(),
         server_now=str(now_datetime()),note='实际执行、临床提交、签名与费用分别核对。')
 
