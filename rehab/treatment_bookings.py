@@ -40,4 +40,3 @@ def record(task,action,reason=''):
   from rehab.schedule_change_api import invalidate
   invalidate(task,'预约'+{'reschedule':'改约','transfer':'责任转派','cancel':'取消'}[action]+'，旧签到及到诊凭据留痕终止：'+reason[:500])
  return result
-
