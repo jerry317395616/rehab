@@ -18,7 +18,7 @@
   closeSheet(){if(this.sheet){this.sheet.root._transferNavigating=true;this.sheet.finish();this.sheet=null;}}
   async show(name,mode){
    this.remember();this.closeSheet();if(this.user!==frappe.session.user)this.memory.clear();this.user=frappe.session.user;this.name=name;this.mode=mode;this.root.hidden=false;this.host.root.hidden=true;document.body.classList.add('rehab-v3-transfer-active');
-   const version=++this.seq;this.fields={};this.baseline='{}';this.pending=null;this.preview=null;this.data=null;
+   const version=++this.seq;this.busy=false;this.disabledBefore=new Map();this.fields={};this.baseline='{}';this.pending=null;this.preview=null;this.data=null;
    this.frame(mode==='transfer-future'?'长期转派范围与未来任务预览':mode==='transfer-single'?'单次任务转派申请':mode==='transfer-result'?'交接处理结果与责任时间轴':'接收交接与责任确认');
    try{
     const create=['transfer-single','transfer-future'].includes(mode),data=await this.call(create?'get_options':'get_state',{name});if(version!==this.seq)return;this.data=data;
@@ -28,7 +28,7 @@
     if(memory&&JSON.stringify(memory.context)===JSON.stringify(context)){for(const [k,v]of Object.entries(memory.values)){const f=this.fields[k];if(!f||f.input.readOnly)continue;if(f.input.type==='checkbox')f.input.checked=!!v;else f.input.value=v;}this.pending=memory.pending;}
     else if(memory)this.memory.delete(name+':'+mode);
     this.renderPending();
-   }catch(e){if(version===this.seq)this.note(this.C.errorMessage(e),true);}
+   }catch(e){if(version===this.seq){this.note(this.C.errorMessage(e),true);const old=this.memory.get(name+':'+mode);if(old?.pending&&old.context?.actor===this.user&&old.pending.args.name===name){this.pending=old.pending;this.renderPending();}}}
   }
   hide(){this.remember();this.closeSheet();this.root.hidden=true;document.body.classList.remove('rehab-v3-transfer-active');}
   frame(title){

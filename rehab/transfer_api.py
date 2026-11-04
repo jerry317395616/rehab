@@ -23,6 +23,8 @@ def checked(fn,*args,**kwargs):
     except (ValueError,TypeError) as error:frappe.throw(str(error))
 def text(value,label,maximum=4000):return checked(required_text,value,label,maximum)
 def person(user):return frappe.db.get_value('User',user,'full_name') or '未维护姓名'
+def can_initiate(task):return bool(scheduling._planner() or task.assigned_to==frappe.session.user and 'Rehab Therapist' in frappe.get_roles())
+def can_withdraw(r,task):return bool((frappe.session.user==r.actor and {'Rehab Physician','Rehab Therapist'}.intersection(frappe.get_roles())) or scheduling._planner() and scheduling.task_permission(task,'read'))
 def receiver_ok(task,user):
     return bool(staff(user) and 'Rehab Therapist' in frappe.get_roles(user) and
         all(_visible_link(dt,task.get(key),user) for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','department'),('Therapy Type','therapy_type'))) and
@@ -31,7 +33,7 @@ def receiver_ok(task,user):
 @frappe.whitelist(methods=['POST'])
 def get_options(name):
     task=scheduling._read(name)
-    if not basic(task) or not (scheduling._planner() or task.assigned_to==frappe.session.user):deny()
+    if not basic(task) or not can_initiate(task):deny()
     _unstarted(task)
     order=scheduling._order(task.rehab_order)
     from rehab.treatment_workstation_api import linked_episodes
@@ -69,7 +71,7 @@ def read(name,lock=False):
     name=text(name,'转派申请',140);r=frappe.get_doc(REQUEST,name,for_update=lock);s=snapshot(r)
     task=read_task(r.source_task,current=lock)
     if (task.patient,task.company,task.rehab_order)!=(r.patient,r.company,r.rehab_order) or not basic(task):deny()
-    if not (frappe.session.user in (r.actor,r.from_therapist,r.receiver) or scheduling._planner() and scheduling.task_permission(task,'read')):deny()
+    if not (frappe.session.user in (r.actor,r.from_therapist,r.receiver) or (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()) and scheduling.task_permission(task,'read')):deny()
     return r,s,task
 def read_task(name,current=False):
     rows=frappe.db.sql(f'select * from `tab{scheduling.TASK}` where name=%s'+(' lock in share mode' if current else ''),(name,),as_dict=True)
@@ -98,7 +100,7 @@ def _unstarted(task):
     assert_unrecorded(task);assert_task_change_allowed(task,'transfer')
 def prepare(name,expected_modified,assigned_to,episode,mode='single',therapy_team=None,effective_from=None,effective_to=None,expected_assignment_token=None):
     task=scheduling._read(name)
-    if not basic(task) or not (scheduling._planner() or task.assigned_to==frappe.session.user):deny()
+    if not basic(task) or not can_initiate(task):deny()
     if mode!='single' and not scheduling._planner():deny()
     if therapy_team is not None and not scheduling._planner():deny()
     if not receiver_ok(task,assigned_to) or assigned_to==task.assigned_to:frappe.throw('接收人须为另一位具有当前患者、科室及项目授权的治疗师。')
@@ -240,7 +242,7 @@ def accept(name,expected_digest,acknowledged,request_id):
 @controlled_write
 def reject(name,expected_digest,reason_category,reason,request_id,suggested_at=None):
     r,s,_=read(name);frappe.get_doc('Rehab Order',r.rehab_order,for_update=True)
-    if frappe.session.user!=r.receiver:deny()
+    if frappe.session.user!=r.receiver or 'Rehab Therapist' not in frappe.get_roles():deny()
     category=text(reason_category,'拒绝原因类别',140);reason=text(reason,'拒绝原因及冲突说明',2000)
     when=str(get_datetime(suggested_at)) if suggested_at else None
     if r.source_digest!=expected_digest:frappe.throw('交接版本不一致，请重新读取。')
@@ -255,7 +257,7 @@ def reject(name,expected_digest,reason_category,reason,request_id,suggested_at=N
 @controlled_write
 def withdraw(name,expected_digest,reason,request_id):
     r,s,task=read(name);frappe.get_doc('Rehab Order',r.rehab_order,for_update=True)
-    if frappe.session.user!=r.actor and not (scheduling._planner() and scheduling.task_permission(task,'read')):deny()
+    if not can_withdraw(r,task):deny()
     reason=text(reason,'撤回原因',2000);key=request_key('transfer-withdraw',request_id);payload=[name,expected_digest,reason]
     if r.source_digest!=expected_digest:frappe.throw('交接版本不一致，请重新读取。')
     found=previous_decision(r,key,payload)
@@ -283,7 +285,7 @@ def get_state(name):
     value={k:r.get(k) for k in ('name','source_task','patient','company','rehab_order','episode','encounter_key','actor','from_therapist','receiver','mode','effective_from','effective_to','reason','handoff','source_digest','creation')}
     value.update(patient_name=task.patient_name,therapy_type=task.therapy_type,actor_name=person(r.actor),from_name=person(r.from_therapist),receiver_name=person(r.receiver))
     return dict(request=value,status=d.decision if d else 'Pending',decision={k:d.get(k) for k in ('name','decision','actor','creation','reason_category','reason','suggested_at')} if d else None,tasks=[dict(name=t['name'],starts_at=t['starts_at'],ends_at=t['ends_at'],status=t['status']) for t in s['tasks']],current=[dict(name=t.name,status=t.status,assigned_to=t.assigned_to,assigned_name=person(t.assigned_to)) for t in current],source_changed=changed,
-        can_receive=bool(not d and frappe.session.user==r.receiver and receiver_ok(task,r.receiver)),can_withdraw=bool(not d and (frappe.session.user==r.actor or scheduling._planner() and scheduling.task_permission(task,'read'))),timezone=get_system_timezone(),clinical_execution_authorized=False,billing_authorized=False)
+        can_receive=bool(not d and frappe.session.user==r.receiver and receiver_ok(task,r.receiver)),can_withdraw=bool(not d and can_withdraw(r,task)),timezone=get_system_timezone(),clinical_execution_authorized=False,billing_authorized=False)
 @frappe.whitelist(methods=['POST'])
 def get_queue(patient=None,status='Pending',page=1):
     if not staff():deny()
@@ -294,7 +296,7 @@ def get_queue(patient=None,status='Pending',page=1):
     if patient and not _visible_link('Patient',patient):deny()
     # No generic permissions exist on private tables; every row is reauthorized.
     actor=frappe.session.user;where=''
-    if not scheduling._planner():where=' and (r.actor=%(actor)s or r.from_therapist=%(actor)s or r.receiver=%(actor)s)'
+    if not (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()):where=' and (r.actor=%(actor)s or r.from_therapist=%(actor)s or r.receiver=%(actor)s)'
     if patient:where+=' and r.patient=%(patient)s'
     if status!='all':where+=(' and d.name is null' if status=='Pending' else ' and d.decision=%(status)s')
     names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where 1=1'+where+f' order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,patient=patient,status=status),as_dict=True)
