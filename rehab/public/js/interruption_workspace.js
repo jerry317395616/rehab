@@ -8,7 +8,7 @@
    this.U=window.RehabMedicalUI;this.C=window.rehab_clinical;this.page=frappe.ui.make_app_page({parent:wrapper,title:'交接与异常',single_column:true});
    this.root=this.U.E('div','rv-page rv-interruptions');this.page.main.append(this.root);this.seq=0;this.pageNo=1;this.memory=new Map();
    this.page.set_secondary_action('刷新',()=>this.leave(()=>this.show()),'refresh');
-   frappe.router?.on('change',()=>{if(!this.active()&&this.name&&this.fields)this.remember();});
+   frappe.router?.on('change',()=>{if(!this.active()&&this.name&&this.fields&&(this.dirty()||this.pending))this.remember();});
    window.addEventListener('beforeunload',event=>{if(this.active()&&(this.dirty()||this.pending)){event.preventDefault();event.returnValue='';}});
    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&this.active()&&this.name&&!document.querySelector('dialog[open]'))this.leave(()=>frappe.set_route('rehab-handoffs'));});
   }
@@ -24,7 +24,7 @@
   }
   remember(){if(this.name)this.memory.set(this.name+':'+this.mode,{snapshot:this.snapshot(),pending:this.pending});}
   async show(){
-   const user=frappe.session?.user||'';if(this.user!==user){this.memory.clear();this.pending=null;}else if(this.name&&this.fields)this.remember();this.user=user;
+   const user=frappe.session?.user||'';if(this.user!==user){this.memory.clear();this.pending=null;}else if(this.name&&this.fields&&(this.dirty()||this.pending))this.remember();this.user=user;
    const route=frappe.get_route(),i=route.indexOf('rehab-handoffs');this.name=route[i+1]||'';this.mode=route[i+2]||'register';this.pending=null;
    if(this.name)await this.open(this.name,this.mode);else await this.queue();
   }
@@ -51,6 +51,7 @@
    }catch(error){if(version===this.seq){card.body.replaceChildren();this.note(this.C.errorMessage(error),true);}}
   }
   async open(name,mode){
+   const route=frappe.get_route(),i=route.indexOf('rehab-handoffs');if(route[i+1]!==name||(route[i+2]||'register')!==mode)frappe.set_route('rehab-handoffs',name,mode);
    const version=++this.seq;this.name=name;this.mode=mode;this.frame(mode==='register'?'执行中断与已发生事实登记':mode==='result'?'交接处理结果与责任时间轴':'中断复核与补做任务建立');
    try{const data=await this.call('get_state',{name});if(version!==this.seq)return;
     if(data.task.name!==name||data.execution.treatment_task!==name||['patient','company'].some(k=>data.task[k]!==data.execution[k]))throw Error('返回数据与原任务或患者不一致。');
