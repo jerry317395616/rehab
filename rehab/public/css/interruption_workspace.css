@@ -3,3 +3,5 @@
 body.rehab-v3-interruption-active .rt-dock,body.rehab-v3-interruption-active .rai-dock{display:none!important}.rv-interruption-identity dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .rv-interruption-identity dl{width:100%;max-width:100%;min-width:0}.rv-interruption-identity .rv-meta-pair{min-width:0;max-width:100%;overflow:hidden}
+
+.rv-interruption-message{scroll-margin-top:72px}

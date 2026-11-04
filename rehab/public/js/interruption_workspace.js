@@ -33,9 +33,9 @@
   frame(title){
    const U=this.U,E=U.E;this.root.replaceChildren();this.fields={};this.baseline='{}';this.options=null;
    const h=E('header','rv-heading'),copy=E('div');copy.append(E('p','rv-breadcrumb','治疗管理 / 交接与异常'),E('h2','',title));h.append(copy,U.button('返回列表',()=>this.leave(()=>frappe.set_route('rehab-handoffs'))));
-   this.message=E('div');this.body=E('div','rv-interruption-body');this.actions=E('div','rv-actions');const f=E('footer','rv-footer');f.append(E('span','rv-caption','保留原患者、就诊、疗程、执行及责任历史'),this.actions);this.root.append(h,this.message,this.body,f);
+   this.message=E('div','rv-interruption-message');this.body=E('div','rv-interruption-body');this.actions=E('div','rv-actions');const f=E('footer','rv-footer');f.append(E('span','rv-caption','保留原患者、就诊、疗程、执行及责任历史'),this.actions);this.root.append(h,this.message,this.body,f);
   }
-  note(value,error=false){this.message.replaceChildren(this.U.notice(value,error));}
+  note(value,error=false){const notice=this.U.notice(value,error);this.message.replaceChildren(notice);if(error&&this.active()){notice.tabIndex=-1;notice.focus({preventScroll:true});this.message.scrollIntoView({block:'start'});}}
   field(key,label,options={},parent){const f=this.U.field(label,options);this.fields[key]=f;f.input.dataset.interruptionField=key;if(options.type==='datetime-local')f.input.step='1';parent?.append(f.root);return f;}
   check(key,label,parent){const f=this.field(key,label,{type:'checkbox'},parent);f.root.classList.add('rv-interruption-check');return f;}
   async queue(){
