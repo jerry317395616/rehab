@@ -1,0 +1,107 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Handoff Notice",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "transfer_request",
+  "transfer_decision",
+  "event",
+  "recipient",
+  "recipient_roles_json",
+  "routing_json",
+  "source_digest",
+  "actor",
+  "notice_key",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "transfer_request",
+   "label": "交接申请",
+   "fieldtype": "Link",
+   "options": "Rehab Transfer Request",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "transfer_decision",
+   "label": "处理记录",
+   "fieldtype": "Link",
+   "options": "Rehab Transfer Decision",
+   "read_only": 1
+  },
+  {
+   "fieldname": "event",
+   "label": "通知对应状态",
+   "fieldtype": "Select",
+   "options": "Pending\nAccepted\nRejected\nWithdrawn",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "recipient",
+   "label": "站内待办接收人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "recipient_roles_json",
+   "label": "通知职责",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "routing_json",
+   "label": "建立时组长配置快照",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "原交接摘要",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "登记人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "notice_key",
+   "label": "同一状态同一接收人标识",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "原始内容摘要",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "states": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

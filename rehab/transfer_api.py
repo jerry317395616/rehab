@@ -44,9 +44,10 @@ def get_options(name):
     data['therapists']=[row for row in data['therapists'] if receiver_ok(task,row.name)]
     return dict(**data,task={k:task.get(k) for k in ('name','patient','patient_name','company','rehab_order','therapy_type','department','assigned_to','starts_at','ends_at','modified','status')},
         responsible_name=person(task.assigned_to),episodes=[row for row in linked_episodes(order.name,task.patient,order_encounter(order)) if row['status']=='Active'],encounter_key=order_encounter(order),timezone=get_system_timezone())
-def basic(task):
-    return bool(staff() and all(_visible_link(dt,task.get(key)) for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','department'),('Therapy Type','therapy_type'))) and fields_allowed('Patient',{'patient_name'}) and
-        fields_allowed(scheduling.TASK,READ_TASK) and fields_allowed('Rehab Order',READ_ORDER))
+def basic(task,user=None):
+    user=user or frappe.session.user
+    return bool(staff(user) and all(_visible_link(dt,task.get(key),user) for dt,key in (('Patient','patient'),('Company','company'),('Medical Department','department'),('Therapy Type','therapy_type'))) and fields_allowed('Patient',{'patient_name'},user) and
+        fields_allowed(scheduling.TASK,READ_TASK,user) and fields_allowed('Rehab Order',READ_ORDER,user))
 def persisted(doc,kind):
     content=request_digest(doc) if kind==REQUEST else decision_digest(doc)
     doc.content_digest=content
@@ -75,7 +76,8 @@ def read(name,lock=False):
     name=text(name,'转派申请',140);r=frappe.get_doc(REQUEST,name,for_update=lock);s=snapshot(r)
     task=read_task(r.source_task,current=lock)
     if (task.patient,task.company,task.rehab_order)!=(r.patient,r.company,r.rehab_order) or not basic(task):deny()
-    if not (frappe.session.user in (r.actor,r.from_therapist,r.receiver) or (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()) and scheduling.task_permission(task,'read')):deny()
+    from rehab.handoff_routing import lead_scope
+    if not (frappe.session.user in (r.actor,r.from_therapist,r.receiver) or (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()) and scheduling.task_permission(task,'read') or lead_scope(s,frappe.session.user)):deny()
     for original in s['tasks']:
         current=read_task(original['name'],current=lock)
         if (current.patient,current.company,current.rehab_order)!=(r.patient,r.company,original['rehab_order']) or not basic(current):deny()
@@ -295,13 +297,8 @@ def withdraw(name,expected_digest,reason,request_id):
     d=persisted(frappe.get_doc(dict(doctype=DECISION,transfer_request=r.name,actor=frappe.session.user,decision='Withdrawn',reason=reason,source_digest=r.source_digest,result_json=canonical(dict(tasks_changed=False)),request_key=key,request_digest=digest(payload))),DECISION)
     notify(r);return receipt(r,d)
 def notify(r):
-    # Durable source rows are the inbox. Post-commit realtime carries no PHI.
-    def send():
-        if not frappe.db.exists(REQUEST,r.name):return
-        from frappe.realtime import get_user_room
-        for user in {r.actor,r.from_therapist,r.receiver}:
-            if staff(user):frappe.publish_realtime('rehab_tasks_changed',{},room=get_user_room(user))
-    frappe.db.after_commit.add(send)
+    from rehab.handoff_routing import capture
+    capture(r,decision(r))
 @frappe.whitelist(methods=['POST'])
 def get_state(name):
     r,s,task=read(name)
@@ -320,7 +317,8 @@ def get_state(name):
     value.update(scope_kind=s.get('scope_kind','order'),order_count=len(source_orders(s)),orders=[o['name'] for o in source_orders(s)])
     value['team_mode']=r.team_mode
     value['team_label']=('个人派工' if not r.therapy_team else frappe.db.get_value('Rehab Therapy Team',r.therapy_team,'team_name') if _visible_link('Rehab Therapy Team',r.therapy_team) and fields_allowed('Rehab Therapy Team',{'team_name'}) else '当前治疗组名称不可读取') if r.team_mode=='Fixed' else '保留原治疗组'
-    return dict(request=value,status=d.decision if d else 'Pending',decision=dict(**{k:d.get(k) for k in ('name','decision','actor','creation','reason_category','reason','suggested_at')},actor_name=person(d.actor)) if d else None,tasks=[dict(name=t['name'],rehab_order=t['rehab_order'],starts_at=t['starts_at'],ends_at=t['ends_at'],status=t['status']) for t in s['tasks']],current=[dict(name=t.name,status=t.status,assigned_to=t.assigned_to,assigned_name=person(t.assigned_to)) for t in current],source_changed=changed,can_view_task=scheduling.task_permission(task,'read'),
+    from rehab.handoff_routing import summary,lead_scope
+    return dict(request=value,status=d.decision if d else 'Pending',notifications=summary(r,s),viewer_is_lead=lead_scope(s,frappe.session.user),decision=dict(**{k:d.get(k) for k in ('name','decision','actor','creation','reason_category','reason','suggested_at')},actor_name=person(d.actor)) if d else None,tasks=[dict(name=t['name'],rehab_order=t['rehab_order'],starts_at=t['starts_at'],ends_at=t['ends_at'],status=t['status']) for t in s['tasks']],current=[dict(name=t.name,status=t.status,assigned_to=t.assigned_to,assigned_name=person(t.assigned_to)) for t in current],source_changed=changed,can_view_task=scheduling.task_permission(task,'read'),
         can_receive=bool(not d and frappe.session.user==r.receiver and receiver_ok(task,r.receiver)),can_withdraw=bool(not d and can_withdraw(r,task)),timezone=get_system_timezone(),clinical_execution_authorized=False,billing_authorized=False)
 @frappe.whitelist(methods=['POST'])
 def get_queue(patient=None,status='Pending',page=1):
@@ -331,11 +329,12 @@ def get_queue(patient=None,status='Pending',page=1):
     filters={'patient':patient} if patient else {}
     if patient and not _visible_link('Patient',patient):deny()
     # No generic permissions exist on private tables; every row is reauthorized.
+    from rehab.handoff_routing import candidate_sql
     actor=frappe.session.user;where=''
-    if not (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()):where=' and (r.actor=%(actor)s or r.from_therapist=%(actor)s or r.receiver=%(actor)s)'
+    if not (scheduling._planner() or 'Rehab Auditor' in frappe.get_roles()):where=' and (r.actor=%(actor)s or r.from_therapist=%(actor)s or r.receiver=%(actor)s or '+candidate_sql()+')'
     if patient:where+=' and r.patient=%(patient)s'
     if status!='all':where+=(' and d.name is null' if status=='Pending' else ' and d.decision=%(status)s')
-    names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where 1=1'+where+f' order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,patient=patient,status=status),as_dict=True)
+    names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where 1=1'+where+f' order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,patient=patient,status=status,asof=now_datetime().date()),as_dict=True)
     if len(names)>MAX:frappe.throw('交接查询范围过大，请先按患者缩小范围。')
     rows=[]
     for row in names:
@@ -344,7 +343,14 @@ def get_queue(patient=None,status='Pending',page=1):
         if status!='all' and value['status']!=status:continue
         rows.append(dict(**value['request'],status=value['status'],task_count=len(value['tasks']),source_changed=value['source_changed'],can_receive=value['can_receive']))
     total=len(rows);start=(page-1)*20
-    return dict(rows=rows[start:start+20],total=total,page=page,has_more=total>start+20,external_notifications_sent=False)
+    from rehab.permissions import is_manager
+    return dict(rows=rows[start:start+20],total=total,page=page,has_more=total>start+20,can_manage_routing=is_manager(),external_notifications_sent=False)
+
+@frappe.whitelist(methods=['POST'])
+def get_notice_history(name,page=1):
+    r,s,_=read(name)
+    from rehab.handoff_routing import summary
+    return summary(r,s,page)
 @frappe.whitelist(methods=['POST'])
 @atomic
 @controlled_write
@@ -426,14 +432,15 @@ def recorded_result(action,args):
 def inbox():
     try:
         if not staff():deny()
+        from rehab.handoff_routing import candidate_sql
         actor=frappe.session.user
-        names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where ((r.receiver=%s and d.name is null) or ((r.actor=%s or r.from_therapist=%s) and (d.name is null or d.decision=\'Rejected\'))) and not exists (select 1 from `tab{REQUEST}` n where n.source_task=r.source_task and (n.creation>r.creation or (n.creation=r.creation and n.name>r.name))) order by r.creation desc,r.name limit {MAX+1}',(actor,actor,actor),as_dict=True)
+        names=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where ((r.receiver=%(actor)s and d.name is null) or ((r.actor=%(actor)s or r.from_therapist=%(actor)s or '+candidate_sql()+f') and (d.name is null or d.decision=\'Rejected\'))) and not exists (select 1 from `tab{REQUEST}` n where n.source_task=r.source_task and (n.creation>r.creation or (n.creation=r.creation and n.name>r.name))) order by r.creation desc,r.name limit {MAX+1}',dict(actor=actor,asof=now_datetime().date()),as_dict=True)
         if len(names)>MAX:frappe.throw('待接收交接查询范围过大。')
         values=[]
         for row in names:
             try:value=get_state(row.name)
             except frappe.PermissionError:continue
-            values.append(dict(**value['request'],handoff_status=value['status']))
+            values.append(dict(**value['request'],handoff_status=value['status'],inbox_role='TeamLead' if value['viewer_is_lead'] and actor not in (value['request']['actor'],value['request']['from_therapist'],value['request']['receiver']) else 'Participant'))
         return dict(applicable=True,available=True,count=len(values),today_count=None,completed_today=None,rows=values[:12],has_more=len(values)>12)
     except (frappe.PermissionError,frappe.ValidationError):
         return dict(applicable=True,available=False,count=None,rows=[],reason='当前账号不能完整读取待接收交接，请到交接与异常核对。')
