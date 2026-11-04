@@ -207,7 +207,7 @@
     }
     async recover(){
       const request=this.pending?.id||this.receiptRequest;if(this.busy||!request||this.state.can_query_request===false)return;this.setBusy(true);
-      try{const value=await this.api('query_request',{method:this.pending?.stage==='prepare'?'prepare_finish':'finish',request_id:request});if(this.active()){if(this.pending)this.pending.prepared=value.draft?.status==='Prepared'?value.draft:this.pending.prepared;this.data.execution_recovery_reason='';this.renderRecovery(value);if(this.run.status==='Ended'&&['Saved','Conflict'].includes(value.status))await this.refreshBindings();}}
+      try{const value=await this.api('query_request',{method:this.pending?.stage==='prepare'?'prepare_finish':'finish',request_id:request});if(this.active()){if(this.pending)this.pending.prepared=value.draft?.status==='Prepared'?value.draft:this.pending.prepared;this.data.execution_recovery_reason='';this.renderRecovery(value);if(this.run.status==='Ended'&&['Saved','Conflict'].includes(value.status)){this.setBusy(false);await this.refreshBindings();}}}
       catch(error){if(this.active())this.note(this.app.C.errorMessage(error)+' 尚未确认原结果，不能创建新提交。请保留当前页面。',true);}
       finally{if(this.active())this.setBusy(false);}
     }
