@@ -263,7 +263,8 @@ def accept(name,expected_digest,acknowledged,request_id):
             from rehab.assignment_api import append
             for item in source_orders(s):
                 current=order if item['name']==order.name else frappe.get_doc('Rehab Order',item['name'])
-                append(current,'Set',s['effective_from'],s.get('assignment_tokens',{r.rehab_order:s['assignment_token']})[current.name],'交接 '+r.name+' 接收人本人确认：'+r.reason,r.receiver,r.team_mode,r.therapy_team or None,r.source_task)
+                source_task=next(t['name'] for t in s['tasks'] if t['rehab_order']==current.name)
+                append(current,'Set',s['effective_from'],s.get('assignment_tokens',{r.rehab_order:s['assignment_token']})[current.name],'交接 '+r.name+' 接收人本人确认：'+r.reason,r.receiver,r.team_mode,r.therapy_team or None,source_task)
         d=persisted(frappe.get_doc(dict(doctype=DECISION,transfer_request=r.name,actor=frappe.session.user,decision='Accepted',reason='本人已逐项阅读原交接内容，重新核对任务范围与接收条件。',source_digest=r.source_digest,result_json=canonical(dict(tasks=[d.name for d in docs],assignment_changed=r.mode=='permanent')),request_key=key,request_digest=digest(payload))),DECISION)
     notify(r);return receipt(r,d)
 @frappe.whitelist(methods=['POST'])
