@@ -34,6 +34,16 @@ class ConsentRulesTests(unittest.TestCase):
         v['parties'].append('Nurse')
         self.assertEqual(template_content(v)['parties'], ['Patient','Physician','Therapist','Nurse'])
 
+    def test_treatment_two_party_template_does_not_force_additional_signers(self):
+        v=template();v.update(purpose='TreatmentSigning',parties=['Therapist','Patient'])
+        self.assertEqual(template_content(v)['parties'], ['Patient','Therapist'])
+        self.assertEqual(roster({'Therapist':'actual-therapist'},['Patient','Therapist'],'patient'),
+            {'Patient':'patient','Therapist':'actual-therapist'})
+        v['parties']=['Patient','Therapist','Nurse']
+        self.assertEqual(template_content(v)['parties'],['Patient','Therapist','Nurse'])
+        v['parties']=['Patient','Nurse']
+        with self.assertRaises(ValueError):template_content(v)
+
     def test_no_html_interpretation_or_text_loss(self):
         v=template();self.assertEqual(template_content(json.dumps(v))['body'],v['body'])
 

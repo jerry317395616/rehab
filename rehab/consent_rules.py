@@ -40,12 +40,14 @@ def template_content(value):
     if purpose not in ('ClinicalConsent', 'AssessmentSigning', 'TreatmentSigning'):
         raise ValueError('文书用途无效。')
     parties = v['parties']
-    if not isinstance(parties, list) or not 2 <= len(parties) <= 4 or any(type(p) is not str or p not in PARTIES for p in parties) or len(set(parties)) != len(parties) or 'Patient' not in parties or 'Physician' not in parties:
-        raise ValueError('须包括患者本人和医师，且各参与方不可重复。')
+    if not isinstance(parties, list) or not 2 <= len(parties) <= 4 or any(type(p) is not str or p not in PARTIES for p in parties) or len(set(parties)) != len(parties) or 'Patient' not in parties:
+        raise ValueError('须包括患者本人及适用的工作人员，且各参与方不可重复。')
+    if purpose == 'ClinicalConsent' and 'Physician' not in parties:
+        raise ValueError('治疗知情同意须包括患者本人和医师。')
     if purpose == 'AssessmentSigning' and set(parties) != set(PARTIES):
         raise ValueError('评估签署须包括患者、医师、治疗师、护士四方。')
     if purpose == 'TreatmentSigning' and 'Therapist' not in parties:
-        raise ValueError('治疗记录签署须包括患者、医师及实际执行治疗师。')
+        raise ValueError('治疗记录签署须包括患者本人及实际执行治疗师；医师、护士按医院模板要求追加。')
     return dict(title=text(v['title'], '文书标题', 140), purpose=purpose,
                 body=text(v['body'], '医院审核的文书正文', 20000),
                 parties=[p for p in PARTIES if p in parties])
