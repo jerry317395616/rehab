@@ -120,6 +120,7 @@ def impact(staff, company=None):
 
 def save_doc(doc):
     with controlled():
+        if doc.doctype==COMMAND and not frappe.db.exists(COMMAND,doc.name):doc.__islocal=1
         if doc.is_new():doc.insert(ignore_permissions=True,**({'set_name':doc.name} if doc.doctype==COMMAND else {}))
         else:doc.save(ignore_permissions=True)
 
@@ -156,7 +157,7 @@ def action_checks(doc,action,data,extra,a):
     if action=='submit':
         ensure_reviewer(doc,data)
         if doc.kind=='rule' and (result.get('simulation_digest')!=digest(data) or not result.get('simulation_passed')):frappe.throw('须先完成此版本全部模拟样例，并修正所有失败项后再送审。')
-        if doc.kind=='dictionary_import' and (not result.get('preview') or any(not row['valid'] for row in result['preview'])):frappe.throw('导入有冲突或尚未预览，请修正全部行后重新预览。')
+        if doc.kind=='dictionary_import' and (result.get('source_digest')!=digest(data) or not result.get('preview') or not any(row['valid'] for row in result['preview'])):frappe.throw('请先完成当前批次预览，至少一行通过校验后才能送审；冲突行保留且不发布。')
     if action=='feedback':
         if doc.assigned_to!=a['user']:deny('仅实际责任人可提交实施反馈。')
         required(extra,'reason','evidence_reference')
@@ -214,6 +215,7 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         try:rows=import_preview(data.get('rows'))
         except ValueError as error:frappe.throw(str(error))
         for row in rows:
+            if frappe.db.exists('Therapy Type',row['code']):row['valid']=False;row['errors'].append('原生项目编码已存在，禁止覆盖')
             if frappe.db.exists(RECORD,{'kind':'code_mapping','title':row['code'],'status':'Active'}):row['valid']=False;row['errors'].append('已有生效编码映射')
         doc.result_json=canonical(dict(preview=rows,source_digest=digest(data)))
     elif action=='simulate':
@@ -230,6 +232,9 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
             from rehab.admin_commands import activate
             result=activate(doc,data,a)
             doc.result_json=canonical({**parsed(doc.result_json,{}),'activation':result})
+        if action=='revoke' and kind in {'temporary_access','cover_access'}:
+            from rehab.admin_grants import revoke
+            revoke(doc)
         if action=='approve':doc.reviewed_by=a['user'];doc.reviewed_at=now_datetime()
         doc.status=new_status
     doc.revision=cint(doc.revision)+1;save_doc(doc)

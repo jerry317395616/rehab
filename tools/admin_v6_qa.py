@@ -19,6 +19,10 @@ def fail(fn):
 try:
     assert frappe.conf.db_name=='test_rehab_outday_20261101' and frappe.conf.pause_scheduler
     from rehab import admin_api as a
+    original_command=a.command
+    def committed_command(*args,**kwargs):
+        value=original_command(*args,**kwargs);frappe.db.commit();return value
+    a.command=committed_command
     from rehab.admin_policy import RECORD,EVENT,COMMAND
     frappe.set_user(f['users']['admin']['user'])
     frappe.local.session.data.csrf_token='qa-internal-call-only'

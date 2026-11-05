@@ -219,6 +219,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         assert_capacity(resources['Room'].native_service_unit,order.company,[(start,end)],lock=lock,exclude_task=exclude,exclude_appointment=native_appointment)
     from rehab.admin_qualification import assert_current as assert_credential
     assert_credential(assignee,order.company,order.clinical_department,order.therapy_type,start,end,lock)
+    from rehab.admin_runtime import assert_schedule as assert_admin_schedule
+    assert_admin_schedule(order,start,end,exclude,lock)
     shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
         "and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1"
         + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))

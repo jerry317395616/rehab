@@ -93,8 +93,11 @@ def activate(record,data,actor):
                 p.save(ignore_permissions=True)
         frappe.clear_cache()
         return dict(doctype='Role',name=role.name,notice='角色已发布，未自动分配给任何人员；患者范围仍受原生来源权限和康复业务守卫约束。')
-    if kind in {'temporary_access','cover_access','export_permission'}:
-        frappe.throw('此申请审核不会自动扩大患者访问或代替任务接收。须完成原生数据范围授权及任务本人交接核验，当前未提供可验证的授权执行适配器。')
+    if kind in {'temporary_access','cover_access'}:
+        from rehab.admin_grants import activate as activate_grant
+        return activate_grant(record,data,staff_user(data['staff']))
+    if kind=='export_permission':
+        frappe.throw('输出须同时满足原生岗位的导出或打印权限。请先在角色矩阵中独立授予对应权限；数据授权不能代替输出授权。')
     if kind=='dictionary':
         if data.get('authority')!='Local':frappe.throw('权威系统字段只读，请从权威来源同步，不能本地覆盖。')
         dt=data['target_doctype']
@@ -108,7 +111,32 @@ def activate(record,data,actor):
             if frappe.db.exists(dt,data['code']):frappe.throw('编码已存在，请先查看原条目与引用，不能覆盖。')
             doc=frappe.new_doc(dt);doc.update(values);doc.name=data['code'];doc.insert(set_name=data['code'])
             return dict(doctype=dt,name=doc.name)
-        frappe.throw('此类字典须通过相应专业主数据维护及审核入口发布，不能用通用表单改写权威数据。')
+        if dt=='Rehab Resource':
+            required(data,'company','department','resource_type')
+            values=dict(resource_name=data['label'],company=data['company'],department=data['department'],resource_type=data['resource_type'],enabled=1)
+            if data.get('native_service_unit'):values['native_service_unit']=data['native_service_unit']
+            if data.get('capacity'):frappe.throw('容量以原生医疗服务单元为准，请先维护原生容量并核对未来预约；不得另存第二套容量。')
+            doc=native_doc(dt,values)
+            return dict(doctype=dt,name=doc.name)
+        frappe.throw('经络穴位须通过院内专业来源核验后发布。请保留来源版本与材料，不得从未核验通用表单直接生成临床字典。')
+    if kind=='dictionary_import':
+        result=json.loads(record.result_json or '{}');preview=result.get('preview') or []
+        good={r['row'] for r in preview if r.get('valid')}
+        if not good:frappe.throw('没有通过校验的条目。')
+        outcomes=[]
+        for index,row in enumerate(data.get('rows') or [],1):
+            if index not in good:
+                outcomes.append(dict(row=index,status='Rejected',reason='未通过预览校验，保留原行。'));continue
+            code=row['code'];label=row['label'];duration=row.get('duration')
+            if not duration or not 5<=int(duration)<=720:frappe.throw('通过审核的治疗条目须逐行填写5至720分钟的有效时长。')
+            if frappe.db.exists('Therapy Type',code):
+                outcomes.append(dict(row=index,status='Conflict',code=code,reason='原编码已存在，未覆盖。'));continue
+            doc=frappe.new_doc('Therapy Type');meta=frappe.get_meta('Therapy Type')
+            for key,value in [('therapy_type',label),('default_duration',int(duration))]:
+                if meta.has_field(key):doc.set(key,value)
+            doc.insert(set_name=code)
+            outcomes.append(dict(row=index,status='Created',code=code,name=doc.name))
+        return dict(rows=outcomes,created=sum(r['status']=='Created' for r in outcomes),retained=sum(r['status']!='Created' for r in outcomes),notice='仅创建通过专业审核且当前无冲突的治疗条目；全部原行与冲突结果持续保留。')
     if kind=='code_mapping':
         if frappe.db.exists('Rehab Admin Record',{'kind':kind,'status':'Active','title':data['title'],'name':['!=',record.name]}):frappe.throw('此来源映射已存在生效版本，须先核对旧映射。')
         target=frappe.get_doc(data['target_doctype'],data['target_name']);target.check_permission('read')
@@ -116,7 +144,10 @@ def activate(record,data,actor):
     if kind in {'connection','interface_mapping','protocol_test','migration'}:
         frappe.throw('正式接口或迁移执行器尚未接入。可保存配置、测试证据与核对计划，不能标记连接成功或执行生产切换。')
     if kind=='rule':
-        frappe.throw('规则草稿与模拟记录已保留。运行中的筛查及跨医嘱排程规则使用原有独立审核发布接口；通用配置不能绕过其临床守卫。')
+        cfg=data.get('configuration') or {}
+        if data.get('domain')!='排程':frappe.throw('此业务域沿用已部署的专业审核接口和硬约束；本页保留变更、模拟及审核记录，不能用通用配置改写医嘱或临床筛查事实。')
+        if not cfg.get('max_per_day') and not cfg.get('window_days'):frappe.throw('请明确填写可执行的排程次数或日期窗口约束。')
+        return dict(runtime='rehab.admin_runtime.assert_schedule',constraints=cfg,notice='排程附加约束已生效；医嘱、签章、专业资质、原跨医嘱规则和资源冲突校验持续执行。')
     if kind=='release':
         frappe.throw('审核通过仅代表发布计划获批。实际部署须由发布工具核验双审批、窗口、备份与真实部署记录，页面不能伪造已上线状态。')
     if kind in {'backup_policy','restore_drill'}:
