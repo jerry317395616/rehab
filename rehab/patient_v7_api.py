@@ -153,6 +153,8 @@ def patients(mode='current', values=None, page=1):
     result = get_list(mode, values, page)
     for row in result['rows']:
         row['patient'] = row['name']
+        from rehab.patient_list_clinical import summary
+        row.update(summary(row['name'],row.get('encounter')))
         key = row.get('encounter_key')
         row['episodes'] = E.list_episodes(row['name'], key)['episodes'] if key else []
         for episode in row['episodes']: labels(episode)
@@ -302,6 +304,13 @@ def hold_options(patient, encounter):
 
 
 @frappe.whitelist(methods=['POST'])
+def hold_list(patient,encounter):
+    guard('03');result=H.list_holds(ident(patient),ident(encounter))
+    for row in result['rows']:labels(row)
+    return result
+
+
+@frappe.whitelist(methods=['POST'])
 def hold_preview(patient, encounter, values, name=None):
     guard('03'); values = checked(mapping, frappe.parse_json(values))
     person, visit = H._visit(ident(patient), ident(encounter))
@@ -377,6 +386,10 @@ def screening_evidence(kind, name):
 
 @frappe.whitelist(methods=['POST'])
 def screening_queue(company, department='', kind='inpatient', page=1, status='', starts_on='', ends_on='',dimension='risk',region='',disease_group='',risk='',search=''):
+    return _screening_queue(company,department,kind,page,status,starts_on,ends_on,dimension,region,disease_group,risk,search)
+
+
+def _screening_queue(company, department='', kind='inpatient', page=1, status='', starts_on='', ends_on='',dimension='risk',region='',disease_group='',risk='',search='',all_rows=False):
     guard('04'); company = ident(company, '机构'); department = ident(department, '科室', True)
     if not _visible_link('Company', company) or department and not _visible_link('Medical Department', department): P.access(); frappe.throw('未获当前机构或科室授权。', frappe.PermissionError)
     api = case_api(kind);page=P._page(page)
@@ -416,9 +429,9 @@ def screening_queue(company, department='', kind='inpatient', page=1, status='',
             deferred=deferred,needs_review=case['status']=='New' or value.get('review_stale',False),status=case['status'], modified=str(case['modified']),
             rule=case['rule'], rule_title=value['rule'].get('title'), rule_version=value['rule'].get('version'),
             can_review=value.get('can_review'), can_assign=value.get('can_assign'), source_digest=current['source_digest']))
-    radar = S.get_radar(company, department or None, page) if kind=='inpatient' else O.radar(company, department or None, page)
+    radar = {} if all_rows else S.get_radar(company, department or None, page) if kind=='inpatient' else O.radar(company, department or None, page)
     total=len(rows);patients=len({r['patient'] for r in rows});pending=sum(r['needs_review'] for r in rows)
-    return dict(rows=rows[(page-1)*20:page*20],total=total,patients=patients,pending=pending,has_more=page*20<total, page=int(page), radar=radar,
+    return dict(rows=rows if all_rows else rows[(page-1)*20:page*20],total=total,patients=patients,pending=pending,has_more=page*20<total, page=int(page), radar=radar,
                 dimensions=[dict(label=k, count=len(v)) for k,v in dimensions.items()],
                 departments=[dict(label=k,count=len(v)) for k,v in by_department.items()],
                 notice='按当前筛选范围完整核验已登记线索，人数按患者去重；风险维度可交叉，不能相加作为全院人数。实时来源线索单独查阅，筛查不作为诊断。', as_of=str(now_datetime()))
@@ -538,8 +551,12 @@ def assign_plan(plan, stage, due_date, remarks, key):
 def screening_assign_preview(items, assignments, stage, due_date):
     guard('04');items=frappe.parse_json(items);assignments=frappe.parse_json(assignments)
     if not isinstance(items,list) or not 1<=len(items)<=20:frappe.throw('请选择1至20条线索。')
-    result=[];tokens=[]
+    result=[];tokens=[];seen=set()
     for item in items:
+        if not isinstance(item,dict) or set(item)!={'kind','name'}:frappe.throw('筛查选择内容无效。')
+        subject=(item['kind'],item['name'])
+        if subject in seen:frappe.throw('不能重复选择同一筛查记录。')
+        seen.add(subject)
         value=case_read(item['kind'],item['name']);case=value['case']
         encounter=('ip:'+case['inpatient_record']) if item['kind']=='inpatient' else ('pe:'+case['patient_encounter'])
         row=dict(name=case['name'],kind=item['kind'],patient=case['patient'],patient_name=P.patient_doc(case['patient']).patient_name)
@@ -691,6 +708,25 @@ def command(action, request, data):
         if set(values)-{'rehab_order','treatment_task','therapy_type','therapist','reason','clinical_reference','review_due','scope_starts_at','scope_ends_at'}:
             frappe.throw('暂停范围包含无效字段。')
     if len(canonical(data).encode('utf-8'))>200000:frappe.throw('办理内容超过允许范围。')
+    required={
+        'episode_create':{'patient','encounter_key','title','responsible_team','responsible_physician','starts_on','ends_on','indication'},
+        'episode_close':{'name','expected_modified','reason','token'},'episode_link':{'episode','section','source_name'},
+        'pause':{'patient','encounter','values','token'},'resume':{'patient','encounter','name','expected_modified','reason','token'},
+        'stop_order':{'patient','encounter','rehab_order','token','reason','clinical_reference'},
+        'screen_record':{'kind','source','rule'},'screen_confirm':{'kind','name','expected_modified','source_digest','reason'},
+        'screen_defer':{'kind','name','expected_modified','source_digest','reason','condition','responsible','review_due'},
+        'screen_assign':{'items','assignments','stage','due_date','token'},'screen_export':{'company','kind','fields','mask','purpose','starts_on','ends_on'},
+        'referral_submit':{'patient','encounter','recipient','target_department','content'},'referral_draft':{'patient','encounter','content'},
+        'referral_feedback_draft':{'name','expected_modified','content'},'referral_feedback':{'name','expected_modified','content','token'},
+        'referral_accept':{'name','expected_modified'},'referral_return':{'name','expected_modified','reason','required_items','due_on'},
+        'referral_resubmit':{'name','expected_modified','reason','content'},'referral_transfer':{'name','expected_modified','recipient','target_department','reason'},
+        'referral_assign':{'name','expected_modified','assignments','stage','due_date','token'},'referral_read':{'name'},
+        'workspace_draft':{'patient','encounter','menu','kind','values'},'access_request':{'reason'},
+        'followup_create':{'patient','encounter','title','template','starts_on','assigned_to','assigned_role','contact_basis'},
+    }[action]
+    if required-set(data):frappe.throw('办理资料不完整，请按表单补齐必填项目。')
+    if action=='pause' and not data['values'].get('reason'):frappe.throw('请填写暂停的实际原因。')
+    if action=='workspace_draft':checked(mapping,data['values'])
     actor_lock();fingerprint=digest([action,data])
     existing=frappe.db.get_value(OPERATION,{'actor':frappe.session.user,'request_id':request},['name','request_digest'],as_dict=True)
     if existing:
@@ -826,6 +862,7 @@ def referral_command(action,d,key):
             if d['content']['outcome']!='Suitable':
                 if getdate(d['review_due'])<getdate(nowdate()) or not R.rehab_clinician(d['responsible']):frappe.throw('请填写有效复核日期与康复复核责任人。')
                 R.visit(patient,encounter,d['responsible'],row['company'])
+            if row['status']=='Feedback':checked(R.text,d.get('reason'),'正式反馈修订原因',2000)
             row=R.act(row['name'],d['expected_modified'],'correct_feedback' if row['status']=='Feedback' else 'feedback',reason=d.get('reason','实际接诊反馈'),content=d['content'])
             extra=dict(report=preview['report'],review_due=d.get('review_due'),responsible=d.get('responsible'),
                 recipients=[row['requester'],row['feedback_recipient']],external_delivery_proven=False)
@@ -838,7 +875,9 @@ def referral_command(action,d,key):
             old=row
             row=R.act(old['name'],d['expected_modified'],'transfer',reason=d['reason'],recipient=d['recipient'],target_department=d['target_department'])
             result=dict(name=old['name'],status='Submitted',transferred=True,message='已转给新的康复接收人，原转介号与历史持续保留。')
-            return result,[dict(kind='visit',name=encounter,patient=patient)],patient,encounter,old['name'],{}
+            notices=[notify_user(row['recipient'],'临床转介已转交，请核对原申请资料','/rehab/02/05?referral='+row['name'],R.REFERRAL,row['name'])]
+            result['notifications']=notices
+            return result,[dict(kind='visit',name=encounter,patient=patient)],patient,encounter,old['name'],dict(notifications=notices)
         elif action=='referral_assign':
             if not row['is_recipient'] or row['status']!='Accepted':frappe.throw('须由实际接收人在接收后分派。',frappe.PermissionError)
             version(frappe._dict(modified=row['modified']),d['expected_modified'])
@@ -853,6 +892,9 @@ def referral_command(action,d,key):
                 if not d.get('required_items') or not d.get('due_on'):frappe.throw('退回须填写补充项目和期限。')
                 extra=dict(required_items=d['required_items'],due_on=str(get_datetime(d['due_on'])),reason=d['reason'])
     result=dict(name=row['name'],status='Draft' if action=='referral_feedback_draft' else row['status'],message='已保存本人反馈草稿。' if action=='referral_feedback_draft' else '已按当前转介状态完成办理。')
+    if action in ('referral_return','referral_accept','referral_resubmit'):
+        receiver=row['requester'] if action!='referral_resubmit' else row['recipient']
+        extra['notifications']=[notify_user(receiver,'临床转介处理状态已更新，请核对原申请','/rehab/02/05?referral='+row['name'],R.REFERRAL,row['name'])]
     if action=='referral_submit':
         extra['notifications']=[notify_user(row['recipient'],'收到新的临床转介，请核对原申请资料','/rehab/02/05?referral='+row['name'],R.REFERRAL,row['name'])]
     if extra.get('notifications'):result['notifications']=extra['notifications']
@@ -902,7 +944,7 @@ def retained_rows(patient,encounter,episode=None):
         values.append(dict(name=section,label=label,state=(str(count)+' 条已保留') if count is not None else '当前岗位不能完整核对',
             next='按原业务状态继续追踪',responsible=role,href='/desk/'+next_page+'?patient='+patient))
     values.extend([dict(name='documents',label='临床文书与签名',state='按原版本保留',next='待签、验签与归档回执独立处理',responsible=role,href='/desk/rehab-patients/'+patient),
-        dict(name='finance',label='费用与入账回执',state='不随疗程结束或出院删除',next='由费用业务继续核实，不视为已入账',responsible='原费用责任队列',href='/desk/rehab-billing?patient='+patient)])
+        dict(name='finance',label='费用与入账回执',state='不随疗程结束或出院删除',next='由费用业务继续核实，不视为已入账',responsible='原费用责任队列',href='/desk/rehab-charge-queue?patient='+patient)])
     return values
 
 
@@ -1033,13 +1075,8 @@ def export_command(d,key):
     company=ident(d['company']);department=ident(d.get('department'),'科室',True)
     start,end=getdate(d['starts_on']),getdate(d['ends_on'])
     if start>end or (end-start).days>366:frappe.throw('导出日期须有效且不超过366天。')
-    rows=[]
-    for page in range(1,27):
-        data=screening_queue(company,department,kind,page,starts_on=str(start),ends_on=str(end))
-        rows.extend(data['rows'])
-        if len(rows)>500:frappe.throw('导出超过500条，请按科室或日期缩小范围。')
-        if not data['has_more']:break
-    else:frappe.throw('候选记录超过完整核验范围，请缩小日期与科室。')
+    rows=_screening_queue(company,department,kind,starts_on=str(start),ends_on=str(end),all_rows=True)['rows']
+    if len(rows)>500:frappe.throw('导出超过500条，请按科室或日期缩小范围。')
     export_rights(kind,rows)
     buffer=io.StringIO(newline='');writer=csv.writer(buffer);writer.writerow([titles[k] for k in fields])
     def cell(value):

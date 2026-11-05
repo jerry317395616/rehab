@@ -1,4 +1,3 @@
-import { history } from '@umijs/max';
 import type { FormInstance } from 'antd';
 import {
   Alert,
@@ -10,7 +9,6 @@ import {
   Drawer,
   Empty,
   Form,
-  Input,
   Modal,
   Select,
   Space,
@@ -81,6 +79,48 @@ export function text(value: any): string {
   return labels[String(value)] || String(value);
 }
 export const fieldNames: Record<string, string> = {
+  content: '临床内容',
+  rule_title: '规则名称',
+  rule_version: '规则版本',
+  reviewed_by_name: '核实人员',
+  reviewed_at: '核实时间',
+  paused_by_name: '暂停登记人',
+  resumed_by_name: '恢复登记人',
+  actor_name: '操作人员',
+  title: '名称',
+  rows: '业务记录',
+  kind: '记录类型',
+  event_time: '发生时间',
+  action: '操作',
+  condition: '重新评估条件',
+  review_due: '复核期限',
+  responsible_name: '复核责任人',
+  creation: '登记时间',
+  historical: '历史来源',
+  matches: '触发项目',
+  match: '触发判定',
+  rules: '规则条件',
+  outcome: '接诊结果',
+  assessment: '评估结论',
+  plan: '后续建议',
+  reassessment: '重新评估条件',
+  expected_at: '期望完成时间',
+  contact: '科室联系人',
+  clinical_question: '临床问题',
+  source_snapshot: '原始输入快照',
+  current: '当前来源',
+  snapshots: '原版本记录',
+  events: '协作过程',
+  notes: '沟通记录',
+  available: '来源可读取',
+  has_more: '仍有更多记录',
+  page: '页码',
+  doctor: '负责医师',
+  department_name: '科室名称',
+  score: '得分',
+  checkin: '签到',
+  record_date: '记录日期',
+  content_text: '记录内容',
   name: '记录编号',
   patient: '患者号',
   patient_name: '姓名',
@@ -144,7 +184,20 @@ export function Evidence({ value }: { value: Row | undefined }) {
       bordered
       column={1}
       items={Object.entries(value)
-        .filter(([k]) => !['source_digest', 'content_digest'].includes(k))
+        .filter(
+          ([k]) =>
+            !k.endsWith('_digest') &&
+            ![
+              'request_key',
+              'request_digest',
+              'doctype',
+              'owner',
+              'modified_by',
+              'idx',
+              'docstatus',
+            ].includes(k) &&
+            !(value[`${k}_name`] && !k.endsWith('_name')),
+        )
         .map(([key, v]) => ({ key, label: fieldNames[key] || key, children: text(v) }))}
     />
   );
@@ -158,6 +211,7 @@ export function useRemote<T>(loader: () => Promise<T>, keys: any[]) {
   const ref = useRef(loader);
   ref.current = loader;
   const key = JSON.stringify(keys);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: explicit serialized query and refresh revision drive this reusable loader.
   useEffect(() => {
     let live = true;
     setData(undefined);
@@ -304,7 +358,7 @@ export function ClinicalDrawer({
     if (!open) return;
     clinical.registerDraft(draft);
     return () => clinical.registerDraft(undefined);
-  }, [open, draft]);
+  }, [open, draft, clinical.registerDraft]);
   const close = () => {
     if (clinical.writing || clinical.pending) return;
     if (!clinical.dirty) {
@@ -372,17 +426,18 @@ export function PatientPicker({ value, onChange }: { value?: string; onChange?: 
   const [options, setOptions] = useState<Row[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const generation = useRef(0);
-  const search = async (q: string) => {
+  const search = useCallback(async (q: string) => {
     const current = ++generation.current;
     const rows = await call<Row[]>('lookup', { kind: 'patients', search: q });
     if (current === generation.current) setOptions(rows);
-  };
+  }, []);
   useEffect(() => {
     search('').catch(() => {});
     return () => {
       if (timer.current) clearTimeout(timer.current);
+      generation.current++;
     };
-  }, []);
+  }, [search]);
   return (
     <Select
       aria-label="选择患者"
@@ -422,7 +477,7 @@ export function ClinicianPicker({
   useEffect(() => {
     setOptions([]);
     if (patient && encounter) search('').catch(() => {});
-  }, [search]);
+  }, [search, patient, encounter]);
   return (
     <Select
       {...props}
@@ -459,7 +514,7 @@ export function Assignments({
         >
           <div className="patient-form-grid">
             <div>
-              <label>量表</label>
+              <span>量表</span>
               <Select
                 aria-label={`量表 ${i + 1}`}
                 placeholder="选择已授权量表"
@@ -469,7 +524,7 @@ export function Assignments({
               />
             </div>
             <div>
-              <label>执行人 / 岗位</label>
+              <span>执行人 / 岗位</span>
               <Select
                 aria-label={`执行人 ${i + 1}`}
                 value={row.assignee ? `${row.assignee}|${row.role}` : undefined}
@@ -516,12 +571,63 @@ export function RequiredConfirm({ label = '已核对当前患者、就诊、范�
 }
 export function CompactTable({ rows = [], columns, rowKey = 'name', ...props }: any) {
   const [small, setSmall] = useState(() => window.matchMedia('(max-width: 767px)').matches);
-  useEffect(() => { const media=window.matchMedia('(max-width: 767px)'); const change=()=>setSmall(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change); },[]);
-  if(small) return <div className="patient-mobile-records">{!rows.length && <Empty description="当前授权范围暂无记录" />}{rows.map((row:Row,index:number)=>{
-    const key=typeof rowKey==='function'?rowKey(row):row[rowKey] ?? index;
-    const selection=props.rowSelection;const checked=selection?.selectedRowKeys?.includes(key);
-    return <Card className="patient-mobile-record" size="small" key={key} title={row.patient_name || row.title || row.name || '业务核对'} extra={selection && <Checkbox checked={checked} aria-label={`选择 ${row.patient_name || row.title || row.name}`} onChange={event=>{const keys=selection.type==='radio'?[key]:event.target.checked?[...(selection.selectedRowKeys||[]),key]:(selection.selectedRowKeys||[]).filter((v:any)=>v!==key);selection.onChange?.(keys,rows.filter((r:Row)=>keys.includes(r[rowKey])));}} />}><Descriptions column={1} size="small" items={columns.map((column:Row,i:number)=>({key:column.key||column.dataIndex||i,label:column.title,children:column.render?column.render(column.dataIndex?row[column.dataIndex]:undefined,row,index):text(row[column.dataIndex])}))} /></Card>;
-  })}</div>;
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const change = () => setSmall(media.matches);
+    media.addEventListener('change', change);
+    return () => media.removeEventListener('change', change);
+  }, []);
+  if (small)
+    return (
+      <div className="patient-mobile-records">
+        {!rows.length && <Empty description="当前授权范围暂无记录" />}
+        {rows.map((row: Row, index: number) => {
+          const key = typeof rowKey === 'function' ? rowKey(row) : (row[rowKey] ?? index);
+          const selection = props.rowSelection;
+          const checked = selection?.selectedRowKeys?.includes(key);
+          return (
+            <Card
+              className="patient-mobile-record"
+              size="small"
+              key={key}
+              title={row.patient_name || row.title || row.name || '业务核对'}
+              extra={
+                selection && (
+                  <Checkbox
+                    checked={checked}
+                    aria-label={`选择 ${row.patient_name || row.title || row.name}`}
+                    onChange={(event) => {
+                      const keys =
+                        selection.type === 'radio'
+                          ? [key]
+                          : event.target.checked
+                            ? [...(selection.selectedRowKeys || []), key]
+                            : (selection.selectedRowKeys || []).filter((v: any) => v !== key);
+                      selection.onChange?.(
+                        keys,
+                        rows.filter((r: Row) => keys.includes(r[rowKey])),
+                      );
+                    }}
+                  />
+                )
+              }
+            >
+              <Descriptions
+                column={1}
+                size="small"
+                items={columns.map((column: Row, i: number) => ({
+                  key: column.key || column.dataIndex || i,
+                  label: column.title,
+                  children: column.render
+                    ? column.render(column.dataIndex ? row[column.dataIndex] : undefined, row, index)
+                    : text(row[column.dataIndex]),
+                }))}
+              />
+            </Card>
+          );
+        })}
+      </div>
+    );
   return (
     <Table
       size="middle"

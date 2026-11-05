@@ -11,7 +11,7 @@ from rehab import patient_list_columns as columns
 PREFERENCE='rehab_patient_list_v3_views'
 ACTIVE_PREFERENCE='rehab_patient_list_v3_columns'
 MODES={'current','outpatient','bedside','history','discharge_pending'}
-FIELDS={'search','company','department','team','care_setting','status','entered_from','entered_to','discharged_from','discharged_to','sort_by','date','checkin','followup_status'}
+FIELDS={'search','company','department','team','care_setting','status','entered_from','entered_to','discharged_from','discharged_to','sort_by','date','checkin','followup_status','ward','risk'}
 
 def filters(value=None,validate_scope=True):
     value=frappe.parse_json(value) if isinstance(value,str) else value or {}
@@ -21,6 +21,7 @@ def filters(value=None,validate_scope=True):
     if result['sort_by'] not in ('name','bed','admitted_at','department_entered','appointment_time'):frappe.throw('患者排序方式无效。')
     if result.get('care_setting','') not in ('','Inpatient','Outpatient','Bedside'):frappe.throw('就诊类型无效。')
     if result.get('status','') not in ('','current','paused','ended'):frappe.throw('疗程状态无效。')
+    if result.get('risk','') not in ('','recorded','unrecorded'):frappe.throw('风险记录筛选无效。')
     if result.get('date'):result['date']=str(getdate(result['date']))
     if result.get('checkin','') not in ('','Checked In','Not Checked In'):frappe.throw('签到筛选无效。')
     if result.get('followup_status','') not in ('','Draft','Active','Closed','Terminated','None'):frappe.throw('随访筛选无效。')
@@ -149,6 +150,12 @@ def get_list(mode='current',values=None,page=1):
         if v.get('entered_from') and (not at or at[:10]<v['entered_from']):continue
         if v.get('entered_to') and (not at or at[:10]>v['entered_to']):continue
         row.update(encounter=visit,encounter_key=key,row_key=row['name']+'::'+(key or (row.get('outpatient_source') or {}).get('source_key') or 'unselected')+('::'+row['episode_name'] if row.get('episode_name') else ''),team_names=list(team.values()),entered_at=at)
+        if v.get('ward') and v['ward'].casefold() not in str((visit or {}).get('bed') or {}).casefold():continue
+        if v.get('risk'):
+            from rehab.patient_list_clinical import summary
+            clinical=summary(row['name'],visit)
+            if clinical['risk_key']=='unavailable':frappe.throw('当前岗位不能完整读取风险核对来源，不能按缺失记录筛选。',frappe.PermissionError)
+            if clinical['risk_key']!=v['risk']:continue
         row.pop('_episode_orders',None);row.pop('_pause_scopes',None)
         rows.append(row)
     if mode=='history':

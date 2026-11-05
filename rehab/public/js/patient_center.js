@@ -38,6 +38,7 @@
    const patient=(area?route[2]:route[1])||frappe.route_options?.patient||this.selected_patient;
    if(frappe.route_options?.patient)delete frappe.route_options.patient;
    if(frappe.route_options?.rehab_list_patient===patient){this.pending_history_encounter=frappe.route_options.rehab_list_encounter||'all';this.pending_list_episode=frappe.route_options.rehab_list_episode||null;delete frappe.route_options.rehab_list_patient;delete frappe.route_options.rehab_list_encounter;delete frappe.route_options.rehab_list_episode;}
+   const requestedTab=frappe.route_options?.rehab_patient_tab;if(TABS.some(t=>t[0]===requestedTab)){this.tab=requestedTab;}if(requestedTab)delete frappe.route_options.rehab_patient_tab;
    const routeTab=area?route[3]:route[2],tab=TABS.some(t=>t[0]===routeTab)?routeTab:this.tab;
    if(this.local_tab_change&&patient===this.selected_patient&&this.data){this.local_tab_change=false;this.tab=tab;this.renderTabs();await this.renderTab();return;}
    this.local_tab_change=false;this.loadList();

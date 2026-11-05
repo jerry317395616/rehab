@@ -18,11 +18,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { navigation, patientMenus } from '../components/navigation';
 import { Courses } from '../patient/Courses';
+import { PatientNotifications } from '../patient/Notifications';
 import { Panorama } from '../patient/Panorama';
 import { PatientList } from '../patient/PatientList';
 import { Referrals } from '../patient/Referrals';
 import { Screening } from '../patient/Screening';
-import { PatientNotifications } from '../patient/Notifications';
 import { Clinical, call, useCommands } from '../patient/shared';
 import type { Bootstrap, Row } from '../services/types';
 import './admin.css';
@@ -52,6 +52,7 @@ function PatientWorkspace() {
   const go = (url: string, state?: Row) => {
     const perform = () => {
       setDirty(false);
+      requestState.current.dirty = false;
       saver.current = undefined;
       setMobile(false);
       if (url.startsWith('/desk')) window.location.assign(url);
@@ -119,7 +120,59 @@ function PatientWorkspace() {
     if (!boot || denied || allowed.includes(menu)) return;
     if (allowed.length) history.replace(`/02/${allowed[0]}`);
     else if (boot.capabilities.modules.length) history.replace(`/12/${boot.capabilities.modules[0]}`);
-  }, [menu, allowed.join(','), denied]);
+  }, [menu, allowed, denied, boot]);
+  useEffect(() => {
+    if (!dirty && !commands.writing && !commands.pending) return;
+    const unblock = history.block(({ retry }) => {
+      const state = requestState.current;
+      if (!state.dirty && !state.busy && !state.pending) {
+        unblock();
+        retry();
+        return;
+      }
+      if (state.busy || state.pending) {
+        message.warning('请先核对正在办理业务的原始回执。');
+        return;
+      }
+      const proceed = () => {
+        setDirty(false);
+        requestState.current.dirty = false;
+        unblock();
+        retry();
+      };
+      modal.confirm({
+        title: '离开前处理未保存内容',
+        content: '可以继续填写，或保存草稿后离开。',
+        cancelText: '继续填写',
+        footer: (_, { CancelBtn }) => (
+          <Space>
+            <CancelBtn />
+            {saver.current && (
+              <Button
+                onClick={async () => {
+                  await saver.current?.();
+                  Modal.destroyAll();
+                  proceed();
+                }}
+              >
+                保存草稿并离开
+              </Button>
+            )}
+            <Button
+              danger
+              onClick={() => {
+                Modal.destroyAll();
+                proceed();
+              }}
+            >
+              放弃修改并离开
+            </Button>
+          </Space>
+        ),
+      });
+    });
+    return unblock;
+  }, [dirty, commands.writing, commands.pending, message, modal]);
   if (!boot) return null;
   if (denied)
     return (

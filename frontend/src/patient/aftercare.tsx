@@ -1,5 +1,4 @@
 import { Alert, Button, DatePicker, Descriptions, Form, Input, Select, Space } from 'antd';
-import dayjs from 'dayjs';
 import { useState } from 'react';
 import type { Row } from '../services/types';
 import { ClinicalDrawer, call, Loading, legacy, RequiredConfirm, useClinical, useRemote } from './shared';

@@ -5,7 +5,6 @@ import {
   Card,
   Descriptions,
   Empty,
-  Form,
   Pagination,
   Select,
   Space,
@@ -14,8 +13,8 @@ import {
   Typography,
 } from 'antd';
 import { useState } from 'react';
-import { IdentityDrawer } from './actions';
 import type { Row } from '../services/types';
+import { IdentityDrawer } from './actions';
 import { PatientHeader } from './PatientContext';
 import {
   CompactTable,
@@ -104,7 +103,7 @@ export function Panorama({
   const [tab, setTab] = useState(new URLSearchParams(location.search).get('tab') || 'overview');
   const [page, setPage] = useState(1);
   const [anchor, setAnchor] = useState('');
-  const [identity,setIdentity]=useState(false);
+  const [identity, setIdentity] = useState(false);
   const workspace = useRemote(
     () =>
       patient
@@ -157,8 +156,15 @@ export function Panorama({
       {w && (
         <div data-testid="patient-panorama">
           <PatientHeader workspace={w} menu="02" />
-          <IdentityDrawer open={identity} patient={patient} encounter={w.encounter_key || encounter} onClose={()=>setIdentity(false)}/>
-          <Button className="patient-section-gap" onClick={()=>setIdentity(true)}>患者主索引与旧标识</Button>
+          <IdentityDrawer
+            open={identity}
+            patient={patient}
+            encounter={w.encounter_key || encounter}
+            onClose={() => setIdentity(false)}
+          />
+          <Button className="patient-section-gap" onClick={() => setIdentity(true)}>
+            患者主索引与旧标识
+          </Button>
           {w.historical && (
             <Alert
               className="patient-section-gap"
@@ -599,7 +605,26 @@ export function Panorama({
               </Card>
             </div>
           )}
-          {tab === 'notes' && <Card title="沟通、阶段记录与康复小结"><Alert showIcon title="已归档文书保留原版本；补记和修订通过原文书流程办理。"/><Evidence value={w.notes}/><Button onClick={()=>c.go(legacy(`rehab-patients/${encodeURIComponent(patient)}`,{rehab_list_patient:patient,rehab_list_encounter:w.encounter_key,rehab_list_episode:episode,rehab_patient_tab:'cases'}))}>查阅与办理原文书</Button></Card>}
+          {tab === 'notes' && (
+            <Card title="沟通、阶段记录与康复小结">
+              <Alert showIcon title="已归档文书保留原版本；补记和修订通过原文书流程办理。" />
+              <Evidence value={w.notes} />
+              <Button
+                onClick={() =>
+                  c.go(
+                    legacy(`rehab-patients/${encodeURIComponent(patient)}`, {
+                      rehab_list_patient: patient,
+                      rehab_list_encounter: w.encounter_key,
+                      rehab_list_episode: episode,
+                      rehab_patient_tab: 'cases',
+                    }),
+                  )
+                }
+              >
+                查阅与办理原文书
+              </Button>
+            </Card>
+          )}
           {tab === 'timeline' && (
             <Card title="当前就诊与疗程业务时间线">
               <Timeline

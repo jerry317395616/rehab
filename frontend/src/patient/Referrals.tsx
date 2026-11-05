@@ -58,7 +58,10 @@ export function Referrals({
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [input, setInput] = useState('');
-  const [selection, setSelection] = useState<Row>();
+  const [selection, setSelection] = useState<Row | undefined>(() => {
+    const id = new URLSearchParams(window.location.search).get('referral');
+    return id ? { name: id } : undefined;
+  });
   const [pane, setPane] = useState<string>();
   const [form] = Form.useForm();
   const [patient, setPatient] = useState(incomingPatient);
@@ -116,7 +119,8 @@ export function Referrals({
       const draft = current?.draft;
       form.setFieldsValue({
         outcome: 'Suitable',
-        ...(draft ? { ...draft.content, report: draft.report } : {}),
+        ...(draft ? { ...draft.content, report: draft.report } : current?.feedback || {}),
+        review_due: draft?.review_due ? dayjs(draft.review_due) : undefined,
       });
     }
     if (kind === 'resubmit' && current) {
@@ -124,6 +128,7 @@ export function Referrals({
       setEncounter(current.encounter_key);
       form.setFieldsValue({
         ...current.application,
+        expected_at: current.application.expected_at ? dayjs(current.application.expected_at) : undefined,
         recipient: current.recipient,
         target_department: current.target_department,
       });
@@ -138,7 +143,7 @@ export function Referrals({
     if (patient && pane === 'new') {
       form.setFieldsValue({ patient, encounter: encounter || undefined });
     }
-  }, [patient, encounter, pane]);
+  }, [patient, encounter, pane, form]);
   const content = (values: Row) => ({
     outcome: values.outcome,
     assessment: values.assessment || '',
@@ -194,6 +199,14 @@ export function Referrals({
               content: application(values),
             },
       );
+    } else if (pane === 'transfer') {
+      response = await c.perform('referral_transfer', {
+        name: current?.name,
+        expected_modified: current?.modified,
+        recipient: values.recipient,
+        target_department: values.target_department,
+        reason: values.reason,
+      });
     } else if (pane === 'return')
       response = await c.perform('referral_return', {
         name: current?.name,
@@ -239,6 +252,7 @@ export function Referrals({
           ...next,
           review_due: values.review_due?.format('YYYY-MM-DD'),
           responsible: values.responsible,
+          reason: values.correction_reason,
         });
         setPreview(result);
         return;
@@ -252,7 +266,7 @@ export function Referrals({
     c.setDirty(false);
     setReceipt(response);
     setPane(undefined);
-    setSelection(response.name ? { name: response.name } : selection);
+    setSelection(response.transferred ? undefined : response.name ? { name: response.name } : selection);
     list.reload();
     detail.reload();
   };
@@ -393,6 +407,9 @@ export function Referrals({
                     </Button>
                   )}
                   <Button onClick={() => open('detail')}>查看申请</Button>
+                  {current.is_recipient && ['Submitted', 'Accepted'].includes(current.status) && (
+                    <Button onClick={() => open('transfer')}>转交其他团队</Button>
+                  )}
                   {current.is_recipient && current.status === 'Submitted' && (
                     <Button onClick={() => open('return')}>退回补充</Button>
                   )}
@@ -576,6 +593,19 @@ export function Referrals({
           {!isNew && current && pane !== 'drafts' && header}
           {pane === 'detail' && current && (
             <>
+              {current.return_requirements && (
+                <Alert
+                  showIcon
+                  type="warning"
+                  title="退回补充要求"
+                  description={
+                    <>
+                      <div>{current.return_requirements.required_items}</div>
+                      <div>补充期限：{stamp(current.return_requirements.due_on)}</div>
+                    </>
+                  }
+                />
+              )}
               <Card title="临床摘要" className="patient-section-gap">
                 <Descriptions
                   column={1}
@@ -607,6 +637,26 @@ export function Referrals({
                 )}
                 <Button onClick={() => open('history')}>版本与办理历史</Button>
               </Space>
+            </>
+          )}
+          {pane === 'transfer' && current && (
+            <>
+              <Alert showIcon title="转交保留原申请号与协作记录；原接收人不再具备原接收身份的办理权限。" />
+              <Form.Item name="recipient" label="新的康复接收人" rules={[{ required: true }]}>
+                <ClinicianPicker patient={current.patient} encounter={current.encounter_key} />
+              </Form.Item>
+              <Form.Item name="target_department" label="转交科室" rules={[{ required: true }]}>
+                <Select
+                  options={options.data?.departments.map((r: Row) => ({
+                    value: r.name,
+                    label: r.department || r.name,
+                  }))}
+                />
+              </Form.Item>
+              <Form.Item name="reason" label="转交原因" rules={[{ required: true }]}>
+                <Input.TextArea rows={4} />
+              </Form.Item>
+              <RequiredConfirm label="已核对新接收人、临床资料及实际转交原因" />
             </>
           )}
           {pane === 'return' && (
@@ -643,162 +693,163 @@ export function Referrals({
                       : '本次已接收；当前岗位不能分派评估，请由获授权康复医师办理。'
                 }
               />
-              {current?.status !== 'Submitted' && current?.assessment_options && (
-                <>
-                  {!preview ? (
-                    <>
-                      <div className="patient-form-grid patient-section-gap">
-                        <Form.Item name="stage" label="评估阶段" rules={[{ required: true }]}>
-                          <Select
-                            options={['Initial', 'Interim', 'Final'].map((value) => ({
-                              value,
-                              label: text(value),
-                            }))}
-                          />
-                        </Form.Item>
-                        <Form.Item name="due_date" label="预计完成日期" rules={[{ required: true }]}>
-                          <DatePicker />
-                        </Form.Item>
-                      </div>
-                      <Form.Item name="assignments" label="评估任务" rules={[{ required: true }]}>
-                        <Assignments options={current.assessment_options} />
+              {current?.status !== 'Submitted' &&
+                current?.assessment_options &&
+                (!preview ? (
+                  <>
+                    <div className="patient-form-grid patient-section-gap">
+                      <Form.Item name="stage" label="评估阶段" rules={[{ required: true }]}>
+                        <Select
+                          options={['Initial', 'Interim', 'Final'].map((value) => ({
+                            value,
+                            label: text(value),
+                          }))}
+                        />
                       </Form.Item>
-                      <Form.Item name="remarks" label="分派说明">
-                        <Input.TextArea rows={3} />
+                      <Form.Item name="due_date" label="预计完成日期" rules={[{ required: true }]}>
+                        <DatePicker />
                       </Form.Item>
-                    </>
-                  ) : (
-                    <>
-                      <Descriptions
-                        className="patient-section-gap"
-                        bordered
-                        column={1}
-                        items={[
-                          {
-                            key: 'existing',
-                            label: '引用原有任务',
-                            children: preview.existing.map((r: Row) => r.name).join('、') || '无',
-                          },
-                          { key: 'new', label: '新建任务', children: `${preview.missing.length} 项` },
-                        ]}
-                      />
-                      <Button className="patient-section-gap" onClick={() => setPreview(undefined)}>
-                        返回调整
-                      </Button>
-                    </>
-                  )}
-                </>
-              )}
-              <RequiredConfirm label="已核对接收人、就诊、实际岗位与本次办理范围" />
-            </>
-          )}
-          {pane === 'feedback' && current && (
-            <>
-              {!preview ? (
-                <>
-                  <Form.Item
-                    name="outcome"
-                    label="实际接诊结果"
-                    className="patient-section-gap"
-                    rules={[{ required: true }]}
-                  >
-                    <Select
-                      options={['Suitable', 'Not Suitable', 'Deferred'].map((value) => ({
-                        value,
-                        label: text(value),
-                      }))}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    name="report"
-                    label="关联已归档评估版本"
-                    rules={[{ required: outcome === 'Suitable' }]}
-                  >
-                    <Select
-                      allowClear
-                      options={reports.data?.rows.map((r: Row) => ({
-                        value: r.name,
-                        label: `${r.title} · ${r.name} · ${stamp(r.submitted_at)}`,
-                      }))}
-                      placeholder="仅限本次就诊完整已归档报告"
-                    />
-                  </Form.Item>
-                  {reports.error && <Alert type="warning" title={reports.error} />}
-                  {outcome === 'Suitable' ? (
-                    <>
-                      <Form.Item name="assessment" label="评估结论摘要" rules={[{ required: true }]}>
-                        <Input.TextArea rows={4} maxLength={8000} />
-                      </Form.Item>
-                      <Form.Item name="plan" label="后续建议" rules={[{ required: true }]}>
-                        <Input.TextArea rows={4} maxLength={8000} />
-                      </Form.Item>
-                    </>
-                  ) : (
-                    <>
-                      <Form.Item name="reason" label="不适宜或暂缓的具体原因" rules={[{ required: true }]}>
-                        <Input.TextArea rows={4} maxLength={4000} />
-                      </Form.Item>
-                      <Form.Item name="reassessment" label="重新评估条件" rules={[{ required: true }]}>
-                        <Input.TextArea rows={3} maxLength={4000} />
-                      </Form.Item>
-                      <div className="patient-form-grid">
-                        <Form.Item name="review_due" label="建议复核日期" rules={[{ required: true }]}>
-                          <DatePicker />
-                        </Form.Item>
-                        <Form.Item name="responsible" label="复核责任人" rules={[{ required: true }]}>
-                          <ClinicianPicker patient={current.patient} encounter={current.encounter_key} />
-                        </Form.Item>
-                      </div>
-                    </>
-                  )}
-                </>
-              ) : (
-                <>
-                  <Card title="转介反馈发送预览" className="patient-section-gap">
+                    </div>
+                    <Form.Item name="assignments" label="评估任务" rules={[{ required: true }]}>
+                      <Assignments options={current.assessment_options} />
+                    </Form.Item>
+                    <Form.Item name="remarks" label="分派说明">
+                      <Input.TextArea rows={3} />
+                    </Form.Item>
+                  </>
+                ) : (
+                  <>
                     <Descriptions
+                      className="patient-section-gap"
                       bordered
                       column={1}
                       items={[
-                        { key: 'outcome', label: '接诊结果', children: text(preview.content.outcome) },
                         {
-                          key: 'report',
-                          label: '引用评估版本',
-                          children: preview.report
-                            ? `${preview.report.name} · ${preview.report.template_digest.slice(0, 12)}`
-                            : '未引用评估报告',
+                          key: 'existing',
+                          label: '引用原有任务',
+                          children: preview.existing.map((r: Row) => r.name).join('、') || '无',
                         },
-                        {
-                          key: 'signature',
-                          label: '评估归档 / CA',
-                          children: preview.report
-                            ? `已归档 / ${preview.report.ca_verified ? 'CA已验证' : 'CA未验证或未接通'}`
-                            : '不适用',
-                        },
-                        {
-                          key: 'assessment',
-                          label: '评估结论 / 原因',
-                          children: preview.content.assessment || preview.content.reason,
-                        },
-                        {
-                          key: 'plan',
-                          label: '后续建议 / 复评条件',
-                          children: preview.content.plan || preview.content.reassessment,
-                        },
-                        {
-                          key: 'receiver',
-                          label: '接收科室与人员',
-                          children: `${preview.referral.source_department} / ${preview.referral.feedback_recipient_name || preview.referral.requester_name}`,
-                        },
+                        { key: 'new', label: '新建任务', children: `${preview.missing.length} 项` },
                       ]}
                     />
-                  </Card>
-                  <RequiredConfirm label="已核对引用报告版本、反馈内容及实际接收人" />
-                  <Button onClick={() => setPreview(undefined)}>返回草稿</Button>
-                  <Alert className="patient-section-gap" showIcon title={preview.notice} />
-                </>
-              )}
+                    <Button className="patient-section-gap" onClick={() => setPreview(undefined)}>
+                      返回调整
+                    </Button>
+                  </>
+                ))}
+              <RequiredConfirm label="已核对接收人、就诊、实际岗位与本次办理范围" />
             </>
           )}
+          {pane === 'feedback' &&
+            current &&
+            (!preview ? (
+              <>
+                {current.status === 'Feedback' && (
+                  <Form.Item name="correction_reason" label="正式反馈修订原因" rules={[{ required: true }]}>
+                    <Input.TextArea rows={3} />
+                  </Form.Item>
+                )}
+                <Form.Item
+                  name="outcome"
+                  label="实际接诊结果"
+                  className="patient-section-gap"
+                  rules={[{ required: true }]}
+                >
+                  <Select
+                    options={['Suitable', 'Not Suitable', 'Deferred'].map((value) => ({
+                      value,
+                      label: text(value),
+                    }))}
+                  />
+                </Form.Item>
+                <Form.Item
+                  name="report"
+                  label="关联已归档评估版本"
+                  rules={[{ required: outcome === 'Suitable' }]}
+                >
+                  <Select
+                    allowClear
+                    options={reports.data?.rows.map((r: Row) => ({
+                      value: r.name,
+                      label: `${r.title} · ${r.name} · ${stamp(r.submitted_at)}`,
+                    }))}
+                    placeholder="仅限本次就诊完整已归档报告"
+                  />
+                </Form.Item>
+                {reports.error && <Alert type="warning" title={reports.error} />}
+                {outcome === 'Suitable' ? (
+                  <>
+                    <Form.Item name="assessment" label="评估结论摘要" rules={[{ required: true }]}>
+                      <Input.TextArea rows={4} maxLength={8000} />
+                    </Form.Item>
+                    <Form.Item name="plan" label="后续建议" rules={[{ required: true }]}>
+                      <Input.TextArea rows={4} maxLength={8000} />
+                    </Form.Item>
+                  </>
+                ) : (
+                  <>
+                    <Form.Item name="reason" label="不适宜或暂缓的具体原因" rules={[{ required: true }]}>
+                      <Input.TextArea rows={4} maxLength={4000} />
+                    </Form.Item>
+                    <Form.Item name="reassessment" label="重新评估条件" rules={[{ required: true }]}>
+                      <Input.TextArea rows={3} maxLength={4000} />
+                    </Form.Item>
+                    <div className="patient-form-grid">
+                      <Form.Item name="review_due" label="建议复核日期" rules={[{ required: true }]}>
+                        <DatePicker />
+                      </Form.Item>
+                      <Form.Item name="responsible" label="复核责任人" rules={[{ required: true }]}>
+                        <ClinicianPicker patient={current.patient} encounter={current.encounter_key} />
+                      </Form.Item>
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <Card title="转介反馈发送预览" className="patient-section-gap">
+                  <Descriptions
+                    bordered
+                    column={1}
+                    items={[
+                      { key: 'outcome', label: '接诊结果', children: text(preview.content.outcome) },
+                      {
+                        key: 'report',
+                        label: '引用评估版本',
+                        children: preview.report
+                          ? `${preview.report.name} · ${preview.report.template_digest.slice(0, 12)}`
+                          : '未引用评估报告',
+                      },
+                      {
+                        key: 'signature',
+                        label: '评估归档 / CA',
+                        children: preview.report
+                          ? `已归档 / ${preview.report.ca_verified ? 'CA已验证' : 'CA未验证或未接通'}`
+                          : '不适用',
+                      },
+                      {
+                        key: 'assessment',
+                        label: '评估结论 / 原因',
+                        children: preview.content.assessment || preview.content.reason,
+                      },
+                      {
+                        key: 'plan',
+                        label: '后续建议 / 复评条件',
+                        children: preview.content.plan || preview.content.reassessment,
+                      },
+                      {
+                        key: 'receiver',
+                        label: '接收科室与人员',
+                        children: `${preview.referral.source_department} / ${preview.referral.feedback_recipient_name || preview.referral.requester_name}`,
+                      },
+                    ]}
+                  />
+                </Card>
+                <RequiredConfirm label="已核对引用报告版本、反馈内容及实际接收人" />
+                <Button onClick={() => setPreview(undefined)}>返回草稿</Button>
+                <Alert className="patient-section-gap" showIcon title={preview.notice} />
+              </>
+            ))}
           {pane === 'history' && current && (
             <>
               <Timeline

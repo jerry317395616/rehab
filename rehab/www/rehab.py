@@ -17,6 +17,9 @@ def get_context(context):
         raise frappe.Redirect
     staff=frappe.db.get_value('User',frappe.session.user,['enabled','user_type'],as_dict=True)
     if not staff or not staff.enabled or staff.user_type!='System User':frappe.throw('仅院内工作人员可进入康复桌面。',frappe.PermissionError)
+    if frappe.conf.get('rehab_pro_frontend_disabled'):
+        frappe.local.flags.redirect_location='/desk/rehab-patients'
+        raise frappe.Redirect
     manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
     context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
     context.csrf_token=get_csrf_token()

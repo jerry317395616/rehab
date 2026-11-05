@@ -1,4 +1,4 @@
-import { Alert, Avatar, Button, Card, Radio, Space, Tag, Typography } from 'antd';
+import { Alert, Avatar, Button, Card, Radio, Space, Typography } from 'antd';
 import { useState } from 'react';
 import type { Row } from '../services/types';
 import {
@@ -30,7 +30,11 @@ export function PatientHeader({ workspace, menu }: { workspace: Row; menu: strin
   const encounter = workspace.encounter;
   const current = workspace.episode;
   const bed =
-    encounter?.bed?.bed_name || encounter?.bed?.unit?.label || encounter?.bed?.unit_name || encounter?.bed?.bed || encounter?.bed?.label;
+    encounter?.bed?.bed_name ||
+    encounter?.bed?.unit?.label ||
+    encounter?.bed?.unit_name ||
+    encounter?.bed?.bed ||
+    encounter?.bed?.label;
   return (
     <>
       <div className="patient-identity-bar" data-testid="patient-context">
@@ -86,7 +90,7 @@ export function PatientHeader({ workspace, menu }: { workspace: Row; menu: strin
             size="small"
             onClick={() =>
               c.go(
-                patientURL('02', patient.name, encounter?.key || 'all', current?.name || '') + '&tab=risks',
+                `${patientURL('02', patient.name, encounter?.key || 'all', current?.name || '')}&tab=risks`,
               )
             }
           >

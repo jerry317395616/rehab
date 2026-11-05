@@ -5,7 +5,6 @@ import {
   Checkbox,
   DatePicker,
   Descriptions,
-  Empty,
   Form,
   Input,
   Pagination,
@@ -42,13 +41,18 @@ export function Screening() {
   const [department, setDepartment] = useState('');
   const [kind, setKind] = useState('inpatient');
   const [page, setPage] = useState(1);
-  const [dimension,setDimension]=useState('risk');
-  const [axis,setAxis]=useState('');
+  const [dimension, setDimension] = useState('risk');
+  const [axis, setAxis] = useState('');
   const [tab, setTab] = useState('board');
   const [dates, setDates] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
-  const [pane, setPane] = useState<string>();
-  const [row, setRow] = useState<Row>();
+  const [pane, setPane] = useState<string | undefined>(() =>
+    new URLSearchParams(window.location.search).get('case') ? 'evidence' : undefined,
+  );
+  const [row, setRow] = useState<Row | undefined>(() => {
+    const q = new URLSearchParams(window.location.search);
+    return q.get('case') ? { name: q.get('case'), kind: q.get('kind') || 'inpatient' } : undefined;
+  });
   const [form] = Form.useForm();
   const [preview, setPreview] = useState<Row>();
   const [payload, setPayload] = useState<Row>();
@@ -56,7 +60,7 @@ export function Screening() {
   const options = useRemote(() => call('options'), []);
   useEffect(() => {
     if (!company && options.data?.companies.length) setCompany(options.data.companies[0].name);
-  }, [options.data]);
+  }, [options.data, company]);
   const result = useRemote(
     () =>
       company
@@ -64,12 +68,14 @@ export function Screening() {
             company,
             department,
             kind,
-            page, dimension, [dimension]:axis,
+            page,
+            dimension,
+            [dimension]: axis,
             starts_on: dates[0] || '',
             ends_on: dates[1] || '',
           })
         : Promise.resolve(undefined),
-    [company, department, kind, page, dates,dimension,axis],
+    [company, department, kind, page, dates, dimension, axis],
   );
   const evidence = useRemote(
     () =>
@@ -257,7 +263,34 @@ export function Screening() {
         </Button>
       </div>
       <Loading busy={result.busy || options.busy} error={result.error || options.error} retry={result.reload}>
-        <Space wrap className="patient-section-gap"><Select aria-label="分布维度" value={dimension} options={[{value:'risk',label:'风险分布'},{value:'region',label:'身体部位'},{value:'disease_group',label:'病种组'}]} onChange={v=>{setDimension(v);setAxis('');setPage(1);setSelected([]);}}/><Input aria-label="维度筛选" placeholder="输入具体风险 / 部位 / 病种" value={axis} onChange={e=>{setAxis(e.target.value);setPage(1);setSelected([]);}}/><Button onClick={()=>c.go(legacy('rehab-screening'))}>筛查规则与版本管理</Button></Space>
+        <Space wrap className="patient-section-gap">
+          <Select
+            aria-label="分布维度"
+            value={dimension}
+            options={[
+              { value: 'risk', label: '风险分布' },
+              { value: 'region', label: '身体部位' },
+              { value: 'disease_group', label: '病种组' },
+            ]}
+            onChange={(v) => {
+              setDimension(v);
+              setAxis('');
+              setPage(1);
+              setSelected([]);
+            }}
+          />
+          <Input
+            aria-label="维度筛选"
+            placeholder="输入具体风险 / 部位 / 病种"
+            value={axis}
+            onChange={(e) => {
+              setAxis(e.target.value);
+              setPage(1);
+              setSelected([]);
+            }}
+          />
+          <Button onClick={() => c.go(legacy('rehab-screening'))}>筛查规则与版本管理</Button>
+        </Space>
         <div className="patient-stats-grid">
           {(result.data?.dimensions || []).slice(0, 2).map((r: Row) => (
             <Card key={r.label}>
@@ -329,7 +362,14 @@ export function Screening() {
               </div>
             </Card>
             {tab === 'board' && (
-              <Card title="分布与处理顺序"><CompactTable rows={result.data?.dimensions.map((r:Row)=>({...r,name:r.label}))} columns={[{title:'维度',dataIndex:'label'},{title:'患者人数',dataIndex:'count'}]}/>
+              <Card title="分布与处理顺序">
+                <CompactTable
+                  rows={result.data?.dimensions.map((r: Row) => ({ ...r, name: r.label }))}
+                  columns={[
+                    { title: '维度', dataIndex: 'label' },
+                    { title: '患者人数', dataIndex: 'count' },
+                  ]}
+                />
                 <Steps
                   orientation="vertical"
                   current={1}
@@ -445,24 +485,22 @@ export function Screening() {
         form={form}
         onClose={close}
         footer={
-          <>
-            <Button
-              type="primary"
-              loading={c.writing}
-              disabled={!!c.pending || (pane === 'evidence' && !v?.can_review)}
-              onClick={submit}
-            >
-              {pane === 'assign'
-                ? preview
-                  ? '确认逐人派工'
-                  : '逐人提交检查'
-                : pane === 'defer'
-                  ? '保存暂缓及复核条件'
-                  : pane === 'export'
-                    ? '生成导出任务'
-                    : '确认并转评估'}
-            </Button>
-          </>
+          <Button
+            type="primary"
+            loading={c.writing}
+            disabled={!!c.pending || (pane === 'evidence' && !v?.can_review)}
+            onClick={submit}
+          >
+            {pane === 'assign'
+              ? preview
+                ? '确认逐人派工'
+                : '逐人提交检查'
+              : pane === 'defer'
+                ? '保存暂缓及复核条件'
+                : pane === 'export'
+                  ? '生成导出任务'
+                  : '保存专业核实'}
+          </Button>
         }
       >
         <Form
@@ -497,11 +535,27 @@ export function Screening() {
                         : '请核对原始输入、数据时间和排除条件，确认人须具备临床审核岗位。'
                     }
                   />
-                  <Card size="small" title="原始临床输入" className="patient-section-gap">
+                  <Card size="small" title="当前临床输入" className="patient-section-gap">
                     <Evidence value={v?.current.source} />
                   </Card>
                   <Card size="small" title="规则判定与待补齐项" className="patient-section-gap">
                     <Evidence value={v?.current.match} />
+                  </Card>
+                  <Card size="small" title="原版本证据与协作过程" className="patient-section-gap">
+                    <Tabs
+                      items={[
+                        {
+                          key: 'snapshots',
+                          label: '已冻结原始输入',
+                          children: <Evidence value={{ snapshots: v?.snapshots }} />,
+                        },
+                        {
+                          key: 'events',
+                          label: '核实与分派历史',
+                          children: <Evidence value={{ events: v?.history }} />,
+                        },
+                      ]}
+                    />
                   </Card>
                   <Form.Item
                     name="reason"
@@ -537,7 +591,16 @@ export function Screening() {
                       <DatePicker />
                     </Form.Item>
                     <Form.Item name="responsible" label="复核责任人" rules={[{ required: true }]}>
-                      <ClinicianPicker patient={row?.patient || ''} encounter={row?.encounter_key || ''} />
+                      <ClinicianPicker
+                        patient={v?.case.patient || row?.patient || ''}
+                        encounter={
+                          v?.case.inpatient_record
+                            ? `ip:${v.case.inpatient_record}`
+                            : v?.case.patient_encounter
+                              ? `pe:${v.case.patient_encounter}`
+                              : row?.encounter_key || ''
+                        }
+                      />
                     </Form.Item>
                   </div>
                   <RequiredConfirm />

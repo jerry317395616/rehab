@@ -22,13 +22,13 @@ export const patientMenus = [
   { code: '05', name: '临床转介', icon: <SwapOutlined /> },
 ];
 const icons = [
-  <ApartmentOutlined />,
-  <SafetyCertificateOutlined />,
-  <BookOutlined />,
-  <BranchesOutlined />,
-  <ApiOutlined />,
-  <AuditOutlined />,
-  <ToolOutlined />,
+  <ApartmentOutlined key="ApartmentOutlined" />,
+  <SafetyCertificateOutlined key="SafetyCertificateOutlined" />,
+  <BookOutlined key="BookOutlined" />,
+  <BranchesOutlined key="BranchesOutlined" />,
+  <ApiOutlined key="ApiOutlined" />,
+  <AuditOutlined key="AuditOutlined" />,
+  <ToolOutlined key="ToolOutlined" />,
 ];
 export function navigation(boot: Bootstrap) {
   return [

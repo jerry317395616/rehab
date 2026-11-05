@@ -1,4 +1,4 @@
-import { FilterOutlined, ReloadOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
+import { FilterOutlined, SearchOutlined } from '@ant-design/icons';
 import { ProTable } from '@ant-design/pro-components';
 import { useLocation, useModel } from '@umijs/max';
 import {
@@ -9,19 +9,20 @@ import {
   DatePicker,
   Empty,
   Form,
+  Grid,
   Input,
+  Pagination,
   Select,
   Space,
   Tabs,
-  Tag,
   Tree,
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Row } from '../services/types';
-import { FollowupDrawer } from './aftercare';
 import { AccessRequest } from './actions';
+import { FollowupDrawer } from './aftercare';
 import {
   ClinicalDrawer,
   CompactTable,
@@ -45,15 +46,17 @@ const modes = [
 ];
 export function PatientList() {
   const location = useLocation();
+  const small = !Grid.useBreakpoint().md;
   const { initialState } = useModel('@@initialState');
   const user = initialState?.user || '';
   const initial = memory.get(user) || {};
+  const appliedDefault = useRef(new Set(initial.mode ? [initial.mode] : []));
   const [mode, setMode] = useState(initial.mode || 'current');
   const [filters, setFilters] = useState<Row>(initial.filters || { sort_by: 'department_entered' });
   const [input, setInput] = useState(filters.search || '');
   const [page, setPage] = useState(initial.page || 1);
   const [advanced, setAdvanced] = useState(false);
-  const [accessRequest,setAccessRequest]=useState(false);
+  const [accessRequest, setAccessRequest] = useState(false);
   const [columnIds, setColumnIds] = useState<string[]>(initial.columns || []);
   const [followup, setFollowup] = useState<Row>();
   const [discharge, setDischarge] = useState<Row>();
@@ -71,7 +74,7 @@ export function PatientList() {
   );
   useEffect(() => {
     memory.set(user, { mode, filters, page, columns: columnIds, scroll: window.scrollY });
-  }, [mode, filters, page, columnIds]);
+  }, [mode, filters, page, columnIds, user]);
   useEffect(() => {
     const state = location.state as Row;
     if (typeof state?.v7Search === 'string') {
@@ -82,7 +85,19 @@ export function PatientList() {
   }, [location.state]);
   useEffect(() => {
     if (preferences.data && !columnIds.length) setColumnIds(preferences.data.columns);
-  }, [preferences.data]);
+  }, [preferences.data, columnIds.length]);
+  useEffect(() => {
+    const data = preferences.data;
+    if (!data || data.mode !== mode || appliedDefault.current.has(mode)) return;
+    appliedDefault.current.add(mode);
+    const saved = data.default_view && data.views[data.default_view];
+    if (saved && saved.mode === mode) {
+      setFilters(saved.filters);
+      setInput(saved.filters.search || '');
+      setColumnIds(saved.columns);
+      setPage(1);
+    }
+  }, [preferences.data, mode]);
   const query = (values: Row) => {
     setFilters(values);
     setPage(1);
@@ -167,7 +182,8 @@ export function PatientList() {
       key: 'location',
       width: 125,
       render: (_: any, r: Row) =>
-        r.encounter?.bed?.bed_name || r.encounter?.bed?.unit_name ||
+        r.encounter?.bed?.bed_name ||
+        r.encounter?.bed?.unit_name ||
         r.encounter?.bed?.bed ||
         r.bed?.unit_name ||
         (r.encounter_key?.startsWith('pe:') ? '门诊' : r.encounter?.department || '—'),
@@ -287,17 +303,46 @@ export function PatientList() {
     ...schema
       .filter(
         (s: Row) =>
-          ['department', 'entered_at', 'admitted_at', 'sex', 'age'].includes(s.key) &&
-          selectedColumns.includes(s.key),
+          [
+            'department',
+            'entered_at',
+            'admitted_at',
+            'sex',
+            'age',
+            'last_assessment',
+            'pending_tasks',
+            'checkin',
+            'order_status',
+            'project',
+            'setting',
+            'bed',
+            'followup_status',
+            'episodes',
+          ].includes(s.key) && selectedColumns.includes(s.key),
       )
       .map((s: Row) => ({
         title: s.label,
         key: s.key,
         width: 150,
         render: (_: any, r: Row) =>
-          ['entered_at', 'admitted_at'].includes(s.key)
+          ['entered_at', 'admitted_at', 'last_assessment'].includes(s.key)
             ? stamp(r[s.key] || (s.key === 'admitted_at' ? r.encounter?.starts_at : ''))
-            : text(r[s.key] || (s.key === 'department' ? r.encounter?.department : '')),
+            : text(
+                r[s.key] ??
+                  (s.key === 'setting'
+                    ? r.encounter_key?.startsWith('pe:')
+                      ? 'Outpatient'
+                      : 'Inpatient'
+                    : s.key === 'bed'
+                      ? r.encounter?.bed?.bed_name
+                      : s.key === 'project'
+                        ? (r.today_tasks || []).map((t: Row) => t.therapy_type)
+                        : s.key === 'order_status'
+                          ? (r.today_tasks || []).map((t: Row) => t.order_status)
+                          : s.key === 'department'
+                            ? r.encounter?.department
+                            : null),
+              ),
       })),
     {
       title: '操作',
@@ -421,81 +466,104 @@ export function PatientList() {
           </Card>
         )}
         <Loading busy={result.busy} error={result.error} retry={result.reload}>
-          <ProTable<Row>
-            headerTitle={
-              mode === 'discharge_pending' ? '出院后保留事项' : modes.find((m) => m.key === mode)?.label
-            }
-            search={false}
-            options={{ reload: result.reload, density: false, setting: false }}
-            columns={columns}
-            dataSource={result.data?.rows || []}
-            rowKey="row_key"
-            scroll={{ x: 1250 }}
-            pagination={{
-              current: page,
-              pageSize: 20,
-              total: result.data?.total || 0,
-              showSizeChanger: false,
-              onChange: setPage,
-            }}
-            toolBarRender={() => [
-              <Select
-                key="view"
-                aria-label="个人视图"
-                placeholder="个人视图"
-                allowClear
-                style={{ width: 180 }}
-                options={Object.keys(preferences.data?.views || {}).map((name) => ({
-                  value: name,
-                  label: name,
-                }))}
-                onChange={(name) => {
-                  const view = preferences.data?.views[name];
-                  if (view) {
-                    setMode(view.mode);
-                    setFilters(view.filters);
-                    setInput(view.filters.search || '');
-                    setColumnIds(view.columns);
-                    setPage(1);
-                  }
-                }}
-              />,
-              mode === 'history' && (
-                <Button
-                  key="pending"
-                  onClick={() => {
-                    setMode('discharge_pending');
-                    setPage(1);
+          {result.data && (
+            <Alert
+              className="patient-section-gap"
+              type="info"
+              showIcon
+              title={`当前授权范围 ${result.data.metrics.total} 人 · 住院 ${result.data.metrics.inpatient} 人 · 门诊 ${result.data.metrics.outpatient} 人`}
+              description={result.data.count_basis}
+            />
+          )}
+          {small ? (
+            <Card title={modes.find((m) => m.key === mode)?.label || '出院后任务'}>
+              <CompactTable rows={result.data?.rows} columns={columns} rowKey="row_key" />
+              <Pagination
+                current={page}
+                pageSize={20}
+                total={result.data?.total || 0}
+                showSizeChanger={false}
+                onChange={setPage}
+              />
+              {!result.data?.rows.length && <Button onClick={() => setAccessRequest(true)}>申请调阅</Button>}
+            </Card>
+          ) : (
+            <ProTable<Row>
+              headerTitle={
+                mode === 'discharge_pending' ? '出院后保留事项' : modes.find((m) => m.key === mode)?.label
+              }
+              search={false}
+              options={{ reload: result.reload, density: false, setting: false }}
+              columns={columns}
+              dataSource={result.data?.rows || []}
+              rowKey="row_key"
+              scroll={{ x: 1250 }}
+              pagination={{
+                current: page,
+                pageSize: 20,
+                total: result.data?.total || 0,
+                showSizeChanger: false,
+                onChange: setPage,
+              }}
+              toolBarRender={() => [
+                <Select
+                  key="view"
+                  aria-label="个人视图"
+                  placeholder="个人视图"
+                  allowClear
+                  style={{ width: 180 }}
+                  options={Object.keys(preferences.data?.views || {}).map((name) => ({
+                    value: name,
+                    label: name,
+                  }))}
+                  onChange={(name) => {
+                    const view = preferences.data?.views[name];
+                    if (view) {
+                      setMode(view.mode);
+                      setFilters(view.filters);
+                      setInput(view.filters.search || '');
+                      setColumnIds(view.columns);
+                      setPage(1);
+                    }
                   }}
-                >
-                  出院后任务
-                </Button>
-              ),
-            ]}
-            locale={{
-              emptyText: (
-                <Empty description="当前范围内未找到可见匹配记录">
-                  <Space>
-                    <Button
-                      onClick={() => {
-                        query({ sort_by: 'name' });
-                        setInput('');
-                      }}
-                    >
-                      清空筛选
-                    </Button>
-                    <Button onClick={() => changeMode('history')}>查看历史患者</Button>
-                    <Button type="link" onClick={() => setAccessRequest(true)}>
-                      申请调阅
-                    </Button>
-                  </Space>
-                </Empty>
-              ),
-            }}
-          />
+                />,
+                mode === 'history' && (
+                  <Button
+                    key="pending"
+                    onClick={() => {
+                      setMode('discharge_pending');
+                      setPage(1);
+                    }}
+                  >
+                    出院后任务
+                  </Button>
+                ),
+              ]}
+              locale={{
+                emptyText: (
+                  <Empty description="当前范围内未找到可见匹配记录">
+                    <Space>
+                      <Button
+                        onClick={() => {
+                          query({ sort_by: 'name' });
+                          setInput('');
+                        }}
+                      >
+                        清空筛选
+                      </Button>
+                      <Button onClick={() => changeMode('history')}>查看历史患者</Button>
+                      <Button type="link" onClick={() => setAccessRequest(true)}>
+                        申请调阅
+                      </Button>
+                    </Space>
+                  </Empty>
+                ),
+              }}
+            />
+          )}
         </Loading>
       </div>
-      <AccessRequest open={accessRequest} search={input} onClose={()=>setAccessRequest(false)} />
+      <AccessRequest open={accessRequest} search={input} onClose={() => setAccessRequest(false)} />
       <ClinicalDrawer
         open={advanced}
         title="多条件筛选与保存视图"
@@ -506,6 +574,27 @@ export function PatientList() {
         }}
         footer={
           <>
+            <Button
+              onClick={async () => {
+                await native('patient_list_api.reset_columns', { mode });
+                form.resetFields();
+                setColumnIds([]);
+                preferences.reload();
+              }}
+            >
+              恢复默认字段
+            </Button>
+            <Button
+              onClick={async () => {
+                const name = form.getFieldValue('name');
+                if (name) {
+                  await native('patient_list_api.delete_view', { name });
+                  preferences.reload();
+                }
+              }}
+            >
+              删除所填个人视图
+            </Button>
             <Button onClick={() => form.resetFields()}>重置条件</Button>
             <Button onClick={() => apply(true)}>保存个人视图</Button>
             <Button type="primary" onClick={() => apply()}>
@@ -541,6 +630,18 @@ export function PatientList() {
                   value: r.name,
                   label: r.department || r.name,
                 }))}
+              />
+            </Form.Item>
+            <Form.Item name="ward" label="病区 / 床位关键词">
+              <Input placeholder="按当前授权床位来源筛选" />
+            </Form.Item>
+            <Form.Item name="risk" label="风险核对记录">
+              <Select
+                allowClear
+                options={[
+                  { value: 'recorded', label: '已登记风险核对' },
+                  { value: 'unrecorded', label: '尚未登记风险核对' },
+                ]}
               />
             </Form.Item>
             <Form.Item name="team" label="责任团队">

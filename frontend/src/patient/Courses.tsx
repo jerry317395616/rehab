@@ -2,13 +2,10 @@ import {
   Alert,
   Button,
   Card,
-  Checkbox,
   DatePicker,
   Descriptions,
-  Empty,
   Form,
   Input,
-  Radio,
   Select,
   Space,
   Steps,
@@ -19,16 +16,15 @@ import {
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import type { Row } from '../services/types';
+import { HoldNotices, StopOrder } from './actions';
 import { ChoosePatient } from './Panorama';
 import { PatientHeader } from './PatientContext';
-import { StopOrder, HoldNotices } from './actions';
 import {
   ClinicalDrawer,
   ClinicianPicker,
   CompactTable,
   call,
   Loading,
-  legacy,
   patientURL,
   RequiredConfirm,
   Status,
@@ -55,7 +51,7 @@ export function Courses({
   const [payload, setPayload] = useState<Row>();
   const [hold, setHold] = useState<Row>();
   const [receipt, setReceipt] = useState<Row>();
-  const [noticeHold,setNoticeHold]=useState<string>();
+  const [noticeHold, setNoticeHold] = useState<string>();
   const [section, setSection] = useState('assessments');
   const [source, setSource] = useState('');
   const workspace = useRemote(
@@ -77,6 +73,23 @@ export function Courses({
         : Promise.resolve(undefined),
     [patient, encounter, pane],
   );
+  const holdRecords = useRemote(
+    () =>
+      patient && workspace.data?.encounter_key
+        ? call('hold_list', { patient, encounter: workspace.data.encounter_key })
+        : Promise.resolve(undefined),
+    [patient, workspace.data?.encounter_key, receipt?.operation],
+  );
+  const restoreDraft = async () => {
+    if (!pane || !w) return;
+    const draft = await call('workspace_draft', { patient, encounter: w.encounter_key, kind: pane });
+    if (!draft) return;
+    const values = { ...draft.values };
+    for (const key of ['starts_on', 'ends_on', 'review_due', 'scope_starts_at', 'scope_ends_at'])
+      if (values[key]) values[key] = dayjs(values[key]);
+    form.setFieldsValue(values);
+    c.setDirty(true);
+  };
   const candidates = useRemote(
     () =>
       episode && pane === 'link'
@@ -216,8 +229,18 @@ export function Courses({
     >
       {selectedWorkspace && (
         <div data-testid="patient-courses">
-          <StopOrder open={pane==='stop'} patient={patient} encounter={w?.encounter_key || encounter} onClose={close} onSaved={r=>{setReceipt(r);detail.reload();workspace.reload();}} />
-          <HoldNotices name={noticeHold} onClose={()=>setNoticeHold(undefined)} />
+          <StopOrder
+            open={pane === 'stop'}
+            patient={patient}
+            encounter={w?.encounter_key || encounter}
+            onClose={close}
+            onSaved={(r) => {
+              setReceipt(r);
+              detail.reload();
+              workspace.reload();
+            }}
+          />
+          <HoldNotices name={noticeHold} onClose={() => setNoticeHold(undefined)} />
           <PatientHeader workspace={selectedWorkspace} menu="03" />
           {w?.historical && (
             <Alert
@@ -331,7 +354,7 @@ export function Courses({
           {w && (
             <Card title="本次就诊暂停与恢复记录" className="patient-section-gap">
               <CompactTable
-                rows={detail.data?.holds?.rows}
+                rows={holdRecords.data?.rows}
                 columns={[
                   { title: '暂停号', dataIndex: 'name' },
                   {
@@ -355,13 +378,18 @@ export function Courses({
                   {
                     title: '操作',
                     render: (_: any, r: Row) => (
-                      <Space><Button type="link" onClick={()=>setNoticeHold(r.name)}>通知回执</Button><Button
-                        type="link"
-                        disabled={r.status !== 'Active' || !detail.data?.holds?.can_manage || w?.historical}
-                        onClick={() => open('resume', r)}
-                      >
-                        恢复前核验
-                      </Button></Space>
+                      <Space>
+                        <Button type="link" onClick={() => setNoticeHold(r.name)}>
+                          通知回执
+                        </Button>
+                        <Button
+                          type="link"
+                          disabled={r.status !== 'Active' || !holdRecords.data?.can_manage || w?.historical}
+                          onClick={() => open('resume', r)}
+                        >
+                          恢复前核验
+                        </Button>
+                      </Space>
                     ),
                   },
                 ]}
@@ -381,7 +409,9 @@ export function Courses({
               <Button disabled={!ep || ep.status !== 'Active' || w?.historical} onClick={() => open('pause')}>
                 暂停设置
               </Button>
-              <Button danger disabled={w?.historical} onClick={()=>setPane('stop')}>结束医嘱治疗</Button>
+              <Button danger disabled={w?.historical} onClick={() => setPane('stop')}>
+                结束医嘱治疗
+              </Button>
               <Button disabled={!ep || ep.status !== 'Active' || w?.historical} onClick={() => open('close')}>
                 结束疗程
               </Button>
@@ -394,7 +424,7 @@ export function Courses({
             </Space>
           </div>
           <ClinicalDrawer
-            open={!!pane && pane!=='stop'}
+            open={!!pane && pane !== 'stop'}
             title={
               pane === 'create'
                 ? '创建疗程与就诊关联'
@@ -453,7 +483,20 @@ export function Courses({
               )
             }
           >
-            <Form form={form} layout="vertical" onValuesChange={() => c.setDirty(true)}>
+            {['create', 'pause'].includes(pane || '') && (
+              <Button onClick={restoreDraft}>恢复本人上次草稿</Button>
+            )}
+            <Form
+              form={form}
+              layout="vertical"
+              onValuesChange={(changed) => {
+                c.setDirty(true);
+                if (stage && !('confirmed' in changed)) {
+                  setStage(0);
+                  setPreview(undefined);
+                }
+              }}
+            >
               {pane === 'create' && (
                 <>
                   <Alert
@@ -652,7 +695,7 @@ export function Courses({
                   <RequiredConfirm label="已核对末期评估、小结及未完成任务，费用与随访继续独立追踪" />
                   <Button
                     onClick={() =>
-                      c.go(patientURL('02', patient, w?.encounter_key || encounter, episode) + '&tab=reports')
+                      c.go(`${patientURL('02', patient, w?.encounter_key || encounter, episode)}&tab=reports`)
                     }
                   >
                     补齐评估与文书
