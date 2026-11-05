@@ -7,3 +7,16 @@ def setup():
         if not frappe.db.exists('Role',name):frappe.get_doc(dict(doctype='Role',role_name=name,desk_access=1)).insert(ignore_permissions=True)
     for dt,fields in [('Rehab Admin Record',['module_code','kind','status']),('Rehab Admin Event',['record','creation']),('Rehab Admin Command',['actor','request_id'])]:
         if frappe.db.exists('DocType',dt):frappe.db.add_index(dt,fields,'rehab_admin_lookup')
+    # Only organizational metadata. No Patient, clinical signing, billing or HR
+    # dossier permission is granted to a technical management role.
+    from frappe.permissions import add_permission
+    for dt in ('Healthcare Practitioner','Company','Medical Department','Therapy Type','Role','Rehab Therapy Team','Rehab Resource','Rehab Staff Shift'):
+        if not frappe.db.exists('DocType',dt):continue
+        meta=frappe.get_meta(dt)
+        for role in ('System Manager','Rehab System Administrator'):
+            if any(p.role==role and int(p.permlevel or 0)==0 for p in meta.permissions):continue
+            name=add_permission(dt,role,permlevel=0)
+            if name:
+                doc=frappe.get_doc('Custom DocPerm',name)
+                for key in ('read','select','write','create','submit','cancel','delete','print','export','share','report'):doc.set(key,1 if key in {'read','select'} else 0)
+                doc.save(ignore_permissions=True)

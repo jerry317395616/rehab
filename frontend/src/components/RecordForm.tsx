@@ -1,5 +1,7 @@
 import { Alert, Col, DatePicker, Form, Row as GridRow, Input, InputNumber, Select, Switch } from 'antd';
 import dayjs from 'dayjs';
+import { useRef, useState } from 'react';
+import { api } from '../services/api';
 import type { Field, Row } from '../services/types';
 import { common, forms } from '../spec/forms';
 import StructuredField from './StructuredField';
@@ -27,14 +29,28 @@ export default function RecordForm({
   disabled,
   options,
   onChange,
+  module,
 }: {
   kind: string;
   form: any;
   disabled: boolean;
   options: Row;
   onChange?: () => void;
+  module: string;
 }) {
   const fields = fieldsFor(kind);
+  const [lookups, setLookups] = useState<Row>({});
+  const lookupSeq = useRef<Record<string, number>>({});
+  async function searchLookup(key: string, search: string) {
+    const n = (lookupSeq.current[key] || 0) + 1;
+    lookupSeq.current[key] = n;
+    try {
+      const rows = await api<Row[]>('lookup', { module, field: key, search });
+      if (lookupSeq.current[key] === n) setLookups((old) => ({ ...old, [key]: rows }));
+    } catch {
+      /* existing selections remain visible on a failed lookup */
+    }
+  }
   function control(f: Field) {
     if (f.type === 'json') return <StructuredField fieldKey={f.key} disabled={disabled} options={options} />;
     if (f.type === 'textarea')
@@ -71,7 +87,7 @@ export default function RecordForm({
                 Local: '本地维护',
               } as Row
             )[v] || v,
-        })) || (key ? options[key] || [] : []);
+        })) || (key ? lookups[key] || options[key] || [] : []);
       if (key === 'roles')
         items = items.map((x: any) => (typeof x === 'string' ? { value: x, label: x } : x));
       return (
@@ -81,6 +97,8 @@ export default function RecordForm({
           optionFilterProp="label"
           disabled={disabled}
           options={items}
+          onSearch={key && key !== 'roles' ? (term) => searchLookup(key, term) : undefined}
+          filterOption={key && key !== 'roles' ? false : undefined}
           placeholder={`请选择${f.label}`}
           notFoundContent="当前权限范围没有可选记录"
         />

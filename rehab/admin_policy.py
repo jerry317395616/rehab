@@ -76,6 +76,8 @@ def validate_payload(kind, data):
         if not isinstance(cfg, dict): raise ValueError('规则配置须为JSON对象。')
         if cfg.get('bypass_signature') or cfg.get('bypass_qualification') or cfg.get('ignore_hard_conflicts'):
             raise ValueError('规则不得绕过签章、专业资质或资源硬冲突。')
+        for key,maximum in [('max_per_day',1000),('window_days',90)]:
+            if cfg.get(key) is not None and (type(cfg[key]) is not int or not 1<=cfg[key]<=maximum):raise ValueError('次数与日期窗口须在允许范围内填写正整数。')
     if kind == 'connection':
         required(data, 'provider', 'system', 'authority')
         if data.get('endpoint') and not str(data['endpoint']).startswith('https://'):
@@ -134,6 +136,8 @@ def simulate_rule(data, cases):
         elif inp.get('excluded') is True:
             actual = 'Block'
         elif cfg.get('max_per_day') and int(inp.get('count', 0)) >= int(cfg['max_per_day']):
+            actual = 'Block'
+        elif cfg.get('window_days') and int(inp.get('days_ahead',0))>int(cfg['window_days']):
             actual = 'Block'
         elif data.get('domain') == '消息' and inp.get('same_business_key') is True:
             actual = 'Block' if cfg.get('deduplicate') is True else 'Allow'

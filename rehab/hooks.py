@@ -15,7 +15,7 @@ get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
 app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=booking-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=booking-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
 extend_doctype_class = {
-    'File':['rehab.discipline_media.DisciplineFileMixin'],
+    'File':['rehab.admin_evidence.AdminFileMixin','rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Sales Invoice':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],
@@ -107,7 +107,7 @@ permission_query_conditions = {
     'Rehab Protocol': 'rehab.protocol_permissions.query',
     'Rehab Protocol Use': 'rehab.protocol_permissions.use_query',
     'Rehab Protocol Event': 'rehab.protocol_permissions.event_query',
-    'File':'rehab.discipline_media.file_query',
+    'File':'rehab.admin_evidence.file_query',
     'Rehab Knowledge Article':'rehab.knowledge_permissions.article_query',
     'Rehab Knowledge Media':'rehab.knowledge_permissions.media_query',
     'Rehab Knowledge Event':'rehab.knowledge_permissions.event_query',
@@ -172,7 +172,7 @@ has_permission = {
     **{'Rehab Quality '+name:'rehab.quality_permissions.permission' for name in ('Report','Event','Source Check')},
     **{'Rehab Screening '+name:'rehab.screening_permissions.permission' for name in ('Rule','Case','Event','Batch')},
     **{name: 'rehab.protocol_permissions.permission' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')},
-    'File':'rehab.discipline_media.file_permission',
+    'File':'rehab.admin_evidence.file_permission',
     **{name:'rehab.knowledge_permissions.permission' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')},
     **{name: 'rehab.alert_permissions.permission' for name in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event')},
     **{'Rehab Followup '+name:'rehab.followup_permissions.permission' for name in ('Plan','Task','Template','Record','Revision','Event')},

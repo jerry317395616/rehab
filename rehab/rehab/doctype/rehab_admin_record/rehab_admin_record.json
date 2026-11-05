@@ -23,7 +23,8 @@
   "valid_from",
   "valid_to",
   "reviewed_by",
-  "reviewed_at"
+  "reviewed_at",
+  "last_edited_by"
  ],
  "fields": [
   {
@@ -128,6 +129,13 @@
    "fieldname": "reviewed_at",
    "label": "审核时间",
    "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_edited_by",
+   "label": "实际编辑人",
+   "fieldtype": "Link",
+   "options": "User",
    "read_only": 1
   }
  ],

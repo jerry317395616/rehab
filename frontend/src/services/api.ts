@@ -59,3 +59,24 @@ export function newRequestID() {
 export async function command(args: Row): Promise<Receipt> {
   return api<Receipt>('command', args, true);
 }
+
+export async function uploadEvidence(file: File, args: Row): Promise<Receipt> {
+  const body = new FormData();
+  body.set('file', file);
+  for (const [key, value] of Object.entries(args)) body.set(key, String(value));
+  const response = await fetch('/api/method/rehab.admin_evidence.upload', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-Frappe-CSRF-Token': csrf() },
+    body,
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    let message = '附件未保存，请核对当前版本和PDF文件。';
+    try {
+      message = JSON.parse(JSON.parse(result._server_messages)[0]).message.replace(/<[^>]+>/g, '');
+    } catch {}
+    throw new ApiError(message, response.status);
+  }
+  return result.message;
+}

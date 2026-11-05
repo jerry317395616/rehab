@@ -47,11 +47,12 @@ import {
   Timeline,
   Tree,
   Typography,
+  Upload,
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import RecordForm, { formValues, serializeForm } from '../components/RecordForm';
 import StructuredField from '../components/StructuredField';
-import { ApiError, api, command, newRequestID } from '../services/api';
+import { ApiError, api, command, newRequestID, uploadEvidence } from '../services/api';
 import type { PageResult, Receipt, Row, Section } from '../services/types';
 import catalog from '../spec/catalog.json';
 import { forms, kindNames, statusNames } from '../spec/forms';
@@ -143,6 +144,7 @@ function AdminContent() {
   const menu = catalog.find((x) => x.module === module);
   const [collapsed, setCollapsed] = useState(false);
   const [mode, setMode] = useState('native');
+  const [recordKinds, setRecordKinds] = useState<string[]>([]);
   const [source, setSource] = useState(sourceOptions[module]?.[0]?.value || 'staff');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -172,6 +174,7 @@ function AdminContent() {
   const actionRef = useRef<ActionType>(undefined);
   const seq = useRef(0);
   const detailSeq = useRef(0);
+  const listSeq = useRef(0);
   const currentState = menu?.states.find((s) => s.id === view);
   const canEdit = !!initialState?.capabilities?.write || !!initialState?.capabilities?.approve;
   const editable = !!forms[kind] && !native && (!selected || ['Draft', 'Returned'].includes(selected.status));
@@ -179,6 +182,8 @@ function AdminContent() {
   useEffect(() => {
     setSource(sourceOptions[module]?.[0]?.value || 'staff');
     setMode('native');
+    setRecordKinds([]);
+    listSeq.current++;
     setSearch('');
     setQuery('');
     setSchema([]);
@@ -237,6 +242,10 @@ function AdminContent() {
     else close();
   }
   function route(target: string) {
+    if (busy) {
+      message.warning('当前操作尚未完成，请稍候。');
+      return;
+    }
     if (dirty || pending) {
       modal.confirm({
         title: '当前操作尚未结束',
@@ -246,9 +255,14 @@ function AdminContent() {
       });
       return;
     }
-    history.push(target);
+    if (target.startsWith('/desk')) window.location.assign(target);
+    else history.push(target);
   }
   function newRecord(k: string, stateId?: string) {
+    if (busy) {
+      message.warning('当前操作尚未完成，请稍候。');
+      return;
+    }
     if (pending) {
       message.warning('请先查询上一操作回执。');
       return;
@@ -311,6 +325,30 @@ function AdminContent() {
     if (!state) return;
     setView(id);
     history.replace({ pathname: location.pathname, search: `?view=${id}` });
+    const queues: Record<string, { status?: string; kinds?: string[] }> = {
+      '12-01-06': { kinds: ['qualification'] },
+      '12-02-08': { status: 'Pending Review', kinds: ['temporary_access'] },
+      '12-02-09': { status: 'Active', kinds: ['temporary_access', 'cover_access'] },
+      '12-02-10': { status: 'Pending Review', kinds: ['role_profile'] },
+      '12-02-11': { status: 'Pending Review', kinds: ['cover_access'] },
+      '12-03-07': { status: 'Pending Review', kinds: ['dictionary', 'dictionary_import', 'code_mapping'] },
+      '12-04-08': { kinds: ['rule'] },
+      '12-04-09': { status: 'Pending Review', kinds: ['rule'] },
+      '12-06-07': { status: 'Pending Verification', kinds: ['security_issue'] },
+      '12-06-09': { status: 'In Progress', kinds: ['security_issue'] },
+      '12-07-03': { kinds: ['incident'] },
+      '12-07-04': { status: 'In Progress', kinds: ['incident'] },
+      '12-07-09': { status: 'Approved', kinds: ['release'] },
+      '12-07-10': { kinds: ['release'] },
+      '12-07-12': { status: 'Pending Verification', kinds: ['release'] },
+      '12-07-13': { status: 'Pending Review', kinds: ['release'] },
+    };
+    if (queues[id]) {
+      setMode('records');
+      setStatus(queues[id]?.status);
+      setRecordKinds(queues[id]?.kinds || []);
+      return;
+    }
     if (readOnlyKinds.has(state.kind)) {
       if (state.kind === 'history' || state.kind === 'audit_evidence') setMode('events');
       else if (state.kind !== 'authentication') setMode('native');
@@ -420,14 +458,14 @@ function AdminContent() {
       render: (_v: any, row: Row) =>
         c.key === 'status' ? (
           <Tag color={colors[row[c.key]]}>
-            <Label value={row[c.key]} />
+            <Label value={row[`${c.key}_name`] || row[c.key]} />
           </Tag>
         ) : c.key === 'user_id' ? (
           row.account_name || '未绑定'
         ) : c.key === 'enabled' || c.key === 'desk_access' ? (
           <Tag color={row[c.key] ? 'success' : 'default'}>{row[c.key] ? '启用' : '停用'}</Tag>
         ) : (
-          <Label value={row[c.key]} />
+          <Label value={row[`${c.key}_name`] || row[c.key]} />
         ),
     })),
     {
@@ -527,7 +565,7 @@ function AdminContent() {
             },
           ],
         }}
-        menuItemRender={(item, dom) => (
+        menuItemRender={(item, _dom) => (
           <a
             href={`/rehab${item.path}`}
             onClick={(e) => {
@@ -535,7 +573,10 @@ function AdminContent() {
               route(`/12/${item.path?.split('/').pop()}`);
             }}
           >
-            {dom}
+            <Space>
+              {icons[catalog.findIndex((m) => item.path === `/12/${m.module}`)]}
+              {!collapsed && item.name}
+            </Space>
           </a>
         )}
         menuFooterRender={() => (
@@ -738,6 +779,19 @@ function AdminContent() {
               </Card>
             )}
             <Card className="list-card" size="small">
+              {currentState && (
+                <Alert
+                  type="info"
+                  showIcon
+                  title={currentState.title}
+                  description={
+                    readOnlyKinds.has(currentState.kind) && module === '05'
+                      ? '请先选择原请求核对。正式对接尚未配置时，补传、归档与迁移执行保持阻止。'
+                      : undefined
+                  }
+                  style={{ marginBottom: 12 }}
+                />
+              )}
               <Tabs
                 activeKey={mode}
                 onChange={setMode}
@@ -778,14 +832,15 @@ function AdminContent() {
                   columns={columns}
                   search={false}
                   options={{ density: true, reload: true, setting: true }}
-                  params={{ module, mode, source, query, company, department, status }}
+                  params={{ module, mode, source, query, company, department, status, recordKinds }}
                   request={async (p) => {
-                    const current = module;
+                    const current = ++listSeq.current;
                     try {
                       const result = await api<PageResult>('list_records', {
                         module,
                         mode,
                         source,
+                        kinds: mode === 'records' ? recordKinds : undefined,
                         search: p.query,
                         page: p.current || 1,
                         page_size: p.pageSize || 20,
@@ -793,7 +848,7 @@ function AdminContent() {
                         department,
                         status,
                       });
-                      if (current === module) {
+                      if (current === listSeq.current) {
                         setSchema(result.columns);
                         setTotal(result.total);
                         setNotice(result.notice || '');
@@ -931,16 +986,25 @@ function AdminContent() {
                       )}
                     </>
                   )}
-                  {selected.status === 'Pending Review' && selected.reviewer === initialState.user && (
-                    <>
-                      <Button type="primary" disabled={!!pending} onClick={() => requestDecision('approve')}>
-                        同意
-                      </Button>
-                      <Button danger disabled={!!pending} onClick={() => requestDecision('return')}>
-                        退回
-                      </Button>
-                    </>
-                  )}
+                  {selected.status === 'Pending Review' &&
+                    (selected.reviewer === initialState.user ||
+                      (kind === 'release' &&
+                        [selected.data?.business_approver, selected.data?.it_approver].includes(
+                          initialState.user,
+                        ))) && (
+                      <>
+                        <Button
+                          type="primary"
+                          disabled={!!pending}
+                          onClick={() => requestDecision('approve')}
+                        >
+                          同意
+                        </Button>
+                        <Button danger disabled={!!pending} onClick={() => requestDecision('return')}>
+                          退回
+                        </Button>
+                      </>
+                    )}
                   {selected.status === 'Approved' && (
                     <Button type="primary" disabled={!!pending} onClick={() => requestDecision('activate')}>
                       执行生效
@@ -1002,17 +1066,12 @@ function AdminContent() {
                 {
                   key: 'owner',
                   label: '登记人',
-                  children:
-                    (options.users || []).find((u: Row) => u.value === selected.created_by)?.label ||
-                    selected.created_by,
+                  children: selected.created_by_name || '未登记姓名',
                 },
                 {
                   key: 'reviewer',
                   label: '审核人',
-                  children:
-                    (options.users || []).find((u: Row) => u.value === selected.reviewer)?.label ||
-                    selected.reviewer ||
-                    '未指定',
+                  children: selected.reviewer_name || '未指定',
                 },
               ]}
             />
@@ -1111,8 +1170,61 @@ function AdminContent() {
           </>
         ) : (
           <div onChangeCapture={() => setDirty(true)}>
-            <RecordForm kind={kind} form={form} disabled={!editable || busy || !!pending} options={options} onChange={() => setDirty(true)} />
+            <RecordForm
+              module={module}
+              key={`${module}-${kind}`}
+              kind={kind}
+              form={form}
+              disabled={!editable || busy || !!pending}
+              options={options}
+              onChange={() => setDirty(true)}
+            />
           </div>
+        )}
+        {selected && (
+          <Card title="私有证据材料" size="small" style={{ marginTop: 20 }}>
+            <Space direction="vertical" style={{ width: '100%' }}>
+              {['Draft', 'Returned', 'In Progress', 'Pending Verification'].includes(selected.status) && (
+                <Upload
+                  accept="application/pdf"
+                  showUploadList={false}
+                  customRequest={async (request) => {
+                    setBusy(true);
+                    try {
+                      receive(
+                        await uploadEvidence(request.file as File, {
+                          module,
+                          name: selected.name,
+                          expected_version: selected.version,
+                          request_id: newRequestID(),
+                        }),
+                      );
+                      request.onSuccess?.({});
+                    } catch (e) {
+                      message.error((e as Error).message);
+                      request.onError?.(e as Error);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <Button disabled={dirty || busy || !!pending}>上传实际PDF证据（16MB以内）</Button>
+                </Upload>
+              )}
+              {(selected.result?.attachments || []).map((file: Row) => (
+                <Button
+                  key={file.name}
+                  type="link"
+                  href={`/api/method/rehab.admin_evidence.download?name=${encodeURIComponent(selected.name)}&file=${encodeURIComponent(file.name)}`}
+                >
+                  {file.file_name}
+                </Button>
+              ))}
+              <Typography.Text type="secondary">
+                附件受当前对象权限保护。变更表单内容后须重新核对并提交对应版本材料。
+              </Typography.Text>
+            </Space>
+          </Card>
         )}
         {impact && (
           <Card title="未来任务与交接影响" size="small" style={{ marginTop: 20 }}>

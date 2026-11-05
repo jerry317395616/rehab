@@ -10,6 +10,10 @@ type Props = {
   options?: Row;
 };
 const labels: Record<string, string> = {
+  allow: '授权对象类型',
+  for_value: '原生记录编号',
+  applicable_for: '适用业务类型',
+  duration: '时长（分钟）',
   code: '编码',
   label: '名称',
   system: '来源系统',
@@ -40,7 +44,8 @@ const labels: Record<string, string> = {
   count: '已有次数',
 };
 const columnsByKey: Record<string, string[]> = {
-  rows: ['system', 'code', 'label'],
+  rows: ['system', 'code', 'label', 'duration'],
+  grant_scope: ['allow', 'for_value', 'applicable_for'],
   matrix: ['doctype', 'read', 'write', 'create', 'print', 'export'],
   members: ['therapist', 'public_alias', 'valid_from', 'valid_to'],
   tasks: ['task', 'scope'],
@@ -152,7 +157,20 @@ export default function StructuredField({ fieldKey, value, onChange, disabled, o
             onChange={(v) => change(index, key, v)}
           />
         );
-      if (key === 'count')
+      if (key === 'allow')
+        return (
+          <Select
+            value={val}
+            disabled={disabled}
+            style={{ width: 150 }}
+            options={['Company', 'Medical Department', 'Patient'].map((v) => ({
+              value: v,
+              label: ({ Company: '机构', 'Medical Department': '科室', Patient: '患者' } as Row)[v],
+            }))}
+            onChange={(v) => change(index, key, v)}
+          />
+        );
+      if (key === 'count' || key === 'duration')
         return (
           <InputNumber
             aria-label={`已有次数 ${index + 1}`}
