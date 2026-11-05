@@ -90,7 +90,11 @@ try:
         returned=step('return required items and due',lambda:command('referral_return',dict(name=name,expected_modified=detail['modified'],reason='【演示】资料待补全',required_items='【演示】补充生命体征',due_on=add_days(nowdate(),1)+' 10:00:00')))
         if returned:
             frappe.set_user(doctor);detail=a.referral_detail(name)
-            step('resubmit keeps original referral number',lambda:command('referral_resubmit',dict(name=name,expected_modified=detail['modified'],content=detail['application'],reason='【演示】已补充实际资料')))
+            draft=step('returned request saves an original-number supplementary draft',lambda:command('referral_draft',dict(patient=patient,encounter=encounter,recipient=recipient,target_department=detail['target_department'],content=detail['application'],referral_name=name,expected_modified=detail['modified'])))
+            if draft:
+                step('supplementary draft preserves patient visit and referral context',lambda:assertion(any(r['name']==draft['operation'] and r['values']['referral_name']==name for r in a.drafts(patient,encounter))))
+                step('resubmit keeps original referral number',lambda:command('referral_resubmit',dict(name=name,expected_modified=detail['modified'],content=detail['application'],reason='【演示】已补充实际资料',draft_operation=draft['operation'])))
+                step('submitted supplementary draft leaves pending workspace',lambda:assertion(not any(r['name']==draft['operation'] for r in a.drafts(patient,encounter))))
         frappe.set_user(recipient);detail=a.referral_detail(name)
         step('actual recipient accepts',lambda:command('referral_accept',dict(name=name,expected_modified=detail['modified'],responsible_team=fixture['team'],responsible_physician=recipient,expected_receive_at=add_days(nowdate(),1)+' 09:00:00')))
         step('own notifications with no external delivery claim',lambda:a.my_notices())

@@ -120,6 +120,7 @@ export function PatientHeader({ workspace, menu }: { workspace: Row; menu: strin
             rowKey="key"
             rowSelection={{
               type: 'radio',
+              getCheckboxProps: (row: Row) => ({ disabled: row.source_access === false }),
               selectedRowKeys: visit ? [visit] : [],
               onChange: (keys: string[]) => {
                 setVisit(String(keys[0]));

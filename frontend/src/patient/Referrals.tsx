@@ -70,6 +70,8 @@ export function Referrals({
   const [preview, setPreview] = useState<Row>();
   const [payload, setPayload] = useState<Row>();
   const [receipt, setReceipt] = useState<Row>();
+  const [draftId, setDraftId] = useState<string>();
+  const [draftSourceVersion, setDraftSourceVersion] = useState<string>();
   const options = useRemote(() => call('options'), []);
   const list = useRemote(
     () =>
@@ -112,6 +114,7 @@ export function Referrals({
     if (row) setSelection(row);
     setPane(kind);
     if (kind === 'new') {
+      setDraftId(undefined);
       setPatient(incomingPatient);
       setEncounter(incomingEncounter !== 'current' ? incomingEncounter : '');
     }
@@ -134,6 +137,8 @@ export function Referrals({
       });
     }
     if (kind === 'resubmit' && current) {
+      setDraftId(undefined);
+      setDraftSourceVersion(current.modified);
       setPatient(current.patient);
       setEncounter(current.encounter_key);
       form.setFieldsValue({
@@ -158,6 +163,7 @@ export function Referrals({
     if (c.writing || c.pending) return;
     const change = () => {
       form.resetFields();
+      setDraftId(undefined);
       setPatient(nextPatient);
       setEncounter(nextEncounter);
       setPreview(undefined);
@@ -212,15 +218,19 @@ export function Referrals({
   });
   const saveDraft = async () => {
     const values = form.getFieldsValue(true);
-    if (isNew)
-      await c.perform('referral_draft', {
+    if (isNew) {
+      const saved = await c.perform('referral_draft', {
+        draft_operation: draftId,
+        referral_name: pane === 'resubmit' ? current?.name : undefined,
+        expected_modified: pane === 'resubmit' ? draftSourceVersion || current?.modified : undefined,
         patient,
         encounter,
         recipient: values.recipient,
         target_department: values.target_department,
         content: application(values),
       });
-    else if (pane === 'feedback' && current)
+      setDraftId(saved.operation);
+    } else if (pane === 'feedback' && current)
       await c.perform('referral_feedback_draft', {
         name: current.name,
         expected_modified: current.modified,
@@ -238,7 +248,8 @@ export function Referrals({
         pane === 'resubmit'
           ? {
               name: current?.name,
-              expected_modified: current?.modified,
+              expected_modified: draftSourceVersion || current?.modified,
+              draft_operation: draftId,
               content: application(values),
               reason: '按原申请补充后重新提交',
             }
@@ -248,6 +259,7 @@ export function Referrals({
               recipient: values.recipient,
               target_department: values.target_department,
               content: application(values),
+              draft_operation: draftId,
             },
       );
     } else if (pane === 'transfer') {
@@ -547,6 +559,7 @@ export function Referrals({
                 loading={c.writing}
                 disabled={
                   !!c.pending ||
+                  (pane === 'resubmit' && (!current || current.status !== 'Returned')) ||
                   (pane === 'assign' && current?.status !== 'Submitted' && !current?.assessment_options)
                 }
                 onClick={submit}
@@ -590,6 +603,7 @@ export function Referrals({
               <div className="patient-form-grid patient-section-gap">
                 <Form.Item label="患者" required>
                   <PatientPicker
+                    disabled={pane === 'resubmit'}
                     value={patient || undefined}
                     onChange={(value) => {
                       switchContext(value, '');
@@ -598,6 +612,7 @@ export function Referrals({
                 </Form.Item>
                 <Form.Item label="关联本次就诊" required>
                   <Select
+                    disabled={pane === 'resubmit'}
                     aria-label="转介关联就诊"
                     value={encounter || undefined}
                     options={visits.data?.visits
@@ -666,8 +681,36 @@ export function Referrals({
                     { key: 'question', label: '临床问题', children: current.application.clinical_question },
                     { key: 'reason', label: '申请理由与资料', children: current.application.reason },
                     { key: 'contact', label: '实际联系人', children: current.application.contact },
+                    {
+                      key: 'diagnoses',
+                      label: '本次诊断',
+                      children:
+                        current.clinical_source?.diagnosis_summary?.join('、') || '尚未取得可核对的诊断资料',
+                    },
+                    {
+                      key: 'risk',
+                      label: '风险资料核对',
+                      children: current.clinical_source?.risk_status || '来源待核实',
+                    },
+                    { key: 'source', label: '本次病历来源', children: current.clinical_source?.name },
+                    {
+                      key: 'source-time',
+                      label: '来源更新时间',
+                      children: stamp(current.clinical_source?.modified),
+                    },
                   ]}
                 />
+                {current.clinical_source && (
+                  <>
+                    <Alert showIcon type="warning" title={current.clinical_source.notice} />
+                    <Button
+                      className="patient-section-gap"
+                      onClick={() => c.go(current.clinical_source.href)}
+                    >
+                      核对本次原始病历
+                    </Button>
+                  </>
+                )}
               </Card>
               <Alert
                 className="patient-section-gap"
@@ -1000,9 +1043,12 @@ export function Referrals({
                       <Button
                         type="link"
                         onClick={() => {
+                          setDraftId(r.name);
+                          setDraftSourceVersion(r.values.expected_modified);
+                          if (r.values.referral_name) setSelection({ name: r.values.referral_name });
                           setPatient(r.patient);
                           setEncounter(r.encounter);
-                          setPane('new');
+                          setPane(r.values.referral_name ? 'resubmit' : 'new');
                           form.resetFields();
                           const values = r.values;
                           form.setFieldsValue({

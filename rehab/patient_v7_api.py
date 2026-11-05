@@ -191,6 +191,9 @@ def archive(patient, encounter='current', episode=None, tab='overview', page=1):
         'allergies':'过敏信息','medical_history':'既往史','surgical_history':'手术史','medication':'用药信息'}
     profile['groups']=[dict(title=names[key],fields=[dict(fieldname=k,label=fields[k],value=v) for k,v in values.items()]) for key,values in profile['groups'].items()]
     workspace['profile'] = profile
+    if not selected:
+        return dict(patient=workspace['patient'],identity=workspace.get('identity'),encounters=visits,encounter=None,encounter_key='all',
+            episode=None,episodes=[],profile=profile,historical=False,context_required=True,capabilities=dict(can_manage=False,can_stop=False))
     if tab == 'overview':
         workspace['orders'] = record_rows(patient, encounter, 'orders', episode)
         workspace['plans'] = record_rows(patient, encounter, 'plans', episode)
@@ -522,6 +525,11 @@ def referrals(box='received', status='', search='', page=1):
 def referral_detail(name):
     guard('05'); result = R.get_referral(ident(name)); labels(result)
     result['patient_name'] = P.patient_doc(result['patient']).patient_name
+    native=R.visit(result['patient'],result['encounter_key'])
+    from rehab.patient_list_clinical import summary
+    result['clinical_source']=dict(**summary(result['patient'],dict(kind=native.doctype,name=native.name,company=native.company,source_access=True)),
+        name=native.name,kind=native.doctype,modified=str(native.modified),href='/desk/'+('inpatient-record/' if native.doctype=='Inpatient Record' else 'patient-encounter/')+native.name,
+        notice='诊断与风险仅展示本次来源；未取得完整记录不能视为无风险。生命体征和临床完整性须核对原病历，不自动判定。')
     for row in result['history']: labels(row)
     result['draft'] = latest_extra(name, 'referral_feedback_draft', frappe.session.user)
     result['feedback_evidence'] = latest_extra(name, 'referral_feedback')
@@ -752,10 +760,10 @@ ACTION_FIELDS={
     'screen_assign':{'items','assignments','stage','due_date','remarks','token','responsible_team'},
     'screen_export':{'kind','company','department','starts_on','ends_on','fields','mask','purpose','risk','region','disease_group','status','search'},
     'referral_submit':{'patient','encounter','recipient','target_department','content','feedback_recipient','draft_operation'},
-    'referral_draft':{'patient','encounter','recipient','target_department','content'},
+    'referral_draft':{'patient','encounter','recipient','target_department','content','draft_operation','referral_name','expected_modified'},
     'referral_feedback_draft':{'name','expected_modified','content','report'},
     'referral_accept':{'name','expected_modified','responsible_team','responsible_physician','expected_receive_at'},'referral_return':{'name','expected_modified','reason','required_items','due_on'},
-    'referral_resubmit':{'name','expected_modified','content','reason'},
+    'referral_resubmit':{'name','expected_modified','content','reason','draft_operation'},
     'referral_assign':{'name','expected_modified','assignments','stage','due_date','remarks','token','responsible_team','responsible_physician','expected_receive_at'},
     'referral_transfer':{'name','expected_modified','recipient','target_department','reason'},
     'referral_feedback':{'name','expected_modified','content','report','token','review_due','responsible','reason'},
@@ -964,14 +972,42 @@ def care_responsibility(values,patient,encounter,company):
     return dict(responsible_team=team,responsible_physician=physician,expected_receive_at=str(expected))
 
 
+def consumed_draft_roots(roots):
+    if not roots:return set()
+    rows=frappe.db.sql("""select distinct JSON_UNQUOTE(JSON_EXTRACT(extra_json,'$.draft_root')) root
+        from `tabRehab Patient Operation` where actor=%(actor)s and action in ('referral_submit','referral_resubmit')
+        and JSON_UNQUOTE(JSON_EXTRACT(extra_json,'$.draft_root')) in %(roots)s""",dict(actor=frappe.session.user,roots=tuple(roots)),as_dict=True)
+    return {row.root for row in rows}
+
+
+def own_draft(name,patient,encounter):
+    name=ident(name,'原草稿')
+    if not frappe.db.exists(OPERATION,{'name':name,'actor':frappe.session.user,'action':'referral_draft','patient':patient,'encounter_key':encounter}):frappe.throw('原草稿与本人、患者或就诊不一致。',frappe.PermissionError)
+    previous=frappe.get_doc(OPERATION,name);values=json.loads(previous.extra_json)
+    root=values.get('draft_root') or digest([patient,encounter])
+    if root in consumed_draft_roots([root]):frappe.throw('该草稿已提交，请从原转介继续办理。')
+    return root,values
+
+
 def referral_command(action,d,key):
     extra={};patient='';encounter=''
     if action in ('referral_submit','referral_draft'):
         patient=ident(d['patient']);encounter=ident(d['encounter']);native=R.visit(patient,encounter)
         if not R.clinical_physician():frappe.throw('仅临床医师可登记转介。',frappe.PermissionError)
         if native.doctype=='Inpatient Record' and native.status=='Discharged':frappe.throw('已出院就诊不能发起新的在院转介。')
+        root=None
+        if d.get('draft_operation'):
+            root,prior=own_draft(d['draft_operation'],patient,encounter)
+            if prior.get('referral_name')!=d.get('referral_name'):frappe.throw('草稿不能改绑另一份原申请或改为新的转介。')
+            extra.update(draft_operation=d['draft_operation'],draft_root=root)
         if action=='referral_draft':
-            extra=dict(d);return dict(status='Draft',message='已保存本人转介草稿，尚未提交接收方。'),[dict(kind='visit',name=encounter,patient=patient)],patient,encounter,patient,extra
+            if d.get('referral_name'):
+                original=R.get_referral(ident(d['referral_name']))
+                if (original['patient'],original['encounter_key'],original['status'],original['is_requester'])!=(patient,encounter,'Returned',True):frappe.throw('仅本人的退回申请可以保存补充草稿。',frappe.PermissionError)
+                version(frappe._dict(modified=original['modified']),d.get('expected_modified'))
+            extra=dict(d,draft_root=root or key)
+            refs=[dict(kind='referral',name=d['referral_name'])] if d.get('referral_name') else [dict(kind='visit',name=encounter,patient=patient)]
+            return dict(status='Draft',message='已保存本人转介草稿，尚未提交接收方。'),refs,patient,encounter,patient,extra
         content=checked(R.application,d['content'])
         if get_datetime(content['expected_at'])<now_datetime():frappe.throw('期望完成时间不能早于提交时间。')
         frappe.db.sql('select name from tabPatient where name=%s for update nowait',(patient,))
@@ -982,7 +1018,7 @@ def referral_command(action,d,key):
             original=frappe.get_doc(R.REFERRAL,name)
             if question(json.loads(original.application_json)['clinical_question'])!=question(content['clinical_question']):continue
             row=R.get_referral(name)
-            return dict(name=name,status=row['status'],reused=True,message='本次就诊相同临床问题已有未结转介，已引用原申请，未重复派工。'),[dict(kind='referral',name=name)],patient,encounter,name,dict(reused=True)
+            return dict(name=name,status=row['status'],reused=True,message='本次就诊相同临床问题已有未结转介，已引用原申请，未重复派工。'),[dict(kind='referral',name=name)],patient,encounter,name,dict(extra,reused=True)
         row=R.submit(patient,encounter,d['recipient'],d['target_department'],content,key,d.get('feedback_recipient',''))
     else:
         row=R.get_referral(ident(d['name']));patient=row['patient'];encounter=row['encounter_key']
@@ -1024,7 +1060,13 @@ def referral_command(action,d,key):
         else:
             operation={'referral_accept':'accept','referral_return':'return','referral_resubmit':'resubmit'}.get(action)
             if not operation:frappe.throw('转介操作无效。')
-            if action=='referral_resubmit' and get_datetime(checked(R.application,d['content'])['expected_at'])<now_datetime():frappe.throw('再次提交须核对并更新期望完成时间。')
+            if action=='referral_resubmit':
+                if get_datetime(checked(R.application,d['content'])['expected_at'])<now_datetime():frappe.throw('再次提交须核对并更新期望完成时间。')
+                if d.get('draft_operation'):
+                    root,draft=own_draft(d['draft_operation'],patient,encounter)
+                    if draft.get('referral_name')!=row['name']:frappe.throw('补充草稿不属于原转介。',frappe.PermissionError)
+                    if draft.get('expected_modified')!=row['modified']:frappe.throw('草稿形成后原申请已有更新，请核对最新申请再补充。',frappe.TimestampMismatchError)
+                    extra.update(draft_operation=d['draft_operation'],draft_root=root)
             row=R.act(row['name'],d['expected_modified'],operation,reason=d.get('reason',''),content=d.get('content'))
             if action=='referral_return':
                 checked(R.text,d.get('required_items'),'具体补充项目',4000)
@@ -1186,13 +1228,17 @@ def drafts(patient='', encounter=''):
     if patient:filters['patient']=ident(patient)
     if encounter:filters['encounter_key']=ident(encounter)
     result=[];seen=set()
-    for row in frappe.get_all(OPERATION,filters=filters,fields=['name','patient','encounter_key','extra_json','creation'],order_by='creation desc,name desc',limit_page_length=101):
-        subject=(row.patient,row.encounter_key)
+    candidates=frappe.get_all(OPERATION,filters=filters,fields=['name','patient','encounter_key','extra_json','creation'],order_by='creation desc,name desc',limit_page_length=101)
+    consumed=consumed_draft_roots({json.loads(row.extra_json).get('draft_root') or digest([row.patient,row.encounter_key]) for row in candidates})
+    for row in candidates:
+        values=json.loads(row.extra_json);subject=values.get('draft_root') or digest([row.patient,row.encounter_key])
         if subject in seen:continue
         seen.add(subject)
+        if subject in consumed:continue
         if quietly(lambda:R.visit(row.patient,row.encounter_key)) is None:continue
+        if values.get('referral_name') and quietly(lambda:R.read(values['referral_name'])) is None:continue
         result.append(dict(name=row.name,patient=row.patient,patient_name=P.patient_doc(row.patient).patient_name,
-            encounter=row.encounter_key,values=json.loads(row.extra_json),saved_at=str(row.creation)))
+            encounter=row.encounter_key,values=values,saved_at=str(row.creation)))
     return result
 
 

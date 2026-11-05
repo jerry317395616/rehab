@@ -30,7 +30,9 @@ try:
     def cmd(action,data,request=None):return a.command(action,request or str(uuid4()),a.serial(data))
     step('native admission number quick search',lambda:assert_that(any(r['encounter_key']==f['encounter'] for r in a.patients('current',{'company':f['company'],'search':f['encounter'][3:]})['rows'])))
     data=dict(patient=f['patient'],encounter=f['encounter'],recipient=ordinary,target_department='【演示】康复医学科',content=dict(reason='【演示】同问题重复核对',clinical_question='【演示】重复转介核验-'+uuid4().hex[:8],contact='【演示】申请科室',expected_at=add_days(nowdate(),1)+' 15:00:00'))
-    original=cmd('referral_submit',data);duplicate=step('same visit and clinical question reuses unfinished referral',lambda:cmd('referral_submit',data))
+    draft=cmd('referral_draft',data);
+    original=cmd('referral_submit',{**data,'draft_operation':draft['operation']});
+    step('submitted draft leaves pending workspace but keeps audit versions',lambda:assert_that(not any(r['name']==draft['operation'] for r in a.drafts(f['patient'],f['encounter']))));duplicate=step('same visit and clinical question reuses unfinished referral',lambda:cmd('referral_submit',data))
     if duplicate:step('duplicate referral does not create another clinical request',lambda:assert_that(duplicate['name']==original['name'] and duplicate['reused']))
     frappe.db.commit();frappe.set_user(ordinary);current=a.referral_detail(original['name']);req=str(uuid4())
     moved=step('nonmanager actual recipient can transfer safely',lambda:cmd('referral_transfer',dict(name=current['name'],expected_modified=current['modified'],recipient=doctor,target_department=current['target_department'],reason='【演示】转给新的实际接收人'),req))
@@ -90,6 +92,8 @@ try:
     visit=frappe.copy_doc(frappe.get_doc('Patient Encounter',base));visit.update(dict(patient=person.name,patient_name=person.patient_name,encounter_date=nowdate(),encounter_time=str(now_datetime().time()),inpatient_record=None,emergency_record=None,appointment=None,docstatus=0,status='Open'));visit.db_insert();frappe.db.commit()
     step('today outpatient source appears as its own visit',lambda:assert_that(any(r['encounter_key']=='pe:'+visit.name for r in a.patients('outpatient',{'company':f['company'],'search':person.name})['rows'])))
     step('outpatient census includes actual authorized encounter',lambda:assert_that(a.patients('outpatient',{'company':f['company'],'search':person.name})['outpatient_summary']['encounters']==1))
+    step('unselected current visit never merges historical clinical sources',lambda:assert_that(a.archive(person.name,'current')['context_required'] and 'orders' not in a.archive(person.name,'current')))
+    step('explicit outpatient archive binds the actual native visit',lambda:assert_that(a.archive(person.name,'pe:'+visit.name)['encounter_key']=='pe:'+visit.name))
     (OPS/'v7-edges-results.json').write_text(json.dumps(dict(checks=checks,failures=failures),ensure_ascii=False));print('RESULT',len(checks),'passed',len(failures),'failed',flush=True)
     if failures:raise SystemExit(1)
 finally:frappe.db.rollback();frappe.destroy()

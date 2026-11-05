@@ -463,7 +463,15 @@ export function ClinicalDrawer({
   );
 }
 
-export function PatientPicker({ value, onChange }: { value?: string; onChange?: (value: string) => void }) {
+export function PatientPicker({
+  value,
+  onChange,
+  disabled,
+}: {
+  value?: string;
+  onChange?: (value: string) => void;
+  disabled?: boolean;
+}) {
   const [options, setOptions] = useState<Row[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const generation = useRef(0);
@@ -482,6 +490,7 @@ export function PatientPicker({ value, onChange }: { value?: string; onChange?: 
   }, [search, value]);
   return (
     <Select
+      disabled={disabled}
       aria-label="选择患者"
       value={value}
       onChange={onChange}

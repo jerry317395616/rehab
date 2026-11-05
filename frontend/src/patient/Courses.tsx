@@ -120,6 +120,19 @@ export function Courses({
   );
   if (!patient) return <ChoosePatient title="疗程管理" />;
   const w = workspace.data;
+  if (w?.context_required)
+    return (
+      <>
+        <PatientHeader workspace={w} menu="03" />
+        <Alert
+          showIcon
+          type="warning"
+          title="请先选择明确且获授权的就诊，再办理本次疗程。"
+          description="接诊关联待核对时，不创建疗程或把不同次就诊的业务合并展示。"
+        />
+      </>
+    );
+
   const ep = detail.data?.episode || w?.episode;
   const all = w?.episodes || [];
   const selectedWorkspace = w ? { ...w, episode: ep } : undefined;

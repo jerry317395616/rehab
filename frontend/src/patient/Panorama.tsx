@@ -125,6 +125,31 @@ export function Panorama({
   );
   if (!patient) return <ChoosePatient title="全景档案" />;
   const w = workspace.data;
+  if (w?.context_required)
+    return (
+      <>
+        <PatientHeader workspace={w} menu="02" />
+        <Alert
+          showIcon
+          type="warning"
+          title="本次接诊关联尚未核实，请先切换到明确的门诊或住院就诊。"
+          description="当前仅显示患者基本资料；医嘱、评估、执行和费用不会跨就诊合并展示。"
+        />
+        <Card title="患者基本资料" className="patient-section-gap">
+          <Descriptions
+            column={2}
+            items={(w.profile?.groups || []).flatMap((g: Row) =>
+              (g.fields || []).map((f: Row) => ({
+                key: f.fieldname,
+                label: f.label,
+                children: text(f.value),
+              })),
+            )}
+          />
+        </Card>
+      </>
+    );
+
   const goTask = (row: Row) =>
     c.go(
       legacy(
