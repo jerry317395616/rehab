@@ -28,12 +28,16 @@ def ident(value, label='业务编号', optional=False): return checked(identifie
 def serial(value):return json.loads(frappe.as_json(value))
 
 
+def live_roles():
+    roles=set(frappe.get_all('Has Role',filters={'parent':frappe.session.user,'parenttype':'User'},pluck='role'))
+    return roles-set(frappe.get_all('Role',filters={'name':['in',list(roles)],'disabled':1},pluck='name')) if roles else set()
+
+
 def guard(menu='01'):
     user = frappe.session.user
     if user == 'Guest': frappe.throw('请先使用医院账号登录。', frappe.AuthenticationError)
     if not R.enabled(user): frappe.throw('当前医院账号已停用或不是工作人员账号。', frappe.PermissionError)
-    roles=set(frappe.get_all('Has Role',filters={'parent':user,'parenttype':'User'},pluck='role'))
-    roles-=set(frappe.get_all('Role',filters={'name':['in',list(roles)],'disabled':1},pluck='name')) if roles else set()
+    roles=live_roles()
     clinical_roles={'Rehab Manager','Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse','Rehab Auditor'}
     if user!='Administrator' and not ((clinical_roles|({'Physician'} if menu=='05' else set()))&roles):
         frappe.throw('当前实际岗位没有患者中心授权。',frappe.PermissionError)
@@ -176,6 +180,7 @@ def record_rows(patient, encounter, section, episode=None, page=1):
 def archive(patient, encounter='current', episode=None, tab='overview', page=1):
     guard('02'); person, visits, selected, process = context(patient, encounter, episode)
     workspace = P.get_workspace(patient, encounter, episode)
+    workspace['capabilities']=dict(can_manage=frappe.session.user=='Administrator' or bool(live_roles() & {'Rehab Manager','Rehab Physician','Rehab Clinical Reviewer'}))
     for row in workspace['todo'] + workspace['recent']: labels(row)
     if workspace.get('episode'): labels(workspace['episode'])
     workspace['episodes'] = E.list_episodes(patient, selected['key'] if selected else 'all')['episodes']
@@ -732,6 +737,19 @@ def command(action, request, data):
     if existing:
         if existing.request_digest!=fingerprint:frappe.throw('原请求编号不能用于其他办理内容。')
         return operation_receipt(frappe.get_doc(OPERATION,existing.name))
+    roles=live_roles()
+    if frappe.session.user!='Administrator':
+        clinical_managers={'Rehab Manager','Rehab Physician','Rehab Clinical Reviewer'}
+        if action in ('episode_create','episode_close','episode_link','resume','screen_assign','screen_confirm','screen_defer') and not roles & clinical_managers:
+            frappe.throw('当前启用的临床岗位不能办理此动作。',frappe.PermissionError)
+        if action=='stop_order' and not roles & {'Rehab Physician','Rehab Clinical Reviewer'}:
+            frappe.throw('停止医嘱治疗须由启用的临床医师岗位核对。',frappe.PermissionError)
+        if action=='pause' and not roles & clinical_managers:
+            values=data['values']
+            if not ('Rehab Therapist' in roles and values.get('treatment_task') and values.get('rehab_order') and values.get('therapist')==frappe.session.user):
+                frappe.throw('治疗师仅能暂停本人实际负责的具体任务。',frappe.PermissionError)
+        if action in ('referral_submit','referral_draft') and not ('Rehab Physician' in roles or ('Physician' in roles and R.clinical_physician())):
+            frappe.throw('临床转介申请须由启用的医师岗位登记。',frappe.PermissionError)
     result,refs,patient,encounter,target,extra=dispatch(action,data,request)
     return add_operation(action,request,fingerprint,result,refs,patient,encounter,target,extra)
 

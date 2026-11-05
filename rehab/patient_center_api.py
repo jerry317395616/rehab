@@ -205,12 +205,17 @@ def _queue(search='',view='all',company='',department='',page=1,ended_from='',en
         scope,uncertain,care_matches=membership(view,company,department,include_details=True,care_setting=care_setting,include_matches=True,therapist=therapist,therapy_type=therapy_type)
     else:
         scope=queue_scope(view,company,department,ended_from,ended_to,ended_reason,ended_therapist)
+    visit_search=set()
+    if search:
+        from rehab.patient_visit_search import patients as search_visits
+        visit_search=search_visits(search,company,department,view in ('current','mine','today','assessment'))
     def query(cols,start=0,length=0,order=None):
         q=frappe.get_list('Patient',fields=cols,start=start,limit_page_length=length,order_by=order,run=False)
         if scope is not None:
             p=frappe.qb.DocType('Patient');q=q.where(p.name.isin(list(scope) or ['__no_visible_patient__']))
         if search:
             p=frappe.qb.DocType('Patient');condition=p.name.like(literal(search))|p.patient_name.like(literal(search))
+            if visit_search:condition|=p.name.isin(sorted(visit_search))
             if frappe.get_meta('Patient').has_field('rehab_name_search') and fields_allowed('Patient',{'rehab_name_search'}):condition|=p.rehab_name_search.like(literal(search.lower().replace(' ','')))
             q=q.where(condition)
         return q.run(as_dict=True)

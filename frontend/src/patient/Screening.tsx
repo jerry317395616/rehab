@@ -189,7 +189,7 @@ export function Screening() {
     },
     { title: '来源科室', dataIndex: 'department' },
     { title: '就诊号', render: (_: any, r: Row) => r.encounter_key?.slice(3) },
-    { title: '风险维度', dataIndex: 'risk' },
+    { title: '风险维度', render: (_: any, r: Row) => text(r.risk) },
     { title: '处理状态', render: (_: any, r: Row) => <Status value={r.status} /> },
     {
       title: '操作',
@@ -294,7 +294,7 @@ export function Screening() {
         <div className="patient-stats-grid">
           {(result.data?.dimensions || []).slice(0, 2).map((r: Row) => (
             <Card key={r.label}>
-              <span>{r.label}</span>
+              <span>{text(r.label)}</span>
               <strong>{r.count} 人</strong>
               <small>当前完整筛选范围，患者去重</small>
             </Card>

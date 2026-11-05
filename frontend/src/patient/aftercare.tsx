@@ -1,7 +1,16 @@
 import { Alert, Button, DatePicker, Descriptions, Form, Input, Select, Space } from 'antd';
 import { useState } from 'react';
 import type { Row } from '../services/types';
-import { ClinicalDrawer, call, Loading, legacy, RequiredConfirm, useClinical, useRemote } from './shared';
+import {
+  ClinicalDrawer,
+  call,
+  Loading,
+  legacy,
+  RequiredConfirm,
+  text,
+  useClinical,
+  useRemote,
+} from './shared';
 
 export function FollowupDrawer({ row, onClose }: { row?: Row; onClose: () => void }) {
   const c = useClinical();
@@ -18,7 +27,7 @@ export function FollowupDrawer({ row, onClose }: { row?: Row; onClose: () => voi
   const submit = async () => {
     if (!row) return;
     if (plans.length) {
-      c.go(legacy('rehab-followups', { plan: plans[0].name }));
+      c.go(legacy(`rehab-followups/plan/${encodeURIComponent(plans[0].name)}`));
       return;
     }
     const values = await form.validateFields();
@@ -92,7 +101,7 @@ export function FollowupDrawer({ row, onClose }: { row?: Row; onClose: () => voi
                 <Select
                   options={data.data?.options.assignees?.map((u: Row) => ({
                     value: `${u.name}|${u.role}`,
-                    label: `${u.full_name} · ${u.role}`,
+                    label: `${u.full_name} · ${text(u.role)}`,
                   }))}
                 />
               </Form.Item>
@@ -114,7 +123,7 @@ export function FollowupDrawer({ row, onClose }: { row?: Row; onClose: () => voi
         />
         {receipt && (
           <Space className="patient-section-gap">
-            <Button onClick={() => c.go(legacy('rehab-followups', { plan: receipt.name }))}>
+            <Button onClick={() => c.go(legacy(`rehab-followups/plan/${encodeURIComponent(receipt.name)}`))}>
               完善随访计划
             </Button>
           </Space>

@@ -27,6 +27,15 @@ export const call = <T = Row>(method: string, args: Row = {}) =>
   api<T>(`patient_v7_api.${method}`, args, true);
 export const native = <T = Row>(method: string, args: Row = {}) => api<T>(method, args, true);
 export const labels: Record<string, string> = {
+  High: '高风险线索',
+  Moderate: '中风险线索',
+  Review: '待核实线索',
+  HeadNeck: '头颈部',
+  UpperLimb: '上肢',
+  Trunk: '躯干',
+  LowerLimb: '下肢',
+  WholeBody: '全身',
+  Other: '其他',
   Active: '在治',
   Closed: '已结束',
   Completed: '已完成',
@@ -483,6 +492,7 @@ export function ClinicianPicker({
       {...props}
       showSearch
       filterOption={false}
+      labelRender={(r) => options.find((o) => o.value === r.value)?.label || '姓名待核对'}
       placeholder="选择当前就诊授权人员"
       options={options as any}
       onSearch={(q) => search(q).catch(() => {})}

@@ -401,7 +401,7 @@ export function Courses({
             <Space wrap>
               <Button
                 type="primary"
-                disabled={w?.historical || c.writing || !!c.pending}
+                disabled={w?.historical || !w?.capabilities?.can_manage || c.writing || !!c.pending}
                 onClick={() => open('create')}
               >
                 创建康复疗程

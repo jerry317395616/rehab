@@ -157,15 +157,15 @@ export function PatientList() {
       key: 'all',
       title: '全部授权患者',
       children: (options.data?.companies || []).map((company: Row) => ({
-        key: `company:${company.name}`,
+        key: JSON.stringify(['company', company.name]),
         title: company.name,
         children: (options.data?.departments || []).map((dep: Row) => ({
-          key: `dep:${company.name}:${dep.name}`,
+          key: JSON.stringify(['dep', company.name, dep.name]),
           title: dep.department || dep.name,
           children: (options.data?.teams || [])
             .filter((team: Row) => team.company === company.name && team.department === dep.name)
             .map((team: Row) => ({
-              key: `team:${company.name}:${dep.name}:${team.name}`,
+              key: JSON.stringify(['team', company.name, dep.name, team.name]),
               title: team.team_name,
             })),
         })),
@@ -455,10 +455,11 @@ export function PatientList() {
         {['current', 'history'].includes(mode) && (
           <Card title="科室与治疗组" size="small" className="patient-org-tree">
             <Tree
-              defaultExpandAll
+              defaultExpandedKeys={['all']}
               treeData={tree}
               onSelect={(keys) => {
-                const [kind, company, department, team] = String(keys[0] || 'all').split(':');
+                const [kind, company, department, team] =
+                  keys[0] && keys[0] !== 'all' ? JSON.parse(String(keys[0])) : ['all'];
                 query({ ...filters, company: kind === 'all' ? undefined : company, department, team });
               }}
             />
@@ -494,7 +495,12 @@ export function PatientList() {
               }
               search={false}
               options={{ reload: result.reload, density: false, setting: false }}
-              columns={columns}
+              columns={columns.filter(
+                (col) =>
+                  ['patient', 'encounter', 'location', 'clinical', 'risk', 'actions'].includes(
+                    String(col.key),
+                  ) || selectedColumns.includes(String(col.key)),
+              )}
               dataSource={result.data?.rows || []}
               rowKey="row_key"
               scroll={{ x: 1250 }}

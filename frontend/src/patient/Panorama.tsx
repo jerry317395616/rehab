@@ -128,13 +128,18 @@ export function Panorama({
   const w = workspace.data;
   const goTask = (row: Row) =>
     c.go(
-      legacy(taskRoutes[row.kind] || 'rehab-home', {
-        task: row.name,
-        name: row.name,
-        patient,
-        encounter: w?.encounter_key,
-        episode,
-      }),
+      legacy(
+        row.kind === 'treatments'
+          ? `rehab-treatment-workstation/${encodeURIComponent(row.name)}`
+          : taskRoutes[row.kind] || 'rehab-home',
+        {
+          task: row.name,
+          name: row.name,
+          patient,
+          encounter: w?.encounter_key,
+          episode,
+        },
+      ),
     );
   const more = (data: Row | undefined) => (
     <Pagination
@@ -583,10 +588,18 @@ export function Panorama({
                           type="link"
                           onClick={() =>
                             c.go(
-                              legacy(r.kind === '随访' ? 'rehab-followups' : 'rehab-patients', {
-                                plan: r.name,
-                                patient,
-                              }),
+                              legacy(
+                                r.kind === '随访'
+                                  ? `rehab-followups/plan/${encodeURIComponent(r.name)}`
+                                  : `rehab-patients/${encodeURIComponent(patient)}`,
+                                {
+                                  rehab_list_patient: patient,
+                                  rehab_list_encounter: w.encounter_key,
+                                  rehab_patient_tab: 'documents',
+                                  plan: r.name,
+                                  patient,
+                                },
+                              ),
                             )
                           }
                         >

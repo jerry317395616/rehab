@@ -99,7 +99,7 @@ def history_patients(v):
         if v.get('discharged_to') and str(end)[:10]>v['discharged_to']:continue
         if visit.medical_department and not _visible_link('Medical Department',visit.medical_department):continue
         person=pc.patient_doc(visit.patient);person.apply_fieldlevel_read_permissions();search=v.get('search','').casefold()
-        if search and not any(search in str(person.get(k) or '').casefold() for k in ('name','patient_name','rehab_name_search')):continue
+        if search and search not in visit.name.casefold() and not any(search in str(person.get(k) or '').casefold() for k in ('name','patient_name','rehab_name_search')):continue
         result.append(dict(name=person.name,patient_name=person.get('patient_name'),age=pc.age(person.get('dob')),sex=person.get('sex'),tasks={},history_encounter={'key':'ip:'+visit.name},encounter_unverified=False))
     return result
 

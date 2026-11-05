@@ -44,7 +44,8 @@ def patients(values):
         if patient not in people:
             person = pc.patient_doc(patient);person.apply_fieldlevel_read_permissions();people[patient] = person
         person = people[patient]
-        if not matches_search(person, values.get('search', '')):continue
+        search=values.get('search','').casefold()
+        if not matches_search(person,search) and not any(search in str(source.get(k) or '').casefold() for k in ('encounter','appointment')):continue
         ap = appointments.get(source['appointment'])
         state = checkin(ap.status if ap else None)
         if values.get('checkin') and state['group'] != values['checkin']:continue
