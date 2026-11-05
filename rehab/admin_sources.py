@@ -109,7 +109,7 @@ def event_list(module, search='', page=1, page_size=20,company=None,allow_global
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in [('name','事件号'),('record','管理对象'),('action','实际操作'),('actor','实际操作者'),('request_id','请求号'),('creation','发生时间'),('note','说明')]],sources=[EVENT])
 
 def display_users(row):
-    for key in ('actor','user','therapist','assigned_to','reviewer','created_by'):
+    for key in ('actor','user','user_id','therapist','assigned_to','reviewer','created_by'):
         if row.get(key):row[key+'_name']=frappe.db.get_value('User',row[key],'full_name') or '未登记姓名'
 
 def native_detail(dt,name):

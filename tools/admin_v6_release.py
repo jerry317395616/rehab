@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tarfile
+import traceback
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -92,20 +93,26 @@ def main():
         assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
         maintenance('off'); on = False
         status, headers, content = get('/login')
-        assert status == 200 and b'<html' in content.lower()
+        assert status == 200 and b'<html' in content.lower(), 'Public Frappe login: ' + str(status)
+        print('V6_ADMIN_PUBLIC_LOGIN_OK', flush=True)
         for code in range(1, 8):
             path = '/rehab/12/0' + str(code)
             status, headers, content = get(path)
-            assert status in {301, 302, 303, 307, 308}
+            assert status in {301, 302, 303, 307, 308}, path + ': unexpected status ' + str(status)
             target = urlparse(headers['Location'])
-            assert target.path == '/login' and parse_qs(target.query).get('redirect-to') == [path]
+            assert target.path == '/login' and parse_qs(target.query).get('redirect-to') == [path], path + ': login redirect did not preserve path'
+        print('V6_ADMIN_PUBLIC_7_DEEP_LINKS_OK', flush=True)
         for filename, checksum in manifest['files'].items():
+            # Frappe serves the session shell at /rehab/, not the build's unused
+            # standalone HTML. Public HTML may also be transformed by the edge.
+            if not filename.endswith(('.js', '.css')): continue
             status, headers, content = get('/assets/rehab/frontend/' + filename)
-            assert status == 200 and hashlib.sha256(content).hexdigest() == checksum
-        assert get('/api/method/rehab.admin_api.bootstrap')[0] == 401
-        print('V6_ADMIN_PUBLIC_LOGIN_7_DEEP_LINKS_9_ASSET_HASHES_AND_GUEST_AUTH_VERIFIED', flush=True)
+            assert status == 200 and hashlib.sha256(content).hexdigest() == checksum, filename + ': public asset status/hash mismatch ' + str(status)
+        assert get('/api/method/rehab.admin_api.bootstrap')[0] == 401, 'Guest bootstrap was not denied'
+        print('V6_ADMIN_PUBLIC_LOGIN_7_DEEP_LINKS_RUNTIME_ASSET_HASHES_AND_GUEST_AUTH_VERIFIED', flush=True)
         print('V6_ADMIN_PRODUCTION_RELEASED ' + args.commit, flush=True)
     except Exception as error:
+        with log.open('a', encoding='utf-8') as f: traceback.print_exc(file=f)
         print('V6_ADMIN_RELEASE_FAILED ' + str(error), flush=True)
         try:
             if git('rev-parse', 'HEAD') == args.commit:
