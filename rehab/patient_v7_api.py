@@ -180,7 +180,7 @@ def record_rows(patient, encounter, section, episode=None, page=1):
 def archive(patient, encounter='current', episode=None, tab='overview', page=1):
     guard('02'); person, visits, selected, process = context(patient, encounter, episode)
     workspace = P.get_workspace(patient, encounter, episode)
-    workspace['capabilities']=dict(can_manage=frappe.session.user=='Administrator' or bool(live_roles() & {'Rehab Manager','Rehab Physician','Rehab Clinical Reviewer'}))
+    workspace['capabilities']=dict(can_stop=frappe.session.user=='Administrator' or bool(live_roles()&{'Rehab Physician','Rehab Clinical Reviewer'} and H.can_stop()),can_manage=frappe.session.user=='Administrator' or bool(live_roles() & {'Rehab Manager','Rehab Physician','Rehab Clinical Reviewer'}))
     for row in workspace['todo'] + workspace['recent']: labels(row)
     if workspace.get('episode'): labels(workspace['episode'])
     workspace['episodes'] = E.list_episodes(patient, selected['key'] if selected else 'all')['episodes']
@@ -216,6 +216,7 @@ def archive(patient, encounter='current', episode=None, tab='overview', page=1):
     elif tab == 'notes':
         from rehab.case_note_api import get_notes
         workspace['notes']=get_notes(patient,encounter,page,episode)
+        for row in workspace['notes']['rows']:row['author_name']=frappe.db.get_value('User',row['author'],'full_name') or '未登记姓名'
     else: frappe.throw('档案分区无效。')
     return workspace
 
@@ -318,7 +319,7 @@ def close_preview(name):
     if completed:
         check('末期评估',final,'须关联已归档末期评估')
         check('康复小结',summary,'须关联已归档康复小结')
-    result['can_close']=bool(E.manage() and not any(c['blocking'] for c in result['checks']))
+    result['can_close']=bool((frappe.session.user=='Administrator' or live_roles()&{'Rehab Manager','Rehab Physician','Rehab Clinical Reviewer'}) and E.manage() and not any(c['blocking'] for c in result['checks']))
     result['token'] = digest([doc.name, str(doc.modified), result['checks'],versions])
     result['notice'] = '费用、签署回执与随访继续按原业务责任独立处理，结束疗程不会删除历史。'
     return result
@@ -338,7 +339,20 @@ def hold_options(patient, encounter):
 @frappe.whitelist(methods=['POST'])
 def hold_list(patient,encounter):
     guard('03');result=H.list_holds(ident(patient),ident(encounter))
-    for row in result['rows']:labels(row)
+    result['replans']=[];seen=set()
+    from rehab import scheduling_api as schedule
+    for row in result['rows']:
+        labels(row)
+        if row['status']!='Resumed':continue
+        event=latest_extra(row['name'],'resume') or {}
+        for original in event.get('preview',{}).get('affected',[]):
+            if original['name'] in seen or not original.get('resource_check','').startswith('需重新排程'):continue
+            task=quietly(lambda:schedule._read(original['name']))
+            if not task or task.status not in ('Scheduled','Accepted') or task.patient!=patient:continue
+            # A real changed/cancelled arrangement resolves the pending work.
+            # Editing a note or merely claiming the task does not resolve it.
+            if (str(task.starts_at),str(task.ends_at),task.assigned_to)!=(original['starts_at'],original['ends_at'],original['assigned_to']):continue
+            seen.add(task.name);result['replans'].append(dict(original,hold=row['name'],queue_state='待重新排程 / 临床复核',original_status=task.status))
     return result
 
 
@@ -353,6 +367,12 @@ def hold_preview(patient, encounter, values, name=None):
     else:
         from rehab.patient_v7_policy import period
         checked(pause_scope,values)
+        if visit['kind']=='Inpatient Record' and visit.get('status')=='Discharged':frappe.throw('已出院就诊不能新增在治暂停，未结事项须按历史结案流程核对。')
+        order=H._order(values['rehab_order'],person,visit) if values.get('rehab_order') else None
+        if values.get('treatment_task'):
+            if not order:frappe.throw('单次任务必须选择对应的原医嘱。')
+            H._task(values['treatment_task'],order)
+        if order and values.get('therapy_type') and order.therapy_type!=values['therapy_type']:frappe.throw('限定项目与原医嘱不一致。')
         start, end = checked(period, values.get('scope_starts_at'), values.get('scope_ends_at'))
         probe = dict(patient=person.name, company=visit['company'], encounter_key=visit['key'], status='Active',
             paused_at=now_datetime(), scope_starts_at=start, scope_ends_at=end,

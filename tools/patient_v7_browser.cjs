@@ -28,7 +28,7 @@ const base='http://127.0.0.1:18095';
   for(const tab of ['高风险患者清单','来源患者与触发线索','风险分布看板']){await page.getByRole('tab',{name:tab,exact:true}).click();await page.waitForTimeout(600);checked.push('screen '+tab);}
   await page.getByRole('button',{name:'筛查结果导出',exact:true}).click();await drawer().waitFor();await capture('04-export');await close();
   step='referrals';await go('05','?referral='+encodeURIComponent(f.referral));await page.getByTestId('patient-referrals').waitFor();await capture('05-1920');
-  await page.getByRole('button',{name:'查看申请',exact:true}).click();await drawer().waitFor();await capture('05-detail');await close();
+  await page.getByRole('button',{name:'查看申请',exact:true}).last().click();await drawer().waitFor();await capture('05-detail');await close();
   await page.getByRole('button',{name:'发起转介',exact:true}).click();await drawer().waitFor();await capture('05-new');await close();
   step='1366';await page.setViewportSize({width:1366,height:768});await go('02',q);await capture('02-1366');
   step='mobile';await page.setViewportSize({width:390,height:844});

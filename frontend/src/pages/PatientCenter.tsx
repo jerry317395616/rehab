@@ -1,20 +1,7 @@
 import { AppstoreOutlined, ArrowLeftOutlined, MenuOutlined, SearchOutlined } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import {
-  Alert,
-  App,
-  Avatar,
-  Badge,
-  Button,
-  Drawer,
-  Input,
-  Modal,
-  Result,
-  Space,
-  Tag,
-  Typography,
-} from 'antd';
+import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { navigation, patientMenus } from '../components/navigation';
 import { Courses } from '../patient/Courses';
@@ -23,7 +10,7 @@ import { Panorama } from '../patient/Panorama';
 import { PatientList } from '../patient/PatientList';
 import { Referrals } from '../patient/Referrals';
 import { Screening } from '../patient/Screening';
-import { Clinical, call, useCommands } from '../patient/shared';
+import { SafeButton as Button, Clinical, call, useCommands } from '../patient/shared';
 import type { Bootstrap, Row } from '../services/types';
 import './admin.css';
 import '../patient/patient.css';

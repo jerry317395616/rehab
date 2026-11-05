@@ -1,7 +1,8 @@
-import { Alert, Button, DatePicker, Descriptions, Form, Input, Select, Space } from 'antd';
+import { Alert, DatePicker, Descriptions, Form, Input, Select, Space } from 'antd';
 import { useState } from 'react';
 import type { Row } from '../services/types';
 import {
+  SafeButton as Button,
   ClinicalDrawer,
   call,
   Loading,

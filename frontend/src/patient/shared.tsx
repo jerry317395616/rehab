@@ -1,8 +1,8 @@
-import type { FormInstance } from 'antd';
+import type { ButtonProps, FormInstance } from 'antd';
 import {
   Alert,
+  Button as AntButton,
   App,
-  Button,
   Card,
   Checkbox,
   Descriptions,
@@ -22,6 +22,31 @@ import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../services/api';
 import type { Row } from '../services/types';
+
+export function SafeButton({ onClick, ...props }: ButtonProps) {
+  const { message } = App.useApp();
+  return (
+    <AntButton
+      {...props}
+      onClick={(event) => {
+        try {
+          Promise.resolve(onClick?.(event)).catch((error) => {
+            message.open({
+              key: 'clinical-action-error',
+              type: error?.errorFields ? 'warning' : 'error',
+              content: error?.errorFields
+                ? '请核对表单中的必填项目与提示。'
+                : error?.message || '本次操作未完成，请核对当前业务状态。',
+            });
+          });
+        } catch (error) {
+          message.open({ key: 'clinical-action-error', type: 'error', content: (error as Error).message });
+        }
+      }}
+    />
+  );
+}
+const Button = SafeButton;
 
 export const call = <T = Row>(method: string, args: Row = {}) =>
   api<T>(`patient_v7_api.${method}`, args, true);
@@ -308,7 +333,7 @@ export function useCommands() {
       return result;
     } catch (e) {
       if (e instanceof ApiError && e.status > 0 && e.status < 500) remember(null);
-      message.error((e as Error).message);
+      message.open({ key: 'clinical-action-error', type: 'error', content: (e as Error).message });
       throw e;
     } finally {
       active.current = false;
@@ -443,15 +468,16 @@ export function PatientPicker({ value, onChange }: { value?: string; onChange?: 
   const search = useCallback(async (q: string) => {
     const current = ++generation.current;
     const rows = await call<Row[]>('lookup', { kind: 'patients', search: q });
-    if (current === generation.current) setOptions(rows);
+    if (current === generation.current)
+      setOptions((previous) => Array.from(new Map([...previous, ...rows].map((r) => [r.value, r])).values()));
   }, []);
   useEffect(() => {
-    search('').catch(() => {});
+    search(value || '').catch(() => {});
     return () => {
       if (timer.current) clearTimeout(timer.current);
       generation.current++;
     };
-  }, [search]);
+  }, [search, value]);
   return (
     <Select
       aria-label="选择患者"
@@ -481,20 +507,29 @@ export function ClinicianPicker({
   onChange?: (v: string) => void;
 }) {
   const [options, setOptions] = useState<Row[]>([]);
+  const generation = useRef(0);
   const search = useCallback(
     async (search: string) => {
+      const token = ++generation.current;
       const rows = await call<Row[]>('lookup', { kind, patient, encounter, search });
-      setOptions(rows);
+      if (token === generation.current)
+        setOptions((previous) =>
+          Array.from(new Map([...previous, ...rows].map((r) => [r.value, r])).values()),
+        );
     },
     [patient, encounter, kind],
   );
   useEffect(() => {
     setOptions([]);
-    if (patient && encounter) search('').catch(() => {});
-  }, [search, patient, encounter]);
+    if (patient && encounter) search(props.value || '').catch(() => {});
+    return () => {
+      generation.current++;
+    };
+  }, [search, patient, encounter, props.value]);
   return (
     <Select
       {...props}
+      disabled={!patient || !encounter}
       showSearch
       filterOption={false}
       labelRender={(r) => options.find((o) => o.value === r.value)?.label || '姓名待核对'}

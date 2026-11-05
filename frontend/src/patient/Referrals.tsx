@@ -1,13 +1,13 @@
 import { useModel } from '@umijs/max';
 import {
   Alert,
-  Button,
   Card,
   Checkbox,
   DatePicker,
   Descriptions,
   Form,
   Input,
+  Modal,
   Pagination,
   Select,
   Space,
@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import type { Row } from '../services/types';
 import {
   Assignments,
+  SafeButton as Button,
   ClinicalDrawer,
   ClinicianPicker,
   CompactTable,
@@ -153,6 +154,47 @@ export function Referrals({
       form.setFieldsValue({ patient, encounter: encounter || undefined });
     }
   }, [patient, encounter, pane, form]);
+  const switchContext = (nextPatient: string, nextEncounter: string) => {
+    if (c.writing || c.pending) return;
+    const change = () => {
+      form.resetFields();
+      setPatient(nextPatient);
+      setEncounter(nextEncounter);
+      setPreview(undefined);
+      setPayload(undefined);
+      c.setDirty(false);
+    };
+    if (c.dirty && patient && encounter) {
+      Modal.confirm({
+        title: '切换患者或就诊前处理当前申请',
+        content: '原临床内容不会带入新患者或另一次就诊。',
+        cancelText: '继续填写',
+        footer: (_, { CancelBtn }) => (
+          <Space>
+            <CancelBtn />
+            <Button
+              onClick={async () => {
+                await saveDraft();
+                Modal.destroyAll();
+                change();
+              }}
+            >
+              保存原草稿并切换
+            </Button>
+            <Button
+              danger
+              onClick={() => {
+                Modal.destroyAll();
+                change();
+              }}
+            >
+              放弃原输入并切换
+            </Button>
+          </Space>
+        ),
+      });
+    } else change();
+  };
   const content = (values: Row) => ({
     outcome: values.outcome,
     assessment: values.assessment || '',
@@ -550,10 +592,7 @@ export function Referrals({
                   <PatientPicker
                     value={patient || undefined}
                     onChange={(value) => {
-                      setPatient(value);
-                      setEncounter('');
-                      form.setFieldsValue({ recipient: undefined });
-                      c.setDirty(true);
+                      switchContext(value, '');
                     }}
                   />
                 </Form.Item>
@@ -565,8 +604,7 @@ export function Referrals({
                       .filter((v: Row) => v.source_access !== false && v.status !== 'Discharged')
                       .map((v: Row) => ({ value: v.key, label: `${v.name} · ${v.department || ''}` }))}
                     onChange={(value) => {
-                      setEncounter(value);
-                      c.setDirty(true);
+                      switchContext(patient, value);
                     }}
                   />
                 </Form.Item>

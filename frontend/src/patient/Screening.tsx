@@ -1,6 +1,5 @@
 import {
   Alert,
-  Button,
   Card,
   Checkbox,
   DatePicker,
@@ -19,6 +18,7 @@ import { useEffect, useState } from 'react';
 import type { Row } from '../services/types';
 import {
   Assignments,
+  SafeButton as Button,
   ClinicalDrawer,
   ClinicianPicker,
   CompactTable,

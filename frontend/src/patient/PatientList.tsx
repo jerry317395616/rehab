@@ -3,7 +3,6 @@ import { ProTable } from '@ant-design/pro-components';
 import { useLocation, useModel } from '@umijs/max';
 import {
   Alert,
-  Button,
   Card,
   Checkbox,
   DatePicker,
@@ -24,6 +23,7 @@ import type { Row } from '../services/types';
 import { AccessRequest } from './actions';
 import { FollowupDrawer } from './aftercare';
 import {
+  SafeButton as Button,
   ClinicalDrawer,
   CompactTable,
   call,

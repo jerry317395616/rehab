@@ -1,6 +1,5 @@
 import {
   Alert,
-  Button,
   Card,
   DatePicker,
   Descriptions,
@@ -21,6 +20,7 @@ import { ChoosePatient } from './Panorama';
 import { PatientHeader } from './PatientContext';
 import {
   Assignments,
+  SafeButton as Button,
   ClinicalDrawer,
   ClinicianPicker,
   CompactTable,
@@ -282,7 +282,7 @@ export function Courses({
               className="patient-section-gap"
               type="info"
               showIcon
-              title="当前为已出院就诊，只读保留疗程、暂停、实际执行和文书历史。"
+              title="当前为已出院就诊，原始历史保持只读；未结疗程可在核对原业务后受控结案，不能恢复在院预约或执行。"
             />
           )}
           {receipt && (
@@ -425,6 +425,42 @@ export function Courses({
           </Card>
           {w && (
             <Card title="本次就诊暂停与恢复记录" className="patient-section-gap">
+              {!!holdRecords.data?.replans?.length && (
+                <Card type="inner" title="恢复后的待排事项">
+                  <Alert
+                    showIcon
+                    type="warning"
+                    title="原时段与原记录保留。以下事项须由授权人员完成临床核对、改约或取消后重新安排，尚未重新预约。"
+                  />
+                  <CompactTable
+                    rows={holdRecords.data.replans}
+                    columns={[
+                      { title: '原任务', dataIndex: 'name' },
+                      { title: '待办状态', dataIndex: 'queue_state' },
+                      { title: '复核原因', dataIndex: 'resource_check' },
+                      {
+                        title: '下一步',
+                        render: (_: any, r: Row) => (
+                          <Space>
+                            <Button
+                              onClick={() => c.go(`/desk/rehab-order/${encodeURIComponent(r.rehab_order)}`)}
+                            >
+                              核对医嘱
+                            </Button>
+                            <Button
+                              onClick={() =>
+                                c.go(`/desk/rehab-handoffs/${encodeURIComponent(r.name)}/change-edit`)
+                              }
+                            >
+                              改约与影响确认
+                            </Button>
+                          </Space>
+                        ),
+                      },
+                    ]}
+                  />
+                </Card>
+              )}
               <CompactTable
                 rows={holdRecords.data?.rows}
                 columns={[
@@ -456,7 +492,7 @@ export function Courses({
                         </Button>
                         <Button
                           type="link"
-                          disabled={r.status !== 'Active' || !holdRecords.data?.can_manage || w?.historical}
+                          disabled={r.status !== 'Active' || !holdRecords.data?.can_manage}
                           onClick={() => open('resume', r)}
                         >
                           恢复前核验
@@ -481,10 +517,13 @@ export function Courses({
               <Button disabled={!ep || ep.status !== 'Active' || w?.historical} onClick={() => open('pause')}>
                 暂停设置
               </Button>
-              <Button danger disabled={w?.historical} onClick={() => setPane('stop')}>
+              <Button danger disabled={!w?.capabilities?.can_stop} onClick={() => setPane('stop')}>
                 结束医嘱治疗
               </Button>
-              <Button disabled={!ep || ep.status !== 'Active' || w?.historical} onClick={() => open('close')}>
+              <Button
+                disabled={!ep || ep.status !== 'Active' || !w?.capabilities?.can_manage}
+                onClick={() => open('close')}
+              >
                 结束疗程
               </Button>
               <Button disabled={!ep} onClick={() => open('history')}>
@@ -590,7 +629,12 @@ export function Courses({
                     <Form.Item name="encounter_key" label="关联就诊" rules={[{ required: true }]}>
                       <Select
                         options={w?.encounters
-                          .filter((r: Row) => r.source_access !== false && r.status !== 'Discharged')
+                          .filter(
+                            (r: Row) =>
+                              r.key === w?.encounter_key &&
+                              r.source_access !== false &&
+                              r.status !== 'Discharged',
+                          )
                           .map((r: Row) => ({ value: r.key, label: `${r.name} · ${r.department || ''}` }))}
                       />
                     </Form.Item>

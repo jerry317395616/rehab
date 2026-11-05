@@ -1,7 +1,8 @@
-import { Alert, Avatar, Button, Card, Radio, Space, Typography } from 'antd';
+import { Alert, Avatar, Card, Radio, Space, Typography } from 'antd';
 import { useState } from 'react';
 import type { Row } from '../services/types';
 import {
+  SafeButton as Button,
   ClinicalDrawer,
   CompactTable,
   call,

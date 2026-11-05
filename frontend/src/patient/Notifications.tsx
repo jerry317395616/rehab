@@ -1,8 +1,8 @@
 import { BellOutlined } from '@ant-design/icons';
-import { Alert, Badge, Button, Drawer, List, Space, Tag } from 'antd';
+import { Alert, Badge, Drawer, List, Space, Tag } from 'antd';
 import { useState } from 'react';
 import type { Row } from '../services/types';
-import { call, Loading, stamp, useClinical, useRemote } from './shared';
+import { SafeButton as Button, call, Loading, stamp, useClinical, useRemote } from './shared';
 
 export function PatientNotifications() {
   const c = useClinical();

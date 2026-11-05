@@ -1,7 +1,6 @@
 import { useLocation } from '@umijs/max';
 import {
   Alert,
-  Button,
   Card,
   Descriptions,
   Empty,
@@ -17,9 +16,9 @@ import type { Row } from '../services/types';
 import { IdentityDrawer } from './actions';
 import { PatientHeader } from './PatientContext';
 import {
+  SafeButton as Button,
   CompactTable,
   call,
-  Evidence,
   Loading,
   legacy,
   PatientPicker,
@@ -621,7 +620,24 @@ export function Panorama({
           {tab === 'notes' && (
             <Card title="沟通、阶段记录与康复小结">
               <Alert showIcon title="已归档文书保留原版本；补记和修订通过原文书流程办理。" />
-              <Evidence value={w.notes} />
+              <CompactTable
+                rows={w.notes?.rows}
+                columns={[
+                  { title: '文书 / 沟通', render: (_: any, r: Row) => r.payload?.title || r.name },
+                  {
+                    title: '类型',
+                    render: (_: any, r: Row) => (r.kind === 'Summary' ? '康复小结' : '临床沟通'),
+                  },
+                  { title: '状态', render: (_: any, r: Row) => <Status value={r.status} /> },
+                  { title: '实际记录人', dataIndex: 'author_name' },
+                  { title: '版本', dataIndex: 'revision' },
+                  {
+                    title: '登记 / 归档时间',
+                    render: (_: any, r: Row) => stamp(r.completed_at || r.modified),
+                  },
+                ]}
+              />
+              {more(w.notes)}
               <Button
                 onClick={() =>
                   c.go(
