@@ -62,9 +62,14 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
     for row in rows:
         row['_source'] = dt
         display_users(row)
+        if source=='staff' and row.get('status')=='Active':row['status_display']='启用'
+        if source=='integration_logs':
+            row['status_display']='技术处理完成' if row.get('status')=='Completed' else str(row.get('status') or '未知')
+            row['business_status']='未提供可验证的业务回执'
         if source == 'staff' and row.get('user_id'):
             user=frappe.db.get_value('User',row.user_id,['full_name','enabled'],as_dict=True)
             row['account_name']=user.full_name if user else '未绑定';row['account_enabled']=bool(user and user.enabled)
+    if source=='integration_logs':columns.append(('business_status','业务确认'))
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in columns],sources=[dt],notice=None)
 
 def company_scope(company=None,allow_global=False,alias='r'):

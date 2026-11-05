@@ -1,3 +1,4 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: App-owned overrides must take precedence over ProLayout inline frame dimensions. */
 :root {
   font-synthesis: none;
   color-scheme: light;
@@ -267,7 +268,7 @@ a {
   .drawer-footer .ant-space {
     flex-wrap: wrap;
   }
-  .ant-pro-layout .ant-layout-sider {
+  .rehab-admin .ant-pro-layout .ant-layout-sider {
     top: 56px !important;
     height: calc(100vh - 56px) !important;
   }

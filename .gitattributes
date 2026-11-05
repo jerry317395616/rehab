@@ -1,0 +1,2 @@
+# Built assets and their integrity manifest must be identical on Windows/Linux.
+/rehab/public/frontend/** -text -diff

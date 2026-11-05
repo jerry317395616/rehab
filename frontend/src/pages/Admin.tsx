@@ -8,7 +8,6 @@ import {
   BranchesOutlined,
   CheckCircleOutlined,
   HomeOutlined,
-  InfoCircleOutlined,
   LogoutOutlined,
   MenuOutlined,
   PlusOutlined,
@@ -41,11 +40,8 @@ import {
   Result,
   Select,
   Space,
-  Spin,
-  Statistic,
   Tabs,
   Tag,
-  Timeline,
   Tree,
   Typography,
   Upload,
@@ -312,7 +308,7 @@ function AdminContent() {
   }, [dirty, pending]);
   useEffect(() => {
     const viewId = new URLSearchParams(location.search).get('view');
-    if (viewId && viewId.startsWith(`12-${module}-`)) setView(viewId);
+    if (viewId?.startsWith(`12-${module}-`)) setView(viewId);
   }, [location.search, module]);
 
   function closeDrawer() {
@@ -575,7 +571,7 @@ function AdminContent() {
       render: (_v: any, row: Row) =>
         c.key === 'status' ? (
           <Tag color={colors[row[c.key]]}>
-            <Label value={row[`${c.key}_name`] || row[c.key]} />
+            <Label value={row.status_display || row[`${c.key}_name`] || row[c.key]} />
           </Tag>
         ) : c.key === 'user_id' ? (
           row.account_name || '未绑定'

@@ -11,6 +11,9 @@ const names=['组织与人员','角色与权限','基础字典','流程与排程
  page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{if(r.status()>=400&&r.url().includes('/assets/rehab/frontend/'))failures.push([r.status(),r.url()]);});
  try{
   assert.equal((await page.request.post(base+'/api/method/login',{form:{usr:f.users.admin.user,pwd:f.users.admin.password}})).status(),200);
+  step='Frappe Desk application entry';await page.goto(base+'/desk',{waitUntil:'networkidle',timeout:60000});
+  const entry=page.getByText('康复系统',{exact:true});
+  await entry.first().click();await page.waitForURL('**/rehab/12/01');
   for(let i=1;i<=7;i++){
    step='page '+i;await page.goto(base+`/rehab/12/0${i}`,{waitUntil:'networkidle',timeout:60000});
    await page.getByText('院内服务已连接',{exact:true}).waitFor();
@@ -29,9 +32,9 @@ const names=['组织与人员','角色与权限','基础字典','流程与排程
   await choose('受理渠道','现场登记');await choose('故障级别','中');await choose('实际处理人',f.users.admin.label);
   await field('实际发生时间').fill('2026-11-05 11:30:00');await field('实际发生时间').press('Enter');
   await field('影响范围').fill('【演示】隔离环境界面测试');await field('故障现象与处理说明').fill('【演示】核对真实保存、回执恢复及附件权限。');
-  let lostRequest;
-  await page.route('**/api/method/rehab.admin_api.command',async route=>{lostRequest=route.request().postDataJSON();await route.fetch();await route.abort('failed');});
-  await page.getByRole('button',{name:'保存草稿',exact:true}).click();await page.getByText('本次操作回执待确认',{exact:true}).waitFor();
+  let lostRequest,finishLoss,failLoss;const lossHandled=new Promise((resolve,reject)=>{finishLoss=resolve;failLoss=reject;});
+  await page.route('**/api/method/rehab.admin_api.command',async route=>{try{lostRequest=route.request().postDataJSON();const response=await route.fetch();assert.equal(response.status(),200);await route.abort('failed');finishLoss();}catch(error){failLoss(error);}});
+  await page.getByRole('button',{name:'保存草稿',exact:true}).click();await lossHandled;await page.getByText('本次操作回执待确认',{exact:true}).waitFor();
   assert.ok(lostRequest?.request_id);await page.unroute('**/api/method/rehab.admin_api.command');
   page.once('dialog',d=>d.accept());await page.reload({waitUntil:'networkidle'});
   await page.getByRole('button',{name:'查询原请求',exact:true}).click();await page.getByRole('button',{name:'查询回执',exact:true}).click();
@@ -48,6 +51,7 @@ const names=['组织与人员','角色与权限','基础字典','流程与排程
   step='1366';await page.setViewportSize({width:1366,height:768});await page.goto(base+'/rehab/12/01',{waitUntil:'networkidle'});await page.screenshot({animations:'disabled',path:O+'/v6-admin-01-1366.png',fullPage:true});
   step='mobile';await page.setViewportSize({width:390,height:844});await page.reload({waitUntil:'networkidle'});await page.screenshot({animations:'disabled',path:O+'/v6-admin-01-mobile.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+2),false,'mobile page must not overflow horizontally');
+  await page.getByRole('button',{name:'打开功能菜单',exact:true}).click();await page.getByRole('button',{name:/角色与权限/}).click();await page.waitForURL('**/rehab/12/02');
   step='CSRF';const csrfDenied=await page.request.post(base+'/api/method/rehab.admin_api.command',{data:{module:'07',kind:'incident',action:'save',request_id:crypto.randomUUID(),data:{title:'no csrf'}}});assert.ok([400,403].includes(csrfDenied.status()));assert.match(JSON.stringify(await csrfDenied.json()),/CSRF/i);
   const ordinary=await browser.newContext();assert.equal((await ordinary.request.post(base+'/api/method/login',{form:{usr:f.users.ordinary.user,pwd:f.users.ordinary.password}})).status(),200);
   assert.equal((await ordinary.request.get(base+'/api/method/rehab.admin_api.list_records?module=02')).status(),403);await ordinary.close();

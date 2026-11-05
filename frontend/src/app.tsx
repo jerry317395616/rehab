@@ -1,8 +1,12 @@
 import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
+import dayjs from 'dayjs';
+import 'dayjs/locale/zh-cn';
 import type React from 'react';
 import { api } from './services/api';
 import type { Bootstrap } from './services/types';
+
+dayjs.locale('zh-cn');
 
 export async function getInitialState(): Promise<Bootstrap> {
   return api<Bootstrap>('bootstrap');

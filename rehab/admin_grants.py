@@ -28,12 +28,24 @@ def activate(record,data,user):
     for item in scope:
         if not isinstance(item,dict):frappe.throw('授权范围行格式无效。')
         allow=item.get('allow');value=item.get('for_value');applicable=item.get('applicable_for') or ''
-        identifier(allow,'授权类型');identifier(value,'授权记录');identifier(applicable,'适用业务',optional=True)
+        identifier(allow,'授权类型');identifier(value,'授权记录');identifier(applicable,'适用业务')
         if allow not in ALLOWS or not value:frappe.throw('授权仅支持明确的机构、科室或患者原生记录。')
-        if applicable and not (applicable.startswith('Rehab ') or applicable in {'Patient','Therapy Plan','Therapy Session','Patient Encounter'}):frappe.throw('适用对象不属于康复业务。')
+        if applicable.startswith('Rehab Admin ') or not (applicable.startswith('Rehab ') or applicable in {'Patient','Therapy Plan','Therapy Session','Patient Encounter'}):frappe.throw('适用对象须为具体的康复业务类型，不能扩大到系统管理或所有业务。')
         if (allow,value,applicable) in seen:frappe.throw('授权范围存在重复行。')
         seen.add((allow,value,applicable))
         target=frappe.get_doc(allow,value);target.check_permission('read')
+        native=frappe.get_all('User Permission',filters={'user':user,'allow':allow},fields=['name','for_value','applicable_for','apply_to_all_doctypes'],limit_page_length=1001)
+        if len(native)>1000:frappe.throw('原生数据范围超过完整核对上限，请先核对权限配置。')
+        relevant=[p for p in native if p.apply_to_all_doctypes or not p.applicable_for or p.applicable_for==applicable]
+        # In Frappe, absence of a whitelist means no User Permission restriction.
+        # Adding its first row would narrow other legitimate access, not grant it.
+        if not relevant:
+            granted.append(dict(name=None,owned=False,source_owned=False,already_unrestricted=True,fields=dict(user=user,allow=allow,for_value=value,applicable_for=applicable),notice='该原生数据维度没有额外范围限制，未新增限制行；临床角色和原有业务守卫继续核验。'))
+            continue
+        broad=next((p for p in relevant if p.for_value==value and (p.apply_to_all_doctypes or not p.applicable_for)),None)
+        if broad:
+            granted.append(dict(name=None,reference=broad.name,owned=False,source_owned=False,already_allowed=True,fields=dict(user=user,allow=allow,for_value=value,applicable_for=applicable),notice='既有原生范围已覆盖该记录，本申请未修改或持有原有授权。'))
+            continue
         filters=dict(user=user,allow=allow,for_value=value,applicable_for=applicable,apply_to_all_doctypes=0 if applicable else 1)
         existing=frappe.db.get_value('User Permission',filters,'name')
         owned=False;source_owned=False;origin=None
@@ -46,7 +58,7 @@ def activate(record,data,user):
                     if item.get('name')==existing and (item.get('owned') or item.get('source_owned')) and item.get('digest')==digest(filters):source_owned=True;origin=item.get('origin') or previous.name
         granted.append(dict(name=existing,owned=owned,source_owned=source_owned,origin=origin,fields=filters,digest=digest(filters)))
     frappe.clear_cache(user=user)
-    return dict(user=user,grants=granted,role_assignment=False,clinical_signing_granted=False,notice='仅扩展所列原生数据范围；不增加岗位角色、敏感字段、导出权限或代替本人任务接收。到期逐次请求收回本申请创建的范围。')
+    return dict(user=user,grants=granted,role_assignment=False,clinical_signing_granted=False,notice='已按现有原生范围核对；仅在已有范围限制时新增所列业务范围，不收窄原有权限。临床角色、敏感字段、输出权限和本人任务接收仍独立核验。')
 
 def revoke(record):
     user=record.assigned_to

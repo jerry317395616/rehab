@@ -29,6 +29,10 @@ try:
     assert a.bootstrap()['full_name']=='【演示】系统管理员';good('session bootstrap and staff display name')
     for m in ['01','02','03','04','05','06','07']:
         assert isinstance(a.list_records(m)['rows'],list);assert a.options(m);good('native source '+m)
+    matrix=a.role_matrix('Rehab Manager')
+    expected={(int(p.permlevel or 0),int(p.if_owner or 0),int(p.read or 0)) for p in frappe.get_meta('Rehab Order').permissions if p.role=='Rehab Manager'}
+    actual={(int(p.permlevel or 0),int(p.if_owner or 0),int(p.read or 0)) for p in matrix['permissions'] if p.parent=='Rehab Order'}
+    assert actual==expected;good('role matrix combines current native and custom permissions per doctype')
     request=str(uuid.uuid4())
     data=dict(title=f['prefix']+'工单幂等核对',company=f['company'],reviewer=f['users']['reviewer']['user'],responsible=f['users']['admin']['user'],severity='中',channel='现场登记',scope='【演示】隔离环境测试',occurred_at='2026-11-05 10:00:00',reason='【演示】界面验证')
     r=a.command('07','incident','save',request,data=data)
@@ -66,8 +70,22 @@ try:
     frappe.set_user(f['users']['admin']['user'])
     from frappe.utils import add_to_date,now_datetime
     ordinary=f['users']['ordinary']['user']
+    other_company=frappe.db.get_value('Company',{'name':['!=',f['company']]},'name')
+    assert other_company
+    baseline_filter=dict(user=ordinary,allow='Company',for_value=other_company,apply_to_all_doctypes=1)
+    if not frappe.db.exists('User Permission',baseline_filter):frappe.get_doc(dict(doctype='User Permission',**baseline_filter)).insert()
+    frappe.db.commit();frappe.clear_cache(user=ordinary)
     previous=set(frappe.get_all('User Permission',filters={'user':ordinary},pluck='name'))
     grant=dict(title=f['prefix']+'临时范围',company=f['company'],staff=ordinary,reviewer=f['users']['reviewer']['user'],purpose='【演示】授权生命周期核验',scope='【演示】单一机构原生医嘱范围',valid_from=str(add_to_date(now_datetime(),minutes=-2)),valid_to=str(add_to_date(now_datetime(),hours=1)),grant_scope=[dict(allow='Company',for_value=f['company'],applicable_for='Rehab Order')])
+    unrestricted=f['users']['responsible']['user'];before_unrestricted=set(frappe.get_all('User Permission',filters={'user':unrestricted},pluck='name'))
+    un=a.command('02','temporary_access','save',str(uuid.uuid4()),data={**grant,'title':f['prefix']+'保留原有无限制维度','staff':unrestricted})
+    un=a.command('02','temporary_access','submit',str(uuid.uuid4()),name=un['name'],expected_version=un['version'])
+    frappe.set_user(f['users']['reviewer']['user'])
+    un=a.command('02','temporary_access','approve',str(uuid.uuid4()),name=un['name'],expected_version=un['version'],extra={'reason':'【演示】不改变原有合法范围'})
+    un=a.command('02','temporary_access','activate',str(uuid.uuid4()),name=un['name'],expected_version=un['version'])
+    assert before_unrestricted==set(frappe.get_all('User Permission',filters={'user':unrestricted},pluck='name'));good('temporary scope never narrows a previously unrestricted native dimension')
+    un=a.command('02','temporary_access','revoke',str(uuid.uuid4()),name=un['name'],expected_version=un['version'],extra={'reason':'【演示】核对结束'})
+    frappe.set_user(f['users']['admin']['user'])
     g=a.command('02','temporary_access','save',str(uuid.uuid4()),data=grant)
     g=a.command('02','temporary_access','submit',str(uuid.uuid4()),name=g['name'],expected_version=g['version'])
     frappe.set_user(f['users']['reviewer']['user'])

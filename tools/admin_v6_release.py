@@ -1,0 +1,128 @@
+"""Isolated rehab release with verified backups and source/permission rollback."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+B = Path('/home/zyd/frappe/rehab-bench')
+O = Path('/home/zyd/frappe/operations/rehab-discharge-20261102')
+A = B / 'apps/rehab'
+OLD = 'e8b7e0281952234a3b10e56d6b38c3cc7bd015a8'
+SERVICES = ['frappe-rehab-web', 'frappe-rehab-socketio', 'frappe-rehab-worker-short-default',
+            'frappe-rehab-worker-long', 'frappe-rehab-scheduler', 'frappe-rehab-proxy']
+USER = ['/usr/sbin/runuser', '-u', 'zyd', '--', 'env',
+        'PATH=/home/zyd/.local/opt/node24/bin:/home/zyd/.local/bin:/usr/bin:/bin']
+
+
+def main():
+    p = argparse.ArgumentParser(); p.add_argument('--commit', required=True); p.add_argument('--bundle', required=True)
+    args = p.parse_args()
+    assert len(args.commit) == 40 and all(c in '0123456789abcdef' for c in args.commit)
+    bundle = Path(args.bundle).resolve(); assert bundle.parent == O and bundle.is_file()
+    backup = O / ('antpro-v6-20261105-' + args.commit[:8] + '-backup')
+    log = O / 'antpro-v6-production-release.log'
+    os.umask(0o077)
+
+    def run(cmd, owner=False, cwd=B):
+        result = subprocess.run((USER if owner else []) + list(map(str, cmd)), cwd=cwd,
+                                text=True, capture_output=True, timeout=300)
+        with log.open('a', encoding='utf-8') as f:
+            f.write(result.stdout + result.stderr)
+        if result.returncode:
+            raise RuntimeError('Release step failed: ' + str(cmd[0]) + ' (details in private release log)')
+        return result.stdout.strip()
+
+    def git(*cmd): return run(['git', '-C', A, *cmd], True)
+    def helper(action): return run([B/'env/bin/python', O/'admin_v6_site.py', action, backup], True, B/'sites')
+    def maintenance(value): run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'set-maintenance-mode', value], True)
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, request, file, code, message, headers, target): return None
+
+    def get(path):
+        request = Request('https://rehab.myyr.top' + path, headers={'Accept-Encoding': 'identity'})
+        try: response = build_opener(NoRedirect).open(request, timeout=45)
+        except HTTPError as error: response = error
+        with response: return response.status, response.headers, response.read()
+
+    conf = json.loads((B/'sites/rehab.myyr.top/site_config.json').read_text())
+    assert conf['db_name'] == 'rehab_20261022' and not conf.get('maintenance_mode')
+    assert git('rev-parse', 'HEAD') == OLD and not git('status', '--porcelain')
+    assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
+    candidate = O/'v6-candidate'
+    assert run(['git', '-C', candidate, 'rev-parse', 'HEAD'], True) == args.commit
+    assert not run(['git', '-C', candidate, 'status', '--porcelain'], True)
+    git('fetch', bundle, 'HEAD'); assert git('rev-parse', 'FETCH_HEAD') == args.commit
+    git('merge-base', '--is-ancestor', OLD, args.commit)
+    backup.mkdir(mode=0o700, exist_ok=False)
+    os.chown(backup, A.stat().st_uid, A.stat().st_gid)
+    on = stopped = False
+    print('V6_ADMIN_RELEASE_PREFLIGHT_OK', flush=True)
+    try:
+        maintenance('on'); on = True
+        stopped = True; run(['systemctl', 'stop', *SERVICES])
+        helper('snapshot')
+        run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'backup', '--with-files',
+             '--compress', '--ignore-backup-conf', '--backup-path', backup], True)
+        db = list(backup.glob('*-database.sql.gz'))
+        assert len(db) == 1 and db[0].stat().st_size > 10000
+        assert len(list(backup.glob('*-site_config_backup.json'))) == 1
+        run(['gzip', '-t', db[0]])
+        archives = list(backup.glob('*.tgz')) + list(backup.glob('*.tar.gz')) + list(backup.glob('*.tar'))
+        assert len(archives) == 2
+        for archive in archives:
+            with tarfile.open(archive) as contents: assert contents.getmembers()
+        checksums = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in backup.iterdir() if f.is_file()}
+        (backup/'backup-sha256.json').write_text(json.dumps(checksums, indent=2))
+        print('V6_ADMIN_DATABASE_AND_FILES_BACKUPS_VERIFIED', flush=True)
+        git('merge', '--ff-only', 'FETCH_HEAD')
+        helper('install'); helper('verify')
+        manifest = json.loads((A/'rehab/public/frontend/manifest.json').read_text())
+        for filename, checksum in manifest['files'].items():
+            assert hashlib.sha256((A/'rehab/public/frontend'/filename).read_bytes()).hexdigest() == checksum
+        assert not git('status', '--porcelain')
+        run(['systemctl', 'start', *SERVICES]); stopped = False
+        assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
+        maintenance('off'); on = False
+        status, headers, content = get('/login')
+        assert status == 200 and b'<html' in content.lower()
+        for code in range(1, 8):
+            path = '/rehab/12/0' + str(code)
+            status, headers, content = get(path)
+            assert status in {301, 302, 303, 307, 308}
+            target = urlparse(headers['Location'])
+            assert target.path == '/login' and parse_qs(target.query).get('redirect-to') == [path]
+        for filename, checksum in manifest['files'].items():
+            status, headers, content = get('/assets/rehab/frontend/' + filename)
+            assert status == 200 and hashlib.sha256(content).hexdigest() == checksum
+        assert get('/api/method/rehab.admin_api.bootstrap')[0] == 401
+        print('V6_ADMIN_PUBLIC_LOGIN_7_DEEP_LINKS_9_ASSET_HASHES_AND_GUEST_AUTH_VERIFIED', flush=True)
+        print('V6_ADMIN_PRODUCTION_RELEASED ' + args.commit, flush=True)
+    except Exception as error:
+        print('V6_ADMIN_RELEASE_FAILED ' + str(error), flush=True)
+        try:
+            if git('rev-parse', 'HEAD') == args.commit:
+                if not on: maintenance('on'); on = True
+                if not stopped: run(['systemctl', 'stop', *SERVICES]); stopped = True
+                assert not git('status', '--porcelain')
+                helper('rollback')
+                git('reset', '--hard', OLD)
+                run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'clear-cache'], True)
+            if stopped: run(['systemctl', 'start', *SERVICES])
+            assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
+            if on: maintenance('off')
+            print('V6_ADMIN_ROLLED_BACK_WITH_ALL_BUSINESS_HISTORY_RETAINED', flush=True)
+        except Exception as recovery:
+            print('V6_ADMIN_MANUAL_RECOVERY_REQUIRED ' + str(recovery), flush=True)
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()

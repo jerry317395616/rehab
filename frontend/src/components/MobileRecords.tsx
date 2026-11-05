@@ -55,7 +55,7 @@ export default function MobileRecords({
                   <Tag
                     color={['Active', 'Completed', 'Published'].includes(row.status) ? 'success' : 'default'}
                   >
-                    {statusNames[row.status] || row.status}
+                    {row.status_display || statusNames[row.status] || row.status}
                   </Tag>
                 ) : undefined
               }
