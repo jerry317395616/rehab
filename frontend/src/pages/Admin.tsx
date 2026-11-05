@@ -119,7 +119,7 @@ const colors: Record<string, string> = {
   Published: 'success',
 };
 const actionLabels: Record<string, string> = {
-  save: '保存草稿',
+  assign:'分配岗位', save: '保存草稿',
   submit: '提交审核',
   approve: '同意',
   return: '退回',
@@ -1010,7 +1010,8 @@ function AdminContent() {
                       执行生效
                     </Button>
                   )}
-                  {selected.status === 'Active' && (
+                  {selected.status==='Active'&&kind==='role_profile'&&<Button type="primary" disabled={!!pending} onClick={()=>requestDecision('assign')}>分配岗位</Button>}
+                  {selected.status === 'Active' && ['incident','inspection','security_check','security_issue','restore_drill','handover','release'].includes(kind) && (
                     <Button onClick={() => perform('start')} disabled={!!pending}>
                       开始处理
                     </Button>
@@ -1030,7 +1031,7 @@ function AdminContent() {
                       </Button>
                     </>
                   )}
-                  {['Approved', 'Active', 'In Progress'].includes(selected.status) && (
+                  {['Approved', 'Active', 'In Progress'].includes(selected.status) && !['organization','onboarding','identity','staff_change','dictionary','dictionary_import'].includes(kind) && (
                     <Button danger onClick={() => requestDecision('revoke')} disabled={!!pending}>
                       撤销
                     </Button>
@@ -1350,6 +1351,7 @@ function AdminContent() {
           style={{ marginBottom: 16 }}
         />
         <Form form={decisionForm} layout="vertical">
+          {decision==='assign'&&<Form.Item name="user" label="工作人员" rules={[{required:true,message:'请选择实际工作人员'}]}><Select showSearch filterOption={false} options={options.users||[]} onSearch={async search=>{const users=await api<Row[]>('lookup',{module,field:'users',search});setOptions(old=>({...old,users}));}}/></Form.Item>}
           <Form.Item
             name="reason"
             label={decision === 'return' ? '退回原因' : '本次依据 / 说明'}

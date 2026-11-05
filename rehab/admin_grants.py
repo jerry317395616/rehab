@@ -8,7 +8,7 @@ ALLOWS={'Company','Medical Department','Patient'}
 FIELDS=('user','allow','for_value','applicable_for','apply_to_all_doctypes')
 
 def rows(user):
-    result=frappe.get_all(RECORD,filters={'kind':['in',['temporary_access','cover_access']],'assigned_to':user,'status':['in',['Active','Revoked']]},fields=['name','status','valid_from','valid_to','result_json'],limit_page_length=201)
+    result=frappe.get_all(RECORD,filters={'kind':['in',['temporary_access','cover_access']],'assigned_to':user,'status':'Active'},fields=['name','status','valid_from','valid_to','result_json'],limit_page_length=201)
     if len(result)>200:frappe.throw('临时授权记录超过核对上限，请联系权限管理人员归并核验。',frappe.PermissionError)
     return result
 
@@ -34,10 +34,15 @@ def activate(record,data,user):
         target=frappe.get_doc(allow,value);target.check_permission('read')
         filters=dict(user=user,allow=allow,for_value=value,applicable_for=applicable,apply_to_all_doctypes=0 if applicable else 1)
         existing=frappe.db.get_value('User Permission',filters,'name')
-        owned=False
+        owned=False;source_owned=False;origin=None
         if not existing:
-            permission=frappe.get_doc(dict(doctype='User Permission',**filters));permission.insert();existing=permission.name;owned=True
-        granted.append(dict(name=existing,owned=owned,fields=filters,digest=digest(filters)))
+            permission=frappe.get_doc(dict(doctype='User Permission',**filters));permission.insert();existing=permission.name;owned=True;source_owned=True;origin=record.name
+        else:
+            for previous in rows(user):
+                previous_grants=json.loads(previous.result_json or '{}').get('activation',{}).get('grants',[])
+                for item in previous_grants:
+                    if item.get('name')==existing and (item.get('owned') or item.get('source_owned')) and item.get('digest')==digest(filters):source_owned=True;origin=item.get('origin') or previous.name
+        granted.append(dict(name=existing,owned=owned,source_owned=source_owned,origin=origin,fields=filters,digest=digest(filters)))
     frappe.clear_cache(user=user)
     return dict(user=user,grants=granted,role_assignment=False,clinical_signing_granted=False,notice='仅扩展所列原生数据范围；不增加岗位角色、敏感字段、导出权限或代替本人任务接收。到期逐次请求收回本申请创建的范围。')
 
@@ -47,15 +52,14 @@ def revoke(record):
     activation=json.loads(record.result_json or '{}').get('activation') or {}
     selected=activation.get('grants') or []
     all_rows=rows(user);now=now_datetime()
-    active_refs=set();owned={}
+    active_refs=set()
     for row in all_rows:
         grant=json.loads(row.result_json or '{}').get('activation') or {}
         for item in grant.get('grants') or []:
-            if item.get('owned'):owned[item['name']]=item
             if row.name!=record.name and row.status=='Active' and row.valid_from and row.valid_to and get_datetime(row.valid_from)<=now<get_datetime(row.valid_to):active_refs.add(item['name'])
     for item in selected:
         name=item.get('name')
-        original=owned.get(name)
+        original=item if item.get('owned') or item.get('source_owned') else None
         if not original or name in active_refs or not frappe.db.exists('User Permission',name):continue
         current=frappe.db.get_value('User Permission',name,list(FIELDS),as_dict=True)
         current.applicable_for=current.applicable_for or ''

@@ -182,6 +182,10 @@ def validate_links(data):
 
 def action_checks(doc,action,data,extra,a):
     result=parsed(doc.result_json,{})
+    workflow_kinds={'incident','inspection','security_check','security_issue','restore_drill','handover','release'}
+    if action in {'start','feedback','verify'} and doc.kind not in workflow_kinds:frappe.throw('此类配置通过版本及生效期管理，不支持工单处理状态。')
+    if action=='revoke' and doc.kind in {'organization','onboarding','identity','staff_change','dictionary','dictionary_import'}:frappe.throw('已落实的原生主数据变更不能用撤销管理记录代替回退；请查看引用并提交新的专业变更。')
+    if action=='revoke' and doc.kind=='rule' and not a['clinical']:deny('已发布专业规则须由临床专业岗位核对后停止。')
     if action in {'approve','return'}:approval(doc,a)
     if action in {'return','revoke'}:required(extra,'reason')
     if action=='submit':
@@ -235,12 +239,12 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         before=project(doc)
     else:
         if action!='save':frappe.throw('请先保存草稿，再执行后续操作。')
-        doc=frappe.get_doc(dict(doctype=RECORD,module_code=module,kind=kind,status='Draft',revision=0,created_by=a['user'],result_json='{}'));before={}
+        doc=frappe.new_doc(RECORD);doc.update(dict(module_code=module,kind=kind,status='Draft',revision=0,created_by=a['user'],result_json='{}'));before={}
     if action=='save':
         try:validate_payload(kind,data)
         except ValueError as error:frappe.throw(str(error))
         validate_links(data);authority(module,True,data.get('company'))
-        if not doc.is_new() and (doc.company or '')!=(data.get('company') or ''):frappe.throw('已有版本不能改换机构，请保留原记录并新建变更。')
+        if name and (doc.company or '')!=(data.get('company') or ''):frappe.throw('已有版本不能改换机构，请保留原记录并新建变更。')
         assigned=data.get('responsible') or data.get('staff')
         if assigned and frappe.db.exists('Healthcare Practitioner',assigned):assigned=frappe.db.get_value('Healthcare Practitioner',assigned,'user_id')
         if assigned and not frappe.db.exists('User',assigned):frappe.throw('所选工作人员未绑定有效的院内账号。')
@@ -263,6 +267,13 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         previous=parsed(doc.result_json,{})
         runs=(previous.get('runs') or [])[-19:]+[dict(at=str(now_datetime()),rows=rows)]
         doc.result_json=canonical(dict(simulation_digest=digest(data),simulation_passed=all(row['passed'] for row in rows),rows=rows,runs=runs))
+    elif action=='assign':
+        required(extra,'user','reason')
+        from rehab.admin_commands import assign_role
+        assignment=assign_role(doc,extra['user'],a)
+        result=parsed(doc.result_json,{})
+        result['assignments']=(result.get('assignments') or [])+[assignment]
+        doc.result_json=canonical(result)
     else:
         try:new_status=transition(doc.status,action);action_checks(doc,action,data,extra,a)
         except ValueError as error:frappe.throw(str(error))
@@ -273,6 +284,9 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         if action=='revoke' and kind in {'temporary_access','cover_access'}:
             from rehab.admin_grants import revoke
             revoke(doc)
+        if action=='revoke' and kind=='role_profile':
+            from rehab.admin_commands import revoke_role
+            revoke_role(doc,a)
         if action=='approve':
             required(extra,'reason')
             if kind=='release':
