@@ -109,7 +109,8 @@ try:
         assert deny(lambda:operate('mdt_summary',name,content=dict(conclusion='【演示】独立协作小结',unfinished='【演示】待签',followup='【演示】保留'),submit=True))
     step('MDT own opinions real actions transfer acceptance evidence and separate summary',collaboration)
     def assessment_order():
-        item=dict(kind='Assessment',template=frappe.db.get_value(A.TASK,f['v8_task'],'assessment_template'),assignee=doctor,role='Rehab Physician',stage='Interim',due_date=tomorrow,clinical_reviewer=reviewer,notes='【演示】工程复评，不用于诊疗',reuse_assessment=False)
+        frappe.set_user('Administrator');copy=frappe.copy_doc(frappe.get_doc('Patient Assessment Template',frappe.db.get_value(A.TASK,f['v8_task'],'assessment_template')));copy.assessment_name='【演示】V8评估医嘱-'+uuid4().hex[:6];copy.insert(ignore_permissions=True);frappe.db.commit();frappe.set_user(doctor)
+        item=dict(kind='Assessment',template=copy.name,assignee=doctor,role='Rehab Physician',stage='Interim',due_date=tomorrow,clinical_reviewer=reviewer,notes='【演示】工程复评，不用于诊疗',reuse_assessment=False)
         result=cmd('order_save',dict(ctx,content=dict(title='【演示】评估医嘱核验',items=[item])));name=result['name'];d=a.detail('04',name)['draft'];p=a.preview('04','duplicates',dict(name=name,expected_modified=d['modified']))
         r=operate('order_submit',name,token=p['token']);order=r['results'][0]['name'];frappe.set_user(reviewer)
         operate('order_review',order,decision='reject',note='【演示】补充临床目的');frappe.set_user(doctor)

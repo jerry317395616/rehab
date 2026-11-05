@@ -201,6 +201,7 @@ def evidence(ref,patient,encounter,complete=True):
         else:
             from rehab.assessment_api import _read_task
             doc=_read_task(name);record={}
+            if doc.docstatus==1 and doc.status=='Completed':doc,record,_,_=read_assessment(name)
         key='ip:'+doc.inpatient_record if doc.inpatient_record else 'pe:'+doc.patient_encounter if doc.patient_encounter else ''
         if (doc.patient,key)!=(patient,encounter):deny('评估报告不属于本次患者就诊。')
         if complete:
