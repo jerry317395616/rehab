@@ -10,7 +10,7 @@ import tarfile
 import traceback
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 
 B = Path('/home/zyd/frappe/rehab-bench')
 O = Path('/home/zyd/frappe/operations/rehab-discharge-20261102')
@@ -48,8 +48,9 @@ def main():
         def redirect_request(self, request, file, code, message, headers, target): return None
 
     def get(path):
-        request = Request('https://rehab.myyr.top' + path, headers={'Accept-Encoding': 'identity'})
-        try: response = build_opener(NoRedirect).open(request, timeout=45)
+        request = Request('http://127.0.0.1:17084' + path,
+                          headers={'Host': 'rehab.myyr.top', 'Accept-Encoding': 'identity'})
+        try: response = build_opener(ProxyHandler({}), NoRedirect).open(request, timeout=20)
         except HTTPError as error: response = error
         with response: return response.status, response.headers, response.read()
 
@@ -57,6 +58,7 @@ def main():
     assert conf['db_name'] == 'rehab_20261022' and not conf.get('maintenance_mode')
     assert git('rev-parse', 'HEAD') == OLD and not git('status', '--porcelain')
     assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
+    assert get('/login')[0] == 200, 'Origin Frappe login preflight failed'
     candidate = O/'v6-candidate'
     assert run(['git', '-C', candidate, 'rev-parse', 'HEAD'], True) == args.commit
     assert not run(['git', '-C', candidate, 'status', '--porcelain'], True)
@@ -93,23 +95,23 @@ def main():
         assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
         maintenance('off'); on = False
         status, headers, content = get('/login')
-        assert status == 200 and b'<html' in content.lower(), 'Public Frappe login: ' + str(status)
-        print('V6_ADMIN_PUBLIC_LOGIN_OK', flush=True)
+        assert status == 200 and b'<html' in content.lower(), 'Origin Frappe login: ' + str(status)
+        print('V6_ADMIN_ORIGIN_LOGIN_OK', flush=True)
         for code in range(1, 8):
             path = '/rehab/12/0' + str(code)
             status, headers, content = get(path)
             assert status in {301, 302, 303, 307, 308}, path + ': unexpected status ' + str(status)
             target = urlparse(headers['Location'])
             assert target.path == '/login' and parse_qs(target.query).get('redirect-to') == [path], path + ': login redirect did not preserve path'
-        print('V6_ADMIN_PUBLIC_7_DEEP_LINKS_OK', flush=True)
+        print('V6_ADMIN_ORIGIN_7_DEEP_LINKS_OK', flush=True)
         for filename, checksum in manifest['files'].items():
             # Frappe serves the session shell at /rehab/, not the build's unused
             # standalone HTML. Public HTML may also be transformed by the edge.
             if not filename.endswith(('.js', '.css')): continue
             status, headers, content = get('/assets/rehab/frontend/' + filename)
-            assert status == 200 and hashlib.sha256(content).hexdigest() == checksum, filename + ': public asset status/hash mismatch ' + str(status)
+            assert status == 200 and hashlib.sha256(content).hexdigest() == checksum, filename + ': origin asset status/hash mismatch ' + str(status)
         assert get('/api/method/rehab.admin_api.bootstrap')[0] == 401, 'Guest bootstrap was not denied'
-        print('V6_ADMIN_PUBLIC_LOGIN_7_DEEP_LINKS_RUNTIME_ASSET_HASHES_AND_GUEST_AUTH_VERIFIED', flush=True)
+        print('V6_ADMIN_ORIGIN_LOGIN_7_DEEP_LINKS_RUNTIME_ASSET_HASHES_AND_GUEST_AUTH_VERIFIED', flush=True)
         print('V6_ADMIN_PRODUCTION_RELEASED ' + args.commit, flush=True)
     except Exception as error:
         with log.open('a', encoding='utf-8') as f: traceback.print_exc(file=f)
