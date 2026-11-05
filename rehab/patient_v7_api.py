@@ -650,6 +650,8 @@ def feedback_preview(name, content, report=None):
     if report:
         from rehab.assessment_history_sources import read
         task,value,_,_=read(ident(report))
+        from rehab.clinical_v8_reports import assert_usable
+        assert_usable(task)
         key=('ip:'+task.inpatient_record) if task.inpatient_record else ('pe:'+task.patient_encounter) if task.patient_encounter else ''
         if (task.patient,task.company,key)!=(detail['patient'],detail['company'],detail['encounter_key']):frappe.throw('评估报告不属于当前患者和本次就诊。')
         evidence=dict(name=task.name,template_digest=task.template_digest,record_digest=value['record_digest'],submitted_by=task.submitted_by,

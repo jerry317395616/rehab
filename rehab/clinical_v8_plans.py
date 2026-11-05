@@ -102,6 +102,7 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
         for name in value.get('goals',[]):
             goal=S.read(name,kind='Goal')
             if (goal.patient,goal.encounter_key,goal.patient_episode)!=(patient,encounter,episode or None):S.deny('目标不属于本次疗程。')
+            if complete:baseline(json.loads(goal.content_json).get('baseline'),patient,encounter)
     return value
 
 
@@ -183,7 +184,14 @@ def command(action,data,request):
             if doc.kind!=kind or doc.author!=frappe.session.user:S.deny()
             if kind=='Goal':
                 old=json.loads(doc.content_json)
-                if old.get('evaluation'):value['evaluation']=old['evaluation']
+                if old.get('evaluation'):
+                    changed=any(value.get(k)!=old.get(k) for k in value if k!='baseline_evidence')
+                    if changed:
+                        previous_goal=doc
+                        doc=S.create('Goal',value['title'],value,visit.company,patient,encounter,episode,previous=previous_goal.name,responsible=value.get('responsible',''))
+                        previous_goal.status='Superseded';S.save(previous_goal,'Goal Revised After Evaluation',doc.name)
+                        return dict(name=doc.name,status=doc.status,modified=str(doc.modified)),S.refs_for(doc),dict(patient=patient,encounter=encounter)
+                    value['evaluation']=old['evaluation']
             # Derived evidence is recomputed from original reports, never accepted from a client.
             S.edit(doc,data['expected_modified'],value)
         else:doc=S.create(kind,value['title'],value,visit.company,patient,encounter,episode,previous=data.get('previous'),responsible=value.get('responsible') or value.get('physician',''))
@@ -195,7 +203,7 @@ def command(action,data,request):
         S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
     elif action=='plan_review':
         if doc.kind!='Plan':S.deny()
-        normalize_plan(json.loads(doc.content_json),patient,encounter,episode,True)
+        if data['decision']=='approve':normalize_plan(json.loads(doc.content_json),patient,encounter,episode,True)
         S.review(doc,data['expected_modified'],data['decision'],data['note'])
     elif action=='goal_evaluate':
         if not S.doctor() or doc.kind!='Goal':S.deny()

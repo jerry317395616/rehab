@@ -14,7 +14,7 @@ import {
   Timeline,
   Typography,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import { api } from '../services/api';
 import type { Row } from '../services/types';
@@ -52,6 +52,13 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
   const [editing, setEditing] = useState<Row>();
   const [check, setCheck] = useState<Row>();
   const [receipt, setReceipt] = useState<Row>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new selected record resets its modal context.
+  useEffect(() => {
+    setPane('');
+    form.resetFields();
+    setCheck(undefined);
+    setReceipt(undefined);
+  }, [selected, form]);
   const list = useRemote(
     () =>
       C('queue', {

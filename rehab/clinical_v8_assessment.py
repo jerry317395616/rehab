@@ -44,8 +44,12 @@ def queue(filters,page):
         native['name']=['in',names or ['__none__']]
     elif view!='all':frappe.throw('评估队列视图无效。')
     if filters.get('starts_on') or filters.get('ends_on'):
-        if not filters.get('starts_on') or not filters.get('ends_on') or getdate(filters['starts_on'])>getdate(filters['ends_on']):frappe.throw('请填写有效起止日期。')
-        native['assessed_at' if view in ('results','completed') else 'due_date']=['between',[filters['starts_on']+' 00:00:00',filters['ends_on']+' 23:59:59']] if view in ('results','completed') else ['between',[filters['starts_on'],filters['ends_on']]]
+        start,end=filters.get('starts_on'),filters.get('ends_on')
+        if start and end and getdate(start)>getdate(end):frappe.throw('请填写有效起止日期。')
+        dated=view in ('results','completed')
+        low=str(getdate(start))+(' 00:00:00' if dated else '') if start else None
+        high=str(getdate(end))+(' 23:59:59' if dated else '') if end else None
+        native['assessed_at' if dated else 'due_date']=['between',[low,high]] if low and high else ['>=',low] if low else ['<=',high]
     search=S.rule(text,filters.get('search',''),'检索词',False,100)
     fields=list(A.LIST_FIELDS)
     values=W.query(fields,native,search,order_by='modified desc,name desc',start=(page-1)*20,limit_page_length=21)

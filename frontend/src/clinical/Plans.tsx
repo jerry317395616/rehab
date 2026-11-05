@@ -13,7 +13,7 @@ import {
   Tree,
   Typography,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import type { Row } from '../services/types';
 import {
@@ -83,6 +83,13 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
   const [_impact, setImpact] = useState<Row>();
   const [history, setHistory] = useState<Row>();
   const [goal, setGoal] = useState<Row>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new selected record resets its modal context.
+  useEffect(() => {
+    setPane('');
+    form.resetFields();
+    setPrevious('');
+    setImpact(undefined);
+  }, [selected, form]);
   const template = view === 'templates';
   const kinds = template ? 'PlanTemplate' : view === 'summaries' ? 'Summary' : 'Plan';
   const list = useRemote(
@@ -287,6 +294,18 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
             )}
             {current.kind === 'PlanTemplate' && current.status === 'Published' && (
               <Button
+                onClick={() => {
+                  form.setFieldsValue(Object.fromEntries(planFields.map((k) => [k, current.content[k]])));
+                  setEditing(undefined);
+                  setPrevious(current.name);
+                  setPane('plan');
+                }}
+              >
+                建立模板新版本
+              </Button>
+            )}
+            {current.kind === 'PlanTemplate' && current.status === 'Published' && (
+              <Button
                 danger
                 onClick={() => {
                   setEditing(current);
@@ -422,15 +441,22 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
                     const content = Object.fromEntries(
                       planFields.filter((k) => values[k] !== undefined).map((k) => [k, values[k]]),
                     );
-                    result = await c.perform(template ? 'template_save' : 'plan_save', {
-                      ...identity,
-                      company: institution,
-                      name: editing?.name,
-                      expected_modified: editing?.modified,
-                      previous: previous || undefined,
-                      kind: 'PlanTemplate',
-                      content,
-                    });
+                    result = await c.perform(
+                      template ||
+                        editing?.kind === 'PlanTemplate' ||
+                        (previous && current?.kind === 'PlanTemplate')
+                        ? 'template_save'
+                        : 'plan_save',
+                      {
+                        ...identity,
+                        company: institution,
+                        name: editing?.name,
+                        expected_modified: editing?.modified,
+                        previous: previous || undefined,
+                        kind: 'PlanTemplate',
+                        content,
+                      },
+                    );
                   } else if (pane === 'submit') {
                     let token: string | undefined;
                     if (editing?.previous_record) {

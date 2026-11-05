@@ -330,7 +330,14 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                   title="当前离线：只能保存本设备加密草稿，不能提交、签署或宣称同步成功。"
                 />
               )}
-              <Form form={form} layout="vertical" onValuesChange={changed} disabled={!active || step >= 2}>
+              <Form
+                form={form}
+                layout="vertical"
+                onValuesChange={(v) => {
+                  if (Object.keys(v).some((k) => k !== 'confirmed')) changed();
+                }}
+                disabled={!active || step >= 3}
+              >
                 <div className="clinical-columns">
                   <div className="clinical-main">
                     {step === 0 && (
@@ -543,10 +550,14 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                           >
                             进入本人签署
                           </Button>
-                          <Button onClick={() => c.go(`/03/02?task=${encodeURIComponent(selected)}`)}>
+                          <Button
+                            disabled={false}
+                            onClick={() => c.go(`/03/02?task=${encodeURIComponent(selected)}`)}
+                          >
                             查看报告与版本
                           </Button>
                           <Button
+                            disabled={false}
                             onClick={() =>
                               c.go(
                                 `/03/03?p=${encodeURIComponent(ws.task.patient)}&enc=${encodeURIComponent(ws.encounter_key)}${ctx.episode ? `&ep=${encodeURIComponent(ctx.episode)}` : ''}`,
@@ -579,7 +590,7 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                         仅完整题项显示暂计总分，正式结果由服务器校验。未评、无法评估与零分分别保留。
                       </Typography.Paragraph>
                       <Form.Item name="observed_at" label="实际评估时间（医院时间）" rules={required}>
-                        <ClinicalDate time />
+                        <ClinicalDate time disabled={step >= 2} />
                       </Form.Item>
                       <div className="clinical-evidence-label">
                         责任人：
@@ -614,7 +625,7 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                       暂存草稿
                     </Button>
                     {step > 0 && <Button onClick={() => setStep(step - 1)}>返回题项</Button>}
-                    <Button type="primary" onClick={next} loading={c.writing}>
+                    <Button type="primary" onClick={next} loading={c.writing} disabled={!ws.can_conclude}>
                       {step === 0 ? '下一步结论' : '复核提交'}
                     </Button>
                   </>

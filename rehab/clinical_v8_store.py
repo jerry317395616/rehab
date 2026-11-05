@@ -186,7 +186,7 @@ def notify(doc,user,title):
 
 
 def evidence(ref,patient,encounter,complete=True):
-    if not isinstance(ref,dict) or set(ref)-{'doctype','name','digest','modified','status'}:frappe.throw('证据来源无效。')
+    if not isinstance(ref,dict) or set(ref)-{'doctype','name','digest','modified','status','validity'}:frappe.throw('证据来源无效。')
     dt=ref.get('doctype');name=V.ident(ref.get('name'))
     if dt==RECORD:
         doc=read(name)
@@ -208,6 +208,8 @@ def evidence(ref,patient,encounter,complete=True):
             from rehab.clinical_v8_reports import assert_usable
             assert_usable(doc)
         value=dict(doctype=dt,name=name,modified=str(doc.modified),digest=record.get('record_digest') or doc.template_digest,status=doc.status)
+        from rehab.clinical_v8_reports import marker
+        value['validity']=marker(doc.name)['status']
     elif dt in ('Rehab Order','Rehab Treatment Task','Rehab Clinical Record','Rehab Nursing Task'):
         if not _visible_link(dt,name):deny()
         doc=frappe.get_doc(dt,name);doc.check_permission('read')

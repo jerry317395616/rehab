@@ -37,7 +37,7 @@ def detail(name):
         pack=[]
         for ref in value['content'].get('case_pack',[]):
             current=S.V.quietly(lambda:S.evidence(dict(doctype=ref['doctype'],name=ref['name']),doc.patient,doc.encounter_key,False))
-            pack.append(dict(frozen=ref,current=current,changed=not current or current['digest']!=ref['digest']))
+            pack.append(dict(frozen=ref,current=current,changed=not current or current['digest']!=ref['digest'] or current.get('validity','Current')!=ref.get('validity','Current')))
         value['case_pack']=pack;value['can_host']=frappe.session.user==doc.responsible
         value['summaries']=[S.public(S.read(n)) for n in frappe.get_all(S.RECORD,filters={'kind':'Summary','source_doctype':S.RECORD,'source_name':doc.name},pluck='name',limit_page_length=100)]
     return S.plain(value)
@@ -177,7 +177,12 @@ def command(action,data,request):
         for key,label in [('conclusion','协作结论'),('unfinished','未结事项'),('followup','后续安排')]:S.rule(text,content.get(key,''),label)
         content.update(meeting=doc.name,minutes_digest=doc.content_digest,signers=[frappe.session.user])
         if data.get('submit') and doc.status!='Completed':frappe.throw('会议纪要尚未完成正式签署归档，独立协作小结可先保存草稿。')
-        summary=S.create('Summary','多学科协作小结',content,doc.company,patient,encounter,doc.patient_episode,S.RECORD,doc.name,responsible=frappe.session.user,status='Pending Signature' if data.get('submit') else 'Draft')
+        if data.get('summary_name'):
+            summary=S.read(data['summary_name'],True,'Summary')
+            if summary.author!=frappe.session.user or summary.source_name!=doc.name or summary.source_doctype!=S.RECORD:S.deny()
+            S.edit(summary,data['summary_modified'],content,'Independent MDT Summary Updated')
+            if data.get('submit'):summary.status='Pending Signature';S.save(summary,'Independent MDT Summary Sent For Signature')
+        else:summary=S.create('Summary','多学科协作小结',content,doc.company,patient,encounter,doc.patient_episode,S.RECORD,doc.name,responsible=frappe.session.user,status='Pending Signature' if data.get('submit') else 'Draft')
         return dict(name=summary.name,status=summary.status,message='独立协作小结已保存，会议纪要与原任务状态保持各自事实。'),S.refs_for(summary),extra
     else:frappe.throw('多学科协作办理动作无效。')
     return dict(name=doc.name,status=doc.status,modified=str(doc.modified)),S.refs_for(doc),extra

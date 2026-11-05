@@ -1,7 +1,7 @@
 import { useLocation, useModel } from '@umijs/max';
 import { Card, Checkbox, Descriptions, Form, Input, Select, Space, Tabs, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import type { Row } from '../services/types';
 import {
@@ -38,6 +38,13 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
   const [form] = Form.useForm();
   const [editing, setEditing] = useState<Row>();
   const [check, setCheck] = useState<Row>();
+  const [summary, setSummary] = useState<Row>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new selected record resets its modal context.
+  useEffect(() => {
+    setPane('');
+    form.resetFields();
+    setCheck(undefined);
+  }, [selected, form]);
   const [company, setCompany] = useState('');
   const institution = ctx.options?.context?.company || company || ctx.options?.companies?.[0]?.name || '';
   const [week, setWeek] = useState(() => dayjs(ctx.options?.date).startOf('week').add(1, 'day'));
@@ -228,7 +235,20 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
                       进入本人纪要签署
                     </Button>
                   )}
-                  {current.can_host && <Button onClick={() => open('summary')}>独立协作小结</Button>}
+                  {current.can_host && (
+                    <Button
+                      onClick={() => {
+                        open('summary');
+                        const draft = current.summaries?.find(
+                          (r: Row) => r.status === 'Draft' && r.author === initialState?.user,
+                        );
+                        setSummary(draft);
+                        form.setFieldsValue(draft?.content || {});
+                      }}
+                    >
+                      独立协作小结
+                    </Button>
+                  )}
                   <Button onClick={source.reload}>刷新实际办理结果</Button>
                 </div>
                 <Card size="small" title="会前病例资料包与冻结版本" className="clinical-gap">
@@ -497,17 +517,14 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
                   return;
                 }
                 const values = await form.validateFields();
-                let result: Row;
                 const identity = { name: current.name, expected_modified: current.modified };
                 if (pane === 'start')
-                  result = await c.perform('mdt_start', {
+                  await c.perform('mdt_start', {
                     ...identity,
                     early_reason: values.early_reason || '',
                   });
-                else if (pane === 'opinion')
-                  result = await c.perform('mdt_opinion', { ...identity, ...values });
-                else if (pane === 'minutes')
-                  result = await c.perform('mdt_save_minutes', { ...identity, ...values });
+                else if (pane === 'opinion') await c.perform('mdt_opinion', { ...identity, ...values });
+                else if (pane === 'minutes') await c.perform('mdt_save_minutes', { ...identity, ...values });
                 else if (pane === 'decision') {
                   if (!check) {
                     setCheck(
@@ -519,24 +536,24 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
                     );
                     return;
                   }
-                  result = await c.perform('mdt_decide', { ...identity, ...values, token: check.token });
-                } else if (pane === 'remind')
-                  result = await c.perform('mdt_remind', { ...identity, ...values });
-                else if (pane === 'transfer')
-                  result = await c.perform('mdt_transfer', { ...identity, ...values });
+                  await c.perform('mdt_decide', { ...identity, ...values, token: check.token });
+                } else if (pane === 'remind') await c.perform('mdt_remind', { ...identity, ...values });
+                else if (pane === 'transfer') await c.perform('mdt_transfer', { ...identity, ...values });
                 else if (pane === 'evidence')
-                  result = await c.perform('mdt_link_evidence', { ...identity, ...values });
+                  await c.perform('mdt_link_evidence', { ...identity, ...values });
                 else
-                  result = await c.perform('mdt_summary', {
+                  await c.perform('mdt_summary', {
                     ...identity,
                     content: values,
                     submit: !!values.submit,
+                    summary_name: summary?.name,
+                    summary_modified: summary?.modified,
                   });
                 c.setDirty(false);
                 setPane('');
                 source.reload();
                 list.reload();
-                if (pane === 'summary') show(result.name);
+                if (pane === 'summary') source.reload();
               }}
             >
               {' '}
@@ -767,7 +784,7 @@ function ActionTable({ rows, onOpen }: { rows: Row[]; onOpen: (r: Row) => void }
           ),
         },
         { title: '当前实际责任人', dataIndex: 'responsible_name' },
-        { title: '期限', render: (_: any, r: Row) => stamp(r.content?.due_at) || '查看任务详情' },
+        { title: '期限', render: (_: any, r: Row) => stamp(r.content?.due_at || r.due_at) || '查看任务详情' },
         { title: '业务状态', dataIndex: 'status', render: (v: any) => <State value={v} /> },
         { title: '原始完成证据', render: (_: any, r: Row) => r.content?.reference?.name || '待核对' },
         {

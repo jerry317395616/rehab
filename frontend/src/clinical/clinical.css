@@ -9,11 +9,17 @@
   align-items: end;
 }
 .clinical-context-field {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 7px;
   color: #657d91;
   font-size: 13px;
+}
+.clinical-context-field .ant-select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 .clinical-gap {
   margin-top: 18px;
@@ -173,7 +179,7 @@
 @media (max-width: 600px) {
   .clinical-context-fields,
   .clinical-form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .clinical-report {
     padding: 15px;

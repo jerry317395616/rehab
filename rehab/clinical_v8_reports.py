@@ -57,6 +57,9 @@ def impact(name):
         if name not in doc.content_json:continue
         result.append(dict(name=doc.name,kind=doc.kind,title=doc.title,status=doc.status,responsible=doc.responsible or doc.author,modified=str(doc.modified)))
     if len(result)>1000:frappe.throw('引用记录超过可核验范围，请按疗程处理。')
+    for row in frappe.get_list('Rehab Protocol Use',filters={'source_assessment':name,'patient':task.patient,'company':task.company},fields=['name','actor','status','modified'],limit_page_length=1001):
+        result.append(dict(name=row.name,doctype='Rehab Protocol Use',kind='Protocol',title='原生康复方案引用',status=row.status,responsible=row.actor,modified=str(row.modified)))
+    if len(result)>1000:frappe.throw('引用记录超过可核验范围，请按疗程处理。')
     return result
 
 
@@ -94,6 +97,7 @@ def command(action,data,request):
         task,record,definition,_=read_report(data['source'],complete=False)
         if not S.can_write():S.deny()
         if task.docstatus!=1 or task.status!='Completed':frappe.throw('只能对既有冻结评估报告申请修订或作废。')
+        assert_usable(task)
         content=dict(data['content'])
         if set(content)-{'change_type','reason','facts','occurred_at','conclusion','recommendations','answers','reviewer'}:frappe.throw('修订申请字段无效。')
         if content.get('change_type') not in ('Revision','Void'):frappe.throw('请选择修订或作废。')
@@ -121,15 +125,20 @@ def command(action,data,request):
         output=S.create('Output',title,content,task['company'],task['patient'],report['encounter_key'],source_doctype='Rehab Assessment Task',source_name=task['name'])
         return prepare_output(output,report_html(report,mask),data.get('format','pdf'))
     doc=S.read(data['name'],True,'ReportChange');content=json.loads(doc.content_json)
-    if action=='report_submit_change':S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
+    if action=='report_submit_change':
+        assert_usable(A8.A._read_task(doc.source_name))
+        S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
     elif action=='report_review':
         A8.A._read_task(doc.source_name,lock=True)
         if data['decision']=='approve':
+            assert_usable(A8.A._read_task(doc.source_name))
             check=preview('impact',dict(name=doc.source_name));S.V.validate_token(check['token'],data['token'])
         S.review(doc,data['expected_modified'],data['decision'],data['note'])
         if data['decision']=='approve' and content['change_type']=='Void':
             doc.status='Effective';S.save(doc,'Original Report Marked Void','原件留存，现行引用必须复核。')
-            for row in check['rows']:S.notify(S.read(row['name']),row['responsible'],'关联评估报告已作废，请核对原引用')
+            for row in check['rows']:
+                if row.get('doctype')=='Rehab Protocol Use':S.V.notify_user(row['responsible'],'关联评估报告已作废，请核对原方案及医嘱','/rehab/03/02?record='+doc.source_name,'Rehab Assessment Task',doc.source_name)
+                else:S.notify(S.read(row['name']),row['responsible'],'关联评估报告已作废，请核对原引用')
     else:frappe.throw('报告办理动作无效。')
     return dict(name=doc.name,status=doc.status),S.refs_for(doc)+[dict(kind='assessment',name=doc.source_name)],dict(patient=doc.patient,encounter=doc.encounter_key)
 
@@ -200,10 +209,11 @@ def download(name):
         file=frappe.get_doc('File',value['file'])
         if not file.is_private or file.attached_to_doctype!=S.RECORD or file.attached_to_name!=doc.name or file.file_url!=value['file_url']:S.deny()
         content=file.get_content()
+        if isinstance(content,str):content=content.encode('utf-8')
         if digest(base64.b64encode(content).decode())!=value['file_digest']:frappe.throw('输出文件摘要不一致。')
         S.log(doc,'Output Downloaded','下载时已再次核对本人、患者和原始版本授权。')
         frappe.db.commit()
-        frappe.local.response.update(filename='rehab-clinical-'+doc.name+'.'+value['format'],filecontent=content,type='download')
+        frappe.local.response.update(filename='rehab-clinical-'+doc.name+'.'+value['format'],filecontent=content,type='download',display_content_as='attachment')
     except (frappe.PermissionError,frappe.ValidationError):
         if owned:
             # Revoked source access must not require reading or logging patient content.

@@ -1,5 +1,5 @@
 import unittest
-from rehab.clinical_v8_rules import assessment_answers,merge_answers,comparable,require_review,interval
+from rehab.clinical_v8_rules import assessment_answers,merge_answers,merge_fields,comparable,require_review,interval
 from rehab.treatment_hold_rules import covers_time
 
 
@@ -47,5 +47,14 @@ class ClinicalRules(unittest.TestCase):
         self.assertTrue(covers_time(stop,'2027-01-01 12:00:00'))
     def test_zero_length_period_is_rejected(self):
         with self.assertRaises(ValueError):interval('2026-11-05 10:00:00','2026-11-05 10:00:00')
+    def test_recorder_metadata_does_not_create_false_answer_conflict(self):
+        base=self.answer();server=[dict(base[0],actor='nurse',recorded_at='2026-11-05 09:00:00')]
+        self.assertEqual(merge_answers(base,server,self.answer(score=5),{}),self.answer(score=5))
+    def test_two_sided_conclusion_changes_require_choice(self):
+        with self.assertRaises(ValueError):merge_fields({'conclusion':'a'},{'conclusion':'b'},{'conclusion':'c'},{})
+    def test_unchanged_local_conclusion_preserves_server(self):
+        self.assertEqual(merge_fields({'conclusion':'a'},{'conclusion':'b'},{'conclusion':'a'},{})['conclusion'],'b')
+    def test_scalar_choice_keeps_selected_source(self):
+        self.assertEqual(merge_fields({'notes':'a'},{'notes':'b'},{'notes':'c'},{'notes':'server'})['notes'],'b')
 
 if __name__=='__main__':unittest.main()

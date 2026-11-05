@@ -13,7 +13,7 @@ import {
   Timeline,
   Typography,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import type { Row } from '../services/types';
 import { PlanItems } from './Plans';
@@ -53,8 +53,15 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
   const [form] = Form.useForm();
   const [template, setTemplate] = useState<Row>();
   const [editing, setEditing] = useState<Row>();
+  const [previousTemplate, setPreviousTemplate] = useState('');
   const [check, setCheck] = useState<Row>();
   const [history, setHistory] = useState<Row>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new selected record resets its modal context.
+  useEffect(() => {
+    setPane('');
+    form.resetFields();
+    setCheck(undefined);
+  }, [selected, form]);
   const list = useRemote(
     () =>
       C('queue', {
@@ -103,6 +110,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
     form.resetFields();
     setCheck(undefined);
     setEditing(undefined);
+    setPreviousTemplate('');
     setPane(mode);
   };
   const readyPatient = !!ctx.patient && ctx.encounter !== 'current' && !!ctx.episode;
@@ -188,6 +196,17 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
                 />
                 <div className="clinical-section-actions">
                   <Button onClick={source.reload}>刷新实际任务进度</Button>
+                  {current.status === 'Returned' && current.author === initialState?.user && (
+                    <Button
+                      onClick={() => {
+                        begin('adjust');
+                        setEditing(current);
+                        form.setFieldsValue(current.content.adjustment);
+                      }}
+                    >
+                      补充退回的路径调整
+                    </Button>
+                  )}
                   {current.status === 'Pending Review' && current.reviewer === initialState?.user && (
                     <Button
                       type="primary"
@@ -356,6 +375,15 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
                   {current.status === 'Published' && (
                     <>
                       <Button
+                        onClick={() => {
+                          begin('template');
+                          setPreviousTemplate(current.name);
+                          form.setFieldsValue(current.content);
+                        }}
+                      >
+                        建立模板新版本
+                      </Button>
+                      <Button
                         disabled={!readyPatient || !settings.data?.path_enabled}
                         onClick={() => {
                           begin('enroll');
@@ -484,6 +512,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
                       company: institution,
                       name: editing?.name,
                       expected_modified: editing?.modified,
+                      previous: previousTemplate || undefined,
                       content: values,
                     });
                   } else if (pane === 'template-submit') {
@@ -531,7 +560,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
                           menu: '05',
                           action: 'impact',
                           data: {
-                            name: editing?.name,
+                            name: editing?.status === 'Returned' ? editing.previous_record : editing?.name,
                             content: {
                               reason: values.reason,
                               effective_at: values.effective_at,

@@ -146,14 +146,22 @@ def command(action,data,request):
         S.staff(content['responsible'],doc.patient,doc.encounter_key,doc.company)
         doc=S.create('PathVariance','路径阶段变异',content,doc.company,doc.patient,doc.encounter_key,doc.patient_episode,S.RECORD,doc.name,responsible=content['responsible'])
     elif action=='path_adjust':
-        if doc.kind!='Path' or doc.status not in ('Effective','In Progress'):frappe.throw('请选择活动路径。')
+        if doc.kind!='Path' or doc.status not in ('Effective','In Progress','Returned'):frappe.throw('请选择活动路径或本人的退回调整。')
+        returned=doc if doc.status=='Returned' else None
+        if returned:
+            version(returned,data['expected_modified'])
+            if returned.author!=frappe.session.user:S.deny()
+            doc=S.read(returned.previous_record,True,'Path')
+            if doc.status not in ('Effective','In Progress'):frappe.throw('原活动路径状态已变化，须先核对。')
         check=preview('impact',dict(name=doc.name,content=data['content']));S.V.validate_token(check['token'],data['token'])
         value=dict(json.loads(doc.content_json));value['adjustment']=data['content'];S.rule(text,value['adjustment'].get('reason',''),'调整依据')
         if get_datetime(value['adjustment']['effective_at'])<now_datetime():frappe.throw('调整生效时间不得早于当前医院时间。')
         stages=S.rule(rows,value['adjustment']['stages'],'调整后阶段',30)
         # Completed source facts remain visible through the previous immutable instance.
         value['template_snapshot']=dict(value['template_snapshot'],stages=stages);value['previous_task_evidence']=check['tasks']
-        proposal=S.create('Path',doc.title,value,doc.company,doc.patient,doc.encounter_key,doc.patient_episode,responsible=doc.responsible,previous=doc.name)
+        if returned:
+            S.edit(returned,data['expected_modified'],value,'Returned Path Adjustment Supplemented');proposal=returned
+        else:proposal=S.create('Path',doc.title,value,doc.company,doc.patient,doc.encounter_key,doc.patient_episode,responsible=doc.responsible,previous=doc.name)
         S.submit(proposal,str(proposal.modified),data['reviewer'],'未来未完成阶段待排；原始执行保留。');doc=proposal
     elif action=='path_review':
         if doc.kind!='Path':S.deny()
