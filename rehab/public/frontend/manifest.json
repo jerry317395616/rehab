@@ -1,20 +1,23 @@
 {
   "schema": 1,
-  "version": "v6-admin-20261105",
+  "version": "v7-patient-20261105",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.7e485eae.js",
-    "/assets/rehab/frontend/umi.9634ded6.js"
+    "/assets/rehab/frontend/preload_helper.28f3b923.js",
+    "/assets/rehab/frontend/umi.4fc77a80.js"
   ],
   "styles": [],
   "files": {
-    "150.7ff16c3e.async.js": "0465b4ff1cd27cd3853bb9222489c8d30431240d3e456d16f2f3be8dabae0f0b",
     "209.1ae3c1f1.async.js": "dc342afa1ec893acd1c56b422e6703f7b6c983c174559e77778ec7a793456626",
+    "211.a7b6bd78.async.js": "ef54936d0e54fd3d786c3e3e54ca6571020f005746c94bbfcaed42f9cb0b8fdb",
+    "620.83c6be8c.async.js": "0224afde2fdffae9b05935a2f416176f52ae2ac05117d828d6265e8109ae4b18",
     "793.e90e29e1.async.js": "f45facb4db5a26bc78a10d190134080712eb0271ca5c302bf535ed354f7d39b8",
-    "index.html": "be424f84804ae74168da5a52d848cceb4949e92fe9de9fc6e8405839ba3f1db4",
-    "preload_helper.7e485eae.js": "998563c6c9659f542dee3ddbf49e088c619ca971da15ee8ac84d3919f13138e7",
-    "p__Admin.1bd5ebe0.async.js": "8c4cf4222dbafca3358d675a543091f64220224009d357f3d640551d27f8e127",
+    "index.html": "0f7ab270ab66629c1b3dd1c6dca01d2c5aecaee851faff4e15a1e67ddad74ac0",
+    "preload_helper.28f3b923.js": "f58aaa37ab2c46f47ea89f52711e2aeb0b344139d1f6a18198b34c7151ca5be2",
+    "p__Admin.8bd0a6b4.async.js": "36ea744fcf87268acad28de689b7a60edd3bd331eb96134b8d8cef0f0ceebb05",
     "p__Admin.ad80e482.chunk.css": "62c7d9e79ec9cc617bdf0cfeb04abe42b3b9eeca6e39a5a7c73d2ae6f17cb6d4",
     "p__NotFound.3bed9ab4.async.js": "7bda39150479e9650dac34c3758c6a3a983ec9e1740141da83798a0e7011c5b5",
-    "umi.9634ded6.js": "df422b666204723b3ece5bd20a1cff7a0afb17d5d9446057bc2c1c31ddd05cac"
+    "p__PatientCenter.1258e7ef.chunk.css": "f0c74e67fccfaf9a5df684278e5f8e39d07b79a60752334f11d9953fd5e8d8f5",
+    "p__PatientCenter.68260fe2.async.js": "aa8e9d61652d0fbbf9334dd2b028d0be6ee89e742006c635d05ecdd795694535",
+    "umi.4fc77a80.js": "c7c5b5e04295b10af2fa38f39c86feeb1e2caf7bbdb8d6c4fa52eadbc64c3c00"
   }
 }
