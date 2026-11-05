@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import traceback
+import time
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
@@ -94,8 +95,13 @@ def main():
         run(['systemctl', 'start', *SERVICES]); stopped = False
         assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
         maintenance('off'); on = False
-        status, headers, content = get('/login')
-        assert status == 200 and b'<html' in content.lower(), 'Origin Frappe login: ' + str(status)
+        deadline=time.monotonic()+60;status=None
+        while True:
+            try:status,headers,content=get('/login')
+            except OSError:status=None;content=b''
+            if status==200 and b'<html' in content.lower():break
+            if time.monotonic()>=deadline:raise RuntimeError('Origin Frappe login did not become ready: '+str(status))
+            time.sleep(1)
         print('V8_CLINICAL_ORIGIN_LOGIN_OK', flush=True)
         for path in ['/rehab/02/0'+str(c) for c in range(1,6)]+['/rehab/12/0'+str(c) for c in range(1,8)]+['/rehab/03/0'+str(c) for c in range(1,7)]:
             status, headers, content = get(path)
