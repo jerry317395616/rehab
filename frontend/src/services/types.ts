@@ -6,7 +6,13 @@ export type Bootstrap = {
   roles: string[];
   csrf_token: string;
   site: string;
-  capabilities: { read: boolean; write: boolean; approve: boolean };
+  capabilities: {
+    read: boolean;
+    write: boolean;
+    approve: boolean;
+    modules: string[];
+    create_kinds: string[];
+  };
   environment: string;
   version: string;
 };

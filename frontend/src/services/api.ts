@@ -57,20 +57,28 @@ export function newRequestID() {
   return crypto.randomUUID();
 }
 export async function command(args: Row): Promise<Receipt> {
-  return api<Receipt>('command', args, true);
+  const result = await api<Receipt>('command', args, true);
+  if (!result || result.request_id !== args.request_id)
+    throw new ApiError('未取得可核对的操作回执，请先查询原请求。', 0);
+  return result;
 }
 
 export async function uploadEvidence(file: File, args: Row): Promise<Receipt> {
   const body = new FormData();
   body.set('file', file);
   for (const [key, value] of Object.entries(args)) body.set(key, String(value));
-  const response = await fetch('/api/method/rehab.admin_evidence.upload', {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'X-Frappe-CSRF-Token': csrf() },
-    body,
-  });
-  const result = await response.json();
+  let response: Response;
+  try {
+    response = await fetch('/api/method/rehab.admin_evidence.upload', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Frappe-CSRF-Token': csrf() },
+      body,
+    });
+  } catch {
+    throw new ApiError('附件回执尚未确认，请先查询原请求。', 0);
+  }
+  const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     let message = '附件未保存，请核对当前版本和PDF文件。';
     try {
@@ -78,5 +86,7 @@ export async function uploadEvidence(file: File, args: Row): Promise<Receipt> {
     } catch {}
     throw new ApiError(message, response.status);
   }
+  if (!result.message || result.message.request_id !== args.request_id)
+    throw new ApiError('未取得可核对的附件回执，请先查询原请求。', 0);
   return result.message;
 }

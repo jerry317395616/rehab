@@ -17,7 +17,7 @@ def get_context(context):
     context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
     context.csrf_token=get_csrf_token()
 
-def no_cache_response(response):
+def no_cache_response(response,request=None):
     request=getattr(frappe.local,'request',None)
     if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_')):
         response.headers['Cache-Control']='no-store, private'

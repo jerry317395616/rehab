@@ -19,7 +19,7 @@ const names=['组织与人员','角色与权限','基础字典','流程与排程
    await page.screenshot({path:O+`/v6-admin-0${i}-1920.png`,fullPage:true});
   }
   step='refresh and navigation';await page.reload({waitUntil:'networkidle'});assert.ok(page.url().endsWith('/rehab/12/07'));
-  await page.getByRole('link',{name:'组织与人员',exact:true}).click();await page.waitForURL('**/rehab/12/01');await page.goBack();await page.waitForURL('**/rehab/12/07');
+  await page.getByRole('link',{name:/组织与人员/}).click();await page.waitForURL('**/rehab/12/01');await page.goBack();await page.waitForURL('**/rehab/12/07');
   step='drawer';await page.getByRole('button',{name:'故障受理与服务渠道',exact:true}).first().click().catch(async()=>{await page.getByRole('button',{name:/新增管理记录/}).hover();await page.getByText('故障工单',{exact:true}).click();});
   await page.locator('.ant-drawer-body').waitFor();await page.screenshot({path:O+'/v6-admin-form-1920.png'});await page.getByRole('button',{name:'关闭',exact:true}).last().click();
   step='1366';await page.setViewportSize({width:1366,height:768});await page.goto(base+'/rehab/12/01',{waitUntil:'networkidle'});await page.screenshot({path:O+'/v6-admin-01-1366.png',fullPage:true});

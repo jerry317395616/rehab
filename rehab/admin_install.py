@@ -13,7 +13,7 @@ def setup():
     for dt in ('Healthcare Practitioner','Company','Medical Department','Therapy Type','Role','Rehab Therapy Team','Rehab Resource','Rehab Staff Shift'):
         if not frappe.db.exists('DocType',dt):continue
         meta=frappe.get_meta(dt)
-        for role in ('System Manager','Rehab System Administrator'):
+        for role in (('System Manager',*ROLES) if dt in {'Company','Medical Department'} else ('System Manager','Rehab System Administrator')):
             if any(p.role==role and int(p.permlevel or 0)==0 for p in meta.permissions):continue
             name=add_permission(dt,role,permlevel=0)
             if name:

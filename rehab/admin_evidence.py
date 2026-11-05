@@ -47,8 +47,11 @@ def download(name,file):
     if file not in {a['name'] for a in attachments}:frappe.throw('此文件不属于所选管理记录。',frappe.PermissionError)
     attached=frappe.get_doc('File',file)
     if attached.attached_to_doctype!=RECORD or attached.attached_to_name!=name or not attached.is_private:frappe.throw('附件来源不一致。',frappe.PermissionError)
+    content=attached.get_content()
+    reference=next(a for a in attachments if a['name']==file)
+    if hashlib.sha256(content).hexdigest()!=reference.get('sha256'):frappe.throw('附件完整性校验未通过，已阻止下载。')
     frappe.local.response.filename=attached.file_name
-    frappe.local.response.filecontent=attached.get_content()
+    frappe.local.response.filecontent=content
     frappe.local.response.type='download'
     frappe.local.response.display_content_as='attachment'
 
@@ -71,14 +74,15 @@ class AdminFileMixin:
         if self.attached_to_doctype==RECORD:frappe.throw('管理证据须持续保留，不支持删除。',frappe.PermissionError)
         return super().on_trash()
 
-def file_permission(doc,ptype='read',user=None,**kwargs):
+def file_permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
     if doc.attached_to_doctype==RECORD:
-        if ptype not in {None,'read'} or (user and user!=frappe.session.user):return False
+        mode=ptype or permission_type or 'read'
+        if mode!='read' or (user and user!=frappe.session.user):return False
         from rehab.admin_api import project
         try:project(frappe.get_doc(RECORD,doc.attached_to_name));return True
         except (frappe.PermissionError,frappe.DoesNotExistError):return False
     from rehab.discipline_media import file_permission as previous
-    return previous(doc,ptype,user,**kwargs)
+    return previous(doc,ptype,user,permission_type=permission_type,**kwargs)
 
 def file_query(user=None):
     from rehab.discipline_media import file_query as previous

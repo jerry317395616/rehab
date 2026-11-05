@@ -2,19 +2,19 @@
   "schema": 1,
   "version": "v6-admin-20261105",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.3c8d939d.js",
-    "/assets/rehab/frontend/umi.69b05f7b.js"
+    "/assets/rehab/frontend/preload_helper.130dc121.js",
+    "/assets/rehab/frontend/umi.f3a2a1b7.js"
   ],
   "styles": [],
   "files": {
     "209.1ae3c1f1.async.js": "dc342afa1ec893acd1c56b422e6703f7b6c983c174559e77778ec7a793456626",
     "793.e90e29e1.async.js": "f45facb4db5a26bc78a10d190134080712eb0271ca5c302bf535ed354f7d39b8",
     "832.9107e603.async.js": "81028c6061379f6042ac9b6ba24e8785b641f78503d50e4c207bea30a68d7f3b",
-    "index.html": "bcafb8e582a890cefe0904fdafcff47f73d142e1c8a9d3ade0422037cb52544d",
-    "preload_helper.3c8d939d.js": "9c92341abfce1f4bfadcf343059e630b134bacac7c7300e291f702952cf3a633",
-    "p__Admin.2eee7ce8.async.js": "b55016519319b8247c550b60a5966f1ed9cbf3550dd367641e8d0406c78b55ca",
+    "index.html": "c9341d90bf8a29e19b27cc6e95909af1acffa96f04f06251a1780b16af64b247",
+    "preload_helper.130dc121.js": "16add0889ff28bbbbaa2cc5ff0e4d2377db4ed05a3365ae291cb11f536d2473e",
+    "p__Admin.b42c061d.async.js": "d0ddf7ff4b87e70c364f4233dde2849c3971911be2464a3e59c7d4758c400c16",
     "p__Admin.e53e33ad.chunk.css": "505f2bb9f20487a0f916998d2e1d0a3cadbb8085033b06c9385ecd1c9183dcca",
     "p__NotFound.3bed9ab4.async.js": "7bda39150479e9650dac34c3758c6a3a983ec9e1740141da83798a0e7011c5b5",
-    "umi.69b05f7b.js": "4b32df83361f82a58ed1c4ad8ff59e725f49164904a034aec2e941d079dabbe3"
+    "umi.f3a2a1b7.js": "b9bbe5d2fcf3e084caf1ea67c5fad4c213ccc8e4ee3df935c9c794a238c924eb"
   }
 }

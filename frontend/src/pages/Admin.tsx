@@ -53,6 +53,7 @@ import { useEffect, useRef, useState } from 'react';
 import RecordForm, { formValues, serializeForm } from '../components/RecordForm';
 import StructuredField from '../components/StructuredField';
 import { ApiError, api, command, newRequestID, uploadEvidence } from '../services/api';
+import { forgetRequest, recoveredRequest, rememberRequest } from '../services/recovery';
 import type { PageResult, Receipt, Row, Section } from '../services/types';
 import catalog from '../spec/catalog.json';
 import { forms, kindNames, statusNames } from '../spec/forms';
@@ -119,7 +120,8 @@ const colors: Record<string, string> = {
   Published: 'success',
 };
 const actionLabels: Record<string, string> = {
-  assign:'分配岗位', save: '保存草稿',
+  assign: '分配岗位',
+  save: '保存草稿',
   submit: '提交审核',
   approve: '同意',
   return: '退回',
@@ -175,9 +177,21 @@ function AdminContent() {
   const seq = useRef(0);
   const detailSeq = useRef(0);
   const listSeq = useRef(0);
+  function remember(request: Row) {
+    rememberRequest(initialState?.user || '', request);
+    setPending(request);
+  }
+  function forget() {
+    forgetRequest(initialState?.user || '');
+    setPending(undefined);
+  }
+  useEffect(() => {
+    const saved = recoveredRequest(initialState?.user || '');
+    if (saved) setPending(saved);
+  }, [initialState?.user]);
   const currentState = menu?.states.find((s) => s.id === view);
   const canEdit = !!initialState?.capabilities?.write || !!initialState?.capabilities?.approve;
-  const editable = !!forms[kind] && !native && (!selected || ['Draft', 'Returned'].includes(selected.status));
+  const editable = !!forms[kind] && !native && (!selected || selected.can_edit === true);
 
   useEffect(() => {
     setSource(sourceOptions[module]?.[0]?.value || 'staff');
@@ -259,6 +273,12 @@ function AdminContent() {
     else history.push(target);
   }
   function newRecord(k: string, stateId?: string) {
+    if (!initialState?.capabilities.create_kinds.includes(k)) {
+      message.info('当前岗位不能发起此类变更，可在变更与审核中查看本岗位待办。');
+      setMode('records');
+      setRecordKinds([k]);
+      return;
+    }
     if (busy) {
       message.warning('当前操作尚未完成，请稍候。');
       return;
@@ -376,16 +396,16 @@ function AdminContent() {
       extra,
       request_id: newRequestID(),
     };
-    setPending(request);
+    remember(request);
     setBusy(true);
     try {
       const result = await command(request);
       receive(result);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 0) {
+      if (e instanceof ApiError && (e.status === 0 || e.status >= 500)) {
         message.warning(e.message);
       } else {
-        setPending(undefined);
+        forget();
         message.error((e as Error).message);
       }
     } finally {
@@ -394,7 +414,7 @@ function AdminContent() {
   }
   function receive(result: Receipt) {
     setReceipt(result);
-    setPending(undefined);
+    forget();
     setDirty(false);
     if (result.result) {
       setSelected(result.result);
@@ -408,8 +428,16 @@ function AdminContent() {
     setBusy(true);
     try {
       const result = await api<Row>('receipt', { request_id: pending.request_id });
-      if (result.found) receive(result.receipt);
-      else
+      if (result.found) {
+        receive(result.receipt);
+        if (result.receipt.name) {
+          const latest = await api<Row>('detail', { module: pending.module, name: result.receipt.name });
+          setSelected(latest);
+          form.setFieldsValue(formValues(latest.kind, latest.data));
+        }
+      } else if (pending.recovery_only) {
+        message.info('暂未找到回执，请稍后继续查询原请求；不要发起新的同类操作。');
+      } else
         modal.confirm({
           title: '服务器尚未找到本次操作',
           content: '可继续查询，或使用同一请求号重新提交原始内容。',
@@ -418,7 +446,16 @@ function AdminContent() {
           onOk: async () => {
             setBusy(true);
             try {
-              receive(await command(pending));
+              receive(
+                pending.evidence_upload
+                  ? await uploadEvidence(pending.file, {
+                      module: pending.module,
+                      name: pending.name,
+                      expected_version: pending.expected_version,
+                      request_id: pending.request_id,
+                    })
+                  : await command(pending),
+              );
             } catch (e) {
               message.error((e as Error).message);
             } finally {
@@ -483,19 +520,26 @@ function AdminContent() {
   ];
   const states = menu?.states || [];
   const createItems = [...new Set(states.map((s) => s.kind))]
-    .filter((k) => forms[k])
+    .filter((k) => forms[k] && initialState?.capabilities?.create_kinds?.includes(k))
     .map((k) => ({ key: k, label: kindNames[k], onClick: () => newRecord(k) }));
   if (!menu)
     return (
       <Result status="404" title="功能不存在" extra={<Button href="/rehab/12/01">返回系统管理</Button>} />
     );
-  if (!initialState?.capabilities?.read)
+  if (!initialState?.capabilities?.read || !initialState.capabilities.modules?.includes(module))
     return (
       <Result
         status="403"
         title="当前岗位未获系统管理授权"
         subTitle="请联系医院系统管理员核对工作岗位。"
-        extra={<Button href="/desk">返回 Frappe 桌面</Button>}
+        extra={
+          <Space>
+            <Button type="primary" href="/desk/rehab-home">
+              打开康复业务工作台
+            </Button>
+            <Button href="/desk">返回桌面</Button>
+          </Space>
+        }
       />
     );
 
@@ -561,7 +605,9 @@ function AdminContent() {
               path: '/12',
               name: '系统管理',
               icon: <ToolOutlined />,
-              routes: catalog.map((x, i) => ({ path: `/12/${x.module}`, name: x.title, icon: icons[i] })),
+              routes: catalog
+                .filter((x) => initialState.capabilities.modules?.includes(x.module))
+                .map((x, i) => ({ path: `/12/${x.module}`, name: x.title, icon: icons[i] })),
             },
           ],
         }}
@@ -596,6 +642,24 @@ function AdminContent() {
           },
         }}
       >
+        {pending && !drawer && (
+          <Alert
+            type="warning"
+            showIcon
+            title="有操作回执待确认"
+            description={`请求号 ${pending.request_id}`}
+            action={
+              <Button
+                onClick={() => {
+                  setKind(pending.kind);
+                  setDrawer(true);
+                }}
+              >
+                查询原请求
+              </Button>
+            }
+          />
+        )}
         <PageContainer
           title={menu.title}
           breadcrumbRender={() => (
@@ -1005,17 +1069,30 @@ function AdminContent() {
                         </Button>
                       </>
                     )}
-                  {selected.status === 'Approved' && (
+                  {selected.status === 'Approved' && !selected.activation_blocker && (
                     <Button type="primary" disabled={!!pending} onClick={() => requestDecision('activate')}>
                       执行生效
                     </Button>
                   )}
-                  {selected.status==='Active'&&kind==='role_profile'&&<Button type="primary" disabled={!!pending} onClick={()=>requestDecision('assign')}>分配岗位</Button>}
-                  {selected.status === 'Active' && ['incident','inspection','security_check','security_issue','restore_drill','handover','release'].includes(kind) && (
-                    <Button onClick={() => perform('start')} disabled={!!pending}>
-                      开始处理
+                  {selected.status === 'Active' && kind === 'role_profile' && (
+                    <Button type="primary" disabled={!!pending} onClick={() => requestDecision('assign')}>
+                      分配岗位
                     </Button>
                   )}
+                  {selected.status === 'Active' &&
+                    [
+                      'incident',
+                      'inspection',
+                      'security_check',
+                      'security_issue',
+                      'restore_drill',
+                      'handover',
+                      'release',
+                    ].includes(kind) && (
+                      <Button onClick={() => perform('start')} disabled={!!pending}>
+                        开始处理
+                      </Button>
+                    )}
                   {selected.status === 'In Progress' && selected.assigned_to === initialState.user && (
                     <Button type="primary" onClick={() => requestDecision('feedback')} disabled={!!pending}>
                       提交实施反馈
@@ -1031,11 +1108,19 @@ function AdminContent() {
                       </Button>
                     </>
                   )}
-                  {['Approved', 'Active', 'In Progress'].includes(selected.status) && !['organization','onboarding','identity','staff_change','dictionary','dictionary_import'].includes(kind) && (
-                    <Button danger onClick={() => requestDecision('revoke')} disabled={!!pending}>
-                      撤销
-                    </Button>
-                  )}
+                  {['Approved', 'Active', 'In Progress'].includes(selected.status) &&
+                    ![
+                      'organization',
+                      'onboarding',
+                      'identity',
+                      'staff_change',
+                      'dictionary',
+                      'dictionary_import',
+                    ].includes(kind) && (
+                      <Button danger onClick={() => requestDecision('revoke')} disabled={!!pending}>
+                        撤销
+                      </Button>
+                    )}
                 </>
               )}
             </Space>
@@ -1053,6 +1138,15 @@ function AdminContent() {
                 查询回执
               </Button>
             }
+            style={{ marginBottom: 16 }}
+          />
+        )}
+        {selected?.activation_blocker && (
+          <Alert
+            showIcon
+            type="info"
+            title="正式执行条件尚未具备"
+            description={selected.activation_blocker}
             style={{ marginBottom: 16 }}
           />
         )}
@@ -1190,6 +1284,16 @@ function AdminContent() {
                   accept="application/pdf"
                   showUploadList={false}
                   customRequest={async (request) => {
+                    const uploadRequest = {
+                      module,
+                      kind,
+                      name: selected.name,
+                      expected_version: selected.version,
+                      request_id: newRequestID(),
+                      file: request.file,
+                      evidence_upload: true,
+                    };
+                    remember(uploadRequest);
                     setBusy(true);
                     try {
                       receive(
@@ -1197,11 +1301,12 @@ function AdminContent() {
                           module,
                           name: selected.name,
                           expected_version: selected.version,
-                          request_id: newRequestID(),
+                          request_id: uploadRequest.request_id,
                         }),
                       );
                       request.onSuccess?.({});
                     } catch (e) {
+                      if (e instanceof ApiError && e.status > 0 && e.status < 500) forget();
                       message.error((e as Error).message);
                       request.onError?.(e as Error);
                     } finally {
@@ -1301,7 +1406,17 @@ function AdminContent() {
             <Descriptions
               column={1}
               items={Object.entries(selected.result)
-                .filter(([k]) => !['rows', 'preview', 'runs'].includes(k))
+                .filter(
+                  ([k]) =>
+                    ![
+                      'rows',
+                      'preview',
+                      'runs',
+                      'attachments',
+                      'simulation_digest',
+                      'source_digest',
+                    ].includes(k),
+                )
                 .map(([key, value]) => ({
                   key,
                   label: key,
@@ -1351,7 +1466,23 @@ function AdminContent() {
           style={{ marginBottom: 16 }}
         />
         <Form form={decisionForm} layout="vertical">
-          {decision==='assign'&&<Form.Item name="user" label="工作人员" rules={[{required:true,message:'请选择实际工作人员'}]}><Select showSearch filterOption={false} options={options.users||[]} onSearch={async search=>{const users=await api<Row[]>('lookup',{module,field:'users',search});setOptions(old=>({...old,users}));}}/></Form.Item>}
+          {decision === 'assign' && (
+            <Form.Item
+              name="user"
+              label="工作人员"
+              rules={[{ required: true, message: '请选择实际工作人员' }]}
+            >
+              <Select
+                showSearch
+                filterOption={false}
+                options={options.users || []}
+                onSearch={async (search) => {
+                  const users = await api<Row[]>('lookup', { module, field: 'users', search });
+                  setOptions((old) => ({ ...old, users }));
+                }}
+              />
+            </Form.Item>
+          )}
           <Form.Item
             name="reason"
             label={decision === 'return' ? '退回原因' : '本次依据 / 说明'}

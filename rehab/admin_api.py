@@ -14,6 +14,14 @@ from rehab.screening_api import atomic
 def deny(message='当前岗位没有系统管理权限。'):
     frappe.throw(message,frappe.PermissionError)
 
+def creatable(a):
+    if a['admin']:return set(KINDS)
+    result=set()
+    if a['clinical']:result|={'qualification','dictionary','dictionary_import','code_mapping','rule'}
+    if 'Rehab Security Reviewer' in a['roles']:result|={'security_check','security_issue','export_request','incident','inspection','handover'}
+    if OPS_ROLES&a['roles']:result|={'incident','inspection','backup_policy','restore_drill','knowledge','handover'}
+    return result
+
 def authority(module=None, write=False, company=None):
     user=frappe.session.user
     if user=='Guest':deny('请先使用医院账号登录。')
@@ -24,10 +32,10 @@ def authority(module=None, write=False, company=None):
     admin=user=='Administrator' or bool(TECH_ROLES & roles)
     clinical=bool(CLINICAL_ROLES & roles)
     if not admin:
-        allowed=(module in {'01','03','04'} and clinical) or (module in {'06','07'} and bool((REVIEW_ROLES|OPS_ROLES)&roles))
+        allowed=(module in {'01','03','04'} and clinical) or (module=='06' and 'Rehab Security Reviewer' in roles) or (module=='07' and bool((REVIEW_ROLES|OPS_ROLES)&roles))
         if not allowed and module is not None:deny()
         if module is None and not ((TECH_ROLES|REVIEW_ROLES|OPS_ROLES|CLINICAL_ROLES)&roles):deny()
-    if write and not (admin or (module=='07' and bool((OPS_ROLES|REVIEW_ROLES) & roles)) or (module=='06' and bool(REVIEW_ROLES & roles)) or (module in {'01','03','04'} and clinical)):deny()
+    if write and not (admin or (module=='07' and bool((OPS_ROLES|REVIEW_ROLES) & roles)) or (module=='06' and 'Rehab Security Reviewer' in roles) or (module in {'01','03','04'} and clinical)):deny()
     if company:
         if not frappe.get_list('Company',filters={'name':company},fields=['name'],page_length=1):deny('不在当前机构授权范围内。')
     return dict(admin=admin,clinical=clinical,roles=roles,user=user)
@@ -43,10 +51,22 @@ def parsed(value, fallback=None):
     return value if value is not None else fallback
 
 def project(doc):
-    authority(doc.module_code,company=doc.company)
+    a=authority(doc.module_code,company=doc.company)
     result=dict(name=doc.name,module=doc.module_code,kind=doc.kind,title=doc.title,status=doc.status,company=doc.company,department=doc.department,assigned_to=doc.assigned_to,reviewer=doc.reviewer,created_by=doc.created_by,reviewed_by=doc.reviewed_by,reviewed_at=doc.reviewed_at,version=str(doc.modified),revision=doc.revision,data=parsed(doc.data_json,{}),result=parsed(doc.result_json,{}),valid_from=doc.valid_from,valid_to=doc.valid_to)
     from rehab.admin_sources import display_users
     display_users(result)
+    for key in ('feedback','verification'):
+        if isinstance(result['result'].get(key),dict):display_users(result['result'][key])
+    for value in result['result'].get('plan_approvals',{}).values():
+        if isinstance(value,dict):display_users(value)
+    blocker=None
+    if doc.kind in {'connection','interface_mapping','protocol_test','migration'}:blocker='正式厂商适配器或迁移执行器尚未接入，可保存配置及核对证据，当前不能执行正式切换。'
+    if doc.kind=='rule' and result['data'].get('domain')!='排程':blocker='此业务域沿用原有专业审核发布接口，当前页面保留变更与模拟记录，不改写已运行的临床事实。'
+    if doc.kind in {'release','restore_drill'}:blocker='须由隔离恢复或发布工具提供真实执行记录；计划审批不代表已经执行。'
+    if doc.kind=='export_permission':blocker='输出须同时满足原生岗位的独立导出或打印权限；数据授权不能替代输出授权。'
+    if doc.kind=='dictionary' and result['data'].get('target_doctype')=='Rehab Acupoint':blocker='经络穴位沿用已部署的专业来源核验流程，通用字典表单不能代替来源审核。'
+    result['activation_blocker']=blocker
+    result['can_edit']=doc.status in {'Draft','Returned'} and doc.kind in creatable(a)
     return result
 
 @frappe.whitelist(methods=['GET'])
@@ -58,7 +78,8 @@ def bootstrap():
     except frappe.PermissionError:a=dict(admin=False,roles=set(),clinical=False)
     staff=frappe.db.get_value('User',user,['full_name','user_type','enabled'],as_dict=True)
     if not staff or not staff.enabled or staff.user_type!='System User':deny()
-    return dict(user=user,full_name=staff.full_name or user,roles=sorted(a['roles']),csrf_token=get_csrf_token(),site=frappe.local.site,capabilities=dict(read=bool(a['admin'] or a['roles']),write=a['admin'],approve=a['clinical'] or bool(REVIEW_ROLES&a['roles'])),environment='测试环境' if frappe.local.site.startswith('test_') else '院内系统',version='v6-admin-20261105')
+    modules=list(MODULES) if a['admin'] else sorted(({'01','03','04'} if a['clinical'] else set())|({'06','07'} if 'Rehab Security Reviewer' in a['roles'] else set())|({'07'} if (OPS_ROLES|REVIEW_ROLES)&a['roles'] else set()))
+    return dict(user=user,full_name=staff.full_name or user,roles=sorted(a['roles']),csrf_token=get_csrf_token(),site=frappe.local.site,capabilities=dict(read=bool(modules),write=bool(creatable(a)),approve=a['clinical'] or bool(REVIEW_ROLES&a['roles']),modules=modules,create_kinds=sorted(creatable(a))),environment='测试环境' if frappe.local.site.startswith('test_') else '院内系统',version='v6-admin-20261105')
 
 @frappe.whitelist(methods=['GET'])
 def get_catalog():
@@ -158,7 +179,7 @@ def ensure_reviewer(doc,data):
     staff=frappe.db.get_value('User',user,['enabled','user_type'],as_dict=True)
     if not staff or not staff.enabled or staff.user_type!='System User':frappe.throw('审核人须为已启用的院内工作人员。')
     roles=set(frappe.get_all('Has Role',filters={'parent':user,'parenttype':'User'},pluck='role'))
-    expected=CLINICAL_ROLES if doc.module_code in {'01','03','04'} and doc.kind not in {'onboarding','identity','organization','staff_change'} else TECH_ROLES|REVIEW_ROLES
+    expected=CLINICAL_ROLES if doc.module_code in {'01','03','04'} and doc.kind not in {'onboarding','identity','organization','staff_change'} else TECH_ROLES|({'Rehab Security Reviewer'} if doc.module_code=='06' else REVIEW_ROLES)
     if not (expected&roles):frappe.throw('所选审核人缺少对应专业或管理审核岗位。')
     if doc.company and not frappe.has_permission('Company','read',doc=doc.company,user=user):frappe.throw('审核人不在此机构授权范围内。')
     doc.reviewer=user
@@ -216,6 +237,7 @@ def action_checks(doc,action,data,extra,a):
 def command(module,kind,action,request_id,name=None,expected_version=None,data=None,extra=None):
     module=section(module);a=authority(module,True)
     if KINDS.get(kind)!=module:frappe.throw('业务类型与功能不一致。')
+    if action=='save' and kind not in creatable(a):deny('当前岗位不能维护此类管理记录。')
     if not a['admin'] and kind in {'organization','onboarding','identity','staff_change','role_profile','temporary_access','cover_access','export_permission','connection','interface_mapping','migration','release'} and action not in {'approve','return'}:deny('此管理操作须由医院相应管理岗位执行。')
     try:uuid.UUID(str(request_id))
     except (ValueError,TypeError,AttributeError):frappe.throw('操作请求号无效。')
@@ -259,14 +281,14 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         for row in rows:
             if frappe.db.exists('Therapy Type',row['code']):row['valid']=False;row['errors'].append('原生项目编码已存在，禁止覆盖')
             if frappe.db.exists(RECORD,{'kind':'code_mapping','title':row['code'],'status':'Active'}):row['valid']=False;row['errors'].append('已有生效编码映射')
-        doc.result_json=canonical(dict(preview=rows,source_digest=digest(data)))
+        doc.result_json=canonical({**parsed(doc.result_json,{}),'preview':rows,'source_digest':digest(data)})
     elif action=='simulate':
         if kind!='rule' or doc.status not in {'Draft','Returned'}:frappe.throw('仅规则草稿可以模拟。')
         try:rows=simulate_rule(data,data.get('test_cases'))
         except ValueError as error:frappe.throw(str(error))
         previous=parsed(doc.result_json,{})
         runs=(previous.get('runs') or [])[-19:]+[dict(at=str(now_datetime()),rows=rows)]
-        doc.result_json=canonical(dict(simulation_digest=digest(data),simulation_passed=all(row['passed'] for row in rows),rows=rows,runs=runs))
+        doc.result_json=canonical({**previous,'simulation_digest':digest(data),'simulation_passed':all(row['passed'] for row in rows),'rows':rows,'runs':runs})
     elif action=='assign':
         required(extra,'user','reason')
         from rehab.admin_commands import assign_role
