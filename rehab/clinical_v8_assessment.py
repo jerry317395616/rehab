@@ -43,6 +43,11 @@ def queue(filters,page):
         if len(names)>2000:frappe.throw('请按患者限定待签报告。')
         native['name']=['in',names or ['__none__']]
     elif view!='all':frappe.throw('评估队列视图无效。')
+    if filters.get('patient_episode'):
+        episode=S.E.get_episode(S.V.ident(filters['patient_episode']))
+        linked={r['source_name'] for r in episode['links'] if r['section']=='assessments' and r['status']=='Active'}
+        if 'name' in native:linked&=set(native['name'][1])
+        native['name']=['in',sorted(linked) or ['__none__']]
     if filters.get('starts_on') or filters.get('ends_on'):
         start,end=filters.get('starts_on'),filters.get('ends_on')
         if start and end and getdate(start)>getdate(end):frappe.throw('请填写有效起止日期。')
@@ -76,13 +81,15 @@ def detail(name):
         can_conclude=bool(A._capabilities(task)['can_edit']),signature=dict(status='Not Configured',verified=False,notice='任务数据归档与正式医护签署分别记录；CA未接通时报告保持待签。'))
     if encounter(task):
         from rehab.assessment_history_sources import history
-        value['baseline']=S.V.quietly(lambda:history(task.name,'episode','summary','current')) if task.docstatus==1 else baseline(task)
+        value['baseline']=baseline(task,doc.patient_episode if doc else '')
     return S.plain(value)
 
 
-def baseline(task):
+def baseline(task,episode=''):
     filters={'patient':task.patient,'company':task.company,'assessment_template':task.assessment_template,'status':'Completed','docstatus':1,'template_digest':task.template_digest}
     filters['inpatient_record' if task.inpatient_record else 'patient_encounter']=task.inpatient_record or task.patient_encounter
+    if episode:
+        links=S.E.get_episode(episode)['links'];filters['name']=['in',[r['source_name'] for r in links if r['section']=='assessments' and r['status']=='Active' and r['source_name']!=task.name] or ['__none__']]
     names=frappe.get_list(A.TASK,filters=filters,pluck='name',order_by='assessed_at desc,name',limit_page_length=10)
     from rehab.assessment_history_sources import read
     result=[]
@@ -129,6 +136,17 @@ def assignment_plan(patient,encounter,assignments,stage,due_date):
     return plan
 
 
+def batch_plans(row,data):
+    values=S.rule(rows,data['assignments'],'量表责任分派',10)
+    if len({r.get('template') for r in values})!=len(values):frappe.throw('同阶段同量表须在同一任务内协作，不能重复派工。')
+    plans=[]
+    for value in values:
+        due=value.get('due_date') or data['due_date']
+        if getdate(due)<getdate():frappe.throw('新任务完成时限不得早于当前医院日期。')
+        plans.append(dict(plan=assignment_plan(row['patient'],row['encounter'],[{k:value[k] for k in ('template','assignee','role')}],data['stage'],due),due_date=due))
+    return plans
+
+
 def assignment_preview(data):
     if not A._can_assign():S.deny()
     patients=S.rule(rows,data['patients'],'患者选择',20);assignments=S.rule(rows,data['assignments'],'量表责任分派',30);result=[]
@@ -136,8 +154,8 @@ def assignment_preview(data):
         row=dict(patient=patient['patient'],encounter=patient['encounter'],episode=patient.get('episode',''))
         try:
             S.context(row['patient'],row['encounter'],row['episode'],active=True)
-            plan=assignment_plan(row['patient'],row['encounter'],assignments,data['stage'],data['due_date'])
-            row.update(valid=True,existing=plan['existing'],new_count=len(plan['missing']),token=plan['token'])
+            plans=batch_plans(row,data)
+            row.update(valid=True,existing=[t for p in plans for t in p['plan']['existing']],new_count=sum(len(p['plan']['missing']) for p in plans),deadlines=[dict(template=p['plan']['missing'][0]['template'] if p['plan']['missing'] else p['plan']['existing'][0]['assessment_template'],due_date=p['due_date']) for p in plans],token=digest(plans))
         except (frappe.ValidationError,frappe.PermissionError) as e:row.update(valid=False,reason=str(e));frappe.clear_messages()
         result.append(S.plain(row))
     return dict(rows=result,token=digest([result,assignments,data['stage'],data['due_date']]))
@@ -162,8 +180,8 @@ def command(action,data,request):
             state=snapshot(frappe.db,frappe.local);savepoint='clinical_assessment_'+str(i);frappe.db.savepoint(savepoint)
             try:
                 if not row['valid']:frappe.throw(row['reason'])
-                plan=assignment_plan(row['patient'],row['encounter'],data['assignments'],data['stage'],data['due_date']);S.V.validate_token(plan['token'],row['token'])
-                tasks=S.V.assign_plan(plan,data['stage'],data['due_date'],data.get('remarks',''),str(uuid5(NAMESPACE_URL,request+':'+str(i))))
+                plans=batch_plans(row,data);S.V.validate_token(digest(plans),row['token']);tasks=[]
+                for j,p in enumerate(plans):tasks.extend(S.V.assign_plan(p['plan'],data['stage'],p['due_date'],data.get('remarks',''),str(uuid5(NAMESPACE_URL,request+':'+str(i)+':'+str(j)))))
                 if row['episode']:
                     for task in tasks:S.E.add_source(row['episode'],'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':link:'+task['name'])),evidence='评估责任派工明确关联本疗程',confirmed=True)
                 results.append(dict(**row,status='Assigned',tasks=tasks))

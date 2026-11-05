@@ -9,6 +9,7 @@ import {
   Drawer,
   Empty,
   Form,
+  Input,
   Modal,
   Select,
   Space,
@@ -559,10 +560,12 @@ export function Assignments({
   options,
   value = [],
   onChange,
+  deadlines = false,
 }: {
   options: Row;
   value?: Row[];
   onChange?: (value: Row[]) => void;
+  deadlines?: boolean;
 }) {
   const users = options?.assignees || [];
   return (
@@ -607,6 +610,19 @@ export function Assignments({
                 }}
               />
             </div>
+            {deadlines && (
+              <div>
+                <span>本任务完成日期（留空使用统一时限）</span>
+                <Input
+                  type="date"
+                  aria-label={`本任务完成日期 ${i + 1}`}
+                  value={row.due_date || ''}
+                  onChange={(e) =>
+                    onChange?.(value.map((r, n) => (n === i ? { ...r, due_date: e.target.value } : r)))
+                  }
+                />
+              </div>
+            )}
           </div>
         </Card>
       ))}

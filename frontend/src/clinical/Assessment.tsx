@@ -962,7 +962,13 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                   loading={c.writing}
                   onClick={async () => {
                     const v = await assignForm.validateFields();
-                    const data = { ...v, assignments: serializeAssignments(v.assignments) };
+                    const data = {
+                      ...v,
+                      assignments: serializeAssignments(v.assignments).map((r, i) => ({
+                        ...r,
+                        due_date: v.assignments[i]?.due_date || v.due_date,
+                      })),
+                    };
                     if (!assignmentPreview) {
                       const result = await C('preview', { menu: '01', action: 'assignment', data });
                       setAssignmentPreview(result);
@@ -1035,7 +1041,7 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
               </Form.Item>
             </div>
             <Form.Item name="assignments" label="量表版本、责任岗位与人员" rules={required}>
-              <Assignments options={assignmentOptions.data || {}} />
+              <Assignments deadlines options={assignmentOptions.data || {}} />
             </Form.Item>
             <TextAreaField name="remarks" label="派工说明" required={false} />
             {assignmentPreview && (
