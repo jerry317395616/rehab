@@ -185,8 +185,9 @@ def order_output(order,key,data,request):
 
 @frappe.whitelist(methods=['GET'])
 def download(name):
-    S.access();doc=S.read(name,kind='Output');value=json.loads(doc.content_json)
+    name=S.V.ident(name);owned=frappe.db.get_value(S.RECORD,{'name':name,'kind':'Output','author':frappe.session.user},['name','content_digest'],as_dict=True)
     try:
+        S.access();doc=S.read(name,kind='Output');value=json.loads(doc.content_json)
         if doc.author!=frappe.session.user:S.deny('输出文件仅供本次申请人下载。')
         source=value['source'];output_rights(source['doctype'],source['name'],doc.patient,value['mode'])
         if source['doctype']=='Rehab Assessment Task':
@@ -204,4 +205,8 @@ def download(name):
         frappe.db.commit()
         frappe.local.response.update(filename='rehab-clinical-'+doc.name+'.'+value['format'],filecontent=content,type='download')
     except (frappe.PermissionError,frappe.ValidationError):
-        S.log(doc,'Output Download Denied','当前授权、原始版本或文件完整性核验未通过。');frappe.db.commit();raise
+        if owned:
+            # Revoked source access must not require reading or logging patient content.
+            with S.controlled():frappe.get_doc(dict(doctype=S.EVENT,record=name,actor=frappe.session.user,action='Output Download Denied',after_digest=owned.content_digest,snapshot_json='{}',note='当前授权、原始版本或文件完整性核验未通过。')).insert(ignore_permissions=True)
+            frappe.db.commit()
+        raise

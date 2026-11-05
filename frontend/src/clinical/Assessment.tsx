@@ -282,7 +282,7 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
     return (
       <div data-testid="clinical-assessment-entry">
         <Loading busy={detail.busy} error={detail.error}>
-          {ws && (
+          {ws && ws.task.name === selected && (
             <>
               <RecordIdentity
                 record={{
@@ -768,6 +768,7 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                           expected_modified: meta.current.modified,
                           native_modified: meta.current.native_modified,
                           base_answers: conflict.local.base.answers,
+                          base_content: conflict.local.base,
                           content: conflict.local.content,
                           choices,
                         });
@@ -788,12 +789,28 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                 />
                 {conflict && (
                   <CompactTable
-                    dataSource={conflict.local.content.answers.map((r: Row, i: number) => ({
-                      idx: r.idx,
-                      parameter: ws.definition.parameters[i]?.parameter,
-                      server: conflict.server.answers[i],
-                      local: r,
-                    }))}
+                    dataSource={[
+                      ...conflict.local.content.answers.map((r: Row, i: number) => ({
+                        idx: r.idx,
+                        parameter: ws.definition.parameters[i]?.parameter,
+                        server: conflict.server.answers[i],
+                        local: r,
+                      })),
+                      ...[
+                        ['conclusion', '专业结论'],
+                        ['recommendations', '后续建议'],
+                        ['problem', '功能问题'],
+                        ['goal', '关联目标'],
+                        ['review_on', '复评日期'],
+                        ['observed_at', '评估时间'],
+                        ['notes', '记录备注'],
+                      ].map(([key, label]) => ({
+                        idx: key,
+                        parameter: label,
+                        server: { state: '', reason: conflict.server[key || ''] },
+                        local: { state: '', reason: conflict.local.content[key || ''] },
+                      })),
+                    ]}
                     columns={[
                       { title: '题项', dataIndex: 'parameter' },
                       {

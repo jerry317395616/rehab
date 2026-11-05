@@ -149,8 +149,9 @@ export function StaffPicker({
 }) {
   const [q, setQ] = useState('');
   const directory = useRemote(
-    () => (company ? C<Row[]>('directory', { company, search: q }) : Promise.resolve([])),
-    [company, q],
+    () =>
+      company ? C<Row[]>('directory', { company, search: q, selected: value || '' }) : Promise.resolve([]),
+    [company, q, value],
   );
   return (
     <Select

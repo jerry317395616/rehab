@@ -9,7 +9,7 @@ from rehab import treatment_hold_api as H
 from rehab.assessment_rules import digest
 from rehab.prescription_rules import normalize,safety_error
 from rehab.protocol_api import version
-from rehab.clinical_v8_rules import rows
+from rehab.clinical_v8_rules import rows,stamp
 from rehab.patient_portal_rules import canonical
 
 FIELDS=['patient','patient_name','company','therapy_type','clinical_department','care_setting','inpatient_record','patient_encounter','status','requested_by','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','clinical_notes','frequency','order_term','prescription_json','order_digest','content_schema','signature_verified','signature_provider','signature_reference','review_comment','reviewed_by','reviewed_at']
@@ -150,7 +150,7 @@ def preview(action,data):
         return dict(order=S.public(doc),plan=plan,token=digest([doc.name,str(doc.modified),plan]))
     if action=='duplicates':return duplicate_preview(data)
     if action=='stop':
-        value=detail(data['name']);effective=get_datetime(data['effective_at'])
+        value=detail(data['name']);effective=S.rule(stamp,data['effective_at'],'拟停止时间')
         if effective<now_datetime().replace(second=0,microsecond=0):frappe.throw('拟停止时间不得早于当前医院分钟。')
         affected=[r for r in value['tasks'] if r['status'] not in ('Completed','Cancelled') and get_datetime(r['ends_at'])>effective]
         executions=[]
@@ -164,6 +164,27 @@ def preview(action,data):
 
 
 def command(action,data,request):
+    if action in ('order_edit_original','order_revise'):
+        if not S.doctor():S.deny()
+        if action=='order_revise':
+            old=S.read(data['name'],True,'AssessmentOrder');version(old,data['expected_modified'])
+            if old.author!=frappe.session.user or old.status!='Returned':S.deny()
+            value=dict(title='退回评估医嘱补充版本',items=[json.loads(old.content_json)['item']],previous_assessment_order=old.name)
+            patient,key,episode,company=old.patient,old.encounter_key,old.patient_episode,old.company
+        else:
+            old,key=native(data['name'],True);version(old,data['expected_modified'])
+            if old.status!='Draft' or old.requested_by!=frappe.session.user:S.deny()
+            patient,episode,company=old.patient,data.get('episode',''),old.company
+            item=dict(kind='Treatment',care_setting=old.care_setting,therapy_type=old.therapy_type,sessions=old.sessions_planned,start_date=str(old.start_date or ''),end_date=str(old.end_date or ''),order_term=old.order_term,team='',assigned_therapist=old.assigned_therapist,clinical_reviewer=old.clinical_reviewer,notes=old.clinical_notes or '',prescription=json.loads(old.prescription_json) if old.prescription_json else {},execution_role='Rehab Therapist')
+            value=dict(title='原生医嘱草稿编辑',items=[item],native_draft=old.name,native_draft_modified=str(old.modified))
+        S.context(patient,key,episode,True)
+        doc=S.create('OrderDraft',value['title'],value,company,patient,key,episode,source_doctype=S.RECORD if action=='order_revise' else 'Rehab Order',source_name=old.name)
+        return dict(name=doc.name,status=doc.status),S.refs_for(doc),dict(patient=patient,encounter=key)
+    if action=='order_cancel' and frappe.db.exists(S.RECORD,data['name']):
+        doc=S.read(data['name'],True,'OrderDraft');version(doc,data['expected_modified'])
+        if doc.author!=frappe.session.user or doc.status!='Draft':S.deny()
+        doc.status='Cancelled';S.save(doc,'Draft Cancelled',S.rule(S.text,data.get('reason',''),'撤销原因'))
+        return dict(name=doc.name,status=doc.status),S.refs_for(doc),dict(patient=doc.patient,encounter=doc.encounter_key)
     if action in ('order_save','order_submit'):
         if not S.doctor():S.deny('医嘱开立须由具有实际临床职责的康复医师操作。')
         if action=='order_save':
@@ -172,11 +193,20 @@ def command(action,data,request):
                 if doc.author!=frappe.session.user:S.deny()
             else:doc=None;patient,key,episode=data['patient'],data['encounter'],data.get('episode','')
             visit=S.context(patient,key,episode,True);value=dict(data['content'])
-            if set(value)-{'title','items','source_template','source_template_digest','previous_order','reason'}:frappe.throw('医嘱草稿字段无效。')
+            if set(value)-{'title','items','source_template','source_template_digest','previous_order','reason','native_draft','native_draft_modified','previous_assessment_order'}:frappe.throw('医嘱草稿字段无效。')
+            if doc:
+                old=json.loads(doc.content_json)
+                for field in ('native_draft','native_draft_modified','previous_assessment_order'):
+                    if old.get(field):value[field]=old[field]
+                    elif value.get(field):frappe.throw('不能在客户端改绑原始医嘱草稿。')
+            elif value.get('native_draft') or value.get('previous_assessment_order'):frappe.throw('原始医嘱须通过留痕编辑入口选择。')
+            if value.get('source_template'):
+                template=S.read(value['source_template'],kind='PlanTemplate')
+                if template.status!='Published' or template.company!=visit.company or template.content_digest!=value.get('source_template_digest'):frappe.throw('组合模板版本已变化或不适用，请重新选择已发布模板。')
             if value.get('previous_order'):
                 original,_=native(value['previous_order'])
                 if original.status!='Rejected' or original.requested_by!=frappe.session.user:frappe.throw('补充版本须关联本人的退回医嘱。')
-                if (original.patient,original.company)!=(patient,visit.company):S.deny()
+                if (original.patient,original.company,_)!=(patient,visit.company,key):S.deny()
                 S.rule(S.text,value.get('reason',''),'退回补充说明')
             for item in S.rule(rows,value.get('items',[]),'医嘱草稿',30,False):validate_item(item,patient,key,visit.company,False)
             if doc:S.edit(doc,data['expected_modified'],value)
@@ -195,7 +225,7 @@ def command(action,data,request):
                 continue
             if row['action']=='New Assessment Order':
                 actual=S.create('AssessmentOrder','评估医嘱 · '+item['template'],dict(item=item,template_source_digest=digest(row['plan']['versions']),signers=[item['clinical_reviewer']]),doc.company,doc.patient,doc.encounter_key,doc.patient_episode,
-                    S.RECORD,doc.name,responsible=item['assignee'],reviewer=item['clinical_reviewer'],status='Pending Review')
+                    S.RECORD,doc.name,responsible=item['assignee'],reviewer=item['clinical_reviewer'],previous=value.get('previous_assessment_order'),status='Pending Review')
                 results.append(dict(index=i,name=actual.name,doctype=S.RECORD,action=row['action']));refs.extend(S.refs_for(actual));continue
             if row['action']=='Reuse Batch Row':name=created[row['duplicate_of']]
             elif row['action']=='Reuse':name=item['reuse_order']
@@ -207,7 +237,13 @@ def command(action,data,request):
                     sessions_planned=item['sessions'],start_date=item['start_date'],end_date=item['end_date'],order_term=item['order_term'],clinical_notes=item['notes'],
                     frequency=f"{'固定日历周期' if item['prescription']['period_kind']=='Calendar' else '滚动周期'}：每{item['prescription']['period_days']}天最多{item['prescription']['period_limit']}次；单次{item['prescription']['duration_min']}至{item['prescription']['duration_max']}分钟",
                     prescription_json=canonical(item['prescription'])))
-                actual.insert();W.submit_order(actual.name);name=actual.name
+                if value.get('native_draft'):
+                    if len(previewed['rows'])!=1:frappe.throw('原生草稿编辑只允许一个原始医嘱项目。')
+                    original,_=native(value['native_draft'],True);version(original,value['native_draft_modified'])
+                    if original.status!='Draft' or original.requested_by!=frappe.session.user:S.deny()
+                    original.update({k:actual.get(k) for k in ('therapy_type','care_setting','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','order_term','clinical_notes','frequency','prescription_json')});original.save();actual=original
+                else:actual.insert()
+                W.submit_order(actual.name);name=actual.name
             created[i]=name;results.append(dict(index=i,name=name,action=row['action']));refs.append(dict(kind='order',name=name))
             if doc.patient_episode:S.E.add_source(doc.patient_episode,'orders',name,str(uuid5(NAMESPACE_URL,request+':'+name)),evidence='本疗程医嘱开立或明确引用原医嘱',confirmed=True)
         value['native_orders']=results;S.edit(doc,data['expected_modified'],value,'Order Sources Created');doc.status='Pending Review';S.save(doc,'Clinical Confirmation Requested')

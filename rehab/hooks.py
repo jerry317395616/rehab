@@ -307,6 +307,7 @@ for _brand_type in ('Rehab Brand Design','Rehab Brand Event','Rehab Brand Output
 scheduler_events['cron']['* * * * *'].append('rehab.video_worker.tick')
 scheduler_events['cron']['* * * * *'].append('rehab.handoff_routing.tick')
 scheduler_events['cron']['* * * * *'].append('rehab.brand_recovery.tick')
+scheduler_events['cron']['* * * * *'].append('rehab.clinical_v8_activation.tick')
 for _kiosk_type in ('Rehab Checkin Station','Rehab Arrival Pass','Rehab Checkin Station Event'):
     permission_query_conditions[_kiosk_type]='rehab.insurance_sources.no_generic_query'
     has_permission[_kiosk_type]='rehab.insurance_sources.no_generic_permission'

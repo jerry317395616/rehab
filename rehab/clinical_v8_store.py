@@ -159,7 +159,10 @@ def review(doc,expected,decision,note):
     doc.status='Returned' if decision=='return' else 'Published' if doc.kind in {'PlanTemplate','PathTemplate'} else 'Pending Signature' if doc.kind in {'ReportChange','Summary'} else 'Effective'
     doc.reviewed_at=now_datetime()
     if doc.status=='Effective':doc.effective_at=now_datetime()
-    if decision=='approve' and doc.previous_record and doc.kind in {'Plan','Path','PlanTemplate','PathTemplate'}:
+    if doc.kind=='Path' and doc.status=='Effective':
+        at=json.loads(doc.content_json).get('adjustment',{}).get('effective_at')
+        if at and get_datetime(at)>now_datetime():doc.status='Scheduled';doc.effective_at=get_datetime(at)
+    if decision=='approve' and doc.status!='Scheduled' and doc.previous_record and doc.kind in {'Plan','Path','PlanTemplate','PathTemplate'}:
         prior=read(doc.previous_record,True)
         if prior.status in ('Effective','Published'):prior.status='Superseded';save(prior,'Superseded','后继版本 '+doc.name)
     return save(doc,'Review Approved' if decision=='approve' else 'Review Returned',note)

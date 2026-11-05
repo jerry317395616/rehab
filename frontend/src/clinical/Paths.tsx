@@ -188,6 +188,17 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
                 />
                 <div className="clinical-section-actions">
                   <Button onClick={source.reload}>刷新实际任务进度</Button>
+                  {current.status === 'Pending Review' && current.reviewer === initialState?.user && (
+                    <Button
+                      type="primary"
+                      onClick={() => {
+                        begin('path-review');
+                        setEditing(current);
+                      }}
+                    >
+                      审核路径调整版本
+                    </Button>
+                  )}
                   {['Effective', 'In Progress'].includes(current.status) && (
                     <>
                       <Button
@@ -482,8 +493,8 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
                       reviewer: values.reviewer,
                       note: values.note || '',
                     });
-                  } else if (pane === 'template-review') {
-                    result = await c.perform('template_review', {
+                  } else if (pane === 'template-review' || pane === 'path-review') {
+                    result = await c.perform(pane === 'path-review' ? 'path_review' : 'template_review', {
                       name: editing?.name,
                       expected_modified: editing?.modified,
                       decision: values.decision,
@@ -742,7 +753,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
               <StageEditor />
             </>
           )}
-          {['template-submit', 'template-review'].includes(pane) && (
+          {['template-submit', 'template-review', 'path-review'].includes(pane) && (
             <>
               {pane === 'template-submit' ? (
                 <Form.Item name="reviewer" label="另一位专业审核医师" rules={required}>
@@ -752,7 +763,10 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
                 <Form.Item name="decision" label="专业审核结论" rules={required}>
                   <Select
                     options={[
-                      { value: 'approve', label: '发布此专业版本' },
+                      {
+                        value: 'approve',
+                        label: pane === 'path-review' ? '批准此路径调整' : '发布此专业版本',
+                      },
                       { value: 'return', label: '退回补充' },
                     ]}
                   />

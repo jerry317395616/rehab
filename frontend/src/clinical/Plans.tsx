@@ -74,6 +74,7 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
   const [company, setCompany] = useState('');
   const institution = ctx.options?.context?.company || company || ctx.options?.companies?.[0]?.name || '';
   const [page, setPage] = useState(1);
+  const [goalPage, setGoalPage] = useState(1);
   const [search, setSearch] = useState('');
   const [pane, setPane] = useState('');
   const [editing, setEditing] = useState<Row>();
@@ -111,9 +112,10 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
               encounter: ctx.encounter,
               patient_episode: ctx.episode,
             },
+            page: goalPage,
           })
         : Promise.resolve(undefined),
-    [ctx.patient, ctx.encounter, ctx.episode],
+    [ctx.patient, ctx.encounter, ctx.episode, goalPage],
   );
   const detail = useRemote(
     () => (selected ? C('detail', { menu: '03', name: selected }) : Promise.resolve(undefined)),
@@ -312,7 +314,7 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
         <div className="clinical-columns clinical-gap">
           <Card title="康复目标层级">
             <GoalTree goals={goalList} onSelect={setGoal} />
-            <PaginationBar data={goals.data} page={1} onChange={() => {}} />
+            <PaginationBar data={goals.data} page={goalPage} onChange={setGoalPage} />
           </Card>
           <Card title={goal?.title || '目标与基线'}>
             {goal ? (
@@ -761,7 +763,15 @@ function GoalTree({ goals, onSelect }: { goals: Row[]; onSelect: (v: Row) => voi
   return goals.length ? (
     <Tree
       defaultExpandAll
-      treeData={goals.map((r) => ({ key: r.name, title: r.title }))}
+      treeData={goals
+        .filter((r) => !r.content?.parent || !goals.some((p) => p.name === r.content.parent))
+        .map((r) => ({
+          key: r.name,
+          title: r.title,
+          children: goals
+            .filter((c) => c.content?.parent === r.name)
+            .map((c) => ({ key: c.name, title: c.title })),
+        }))}
       onSelect={(ids) => {
         const row = goals.find((r) => r.name === ids[0]);
         if (row) onSelect(row);

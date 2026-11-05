@@ -7,6 +7,8 @@ from rehab.clinical_v8_rules import rows,text
 from rehab.assessment_rules import digest
 from rehab.protocol_api import version
 
+SOURCE_TYPES={'assessment':{'Rehab Assessment Task'},'order':{'Rehab Order'},'execution':{'Rehab Treatment Task','Rehab Clinical Record'},'document':{S.RECORD,'Rehab Clinical Record','Rehab Nursing Task'}}
+
 
 def setting(company):
     if not S._visible_link('Company',company):S.deny()
@@ -31,7 +33,7 @@ def tasks(doc):
         task=S.read(row);value=json.loads(task.content_json);evidence=None
         if value.get('reference'):
             evidence=S.V.quietly(lambda:S.evidence(value['reference'],doc.patient,doc.encounter_key,complete=False))
-        complete=bool(evidence and evidence['status'] in ('Completed','Submitted','Effective','Prepared'))
+        complete=bool(evidence and S.V.quietly(lambda:S.evidence(value['reference'],doc.patient,doc.encounter_key,complete=True)))
         if value['kind']=='order':complete=bool(evidence and evidence['status']=='Authorized' and frappe.db.get_value('Rehab Order',evidence['name'],'signature_verified'))
         result.append(dict(**S.public(task),definition=value,evidence=evidence,actual_status='Completed' if complete else 'Unverified' if value.get('reference') and not evidence else 'Pending',
             notice='状态来自关联原始业务；路径不能手工勾选为已做。'))
@@ -55,12 +57,18 @@ def admission(data):
     value=json.loads(template.content_json);checks=data.get('checks',[]);problems=[]
     if not setting(visit.company)['path_enabled']:problems.append('本机构尚未启用临床路径。')
     if template.status!='Published' or template.company!=visit.company:problems.append('模板未发布、已停用或不适用于本机构。')
+    if value.get('starts_on') and getdate(value['starts_on'])>getdate():problems.append('模板尚未到启用日期。')
+    if value.get('ends_on') and getdate(value['ends_on'])<getdate():problems.append('模板已超过适用日期。')
     if len(checks)!=len(value.get('admission_conditions',[])):problems.append('须逐项核对全部准入与排除条件。')
     else:
         for original,current in zip(value['admission_conditions'],checks):
             if current.get('condition')!=original['condition'] or current.get('confirmed') is not True or not current.get('finding','').strip():problems.append('准入条件未核实：'+original['condition'])
     references=[]
+    definitions={f'{i+1}:{j+1}':task for i,stage in enumerate(value.get('stages',[])) for j,task in enumerate(stage.get('tasks',[]))};seen=set()
     for item in data.get('references',[]):
+        task=definitions.get(item.get('task_key'))
+        if not task or item['task_key'] in seen or item['reference'].get('doctype') not in SOURCE_TYPES.get(task['kind'],set()):frappe.throw('引用须对应唯一阶段任务及其业务类型。')
+        seen.add(item['task_key'])
         reference=S.evidence(item['reference'],data['patient'],data['encounter'],False)
         references.append(dict(task_key=item['task_key'],reference=reference))
     return dict(ready=not problems,problems=problems,template=S.public(template),checks=checks,references=references,
@@ -125,7 +133,7 @@ def command(action,data,request):
         if doc.kind!='PathTask':S.deny()
         parent=S.read(doc.source_name,kind='Path')
         if parent.status not in ('Effective','In Progress'):frappe.throw('仅活动路径任务可以关联新的原始业务。')
-        content=json.loads(doc.content_json);expected={'assessment':{'Rehab Assessment Task'},'order':{'Rehab Order'},'execution':{'Rehab Treatment Task','Rehab Clinical Record'},'document':{S.RECORD,'Rehab Clinical Record','Rehab Nursing Task'}}[content['kind']]
+        content=json.loads(doc.content_json);expected=SOURCE_TYPES[content['kind']]
         if data['reference']['doctype'] not in expected:frappe.throw('证据类型与路径阶段任务不一致。')
         content['reference']=S.evidence(data['reference'],doc.patient,doc.encounter_key,False)
         S.edit(doc,data['expected_modified'],content,'Source Business Linked')
@@ -152,8 +160,12 @@ def command(action,data,request):
         S.review(doc,data['expected_modified'],data['decision'],data['note'])
         if data['decision']=='approve':
             value=json.loads(doc.content_json);refs=[]
+            definitions={f'{i+1}:{j+1}':item for i,stage in enumerate(value['template_snapshot']['stages']) for j,item in enumerate(stage['tasks'])}
             for old in value.get('previous_task_evidence',[]):
-                if old['actual_status']=='Completed':refs.append(dict(task_key=old['definition']['task_key'],reference=old['definition']['reference']))
+                definition=old['definition'];new=definitions.get(definition['task_key'])
+                if old['actual_status']=='Completed' and new and all(new.get(k)==definition.get(k) for k in ('title','kind','required')):
+                    S.evidence(definition['reference'],doc.patient,doc.encounter_key,True)
+                    refs.append(dict(task_key=definition['task_key'],reference=definition['reference']))
             create_tasks(doc,value['template_snapshot']['stages'],refs,value['starts_on'])
     elif action=='path_exit':
         if doc.kind!='Path' or doc.status not in ('Effective','In Progress'):frappe.throw('所选路径已退出或未生效。')

@@ -7,7 +7,7 @@ from rehab import clinical_v8_store as S
 from rehab import assessment_api as A
 from rehab import assessment_workbench_api as W
 from rehab.assessment_rules import snapshot_from_task,digest
-from rehab.clinical_v8_rules import assessment_answers,merge_answers,rows,text
+from rehab.clinical_v8_rules import assessment_answers,merge_answers,merge_fields,rows,text
 from rehab.protocol_api import version
 
 
@@ -171,6 +171,7 @@ def command(action,data,request):
     current=json.loads(doc.content_json);content=dict(data['content'])
     if data.get('native_modified')!=str(task.modified):frappe.throw('原任务已被更新，请逐项比较后再同步。',frappe.TimestampMismatchError)
     if action=='assessment_merge':
+        content=S.rule(merge_fields,data.get('base_content',{}),current,content,data['choices'])
         content['answers']=S.rule(merge_answers,data['base_answers'],current['answers'],content['answers'],data['choices'])
     allowed={'answers','conclusion','recommendations','problem','goal','review_on','observed_at','notes'}
     if set(content)-allowed:frappe.throw('评估草稿包含不可编辑字段。')
@@ -178,7 +179,7 @@ def command(action,data,request):
     editable=set(detail(task.name)['editable_items'])
     for before,after in zip(current['answers'],merged['answers']):
         if {k:before.get(k) for k in ('idx','state','score','reason')}!=after and after['idx'] not in editable:S.deny('不能代录其他岗位负责的题项。')
-        if after['idx'] in editable and before!=after:after.update(actor=frappe.session.user,recorded_at=str(now_datetime()))
+        if after['idx'] in editable and {k:before.get(k) for k in ('idx','state','score','reason')}!=after:after.update(actor=frappe.session.user,recorded_at=str(now_datetime()))
         elif before.get('actor'):after.update(actor=before['actor'],recorded_at=before.get('recorded_at'))
     owner=A._capabilities(task)['can_edit']
     if not owner and any(merged.get(k)!=current.get(k) for k in ('conclusion','recommendations','problem','goal','review_on','observed_at','notes')):S.deny('题项协作者不能代替主评估人填写结论。')

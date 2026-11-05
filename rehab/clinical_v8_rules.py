@@ -57,7 +57,8 @@ def assessment_answers(definition,values,complete=False):
 
 def merge_answers(base,server,local,choices):
     """Three-way comparison. Every simultaneous differing edit needs an explicit choice."""
-    b={r['idx']:r for r in base};s={r['idx']:r for r in server};l={r['idx']:r for r in local}
+    clean=lambda r:{k:r.get(k) for k in ('idx','state','score','reason')}
+    b={r['idx']:clean(r) for r in base};s={r['idx']:clean(r) for r in server};l={r['idx']:clean(r) for r in local}
     if set(b)!=set(s) or set(s)!=set(l):raise ValueError('冲突草稿不属于同一冻结题项版本。')
     result=[];conflicts=[]
     for idx in sorted(b):
@@ -69,6 +70,17 @@ def merge_answers(base,server,local,choices):
             value=s[idx] if choice=='server' else l[idx]
         result.append(dict(value))
     if conflicts:raise ValueError('请逐项选择冲突答案：'+','.join(map(str,conflicts)))
+    return result
+
+
+def merge_fields(base,server,local,choices):
+    result=dict(local)
+    for key in ('conclusion','recommendations','problem','goal','review_on','observed_at','notes'):
+        b,s,l=base.get(key,''),server.get(key,''),local.get(key,'')
+        if l==b:result[key]=s
+        elif s==b or s==l:result[key]=l
+        elif choices.get(key) in ('server','local'):result[key]=s if choices[key]=='server' else l
+        else:raise ValueError('请明确选择冲突字段：'+key)
     return result
 
 

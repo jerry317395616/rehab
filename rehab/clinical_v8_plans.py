@@ -40,7 +40,7 @@ def baseline(reference,patient,encounter):
 
 def normalize_goal(value,patient,encounter,episode,complete=False):
     value=dict(value)
-    if set(value)-{'title','goal_type','parent','description','baseline','method','due_on','responsible','baseline_observation','target','evaluation'}:frappe.throw('目标包含不可编辑字段。')
+    if set(value)-{'title','goal_type','parent','description','baseline','method','due_on','responsible','baseline_observation','target'}:frappe.throw('目标包含不可编辑字段。')
     value['title']=S.rule(text,value.get('title',''),'目标名称',True,160)
     if value.get('goal_type') not in ('Short Term','Long Term'):frappe.throw('请选择短期或长期目标。')
     for key,label in [('description','目标描述'),('method','评价方式'),('baseline_observation','基线表现'),('target','经临床确认的目标表现')]:value[key]=S.rule(text,value.get(key,''),label,complete,4000)
@@ -111,7 +111,7 @@ def preview(action,data):
         tasks=[]
         if doc.patient:
             archive=S.V.archive(doc.patient,doc.encounter_key,doc.patient_episode or None,tab='orders')
-            tasks=archive.get('tasks',archive.get('sections',{}).get('treatments',{}))
+            tasks=archive.get('treatments',{})
         return dict(original=S.public(doc),proposed=data.get('content'),tasks=tasks,
             notice='调整仅生成新版本与待处理清单，已执行记录、原医嘱及原排程不被重写。',token=digest([doc.name,str(doc.modified),data.get('content'),tasks]))
     if action=='templates':
@@ -170,9 +170,20 @@ def command(action,data,request):
             if template.kind!='PlanTemplate' or template.status!='Published' or template.company!=visit.company:frappe.throw('只能引用本机构已发布的适用方案模板。')
             value=dict(json.loads(template.content_json),source_template=template.name,source_template_digest=template.content_digest)
         else:value=data['content']
+        value=dict(value)
+        if kind=='Plan':
+            previous_value=json.loads(doc.content_json) if doc else {}
+            if previous_value.get('source_template'):
+                value['source_template']=previous_value['source_template'];value['source_template_digest']=previous_value['source_template_digest']
+            if value.get('source_template'):
+                template=S.read(value['source_template'],kind='PlanTemplate')
+                if template.company!=visit.company or template.content_digest!=value.get('source_template_digest') or (not doc and template.status!='Published'):frappe.throw('来源模板未发布、机构不匹配或版本不一致。')
         value=normalize_goal(value,patient,encounter,episode,True) if kind=='Goal' else normalize_plan(value,patient,encounter,episode,False)
         if doc:
             if doc.kind!=kind or doc.author!=frappe.session.user:S.deny()
+            if kind=='Goal':
+                old=json.loads(doc.content_json)
+                if old.get('evaluation'):value['evaluation']=old['evaluation']
             # Derived evidence is recomputed from original reports, never accepted from a client.
             S.edit(doc,data['expected_modified'],value)
         else:doc=S.create(kind,value['title'],value,visit.company,patient,encounter,episode,previous=data.get('previous'),responsible=value.get('responsible') or value.get('physician',''))
@@ -193,7 +204,8 @@ def command(action,data,request):
         S.rule(text,value.get('observation',''),'实际评价发现')
         if value['outcome']!='Achieved':S.rule(text,value.get('reason',''),'未达成原因')
         S.rule(text,value.get('recommendations',''),'后续建议')
-        if get_datetime(value.get('observed_at'))>now_datetime():frappe.throw('评价时间不能晚于当前医院时间。')
+        S.rule(text,value.get('observed_at',''),'实际评价时间')
+        if get_datetime(value['observed_at'])>now_datetime():frappe.throw('评价时间不能晚于当前医院时间。')
         value['evidence']=S.evidence(value['evidence'],patient,encounter)
         content=json.loads(doc.content_json);content['evaluation']=dict(value,actor=frappe.session.user)
         S.edit(doc,data['expected_modified'],content,'Goal Evaluated')

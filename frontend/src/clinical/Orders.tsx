@@ -200,6 +200,11 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                   )}
                   <Space wrap className="clinical-gap">
                     {current.can_edit && (
+                      <Button danger onClick={() => open('cancel')}>
+                        撤销本次开立草稿
+                      </Button>
+                    )}
+                    {current.can_edit && (
                       <>
                         <Button
                           onClick={() => {
@@ -242,6 +247,20 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                     ]}
                   />
                   <Space wrap className="clinical-gap">
+                    {current.can_edit && draft.status === 'Returned' && (
+                      <Button
+                        onClick={async () => {
+                          const r = await c.perform('order_revise', {
+                            name: draft.name,
+                            expected_modified: draft.modified,
+                          });
+                          show(r.name);
+                          list.reload();
+                        }}
+                      >
+                        补充后建立新版本
+                      </Button>
+                    )}
                     {current.can_review && (
                       <Button type="primary" onClick={reviewOrder}>
                         本人临床确认或退回
@@ -302,6 +321,21 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
               </Typography.Paragraph>
               <Notice warning title={current.execution_gate.notice} />
               <Space wrap>
+                {current.status === 'Draft' && current.can_cancel && (
+                  <Button
+                    onClick={async () => {
+                      const r = await c.perform('order_edit_original', {
+                        name: current.name,
+                        expected_modified: current.modified,
+                        episode: ctx.episode,
+                      });
+                      show(r.name);
+                      list.reload();
+                    }}
+                  >
+                    编辑原始未提交草稿
+                  </Button>
+                )}
                 {current.can_review && (
                   <Button type="primary" onClick={reviewOrder}>
                     临床确认与退回
@@ -471,8 +505,8 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                     result = await c.perform('order_stop', { ...data, token: check.token });
                   } else if (pane === 'cancel')
                     result = await c.perform('order_cancel', {
-                      name: current.name,
-                      expected_modified: current.modified,
+                      name: draft?.name || current.name,
+                      expected_modified: draft?.modified || current.modified,
                       reason: values.reason,
                     });
                   else {

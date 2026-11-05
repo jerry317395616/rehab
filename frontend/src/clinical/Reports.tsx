@@ -1,5 +1,19 @@
 import { useLocation } from '@umijs/max';
-import { Alert, Card, Descriptions, Empty, Form, Select, Space, Tabs, Timeline, Typography } from 'antd';
+import {
+  Alert,
+  Card,
+  Checkbox,
+  Descriptions,
+  Empty,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Tabs,
+  Timeline,
+  Typography,
+} from 'antd';
 import { useState } from 'react';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import type { Row } from '../services/types';
@@ -31,10 +45,12 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
   const [view, setView] = useState('reports');
   const [search, setSearch] = useState('');
   const [stage, setStage] = useState('');
+  const [filters, setFilters] = useState<Row>({});
   const [page, setPage] = useState(1);
   const [chosen, setChosen] = useState<Row[]>([]);
   const [pane, setPane] = useState('');
   const [form] = Form.useForm();
+  const correctScores = Form.useWatch('correct_scores', form);
   const [comparison, setComparison] = useState<Row>();
   const [impact, setImpact] = useState<Row>();
   const [output, setOutput] = useState<Row>();
@@ -49,10 +65,11 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
           view,
           search,
           stage,
+          ...filters,
         },
         page,
       }),
-    [ctx.patient, ctx.encounter, ctx.episode, view, search, stage, page],
+    [ctx.patient, ctx.encounter, ctx.episode, view, search, stage, filters, page],
   );
   const source = useRemote(
     () => (selected ? C('detail', { menu: '02', name: selected }) : Promise.resolve(undefined)),
@@ -188,9 +205,11 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
                                   'conclusion',
                                   'recommendations',
                                   'reviewer',
+                                  'answers',
                                 ].map((k) => [k, current.content[k]]),
                               ),
                             );
+                            form.setFieldValue('correct_scores', !!current.content.answers);
                             setPane('change');
                           }}
                         >
@@ -347,6 +366,35 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
             }}
           >
             <Select
+              aria-label="报告量表"
+              allowClear
+              placeholder="全部量表"
+              options={ctx.options?.assessment_templates?.map((r: Row) => ({
+                value: r.name,
+                label: r.assessment_name || r.name,
+              }))}
+              onChange={(v) => {
+                setFilters({ ...filters, assessment_template: v });
+                setPage(1);
+              }}
+            />
+            <ClinicalDate
+              aria-label="报告日期起"
+              value={filters.starts_on}
+              onChange={(v) => {
+                setFilters({ ...filters, starts_on: v });
+                setPage(1);
+              }}
+            />
+            <ClinicalDate
+              aria-label="报告日期止"
+              value={filters.ends_on}
+              onChange={(v) => {
+                setFilters({ ...filters, ends_on: v });
+                setPage(1);
+              }}
+            />
+            <Select
               aria-label="报告评估阶段"
               allowClear
               placeholder="全部评估阶段"
@@ -447,6 +495,7 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
                           'recommendations',
                         ].map((k) => [k, data[k] || '']),
                       );
+                      if (data.correct_scores) editable.answers = data.answers;
                       result = await c.perform(
                         current?.kind === 'ReportChange' ? 'report_update_change' : 'report_request_change',
                         {
@@ -529,7 +578,55 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
                 <>
                   <TextAreaField name="conclusion" label="拟修订的专业结论" />
                   <TextAreaField name="recommendations" label="拟补充的后续建议" required={false} />
-                  <Notice title="本次文字补充保留原分数。原始评分更正需逐项核对冻结规则并独立复核，不能直接改写原件。" />
+                  <Form.Item name="correct_scores" valuePropName="checked">
+                    <Checkbox
+                      onChange={(e) => {
+                        if (e.target.checked && !form.getFieldValue('answers'))
+                          form.setFieldValue(
+                            'answers',
+                            task.responses.map((r: Row) => ({
+                              idx: r.idx,
+                              state: 'Answered',
+                              score: r.score,
+                              reason: '',
+                            })),
+                          );
+                      }}
+                    >
+                      申请逐项评分更正
+                    </Checkbox>
+                  </Form.Item>
+                  {correctScores &&
+                    original.definition.parameters.map((p: Row, i: number) => (
+                      <Card key={p.idx} size="small" title={`${p.idx}. ${p.parameter}`}>
+                        <Form.Item name={['answers', i, 'idx']} hidden>
+                          <Input />
+                        </Form.Item>
+                        <Form.Item name={['answers', i, 'state']} hidden>
+                          <Input />
+                        </Form.Item>
+                        <Form.Item
+                          name={['answers', i, 'score']}
+                          label="拟更正分值（原件保留）"
+                          rules={required}
+                        >
+                          {p.allowed_scores?.length ? (
+                            <Select
+                              options={p.allowed_scores.map((o: Row) => ({
+                                value: o.score,
+                                label: `${o.score} 分 · ${o.label}`,
+                              }))}
+                            />
+                          ) : (
+                            <InputNumber precision={0} min={p.minimum_score} max={p.maximum_score} />
+                          )}
+                        </Form.Item>
+                        <Form.Item name={['answers', i, 'reason']} label="逐项更正依据" rules={required}>
+                          <Input.TextArea />
+                        </Form.Item>
+                      </Card>
+                    ))}
+                  <Notice title="更正须符合原冻结计分规则并独立复核；通过后进入重新签署，原答案和原件持续保留。" />
                 </>
               )}
               {impact?.rows && <Impact rows={impact.rows} />}

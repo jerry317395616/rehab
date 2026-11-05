@@ -56,7 +56,7 @@ def validate_meeting(value,patient,encounter,company):
         S.staff(party['user'],patient,encounter,company)
         if party['user'] in users:frappe.throw('同一会议参会人不能重复。')
         users.add(party['user'])
-        if party['role'] not in S.V.live_roles(party['user']):S.deny('参会岗位必须是本人当前实际临床岗位。')
+        if party['role'] not in {'Rehab Physician','Rehab Clinical Reviewer','Rehab Therapist','Rehab Nurse','Rehab Manager'} or party['role'] not in S.V.live_roles(party['user']):S.deny('参会岗位必须是本人当前实际临床岗位。')
         S.rule(text,party.get('discipline',''),'参会专业',True,100)
         if party.get('expires_at') and get_datetime(party['expires_at'])<end:frappe.throw('跨科资料授权期限须覆盖会议结束时间。')
     if value['host'] not in users:frappe.throw('主持人须明确列入实际参会人员。')
@@ -69,7 +69,9 @@ def validate_meeting(value,patient,encounter,company):
 def preview(action,data):
     if action=='calendar':
         start,end=S.rule(interval,data['starts_at'],data['ends_at'])
-        names=frappe.get_all(S.RECORD,filters={'kind':'MDT','status':['in',['Scheduled','In Progress']]},pluck='name',limit_page_length=1001);values=[]
+        criteria={'kind':'MDT','status':['in',['Scheduled','In Progress']]}
+        if data.get('company'):criteria['company']=S.V.ident(data['company'])
+        names=frappe.get_all(S.RECORD,filters=criteria,pluck='name',limit_page_length=1001);values=[]
         if len(names)>1000:frappe.throw('请按机构限定会议查询。')
         for name in names:
             doc=S.V.quietly(lambda:S.read(name))
