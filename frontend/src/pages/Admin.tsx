@@ -1111,7 +1111,7 @@ function AdminContent() {
           </>
         ) : (
           <div onChangeCapture={() => setDirty(true)}>
-            <RecordForm kind={kind} form={form} disabled={!editable || busy || !!pending} options={options} />
+            <RecordForm kind={kind} form={form} disabled={!editable || busy || !!pending} options={options} onChange={() => setDirty(true)} />
           </div>
         )}
         {impact && (

@@ -1,5 +1,5 @@
 app_name = "rehab"
-app_title = "康复管理"
+app_title = "康复系统"
 app_publisher = "Rehabilitation Project"
 app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""

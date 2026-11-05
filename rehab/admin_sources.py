@@ -41,7 +41,7 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
     if search: or_filters = (or_filters or []) + [[dt,'name','like','%'+search+'%']]
     args=dict(filters=filters,or_filters=or_filters)
     rows=frappe.get_list(dt,fields=fields,order_by='modified desc, name asc',start=(page-1)*page_size,page_length=page_size,**args)
-    total=frappe.get_list(dt,fields=['count(name) as total'],**args)[0].total
+    total=frappe.get_list(dt,fields=[{'COUNT':'name','as':'total'}],**args)[0].total
     for row in rows:
         row['_source'] = dt
         if source == 'staff' and row.get('user_id'):
@@ -58,14 +58,14 @@ def record_list(module, kinds=None, search='', page=1, page_size=20, company=Non
     # Administration access is intentionally separate from clinical patient visibility.
     args=dict(filters=filters,or_filters=[['title','like','%'+search+'%'],['name','like','%'+search+'%']] if search else None)
     rows=frappe.get_all(RECORD,fields=['name','title','kind','status','company','department','assigned_to','reviewer','revision','created_by','modified','valid_from','valid_to'],order_by='modified desc, name asc',limit_start=(page-1)*page_size,limit_page_length=page_size,**args)
-    total=frappe.get_all(RECORD,fields=['count(name) as total'],**args)[0].total
+    total=frappe.get_all(RECORD,fields=[{'COUNT':'name','as':'total'}],**args)[0].total
     columns=[('name','记录编号'),('title','名称'),('kind','业务类型'),('status','状态'),('revision','版本'),('reviewer','审核人'),('modified','更新时间')]
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in columns],sources=[RECORD])
 
 def event_list(module, search='', page=1, page_size=20):
     args=dict(filters={'module_code':module},or_filters=[['record','like','%'+search+'%'],['actor','like','%'+search+'%'],['request_id','like','%'+search+'%']] if search else None)
     rows=frappe.get_all(EVENT,fields=['name','record','action','actor','request_id','creation','note'],order_by='creation desc, name desc',limit_start=(page-1)*page_size,limit_page_length=page_size,**args)
-    total=frappe.get_all(EVENT,fields=['count(name) as total'],**args)[0].total
+    total=frappe.get_all(EVENT,fields=[{'COUNT':'name','as':'total'}],**args)[0].total
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in [('name','事件号'),('record','管理对象'),('action','实际操作'),('actor','实际操作者'),('request_id','请求号'),('creation','发生时间'),('note','说明')]],sources=[EVENT])
 
 def native_detail(dt,name):

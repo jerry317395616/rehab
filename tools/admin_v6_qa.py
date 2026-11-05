@@ -21,6 +21,7 @@ try:
     from rehab import admin_api as a
     from rehab.admin_policy import RECORD,EVENT,COMMAND
     frappe.set_user(f['users']['admin']['user'])
+    frappe.local.session.data.csrf_token='qa-internal-call-only'
     assert a.bootstrap()['full_name']=='【演示】系统管理员';good('session bootstrap and staff display name')
     for m in ['01','02','03','04','05','06','07']:
         assert isinstance(a.list_records(m)['rows'],list);assert a.options(m);good('native source '+m)
