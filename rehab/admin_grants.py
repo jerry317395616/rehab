@@ -2,7 +2,7 @@
 import json
 import frappe
 from frappe.utils import get_datetime, now_datetime
-from rehab.admin_policy import RECORD, EVENT, canonical, controlled, digest
+from rehab.admin_policy import RECORD, EVENT, canonical, controlled, digest,identifier
 
 ALLOWS={'Company','Medical Department','Patient'}
 FIELDS=('user','allow','for_value','applicable_for','apply_to_all_doctypes')
@@ -26,7 +26,9 @@ def activate(record,data,user):
             if task.assigned_to!=user:frappe.throw('尚有任务未由代班本人接收，请先完成受控转派交接。')
     granted=[];seen=set()
     for item in scope:
+        if not isinstance(item,dict):frappe.throw('授权范围行格式无效。')
         allow=item.get('allow');value=item.get('for_value');applicable=item.get('applicable_for') or ''
+        identifier(allow,'授权类型');identifier(value,'授权记录');identifier(applicable,'适用业务',optional=True)
         if allow not in ALLOWS or not value:frappe.throw('授权仅支持明确的机构、科室或患者原生记录。')
         if applicable and not (applicable.startswith('Rehab ') or applicable in {'Patient','Therapy Plan','Therapy Session','Patient Encounter'}):frappe.throw('适用对象不属于康复业务。')
         if (allow,value,applicable) in seen:frappe.throw('授权范围存在重复行。')
@@ -81,7 +83,7 @@ def expire_current_session():
         revoke(doc)
         changed=True
         with controlled():
-            doc.status='Revoked';doc.save(ignore_permissions=True)
+            doc.status='Revoked';doc.revision=int(doc.revision or 0)+1;doc.save(ignore_permissions=True)
             frappe.get_doc(dict(doctype=EVENT,record=doc.name,module_code='02',kind=doc.kind,action='Expired',actor=user,request_id='expiry:'+str(now),before_json=canonical({'status':'Active'}),after_json=canonical({'status':'Revoked','expired_at':str(now)}),note='按原申请有效期自动收回，其他合法授权保留。')).insert(ignore_permissions=True)
     # Expiry must survive a denied read-only request or an unrelated later failure.
     if changed:frappe.db.commit()

@@ -272,3 +272,54 @@ a {
     height: calc(100vh - 56px) !important;
   }
 }
+
+.app-header {
+  position: sticky;
+  top: 0;
+}
+.app-header .mobile-menu-button {
+  display: none;
+}
+.mobile-records .ant-pagination {
+  justify-content: center;
+  margin: 18px 0 8px;
+}
+.mobile-record-card .ant-descriptions-item-label {
+  min-width: 72px;
+  color: #708397;
+}
+.mobile-record-card .ant-card-head-title {
+  min-width: 0;
+  white-space: normal;
+}
+@media (max-height: 850px) and (min-width: 768px) {
+  .rehab-admin .ant-pro-page-container-warp-page-header {
+    padding: 8px 24px 10px;
+  }
+  .rehab-admin .ant-page-header-content {
+    padding-top: 6px;
+  }
+  .rehab-admin .ant-page-header-heading-title {
+    font-size: 24px;
+  }
+  .list-card .ant-pro-table-list-toolbar-container {
+    padding-block: 8px;
+  }
+  .list-card .ant-table-pagination {
+    margin-block: 10px;
+  }
+  .rehab-admin .ant-pro-page-container-children-container {
+    padding-top: 14px !important;
+  }
+}
+@media (max-width: 767px) {
+  .app-header .mobile-menu-button {
+    display: inline-flex;
+  }
+  .app-header {
+    gap: 6px;
+  }
+  .mobile-records .ant-card {
+    border: 1px solid #e2e9f0;
+  }
+}

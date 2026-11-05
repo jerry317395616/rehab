@@ -1,12 +1,14 @@
 import frappe
 
-ROLES=('Rehab System Administrator','Rehab Security Reviewer','Rehab Operations Engineer','Rehab Business Approver')
+ROLES=('Rehab System Administrator','Rehab Security Reviewer','Rehab Operations Engineer','Rehab Business Approver','Rehab Security Responsible')
 
 def setup():
     for name in ROLES:
         if not frappe.db.exists('Role',name):frappe.get_doc(dict(doctype='Role',role_name=name,desk_access=1)).insert(ignore_permissions=True)
     for dt,fields in [('Rehab Admin Record',['module_code','kind','status']),('Rehab Admin Event',['record','creation']),('Rehab Admin Command',['actor','request_id'])]:
         if frappe.db.exists('DocType',dt):frappe.db.add_index(dt,fields,'rehab_admin_lookup')
+    if frappe.db.exists('DocType','Rehab Admin Record'):frappe.db.add_index('Rehab Admin Record',['company','module_code','modified'],'rehab_admin_company')
+    if frappe.db.exists('DocType','Rehab Admin Record'):frappe.db.add_index('Rehab Admin Record',['kind','assigned_to','company','status'],'rehab_admin_owner')
     # Only organizational metadata. No Patient, clinical signing, billing or HR
     # dossier permission is granted to a technical management role.
     from frappe.permissions import add_permission

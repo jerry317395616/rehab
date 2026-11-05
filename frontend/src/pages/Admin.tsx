@@ -10,6 +10,7 @@ import {
   HomeOutlined,
   InfoCircleOutlined,
   LogoutOutlined,
+  MenuOutlined,
   PlusOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
@@ -49,7 +50,8 @@ import {
   Typography,
   Upload,
 } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import MobileRecords from '../components/MobileRecords';
 import RecordForm, { formValues, serializeForm } from '../components/RecordForm';
 import StructuredField from '../components/StructuredField';
 import { ApiError, api, command, newRequestID, uploadEvidence } from '../services/api';
@@ -139,15 +141,43 @@ function Label({ value }: { value: any }) {
 
 function AdminContent() {
   const { message, modal } = App.useApp();
-  const { initialState } = useModel('@@initialState');
+  const { initialState, setInitialState } = useModel('@@initialState');
   const params = useParams();
   const location = useLocation();
   const module = (params.menu || '01') as Section;
   const menu = catalog.find((x) => x.module === module);
+  const canOpenModule = !!initialState?.capabilities.modules.includes(module);
+  const limitedSecurity =
+    module === '06' &&
+    !!initialState?.roles.some((r) =>
+      ['Rehab Security Responsible', 'Rehab Operations Engineer'].includes(r),
+    ) &&
+    !initialState?.roles.some((r) =>
+      ['System Manager', 'Rehab System Administrator', 'Rehab Security Reviewer'].includes(r),
+    );
+  const firstModule = initialState?.roles.includes('Rehab Operations Engineer')
+    ? '07'
+    : initialState?.capabilities.modules[0];
+  useEffect(() => {
+    if (module === '01' && !canOpenModule && firstModule) history.replace(`/12/${firstModule}`);
+  }, [module, canOpenModule, firstModule]);
+
   const [collapsed, setCollapsed] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width:767px)').matches);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width:767px)');
+    const update = (event: MediaQueryListEvent) => setIsMobile(event.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const [mode, setMode] = useState('native');
   const [recordKinds, setRecordKinds] = useState<string[]>([]);
   const [source, setSource] = useState(sourceOptions[module]?.[0]?.value || 'staff');
+  const sourceForModule = sourceOptions[module]?.some((x) => x.value === source)
+    ? source
+    : sourceOptions[module]?.[0]?.value;
+  const [accessDenied, setAccessDenied] = useState(false);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [company, setCompany] = useState<string>();
@@ -189,13 +219,62 @@ function AdminContent() {
     const saved = recoveredRequest(initialState?.user || '');
     if (saved) setPending(saved);
   }, [initialState?.user]);
+  useEffect(() => {
+    const update = (event: Event) => {
+      const next = (event as CustomEvent).detail;
+      if (next?.user) setInitialState(next);
+      setDrawer(false);
+      setSelected(undefined);
+      setNative(undefined);
+      setAudit(undefined);
+      setImpact(undefined);
+      setMatrix(undefined);
+      setDirty(false);
+      form.resetFields();
+      setAccessDenied(true);
+    };
+    window.addEventListener('rehab-authority-changed', update);
+    return () => window.removeEventListener('rehab-authority-changed', update);
+  }, [form, setInitialState]);
   const currentState = menu?.states.find((s) => s.id === view);
   const canEdit = !!initialState?.capabilities?.write || !!initialState?.capabilities?.approve;
+  const canCreate = !!initialState?.capabilities?.create_kinds?.length;
   const editable = !!forms[kind] && !native && (!selected || selected.can_edit === true);
+
+  const loadRows = useCallback(
+    async (p: Row) => {
+      const current = ++listSeq.current;
+      try {
+        const result = await api<PageResult>('list_records', {
+          module,
+          mode,
+          source: sourceForModule,
+          kinds: mode === 'records' ? recordKinds : undefined,
+          search: p.query ?? query,
+          page: p.current || 1,
+          page_size: p.pageSize || 20,
+          company,
+          department,
+          status,
+        });
+        if (current === listSeq.current) {
+          setSchema(result.columns);
+          setTotal(result.total);
+          setNotice(result.notice || '');
+          setError('');
+        }
+        return { data: result.rows, total: result.total, success: true };
+      } catch (e) {
+        if (current === listSeq.current) setError((e as Error).message);
+        return { data: [], total: 0, success: false };
+      }
+    },
+    [module, mode, sourceForModule, query, company, department, status, recordKinds],
+  );
 
   useEffect(() => {
     setSource(sourceOptions[module]?.[0]?.value || 'staff');
-    setMode('native');
+    setMode(limitedSecurity ? 'records' : 'native');
     setRecordKinds([]);
     listSeq.current++;
     setSearch('');
@@ -213,6 +292,7 @@ function AdminContent() {
     setMatrix(undefined);
     detailSeq.current++;
     const n = ++seq.current;
+    if (!canOpenModule) return;
     api<Row>('options', { module })
       .then((o) => {
         if (n === seq.current) setOptions(o);
@@ -220,7 +300,7 @@ function AdminContent() {
       .catch((e) => {
         if (n === seq.current) setError(e.message);
       });
-  }, [module]);
+  }, [module, canOpenModule, limitedSecurity]);
   useEffect(() => {
     const listener = (event: BeforeUnloadEvent) => {
       if (dirty || pending) {
@@ -316,7 +396,7 @@ function AdminContent() {
       const value = await api<Row>('detail', {
         module,
         name: row.name,
-        ...(mode === 'native' ? { source } : {}),
+        ...(mode === 'native' ? { source: sourceForModule } : {}),
       });
       if (n !== detailSeq.current) return;
       setSelected(value.native ? undefined : value);
@@ -526,6 +606,29 @@ function AdminContent() {
     return (
       <Result status="404" title="功能不存在" extra={<Button href="/rehab/12/01">返回系统管理</Button>} />
     );
+  if (accessDenied)
+    return (
+      <Result
+        status="403"
+        title="当前操作权限已变化"
+        subTitle="已停止显示原记录。请按当前岗位和机构范围重新查询。"
+        extra={
+          <Space>
+            <Button
+              type="primary"
+              onClick={() => {
+                setCompany(undefined);
+                setDepartment(undefined);
+                setAccessDenied(false);
+              }}
+            >
+              重新查询
+            </Button>
+            <Button href="/desk">返回桌面</Button>
+          </Space>
+        }
+      />
+    );
   if (!initialState?.capabilities?.read || !initialState.capabilities.modules?.includes(module))
     return (
       <Result
@@ -546,6 +649,13 @@ function AdminContent() {
   return (
     <div className="rehab-admin">
       <header className="app-header">
+        <Button
+          className="mobile-menu-button"
+          type="text"
+          icon={<MenuOutlined />}
+          aria-label="打开功能菜单"
+          onClick={() => setMobileMenu(true)}
+        />
         <div className="app-brand">
           <span className="brand-cross">✚</span>
           <strong>康复诊疗平台</strong>
@@ -889,6 +999,39 @@ function AdminContent() {
                   subTitle="使用 Frappe 现有登录、账号策略和会话。身份绑定冲突须先核实原人员关联，不覆盖旧身份。"
                   extra={<Button href="/login?redirect-to=%2Frehab%2F12%2F01">前往医院登录</Button>}
                 />
+              ) : isMobile ? (
+                <>
+                  <Space wrap style={{ marginBottom: 14 }}>
+                    <Select
+                      style={{ minWidth: 150 }}
+                      value={source}
+                      options={sourceOptions[module]}
+                      onChange={setSource}
+                    />
+                    {canCreate && (
+                      <Dropdown menu={{ items: createItems }}>
+                        <Button type="primary" icon={<PlusOutlined />}>
+                          新增
+                        </Button>
+                      </Dropdown>
+                    )}
+                  </Space>
+                  <MobileRecords
+                    key={JSON.stringify([
+                      module,
+                      mode,
+                      source,
+                      query,
+                      company,
+                      department,
+                      status,
+                      recordKinds,
+                    ])}
+                    load={loadRows}
+                    columns={schema}
+                    onOpen={openRecord}
+                  />
+                </>
               ) : (
                 <ProTable<Row>
                   actionRef={actionRef}
@@ -896,34 +1039,17 @@ function AdminContent() {
                   columns={columns}
                   search={false}
                   options={{ density: true, reload: true, setting: true }}
-                  params={{ module, mode, source, query, company, department, status, recordKinds }}
-                  request={async (p) => {
-                    const current = ++listSeq.current;
-                    try {
-                      const result = await api<PageResult>('list_records', {
-                        module,
-                        mode,
-                        source,
-                        kinds: mode === 'records' ? recordKinds : undefined,
-                        search: p.query,
-                        page: p.current || 1,
-                        page_size: p.pageSize || 20,
-                        company,
-                        department,
-                        status,
-                      });
-                      if (current === listSeq.current) {
-                        setSchema(result.columns);
-                        setTotal(result.total);
-                        setNotice(result.notice || '');
-                        setError('');
-                      }
-                      return { data: result.rows, total: result.total, success: true };
-                    } catch (e) {
-                      setError((e as Error).message);
-                      return { data: [], total: 0, success: false };
-                    }
+                  params={{
+                    module,
+                    mode,
+                    source: sourceForModule,
+                    query,
+                    company,
+                    department,
+                    status,
+                    recordKinds,
                   }}
+                  request={loadRows}
                   headerTitle={
                     <Space>
                       {mode === 'native'
@@ -944,7 +1070,7 @@ function AdminContent() {
                         onChange={setSource}
                       />
                     ),
-                    canEdit && (
+                    canCreate && (
                       <Dropdown key="create" menu={{ items: createItems }}>
                         <Button type="primary" icon={<PlusOutlined />}>
                           新增管理记录
@@ -952,7 +1078,14 @@ function AdminContent() {
                       </Dropdown>
                     ),
                   ]}
-                  scroll={{ x: 900 }}
+                  scroll={{
+                    x: 900,
+                    y: isMobile
+                      ? undefined
+                      : window.innerHeight <= 850
+                        ? 'calc(100vh - 580px)'
+                        : 'calc(100vh - 640px)',
+                  }}
                   pagination={{
                     defaultPageSize: 20,
                     showSizeChanger: true,
@@ -986,7 +1119,7 @@ function AdminContent() {
             <Button onClick={() => actionRef.current?.reload()} icon={<ReloadOutlined />}>
               刷新
             </Button>
-            {canEdit && (
+            {canCreate && (
               <Dropdown menu={{ items: createItems }}>
                 <Button type="primary" icon={<PlusOutlined />}>
                   新增 / 变更
@@ -996,6 +1129,35 @@ function AdminContent() {
           </Space>
         </footer>
       </ProLayout>
+      <Drawer
+        title="康复系统"
+        open={mobileMenu}
+        onClose={() => setMobileMenu(false)}
+        placement="left"
+        width={280}
+        footer={<Typography.Text>当前工作人员：{initialState.full_name}</Typography.Text>}
+      >
+        <Typography.Paragraph type="secondary">系统管理</Typography.Paragraph>
+        <Space direction="vertical" style={{ width: '100%' }}>
+          {catalog
+            .filter((m) => initialState.capabilities.modules.includes(m.module))
+            .map((m) => (
+              <Button
+                block
+                type={module === m.module ? 'primary' : 'text'}
+                style={{ textAlign: 'left', height: 44 }}
+                icon={icons[catalog.findIndex((x) => x.module === m.module)]}
+                key={m.module}
+                onClick={() => {
+                  setMobileMenu(false);
+                  route(`/12/${m.module}`);
+                }}
+              >
+                {m.title}
+              </Button>
+            ))}
+        </Space>
+      </Drawer>
       <Drawer
         title={
           <Space>
@@ -1272,6 +1434,7 @@ function AdminContent() {
               form={form}
               disabled={!editable || busy || !!pending}
               options={options}
+              labels={selected?.lookup_labels}
               onChange={() => setDirty(true)}
             />
           </div>
@@ -1419,8 +1582,28 @@ function AdminContent() {
                 )
                 .map(([key, value]) => ({
                   key,
-                  label: key,
-                  children: typeof value === 'object' ? JSON.stringify(value) : String(value),
+                  label:
+                    (
+                      {
+                        simulation_passed: '模拟结论',
+                        activation: '生效回执',
+                        feedback: '实施反馈',
+                        verification: '独立复核',
+                        plan_approvals: '发布计划审批',
+                        assignments: '岗位分配',
+                      } as Row
+                    )[key] || '核对结果',
+                  children:
+                    typeof value === 'object'
+                      ? (value as Row)?.notice ||
+                        JSON.stringify(value, (field, entry) =>
+                          ['runtime', 'permissions_digest'].includes(field) ? undefined : entry,
+                        )
+                      : value === true
+                        ? '通过'
+                        : value === false
+                          ? '未通过'
+                          : String(value),
                 }))}
             />
           </Card>
@@ -1490,6 +1673,15 @@ function AdminContent() {
           >
             <Input.TextArea rows={3} maxLength={2000} />
           </Form.Item>
+          {decision === 'feedback' && kind === 'security_check' && (
+            <Form.Item
+              name="report_date"
+              label="正式报告日期"
+              rules={[{ required: true, message: '请填写实际正式报告日期' }]}
+            >
+              <Input type="date" />
+            </Form.Item>
+          )}
           {['feedback', 'verify'].includes(decision || '') && (
             <Form.Item
               name="evidence_reference"

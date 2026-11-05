@@ -25,6 +25,7 @@ try:
       'doctor':('临床审核医师',['Rehab Clinical Reviewer','Rehab Physician','Rehab Manager']),
       'security':('安全复核员',['Rehab Security Reviewer','Rehab Manager']),
       'ordinary':('康复治疗师',['Rehab Therapist']),
+      'responsible':('整改责任人',['Rehab Security Responsible']),
     }
     for key,(label,roles) in cases.items():
         email=f'qa_v6_admin_20261105_{key}@example.invalid'
@@ -40,5 +41,5 @@ try:
     fixture['company']=frappe.db.get_value('Company',{},'name')
     fixture['department']=frappe.db.get_value('Medical Department',{},'name')
     os.umask(0o077);path.write_text(json.dumps(fixture,ensure_ascii=False));path.chmod(0o600)
-    frappe.db.commit();frappe.clear_cache();print('V6_ADMIN_QA_MODELS_AND_5_SCOPED_TEST_ACCOUNTS_READY')
+    frappe.db.commit();frappe.clear_cache();print('V6_ADMIN_QA_MODELS_AND_6_SCOPED_TEST_ACCOUNTS_READY')
 finally:frappe.db.rollback();frappe.destroy()

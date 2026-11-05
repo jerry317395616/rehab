@@ -14,6 +14,7 @@ const labels: Record<string, string> = {
   for_value: '原生记录编号',
   applicable_for: '适用业务类型',
   duration: '时长（分钟）',
+  if_owner: '仅本人创建',
   code: '编码',
   label: '名称',
   system: '来源系统',
@@ -46,7 +47,7 @@ const labels: Record<string, string> = {
 const columnsByKey: Record<string, string[]> = {
   rows: ['system', 'code', 'label', 'duration'],
   grant_scope: ['allow', 'for_value', 'applicable_for'],
-  matrix: ['doctype', 'read', 'write', 'create', 'print', 'export'],
+  matrix: ['doctype', 'read', 'write', 'create', 'print', 'export', 'if_owner'],
   members: ['therapist', 'public_alias', 'valid_from', 'valid_to'],
   tasks: ['task', 'scope'],
   checks: ['name', 'passed', 'evidence'],
@@ -64,6 +65,7 @@ const columnsByKey: Record<string, string[]> = {
   ],
 };
 const boolKeys = new Set([
+  'if_owner',
   'read',
   'write',
   'create',

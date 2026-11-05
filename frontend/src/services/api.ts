@@ -13,6 +13,28 @@ function csrf() {
   return document.querySelector<HTMLMetaElement>('meta[name="frappe-csrf-token"]')?.content || '';
 }
 
+async function recheckSession(status: number, method: string) {
+  if (method === 'bootstrap' || ![400, 403].includes(status)) return;
+  try {
+    const probe = await fetch('/api/method/rehab.admin_api.bootstrap', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    });
+    if (probe.status === 401) {
+      window.location.assign(
+        `/login?redirect-to=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+      );
+      return;
+    }
+    if (status === 403) {
+      const body = await probe.json().catch(() => ({}));
+      window.dispatchEvent(new CustomEvent('rehab-authority-changed', { detail: body.message }));
+    }
+  } catch {
+    /* the original error and pending request remain authoritative */
+  }
+}
+
 export async function api<T>(method: string, args: Row = {}, write = false): Promise<T> {
   const url = new URL(`/api/method/rehab.admin_api.${method}`, window.location.origin);
   if (!write)
@@ -41,6 +63,7 @@ export async function api<T>(method: string, args: Row = {}, write = false): Pro
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok || body.exc) {
+    await recheckSession(response.status, method);
     let message = response.status === 403 ? '当前账号没有此操作权限。' : '操作未完成，请核对信息后重试。';
     try {
       const errors = JSON.parse(body._server_messages || '[]');
@@ -80,6 +103,7 @@ export async function uploadEvidence(file: File, args: Row): Promise<Receipt> {
   }
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
+    await recheckSession(response.status, 'upload');
     let message = '附件未保存，请核对当前版本和PDF文件。';
     try {
       message = JSON.parse(JSON.parse(result._server_messages)[0]).message.replace(/<[^>]+>/g, '');

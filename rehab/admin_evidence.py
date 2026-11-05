@@ -3,7 +3,7 @@ import hashlib
 import json
 import uuid
 import frappe
-from rehab.admin_policy import RECORD,COMMAND,canonical,digest,controlled,_writing
+from rehab.admin_policy import RECORD,COMMAND,canonical,digest,controlled,_writing,identifier
 from rehab.screening_api import atomic
 
 @frappe.whitelist(methods=['POST'])
@@ -11,6 +11,8 @@ from rehab.screening_api import atomic
 def upload(module,name,expected_version,request_id):
     from rehab.admin_api import authority,project,save_doc,append_event,parsed
     actor=authority(module,True)
+    try:identifier(name)
+    except ValueError as error:frappe.throw(str(error))
     doc=frappe.get_doc(RECORD,name,for_update=True)
     if doc.module_code!=module:frappe.throw('附件与当前业务不一致。',frappe.PermissionError)
     authority(module,True,doc.company)
@@ -42,6 +44,8 @@ def upload(module,name,expected_version,request_id):
 @frappe.whitelist(methods=['GET'])
 def download(name,file):
     from rehab.admin_api import project,parsed
+    try:identifier(name);identifier(file,'附件编号')
+    except ValueError as error:frappe.throw(str(error))
     doc=frappe.get_doc(RECORD,name);project(doc)
     attachments=parsed(doc.result_json,{}).get('attachments') or []
     if file not in {a['name'] for a in attachments}:frappe.throw('此文件不属于所选管理记录。',frappe.PermissionError)
@@ -65,6 +69,15 @@ def has_pdf(doc):
     return False
 
 class AdminFileMixin:
+    def before_insert(self):
+        if self.attached_to_doctype==RECORD and not _writing.get():frappe.throw('管理附件须通过当前对象的受控证据入口上传。',frappe.PermissionError)
+        if self.file_url and not _writing.get():
+            from urllib.parse import urlsplit,unquote
+            from posixpath import normpath
+            path=normpath(unquote(urlsplit(self.file_url).path))
+            if path.startswith('/private/files/'):
+                if frappe.db.exists('File',{'file_url':path,'attached_to_doctype':RECORD}):frappe.throw('管理证据不开放通用文件复制，请在原管理记录中按当前权限查看或下载。',frappe.PermissionError)
+        return super().before_insert()
     def validate(self):
         old=self.get_doc_before_save()
         if self.attached_to_doctype==RECORD or (old and old.attached_to_doctype==RECORD):
@@ -76,6 +89,7 @@ class AdminFileMixin:
 
 def file_permission(doc,ptype=None,user=None,permission_type=None,**kwargs):
     if doc.attached_to_doctype==RECORD:
+        if frappe.session.user=='Guest':return False
         mode=ptype or permission_type or 'read'
         if mode!='read' or (user and user!=frappe.session.user):return False
         from rehab.admin_api import project

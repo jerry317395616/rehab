@@ -1,7 +1,7 @@
 """Bounded, permission-aware projections of existing masters. Never return secrets."""
 import json
 import frappe
-from frappe.utils import cint
+from frappe.utils import cint,today
 from rehab.admin_policy import RECORD, EVENT
 
 SOURCES = {
@@ -37,6 +37,23 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
     filters = {}; meta = frappe.get_meta(dt)
     for key,value in [('company',company),('department',department),('status',status)]:
         if value and meta.has_field(key): filters[key] = value
+    if source=='staff' and company and not meta.has_field('company'):
+        # A company filter must not quietly disappear on global practitioner
+        # masters. Use real HR or Rehab-team associations, never guessed labels.
+        if meta.has_field('employee') and frappe.has_permission('Employee','read'):
+            employees=frappe.get_list('Employee',filters={'company':company},fields=['name'],page_length=1001)
+            if len(employees)>1000:frappe.throw('该机构人事关联超过核对范围，请先按院内组织范围细化关联。')
+            filters['employee']=['in',[r.name for r in employees] or ['__no_staff_mapping__']]
+        elif meta.has_field('user_id') and frappe.has_permission('Rehab Therapy Team','read'):
+            team_filters={'company':company,'enabled':1}
+            if department:team_filters['department']=department
+            teams=frappe.get_list('Rehab Therapy Team',filters=team_filters,fields=['name'],page_length=201)
+            if len(teams)>200:frappe.throw('请先选择具体科室后查询人员。')
+            members=frappe.get_all('Rehab Therapy Team Member',filters={'parent':['in',[t.name for t in teams] or ['__no_team__']],'valid_from':['<=',today()]},or_filters=[['valid_to','is','not set'],['valid_to','>=',today()]],fields=['therapist'],limit_page_length=1001)
+            if len(members)>1000:frappe.throw('请进一步缩小治疗组范围后查询。')
+            filters['user_id']=['in',list({r.therapist for r in members}) or ['__no_staff_mapping__']]
+        else:
+            filters['name']='__no_staff_mapping__'
     or_filters = [[dt,key,'like','%'+search+'%'] for key,_ in columns if meta.get_field(key) and meta.get_field(key).fieldtype in {'Data','Small Text','Link'}] if search else None
     if search: or_filters = (or_filters or []) + [[dt,'name','like','%'+search+'%']]
     args=dict(filters=filters,or_filters=or_filters)
@@ -50,24 +67,39 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
             row['account_name']=user.full_name if user else '未绑定';row['account_enabled']=bool(user and user.enabled)
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in columns],sources=[dt],notice=None)
 
-def record_list(module, kinds=None, search='', page=1, page_size=20, company=None, status=None, reviewer=None):
-    filters={'module_code':module}
-    if kinds:filters['kind']=['in',kinds]
-    if company:filters['company']=company
-    if status:filters['status']=status
-    if reviewer:filters['reviewer']=reviewer
-    # Administration access is intentionally separate from clinical patient visibility.
-    args=dict(filters=filters,or_filters=[['title','like','%'+search+'%'],['name','like','%'+search+'%']] if search else None)
-    rows=frappe.get_all(RECORD,fields=['name','title','kind','status','company','department','assigned_to','reviewer','revision','created_by','modified','valid_from','valid_to'],order_by='modified desc, name asc',limit_start=(page-1)*page_size,limit_page_length=page_size,**args)
-    total=frappe.get_all(RECORD,fields=[{'COUNT':'name','as':'total'}],**args)[0].total
+def company_scope(company=None,allow_global=False,alias='r'):
+    companies=frappe.get_list('Company',filters={'name':company} if company else {},fields=['name'],page_length=501)
+    if len(companies)>500:frappe.throw('请先选择具体机构后查询管理记录。')
+    values=[row.name for row in companies]
+    clause=alias+'.company in ('+','.join(['%s']*len(values))+')' if values else '1=0'
+    if allow_global and not company:clause='('+clause+" or coalesce("+alias+".company,'')='')"
+    return clause,values
+
+def record_list(module, kinds=None, search='', page=1, page_size=20, company=None, status=None, reviewer=None,allow_global=False,assignee=None):
+    scope,scope_values=company_scope(company,allow_global)
+    clauses=['r.module_code=%s',scope];values=[module,*scope_values]
+    if kinds:clauses.append('r.kind in ('+','.join(['%s']*len(kinds))+')');values.extend(kinds)
+    if status:clauses.append('r.status=%s');values.append(status)
+    if reviewer:clauses.append('r.reviewer=%s');values.append(reviewer)
+    if assignee:clauses.append('r.assigned_to=%s');values.append(assignee)
+    if search:clauses.append('(r.title like %s or r.name like %s)');values.extend(['%'+search+'%']*2)
+    where=' and '.join(clauses)
+    fields=['name','title','kind','status','company','department','assigned_to','reviewer','revision','created_by','modified','valid_from','valid_to']
+    rows=frappe.db.sql('select '+','.join('r.'+f for f in fields)+' from `tabRehab Admin Record` r where '+where+' order by r.modified desc,r.name asc limit %s offset %s',tuple(values+[page_size,(page-1)*page_size]),as_dict=True)
+    total=frappe.db.sql('select count(*) from `tabRehab Admin Record` r where '+where,tuple(values))[0][0]
     for row in rows:display_users(row)
-    columns=[('name','记录编号'),('title','名称'),('kind','业务类型'),('status','状态'),('revision','版本'),('reviewer','审核人'),('modified','更新时间')]
+    columns=[('name','记录编号'),('title','名称'),('kind','业务类型'),('status','状态'),('revision','操作版本'),('reviewer','审核人'),('modified','更新时间')]
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in columns],sources=[RECORD])
 
-def event_list(module, search='', page=1, page_size=20):
-    args=dict(filters={'module_code':module},or_filters=[['record','like','%'+search+'%'],['actor','like','%'+search+'%'],['request_id','like','%'+search+'%']] if search else None)
-    rows=frappe.get_all(EVENT,fields=['name','record','action','actor','request_id','creation','note'],order_by='creation desc, name desc',limit_start=(page-1)*page_size,limit_page_length=page_size,**args)
-    total=frappe.get_all(EVENT,fields=[{'COUNT':'name','as':'total'}],**args)[0].total
+def event_list(module, search='', page=1, page_size=20,company=None,allow_global=False,assignee=None):
+    scope,scope_values=company_scope(company,allow_global)
+    clauses=['e.module_code=%s',scope];values=[module,*scope_values]
+    if assignee:clauses.append('r.assigned_to=%s');values.append(assignee)
+    if search:clauses.append('(e.record like %s or e.actor like %s or e.request_id like %s)');values.extend(['%'+search+'%']*3)
+    where=' and '.join(clauses)
+    source=' from `tabRehab Admin Event` e join `tabRehab Admin Record` r on r.name=e.record where '+where
+    rows=frappe.db.sql('select e.name,e.record,e.action,e.actor,e.request_id,e.creation,e.note'+source+' order by e.creation desc,e.name desc limit %s offset %s',tuple(values+[page_size,(page-1)*page_size]),as_dict=True)
+    total=frappe.db.sql('select count(*)'+source,tuple(values))[0][0]
     for row in rows:display_users(row)
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in [('name','事件号'),('record','管理对象'),('action','实际操作'),('actor','实际操作者'),('request_id','请求号'),('creation','发生时间'),('note','说明')]],sources=[EVENT])
 

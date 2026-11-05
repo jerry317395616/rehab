@@ -54,4 +54,14 @@ class AdminPolicyTests(unittest.TestCase):
     def test_digest_ignores_property_order(self):
         self.assertEqual(digest({'x':1,'y':2}),digest({'y':2,'x':1}))
 
+    def test_role_matrix_cannot_hide_true_permissions_in_strings_or_duplicates(self):
+        base={'title':'岗位','role_name':'岗位','scope':'本机构'}
+        with self.assertRaises(ValueError):validate_payload('role_profile',{**base,'matrix':[{'doctype':'Rehab Order','read':'false'}]})
+        with self.assertRaises(ValueError):validate_payload('role_profile',{**base,'matrix':[{'doctype':'Rehab Order','read':True},{'doctype':'Rehab Order','read':False}]})
+        validate_payload('role_profile',{**base,'matrix':[{'doctype':'Rehab Order','read':True},{'doctype':'Rehab Order','write':True,'if_owner':True}]})
+
+    def test_association_identifiers_cannot_be_database_filter_objects(self):
+        with self.assertRaisesRegex(ValueError,'staff'):
+            validate_payload('qualification',{'title':'资质','staff':{'email':['like','%']}})
+
 if __name__=='__main__':unittest.main()

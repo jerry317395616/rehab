@@ -190,10 +190,10 @@ export const forms: Record<string, Field[]> = {
     f('responsible', '检查负责人', 'select', true),
     f('scheduled_on', '计划检查日期', 'date', true),
     f('evidence_reference', '正式报告编号'),
-    f('report_date', '报告日期', 'date'),
     f('checks', '实际检查项目及结果', 'json'),
   ],
   security_issue: [
+    f('check_record', '已完成的安全检查编号', 'text', true),
     f('responsible', '整改责任人', 'select', true),
     f('scope', '问题范围与风险', 'textarea', true),
     f('severity', '风险级别', 'select', true, ['紧急', '高', '中', '低']),

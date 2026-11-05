@@ -11,6 +11,7 @@ COMMAND = 'Rehab Admin Command'
 TECH_ROLES = {'System Manager', 'Rehab System Administrator'}
 REVIEW_ROLES = {'Rehab Security Reviewer', 'Rehab Business Approver'}
 OPS_ROLES = {'Rehab Operations Engineer'}
+RESPONSIBLE_ROLES = {'Rehab Operations Engineer','Rehab Security Responsible'}
 CLINICAL_ROLES = {'Rehab Physician', 'Rehab Clinical Reviewer'}
 MODULES = {'01': '组织与人员', '02': '角色与权限', '03': '基础字典', '04': '流程与排程规则', '05': '接口与数据', '06': '安全与审计', '07': '运行维护'}
 KINDS = {
@@ -22,7 +23,7 @@ KINDS = {
     'incident': '07', 'inspection': '07', 'backup_policy': '07', 'restore_drill': '07', 'release': '07', 'knowledge': '07', 'handover': '07',
 }
 STATUSES = ('Draft', 'Pending Review', 'Approved', 'Returned', 'Active', 'In Progress', 'Pending Verification', 'Completed', 'Revoked')
-SAFE_ROLES = {'Rehab Manager', 'Rehab Physician', 'Rehab Clinical Reviewer', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Auditor', 'Rehab System Administrator', 'Rehab Security Reviewer', 'Rehab Operations Engineer', 'Rehab Business Approver'}
+SAFE_ROLES = {'Rehab Manager', 'Rehab Physician', 'Rehab Clinical Reviewer', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Auditor', 'Rehab System Administrator', 'Rehab Security Reviewer', 'Rehab Operations Engineer', 'Rehab Business Approver','Rehab Security Responsible'}
 SECRET = re.compile(r'(password|passwd|secret|token|private.?key|authorization|cookie|credential_value)', re.I)
 _writing = ContextVar('rehab_admin_writing', default=False)
 
@@ -37,6 +38,11 @@ def canonical(value):
 
 def digest(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+def identifier(value,label='关联编号',optional=False):
+    if optional and value in (None,''):return None
+    if not isinstance(value,str) or not value.strip() or len(value)>140 or any(ord(c)<32 for c in value):raise ValueError(label+'无效。')
+    return value
 
 def safe_payload(value):
     if not isinstance(value, dict): raise ValueError('表单内容必须为对象。')
@@ -56,13 +62,16 @@ def safe_payload(value):
     return value
 
 def required(data, *keys):
-    missing = [key for key in keys if data.get(key) is None or data.get(key) == '' or data.get(key) == []]
+    missing = [key for key in keys if data.get(key) is None or (isinstance(data.get(key),str) and not data[key].strip()) or (isinstance(data.get(key),(list,dict)) and not data[key])]
     if missing: raise ValueError('请完整填写必填项：' + '、'.join(missing))
 
 def validate_payload(kind, data):
     safe_payload(data)
     if kind not in KINDS: raise ValueError('不支持的管理业务类型。')
+    for key in ('company','department','staff','user','reviewer','responsible','business_approver','it_approver','therapy_type','target_doctype','target_name','check_record','copy_from'):
+        identifier(data.get(key),key,optional=True)
     required(data, 'title')
+    if not isinstance(data['title'],str) or len(data['title'])>140:raise ValueError('名称须为140字以内的文字。')
     if kind in {'qualification', 'staff_change', 'identity'}: required(data, 'staff')
     if kind == 'qualification':
         required(data, 'therapy_type', 'valid_from', 'valid_to', 'evidence_reference', 'reviewer')
@@ -84,9 +93,22 @@ def validate_payload(kind, data):
             raise ValueError('正式接口地址须使用HTTPS。')
     if kind == 'dictionary': required(data, 'target_doctype', 'code', 'label', 'authority')
     if kind == 'code_mapping': required(data, 'system', 'external_code', 'target_doctype', 'target_name', 'authority')
+    if kind in {'dictionary','code_mapping'} and data['target_doctype'] not in {'Therapy Type','Medical Department','Rehab Acupoint','Rehab Resource'}:raise ValueError('此类型不属于基础字典管理范围。')
+    if kind == 'role_profile':
+        required(data,'role_name','matrix','scope')
+        identifier(data['role_name'],'角色名称')
+        if not isinstance(data['matrix'],list) or len(data['matrix'])>500:raise ValueError('角色矩阵需包含1至500个业务对象。')
+        seen=set()
+        for row in data['matrix']:
+            if not isinstance(row,dict) or not isinstance(row.get('doctype'),str):raise ValueError('角色矩阵业务对象无效。')
+            for key in ('read','write','create','print','export','submit','cancel','delete','share','if_owner'):
+                if key in row and type(row[key]) is not bool:raise ValueError('权限各项须明确勾选，不能使用字符串代替权限结论。')
+            key=(row['doctype'],row.get('if_owner',False))
+            if key in seen:raise ValueError('同一业务对象和本人范围存在重复行，请合并后重新核对。')
+            seen.add(key)
     if kind == 'migration': required(data, 'source_system', 'scope', 'rollback_plan')
     if kind == 'security_check': required(data, 'scope', 'responsible', 'scheduled_on')
-    if kind == 'security_issue': required(data, 'responsible', 'scope', 'due_on', 'evidence_reference')
+    if kind == 'security_issue': required(data, 'responsible', 'scope', 'due_on', 'evidence_reference','check_record')
     if kind == 'release': required(data, 'app_version', 'window_start', 'window_end', 'rollback_plan', 'business_approver', 'it_approver')
     if kind == 'restore_drill': required(data, 'isolated_target', 'backup_reference', 'scope')
     return data

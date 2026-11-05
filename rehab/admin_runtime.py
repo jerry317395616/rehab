@@ -6,7 +6,7 @@ from frappe.utils import get_datetime, now_datetime, getdate
 
 def rules(company,department,domain,at):
     if not frappe.db.exists('DocType','Rehab Admin Record'):return []
-    rows=frappe.get_all('Rehab Admin Record',filters={'kind':'rule','company':company,'status':'Active'},fields=['name','department','data_json','valid_from','valid_to','revision'],limit_page_length=101)
+    rows=frappe.get_all('Rehab Admin Record',filters={'kind':'rule','company':company,'status':'Active'},or_filters=[['department','=',department],['department','is','not set']],fields=['name','department','data_json','valid_from','valid_to','revision'],limit_page_length=101)
     if len(rows)>100:frappe.throw('生效规则超过核对上限，请先核对规则系列。')
     result=[]
     for row in rows:

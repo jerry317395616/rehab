@@ -73,11 +73,15 @@ class PermissionPolicyTests(unittest.TestCase):
         with patch.dict(sys.modules, {"frappe": fake}):
             spec.loader.exec_module(self.permissions)
 
-    def test_guest_and_unrelated_system_manager_cannot_enter_app(self):
-        for user in ("Guest", "outsider"):
-            with self.subTest(user=user):
-                self.frappe.session.user = user
-                self.assertFalse(self.permissions.has_app_permission())
+    def test_guest_cannot_enter_app(self):
+        self.frappe.session.user = 'Guest'
+        self.assertFalse(self.permissions.has_app_permission())
+
+    def test_system_manager_enters_administration_without_clinical_powers(self):
+        self.frappe.session.user = 'outsider'
+        self.assertTrue(self.permissions.has_app_permission())
+        for action in ('read','write','create','submit','print','delete'):
+            self.assertFalse(self.permissions.order_permission(self.order,ptype=action,user='outsider'))
 
     def test_all_rehab_roles_and_administrator_can_enter_app(self):
         for user in ("doctor", "reviewer", "therapist", "auditor", "manager", "Administrator"):

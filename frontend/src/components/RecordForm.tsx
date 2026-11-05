@@ -30,6 +30,7 @@ export default function RecordForm({
   options,
   onChange,
   module,
+  labels,
 }: {
   kind: string;
   form: any;
@@ -37,8 +38,10 @@ export default function RecordForm({
   options: Row;
   onChange?: () => void;
   module: string;
+  labels?: Row;
 }) {
   const fields = fieldsFor(kind);
+  const copySeq = useRef(0);
   const [lookups, setLookups] = useState<Row>({});
   const lookupSeq = useRef<Record<string, number>>({});
   async function searchLookup(key: string, search: string) {
@@ -90,6 +93,8 @@ export default function RecordForm({
         })) || (key ? lookups[key] || options[key] || [] : []);
       if (key === 'roles')
         items = items.map((x: any) => (typeof x === 'string' ? { value: x, label: x } : x));
+      const current = labels?.[f.key];
+      if (current && !items.some((x: any) => x.value === current.value)) items = [current, ...items];
       return (
         <Select
           showSearch
@@ -114,7 +119,38 @@ export default function RecordForm({
         title="草稿保存后不会立即影响业务。请核对范围，完成独立审核后再执行生效操作。"
         style={{ marginBottom: 20 }}
       />
-      <Form form={form} layout="vertical" disabled={disabled} scrollToFirstError onValuesChange={onChange}>
+      <Form
+        form={form}
+        layout="vertical"
+        disabled={disabled}
+        scrollToFirstError
+        onValuesChange={async (changed) => {
+          onChange?.();
+          if (kind === 'role_profile' && changed.copy_from) {
+            const n = ++copySeq.current;
+            try {
+              const value = await api<Row>('role_matrix', { role: changed.copy_from });
+              if (n !== copySeq.current) return;
+              const matrix = value.permissions
+                .filter(
+                  (p: Row) =>
+                    p.parent.startsWith('Rehab ') &&
+                    !p.parent.startsWith('Rehab Admin ') &&
+                    p.permlevel === 0,
+                )
+                .map((p: Row) => ({
+                  doctype: p.parent,
+                  ...Object.fromEntries(
+                    ['read', 'write', 'create', 'print', 'export', 'if_owner'].map((k) => [k, !!p[k]]),
+                  ),
+                }));
+              form.setFieldsValue({ matrix });
+            } catch {
+              /* the draft is unchanged if the source role cannot be read */
+            }
+          }
+        }}
+      >
         <GridRow gutter={20}>
           {fields.map((f) => (
             <Col

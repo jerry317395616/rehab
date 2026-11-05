@@ -21,7 +21,7 @@ V6 状态索引已保留 72 个状态与 114 张原型视图的对应关系，
 原型中的演示医院、人员、请求号及处理成功示例不作为真实运行结果写入系统。
 
 系统管理角色：`Rehab System Administrator`、`Rehab Security Reviewer`、
-`Rehab Operations Engineer`、`Rehab Business Approver`。安装不自动分配给人员。
+`Rehab Operations Engineer`、`Rehab Business Approver`、`Rehab Security Responsible`。安装不自动分配给人员。
 原生 System Manager 和 Administrator 可进入系统管理。
 临床专业审核沿用 Rehab Physician / Rehab Clinical Reviewer，
 管理权限不会自动授予医疗签名或绕过原有临床、医保及收费守卫。
