@@ -117,6 +117,11 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
   const completeContext = !!ctx.patient && ctx.encounter !== 'current' && !!ctx.episode;
   return (
     <div data-testid="clinical-mdt">
+      {selected && source.error && (
+        <Loading busy={false} error={source.error}>
+          {null}
+        </Loading>
+      )}
       <Tabs
         activeKey={view}
         onChange={(v) => {

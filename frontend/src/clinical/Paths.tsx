@@ -120,6 +120,11 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
     ['Draft', 'Returned'].includes(current.status);
   return (
     <div data-testid="clinical-paths">
+      {selected && source.error && (
+        <Loading busy={false} error={source.error}>
+          {null}
+        </Loading>
+      )}
       <Tabs
         activeKey={view}
         onChange={(v) => {

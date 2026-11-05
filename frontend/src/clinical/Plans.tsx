@@ -155,6 +155,11 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
   const _long = goalList.filter((r: Row) => r.content?.goal_type === 'Long Term');
   return (
     <div data-testid="clinical-plans">
+      {selected && detail.error && (
+        <Loading busy={false} error={detail.error}>
+          {null}
+        </Loading>
+      )}
       <Tabs
         activeKey={view}
         onChange={(v) => {

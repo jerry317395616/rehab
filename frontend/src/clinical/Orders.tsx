@@ -140,6 +140,11 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
   };
   return (
     <div data-testid="clinical-orders">
+      {selected && source.error && (
+        <Loading busy={false} error={source.error}>
+          {null}
+        </Loading>
+      )}
       <Tabs
         activeKey={view}
         onChange={(v) => {
