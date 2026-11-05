@@ -4,6 +4,9 @@ from pathlib import Path
 import frappe,rehab
 assert Path(rehab.__file__).resolve().is_relative_to(Path('/home/zyd/frappe/rehab-bench/apps/rehab'))
 frappe.init('rehab.myyr.top');frappe.connect();frappe.set_user('Administrator')
+# Standalone verification has no HTTP session object. Keep a transient token in
+# this process so bootstrap cannot attempt to persist a nonexistent web session.
+frappe.local.session.data.csrf_token='internal-read-only-verification'
 try:
     assert frappe.conf.db_name=='rehab_20261022' and not frappe.conf.get('maintenance_mode') and not frappe.conf.get('rehab_pro_frontend_disabled')
     from rehab import patient_v7_api as a
