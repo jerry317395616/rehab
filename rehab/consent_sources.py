@@ -70,6 +70,9 @@ def source(doctype, name, user, lock=False, ready=True):
                 frappe.throw('仅支持已临床签收、未作废的医嘱。')
             keys = ORDER_FIELDS - {'status', 'docstatus'}
         elif doctype == 'Rehab Assessment Task':
+            if ready:
+                from rehab.clinical_v8_reports import assert_usable
+                assert_usable(doc)
             if ready and (doc.docstatus != 1 or doc.status != 'Completed'):
                 frappe.throw('评估多方签署须绑定已完成归档的评估。')
             keys = ASSESSMENT_FIELDS - {'status', 'docstatus', 'responses','score_algorithm','scoring_profile_json'}

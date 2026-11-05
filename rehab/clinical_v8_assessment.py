@@ -135,9 +135,9 @@ def ensure_wrapper(task,episode=''):
 
 def command(action,data,request):
     if action=='assessment_assign':
-        preview=assignment_preview(data);S.V.validate_token(preview['token'],data['token']);results=[]
+        batch_preview=assignment_preview(data);S.V.validate_token(batch_preview['token'],data['token']);results=[]
         from rehab.patient_v7_effects import snapshot,restore
-        for i,row in enumerate(preview['rows']):
+        for i,row in enumerate(batch_preview['rows']):
             state=snapshot(frappe.db,frappe.local);savepoint='clinical_assessment_'+str(i);frappe.db.savepoint(savepoint)
             try:
                 if not row['valid']:frappe.throw(row['reason'])

@@ -335,6 +335,8 @@ def _assessment(node,name,course,earliest,complete):
         return {}
     from rehab.assessment_api import _read_task
     task=_read_task(name,lock=True)
+    from rehab.clinical_v8_reports import assert_usable
+    assert_usable(task)
     from rehab.protocol_permissions import fields_allowed
     if not fields_allowed('Rehab Assessment Task',{'inpatient_record','patient_encounter','assessed_at'}):
         frappe.throw('缺少评估就诊关联或实际时间的读取权限，不能核对节点来源。',frappe.PermissionError)

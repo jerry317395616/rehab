@@ -12,7 +12,7 @@ from rehab.protocol_api import version
 
 
 def marker(name):
-    if not frappe.db.table_exists(S.RECORD):return dict(status='Current')
+    if not getattr(frappe.db,'table_exists',lambda _:False)(S.RECORD):return dict(status='Current')
     names=frappe.get_all(S.RECORD,filters={'kind':'ReportChange','source_doctype':'Rehab Assessment Task','source_name':name,'status':['in',['Effective','Voided']]},pluck='name',order_by='creation desc',limit_page_length=1)
     if not names:return dict(status='Current')
     doc=frappe.get_doc(S.RECORD,names[0]);value=json.loads(doc.content_json)
@@ -123,6 +123,7 @@ def command(action,data,request):
     doc=S.read(data['name'],True,'ReportChange');content=json.loads(doc.content_json)
     if action=='report_submit_change':S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
     elif action=='report_review':
+        A8.A._read_task(doc.source_name,lock=True)
         if data['decision']=='approve':
             check=preview('impact',dict(name=doc.source_name));S.V.validate_token(check['token'],data['token'])
         S.review(doc,data['expected_modified'],data['decision'],data['note'])

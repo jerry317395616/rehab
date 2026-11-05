@@ -97,7 +97,8 @@ def task_query(user=None):
     if not _scoring_fields_allowed(user):clauses.append("coalesce(`tabRehab Assessment Task`.score_algorithm,'')!='sum-options-integer-v2'")
     if not is_manager(user) and "Rehab Auditor" not in roles:
         escaped = frappe.db.escape(user)
-        clauses.append(f"(`tab{TASK}`.assigned_by={escaped} or `tab{TASK}`.assigned_to={escaped})")
+        from rehab.clinical_v8_participation import predicate
+        clauses.append(f"(`tab{TASK}`.assigned_by={escaped} or `tab{TASK}`.assigned_to={escaped} or ({predicate(user)}))")
     return " and ".join(clauses)
 
 
@@ -117,8 +118,9 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if action in ("write", "submit"):
         return (doc.get("assigned_to") == user and doc.get("assigned_role") in roles
                 and doc.get("status") in ACTIVE_STATES and not doc.docstatus)
+    from rehab.clinical_v8_participation import authorized
     return bool(is_manager(user) or "Rehab Auditor" in roles
-                or user in (doc.get("assigned_to"), doc.get("assigned_by")))
+                or user in (doc.get("assigned_to"), doc.get("assigned_by")) or authorized(doc,user))
 
 
 def _read_task(name, lock=False):

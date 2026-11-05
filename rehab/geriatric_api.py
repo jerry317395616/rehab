@@ -41,6 +41,8 @@ def references(value, patient, encounter, company):
         fields={'patient','company','status','assessment_template','total_score','assessed_at','inpatient_record','patient_encounter'}
         if not fields_allowed(A.TASK,fields):frappe.throw('无权读取关联评估所需字段。',frappe.PermissionError)
         task=A._read_task(name);A._public_task(task)
+        from rehab.clinical_v8_reports import assert_usable
+        assert_usable(task)
         actual=('ip:'+str(task.inpatient_record)) if task.inpatient_record else ('pe:'+str(task.patient_encounter)) if task.patient_encounter else ''
         if task.patient!=patient or task.company!=company or actual!=encounter or task.status!='Completed' or task.docstatus!=1:
             frappe.throw('关联量表须是同一患者、机构及就诊的已归档评估。')

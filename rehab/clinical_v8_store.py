@@ -50,7 +50,7 @@ def staff(user,patient='',encounter='',company='',professional=False):
     return user
 
 
-def read(name,lock=False,kind=None):
+def _read_record(name,lock=False,kind=None):
     access();name=V.ident(name)
     doc=frappe.get_doc(RECORD,name,for_update=lock)
     if kind and doc.kind!=kind:frappe.throw('所选记录类型不正确。')
@@ -65,6 +65,34 @@ def read(name,lock=False,kind=None):
         if frappe.session.user not in {doc.responsible,value.get('transfer',{}).get('recipient')}:read(value['meeting'])
     if doc.kind=='MDTOpinion':read(doc.source_name)
     return doc
+
+
+def read(name,lock=False,kind=None):
+    name=V.ident(name);chain=getattr(frappe.local,'clinical_v8_read_chain',set())
+    if name in chain:deny('临床证据关联存在循环，请先核对原始引用。')
+    frappe.local.clinical_v8_read_chain=chain|{name}
+    try:
+        doc=_read_record(name,lock,kind);value=json.loads(doc.content_json)
+        if doc.source_doctype=='Rehab Assessment Task':
+            from rehab.assessment_history_sources import access as scale_access
+            from rehab.assessment_api import _read_task,_public_task
+            scale_access();source=_read_task(doc.source_name);_public_task(source)
+            key='ip:'+source.inpatient_record if source.inpatient_record else 'pe:'+source.patient_encounter if source.patient_encounter else ''
+            if (source.patient,key)!=(doc.patient,doc.encounter_key):deny()
+        elif doc.source_doctype=='Rehab Order':evidence(dict(doctype=doc.source_doctype,name=doc.source_name),doc.patient,doc.encounter_key,False)
+        elif doc.source_doctype==RECORD and doc.kind!='MDTAction':read(doc.source_name)
+        if doc.kind=='Output' and doc.author!=frappe.session.user:deny('受控输出仅供本次申请人调阅。')
+        refs=[]
+        if doc.kind=='Goal' and value.get('baseline'):refs.append(dict(doctype='Rehab Assessment Task',name=value['baseline']))
+        if doc.kind=='MDT':refs.extend(value.get('case_pack',[]))
+        if doc.kind=='Summary':refs.extend(value.get('evidence',[]))
+        for ref in refs:evidence(dict(doctype=ref['doctype'],name=ref['name']),doc.patient,doc.encounter_key,False)
+        if doc.kind=='Plan':
+            for goal in value.get('goals',[]):read(goal,kind='Goal')
+            for item in value.get('items',[]):
+                if item.get('reuse_order'):evidence(dict(doctype='Rehab Order',name=item['reuse_order']),doc.patient,doc.encounter_key,False)
+        return doc
+    finally:frappe.local.clinical_v8_read_chain=chain
 
 
 def public(doc,detail=True):
@@ -86,6 +114,7 @@ def log(doc,action,note='',before=None):
 def save(doc,action,note=''):
     old=frappe.db.get_value(RECORD,doc.name,'content_digest') if not doc.is_new() else None
     with controlled():doc.save(ignore_permissions=True)
+    read(doc.name)
     log(doc,action,note,old)
     return public(doc)
 
@@ -154,26 +183,32 @@ def notify(doc,user,title):
 
 
 def evidence(ref,patient,encounter,complete=True):
-    if not isinstance(ref,dict) or set(ref)-{'doctype','name','digest'}:frappe.throw('证据来源无效。')
+    if not isinstance(ref,dict) or set(ref)-{'doctype','name','digest','modified','status'}:frappe.throw('证据来源无效。')
     dt=ref.get('doctype');name=V.ident(ref.get('name'))
     if dt==RECORD:
         doc=read(name)
+        if doc.kind not in ('Plan','Summary','Goal'):frappe.throw('请选择实际方案、小结或目标证据，而非协作容器或输出文件。')
         if doc.patient!=patient or doc.encounter_key!=encounter:deny('证据不属于本次患者就诊。')
         if complete and doc.status not in ('Effective','Completed'):frappe.throw('该临床证据尚未完成核验。')
         value=dict(doctype=dt,name=name,modified=str(doc.modified),digest=doc.content_digest,status=doc.status)
     elif dt=='Rehab Assessment Task':
-        from rehab.assessment_history_sources import read as read_assessment
+        from rehab.assessment_history_sources import read as read_assessment,access as scale_access
+        scale_access()
         if complete:doc,record,_,_=read_assessment(name)
         else:
             from rehab.assessment_api import _read_task
             doc=_read_task(name);record={}
         key='ip:'+doc.inpatient_record if doc.inpatient_record else 'pe:'+doc.patient_encounter if doc.patient_encounter else ''
         if (doc.patient,key)!=(patient,encounter):deny('评估报告不属于本次患者就诊。')
+        if complete:
+            from rehab.clinical_v8_reports import assert_usable
+            assert_usable(doc)
         value=dict(doctype=dt,name=name,modified=str(doc.modified),digest=record.get('record_digest') or doc.template_digest,status=doc.status)
     elif dt in ('Rehab Order','Rehab Treatment Task','Rehab Clinical Record','Rehab Nursing Task'):
         if not _visible_link(dt,name):deny()
         doc=frappe.get_doc(dt,name);doc.check_permission('read')
         fields={'patient','company','modified','status'}
+        if dt=='Rehab Order':fields|={'clinical_notes','prescription_json','signature_verified','inpatient_record','patient_encounter'}
         if not V.P.allowed(dt,fields):deny('临床证据字段权限不完整。')
         if dt=='Rehab Order':order=doc
         else:

@@ -295,6 +295,8 @@ def change_protocol(name, expected_modified, action, reason, assigned_reviewer=N
 def source_result(name, patient=None, company=None, lock=False):
     require_fields('Rehab Assessment Task', SOURCE_FIELDS)
     doc = _read_task(name, lock=lock); value = _public_task(doc)
+    from rehab.clinical_v8_reports import assert_usable
+    assert_usable(doc)
     required = ('name', 'patient', 'company', 'assessment_template', 'template_digest', 'total_score', 'status', 'docstatus', 'submitted_at', 'responses')
     if any(k not in value for k in required) or value['status'] != 'Completed' or value['docstatus'] != 1:
         deny('推荐须使用有权限读取全部计分字段的已归档评估。')
