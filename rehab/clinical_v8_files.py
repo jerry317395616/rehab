@@ -30,3 +30,10 @@ def query(user=None):
     from rehab.admin_evidence import file_query
     old=file_query(user);ours="coalesce(`tabFile`.attached_to_doctype,'')!='Rehab Clinical Workspace'"
     return ours+' and ('+old+')' if old else ours
+
+def guard():
+    request=getattr(frappe.local,'request',None)
+    if request is None:return
+    path=normpath(unquote(request.path))
+    if path.startswith('/private/files/') and frappe.db.exists('File',{'file_url':path,'attached_to_doctype':RECORD}):
+        frappe.throw('诊疗输出须通过原业务的受控下载入口重新核验授权。',frappe.PermissionError)

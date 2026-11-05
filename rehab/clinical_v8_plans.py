@@ -102,6 +102,7 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
         for name in value.get('goals',[]):
             goal=S.read(name,kind='Goal')
             if (goal.patient,goal.encounter_key,goal.patient_episode)!=(patient,encounter,episode or None):S.deny('目标不属于本次疗程。')
+            if complete and goal.status=='Superseded':frappe.throw('目标已有后继版本，请核对当前目标后再提交方案。')
             if complete:baseline(json.loads(goal.content_json).get('baseline'),patient,encounter)
     return value
 
