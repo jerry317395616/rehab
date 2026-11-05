@@ -16,7 +16,7 @@ function csrf() {
 async function recheckSession(status: number, method: string) {
   if (method.endsWith('bootstrap') || ![400, 403].includes(status)) return;
   try {
-    const probe = await fetch('/api/method/rehab.patient_v7_api.bootstrap', {
+    const probe = await fetch('/api/method/rehab.clinical_v8_api.bootstrap', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });

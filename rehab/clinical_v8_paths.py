@@ -72,7 +72,7 @@ def admission(data):
         reference=S.evidence(item['reference'],data['patient'],data['encounter'],False)
         references.append(dict(task_key=item['task_key'],reference=reference))
     return dict(ready=not problems,problems=problems,template=S.public(template),checks=checks,references=references,
-        token=digest([template.name,str(template.modified),data,setting(visit.company)]),notice='条件未满足时保持未入径；已有医嘱、执行和费用不改变。')
+        token=digest([template.name,str(template.modified),{k:v for k,v in data.items() if k!='token'},setting(visit.company)]),notice='条件未满足时保持未入径；已有医嘱、执行和费用不改变。')
 
 
 def preview(action,data):

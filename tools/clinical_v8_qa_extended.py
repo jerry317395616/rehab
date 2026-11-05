@@ -36,9 +36,11 @@ try:
     step('frozen report preserves actual zero score',native_report)
     def output():
         data=dict(name=f['v8_task'],mode='export',mask='code_only',purpose='【演示】隔离输出核验',format='html')
+        assert deny(lambda:a.preview('02','output',data));checks.append('native export permission remains enforced')
+        data['mode']='print'
         p=a.preview('02','output',data);result=cmd('report_output',dict(data,token=p['token']))
         doc=s.read(result['name']);value=json.loads(doc.content_json);file=frappe.get_doc('File',value['file'])
-        payload=file.get_content();assert file.is_private and b'<td>0</td>' in payload
+        payload=file.get_content();payload=payload.encode() if isinstance(payload,str) else payload;assert file.is_private and b'<td>0</td>' in payload
         assert (frappe.db.get_value('Patient',f['patient'],'patient_name')).encode() not in payload
         f['v8_output']=doc.name;return result
     step('private report output retains zero and masks patient name',output)

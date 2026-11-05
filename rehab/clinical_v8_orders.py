@@ -11,6 +11,7 @@ from rehab.prescription_rules import normalize,safety_error
 from rehab.protocol_api import version
 from rehab.clinical_v8_rules import rows,stamp
 from rehab.patient_portal_rules import canonical
+from rehab.clinical_v8_assessment import assignment_plan
 
 FIELDS=['patient','patient_name','company','therapy_type','clinical_department','care_setting','inpatient_record','patient_encounter','status','requested_by','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','clinical_notes','frequency','order_term','prescription_json','order_digest','content_schema','signature_verified','signature_provider','signature_reference','review_comment','reviewed_by','reviewed_at']
 
@@ -79,7 +80,7 @@ def validate_item(item,patient,encounter,company,complete):
         if set(item)-keys:frappe.throw('评估医嘱字段无效。')
         if complete:
             for key in ('template','assignee','role','stage','due_date','clinical_reviewer'):S.V.ident(item.get(key),key)
-            S.V.assignment_plan(patient,encounter,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
+            assignment_plan(patient,encounter,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
             S.staff(item['clinical_reviewer'],patient,encounter,company,professional=True)
             if item['clinical_reviewer']!='Administrator' and 'Rehab Clinical Reviewer' not in S.V.live_roles(item['clinical_reviewer']):S.deny('评估医嘱的主管需有实际临床签收岗位。')
             S.rule(S.text,item.get('notes',''),'评估临床目的')
@@ -115,7 +116,7 @@ def duplicate_preview(data):
     for i,item in enumerate(S.rule(rows,content.get('items'),'医嘱项目',30)):
         item=validate_item(item,doc.patient,doc.encounter_key,doc.company,True)
         if item.get('kind')=='Assessment':
-            plan=S.V.assignment_plan(doc.patient,doc.encounter_key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
+            plan=assignment_plan(doc.patient,doc.encounter_key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
             if plan['existing'] and not item.get('reuse_assessment'):frappe.throw('已有相同评估责任任务，请明确选择引用，不能重复派工。')
             result.append(dict(index=i,item=item,action='Reuse Assessment' if plan['existing'] else 'New Assessment Order',plan=plan,candidates=plan['existing']))
             continue
@@ -146,7 +147,7 @@ def duplicate_preview(data):
 def preview(action,data):
     if action=='assessment_confirmation':
         doc=S.read(data['name'],kind='AssessmentOrder');value=json.loads(doc.content_json);item=value['item']
-        plan=S.V.assignment_plan(doc.patient,doc.encounter_key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
+        plan=assignment_plan(doc.patient,doc.encounter_key,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
         return dict(order=S.public(doc),plan=plan,token=digest([doc.name,str(doc.modified),plan]))
     if action=='duplicates':return duplicate_preview(data)
     if action=='stop':

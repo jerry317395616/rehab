@@ -108,6 +108,23 @@ def preview(action,data):
     frappe.throw('评估预览操作无效。')
 
 
+def assignment_plan(patient,encounter,assignments,stage,due_date):
+    if len({r.get('template') for r in assignments})!=len(assignments):frappe.throw('同阶段同量表不能对同一患者重复派工；题项协作请在同一任务内分配职责。')
+    plan=S.V.assignment_plan(patient,encounter,assignments,stage,due_date)
+    for item in list(plan['missing']):
+        criteria=dict(patient=patient,company=plan['company'],assessment_template=item['template'],stage=stage,status=['in',['Assigned','In Progress']],docstatus=0)
+        criteria['inpatient_record' if encounter.startswith('ip:') else 'patient_encounter']=encounter[3:]
+        names=frappe.get_all(A.TASK,filters=criteria,pluck='name',limit_page_length=3)
+        if len(names)>1:frappe.throw('同就诊、阶段与量表存在重复待办，须先由临床核对。')
+        if names:
+            task=A._read_task(names[0])
+            from rehab.assessment_profile_sources import source,resolved_snapshot
+            if task.template_digest!=digest(resolved_snapshot(source(item['template']))):frappe.throw('既有量表冻结版本不同，须先核对原待办。')
+            plan['missing'].remove(item);plan['existing'].append(S.V.task_summary(A._public_task(task)));plan['versions'].append([task.name,str(task.modified)])
+    plan['token']=digest([plan['token'],plan['existing'],plan['missing'],plan['versions']])
+    return plan
+
+
 def assignment_preview(data):
     if not A._can_assign():S.deny()
     patients=S.rule(rows,data['patients'],'患者选择',20);assignments=S.rule(rows,data['assignments'],'量表责任分派',30);result=[]
@@ -115,7 +132,7 @@ def assignment_preview(data):
         row=dict(patient=patient['patient'],encounter=patient['encounter'],episode=patient.get('episode',''))
         try:
             S.context(row['patient'],row['encounter'],row['episode'],active=True)
-            plan=S.V.assignment_plan(row['patient'],row['encounter'],assignments,data['stage'],data['due_date'])
+            plan=assignment_plan(row['patient'],row['encounter'],assignments,data['stage'],data['due_date'])
             row.update(valid=True,existing=plan['existing'],new_count=len(plan['missing']),token=plan['token'])
         except (frappe.ValidationError,frappe.PermissionError) as e:row.update(valid=False,reason=str(e));frappe.clear_messages()
         result.append(S.plain(row))
@@ -141,7 +158,7 @@ def command(action,data,request):
             state=snapshot(frappe.db,frappe.local);savepoint='clinical_assessment_'+str(i);frappe.db.savepoint(savepoint)
             try:
                 if not row['valid']:frappe.throw(row['reason'])
-                plan=S.V.assignment_plan(row['patient'],row['encounter'],data['assignments'],data['stage'],data['due_date']);S.V.validate_token(plan['token'],row['token'])
+                plan=assignment_plan(row['patient'],row['encounter'],data['assignments'],data['stage'],data['due_date']);S.V.validate_token(plan['token'],row['token'])
                 tasks=S.V.assign_plan(plan,data['stage'],data['due_date'],data.get('remarks',''),str(uuid5(NAMESPACE_URL,request+':'+str(i))))
                 if row['episode']:
                     for task in tasks:S.E.add_source(row['episode'],'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':link:'+task['name'])),evidence='评估责任派工明确关联本疗程',confirmed=True)
