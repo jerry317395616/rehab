@@ -101,7 +101,7 @@ def is_manager(user=None):
 
 def has_app_permission():
     return frappe.session.user != "Guest" and (
-        is_manager() or bool((ROLES | {'Rehab Operations Display'}).intersection(frappe.get_roles()))
+        is_manager() or bool((ROLES | {'Rehab Operations Display','Rehab System Administrator','Rehab Security Reviewer','Rehab Operations Engineer','Rehab Business Approver'}).intersection(frappe.get_roles()))
     )
 
 

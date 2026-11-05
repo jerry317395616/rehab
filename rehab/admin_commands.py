@@ -1,0 +1,127 @@
+"""Explicit activation adapters; absence of an external adapter is a blocked state."""
+import json
+import frappe
+from frappe.utils import get_datetime, now_datetime
+from rehab.admin_policy import CLINICAL_ROLES, SAFE_ROLES, required
+
+def native_doc(doctype, values, name=None):
+    doc=frappe.get_doc(doctype,name) if name else frappe.new_doc(doctype)
+    doc.check_permission('write' if name else 'create')
+    for key,value in values.items():
+        if not frappe.get_meta(doctype).has_field(key):frappe.throw('当前原生版本不支持此字段，请先核对适配：'+key)
+        doc.set(key,value)
+    doc.save() if name else doc.insert()
+    return doc
+
+def staff_user(staff):
+    if frappe.db.exists('Healthcare Practitioner',staff):
+        doc=frappe.get_doc('Healthcare Practitioner',staff);doc.check_permission('read')
+        if not doc.user_id:frappe.throw('该医务人员尚未绑定院内账号。')
+        return doc.user_id
+    if not frappe.db.exists('User',staff):frappe.throw('工作人员不存在。')
+    frappe.get_doc('User',staff).check_permission('read')
+    return staff
+
+def activate(record,data,actor):
+    kind=record.kind
+    if kind=='onboarding':
+        if not actor['admin']:frappe.throw('仅账号管理岗位可创建工作人员账号。',frappe.PermissionError)
+        required(data,'email','full_name')
+        if frappe.db.exists('User',data['email']):frappe.throw('此账号已存在，请核对原人员绑定，不得重复创建。')
+        parts=data['full_name'].split(' ',1)
+        user=native_doc('User',dict(email=data['email'],first_name=parts[0],last_name=parts[1] if len(parts)>1 else '',enabled=1,user_type='System User',send_welcome_email=0))
+        return dict(doctype='User',name=user.name,notice='账号已登记，尚未分配临床角色；登录凭据由医院身份管理流程处理。')
+    if kind=='identity':
+        if not actor['admin']:frappe.throw('仅账号管理岗位可纠正绑定。',frappe.PermissionError)
+        required(data,'staff','user','evidence_reference')
+        # Lock the selected account so competing bindings cannot both succeed.
+        frappe.db.sql('select name from tabUser where name=%s for update',(data['user'],))
+        conflicts=frappe.get_all('Healthcare Practitioner',filters={'user_id':data['user'],'name':['!=',data['staff']]},pluck='name',limit_page_length=2)
+        if conflicts:frappe.throw('此医院账号已绑定其他医务人员，须先核实原身份，不能覆盖。')
+        staff=frappe.get_doc('Healthcare Practitioner',data['staff'],for_update=True);staff.check_permission('write')
+        if staff.user_id and staff.user_id!=data['user']:frappe.throw('原人员已有身份关联，请通过医院统一身份纠错流程保留旧映射后处理。')
+        staff.user_id=data['user'];staff.save()
+        return dict(doctype=staff.doctype,name=staff.name,user=data['user'])
+    if kind=='qualification':
+        if not record.reviewed_by or record.reviewed_by==record.created_by:frappe.throw('专业资质须有独立审核记录。')
+        roles=set(frappe.get_roles(record.reviewed_by))
+        if not (CLINICAL_ROLES&roles):frappe.throw('资质审核人的专业岗位已失效，请重新审核。')
+        required(data,'company','department','staff','therapy_type','valid_from','valid_to','evidence_reference')
+        user=staff_user(data['staff'])
+        if 'Rehab Therapist' not in frappe.get_roles(user):frappe.throw('所选人员尚无康复治疗师岗位，登记资质不能自动授予岗位。')
+        if get_datetime(data['valid_to'])<=now_datetime():frappe.throw('该资质已过期，不能作为未来排程能力生效。')
+        return dict(credential_registered=True,staff=user,therapy_type=data['therapy_type'],reviewed_by=record.reviewed_by,notice='专业资质已登记。排程与执行须同时满足该资质有效期和原生班次；资质登记不代替排班。')
+    if kind=='staff_change':
+        if not actor['admin']:frappe.throw('仅人员管理岗位可执行停用。',frappe.PermissionError)
+        user=staff_user(data['staff'])
+        if user==actor['user'] or user=='Administrator':frappe.throw('不能通过此流程停用当前操作者或系统管理员。')
+        if data.get('change_type')!='停用':frappe.throw('调岗涉及原生人事与任务交接，请先完成受控交接；不能直接改写历史岗位。')
+        if frappe.db.exists('Rehab Treatment Task',{'assigned_to':user,'status':['in',['Scheduled','Accepted']],'starts_at':['>=',now_datetime()]}):frappe.throw('仍有未来治疗任务，请先完成改派与接收后再停用账号。')
+        doc=native_doc('User',dict(enabled=0),user)
+        frappe.clear_cache(user=user)
+        return dict(doctype='User',name=doc.name,notice='账号已停用，历史执行与签名保留原人员。')
+    if kind=='organization':
+        if not actor['admin']:frappe.throw('仅组织管理岗位可维护组织。',frappe.PermissionError)
+        target=data.get('target_doctype');required(data,'label')
+        if target=='Medical Department':doc=native_doc(target,dict(department=data['label']),data.get('target_name'))
+        elif target=='Rehab Therapy Team':
+            required(data,'company','department','members')
+            doc=native_doc(target,dict(team_name=data['label'],company=data['company'],department=data['department'],members=data['members'],enabled=1),data.get('target_name'))
+        else:frappe.throw('院区与人事组织以医院原生主数据维护，此入口支持医疗科室和康复治疗组。')
+        return dict(doctype=doc.doctype,name=doc.name)
+    if kind=='role_profile':
+        if not actor['admin']:frappe.throw('仅权限管理岗位可发布角色。',frappe.PermissionError)
+        required(data,'role_name','matrix')
+        role_name='Rehab Custom - '+data['role_name']
+        if len(role_name)>140 or frappe.db.exists('Role',role_name):frappe.throw('角色名称过长或已存在；已有角色须保留历史并发布新版本。')
+        rows=data['matrix']
+        if not isinstance(rows,list) or len(rows)>100:frappe.throw('角色矩阵格式无效。')
+        for row in rows:
+            dt=row.get('doctype','')
+            if not dt.startswith('Rehab ') or dt.startswith('Rehab Admin ') or not frappe.db.exists('DocType',dt):frappe.throw('自定义角色仅支持康复业务对象；系统管理与原生医院角色请按医院权限制度维护。')
+            if any(row.get(key) for key in ('submit','cancel','delete','share')):frappe.throw('临床签署、删除与共享不能通过菜单角色自动授予。')
+            for key in ('read','write','create','print','export'):
+                if row.get(key) and not frappe.has_permission(dt,key):frappe.throw('不能发布超出本人可授予范围的权限。',frappe.PermissionError)
+        role=native_doc('Role',dict(role_name=role_name,desk_access=1))
+        from frappe.permissions import add_permission
+        for row in rows:
+            perm=add_permission(row['doctype'],role.name,permlevel=0)
+            if perm:
+                p=frappe.get_doc('Custom DocPerm',perm)
+                for key in ('read','write','create','print','export','submit','cancel','delete','share'):
+                    p.set(key,1 if row.get(key) and key in {'read','write','create','print','export'} else 0)
+                p.save(ignore_permissions=True)
+        frappe.clear_cache()
+        return dict(doctype='Role',name=role.name,notice='角色已发布，未自动分配给任何人员；患者范围仍受原生来源权限和康复业务守卫约束。')
+    if kind in {'temporary_access','cover_access','export_permission'}:
+        frappe.throw('此申请审核不会自动扩大患者访问或代替任务接收。须完成原生数据范围授权及任务本人交接核验，当前未提供可验证的授权执行适配器。')
+    if kind=='dictionary':
+        if data.get('authority')!='Local':frappe.throw('权威系统字段只读，请从权威来源同步，不能本地覆盖。')
+        dt=data['target_doctype']
+        if dt=='Therapy Type':
+            required(data,'duration')
+            if int(data['duration'])<=0:frappe.throw('治疗时长须大于0。')
+            meta=frappe.get_meta(dt);values={}
+            for key,value in [('therapy_type',data['label']),('default_duration',int(data['duration']))]:
+                if meta.has_field(key):values[key]=value
+            if not values:frappe.throw('当前治疗项目原生字段不兼容。')
+            if frappe.db.exists(dt,data['code']):frappe.throw('编码已存在，请先查看原条目与引用，不能覆盖。')
+            doc=frappe.new_doc(dt);doc.update(values);doc.name=data['code'];doc.insert(set_name=data['code'])
+            return dict(doctype=dt,name=doc.name)
+        frappe.throw('此类字典须通过相应专业主数据维护及审核入口发布，不能用通用表单改写权威数据。')
+    if kind=='code_mapping':
+        if frappe.db.exists('Rehab Admin Record',{'kind':kind,'status':'Active','title':data['title'],'name':['!=',record.name]}):frappe.throw('此来源映射已存在生效版本，须先核对旧映射。')
+        target=frappe.get_doc(data['target_doctype'],data['target_name']);target.check_permission('read')
+        return dict(mapping_registered=True,business_sync_enabled=False,notice='已保存来源映射；正式收发仍由对应接口适配器验证，不自动同步临床事实。')
+    if kind in {'connection','interface_mapping','protocol_test','migration'}:
+        frappe.throw('正式接口或迁移执行器尚未接入。可保存配置、测试证据与核对计划，不能标记连接成功或执行生产切换。')
+    if kind=='rule':
+        frappe.throw('规则草稿与模拟记录已保留。运行中的筛查及跨医嘱排程规则使用原有独立审核发布接口；通用配置不能绕过其临床守卫。')
+    if kind=='release':
+        frappe.throw('审核通过仅代表发布计划获批。实际部署须由发布工具核验双审批、窗口、备份与真实部署记录，页面不能伪造已上线状态。')
+    if kind in {'backup_policy','restore_drill'}:
+        if kind=='restore_drill':frappe.throw('恢复演练须由隔离恢复执行器提供实际结果；保存计划不代表已恢复。')
+        return dict(configuration_only=True,backup_executed=False,notice='备份策略已生效登记，未执行即时备份或恢复。')
+    if kind in {'incident','inspection','security_check','security_issue','knowledge','handover','export_request'}:
+        return dict(workflow_only=True,notice='管理工作已启用；仅记录实际实施与证据，不自动执行外部命令或发送消息。')
+    frappe.throw('当前业务没有可验证的生效适配器。')

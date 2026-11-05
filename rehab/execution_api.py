@@ -122,6 +122,8 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
         frappe.throw('本任务已有实际临床记录，不能补造现场开始；请核对既有执行来源。')
     from rehab.prescription_policy import assert_task
     assert_task(task,start=now,end=task.ends_at,lock=True)
+    from rehab.admin_qualification import assert_current as assert_credential
+    assert_credential(task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at,True)
     if not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",
         (task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at)):
         frappe.throw('当前至排定结束缺少覆盖本机构、科室及项目的已核验资质班次。')

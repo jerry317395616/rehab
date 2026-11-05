@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "version": "v6-admin-20261105",
+  "scripts": [
+    "/assets/rehab/frontend/preload_helper.63d9b6fc.js",
+    "/assets/rehab/frontend/umi.4914b1ab.js"
+  ],
+  "styles": [],
+  "files": {
+    "209.1ae3c1f1.async.js": "dc342afa1ec893acd1c56b422e6703f7b6c983c174559e77778ec7a793456626",
+    "793.e90e29e1.async.js": "f45facb4db5a26bc78a10d190134080712eb0271ca5c302bf535ed354f7d39b8",
+    "807.3bb638da.async.js": "fb3ac428a67b601228654519b9372049416932304d0888917e613f6ccc08adb3",
+    "index.html": "6d8e42c60763f925005a7a86bd53bfd63cb79466b7aa1c059735b45c4b7cff72",
+    "preload_helper.63d9b6fc.js": "5a498e480e27c4e2a67f32624814739d658ca93703f4c220a682fc6ffff2c591",
+    "p__Admin.953d279c.async.js": "ed6c0ede0bae2b7a7e2c71c68e2e6cfc6f433bf6657de954ab56481e8eef136d",
+    "p__Admin.e53e33ad.chunk.css": "505f2bb9f20487a0f916998d2e1d0a3cadbb8085033b06c9385ecd1c9183dcca",
+    "p__NotFound.3bed9ab4.async.js": "7bda39150479e9650dac34c3758c6a3a983ec9e1740141da83798a0e7011c5b5",
+    "umi.4914b1ab.js": "262f1dff6ce34270e7a9ad196bda39fbc2ff90b15f8b03fdaf81b9ac55f6b29f"
+  }
+}

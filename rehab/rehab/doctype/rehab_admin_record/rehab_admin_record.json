@@ -1,0 +1,137 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Admin Record",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "module_code",
+  "kind",
+  "title",
+  "status",
+  "company",
+  "department",
+  "assigned_to",
+  "reviewer",
+  "created_by",
+  "data_json",
+  "result_json",
+  "revision",
+  "valid_from",
+  "valid_to",
+  "reviewed_by",
+  "reviewed_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "module_code",
+   "label": "业务模块",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "管理类型",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "标题",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "所属科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "责任人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "指定审核人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "登记人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "data_json",
+   "label": "版本内容",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "result_json",
+   "label": "核验结果",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "业务版本",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "生效时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "valid_to",
+   "label": "截止时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "审核人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

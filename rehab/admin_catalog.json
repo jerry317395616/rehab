@@ -1,0 +1,1011 @@
+[
+  {
+    "module": "01",
+    "title": "组织与人员",
+    "purpose": "复用医院组织与人员主数据。资质审核、账号绑定和未来任务影响分别核对，历史责任人持续保留。",
+    "states": [
+      {
+        "id": "12-01-01",
+        "title": "组织树与人员清单",
+        "kind": "organization",
+        "views": [
+          {
+            "title": "组织树与人员清单",
+            "reference": "image802.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-02",
+        "title": "院区科室与治疗组维护",
+        "kind": "organization",
+        "views": [
+          {
+            "title": "院区科室与治疗组维护",
+            "reference": "image803.png"
+          },
+          {
+            "title": "院区科室与治疗组维护  ·  成员与生效范围",
+            "reference": "image804.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-03",
+        "title": "人员入职与账号登记",
+        "kind": "onboarding",
+        "views": [
+          {
+            "title": "人员入职与账号登记",
+            "reference": "image805.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-04",
+        "title": "统一身份绑定冲突与纠正",
+        "kind": "identity",
+        "views": [
+          {
+            "title": "统一身份绑定冲突与纠正",
+            "reference": "image806.png"
+          },
+          {
+            "title": "统一身份绑定冲突与纠正  ·  身份纠正材料",
+            "reference": "image807.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-05",
+        "title": "人员资质与可执行项目",
+        "kind": "qualification",
+        "views": [
+          {
+            "title": "人员资质与可执行项目",
+            "reference": "image808.png"
+          },
+          {
+            "title": "人员资质与可执行项目  ·  续期核验材料",
+            "reference": "image809.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-06",
+        "title": "资质过期对排程影响",
+        "kind": "qualification",
+        "views": [
+          {
+            "title": "资质过期对排程影响",
+            "reference": "image810.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-07",
+        "title": "调岗或停用账号影响确认",
+        "kind": "staff_change",
+        "views": [
+          {
+            "title": "调岗或停用账号影响确认",
+            "reference": "image811.png"
+          },
+          {
+            "title": "调岗或停用账号影响确认  ·  接收与生效安排",
+            "reference": "image812.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-08",
+        "title": "人员变更与资格审核历史",
+        "kind": "history",
+        "views": [
+          {
+            "title": "人员变更与资格审核历史",
+            "reference": "image813.png"
+          }
+        ]
+      },
+      {
+        "id": "12-01-09",
+        "title": "医院账号登录与认证异常",
+        "kind": "authentication",
+        "views": [
+          {
+            "title": "医院账号登录与认证异常",
+            "reference": "image814.png"
+          },
+          {
+            "title": "医院账号登录与认证异常  ·  核实指引",
+            "reference": "image815.png"
+          },
+          {
+            "title": "医院账号登录与认证异常  ·  重新认证",
+            "reference": "image816.png"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "module": "02",
+    "title": "角色与权限",
+    "purpose": "菜单、操作、数据范围与输出权限分别管理。申请审批不等于自动获得临床签署或患者访问权限。",
+    "states": [
+      {
+        "id": "12-02-01",
+        "title": "角色与授权概览",
+        "kind": "role_profile",
+        "views": [
+          {
+            "title": "角色与授权概览",
+            "reference": "image817.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-02",
+        "title": "角色基本信息与职责",
+        "kind": "role_profile",
+        "views": [
+          {
+            "title": "角色基本信息与职责",
+            "reference": "image818.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-03",
+        "title": "菜单与操作权限矩阵",
+        "kind": "role_profile",
+        "views": [
+          {
+            "title": "菜单与操作权限矩阵",
+            "reference": "image819.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-04",
+        "title": "患者科室范围与敏感字段",
+        "kind": "temporary_access",
+        "views": [
+          {
+            "title": "患者科室范围与敏感字段",
+            "reference": "image820.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-05",
+        "title": "导出与打印独立授权",
+        "kind": "export_permission",
+        "views": [
+          {
+            "title": "导出与打印独立授权",
+            "reference": "image821.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-06",
+        "title": "临时跨科室授权申请",
+        "kind": "temporary_access",
+        "views": [
+          {
+            "title": "临时跨科室授权申请",
+            "reference": "image822.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-07",
+        "title": "代班授权与责任任务范围",
+        "kind": "cover_access",
+        "views": [
+          {
+            "title": "代班授权与责任任务范围",
+            "reference": "image823.png"
+          },
+          {
+            "title": "代班授权与责任任务范围  ·  责任任务明细",
+            "reference": "image824.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-08",
+        "title": "临时协作授权影响与审批",
+        "kind": "temporary_access",
+        "views": [
+          {
+            "title": "临时协作授权影响与审批",
+            "reference": "image825.png"
+          },
+          {
+            "title": "临时协作授权影响与审批  ·  结论与授权边界",
+            "reference": "image826.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-09",
+        "title": "授权记录到期与撤销",
+        "kind": "temporary_access",
+        "views": [
+          {
+            "title": "授权记录到期与撤销",
+            "reference": "image827.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-10",
+        "title": "岗位角色权限发布审核",
+        "kind": "role_profile",
+        "views": [
+          {
+            "title": "岗位角色权限发布审核",
+            "reference": "image828.png"
+          },
+          {
+            "title": "岗位角色权限发布审核  ·  发布与人员分配",
+            "reference": "image829.png"
+          }
+        ]
+      },
+      {
+        "id": "12-02-11",
+        "title": "代班授权审批与责任确认",
+        "kind": "cover_access",
+        "views": [
+          {
+            "title": "代班授权审批与责任确认",
+            "reference": "image830.png"
+          },
+          {
+            "title": "代班授权审批与责任确认  ·  本人操作与交接",
+            "reference": "image831.png"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "module": "03",
+    "title": "基础字典",
+    "purpose": "按分类与权威来源维护主数据。外部权威字段只读，导入先逐行校验，保留版本和引用。",
+    "states": [
+      {
+        "id": "12-03-01",
+        "title": "基础字典分类与来源",
+        "kind": "dictionary",
+        "views": [
+          {
+            "title": "基础字典分类与来源",
+            "reference": "image832.png"
+          }
+        ]
+      },
+      {
+        "id": "12-03-02",
+        "title": "诊断与康复项目编码维护",
+        "kind": "dictionary",
+        "views": [
+          {
+            "title": "诊断与康复项目编码维护",
+            "reference": "image833.png"
+          },
+          {
+            "title": "诊断与康复项目编码维护  ·  属性变更影响",
+            "reference": "image834.png"
+          }
+        ]
+      },
+      {
+        "id": "12-03-03",
+        "title": "中医分类经络与穴位字典",
+        "kind": "dictionary",
+        "views": [
+          {
+            "title": "中医分类经络与穴位字典",
+            "reference": "image835.png"
+          },
+          {
+            "title": "中医分类经络与穴位字典  ·  来源与模板引用",
+            "reference": "image836.png"
+          }
+        ]
+      },
+      {
+        "id": "12-03-04",
+        "title": "设备场地与容量字典",
+        "kind": "dictionary",
+        "views": [
+          {
+            "title": "设备场地与容量字典",
+            "reference": "image837.png"
+          },
+          {
+            "title": "设备场地与容量字典  ·  未来排程影响",
+            "reference": "image838.png"
+          }
+        ]
+      },
+      {
+        "id": "12-03-05",
+        "title": "多系统主数据编码映射",
+        "kind": "code_mapping",
+        "views": [
+          {
+            "title": "多系统主数据编码映射",
+            "reference": "image839.png"
+          },
+          {
+            "title": "多系统主数据编码映射  ·  映射来源核验",
+            "reference": "image840.png"
+          }
+        ]
+      },
+      {
+        "id": "12-03-06",
+        "title": "字典批量导入冲突预览",
+        "kind": "dictionary_import",
+        "views": [
+          {
+            "title": "字典批量导入冲突预览",
+            "reference": "image841.png"
+          }
+        ]
+      },
+      {
+        "id": "12-03-07",
+        "title": "字典发布前影响与审核",
+        "kind": "dictionary",
+        "views": [
+          {
+            "title": "字典发布前影响与审核",
+            "reference": "image842.png"
+          },
+          {
+            "title": "字典发布前影响与审核  ·  逐条发布范围",
+            "reference": "image843.png"
+          }
+        ]
+      },
+      {
+        "id": "12-03-08",
+        "title": "字典历史及关联模板入口",
+        "kind": "history",
+        "views": [
+          {
+            "title": "字典历史及关联模板入口",
+            "reference": "image844.png"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "module": "04",
+    "title": "流程与排程规则",
+    "purpose": "按业务域维护版本，先模拟再独立审核。签章、专业资质和资源硬冲突不能被配置绕过。",
+    "states": [
+      {
+        "id": "12-04-01",
+        "title": "流程与规则配置概览",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "流程与规则配置概览",
+            "reference": "image845.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-02",
+        "title": "医嘱审批模式与前置门禁",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "医嘱审批模式与前置门禁",
+            "reference": "image846.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-03",
+        "title": "病种风险筛查条件与排除",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "病种风险筛查条件与排除",
+            "reference": "image847.png"
+          },
+          {
+            "title": "病种风险筛查条件与排除  ·  筛查排除与缺项",
+            "reference": "image848.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-04",
+        "title": "消息事件渠道与去重规则",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "消息事件渠道与去重规则",
+            "reference": "image849.png"
+          },
+          {
+            "title": "消息事件渠道与去重规则  ·  通知与任务回执",
+            "reference": "image850.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-05",
+        "title": "人员资质与场地设备容量",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "人员资质与场地设备容量",
+            "reference": "image851.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-06",
+        "title": "冲突阻断与授权例外配置",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "冲突阻断与授权例外配置",
+            "reference": "image852.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-07",
+        "title": "默认排程视窗与日期配置",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "默认排程视窗与日期配置",
+            "reference": "image853.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-08",
+        "title": "规则模拟与失败阻断",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "规则模拟与失败阻断",
+            "reference": "image854.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-09",
+        "title": "规则审批与生效范围确认",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "规则审批与生效范围确认",
+            "reference": "image855.png"
+          },
+          {
+            "title": "规则审批与生效范围确认  ·  版本过渡安排",
+            "reference": "image856.png"
+          }
+        ]
+      },
+      {
+        "id": "12-04-10",
+        "title": "规则版本与暂停范围核验",
+        "kind": "rule",
+        "views": [
+          {
+            "title": "规则版本与暂停范围核验",
+            "reference": "image857.png"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "module": "05",
+    "title": "接口与数据",
+    "purpose": "分别查看技术接收与业务处理。固定原请求及业务键；未知回执先查询，不能直接重试。",
+    "states": [
+      {
+        "id": "12-05-01",
+        "title": "院内接口与交换状态",
+        "kind": "connection",
+        "views": [
+          {
+            "title": "院内接口与交换状态",
+            "reference": "image858.png"
+          },
+          {
+            "title": "院内接口与交换状态  ·  异常交换队列",
+            "reference": "image859.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-02",
+        "title": "接口连接与权威来源配置",
+        "kind": "connection",
+        "views": [
+          {
+            "title": "接口连接与权威来源配置",
+            "reference": "image860.png"
+          },
+          {
+            "title": "接口连接与权威来源配置  ·  联调与凭据核验",
+            "reference": "image861.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-03",
+        "title": "医嘱与主标识字段映射",
+        "kind": "interface_mapping",
+        "views": [
+          {
+            "title": "医嘱与主标识字段映射",
+            "reference": "image862.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-04",
+        "title": "接口日志与完整业务链",
+        "kind": "interface_log",
+        "views": [
+          {
+            "title": "接口日志与完整业务链",
+            "reference": "image863.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-05",
+        "title": "补传前核验与逐条补偿",
+        "kind": "interface_retry",
+        "views": [
+          {
+            "title": "补传前核验与逐条补偿",
+            "reference": "image864.png"
+          },
+          {
+            "title": "补传前核验与逐条补偿  ·  补传依据",
+            "reference": "image865.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-06",
+        "title": "CA 签名与档案回执联动",
+        "kind": "archive",
+        "views": [
+          {
+            "title": "CA 签名与档案回执联动",
+            "reference": "image866.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-07",
+        "title": "LIS PACS 授权引用与来源",
+        "kind": "reference",
+        "views": [
+          {
+            "title": "LIS PACS 授权引用与来源",
+            "reference": "image867.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-08",
+        "title": "身份考勤与患者服务交换",
+        "kind": "connection",
+        "views": [
+          {
+            "title": "身份考勤与患者服务交换",
+            "reference": "image868.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-09",
+        "title": "接口版本变更与联调验证",
+        "kind": "protocol_test",
+        "views": [
+          {
+            "title": "接口版本变更与联调验证",
+            "reference": "image869.png"
+          },
+          {
+            "title": "接口版本变更与联调验证  ·  异常分支与回归",
+            "reference": "image870.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-10",
+        "title": "历史数据迁移计划与映射",
+        "kind": "migration",
+        "views": [
+          {
+            "title": "历史数据迁移计划与映射",
+            "reference": "image871.png"
+          },
+          {
+            "title": "历史数据迁移计划与映射  ·  隔离验证与回退",
+            "reference": "image872.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-11",
+        "title": "迁移数量关系与附件核对",
+        "kind": "migration",
+        "views": [
+          {
+            "title": "迁移数量关系与附件核对",
+            "reference": "image873.png"
+          },
+          {
+            "title": "迁移数量关系与附件核对  ·  未通过项明细",
+            "reference": "image874.png"
+          }
+        ]
+      },
+      {
+        "id": "12-05-12",
+        "title": "迁移复核通过与切换回退确认",
+        "kind": "migration",
+        "views": [
+          {
+            "title": "迁移复核通过与切换回退确认",
+            "reference": "image875.png"
+          },
+          {
+            "title": "迁移复核通过与切换回退确认  ·  切换与回退依据",
+            "reference": "image876.png"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "module": "06",
+    "title": "安全与审计",
+    "purpose": "实际操作者、来源和变更前后值只读留痕。整改由责任人反馈，并由独立岗位复核。",
+    "states": [
+      {
+        "id": "12-06-01",
+        "title": "登录访问与审计检索",
+        "kind": "audit_log",
+        "views": [
+          {
+            "title": "登录访问与审计检索",
+            "reference": "image877.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-02",
+        "title": "关键操作证据与前后变化",
+        "kind": "audit_evidence",
+        "views": [
+          {
+            "title": "关键操作证据与前后变化",
+            "reference": "image878.png"
+          },
+          {
+            "title": "关键操作证据与前后变化  ·  审计证据链",
+            "reference": "image879.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-03",
+        "title": "数据导出与打印用途审计",
+        "kind": "export_request",
+        "views": [
+          {
+            "title": "数据导出与打印用途审计",
+            "reference": "image880.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-04",
+        "title": "远程运维会话与操作录像关联",
+        "kind": "remote_session",
+        "views": [
+          {
+            "title": "远程运维会话与操作录像关联",
+            "reference": "image881.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-05",
+        "title": "安全检查计划与报告登记",
+        "kind": "security_check",
+        "views": [
+          {
+            "title": "安全检查计划与报告登记",
+            "reference": "image882.png"
+          },
+          {
+            "title": "安全检查计划与报告登记  ·  正式报告登记",
+            "reference": "image883.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-06",
+        "title": "安全问题整改与责任分派",
+        "kind": "security_issue",
+        "views": [
+          {
+            "title": "安全问题整改与责任分派",
+            "reference": "image884.png"
+          },
+          {
+            "title": "安全问题整改与责任分派  ·  责任分派与接收",
+            "reference": "image885.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-07",
+        "title": "安全整改复测与关闭",
+        "kind": "security_issue",
+        "views": [
+          {
+            "title": "安全整改复测与关闭",
+            "reference": "image886.png"
+          },
+          {
+            "title": "安全整改复测与关闭  ·  独立复核证据",
+            "reference": "image887.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-08",
+        "title": "敏感字段保护与越权拒绝证据",
+        "kind": "audit_evidence",
+        "views": [
+          {
+            "title": "敏感字段保护与越权拒绝证据",
+            "reference": "image888.png"
+          },
+          {
+            "title": "敏感字段保护与越权拒绝证据  ·  历史授权快照",
+            "reference": "image889.png"
+          }
+        ]
+      },
+      {
+        "id": "12-06-09",
+        "title": "整改执行与反馈",
+        "kind": "security_issue",
+        "views": [
+          {
+            "title": "整改执行与反馈",
+            "reference": "image890.png"
+          },
+          {
+            "title": "整改执行与反馈  ·  实施与自测附件",
+            "reference": "image891.png"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "module": "07",
+    "title": "运行维护",
+    "purpose": "工单、巡检、备份和发布分别管理。计划获批与实际执行分开记录，生产操作须有真实执行证据。",
+    "states": [
+      {
+        "id": "12-07-01",
+        "title": "运行监控与服务待办",
+        "kind": "incident",
+        "views": [
+          {
+            "title": "运行监控与服务待办",
+            "reference": "image892.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-02",
+        "title": "故障受理与服务渠道",
+        "kind": "incident",
+        "views": [
+          {
+            "title": "故障受理与服务渠道",
+            "reference": "image893.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-03",
+        "title": "故障等级与响应目标",
+        "kind": "incident",
+        "views": [
+          {
+            "title": "故障等级与响应目标",
+            "reference": "image894.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-04",
+        "title": "故障处理应用优化与回归",
+        "kind": "incident",
+        "views": [
+          {
+            "title": "故障处理应用优化与回归",
+            "reference": "image895.png"
+          },
+          {
+            "title": "故障处理应用优化与回归  ·  修复与回归证据",
+            "reference": "image896.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-05",
+        "title": "例行巡检计划与检查记录",
+        "kind": "inspection",
+        "views": [
+          {
+            "title": "例行巡检计划与检查记录",
+            "reference": "image897.png"
+          },
+          {
+            "title": "例行巡检计划与检查记录  ·  异常与已有工单",
+            "reference": "image898.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-06",
+        "title": "备份策略与完整性校验",
+        "kind": "backup_policy",
+        "views": [
+          {
+            "title": "备份策略与完整性校验",
+            "reference": "image899.png"
+          },
+          {
+            "title": "备份策略与完整性校验  ·  备份完整性",
+            "reference": "image900.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-07",
+        "title": "隔离恢复演练与完整档案验证",
+        "kind": "restore_drill",
+        "views": [
+          {
+            "title": "隔离恢复演练与完整档案验证",
+            "reference": "image901.png"
+          },
+          {
+            "title": "隔离恢复演练与完整档案验证  ·  恢复目标与结论",
+            "reference": "image902.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-08",
+        "title": "版本发布申请与回归门槛",
+        "kind": "release",
+        "views": [
+          {
+            "title": "版本发布申请与回归门槛",
+            "reference": "image903.png"
+          },
+          {
+            "title": "版本发布申请与回归门槛  ·  回归与审批依据",
+            "reference": "image904.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-09",
+        "title": "发布执行与上线验证",
+        "kind": "release",
+        "views": [
+          {
+            "title": "发布执行与上线验证",
+            "reference": "image905.png"
+          },
+          {
+            "title": "发布执行与上线验证  ·  部署记录与签认",
+            "reference": "image906.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-10",
+        "title": "版本回退影响与执行确认",
+        "kind": "release",
+        "views": [
+          {
+            "title": "版本回退影响与执行确认",
+            "reference": "image907.png"
+          },
+          {
+            "title": "版本回退影响与执行确认  ·  新增业务保护",
+            "reference": "image908.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-11",
+        "title": "服务知识联系人与交接清单",
+        "kind": "handover",
+        "views": [
+          {
+            "title": "服务知识联系人与交接清单",
+            "reference": "image909.png"
+          },
+          {
+            "title": "服务知识联系人与交接清单  ·  升级联系记录",
+            "reference": "image910.png"
+          },
+          {
+            "title": "服务知识联系人与交接清单  ·  交接接收清单",
+            "reference": "image911.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-12",
+        "title": "回退后业务恢复验证",
+        "kind": "release",
+        "views": [
+          {
+            "title": "回退后业务恢复验证",
+            "reference": "image912.png"
+          },
+          {
+            "title": "回退后业务恢复验证  ·  回退恢复证据",
+            "reference": "image913.png"
+          }
+        ]
+      },
+      {
+        "id": "12-07-13",
+        "title": "发布计划审批",
+        "kind": "release",
+        "views": [
+          {
+            "title": "发布计划审批",
+            "reference": "image914.png"
+          },
+          {
+            "title": "发布计划审批  ·  审批与部署门槛",
+            "reference": "image915.png"
+          }
+        ]
+      }
+    ]
+  }
+]

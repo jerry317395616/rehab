@@ -1,0 +1,142 @@
+"""Administration invariants; configuration does not manufacture clinical facts."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+import hashlib
+import json
+import re
+
+RECORD = 'Rehab Admin Record'
+EVENT = 'Rehab Admin Event'
+COMMAND = 'Rehab Admin Command'
+TECH_ROLES = {'System Manager', 'Rehab System Administrator'}
+REVIEW_ROLES = {'Rehab Security Reviewer', 'Rehab Business Approver'}
+OPS_ROLES = {'Rehab Operations Engineer'}
+CLINICAL_ROLES = {'Rehab Physician', 'Rehab Clinical Reviewer'}
+MODULES = {'01': '组织与人员', '02': '角色与权限', '03': '基础字典', '04': '流程与排程规则', '05': '接口与数据', '06': '安全与审计', '07': '运行维护'}
+KINDS = {
+    'organization': '01', 'onboarding': '01', 'identity': '01', 'qualification': '01', 'staff_change': '01',
+    'role_profile': '02', 'temporary_access': '02', 'cover_access': '02', 'export_permission': '02',
+    'dictionary': '03', 'code_mapping': '03', 'dictionary_import': '03',
+    'rule': '04', 'connection': '05', 'interface_mapping': '05', 'protocol_test': '05', 'migration': '05',
+    'security_check': '06', 'security_issue': '06', 'export_request': '06',
+    'incident': '07', 'inspection': '07', 'backup_policy': '07', 'restore_drill': '07', 'release': '07', 'knowledge': '07', 'handover': '07',
+}
+STATUSES = ('Draft', 'Pending Review', 'Approved', 'Returned', 'Active', 'In Progress', 'Pending Verification', 'Completed', 'Revoked')
+SAFE_ROLES = {'Rehab Manager', 'Rehab Physician', 'Rehab Clinical Reviewer', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Auditor', 'Rehab System Administrator', 'Rehab Security Reviewer', 'Rehab Operations Engineer', 'Rehab Business Approver'}
+SECRET = re.compile(r'(password|passwd|secret|token|private.?key|authorization|cookie|credential_value)', re.I)
+_writing = ContextVar('rehab_admin_writing', default=False)
+
+@contextmanager
+def controlled():
+    token = _writing.set(True)
+    try: yield
+    finally: _writing.reset(token)
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), default=str)
+
+def digest(value):
+    return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+def safe_payload(value):
+    if not isinstance(value, dict): raise ValueError('表单内容必须为对象。')
+    if len(canonical(value)) > 160000: raise ValueError('表单内容过大，请分批处理。')
+    def check(item, depth=0):
+        if depth > 10: raise ValueError('表单层级过深。')
+        if isinstance(item, dict):
+            for key, val in item.items():
+                if SECRET.search(str(key)): raise ValueError('此表单不能保存密码、密钥或令牌；请使用服务器凭据配置。')
+                check(val, depth + 1)
+        elif isinstance(item, list):
+            if len(item) > 500: raise ValueError('每批最多处理500行。')
+            for val in item: check(val, depth + 1)
+        elif item is not None and not isinstance(item, (str, bool, int, float)):
+            raise ValueError('字段类型无效。')
+    check(value)
+    return value
+
+def required(data, *keys):
+    missing = [key for key in keys if data.get(key) is None or data.get(key) == '' or data.get(key) == []]
+    if missing: raise ValueError('请完整填写必填项：' + '、'.join(missing))
+
+def validate_payload(kind, data):
+    safe_payload(data)
+    if kind not in KINDS: raise ValueError('不支持的管理业务类型。')
+    required(data, 'title')
+    if kind in {'qualification', 'staff_change', 'identity'}: required(data, 'staff')
+    if kind == 'qualification':
+        required(data, 'therapy_type', 'valid_from', 'valid_to', 'evidence_reference', 'reviewer')
+        if data['valid_to'] < data['valid_from']: raise ValueError('资质截止时间不能早于开始时间。')
+    if kind in {'temporary_access', 'cover_access'}:
+        required(data, 'staff', 'purpose', 'valid_from', 'valid_to', 'company', 'scope')
+        if data['valid_to'] <= data['valid_from']: raise ValueError('授权结束时间须晚于开始时间。')
+    if kind == 'rule':
+        required(data, 'domain', 'company', 'configuration')
+        cfg = data['configuration']
+        if not isinstance(cfg, dict): raise ValueError('规则配置须为JSON对象。')
+        if cfg.get('bypass_signature') or cfg.get('bypass_qualification') or cfg.get('ignore_hard_conflicts'):
+            raise ValueError('规则不得绕过签章、专业资质或资源硬冲突。')
+    if kind == 'connection':
+        required(data, 'provider', 'system', 'authority')
+        if data.get('endpoint') and not str(data['endpoint']).startswith('https://'):
+            raise ValueError('正式接口地址须使用HTTPS。')
+    if kind == 'dictionary': required(data, 'target_doctype', 'code', 'label', 'authority')
+    if kind == 'code_mapping': required(data, 'system', 'external_code', 'target_doctype', 'target_name', 'authority')
+    if kind == 'migration': required(data, 'source_system', 'scope', 'rollback_plan')
+    if kind == 'security_check': required(data, 'scope', 'responsible', 'scheduled_on')
+    if kind == 'security_issue': required(data, 'responsible', 'scope', 'due_on', 'evidence_reference')
+    if kind == 'release': required(data, 'app_version', 'window_start', 'window_end', 'rollback_plan', 'business_approver', 'it_approver')
+    if kind == 'restore_drill': required(data, 'isolated_target', 'backup_reference', 'scope')
+    return data
+
+def transition(status, action):
+    transitions = {
+        'save': {'Draft': 'Draft', 'Returned': 'Draft'},
+        'submit': {'Draft': 'Pending Review', 'Returned': 'Pending Review'},
+        'approve': {'Pending Review': 'Approved'},
+        'return': {'Pending Review': 'Returned', 'Pending Verification': 'In Progress'},
+        'activate': {'Approved': 'Active'},
+        'start': {'Approved': 'In Progress', 'Active': 'In Progress'},
+        'feedback': {'In Progress': 'Pending Verification'},
+        'verify': {'Pending Verification': 'Completed'},
+        'revoke': {'Approved': 'Revoked', 'Active': 'Revoked', 'In Progress': 'Revoked'},
+    }
+    if status not in transitions.get(action, {}): raise ValueError('当前状态不能执行此操作，请刷新后核对。')
+    return transitions[action][status]
+
+def import_preview(rows):
+    if not isinstance(rows, list) or not rows or len(rows) > 500: raise ValueError('导入需包含1至500行。')
+    seen = set(); result = []
+    for index, row in enumerate(rows, 1):
+        errors = []
+        if not isinstance(row, dict): row = {}; errors.append('行格式无效')
+        code = str(row.get('code') or '').strip(); label = str(row.get('label') or '').strip()
+        key = (str(row.get('system') or 'Local'), code)
+        if not code or not label: errors.append('编码与名称必填')
+        if key in seen: errors.append('批内来源编码重复')
+        seen.add(key)
+        result.append({'row': index, 'code': code, 'label': label, 'valid': not errors, 'errors': errors})
+    return result
+
+def simulate_rule(data, cases):
+    """Deterministic simulator for the supported bounded rule vocabulary."""
+    if not isinstance(cases, list) or not cases or len(cases) > 100: raise ValueError('需提供1至100条实际测试样例。')
+    cfg = data.get('configuration') or {}; results = []
+    for index, case in enumerate(cases, 1):
+        if not isinstance(case, dict): raise ValueError('测试样例格式无效。')
+        inp = case.get('input') or {}; expected = case.get('expected')
+        if expected not in {'Allow', 'Block', 'Review'}: raise ValueError('每个样例须明确预期：Allow、Block或Review。')
+        # Signature, credential and capacity gates cannot be weakened by configuration.
+        if any(inp.get(key) is False for key in ('signature_valid', 'qualification_valid', 'capacity_available')):
+            actual = 'Block'
+        elif data.get('domain') == '筛查' and inp.get('risk_complete') is not True:
+            actual = 'Review'
+        elif inp.get('excluded') is True:
+            actual = 'Block'
+        elif cfg.get('max_per_day') and int(inp.get('count', 0)) >= int(cfg['max_per_day']):
+            actual = 'Block'
+        elif data.get('domain') == '消息' and inp.get('same_business_key') is True:
+            actual = 'Block' if cfg.get('deduplicate') is True else 'Allow'
+        else: actual = 'Allow'
+        results.append({'row': index, 'input': inp, 'expected': expected, 'actual': actual, 'passed': actual == expected})
+    return results

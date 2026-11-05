@@ -1,0 +1,1 @@
+{"extends":"./src/.umi/tsconfig.json","compilerOptions":{"strict":true,"noUncheckedIndexedAccess":true}}

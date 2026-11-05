@@ -6,4 +6,9 @@ __pycache__/
 dist/
 .coverage
 node_modules/
+frontend/src/.umi/
+frontend/src/.umi-production/
+frontend/.umi-production/
+frontend/.umi/
+frontend/.cache/
 

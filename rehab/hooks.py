@@ -5,8 +5,9 @@ app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
 before_migrate = "rehab.install.ensure_roles"
-app_home = "/desk/rehab-home"
-after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache"]
+app_home = "/rehab/12/01"
+website_route_rules = [{"from_route": "/rehab/<path:app_path>", "to_route": "rehab"}]
+after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response"]
 before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
@@ -57,6 +58,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.admin_models.no_query' for name in ('Rehab Admin Record','Rehab Admin Event','Rehab Admin Command')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Transfer Request','Rehab Transfer Decision','Rehab Handoff Notice')},
     'Rehab Handoff Routing':'rehab.handoff_routing.query',
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Interruption Handoff','Rehab Interruption Event')},
@@ -133,6 +135,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.admin_models.no_permission' for name in ('Rehab Admin Record','Rehab Admin Event','Rehab Admin Command')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Transfer Request','Rehab Transfer Decision','Rehab Handoff Notice')},
     'Rehab Handoff Routing':'rehab.handoff_routing.permission',
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Interruption Handoff','Rehab Interruption Event')},

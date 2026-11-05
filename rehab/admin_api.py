@@ -1,0 +1,257 @@
+"""Session-authenticated administration API for the app-owned Ant Design Pro SPA."""
+import json
+import uuid
+import frappe
+from frappe.utils import cint, get_datetime, now_datetime, today
+from rehab.admin_policy import (
+    RECORD, EVENT, COMMAND, TECH_ROLES, REVIEW_ROLES, OPS_ROLES, CLINICAL_ROLES,
+    MODULES, KINDS, SAFE_ROLES, controlled, canonical, digest, validate_payload,
+    transition, import_preview, simulate_rule, required,
+)
+from rehab.admin_sources import native_list, record_list, event_list, native_detail
+from rehab.screening_api import atomic
+
+def deny(message='当前岗位没有系统管理权限。'):
+    frappe.throw(message,frappe.PermissionError)
+
+def authority(module=None, write=False, company=None):
+    user=frappe.session.user
+    if user=='Guest':deny('请先使用医院账号登录。')
+    staff=frappe.db.get_value('User',user,['enabled','user_type'],as_dict=True)
+    if not staff or not staff.enabled or staff.user_type!='System User':deny()
+    # Re-read authority; revocation is effective in an existing session too.
+    roles=set(frappe.get_all('Has Role',filters={'parent':user,'parenttype':'User'},pluck='role'))
+    admin=user=='Administrator' or bool(TECH_ROLES & roles)
+    clinical=bool(CLINICAL_ROLES & roles)
+    if not admin:
+        allowed=(module in {'01','03','04'} and clinical) or (module in {'06','07'} and bool((REVIEW_ROLES|OPS_ROLES)&roles))
+        if not allowed and module is not None:deny()
+        if module is None and not ((TECH_ROLES|REVIEW_ROLES|OPS_ROLES|CLINICAL_ROLES)&roles):deny()
+    if write and not (admin or (module=='07' and bool(OPS_ROLES & roles)) or (module=='06' and bool(REVIEW_ROLES & roles)) or (module in {'01','03','04'} and clinical)):deny()
+    if company:
+        if not frappe.get_list('Company',filters={'name':company},fields=['name'],page_length=1):deny('不在当前机构授权范围内。')
+    return dict(admin=admin,clinical=clinical,roles=roles,user=user)
+
+def section(module):
+    if module not in MODULES:frappe.throw('管理功能编号无效。')
+    return module
+
+def parsed(value, fallback=None):
+    if isinstance(value,str):
+        try:return json.loads(value)
+        except (ValueError,TypeError):frappe.throw('内容不是有效JSON。')
+    return value if value is not None else fallback
+
+def project(doc):
+    authority(doc.module_code,company=doc.company)
+    return dict(name=doc.name,module=doc.module_code,kind=doc.kind,title=doc.title,status=doc.status,company=doc.company,department=doc.department,assigned_to=doc.assigned_to,reviewer=doc.reviewer,created_by=doc.created_by,reviewed_by=doc.reviewed_by,reviewed_at=doc.reviewed_at,version=str(doc.modified),revision=doc.revision,data=parsed(doc.data_json,{}),result=parsed(doc.result_json,{}),valid_from=doc.valid_from,valid_to=doc.valid_to)
+
+@frappe.whitelist(methods=['GET'])
+def bootstrap():
+    user=frappe.session.user
+    if user=='Guest':deny('请先使用医院账号登录。')
+    from frappe.sessions import get_csrf_token
+    try:a=authority()
+    except frappe.PermissionError:a=dict(admin=False,roles=set(),clinical=False)
+    staff=frappe.db.get_value('User',user,['full_name','user_type','enabled'],as_dict=True)
+    if not staff or not staff.enabled or staff.user_type!='System User':deny()
+    return dict(user=user,full_name=staff.full_name or user,roles=sorted(a['roles']),csrf_token=get_csrf_token(),site=frappe.local.site,capabilities=dict(read=bool(a['admin'] or a['roles']),write=a['admin'],approve=a['clinical'] or bool(REVIEW_ROLES&a['roles'])),environment='测试环境' if frappe.local.site.startswith('test_') else '院内系统',version='v6-admin-20261105')
+
+@frappe.whitelist(methods=['GET'])
+def get_catalog():
+    authority()
+    from pathlib import Path
+    return json.loads(Path(__file__).with_name('admin_catalog.json').read_text(encoding='utf-8'))
+
+@frappe.whitelist(methods=['GET'])
+def list_records(module, mode='native', source=None, search='', page=1, page_size=20, company=None, department=None, status=None, kinds=None):
+    module=section(module);a=authority(module,company=company)
+    page=max(1,min(cint(page),10000));page_size=max(1,min(cint(page_size),100));search=str(search or '')[:100]
+    if not a['admin'] and not company and mode!='events':
+        # Reviewers must choose a currently visible company before reading managed records.
+        if mode=='records':return dict(rows=[],total=0,columns=[],sources=[],notice='请先选择当前授权机构。')
+    if mode=='records':
+        kinds=parsed(kinds,[])
+        if not isinstance(kinds,list) or any(KINDS.get(k)!=module for k in kinds):frappe.throw('业务类型不属于当前模块。')
+        return record_list(module,kinds,search,page,page_size,company,status)
+    if mode=='events':
+        if not a['admin'] and not (REVIEW_ROLES&a['roles']):deny('仅审计岗位可查询管理审计。')
+        return event_list(module,search,page,page_size)
+    if mode!='native':frappe.throw('查询方式无效。')
+    return native_list(module,source,search,page,page_size,company,department,status)
+
+@frappe.whitelist(methods=['GET'])
+def detail(name, module, source=None):
+    module=section(module);authority(module)
+    if source:
+        from rehab.admin_sources import SOURCES,ALLOWED
+        if source not in ALLOWED[module]:deny()
+        return dict(native=native_detail(SOURCES[source][0],name))
+    doc=frappe.get_doc(RECORD,name)
+    if doc.module_code!=module:deny()
+    return project(doc)
+
+@frappe.whitelist(methods=['GET'])
+def options(module):
+    authority(section(module))
+    def rows(dt, label='name'):
+        if not frappe.has_permission(dt,'read'):return []
+        fields=['name']+([label] if label!='name' and frappe.get_meta(dt).has_field(label) else [])
+        return [dict(value=x.name,label=x.get(label) or x.name) for x in frappe.get_list(dt,fields=fields,order_by='name asc',page_length=100)]
+    return dict(companies=rows('Company'),departments=rows('Medical Department'),therapy_types=rows('Therapy Type'),staff=rows('Healthcare Practitioner','practitioner_name'),users=rows('User','full_name'),roles=sorted(SAFE_ROLES),sources=dict(his='Not Configured',ca='Not Configured',archive='Not Configured'))
+
+@frappe.whitelist(methods=['GET'])
+def evidence(name, module):
+    authority(section(module))
+    doc=frappe.get_doc(EVENT,name)
+    if doc.module_code!=module:deny()
+    if doc.record:project(frappe.get_doc(RECORD,doc.record))
+    return {key:doc.get(key) for key in ('name','record','action','actor','request_id','before_json','after_json','note','creation')}
+
+@frappe.whitelist(methods=['GET'])
+def impact(staff, company=None):
+    authority('01',company=company)
+    user=frappe.db.get_value('Healthcare Practitioner',staff,'user_id') or staff
+    # Only staffing metadata, no patient names or clinical notes in administration.
+    filters=dict(assigned_to=user,status=['in',['Scheduled','Accepted']],starts_at=['>=',now_datetime()])
+    if company:filters['company']=company
+    rows=frappe.get_list('Rehab Treatment Task',filters=filters,fields=['name','company','department','therapy_type','starts_at','ends_at','status'],order_by='starts_at asc',page_length=100)
+    return dict(staff=staff,tasks=rows,truncated=len(rows)==100,history_preserved=True)
+
+def save_doc(doc):
+    with controlled():
+        if doc.is_new():doc.insert(ignore_permissions=True,**({'set_name':doc.name} if doc.doctype==COMMAND else {}))
+        else:doc.save(ignore_permissions=True)
+
+def append_event(doc,action,request_id,before,note=''):
+    event=frappe.get_doc(dict(doctype=EVENT,record=doc.name,module_code=doc.module_code,kind=doc.kind,action=action,actor=frappe.session.user,request_id=request_id,before_json=canonical(before),after_json=canonical(project(doc)),note=note[:2000]))
+    save_doc(event)
+
+def ensure_reviewer(doc,data):
+    user=data.get('reviewer') or doc.reviewer
+    if not user:frappe.throw('送审前须选择实际审核人。')
+    if user==frappe.session.user:frappe.throw('登记人不能审核自己的变更。')
+    staff=frappe.db.get_value('User',user,['enabled','user_type'],as_dict=True)
+    if not staff or not staff.enabled or staff.user_type!='System User':frappe.throw('审核人须为已启用的院内工作人员。')
+    roles=set(frappe.get_all('Has Role',filters={'parent':user,'parenttype':'User'},pluck='role'))
+    expected=CLINICAL_ROLES if doc.module_code in {'01','03','04'} and doc.kind not in {'onboarding','identity','organization','staff_change'} else TECH_ROLES|REVIEW_ROLES
+    if not (expected&roles):frappe.throw('所选审核人缺少对应专业或管理审核岗位。')
+    if doc.company and not frappe.has_permission('Company','read',doc=doc.company,user=user):frappe.throw('审核人不在此机构授权范围内。')
+    doc.reviewer=user
+
+def approval(doc,a):
+    if doc.reviewer!=a['user']:deny('仅此版本指定审核人可提交结论。')
+    if doc.created_by==a['user']:deny('不能审核本人登记的变更。')
+    if doc.module_code in {'01','03','04'} and doc.kind in {'qualification','dictionary','dictionary_import','rule'} and not a['clinical']:deny('此变更须由具有对应机构权限的临床专业岗位审核。')
+
+def validate_links(data):
+    for key,dt in [('company','Company'),('department','Medical Department'),('therapy_type','Therapy Type'),('reviewer','User'),('responsible','User'),('business_approver','User'),('it_approver','User')]:
+        if data.get(key):
+            if not frappe.get_list(dt,filters={'name':data[key]},fields=['name'],page_length=1):deny('不能使用无权读取或不存在的关联：'+key)
+
+def action_checks(doc,action,data,extra,a):
+    result=parsed(doc.result_json,{})
+    if action in {'approve','return'}:approval(doc,a)
+    if action in {'return','revoke'}:required(extra,'reason')
+    if action=='submit':
+        ensure_reviewer(doc,data)
+        if doc.kind=='rule' and (result.get('simulation_digest')!=digest(data) or not result.get('simulation_passed')):frappe.throw('须先完成此版本全部模拟样例，并修正所有失败项后再送审。')
+        if doc.kind=='dictionary_import' and (not result.get('preview') or any(not row['valid'] for row in result['preview'])):frappe.throw('导入有冲突或尚未预览，请修正全部行后重新预览。')
+    if action=='feedback':
+        if doc.assigned_to!=a['user']:deny('仅实际责任人可提交实施反馈。')
+        required(extra,'reason','evidence_reference')
+        result['feedback']=dict(actor=a['user'],at=str(now_datetime()),reason=extra['reason'],evidence_reference=extra['evidence_reference'])
+    if action=='verify':
+        if a['user'] in {doc.assigned_to,doc.created_by}:deny('复核人员须独立于登记人与实施责任人。')
+        if not (REVIEW_ROLES&a['roles'] or a['admin']):deny('缺少独立复核岗位。')
+        required(extra,'reason','evidence_reference')
+        if doc.kind=='security_issue':
+            checks=extra.get('checks')
+            if not isinstance(checks,list) or len(checks)!=4 or any(not isinstance(c,dict) or c.get('passed') is not True or not c.get('evidence') for c in checks):frappe.throw('关闭前须逐项完成四个独立复测场景并记录证据。')
+        result['verification']=dict(actor=a['user'],at=str(now_datetime()),reason=extra['reason'],evidence_reference=extra['evidence_reference'])
+    doc.result_json=canonical(result)
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def command(module,kind,action,request_id,name=None,expected_version=None,data=None,extra=None):
+    module=section(module);a=authority(module,True)
+    if KINDS.get(kind)!=module:frappe.throw('业务类型与功能不一致。')
+    if not a['admin'] and kind in {'organization','onboarding','identity','staff_change','role_profile','temporary_access','cover_access','export_permission','connection','interface_mapping','migration','release'}:deny('此管理操作须由医院相应管理岗位执行。')
+    try:uuid.UUID(str(request_id))
+    except (ValueError,TypeError,AttributeError):frappe.throw('操作请求号无效。')
+    data=parsed(data,{});extra=parsed(extra,{})
+    from rehab.admin_policy import safe_payload
+    try:safe_payload(data);safe_payload(extra)
+    except ValueError as error:frappe.throw(str(error))
+    # Serialize each actual actor's commands to make idempotency safe under double clicks.
+    frappe.db.sql('select name from tabUser where name=%s for update',(a['user'],))
+    key=digest([a['user'],request_id]);request_digest=digest(dict(module=module,kind=kind,action=action,name=name,expected_version=expected_version,data=data,extra=extra))
+    if frappe.db.exists(COMMAND,key):
+        old=frappe.get_doc(COMMAND,key)
+        if old.request_digest!=request_digest:frappe.throw('同一请求号不能用于不同操作内容。')
+        if old.record:project(frappe.get_doc(RECORD,old.record))
+        return parsed(old.receipt_json)
+    if name:
+        doc=frappe.get_doc(RECORD,name,for_update=True)
+        if doc.module_code!=module or doc.kind!=kind:deny('所选记录与当前业务不一致。')
+        authority(module,True,doc.company)
+        if str(doc.modified)!=str(expected_version):frappe.throw('记录已被其他人员更新，请刷新后重新核对。')
+        before=project(doc)
+    else:
+        if action!='save':frappe.throw('请先保存草稿，再执行后续操作。')
+        doc=frappe.get_doc(dict(doctype=RECORD,module_code=module,kind=kind,status='Draft',revision=0,created_by=a['user'],result_json='{}'));before={}
+    if action=='save':
+        try:validate_payload(kind,data)
+        except ValueError as error:frappe.throw(str(error))
+        validate_links(data);authority(module,True,data.get('company'))
+        assigned=data.get('responsible') or data.get('staff')
+        if assigned and frappe.db.exists('Healthcare Practitioner',assigned):assigned=frappe.db.get_value('Healthcare Practitioner',assigned,'user_id')
+        if assigned and not frappe.db.exists('User',assigned):frappe.throw('所选工作人员未绑定有效的院内账号。')
+        doc.data_json=canonical(data);doc.title=data['title'];doc.company=data.get('company');doc.department=data.get('department');doc.assigned_to=assigned;doc.reviewer=data.get('reviewer');doc.valid_from=data.get('valid_from');doc.valid_to=data.get('valid_to');doc.result_json='{}'
+    else:data=parsed(doc.data_json,{})
+    if action=='preview':
+        if kind!='dictionary_import' or doc.status not in {'Draft','Returned'}:frappe.throw('仅导入草稿可以预览。')
+        try:rows=import_preview(data.get('rows'))
+        except ValueError as error:frappe.throw(str(error))
+        for row in rows:
+            if frappe.db.exists(RECORD,{'kind':'code_mapping','title':row['code'],'status':'Active'}):row['valid']=False;row['errors'].append('已有生效编码映射')
+        doc.result_json=canonical(dict(preview=rows,source_digest=digest(data)))
+    elif action=='simulate':
+        if kind!='rule' or doc.status not in {'Draft','Returned'}:frappe.throw('仅规则草稿可以模拟。')
+        try:rows=simulate_rule(data,data.get('test_cases'))
+        except ValueError as error:frappe.throw(str(error))
+        previous=parsed(doc.result_json,{})
+        runs=(previous.get('runs') or [])[-19:]+[dict(at=str(now_datetime()),rows=rows)]
+        doc.result_json=canonical(dict(simulation_digest=digest(data),simulation_passed=all(row['passed'] for row in rows),rows=rows,runs=runs))
+    else:
+        try:new_status=transition(doc.status,action);action_checks(doc,action,data,extra,a)
+        except ValueError as error:frappe.throw(str(error))
+        if action=='activate':
+            from rehab.admin_commands import activate
+            result=activate(doc,data,a)
+            doc.result_json=canonical({**parsed(doc.result_json,{}),'activation':result})
+        if action=='approve':doc.reviewed_by=a['user'];doc.reviewed_at=now_datetime()
+        doc.status=new_status
+    doc.revision=cint(doc.revision)+1;save_doc(doc)
+    append_event(doc,action,request_id,before,extra.get('reason',''))
+    receipt=dict(success=True,status=doc.status,doctype=RECORD,name=doc.name,version=str(doc.modified),request_id=request_id,message='操作已保存；当前状态以回执为准。',result=project(doc))
+    save_doc(frappe.get_doc(dict(doctype=COMMAND,name=key,actor=a['user'],request_id=request_id,request_digest=request_digest,record=doc.name,receipt_json=canonical(receipt))))
+    return receipt
+
+@frappe.whitelist(methods=['GET'])
+def receipt(request_id):
+    authority()
+    key=digest([frappe.session.user,request_id])
+    if not frappe.db.exists(COMMAND,key):return dict(found=False,request_id=request_id)
+    doc=frappe.get_doc(COMMAND,key)
+    if doc.actor!=frappe.session.user:deny()
+    if doc.record:project(frappe.get_doc(RECORD,doc.record))
+    return dict(found=True,receipt=parsed(doc.receipt_json))
+
+@frappe.whitelist(methods=['GET'])
+def role_matrix(role):
+    authority('02')
+    if not frappe.has_permission('Role','read',doc=role):deny()
+    rows=frappe.get_all('Custom DocPerm',filters={'role':role},fields=['parent','permlevel','read','write','create','submit','cancel','delete','print','export','share','report'],limit_page_length=300)
+    if not rows:rows=frappe.get_all('DocPerm',filters={'role':role},fields=['parent','permlevel','read','write','create','submit','cancel','delete','print','export','share','report'],limit_page_length=300)
+    return dict(role=role,permissions=rows,read_only=True,notice='菜单、操作、数据范围与输出权限独立。此矩阵显示当前原生权限，不自动扩展患者数据范围。')

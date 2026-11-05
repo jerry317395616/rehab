@@ -1,0 +1,55 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Admin Command",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "actor",
+  "request_id",
+  "request_digest",
+  "record",
+  "receipt_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "actor",
+   "label": "实际操作者",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_id",
+   "label": "请求号",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "record",
+   "label": "业务记录",
+   "fieldtype": "Link",
+   "options": "Rehab Admin Record",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receipt_json",
+   "label": "操作回执",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

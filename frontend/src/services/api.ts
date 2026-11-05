@@ -1,0 +1,61 @@
+import type { Receipt, Row } from './types';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+function csrf() {
+  return document.querySelector<HTMLMetaElement>('meta[name="frappe-csrf-token"]')?.content || '';
+}
+
+export async function api<T>(method: string, args: Row = {}, write = false): Promise<T> {
+  const url = new URL(`/api/method/rehab.admin_api.${method}`, window.location.origin);
+  if (!write)
+    for (const [key, value] of Object.entries(args))
+      if (value !== undefined && value !== '')
+        url.searchParams.set(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: write ? 'POST' : 'GET',
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        ...(write ? { 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': csrf() } : {}),
+      },
+      ...(write ? { body: JSON.stringify(args) } : {}),
+    });
+  } catch {
+    throw new ApiError('网络连接中断。请保留当前内容，并先查询本次操作回执。', 0);
+  }
+  if (response.status === 401) {
+    window.location.assign(
+      `/login?redirect-to=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+    );
+    throw new ApiError('登录已过期，请重新登录。', 401);
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body.exc) {
+    let message = response.status === 403 ? '当前账号没有此操作权限。' : '操作未完成，请核对信息后重试。';
+    try {
+      const errors = JSON.parse(body._server_messages || '[]');
+      if (errors[0]) message = JSON.parse(errors[0]).message.replace(/<[^>]+>/g, '');
+    } catch {
+      /* server details stay on the server */
+    }
+    throw new ApiError(message, response.status);
+  }
+  return body.message as T;
+}
+
+export function newRequestID() {
+  return crypto.randomUUID();
+}
+export async function command(args: Row): Promise<Receipt> {
+  return api<Receipt>('command', args, true);
+}

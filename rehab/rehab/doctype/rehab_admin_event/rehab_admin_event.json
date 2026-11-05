@@ -1,0 +1,84 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Admin Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "record",
+  "module_code",
+  "kind",
+  "action",
+  "actor",
+  "request_id",
+  "before_json",
+  "after_json",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "record",
+   "label": "业务记录",
+   "fieldtype": "Link",
+   "options": "Rehab Admin Record",
+   "read_only": 1
+  },
+  {
+   "fieldname": "module_code",
+   "label": "模块",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "管理类型",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作者",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_id",
+   "label": "请求号",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_json",
+   "label": "原值",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "after_json",
+   "label": "新值",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "label": "操作说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}
