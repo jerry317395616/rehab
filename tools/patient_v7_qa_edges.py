@@ -20,7 +20,12 @@ def denied(fn):
 try:
     assert frappe.conf.db_name=='test_rehab_outday_20261101' and frappe.conf.pause_scheduler and frappe.conf.mute_emails
     from rehab import patient_v7_api as a,patient_episode_api as E
-    f=json.loads((OPS/'v7-patient-fixture.json').read_text());doctor=f['users']['doctor']['user'];ordinary=f['users']['ordinary']['user']
+    f=json.loads((OPS/'v7-patient-fixture.json').read_text());doctor=f['users']['doctor']['user'];ordinary='qa_v7_transfer_20261105@example.invalid'
+    frappe.set_user('Administrator')
+    if not frappe.db.exists('User',ordinary):
+        frappe.get_doc(dict(doctype='User',email=ordinary,first_name='【演示】非康复管理岗转交核验',enabled=1,user_type='System User',send_welcome_email=0,
+            roles=[dict(role=r) for r in ('System Manager','Healthcare Administrator','Physician','Rehab Therapist')])).insert(ignore_permissions=True)
+    frappe.db.commit();frappe.clear_cache(user=ordinary)
     frappe.set_user(doctor);frappe.local.session.data.csrf_token='qa-internal-call-only'
     def cmd(action,data,request=None):return a.command(action,request or str(uuid4()),a.serial(data))
     step('native admission number quick search',lambda:assert_that(any(r['encounter_key']==f['encounter'] for r in a.patients('current',{'company':f['company'],'search':f['encounter'][3:]})['rows'])))
