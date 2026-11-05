@@ -325,7 +325,9 @@ export function Courses({
                     {ep.name} · {ep.opened_by_name} · {stamp(ep.opened_at)}
                   </div>
                   <Space wrap>
-                    <Button onClick={() => open('initial')}>分派本疗程初评</Button>
+                    <Button disabled={!options.data?.can_assign} onClick={() => open('initial')}>
+                      分派本疗程初评
+                    </Button>
                     <Button onClick={() => open('consent')}>知情同意书</Button>
                     <Button
                       onClick={() =>
@@ -529,7 +531,10 @@ export function Courses({
               <Button disabled={!ep} onClick={() => open('history')}>
                 历史详情
               </Button>
-              <Button disabled={!ep || ep.status !== 'Active'} onClick={() => open('initial')}>
+              <Button
+                disabled={!ep || ep.status !== 'Active' || w?.historical || !options.data?.can_assign}
+                onClick={() => open('initial')}
+              >
                 分派初期评估
               </Button>
               <Button disabled={!ep || ep.status !== 'Active'} onClick={() => open('link')}>

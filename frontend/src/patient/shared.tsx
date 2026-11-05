@@ -52,6 +52,8 @@ export const call = <T = Row>(method: string, args: Row = {}) =>
   api<T>(`patient_v7_api.${method}`, args, true);
 export const native = <T = Row>(method: string, args: Row = {}) => api<T>(method, args, true);
 export const labels: Record<string, string> = {
+  Male: '男',
+  Female: '女',
   High: '高风险线索',
   Moderate: '中风险线索',
   Review: '待核实线索',

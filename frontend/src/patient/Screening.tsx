@@ -385,7 +385,7 @@ export function Screening() {
                 />
                 <Button
                   type="primary"
-                  disabled={!selected.length || c.writing || !!c.pending}
+                  disabled={!selected.length || !options.data?.can_assign || c.writing || !!c.pending}
                   onClick={() => open('assign')}
                 >
                   批量转评估（{selected.length}）
@@ -693,7 +693,11 @@ export function Screening() {
                       {
                         title: '本次处理',
                         render: (_: any, r: Row) =>
-                          r.valid ? `新建 ${r.new_count} 项 / 引用 ${r.existing.length} 项` : '不会创建任务',
+                          r.valid
+                            ? r.duplicate_of
+                              ? '与本批同一就诊共用评估，不重复创建'
+                              : `新建 ${r.new_count} 项 / 引用 ${r.existing.length} 项`
+                            : '不会创建任务',
                       },
                     ]}
                   />

@@ -59,12 +59,29 @@ export function FollowupDrawer({ row, onClose }: { row?: Row; onClose: () => voi
       }}
       form={form}
       footer={
-        <Button type="primary" loading={c.writing} disabled={!!c.pending || !data.data} onClick={submit}>
+        <Button
+          type="primary"
+          loading={c.writing}
+          disabled={
+            !!c.pending ||
+            !data.data ||
+            (!plans.length && (!data.data?.options.can_plan || !data.data?.options.templates?.length))
+          }
+          onClick={submit}
+        >
           {plans.length ? '打开原有随访计划' : '转入并完善计划'}
         </Button>
       }
     >
       <Loading busy={data.busy} error={data.error}>
+        {data.data && !plans.length && !data.data.options.templates?.length && (
+          <Alert
+            showIcon
+            type="warning"
+            title="当前机构暂无已发布随访模板，请先完成模板核对。"
+            action={<Button onClick={() => c.go(legacy('rehab-followups/templates'))}>查看随访模板</Button>}
+          />
+        )}
         <Descriptions
           bordered
           column={2}

@@ -53,7 +53,16 @@ try:
     ep=step('separate patient course creation',lambda:cmd('episode_create',dict(patient=source['patient'],encounter_key=source['encounter_key'],title='【演示】结束办理核验',responsible_team=f['team'],responsible_physician=doctor,starts_on=nowdate(),ends_on=add_days(nowdate(),7),indication='【演示】隔离结束流程核对')))
     if ep:
         orders=a.hold_options(source['patient'],source['encounter_key']);order=next((o for o in orders['orders'] if o['status']=='Pending Review' and not any(t['rehab_order']==o['name'] for t in orders['tasks']) and not frappe.db.exists(E.LINK,{'source_name':o['name'],'status':'Active'})),None)
-        assert order
+        if not order:
+            # A frozen unsigned legacy fixture proves stop/close behavior without
+            # manufacturing a valid CA signature or an executable prescription.
+            from rehab.state import content_digest
+            template=a.hold_options(f['patient'],f['encounter'])['orders'][0]
+            native=frappe.get_doc(dict(doctype='Rehab Order',name='QA-V7-STOP-'+uuid4().hex,patient=source['patient'],company=f['company'],care_setting='Inpatient',
+                inpatient_record=source['encounter_key'][3:],therapy_type=template['therapy_type'],clinical_department=source['encounter']['department'],clinical_reviewer=doctor,requested_by=doctor,
+                sessions_planned=1,start_date=nowdate(),end_date=add_days(nowdate(),3),frequency='【演示】核验',clinical_notes='【演示】仅隔离停止与结束流程核验，禁止执行',
+                status='Pending Review',submitted_at=now_datetime(),content_schema='rehab-order-v2',signature_verified=0))
+            native.order_digest=content_digest(native);native.db_insert();frappe.db.commit();order=dict(name=native.name)
         step('course links exact original order',lambda:cmd('episode_link',dict(episode=ep['name'],section='orders',source_name=order['name'],evidence='【演示】核对原始就诊与医嘱')))
         blocked=a.close_preview(ep['name']);step('unfinished order blocks course ending',lambda:assert_that(not blocked['can_close']))
         stop=a.stop_preview(source['patient'],source['encounter_key'],order['name'])
@@ -66,7 +75,13 @@ try:
     history=a.patients('history',{'company':f['company']})['rows'];assert history
     discharged=history[0];handoff=step('discharge followup context retains original visit',lambda:a.followup_context(discharged['patient'],discharged['encounter_key']))
     if handoff:
-        templates=handoff['options']['templates'];assert templates
+        templates=handoff['options']['templates']
+        if not templates:
+            from rehab import followup_api as F
+            rules=dict(schema='rehab-followup-v1',mode='Fixed',interval_days=7,repeat_count=1,nodes=[],questions=[dict(key='q_contact',label='【演示】是否便于后续联系（本次不实际联系）',kind='YesNo',required=True,choices=[])])
+            value=F.create_template(f['company'],'【演示】V7随访流程核验','【演示】流程核验',rules,'【演示】仅隔离测试流程，不提供诊疗建议',str(uuid4()))
+            frappe.db.commit();frappe.set_user(f['users']['receiver']['user']);row=value['template'];F.change_template(row['name'],str(row['modified']),'publish','【演示】独立核对行政联系字段');frappe.db.commit();frappe.set_user(doctor)
+            handoff=a.followup_context(discharged['patient'],discharged['encounter_key']);templates=handoff['options']['templates'];assert templates
         follow=step('discharge followup creates draft or reuses existing plan',lambda:cmd('followup_create',dict(patient=discharged['patient'],encounter=discharged['encounter_key'],title='【演示】出院随访核验',template=templates[0]['name'],starts_on=nowdate(),assigned_to=doctor,assigned_role='Rehab Physician',contact_basis='【演示】仅隔离草稿核验，未授权实际联系')))
         if follow:step('same discharge reuses effective followup without duplicate plan',lambda:assert_that(cmd('followup_create',dict(patient=discharged['patient'],encounter=discharged['encounter_key'],title='【演示】重复随访核验',template=templates[0]['name'],starts_on=nowdate(),assigned_to=doctor,assigned_role='Rehab Physician',contact_basis='【演示】重复核验'))['name']==follow['name']))
     # Native schema source fixture only; no appointment, medical order, charge or signature is created.

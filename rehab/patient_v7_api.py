@@ -81,7 +81,7 @@ def options():
     guard('05')
     return dict(companies=options_for('Company', []), departments=options_for('Medical Department', ['department']),
                 teams=options_for('Rehab Therapy Team', ['team_name', 'company', 'department', 'enabled'], {'enabled': 1}),
-                date=nowdate(), now=str(now_datetime()), timezone=get_system_timezone(),referral_caps=dict(can_submit=R.clinical_physician(),can_receive=R.rehab_clinician()))
+                date=nowdate(), now=str(now_datetime()), timezone=get_system_timezone(),can_assign=frappe.session.user=='Administrator' or bool(live_roles()&{'Rehab Manager','Rehab Physician'}),referral_caps=dict(can_submit=R.clinical_physician(),can_receive=R.rehab_clinician()))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -591,7 +591,10 @@ def assignment_plan(patient, encounter, assignments, stage, due_date):
 
 
 def assign_plan(plan, stage, due_date, remarks, key):
-    from rehab.assessment_api import assign_assessments
+    from rehab.assessment_api import assign_assessments,_read_task
+    for row in plan['existing']:
+        current=_read_task(row['name'],lock=True);version(current,row['modified'])
+        if current.status not in ('Assigned','In Progress') or current.docstatus:frappe.throw('既有评估任务已关闭，请重新核对派工去向。')
     result=list(plan['existing'])
     if plan['missing']:
         value=assign_assessments(patient=plan['patient'],company=plan['company'],care_setting=plan['setting'],
@@ -606,7 +609,7 @@ def assign_plan(plan, stage, due_date, remarks, key):
 def screening_assign_preview(items, assignments, stage, due_date,responsible_team):
     guard('04');items=frappe.parse_json(items);assignments=frappe.parse_json(assignments)
     if not isinstance(items,list) or not 1<=len(items)<=20:frappe.throw('请选择1至20条线索。')
-    result=[];tokens=[];seen=set()
+    result=[];tokens=[];seen=set();subjects={}
     for item in items:
         if not isinstance(item,dict) or set(item)!={'kind','name'}:frappe.throw('筛查选择内容无效。')
         subject=(item['kind'],item['name'])
@@ -614,7 +617,8 @@ def screening_assign_preview(items, assignments, stage, due_date,responsible_tea
         seen.add(subject)
         value=case_read(item['kind'],item['name']);case=value['case']
         encounter=('ip:'+case['inpatient_record']) if item['kind']=='inpatient' else ('pe:'+case['patient_encounter'])
-        row=dict(name=case['name'],kind=item['kind'],patient=case['patient'],patient_name=P.patient_doc(case['patient']).patient_name)
+        row=dict(name=case['name'],kind=item['kind'],patient=case['patient'],patient_name=P.patient_doc(case['patient']).patient_name,encounter_key=encounter)
+        subject=(case['patient'],encounter)
         if not value.get('can_assign'):row.update(valid=False,reason='须先专业核实且保持当前来源版本一致')
         else:
             try:
@@ -623,6 +627,8 @@ def screening_assign_preview(items, assignments, stage, due_date,responsible_tea
                 plan=assignment_plan(case['patient'],encounter,assignments,stage,due_date)
                 row.update(valid=True,existing=plan['existing'],new_count=len(plan['missing']),token=plan['token'],
                     modified=str(case['modified']),source_digest=value['current']['source_digest'])
+                if subject in subjects:row.update(duplicate_of=subjects[subject],new_count=0)
+                else:subjects[subject]=case['name']
             except (frappe.ValidationError,frappe.PermissionError) as error:row.update(valid=False,reason=str(error));frappe.clear_messages()
         result.append(serial(row));tokens.append(serial(row))
     return dict(rows=result,token=digest(tokens),notice='重复的同就诊、同版本、同量表及执行人任务将引用原任务；部分失败逐人返回，不改写已有任务。')
@@ -698,7 +704,7 @@ def validate_token(actual, expected):
     if not isinstance(expected,str) or actual!=expected:frappe.throw('对象、来源、办理范围或版本已变化，请重新预览。',frappe.TimestampMismatchError)
 
 
-def screen_assign_one(item, assignments, stage, due_date, remarks, key):
+def screen_assign_one(item, assignments, stage, due_date, remarks, key, shared_tasks=None):
     api=case_api(item['kind'])
     if item['kind']=='inpatient':S.read(S.CASE,ident(item['name']),True)
     else:O.read_case(ident(item['name']),True)
@@ -707,7 +713,9 @@ def screen_assign_one(item, assignments, stage, due_date, remarks, key):
     if not value.get('can_assign') or item['source_digest']!=value['current']['source_digest']:frappe.throw('筛查复核或原始来源已变化。')
     encounter=('ip:'+case['inpatient_record']) if item['kind']=='inpatient' else ('pe:'+case['patient_encounter'])
     plan=assignment_plan(case['patient'],encounter,assignments,stage,due_date)
-    validate_token(plan['token'],item['token'])
+    if shared_tasks is not None:
+        if plan['missing'] or {t['name'] for t in plan['existing']}!={t['name'] for t in shared_tasks}:frappe.throw('本批共用评估去向已变化，请重新核对。')
+    else:validate_token(plan['token'],item['token'])
     tasks=assign_plan(plan,stage,due_date,remarks,key)
     if item['kind']=='inpatient':
         from rehab.screening_rules import BATCH
@@ -897,16 +905,21 @@ def dispatch(action,d,key):
         result=dict(name=target,status=saved['case']['status'],message='已专业核实。' if action=='screen_confirm' else '已记录暂缓原因、重新筛查条件、复核期限与责任人。')
     elif action=='screen_assign':
         preview=screening_assign_preview(d['items'],d['assignments'],d['stage'],d['due_date'],d['responsible_team']);validate_token(preview['token'],d['token'])
-        rows=[]
+        rows=[];shared={}
         for item in preview['rows']:
             point='v7_row_'+uuid4().hex[:12];frappe.db.savepoint(point)
+            from rehab.patient_v7_effects import snapshot,restore
+            effects=snapshot(frappe.db,frappe.local)
             try:
                 if not item.get('valid'):frappe.throw(item.get('reason') or '该线索未通过核验。')
                 team_metadata(d['responsible_team'],case_read(item['kind'],item['name'])['case']['company'])
-                result=screen_assign_one(item,d['assignments'],d['stage'],d['due_date'],d.get('remarks',''),digest([key,item['kind'],item['name']]))
+                subject=(item['patient'],item['encounter_key'])
+                result=screen_assign_one(item,d['assignments'],d['stage'],d['due_date'],d.get('remarks',''),digest([key,item['kind'],item['name']]),shared.get(subject))
+                shared[subject]=result['tasks']
                 result.update(responsible_team=item['responsible_team'],responsible_team_name=item['responsible_team_name']);rows.append(result)
             except (frappe.ValidationError,frappe.PermissionError) as error:
-                frappe.db.rollback(save_point=point);rows.append(dict(name=item['name'],kind=item['kind'],patient=item['patient'],success=False,reason=str(error)));frappe.clear_messages()
+                frappe.db.rollback(save_point=point);restore(effects,frappe.local)
+                rows.append(dict(name=item['name'],kind=item['kind'],patient=item['patient'],success=False,reason=str(error)));frappe.clear_messages()
             refs.append(dict(kind=item['kind'],name=item['name']))
             if rows[-1].get('success'):refs.extend(dict(kind='assessment',name=t['name']) for t in rows[-1]['tasks'])
         result=dict(rows=rows,status='Applied' if all(r['success'] for r in rows) else 'Partial',message='已逐人返回处理结果；未生成治疗或费用。')
@@ -917,14 +930,14 @@ def dispatch(action,d,key):
         patient=ident(d['patient']);encounter=ident(d['encounter']);handoff=followup_context(patient,encounter)
         admission=handoff['source']['inpatient_record'];frappe.db.sql('select name from `tabInpatient Record` where name=%s for update nowait',(admission,))
         handoff=followup_context(patient,encounter)
-        if handoff['plans']:target=handoff['plans'][0]['name'];created=False
+        if handoff['plans']:target=handoff['plans'][0]['name'];created=False;plan_status=handoff['plans'][0]['status']
         else:
             template=F.get_template(ident(d['template']));meta=template['template']
             if meta['status']!='Published' or meta['company']!=handoff['source']['company']:frappe.throw('随访模板不在当前就诊机构有效范围。')
             value=F.create_plan(admission,d['title'],meta['followup_type'],d['starts_on'],d['assigned_to'],d['assigned_role'],template['rules'],meta['reference'],
                 contact_basis=d['contact_basis'],template=meta['name'],request_id=key)
-            target=value['plan']['name'];created=True
-        refs=[dict(kind='followup',name=target)];result=dict(name=target,status='Draft',created=created,
+            target=value['plan']['name'];created=True;plan_status=value['plan']['status']
+        refs=[dict(kind='followup',name=target)];result=dict(name=target,status=plan_status,created=created,
             message='已建立随访草稿，须在随访管理完善并发布；尚未授权联系。' if created else '本次出院已有有效随访计划，已引用原计划。')
     elif action=='screen_export':return export_command(d,key)
     else:frappe.throw('办理类型尚未实现。')
