@@ -6,7 +6,8 @@ export default defineConfig({
   history: { type: 'browser' },
   hash: true,
   routes: [
-    { path: '/', redirect: '/12/01' },
+    { path: '/', redirect: '/02/01' },
+    { path: '/02/:menu', component: '@/pages/PatientCenter' },
     { path: '/12/:menu', component: '@/pages/Admin' },
     { path: '*', component: '@/pages/NotFound' },
   ],

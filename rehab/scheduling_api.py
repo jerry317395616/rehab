@@ -184,14 +184,23 @@ def _resource(name, kind, order, lock=False):
     return doc
 
 
-def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None):
+def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None):
     from rehab.discharge_status import assert_schedulable
     assert_schedulable(order,lock=lock)
     from rehab.treatment_hold_api import assert_allowed
     # A new booking has its own identity; a single existing task retains its
     # identity on reschedule. Batch exclusions remain conservative.
     task_identity = exclude if isinstance(exclude, str) else ('__new_task__' if not exclude else None)
-    assert_allowed(order, assignee, task_identity, lock=lock)
+    if preview_released_hold:
+        # Private read-only preview only. No whitelisted write exposes this
+        # argument; real scheduling always uses the unmodified hold guard.
+        from rehab import treatment_hold_api as holds
+        if lock or not holds.clinical_manager():holds._deny()
+        original=frappe.get_doc(holds.HOLD,preview_released_hold)
+        if original.patient!=order.patient or original.company!=order.company or not holds._can_show(original):holds._deny()
+        if any(h.name!=original.name for h in holds.active_for(order,assignee,task_identity,starts_at=starts_at,ends_at=ends_at)):
+            frappe.throw('该任务仍受其他暂停或停止执行记录影响。')
+    else:assert_allowed(order, assignee, task_identity, lock=lock, starts_at=starts_at, ends_at=ends_at)
     start, end = _rule(interval, starts_at, ends_at)
     if not exclude:
         from rehab.assignment_api import assert_assignment

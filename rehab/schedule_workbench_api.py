@@ -114,7 +114,7 @@ def task_execution(order, task, hold_rows=None, admission_state=None):
         if admission_state=='unknown':
             return dict(state='blocked',label='住院状态待核对',reason='本次就诊或住院关联不完整，不能继续排程或治疗。',order_ready=False)
         from rehab.treatment_hold_api import active_for,replan_required
-        holds=active_for(order,task.assigned_to,task.name,rows=hold_rows)
+        holds=active_for(order,task.assigned_to,task.name,rows=hold_rows,starts_at=task.starts_at,ends_at=task.ends_at)
         if holds:
             label='治疗已结束' if any(h.status=='Stopped' for h in holds) else '治疗已暂停'
             return dict(state='blocked',label=label,reason='此任务受暂停或停止执行记录影响，请核对后处理。',order_ready=False,
@@ -130,7 +130,7 @@ def board_holds(tasks):
     patients=list({t.patient for t in tasks});companies=list({t.company for t in tasks})
     rows=frappe.get_all('Rehab Treatment Hold',filters={'patient':['in',patients], 'company':['in',companies],
         'status':['in',['Active','Resumed','Stopped']]}, fields=['name','patient','company','encounter_key','rehab_order',
-        'treatment_task','therapist','status','paused_at','resumed_at'],limit_page_length=20001)
+        'treatment_task','therapist','status','paused_at','resumed_at','therapy_type','scope_starts_at','scope_ends_at'],limit_page_length=20001)
     if len(rows)>20000:frappe.throw('暂停历史过多，请缩小患者或机构范围。')
     result={}
     for row in rows:result.setdefault((row.patient,row.company),[]).append(row)

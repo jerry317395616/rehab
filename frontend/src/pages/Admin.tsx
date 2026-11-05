@@ -48,6 +48,7 @@ import {
 } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import MobileRecords from '../components/MobileRecords';
+import { navigation, patientMenus } from '../components/navigation';
 import RecordForm, { formValues, serializeForm } from '../components/RecordForm';
 import StructuredField from '../components/StructuredField';
 import { ApiError, api, command, newRequestID, uploadEvidence } from '../services/api';
@@ -706,27 +707,18 @@ function AdminContent() {
         location={{ pathname: `/12/${module}` }}
         menu={{ locale: false }}
         route={{
-          routes: [
-            {
-              path: '/12',
-              name: '系统管理',
-              icon: <ToolOutlined />,
-              routes: catalog
-                .filter((x) => initialState.capabilities.modules?.includes(x.module))
-                .map((x, i) => ({ path: `/12/${x.module}`, name: x.title, icon: icons[i] })),
-            },
-          ],
+          routes: navigation(initialState),
         }}
         menuItemRender={(item, _dom) => (
           <a
             href={`/rehab${item.path}`}
             onClick={(e) => {
               e.preventDefault();
-              route(`/12/${item.path?.split('/').pop()}`);
+              route(item.path || '/12/01');
             }}
           >
             <Space>
-              {icons[catalog.findIndex((m) => item.path === `/12/${m.module}`)]}
+              {item.icon}
               {!collapsed && item.name}
             </Space>
           </a>
@@ -1133,6 +1125,28 @@ function AdminContent() {
         width={280}
         footer={<Typography.Text>当前工作人员：{initialState.full_name}</Typography.Text>}
       >
+        {initialState.capabilities.patient_modules?.length ? (
+          <>
+            <Typography.Paragraph type="secondary">患者中心</Typography.Paragraph>
+            <Space direction="vertical" style={{ width: '100%' }}>
+              {patientMenus
+                .filter((m) => initialState.capabilities.patient_modules?.includes(m.code))
+                .map((m) => (
+                  <Button
+                    key={m.code}
+                    block
+                    icon={m.icon}
+                    onClick={() => {
+                      setMobileMenu(false);
+                      route(`/02/${m.code}`);
+                    }}
+                  >
+                    {m.name}
+                  </Button>
+                ))}
+            </Space>
+          </>
+        ) : null}
         <Typography.Paragraph type="secondary">系统管理</Typography.Paragraph>
         <Space direction="vertical" style={{ width: '100%' }}>
           {catalog

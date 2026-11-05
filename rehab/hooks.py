@@ -5,7 +5,7 @@ app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
 before_migrate = "rehab.install.ensure_roles"
-app_home = "/rehab/12/01"
+app_home = "/rehab/02/01"
 website_route_rules = [{"from_route": "/rehab/<path:app_path>", "to_route": "rehab"}]
 after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response"]
 before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard","rehab.admin_grants.expire_current_session"]
@@ -30,7 +30,7 @@ add_to_apps_screen = [{
     "title": app_title,
     "logo": "/assets/rehab/images/rehab.svg",
     "route": app_home,
-    "has_permission": "rehab.permissions.has_app_permission",
+    "has_permission": "rehab.patient_v7_api.has_app_permission",
 }]
 
 before_install = "rehab.install.before_install"
@@ -340,3 +340,8 @@ for _geriatric_doctype in ('Rehab Geriatric Assessment','Rehab Geriatric Assessm
 for _outpatient_screening_doctype in ('Rehab Outpatient Screening Case','Rehab Outpatient Screening Event'):
     permission_query_conditions[_outpatient_screening_doctype]='rehab.insurance_sources.no_generic_query'
     has_permission[_outpatient_screening_doctype]='rehab.insurance_sources.no_generic_permission'
+
+permission_query_conditions['Rehab Patient Operation']='rehab.insurance_sources.no_generic_query'
+has_permission['Rehab Patient Operation']='rehab.insurance_sources.no_generic_permission'
+notification_skip_email_types=['Rehab Patient Care Notice']
+notification_self_notify_types=['Rehab Patient Care Notice']

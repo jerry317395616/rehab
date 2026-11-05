@@ -9,7 +9,7 @@ import type { Bootstrap } from './services/types';
 dayjs.locale('zh-cn');
 
 export async function getInitialState(): Promise<Bootstrap> {
-  return api<Bootstrap>('bootstrap');
+  return api<Bootstrap>('patient_v7_api.bootstrap');
 }
 
 export function rootContainer(container: React.ReactNode) {

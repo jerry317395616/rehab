@@ -13,7 +13,13 @@ def context(patient,encounter):
     return person,selected
 
 
-def linked(person,selected,key,fields):
+def linked(person,selected,key,fields,episode=None):
+    if episode:
+        from rehab.patient_episode_api import selected_sources
+        resolved=selected_sources(episode,person.name,selected['key'] if selected else 'all')
+        rows,available=pc.rows_for(person,selected,key,fields=fields,limit=LIMIT+1,view=True,episode=resolved)
+        if len(rows)>LIMIT:frappe.throw('关联来源超过完整核对范围。')
+        return rows if available else None
     spec=pc.view_section_scope(person,selected,key)
     if not spec['accessible'] or not pc.allowed(spec['doctype'],set(fields)):
         return None
@@ -21,7 +27,7 @@ def linked(person,selected,key,fields):
 
 
 @frappe.whitelist(methods=['POST'])
-def get_financial_history(patient,encounter='current',page=1):
+def get_financial_history(patient,encounter='current',page=1,episode=None):
     """Only invoice lines explicitly linked to visible orders or sessions.
 
     This is not a bill total or a claim that unattributed hospital charges do not exist.
@@ -32,8 +38,8 @@ def get_financial_history(patient,encounter='current',page=1):
     permitted=set(get_permitted_fields('Sales Invoice Item',parenttype='Sales Invoice',user=frappe.session.user,permission_type='read'))
     if not pc.allowed('Sales Invoice',hf) or not cf.issubset(permitted):
         return dict(accessible=False,rows=[],page=page,has_more=False)
-    orders=linked(person,selected,'orders',['company'])
-    sessions=linked(person,selected,'sessions',['company','rehab_order'])
+    orders=linked(person,selected,'orders',['company'],episode)
+    sessions=linked(person,selected,'sessions',['company','rehab_order'],episode)
     if orders is None or sessions is None:return dict(accessible=False,rows=[],page=page,has_more=False)
     order_company={r.name:r.company for r in orders}
     session_order={r.name:(r.rehab_order,r.company) for r in sessions if r.rehab_order in order_company and order_company[r.rehab_order]==r.company}
@@ -65,14 +71,14 @@ def get_financial_history(patient,encounter='current',page=1):
 
 
 @frappe.whitelist(methods=['POST'])
-def get_signature_history(patient,encounter='current',page=1):
+def get_signature_history(patient,encounter='current',page=1,episode=None):
     """Reuse consent's full participant/source permission checks on each case."""
     person,selected=context(patient,encounter);page=_page(page)
     from rehab import consent_api as consent
     from rehab.consent_sources import filtered_read
     source_sets={}
     for key,dt in [('orders','Rehab Order'),('assessments','Rehab Assessment Task'),('treatments','Rehab Treatment Task')]:
-        rows=linked(person,selected,key,['company'])
+        rows=linked(person,selected,key,['company'],episode)
         if rows is None:return dict(accessible=False,rows=[],page=page,has_more=False)
         source_sets[dt]={r.name for r in rows if not selected or r.company==selected['company']}
     names=frappe.get_all('Rehab Consent Case',filters={'patient':person.name},pluck='name',order_by='issued_at desc,name desc',limit_page_length=LIMIT+1)
@@ -111,10 +117,10 @@ def get_audit_history(patient,encounter='current',page=1):
 
 
 @frappe.whitelist(methods=['POST'])
-def get_order_signatures(patient,encounter='current',page=1):
+def get_order_signatures(patient,encounter='current',page=1,episode=None):
     person,selected=context(patient,encounter);page=_page(page)
     fields=['company','therapy_type','status','signature_verified','signature_provider','signature_reference','signed_by','signed_at']
-    orders=linked(person,selected,'orders',fields)
+    orders=linked(person,selected,'orders',fields,episode)
     if orders is None:return dict(accessible=False,rows=[],page=page,has_more=False)
     rows=[dict(name=r.name,therapy_type=r.therapy_type,status=r.status,signature_verified=bool(r.signature_verified),
         signature_provider=r.signature_provider,signature_reference=r.signature_reference,signed_by=r.signed_by,

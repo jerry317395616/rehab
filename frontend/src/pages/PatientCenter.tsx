@@ -1,0 +1,311 @@
+import { AppstoreOutlined, ArrowLeftOutlined, MenuOutlined, SearchOutlined } from '@ant-design/icons';
+import { PageContainer, ProLayout } from '@ant-design/pro-components';
+import { history, useLocation, useModel, useParams } from '@umijs/max';
+import {
+  Alert,
+  App,
+  Avatar,
+  Badge,
+  Button,
+  Drawer,
+  Input,
+  Modal,
+  Result,
+  Space,
+  Tag,
+  Typography,
+} from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { navigation, patientMenus } from '../components/navigation';
+import { Courses } from '../patient/Courses';
+import { Panorama } from '../patient/Panorama';
+import { PatientList } from '../patient/PatientList';
+import { Referrals } from '../patient/Referrals';
+import { Screening } from '../patient/Screening';
+import { PatientNotifications } from '../patient/Notifications';
+import { Clinical, call, useCommands } from '../patient/shared';
+import type { Bootstrap, Row } from '../services/types';
+import './admin.css';
+import '../patient/patient.css';
+
+function PatientWorkspace() {
+  const { menu = '01' } = useParams<{ menu: string }>();
+  const location = useLocation();
+  const { initialState, setInitialState } = useModel('@@initialState');
+  const boot = initialState as Bootstrap;
+  const { modal, message } = App.useApp();
+  const [dirty, setDirty] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const [denied, setDenied] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const saver = useRef<(() => Promise<void>) | undefined>(undefined);
+  const commands = useCommands();
+  const requestState = useRef({ dirty, busy: commands.writing, pending: commands.pending });
+  requestState.current = { dirty, busy: commands.writing, pending: commands.pending };
+  const allowed = boot?.capabilities.patient_modules || [];
+  const routes = boot ? navigation(boot) : [];
+  const title = patientMenus.find((m) => m.code === menu)?.name;
+  const registerDraft = useCallback((value?: () => Promise<void>) => {
+    saver.current = value;
+  }, []);
+  const go = (url: string, state?: Row) => {
+    const perform = () => {
+      setDirty(false);
+      saver.current = undefined;
+      setMobile(false);
+      if (url.startsWith('/desk')) window.location.assign(url);
+      else history.push(url, state);
+    };
+    if (commands.writing || commands.pending) {
+      message.warning('请先核对当前请求的处理回执。');
+      return;
+    }
+    if (!dirty) {
+      perform();
+      return;
+    }
+    modal.confirm({
+      title: '当前有未保存内容',
+      content: '可以保存草稿后切换，或放弃当前输入。',
+      cancelText: '继续填写',
+      footer: (_, { CancelBtn }) => (
+        <Space>
+          <CancelBtn />
+          {saver.current && (
+            <Button
+              onClick={async () => {
+                await saver.current?.();
+                Modal.destroyAll();
+                perform();
+              }}
+            >
+              保存草稿并切换
+            </Button>
+          )}
+          <Button
+            danger
+            onClick={() => {
+              Modal.destroyAll();
+              perform();
+            }}
+          >
+            放弃修改并切换
+          </Button>
+        </Space>
+      ),
+    });
+  };
+  useEffect(() => {
+    const unload = (e: BeforeUnloadEvent) => {
+      if (requestState.current.dirty || requestState.current.busy || requestState.current.pending) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    const authority = () => {
+      setDenied(true);
+      setDirty(false);
+      saver.current = undefined;
+    };
+    window.addEventListener('beforeunload', unload);
+    window.addEventListener('rehab-authority-changed', authority);
+    return () => {
+      window.removeEventListener('beforeunload', unload);
+      window.removeEventListener('rehab-authority-changed', authority);
+    };
+  }, []);
+  useEffect(() => {
+    if (!boot || denied || allowed.includes(menu)) return;
+    if (allowed.length) history.replace(`/02/${allowed[0]}`);
+    else if (boot.capabilities.modules.length) history.replace(`/12/${boot.capabilities.modules[0]}`);
+  }, [menu, allowed.join(','), denied]);
+  if (!boot) return null;
+  if (denied)
+    return (
+      <Result
+        status="403"
+        title="当前患者或岗位授权已变化"
+        subTitle="已停止显示原患者资料，请按当前授权重新查询。"
+        extra={
+          <Button
+            onClick={async () => {
+              const current = await call<Bootstrap>('bootstrap');
+              await setInitialState(current);
+              setDenied(false);
+            }}
+          >
+            重新核对授权
+          </Button>
+        }
+      />
+    );
+  if (!title || !allowed.includes(menu))
+    return (
+      <Result
+        status={title ? '403' : '404'}
+        title={title ? '当前岗位未获患者中心授权' : '功能不存在'}
+        extra={<Button href="/desk">返回医院桌面</Button>}
+      />
+    );
+  const q = new URLSearchParams(location.search);
+  const patient = q.get('p') || '';
+  const encounter = q.get('enc') || 'current';
+  const episode = q.get('ep') || '';
+  const selected = { patient, encounter, episode };
+  const navigateMenu = (path: string) =>
+    go(path + (patient && ['/02/02', '/02/03'].includes(path) ? location.search : ''));
+  return (
+    <Clinical.Provider
+      value={{
+        go,
+        dirty,
+        setDirty,
+        registerDraft,
+        pending: commands.pending,
+        writing: commands.writing,
+        perform: commands.perform,
+      }}
+    >
+      <div className="rehab-admin rehab-clinical">
+        <header className="app-header">
+          <Button
+            className="mobile-menu-button"
+            type="text"
+            icon={<MenuOutlined />}
+            aria-label="打开功能菜单"
+            onClick={() => setMobile(true)}
+          />
+          <div className="app-brand">
+            <span className="brand-cross">✚</span>
+            <strong>康复诊疗平台</strong>
+          </div>
+          <Button type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>
+            应用导航
+          </Button>
+          <div className="header-spacer" />
+          <PatientNotifications />
+          <Input.Search
+            className="patient-global-search"
+            prefix={<SearchOutlined />}
+            aria-label="全局患者检索"
+            placeholder="患者号 / 住院号 / 姓名"
+            value={globalSearch}
+            onChange={(e) => setGlobalSearch(e.target.value)}
+            onSearch={(value) => {
+              go('/02/01', { v7Search: value });
+              setGlobalSearch('');
+            }}
+          />
+          <Tag>{boot.environment}</Tag>
+          <Space>
+            <Avatar size="small">{boot.full_name.slice(0, 1)}</Avatar>
+            <span>{boot.full_name}</span>
+          </Space>
+        </header>
+        <ProLayout
+          title={false}
+          logo={false}
+          layout="side"
+          headerRender={false}
+          siderWidth={216}
+          collapsed={collapsed}
+          onCollapse={setCollapsed}
+          breakpoint="lg"
+          location={{ pathname: `/02/${menu}` }}
+          menu={{ locale: false }}
+          route={{ routes }}
+          menuItemRender={(item, dom) => (
+            <a
+              href={`/rehab${item.path}`}
+              onClick={(e) => {
+                e.preventDefault();
+                navigateMenu(item.path || '/02/01');
+              }}
+            >
+              {dom}
+            </a>
+          )}
+          menuFooterRender={() => (
+            <div className="connection-status">
+              <Badge status="success" />
+              院内服务已连接
+            </div>
+          )}
+          token={{
+            sider: {
+              colorMenuBackground: '#112c43',
+              colorTextMenu: '#bdd0df',
+              colorTextMenuSelected: '#fff',
+              colorBgMenuItemSelected: '#1668dc',
+              colorTextMenuTitle: '#fff',
+              colorTextMenuItemHover: '#fff',
+            },
+          }}
+        >
+          <PageContainer
+            title={title}
+            breadcrumb={{ items: [{ title: '患者中心' }, { title }] }}
+            extra={
+              <Space>
+                <Typography.Text type="secondary">{boot.date}</Typography.Text>
+                <Button icon={<ArrowLeftOutlined />} onClick={() => go('/desk/rehab-home')}>
+                  原康复工作台
+                </Button>
+              </Space>
+            }
+          >
+            {commands.pending && (
+              <Alert
+                className="patient-request-alert"
+                type="warning"
+                showIcon
+                title="本次操作回执待确认"
+                description="请先查询原请求，避免重复办理。页面刷新不会创建新的业务请求。"
+                action={
+                  <Button loading={commands.writing} onClick={commands.recover}>
+                    查询原请求
+                  </Button>
+                }
+              />
+            )}
+            <div key={`${menu}:${patient}:${encounter}:${episode}`}>
+              {menu === '01' && <PatientList />}
+              {menu === '02' && <Panorama {...selected} />}
+              {menu === '03' && <Courses {...selected} />}
+              {menu === '04' && <Screening />}
+              {menu === '05' && <Referrals {...selected} />}
+            </div>
+          </PageContainer>
+        </ProLayout>
+        <Drawer title="康复系统" open={mobile} onClose={() => setMobile(false)} placement="left" width={280}>
+          {routes.map((group) => (
+            <section key={group.path}>
+              <Typography.Paragraph type="secondary">{group.name}</Typography.Paragraph>
+              <Space direction="vertical" style={{ width: '100%' }}>
+                {group.routes.map((item) => (
+                  <Button
+                    block
+                    icon={item.icon}
+                    type={item.path === `/02/${menu}` ? 'primary' : 'text'}
+                    key={item.path}
+                    onClick={() => navigateMenu(item.path)}
+                  >
+                    {item.name}
+                  </Button>
+                ))}
+              </Space>
+            </section>
+          ))}
+        </Drawer>
+      </div>
+    </Clinical.Provider>
+  );
+}
+export default function PatientCenter() {
+  return (
+    <App>
+      <PatientWorkspace />
+    </App>
+  );
+}

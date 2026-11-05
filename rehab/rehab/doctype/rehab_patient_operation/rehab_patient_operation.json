@@ -1,0 +1,96 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Patient Operation",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "actor",
+  "request_id",
+  "action",
+  "request_digest",
+  "patient",
+  "encounter_key",
+  "target",
+  "refs_json",
+  "receipt_json",
+  "extra_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "actor",
+   "label": "操作者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "request_id",
+   "label": "请求编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "实际操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "search_index": 1
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "就诊关联",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "target",
+   "label": "业务编号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "refs_json",
+   "label": "授权来源",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "receipt_json",
+   "label": "处理回执",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "extra_json",
+   "label": "办理依据",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

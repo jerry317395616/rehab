@@ -5,6 +5,7 @@ not apply. This is deliberately independent from the clinical order state.
 """
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import datetime
 
 HOLD = 'Rehab Treatment Hold'
 _operation = ContextVar('rehab_treatment_hold_operation', default=None)
@@ -45,6 +46,8 @@ def applies(hold, order, therapist=None, task=None):
         return False
     if hold.get('rehab_order') and hold.get('rehab_order') != order.get('name'):
         return False
+    if hold.get('therapy_type') and order.get('therapy_type') and hold.get('therapy_type') != order.get('therapy_type'):
+        return False
     if hold.get('treatment_task') and hold.get('treatment_task') != task:
         # A task-specific hold cannot be safely excluded from an execution
         # that has not supplied a task identity.
@@ -55,13 +58,34 @@ def applies(hold, order, therapist=None, task=None):
     return True
 
 
+def time_window(hold):
+    def stamp(value):
+        return value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    start = stamp(hold.get('scope_starts_at') or hold['paused_at'])
+    ends = [stamp(hold[k]) for k in ('scope_ends_at', 'resumed_at') if hold.get(k)]
+    return start, min(ends) if ends else None
+
+
+def covers_time(hold, start, end=None):
+    # Legacy rows retain their original open-ended semantics.
+    if not hold.get('scope_starts_at') and not hold.get('scope_ends_at'):
+        return True
+    lower, upper = time_window(hold)
+    start = start if isinstance(start, datetime) else datetime.fromisoformat(str(start))
+    if end is None:
+        return start >= lower and (upper is None or start < upper)
+    end = end if isinstance(end, datetime) else datetime.fromisoformat(str(end))
+    return end > lower and (upper is None or start < upper)
+
+
 def requires_replan(hold, order, therapist, task, scheduled_end):
     """A hold spanning the scheduled end does not restore an expired slot."""
     if hold.get('status') != 'Resumed' or not hold.get('paused_at') or not hold.get('resumed_at'):
         return False
     if not applies({**hold, 'status': 'Active'}, order, therapist, task):
         return False
-    return hold['paused_at'] < scheduled_end <= hold['resumed_at']
+    start, end = time_window(hold)
+    return start < scheduled_end <= end
 
 
 def overlaps_hold(hold, order, therapist, task, start, end):
@@ -70,4 +94,5 @@ def overlaps_hold(hold, order, therapist, task, start, end):
         return False
     if not applies({**hold, 'status': 'Active'}, order, therapist, task):
         return False
-    return end > hold['paused_at'] and (not hold.get('resumed_at') or start < hold['resumed_at'])
+    lower, upper = time_window(hold)
+    return end > lower and (upper is None or start < upper)

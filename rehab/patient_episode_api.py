@@ -14,7 +14,7 @@ from rehab.screening_rules import text
 from rehab.patient_episode_rules import (EPISODE,LINK,EVENT,SOURCES,active_key,compatibility,
     context,episode_operation,identifier,order_closeable,source_digest,source_identity)
 
-PUBLIC_EPISODE=('name','patient','company','encounter_key','title','predecessor','status','opened_by','opened_at','closed_by','closed_at','close_reason','modified')
+PUBLIC_EPISODE=('name','patient','company','encounter_key','title','predecessor','status','opened_by','opened_at','closed_by','closed_at','close_reason','modified','responsible_team','responsible_physician','starts_on','ends_on','indication')
 PUBLIC_LINK=('name','episode','section','source_name','match_basis','status','evidence','created_by','created_at','reviewed_by','reviewed_at','review_note','withdrawn_by','withdrawn_at','withdraw_note','modified')
 ROLES={'Rehab Physician','Rehab Clinical Reviewer'}
 MAX=1000
@@ -276,9 +276,23 @@ def list_candidates(episode,section,scope='visit',page=1):
 @frappe.whitelist(methods=['POST'])
 @controlled_write
 @atomic
-def create_episode(patient,encounter_key,title,request_id,predecessor=None):
+def create_episode(patient,encounter_key,title,request_id,predecessor=None,responsible_team=None,responsible_physician=None,starts_on=None,ends_on=None,indication=None):
     require_manage();person=pc.patient_doc(patient);title=checked(text,title,'诊疗过程名称',140)
     selected=visit(person,encounter_key,native=True)
+    planning={}
+    if any((responsible_team,responsible_physician,starts_on,ends_on,indication)):
+        from frappe.utils import getdate
+        if selected['kind']=='Inpatient Record' and selected.get('status') not in ('Admitted','Discharge Scheduled'):frappe.throw('已出院就诊只能查阅历史，不能建立新的在治疗程。')
+        if not all((responsible_team,responsible_physician,starts_on,ends_on,indication)):frappe.throw('请完整填写责任团队、负责医师、计划起止及康复指征。')
+        responsible_team=checked(identifier,responsible_team,'责任团队');responsible_physician=checked(identifier,responsible_physician,'负责医师')
+        if not _visible_link('Rehab Therapy Team',responsible_team):deny()
+        team=frappe.get_doc('Rehab Therapy Team',responsible_team)
+        if not team.enabled or team.company!=selected['company']:frappe.throw('责任团队须启用并属于本次就诊机构。')
+        from rehab.referral_api import enabled,clinical_physician
+        if not enabled(responsible_physician) or not clinical_physician(responsible_physician) or not _visible_link('Patient',person.name,responsible_physician) or not _visible_link('Company',selected['company'],responsible_physician):deny()
+        start,end=getdate(starts_on),getdate(ends_on)
+        if end<start:frappe.throw('计划结束日期不得早于开始日期。')
+        planning=dict(responsible_team=responsible_team,responsible_physician=responsible_physician,starts_on=start,ends_on=end,indication=checked(text,indication,'康复指征',2000))
     if not _visible_link('Company',selected['company']):deny()
     actor_lock();frappe.db.sql('select name from tabPatient where name=%s for update nowait',(person.name,))
     locked_visit(person,encounter_key,selected['company'])
@@ -288,13 +302,16 @@ def create_episode(patient,encounter_key,title,request_id,predecessor=None):
             frappe.throw('延续的原诊疗过程须属于同一患者及机构，且已经结束。')
     key=request_key('patient_episode_create',request_id)
     payload=digest([person.name,selected['company'],encounter_key,title,predecessor or None])
+    if planning:payload=digest([payload,{k:str(v) for k,v in planning.items()}])
     existing=frappe.db.get_value(EPISODE,{'request_key':key},['name','request_digest'],as_dict=True)
     if existing:
         if existing.request_digest!=payload:frappe.throw('请求编号已用于不同的诊疗过程。')
         doc,_,_=read_episode(existing.name);return dict(episode=public(doc,PUBLIC_EPISODE),reused=True)
+    if planning and frappe.db.exists(EPISODE,{'patient':person.name,'company':selected['company'],'encounter_key':encounter_key,'status':'Active'}):
+        frappe.throw('本次就诊已有未结束康复疗程，请先核对原疗程，不能重复建立。')
     doc=save(frappe.get_doc(dict(doctype=EPISODE,patient=person.name,company=selected['company'],encounter_key=encounter_key,
         title=title,predecessor=predecessor or None,status='Active',opened_by=frappe.session.user,opened_at=now_datetime(),
-        request_key=key,request_digest=payload)),'episode_create')
+        request_key=key,request_digest=payload,**planning)),'episode_create')
     log(doc,'Opened')
     return dict(episode=public(doc,PUBLIC_EPISODE),reused=False)
 

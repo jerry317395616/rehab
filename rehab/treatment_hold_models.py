@@ -26,6 +26,10 @@ class TreatmentHoldDocument(Document):
                 frappe.throw('单次暂停必须关联任务对应的医嘱。')
             if operation() == 'stop' and (not self.rehab_order or self.treatment_task or self.therapist):
                 frappe.throw('结束治疗必须明确一张医嘱，不能限制为单人或单次任务。')
+            if self.get('scope_starts_at') or self.get('scope_ends_at'):
+                from frappe.utils import get_datetime
+                if not self.get('scope_starts_at') or not self.get('scope_ends_at') or get_datetime(self.scope_ends_at)<=get_datetime(self.scope_starts_at):
+                    frappe.throw('暂停时段须完整且结束晚于开始。')
         else:
             for field in self.meta.fields:
                 key = field.fieldname

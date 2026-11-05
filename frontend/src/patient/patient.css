@@ -1,0 +1,374 @@
+.rehab-clinical .ant-pro-layout-content {
+  min-width: 0;
+}
+.rehab-clinical .ant-pro-page-container-children-container {
+  padding: 24px;
+}
+.rehab-clinical .ant-card {
+  border-color: #dce5ee;
+  box-shadow: none;
+  min-width: 0;
+}
+.rehab-clinical .ant-card-head {
+  border-bottom-color: transparent;
+}
+.rehab-clinical .ant-card-head-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.rehab-clinical .ant-table-cell {
+  vertical-align: top;
+}
+.rehab-clinical .ant-table-container {
+  max-width: 100%;
+}
+.rehab-clinical .ant-table-wrapper {
+  min-width: 0;
+}
+.patient-searchbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  margin-bottom: 20px;
+  background: white;
+  border: 1px solid #dce5ee;
+  border-radius: 7px;
+}
+.patient-searchbar > .ant-input-affix-wrapper {
+  flex: 1 1 220px;
+  max-width: 380px;
+}
+.patient-searchbar > .ant-select {
+  min-width: 155px;
+}
+.patient-searchbar > .ant-picker {
+  max-width: 290px;
+}
+.patient-asof {
+  margin-left: auto;
+  font-size: 12px;
+}
+.patient-global-search {
+  width: 270px;
+  margin-right: 12px;
+}
+.patient-list-layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 20px;
+}
+.patient-org-tree {
+  min-height: 500px;
+}
+.patient-org-tree .ant-typography {
+  margin: 28px 8px;
+  font-size: 12px;
+}
+.patient-subtext {
+  margin-top: 4px;
+  color: #72879b;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.patient-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+  row-gap: 6px;
+}
+.patient-form-grid .ant-select,
+.patient-form-grid .ant-picker {
+  width: 100%;
+}
+.patient-form-grid label {
+  display: block;
+  margin-bottom: 8px;
+}
+.patient-section-gap {
+  margin-top: 20px;
+}
+.patient-drawer-footer,
+.patient-table-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.patient-table-footer {
+  margin-top: 18px;
+}
+.patient-identity-bar {
+  position: sticky;
+  top: 64px;
+  z-index: 11;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+  background: white;
+  padding: 22px 24px;
+  margin: -24px -24px 22px;
+  border-bottom: 1px solid #dce5ee;
+}
+.patient-identity-main {
+  min-width: 230px;
+}
+.patient-identity-main > .ant-typography {
+  font-size: 24px;
+  margin-right: 14px;
+}
+.patient-identity-main > span:not(.ant-typography) {
+  color: #72879b;
+}
+.patient-identity-piece {
+  min-width: 125px;
+  border-left: 1px solid #e3eaf2;
+  padding-left: 20px;
+}
+.patient-identity-piece > span,
+.patient-identity-piece > strong {
+  display: block;
+}
+.patient-identity-piece > span {
+  font-size: 13px;
+  color: #72879b;
+  margin-bottom: 6px;
+}
+.patient-identity-actions {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.patient-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 20px;
+}
+.patient-stats-grid span,
+.patient-stats-grid strong,
+.patient-stats-grid small {
+  display: block;
+}
+.patient-stats-grid span,
+.patient-stats-grid small {
+  color: #72879b;
+}
+.patient-stats-grid strong {
+  font-size: 26px;
+  color: #173b60;
+  margin: 12px 0 8px;
+}
+.patient-panorama-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr 1fr;
+  gap: 20px;
+}
+.patient-two-columns {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+}
+.patient-todo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #e8edf4;
+  padding: 16px 0;
+  gap: 10px;
+}
+.patient-course-current {
+  margin-top: 20px;
+  background: #edf4ff;
+}
+.patient-course-current .ant-typography {
+  margin-bottom: 0;
+}
+.patient-action-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  position: sticky;
+  bottom: 0;
+  z-index: 12;
+  margin: 24px -24px -24px;
+  padding: 16px 24px;
+  border-top: 1px solid #dce5ee;
+  background: white;
+}
+.patient-action-footer > span {
+  font-size: 12px;
+  color: #72879b;
+}
+.patient-risk-layout {
+  display: grid;
+  grid-template-columns: 2.4fr 1fr;
+  gap: 20px;
+}
+.patient-referral-layout {
+  display: grid;
+  grid-template-columns: 2.3fr 1fr;
+  gap: 20px;
+}
+.patient-selected-row td {
+  background: #eaf3ff;
+}
+.patient-request-alert {
+  margin-bottom: 20px;
+}
+.assignment-list .ant-card {
+  margin-bottom: 12px;
+}
+.assignment-list .ant-select {
+  width: 100%;
+}
+.assessment-trend {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+}
+.patient-mobile-only {
+  display: none;
+}
+.patient-mobile-record {
+  margin-bottom: 12px;
+}
+.patient-mobile-record .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1366px) {
+  .patient-list-layout {
+    grid-template-columns: 215px minmax(0, 1fr);
+    gap: 16px;
+  }
+  .patient-panorama-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .patient-panorama-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+  .patient-identity-bar {
+    gap: 14px;
+  }
+  .patient-global-search {
+    width: 220px;
+  }
+}
+@media (max-width: 767px) {
+  .rehab-clinical .ant-pro-page-container-children-container {
+    padding: 12px;
+  }
+  .rehab-clinical .app-header {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .rehab-clinical .app-header > .ant-space > span:last-child,
+  .patient-global-search {
+    display: none;
+  }
+  .rehab-clinical .ant-pro-page-container-warp-page-header {
+    padding-inline: 12px;
+  }
+  .rehab-clinical .ant-page-header-heading-extra {
+    margin-inline-start: 0;
+  }
+  .patient-searchbar {
+    padding: 12px;
+    gap: 10px;
+  }
+  .patient-searchbar > .ant-input-affix-wrapper {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .patient-searchbar > .ant-select {
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  .patient-asof {
+    margin-left: 0;
+    width: 100%;
+  }
+  .patient-list-layout,
+  .patient-panorama-grid,
+  .patient-referral-layout,
+  .patient-two-columns,
+  .patient-risk-layout,
+  .patient-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .patient-panorama-grid > :last-child {
+    grid-column: auto;
+  }
+  .patient-org-tree {
+    min-height: 0;
+  }
+  .patient-org-tree .ant-typography {
+    margin: 16px 8px;
+  }
+  .patient-identity-bar {
+    position: static;
+    margin: -12px -12px 16px;
+    padding: 16px 12px;
+    gap: 12px;
+  }
+  .patient-identity-main {
+    min-width: 200px;
+  }
+  .patient-identity-main > .ant-typography {
+    font-size: 21px;
+  }
+  .patient-identity-piece {
+    flex: 1 1 130px;
+    padding-left: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .patient-identity-actions {
+    margin-left: 0;
+    width: 100%;
+    align-items: flex-start;
+  }
+  .patient-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .patient-stats-grid .ant-card-body {
+    padding: 14px;
+  }
+  .patient-stats-grid strong {
+    font-size: 22px;
+  }
+  .patient-action-footer {
+    margin: 18px -12px -12px;
+    padding: 12px;
+  }
+  .patient-action-footer > span {
+    display: none;
+  }
+  .patient-mobile-only {
+    display: block;
+  }
+  .patient-desktop-only {
+    display: none;
+  }
+  .patient-drawer-footer {
+    align-items: stretch;
+  }
+  .patient-drawer-footer > .ant-space {
+    flex-wrap: wrap;
+  }
+  .ant-drawer-body {
+    padding: 16px;
+  }
+  .ant-picker-dropdown {
+    max-width: 100vw;
+    overflow-x: auto;
+  }
+}

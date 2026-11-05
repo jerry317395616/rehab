@@ -12,9 +12,12 @@ export type Bootstrap = {
     approve: boolean;
     modules: string[];
     create_kinds: string[];
+    patient_modules?: string[];
   };
   environment: string;
   version: string;
+  date?: string;
+  timezone?: string;
 };
 export type PageResult = {
   rows: Row[];

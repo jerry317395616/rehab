@@ -24,7 +24,10 @@
   "resumed_at",
   "resume_note",
   "request_key",
-  "request_digest"
+  "request_digest",
+  "therapy_type",
+  "scope_starts_at",
+  "scope_ends_at"
  ],
  "fields": [
   {
@@ -153,6 +156,25 @@
    "fieldtype": "Data",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Therapy Type"
+  },
+  {
+   "fieldname": "scope_starts_at",
+   "label": "暂停时段开始",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "scope_ends_at",
+   "label": "暂停时段结束",
+   "fieldtype": "Datetime",
+   "read_only": 1
   }
  ],
  "permissions": []
