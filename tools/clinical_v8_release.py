@@ -130,6 +130,7 @@ def main():
                 else:
                     git('reset', '--hard', OLD)
                     run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'clear-cache'], True)
+                    helper('sync-scheduler')
             if stopped: run(['systemctl', 'start', *SERVICES])
             assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
             if on: maintenance('off')

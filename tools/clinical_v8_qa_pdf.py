@@ -14,6 +14,9 @@ try:
     p=a.preview('02','output',data);r=a.command('report_output',str(uuid4()),frappe.as_json(dict(data,token=p['token'])))
     doc=s.read(r['name']);value=json.loads(doc.content_json);file=frappe.get_doc('File',value['file']);payload=file.get_content()
     assert payload.startswith(b'%PDF-') and len(payload)>1000 and file.is_private
+    try:s.evidence(dict(doctype='Rehab Order',name=f['v8_order']),f['patient'],f['encounter'],True)
+    except frappe.ValidationError:frappe.clear_messages()
+    else:raise AssertionError('Unsigned order cannot be completed clinical evidence')
     f.update(v8_pdf_output=r['name'],v8_pdf_url=r['download_url'],v8_pdf_file_url=file.file_url)
     os.umask(0o077);(O/'v8-clinical-fixture.json').write_text(json.dumps(f,ensure_ascii=False));(O/'v8-clinical-fixture.json').chmod(0o600)
     frappe.db.commit();print('V8_ACTUAL_PRIVATE_PDF_GENERATED_NO_SIGNATURE_FABRICATED',flush=True)

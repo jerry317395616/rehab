@@ -8,7 +8,7 @@ TABLES=('Rehab Clinical Workspace','Rehab Clinical Workspace Event','Rehab Clini
 def counts():return {dt:frappe.db.count(dt) if frappe.db.table_exists(dt) else 0 for dt in TABLES}
 def permissions():return hashlib.sha256(frappe.as_json(frappe.get_all('Custom DocPerm',fields=['*'],order_by='name')).encode()).hexdigest()
 def main():
-    p=argparse.ArgumentParser();p.add_argument('action',choices=['snapshot','install','verify','activity','fallback']);p.add_argument('--qa',action='store_true');p.add_argument('--backup');args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('action',choices=['snapshot','install','verify','activity','fallback','sync-scheduler']);p.add_argument('--qa',action='store_true');p.add_argument('--backup');args=p.parse_args()
     root=O/'v6-candidate' if args.qa else PROD;assert Path(rehab.__file__).resolve().is_relative_to(root)
     backup=Path(args.backup).resolve() if args.backup else None
     if backup:assert backup.parent==O and backup.name.startswith('antpro-v8-')
@@ -25,7 +25,7 @@ def main():
             for slug in ('rehab_clinical_workspace','rehab_clinical_workspace_event','rehab_clinical_workspace_operation'):frappe.reload_doc('rehab','doctype',slug,force=True)
             from rehab.clinical_v8_install import install
             install()
-            from frappe.utils.scheduler import sync_jobs
+            from frappe.core.doctype.scheduled_job_type.scheduled_job_type import sync_jobs
             sync_jobs();frappe.db.commit();frappe.clear_cache()
             assert before==permissions(),'Hospital custom permissions must remain unchanged'
         elif args.action=='verify':
@@ -41,6 +41,9 @@ def main():
         elif args.action=='fallback':
             from frappe.installer import update_site_config
             update_site_config('rehab_pro_frontend_disabled',1);frappe.clear_cache()
+        elif args.action=='sync-scheduler':
+            from frappe.core.doctype.scheduled_job_type.scheduled_job_type import sync_jobs
+            sync_jobs();frappe.db.commit()
         print('V8_CLINICAL_'+args.action.upper()+'_OK')
     finally:frappe.db.rollback();frappe.destroy()
 if __name__=='__main__':main()
