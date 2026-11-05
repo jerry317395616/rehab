@@ -108,7 +108,7 @@ def create(kind,title,value,company,patient='',encounter='',episode='',source_do
             patient=patient or None,encounter_key=encounter or None,patient_episode=episode or None,
             source_doctype=source_doctype or None,source_name=source_name or None,root_record=prior.root_record if prior else name,
             previous_record=prior.name if prior else None,revision=revision,status=status,author=frappe.session.user,
-            responsible=responsible or None,reviewer=reviewer or None,content_json=canonical(value),content_digest=digest(value))).insert(ignore_permissions=True)
+            responsible=responsible or None,reviewer=reviewer or None,content_json=canonical(value),content_digest=digest(value))).insert(ignore_permissions=True,set_name=name)
     log(doc,'Created')
     return doc
 
@@ -159,7 +159,7 @@ def evidence(ref,patient,encounter,complete=True):
     if dt==RECORD:
         doc=read(name)
         if doc.patient!=patient or doc.encounter_key!=encounter:deny('证据不属于本次患者就诊。')
-        if complete and doc.status not in ('Effective','Completed','Pending Signature'):frappe.throw('该临床证据尚未完成核验。')
+        if complete and doc.status not in ('Effective','Completed'):frappe.throw('该临床证据尚未完成核验。')
         value=dict(doctype=dt,name=name,modified=str(doc.modified),digest=doc.content_digest,status=doc.status)
     elif dt=='Rehab Assessment Task':
         from rehab.assessment_history_sources import read as read_assessment

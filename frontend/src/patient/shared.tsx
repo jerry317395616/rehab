@@ -304,11 +304,11 @@ type ClinicalContext = {
 export const Clinical = createContext<ClinicalContext>({} as ClinicalContext);
 export const useClinical = () => useContext(Clinical);
 const STORAGE = 'rehab-v7-pending-request';
-export function useCommands() {
+export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
   const { message } = App.useApp();
   const [pending, setPending] = useState<Row | null>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(STORAGE) || 'null');
+      return JSON.parse(sessionStorage.getItem(storage) || 'null');
     } catch {
       return null;
     }
@@ -317,8 +317,8 @@ export function useCommands() {
   const active = useRef(false);
   const remember = (value: Row | null) => {
     setPending(value);
-    if (value) sessionStorage.setItem(STORAGE, JSON.stringify(value));
-    else sessionStorage.removeItem(STORAGE);
+    if (value) sessionStorage.setItem(storage, JSON.stringify(value));
+    else sessionStorage.removeItem(storage);
   };
   const perform = async (action: string, data: Row) => {
     if (active.current || pending) throw new Error('请先核对正在办理的原请求回执。');
@@ -327,11 +327,16 @@ export function useCommands() {
     const metadata = { request: crypto.randomUUID(), action, time: new Date().toISOString() };
     remember(metadata);
     try {
-      const result = await call('command', { action, request: metadata.request, data });
+      const result = await api<Row>(
+        `${namespace}.command`,
+        { action, request: metadata.request, data },
+        true,
+      );
       if (result.request_id !== metadata.request || !result.found)
         throw new ApiError('未取得可核对回执，请先查询原请求。', 0);
       remember(null);
-      message.success(result.message || '本次办理已完成');
+      if (result.blocked) message.warning(result.message);
+      else message.success(result.message || '本次办理已完成');
       return result;
     } catch (e) {
       if (e instanceof ApiError && e.status > 0 && e.status < 500) remember(null);
@@ -346,7 +351,7 @@ export function useCommands() {
     if (!pending || active.current) return;
     setWriting(true);
     try {
-      const result = await call('receipt', { request: pending.request });
+      const result = await api<Row>(`${namespace}.receipt`, { request: pending.request }, true);
       if (result.found) {
         remember(null);
         Modal.info({

@@ -11,7 +11,8 @@ from rehab.protocol_api import version
 def setting(company):
     if not S._visible_link('Company',company):S.deny()
     names=frappe.get_all(S.RECORD,filters={'kind':'Setting','company':company},pluck='name',order_by='creation desc',limit_page_length=1)
-    return json.loads(S.read(names[0]).content_json) if names else dict(path_enabled=False)
+    if not names:return dict(path_enabled=False)
+    doc=S.read(names[0]);return dict(json.loads(doc.content_json),name=doc.name,modified=str(doc.modified))
 
 
 def queue(filters,page):

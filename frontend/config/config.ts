@@ -8,6 +8,7 @@ export default defineConfig({
   routes: [
     { path: '/', redirect: '/02/01' },
     { path: '/02/:menu', component: '@/pages/PatientCenter' },
+    { path: '/03/:menu', component: '@/pages/ClinicalCenter' },
     { path: '/12/:menu', component: '@/pages/Admin' },
     { path: '*', component: '@/pages/NotFound' },
   ],

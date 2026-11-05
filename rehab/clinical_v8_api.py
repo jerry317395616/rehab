@@ -18,7 +18,7 @@ ACTIONS={
  'goal_save':'plans','goal_evaluate':'plans','plan_save':'plans','plan_submit':'plans','plan_review':'plans','plan_copy':'plans','summary_save':'plans','summary_submit':'plans','template_save':'plans','template_submit':'plans','template_review':'plans','template_suspend':'plans',
  'order_save':'orders','order_submit':'orders','order_review':'orders','order_cancel':'orders','order_stop':'orders','order_print':'orders',
  'path_setting':'paths','path_enroll':'paths','path_variance':'paths','path_adjust':'paths','path_review':'paths','path_exit':'paths','path_supplement':'paths','path_bind_task':'paths',
- 'mdt_save':'mdt','mdt_start':'mdt','mdt_opinion':'mdt','mdt_decide':'mdt','mdt_remind':'mdt','mdt_transfer':'mdt','mdt_accept_transfer':'mdt','mdt_link_evidence':'mdt','mdt_summary':'mdt',
+ 'mdt_save':'mdt','mdt_start':'mdt','mdt_save_minutes':'mdt','mdt_opinion':'mdt','mdt_decide':'mdt','mdt_remind':'mdt','mdt_transfer':'mdt','mdt_accept_transfer':'mdt','mdt_link_evidence':'mdt','mdt_summary':'mdt',
  'signature_request':'integrations','external_query':'integrations',
 }
 
@@ -159,7 +159,7 @@ def records(kinds,filters,page=1):
     for name in names:
         doc=S.V.quietly(lambda:S.read(name))
         if doc is None:continue
-        row=S.public(doc,detail=False)
+        row=S.public(doc,detail=doc.kind=='Goal')
         if search and search.casefold() not in ' '.join(str(row.get(k) or '') for k in ('name','title','patient','patient_name')).casefold():continue
         values.append(row)
     return dict(rows=values[(page-1)*20:page*20],page=page,total=len(values),has_more=page*20<len(values))

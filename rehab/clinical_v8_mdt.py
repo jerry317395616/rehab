@@ -92,12 +92,21 @@ def command(action,data,request):
             doc=S.read(data['name'],True,'MDT');patient,encounter,episode=doc.patient,doc.encounter_key,doc.patient_episode
             if doc.author!=frappe.session.user or doc.status not in ('Draft','Scheduled'):S.deny()
         else:doc=None;patient,encounter,episode=data['patient'],data['encounter'],data['episode']
-        visit=S.context(patient,encounter,episode,True);value=validate_meeting(data['content'],patient,encounter,visit.company)
+        visit=S.context(patient,encounter,episode,True)
+        draft=data.get('save_as_draft') is True and (not doc or doc.status=='Draft')
+        if draft:
+            value=dict(data['content']);S.rule(text,value.get('title',''),'会议主题')
+            for party in value.get('participants',[]):
+                if party.get('user'):S.staff(party['user'],patient,encounter,visit.company)
+            value['case_pack']=[S.evidence(ref,patient,encounter,False) for ref in value.get('case_pack',[])]
+        else:value=validate_meeting(data['content'],patient,encounter,visit.company)
         if doc:
-            if doc.responsible!=value['host']:frappe.throw('已有会议的主持人变更须建立新的留痕预约，不能代改身份。')
+            if doc.status!='Draft' and doc.responsible!=value['host']:frappe.throw('已有会议的主持人变更须建立新的留痕预约，不能代改身份。')
+            if doc.status=='Draft':doc.responsible=value.get('host') or None
             S.edit(doc,data['expected_modified'],value,'Meeting Reservation Updated')
-        else:doc=S.create('MDT',value['title'],value,visit.company,patient,encounter,episode,responsible=value['host'],status='Scheduled')
-        notices=[S.notify(doc,p['user'],'收到病例讨论会议邀请，请按当前患者权限核对资料') for p in value['participants']]
+            if not draft and doc.status=='Draft':doc.status='Scheduled';S.save(doc,'Meeting Scheduled')
+        else:doc=S.create('MDT',value['title'],value,visit.company,patient,encounter,episode,responsible=value.get('host',''),status='Draft' if draft else 'Scheduled')
+        notices=[S.notify(doc,p['user'],'收到病例讨论会议邀请，请按当前患者权限核对资料') for p in value['participants']] if not draft else []
         return dict(name=doc.name,status=doc.status,notifications=notices,message='会议已预约；站内邀请不扩大患者资料权限。'),S.refs_for(doc),dict(patient=patient,encounter=encounter)
     doc=S.read(data['name'],True);version(doc,data['expected_modified']);value=json.loads(doc.content_json)
     patient,encounter=doc.patient,doc.encounter_key;extra=dict(patient=patient,encounter=encounter)
@@ -105,6 +114,11 @@ def command(action,data,request):
         if doc.kind!='MDT' or doc.responsible!=frappe.session.user or doc.status!='Scheduled':S.deny()
         if get_datetime(value['starts_at'])>now_datetime() and not data.get('early_reason'):frappe.throw('提前开始请填写实际提前原因。')
         doc.status='In Progress';S.save(doc,'Meeting Started By Host',data.get('early_reason',''))
+    elif action=='mdt_save_minutes':
+        if doc.kind!='MDT' or doc.responsible!=frappe.session.user or doc.status!='In Progress':S.deny()
+        value['host_conclusion']=S.rule(text,data.get('conclusion',''),'主持结论草稿',False)
+        value['disagreements']=S.rule(text,data.get('disagreements',''),'待协调分歧',False)
+        S.edit(doc,data['expected_modified'],value,'Host Minutes Draft Saved')
     elif action=='mdt_opinion':
         if doc.kind!='MDT' or doc.status!='In Progress':frappe.throw('仅进行中的会议可以提交专业意见。')
         party=next((p for p in value['participants'] if p['user']==frappe.session.user),None)

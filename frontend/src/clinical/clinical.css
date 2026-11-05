@@ -1,0 +1,194 @@
+.clinical-context-selector,
+.clinical-query {
+  margin-bottom: 20px;
+}
+.clinical-context-fields {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.1fr) minmax(220px, 1.3fr) minmax(180px, 1fr) auto;
+  gap: 16px;
+  align-items: end;
+}
+.clinical-context-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #657d91;
+  font-size: 13px;
+}
+.clinical-gap {
+  margin-top: 18px;
+  margin-bottom: 18px;
+}
+.clinical-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2.3fr) minmax(280px, 1fr);
+  gap: 20px;
+}
+.clinical-main {
+  min-width: 0;
+}
+.clinical-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.clinical-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+}
+.clinical-question {
+  padding: 16px 0;
+  border-bottom: 1px solid #e8edf3;
+}
+.clinical-question-title {
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+.clinical-question .ant-form-item {
+  margin-bottom: 12px;
+}
+.clinical-question-error {
+  background: #fff2f0;
+  border: 1px solid #ffccc7;
+  padding: 16px;
+  border-radius: 6px;
+}
+.clinical-identity {
+  margin-bottom: 20px;
+}
+.clinical-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  position: sticky;
+  bottom: 0;
+  background: white;
+  border-top: 1px solid #e5ebf1;
+  z-index: 5;
+}
+.clinical-editor-card {
+  margin-bottom: 18px;
+}
+.clinical-progress {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+}
+.clinical-stage-track {
+  margin: 24px 0;
+}
+.clinical-report {
+  background: white;
+  border: 1px solid #e1e8f0;
+  border-radius: 6px;
+  padding: 30px;
+  line-height: 1.8;
+}
+.clinical-report h2 {
+  text-align: center;
+}
+.clinical-form-list {
+  border: 1px solid #e3eaf1;
+  padding: 16px;
+  border-radius: 6px;
+  margin-bottom: 16px;
+}
+.clinical-task-split {
+  display: grid;
+  grid-template-columns: minmax(230px, 0.7fr) minmax(0, 2.5fr);
+  gap: 20px;
+}
+.clinical-trend {
+  width: 100%;
+  height: 220px;
+}
+.clinical-evidence-label {
+  font-size: 12px;
+  color: #6f8292;
+  word-break: break-all;
+}
+.clinical-template-stage {
+  border-left: 3px solid #1668dc;
+  padding-left: 14px;
+  margin: 20px 0;
+}
+.clinical-section-actions {
+  margin: 18px 0;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.clinical-error-summary {
+  margin-bottom: 16px;
+}
+.clinical-question-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+}
+.clinical-sticky-side {
+  position: sticky;
+  top: 16px;
+}
+.clinical-offline {
+  border-color: #edb54b;
+}
+.clinical-calendar-event {
+  padding: 8px;
+  background: #edf4ff;
+  border-left: 3px solid #1668dc;
+  cursor: pointer;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+.clinical-output-link {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1200px) {
+  .clinical-context-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .clinical-columns {
+    grid-template-columns: minmax(0, 1fr) 290px;
+  }
+}
+@media (max-width: 850px) {
+  .clinical-columns,
+  .clinical-task-split {
+    grid-template-columns: 1fr;
+  }
+  .clinical-side {
+    order: 2;
+  }
+  .clinical-question-grid {
+    grid-template-columns: 1fr;
+  }
+  .clinical-sticky-side {
+    position: static;
+  }
+}
+@media (max-width: 600px) {
+  .clinical-context-fields,
+  .clinical-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .clinical-report {
+    padding: 15px;
+  }
+  .clinical-query .ant-space,
+  .clinical-query .ant-input-search {
+    width: 100%;
+  }
+  .clinical-footer {
+    justify-content: stretch;
+  }
+  .clinical-footer button {
+    flex: 1;
+  }
+  .clinical-question {
+    padding: 14px 0;
+  }
+}

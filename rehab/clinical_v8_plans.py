@@ -77,8 +77,10 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
             for key,label in [('frequency','频次'),('resource','资源与资质要求'),('purpose','临床目的')]:S.rule(text,row.get(key,''),label,True,2000)
             if row.get('responsible_role') not in ('Rehab Physician','Rehab Therapist','Rehab Nurse'):frappe.throw('请逐项目明确实际执行岗位。')
             if not isinstance(row.get('sessions'),int) or not 1<=row['sessions']<=10000:frappe.throw('计划次数须为1至10000的整数。')
-        if patient and row.get('team'):
-            native=S.context(patient,encounter,episode);S.V.team_metadata(row['team'],native.company)
+        if row.get('team'):
+            if patient:
+                native=S.context(patient,encounter,episode);S.V.team_metadata(row['team'],native.company)
+            elif not S._visible_link('Rehab Therapy Team',row['team']):S.deny()
         elif complete:frappe.throw('请逐项目选择责任团队。')
         if row.get('reuse_order') and patient:
             order=S.evidence(dict(doctype='Rehab Order',name=row['reuse_order']),patient,encounter,complete=False)
@@ -138,6 +140,7 @@ def command(action,data,request):
             if doc.kind not in ('PlanTemplate','PathTemplate'):S.deny()
             if action=='template_submit':
                 normalize_plan(json.loads(doc.content_json),complete=True)
+                for row in json.loads(doc.content_json)['items']:S.V.team_metadata(row['team'],doc.company)
                 if doc.kind=='PathTemplate':
                     value=json.loads(doc.content_json)
                     S.rule(rows,value.get('admission_conditions'),'路径准入条件',30)

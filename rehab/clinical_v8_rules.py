@@ -3,7 +3,7 @@ import json
 from datetime import datetime
 from rehab.assessment_rules import digest,integer,score_responses,validate_note
 
-KINDS={'Assessment','ReportChange','Goal','Plan','PlanTemplate','PathTemplate','Path','PathTask','PathExit','PathVariance','MDT','MDTOpinion','MDTAction','Summary','OrderDraft','Setting','Output'}
+KINDS={'Assessment','AssessmentOrder','ReportChange','Goal','Plan','PlanTemplate','PathTemplate','Path','PathTask','PathExit','PathVariance','MDT','MDTOpinion','MDTAction','Summary','OrderDraft','Setting','Output'}
 STATES={'Draft','Returned','Pending Review','Pending Signature','Effective','Published','Suspended','Superseded','Voided','Scheduled','In Progress','Assigned','Completed','Exited','Cancelled','Prepared'}
 
 

@@ -21,6 +21,14 @@ export const patientMenus = [
   { code: '04', name: '风险筛查', icon: <HeartOutlined /> },
   { code: '05', name: '临床转介', icon: <SwapOutlined /> },
 ];
+export const clinicalMenus = [
+  { code: '01', name: '康复评估', icon: <AuditOutlined /> },
+  { code: '02', name: '评估报告', icon: <BookOutlined /> },
+  { code: '03', name: '目标与方案', icon: <BranchesOutlined /> },
+  { code: '04', name: '医嘱管理', icon: <SafetyCertificateOutlined /> },
+  { code: '05', name: '临床路径', icon: <ApartmentOutlined /> },
+  { code: '06', name: '多学科协作', icon: <TeamOutlined /> },
+];
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
   <SafetyCertificateOutlined key="SafetyCertificateOutlined" />,
@@ -41,6 +49,18 @@ export function navigation(boot: Bootstrap) {
             routes: patientMenus
               .filter((m) => boot.capabilities.patient_modules?.includes(m.code))
               .map((m) => ({ path: `/02/${m.code}`, name: m.name, icon: m.icon })),
+          },
+        ]
+      : []),
+    ...(boot.capabilities.clinical_modules?.length
+      ? [
+          {
+            path: '/03',
+            name: '诊疗与评估',
+            icon: <AuditOutlined />,
+            routes: clinicalMenus
+              .filter((m) => boot.capabilities.clinical_modules?.includes(m.code))
+              .map((m) => ({ path: `/03/${m.code}`, name: m.name, icon: m.icon })),
           },
         ]
       : []),

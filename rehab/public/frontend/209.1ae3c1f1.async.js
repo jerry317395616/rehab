@@ -1,1 +1,0 @@
-"use strict";(self.webpackChunkrehab_ant_design_pro=self.webpackChunkrehab_ant_design_pro||[]).push([[209],{14209:(function(a,n,t){t.r(n),t.d(n,{default:function(){return s}});var o=t(96540),u=t(91543),e=t(74848);function s(){var E=(0,u.useOutletContext)();return(0,e.jsx)(u.Outlet,{context:E})}})}]);

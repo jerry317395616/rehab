@@ -3,19 +3,21 @@ import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
 import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { navigation, patientMenus } from '../components/navigation';
+import { ClinicalModule } from '../clinical';
+import { clinicalMenus, navigation, patientMenus } from '../components/navigation';
 import { Courses } from '../patient/Courses';
 import { PatientNotifications } from '../patient/Notifications';
 import { Panorama } from '../patient/Panorama';
 import { PatientList } from '../patient/PatientList';
 import { Referrals } from '../patient/Referrals';
 import { Screening } from '../patient/Screening';
-import { SafeButton as Button, Clinical, call, useCommands } from '../patient/shared';
+import { SafeButton as Button, Clinical, useCommands } from '../patient/shared';
+import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 import './admin.css';
 import '../patient/patient.css';
 
-function PatientWorkspace() {
+export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
   const { initialState, setInitialState } = useModel('@@initialState');
@@ -27,12 +29,17 @@ function PatientWorkspace() {
   const [denied, setDenied] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
-  const commands = useCommands();
+  const commands = useCommands(
+    section === '03' ? 'clinical_v8_api' : 'patient_v7_api',
+    section === '03' ? 'rehab-v8-pending-request' : 'rehab-v7-pending-request',
+  );
   const requestState = useRef({ dirty, busy: commands.writing, pending: commands.pending });
   requestState.current = { dirty, busy: commands.writing, pending: commands.pending };
-  const allowed = boot?.capabilities.patient_modules || [];
+  const allowed =
+    (section === '03' ? boot?.capabilities.clinical_modules : boot?.capabilities.patient_modules) || [];
   const routes = boot ? navigation(boot) : [];
-  const title = patientMenus.find((m) => m.code === menu)?.name;
+  const title = (section === '03' ? clinicalMenus : patientMenus).find((m) => m.code === menu)?.name;
+  const sectionName = section === '03' ? '诊疗与评估' : '患者中心';
   const registerDraft = useCallback((value?: () => Promise<void>) => {
     saver.current = value;
   }, []);
@@ -105,9 +112,9 @@ function PatientWorkspace() {
   }, []);
   useEffect(() => {
     if (!boot || denied || allowed.includes(menu)) return;
-    if (allowed.length) history.replace(`/02/${allowed[0]}`);
+    if (allowed.length) history.replace(`/${section}/${allowed[0]}`);
     else if (boot.capabilities.modules.length) history.replace(`/12/${boot.capabilities.modules[0]}`);
-  }, [menu, allowed, denied, boot]);
+  }, [menu, allowed, denied, boot, section]);
   useEffect(() => {
     if (!dirty && !commands.writing && !commands.pending) return;
     const unblock = history.block(({ retry }) => {
@@ -170,7 +177,7 @@ function PatientWorkspace() {
         extra={
           <Button
             onClick={async () => {
-              const current = await call<Bootstrap>('bootstrap');
+              const current = await api<Bootstrap>('clinical_v8_api.bootstrap');
               await setInitialState(current);
               setDenied(false);
             }}
@@ -184,7 +191,7 @@ function PatientWorkspace() {
     return (
       <Result
         status={title ? '403' : '404'}
-        title={title ? '当前岗位未获患者中心授权' : '功能不存在'}
+        title={title ? `当前岗位未获${sectionName}授权` : '功能不存在'}
         extra={<Button href="/desk">返回医院桌面</Button>}
       />
     );
@@ -193,8 +200,15 @@ function PatientWorkspace() {
   const encounter = q.get('enc') || 'current';
   const episode = q.get('ep') || '';
   const selected = { patient, encounter, episode };
-  const navigateMenu = (path: string) =>
-    go(path + (patient && ['/02/02', '/02/03'].includes(path) ? location.search : ''));
+  const navigateMenu = (path: string) => {
+    const context = new URLSearchParams();
+    if (patient && (path.startsWith('/03/') || ['/02/02', '/02/03'].includes(path))) {
+      context.set('p', patient);
+      context.set('enc', encounter);
+      if (episode) context.set('ep', episode);
+    }
+    go(path + (context.size ? `?${context}` : ''));
+  };
   return (
     <Clinical.Provider
       value={{
@@ -252,7 +266,7 @@ function PatientWorkspace() {
           collapsed={collapsed}
           onCollapse={setCollapsed}
           breakpoint="lg"
-          location={{ pathname: `/02/${menu}` }}
+          location={{ pathname: `/${section}/${menu}` }}
           menu={{ locale: false }}
           route={{ routes }}
           menuItemRender={(item, dom) => (
@@ -285,7 +299,7 @@ function PatientWorkspace() {
         >
           <PageContainer
             title={title}
-            breadcrumb={{ items: [{ title: '患者中心' }, { title }] }}
+            breadcrumb={{ items: [{ title: sectionName }, { title }] }}
             extra={
               <Space>
                 <Typography.Text type="secondary">{boot.date}</Typography.Text>
@@ -310,11 +324,17 @@ function PatientWorkspace() {
               />
             )}
             <div key={`${menu}:${patient}:${encounter}:${episode}`}>
-              {menu === '01' && <PatientList />}
-              {menu === '02' && <Panorama {...selected} />}
-              {menu === '03' && <Courses {...selected} />}
-              {menu === '04' && <Screening />}
-              {menu === '05' && <Referrals {...selected} />}
+              {section === '03' ? (
+                <ClinicalModule menu={menu} {...selected} />
+              ) : (
+                <>
+                  {menu === '01' && <PatientList />}
+                  {menu === '02' && <Panorama {...selected} />}
+                  {menu === '03' && <Courses {...selected} />}
+                  {menu === '04' && <Screening />}
+                  {menu === '05' && <Referrals {...selected} />}
+                </>
+              )}
             </div>
           </PageContainer>
         </ProLayout>
@@ -327,7 +347,7 @@ function PatientWorkspace() {
                   <Button
                     block
                     icon={item.icon}
-                    type={item.path === `/02/${menu}` ? 'primary' : 'text'}
+                    type={item.path === `/${section}/${menu}` ? 'primary' : 'text'}
                     key={item.path}
                     onClick={() => navigateMenu(item.path)}
                   >
@@ -345,7 +365,7 @@ function PatientWorkspace() {
 export default function PatientCenter() {
   return (
     <App>
-      <PatientWorkspace />
+      <HospitalWorkspace />
     </App>
   );
 }

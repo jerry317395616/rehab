@@ -13,6 +13,7 @@ export type Bootstrap = {
     modules: string[];
     create_kinds: string[];
     patient_modules?: string[];
+    clinical_modules?: string[];
   };
   environment: string;
   version: string;
