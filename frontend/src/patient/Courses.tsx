@@ -20,14 +20,18 @@ import { HoldNotices, StopOrder } from './actions';
 import { ChoosePatient } from './Panorama';
 import { PatientHeader } from './PatientContext';
 import {
+  Assignments,
   ClinicalDrawer,
   ClinicianPicker,
   CompactTable,
   call,
+  Evidence,
   Loading,
+  legacy,
   patientURL,
   RequiredConfirm,
   Status,
+  serializeAssignments,
   stamp,
   text,
   useClinical,
@@ -45,6 +49,7 @@ export function Courses({
 }) {
   const c = useClinical();
   const [form] = Form.useForm();
+  const dimension = Form.useWatch('scope_dimension', form);
   const [pane, setPane] = useState<string>();
   const [stage, setStage] = useState(0);
   const [preview, setPreview] = useState<Row>();
@@ -90,6 +95,17 @@ export function Courses({
     form.setFieldsValue(values);
     c.setDirty(true);
   };
+  const consent = useRemote(
+    () =>
+      pane === 'consent' && episode
+        ? call('episode_consent_sources', { name: episode })
+        : Promise.resolve(undefined),
+    [pane, episode],
+  );
+  const assignment = useRemote(
+    () => (pane === 'initial' ? call('assignment_options', { patient }) : Promise.resolve(undefined)),
+    [pane, patient],
+  );
   const candidates = useRemote(
     () =>
       episode && pane === 'link'
@@ -117,6 +133,9 @@ export function Courses({
     setSource('');
     if (kind === 'create')
       form.setFieldsValue({ starts_on: dayjs(options.data?.date), encounter_key: w?.encounter_key });
+    if (kind === 'initial')
+      form.setFieldsValue({ assignments: [{}], due_date: dayjs(options.data?.date).add(2, 'day') });
+    if (kind === 'close') form.setFieldsValue({ closed_on: dayjs(options.data?.date) });
     if (kind === 'pause')
       form.setFieldsValue({ scope_starts_at: dayjs(options.data?.now).startOf('minute').add(1, 'minute') });
   };
@@ -163,7 +182,7 @@ export function Courses({
       c.setDirty(false);
       setReceipt(result);
       close();
-      c.go(patientURL('03', patient, values.encounter_key, result.name));
+      c.go(`${patientURL('03', patient, values.encounter_key, result.name)}&created=1`);
       return;
     }
     if (pane === 'pause' || pane === 'resume') {
@@ -189,12 +208,28 @@ export function Courses({
           ? { name: hold?.name, expected_modified: hold?.modified, reason: values.reason }
           : {}),
       });
+    } else if (pane === 'initial') {
+      if (!preview) {
+        const next = {
+          name: episode,
+          assignments: serializeAssignments(values.assignments || []),
+          due_date: values.due_date.format('YYYY-MM-DD'),
+          remarks: values.remarks || '',
+        };
+        setPayload(next);
+        setPreview(await call('episode_assignment_preview', next));
+        return;
+      }
+      result = await c.perform('episode_assessment_assign', { ...payload, token: preview.token });
     } else if (pane === 'close') {
       result = await c.perform('episode_close', {
         name: episode,
         expected_modified: ep.modified,
         reason: values.reason,
         token: closeData.data?.token,
+        closed_on: values.closed_on.format('YYYY-MM-DD'),
+        goal_evaluation: values.goal_evaluation,
+        future_disposition: values.future_disposition,
       });
     } else if (pane === 'link') {
       result = await c.perform('episode_link', {
@@ -260,9 +295,46 @@ export function Courses({
               description={
                 <>
                   <span>业务编号：{receipt.name || receipt.operation}</span>
+                  {receipt.retained && (
+                    <CompactTable
+                      rows={receipt.retained}
+                      columns={[
+                        { title: '保留事项', dataIndex: 'label' },
+                        { title: '当前状态', dataIndex: 'state' },
+                        { title: '责任人', dataIndex: 'responsible' },
+                        { title: '后续办理', dataIndex: 'next' },
+                      ]}
+                    />
+                  )}
                   {receipt.affected && (
                     <div>受影响安排 {receipt.affected.length} 条；其他安排继续按原业务执行。</div>
                   )}
+                </>
+              }
+            />
+          )}
+          {ep && new URLSearchParams(window.location.search).get('created') === '1' && (
+            <Alert
+              className="patient-section-gap"
+              showIcon
+              type="success"
+              title="疗程已创建，可继续办理本疗程初评"
+              description={
+                <>
+                  <div>
+                    {ep.name} · {ep.opened_by_name} · {stamp(ep.opened_at)}
+                  </div>
+                  <Space wrap>
+                    <Button onClick={() => open('initial')}>分派本疗程初评</Button>
+                    <Button onClick={() => open('consent')}>知情同意书</Button>
+                    <Button
+                      onClick={() =>
+                        c.go(`${patientURL('02', patient, w?.encounter_key, episode)}&tab=risks`)
+                      }
+                    >
+                      核对诊断与风险
+                    </Button>
+                  </Space>
                 </>
               }
             />
@@ -418,6 +490,9 @@ export function Courses({
               <Button disabled={!ep} onClick={() => open('history')}>
                 历史详情
               </Button>
+              <Button disabled={!ep || ep.status !== 'Active'} onClick={() => open('initial')}>
+                分派初期评估
+              </Button>
               <Button disabled={!ep || ep.status !== 'Active'} onClick={() => open('link')}>
                 关联原始记录
               </Button>
@@ -428,23 +503,25 @@ export function Courses({
             title={
               pane === 'create'
                 ? '创建疗程与就诊关联'
-                : pane === 'pause'
-                  ? stage
-                    ? '暂停影响预览与确认'
-                    : '设置暂停范围与原因'
-                  : pane === 'resume'
-                    ? '恢复前资源核验'
-                    : pane === 'close'
-                      ? '结束疗程前核对'
-                      : pane === 'history'
-                        ? '疗程历史与暂停变更链'
-                        : '关联本次就诊原始记录'
+                : pane === 'initial'
+                  ? '本疗程初期评估分派'
+                  : pane === 'pause'
+                    ? stage
+                      ? '暂停影响预览与确认'
+                      : '设置暂停范围与原因'
+                    : pane === 'resume'
+                      ? '恢复前资源核验'
+                      : pane === 'close'
+                        ? '结束疗程前核对'
+                        : pane === 'history'
+                          ? '疗程历史与暂停变更链'
+                          : '关联本次就诊原始记录'
             }
             form={form}
             draft={['create', 'pause'].includes(pane || '') ? saveDraft : undefined}
             onClose={close}
             footer={
-              pane !== 'history' && (
+              !['history', 'consent'].includes(pane || '') && (
                 <>
                   <Button
                     onClick={() => {
@@ -477,7 +554,11 @@ export function Courses({
                           ? '提交结束确认'
                           : pane === 'link'
                             ? '确认关联'
-                            : '创建疗程'}
+                            : pane === 'initial'
+                              ? preview
+                                ? '确认分派初评'
+                                : '预览任务核验'
+                              : '创建疗程'}
                   </Button>
                 </>
               )
@@ -491,6 +572,7 @@ export function Courses({
               layout="vertical"
               onValuesChange={(changed) => {
                 c.setDirty(true);
+                if (pane === 'initial' && !('confirmed' in changed)) setPreview(undefined);
                 if (stage && !('confirmed' in changed)) {
                   setStage(0);
                   setPreview(undefined);
@@ -541,6 +623,72 @@ export function Courses({
                   </Form.Item>
                 </>
               )}
+              {pane === 'consent' && (
+                <Loading busy={consent.busy} error={consent.error}>
+                  <Alert showIcon title={consent.data?.notice} />
+                  <CompactTable
+                    rows={consent.data?.rows}
+                    columns={[
+                      { title: '本疗程来源', dataIndex: 'label' },
+                      { title: '原始编号', dataIndex: 'name' },
+                      {
+                        title: '下一步',
+                        render: (_: any, r: Row) => (
+                          <Button
+                            onClick={() =>
+                              c.go(
+                                legacy('rehab-consents', {
+                                  company: w?.encounter?.company,
+                                  source_doctype: r.doctype,
+                                  source_name: r.name,
+                                }),
+                              )
+                            }
+                          >
+                            按原文书流程签署
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                </Loading>
+              )}
+              {pane === 'initial' && (
+                <Loading busy={assignment.busy} error={assignment.error}>
+                  <Alert
+                    showIcon
+                    title="沿用当前患者、就诊及疗程；既有同版本初评可引用，不能挪用其他疗程已关联评估。"
+                  />
+                  {!preview ? (
+                    <>
+                      <Form.Item name="assignments" label="初评量表与实际执行人" rules={[{ required: true }]}>
+                        <Assignments options={assignment.data || {}} />
+                      </Form.Item>
+                      <Form.Item name="due_date" label="最晚完成日期" rules={[{ required: true }]}>
+                        <DatePicker />
+                      </Form.Item>
+                      <Form.Item name="remarks" label="派工说明">
+                        <Input.TextArea rows={3} />
+                      </Form.Item>
+                    </>
+                  ) : (
+                    <>
+                      <CompactTable
+                        rows={[...preview.existing, ...preview.missing]}
+                        rowKey="template"
+                        columns={[
+                          { title: '量表', render: (_: any, r: Row) => r.template || r.assessment_template },
+                          {
+                            title: '办理方式',
+                            render: (_: any, r: Row) => (r.name ? '引用既有有效任务' : '新建评估任务'),
+                          },
+                        ]}
+                      />
+                      <RequiredConfirm label="已核对当前疗程、量表版本与实际执行人" />
+                    </>
+                  )}
+                </Loading>
+              )}
               {pane === 'pause' && !stage && (
                 <Loading busy={holds.busy} error={holds.error}>
                   <Alert
@@ -549,7 +697,37 @@ export function Courses({
                     title="暂停范围按本次就诊登记。选择具体项目、医嘱、治疗师及时间后先核对实际影响。"
                   />
                   <div className="patient-form-grid patient-section-gap">
-                    <Form.Item name="rehab_order" label="暂停医嘱">
+                    <Form.Item name="scope_dimension" label="暂停维度" rules={[{ required: true }]}>
+                      <Select
+                        options={[
+                          { value: 'patient', label: '本次就诊全部治疗（明确选择）' },
+                          { value: 'project', label: '指定治疗项目' },
+                          { value: 'order', label: '指定医嘱' },
+                          { value: 'task', label: '指定单次任务' },
+                          { value: 'therapist', label: '指定实际治疗师' },
+                        ]}
+                        onChange={() =>
+                          form.setFieldsValue({
+                            rehab_order: undefined,
+                            therapy_type: undefined,
+                            treatment_task: undefined,
+                            therapist: undefined,
+                          })
+                        }
+                      />
+                    </Form.Item>
+                    <Form.Item name="reason_category" label="暂停原因类别" rules={[{ required: true }]}>
+                      <Select
+                        options={['临床观察', '生命体征变化', '患者申请', '设备或资源', '其他'].map(
+                          (value) => ({ value, label: value }),
+                        )}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      name="rehab_order"
+                      label="暂停医嘱"
+                      rules={[{ required: ['order', 'task'].includes(dimension) }]}
+                    >
                       <Select
                         allowClear
                         placeholder="本次就诊全部医嘱"
@@ -559,7 +737,11 @@ export function Courses({
                         }))}
                       />
                     </Form.Item>
-                    <Form.Item name="therapy_type" label="限定治疗项目">
+                    <Form.Item
+                      name="therapy_type"
+                      label="限定治疗项目"
+                      rules={[{ required: dimension === 'project' }]}
+                    >
                       <Select
                         allowClear
                         placeholder="全部项目"
@@ -568,7 +750,11 @@ export function Courses({
                         ).map((value) => ({ value: String(value), label: String(value) }))}
                       />
                     </Form.Item>
-                    <Form.Item name="therapist" label="限定实际治疗师">
+                    <Form.Item
+                      name="therapist"
+                      label="限定实际治疗师"
+                      rules={[{ required: dimension === 'therapist' }]}
+                    >
                       <Select
                         allowClear
                         placeholder="全部治疗师"
@@ -584,7 +770,11 @@ export function Courses({
                         }
                       />
                     </Form.Item>
-                    <Form.Item name="treatment_task" label="限定单次任务">
+                    <Form.Item
+                      name="treatment_task"
+                      label="限定单次任务"
+                      rules={[{ required: dimension === 'task' }]}
+                    >
                       <Select
                         allowClear
                         placeholder="不限定单次任务"
@@ -663,6 +853,22 @@ export function Courses({
               )}
               {pane === 'close' && (
                 <Loading busy={closeData.busy} error={closeData.error}>
+                  <Form.Item name="closed_on" label="拟结束日期（实际办理当日）" rules={[{ required: true }]}>
+                    <DatePicker disabled />
+                  </Form.Item>
+                  <Form.Item name="goal_evaluation" label="康复目标评价" rules={[{ required: true }]}>
+                    <Input.TextArea rows={3} />
+                  </Form.Item>
+                  <Form.Item
+                    name="future_disposition"
+                    label="未来预约处理依据与未结事项去向"
+                    rules={[{ required: true }]}
+                  >
+                    <Input.TextArea
+                      rows={3}
+                      placeholder="须先通过交接与异常实际处理未执行安排；本次结束不会删除历史"
+                    />
+                  </Form.Item>
                   <Alert
                     showIcon
                     type={closeData.data?.can_close ? 'success' : 'warning'}
@@ -708,6 +914,7 @@ export function Courses({
                   <Typography.Paragraph>
                     按当前患者、就诊和疗程读取历史，原始记录、实际登记与计划生效时间分别保留。
                   </Typography.Paragraph>
+                  <Evidence value={detail.data?.closure} />
                   <Timeline
                     items={[
                       ...(detail.data?.history || []).map((r: Row) => ({

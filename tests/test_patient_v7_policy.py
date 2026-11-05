@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime
-from rehab.patient_v7_policy import period,request_id,mapping,identifier,independent_states
+from rehab.patient_v7_policy import period,request_id,mapping,identifier,independent_states,pause_scope
 from rehab.treatment_hold_rules import applies,covers_time,overlaps_hold,requires_replan
 
 
@@ -47,6 +47,14 @@ class ScopedClinicalPauseTest(unittest.TestCase):
 
 
 class ClinicalWorkspaceInputTest(unittest.TestCase):
+    def test_patient_wide_pause_requires_explicit_choice(self):
+        base=dict(scope_starts_at='2026-11-05 09:00',scope_ends_at='2026-11-05 10:00',reason_category='临床观察')
+        with self.assertRaises(ValueError):pause_scope(base)
+        self.assertEqual(pause_scope({**base,'scope_dimension':'patient'})['scope_dimension'],'patient')
+        with self.assertRaises(ValueError):pause_scope({**base,'scope_dimension':'project'})
+        with self.assertRaises(ValueError):pause_scope({**base,'scope_dimension':'patient','therapist':'someone'})
+        self.assertEqual(pause_scope({**base,'scope_dimension':'project','therapy_type':'PT'})['therapy_type'],'PT')
+
     def test_hospital_time_must_be_complete_naive_and_forward(self):
         for start,end in [('2026-11-05T10:00:00Z','2026-11-05T11:00:00Z'),('2026-11-05 11:00','2026-11-05 11:00'),('invalid',''),(None,None)]:
             with self.assertRaises(ValueError):period(start,end)

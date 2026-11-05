@@ -114,7 +114,16 @@ export function Referrals({
       setPatient(incomingPatient);
       setEncounter(incomingEncounter !== 'current' ? incomingEncounter : '');
     }
-    if (kind === 'assign') form.setFieldsValue({ stage: 'Initial', assignments: [{}] });
+    if (kind === 'assign')
+      form.setFieldsValue({
+        stage: 'Initial',
+        assignments: [{}],
+        ...current?.responsibility,
+        expected_receive_at: dayjs(current?.responsibility?.expected_receive_at || options.data?.now).add(
+          1,
+          'hour',
+        ),
+      });
     if (kind === 'feedback') {
       const draft = current?.draft;
       form.setFieldsValue({
@@ -220,6 +229,9 @@ export function Referrals({
         response = await c.perform('referral_accept', {
           name: current.name,
           expected_modified: current.modified,
+          responsible_team: values.responsible_team,
+          responsible_physician: values.responsible_physician,
+          expected_receive_at: values.expected_receive_at.format('YYYY-MM-DD HH:mm:ss'),
         });
         setReceipt(response);
         detail.reload();
@@ -233,6 +245,9 @@ export function Referrals({
           stage: values.stage,
           due_date: values.due_date.format('YYYY-MM-DD'),
           remarks: values.remarks || '',
+          responsible_team: values.responsible_team,
+          responsible_physician: values.responsible_physician,
+          expected_receive_at: values.expected_receive_at.format('YYYY-MM-DD HH:mm:ss'),
         };
         const result = await call('referral_assignment_preview', next);
         setPayload(next);
@@ -682,6 +697,25 @@ export function Referrals({
           )}
           {pane === 'assign' && (
             <>
+              <div className="patient-form-grid patient-section-gap">
+                <Form.Item name="responsible_team" label="接收责任团队" rules={[{ required: true }]}>
+                  <Select
+                    options={options.data?.teams
+                      .filter((t: Row) => t.company === current?.company)
+                      .map((t: Row) => ({ value: t.name, label: t.team_name }))}
+                  />
+                </Form.Item>
+                <Form.Item name="responsible_physician" label="负责医师" rules={[{ required: true }]}>
+                  <ClinicianPicker
+                    patient={current?.patient || ''}
+                    encounter={current?.encounter_key || ''}
+                    kind="physicians"
+                  />
+                </Form.Item>
+                <Form.Item name="expected_receive_at" label="预计接诊时间" rules={[{ required: true }]}>
+                  <DatePicker showTime format="YYYY-MM-DD HH:mm" />
+                </Form.Item>
+              </div>
               <Alert
                 className="patient-section-gap"
                 showIcon

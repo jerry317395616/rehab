@@ -16,7 +16,7 @@ from rehab.treatment_hold_rules import HOLD, applies, hold_operation, order_enco
 
 PUBLIC = ('name', 'patient', 'company', 'encounter_key', 'rehab_order', 'treatment_task', 'therapist',
           'status', 'reason', 'clinical_reference', 'review_due', 'paused_by', 'paused_at',
-          'resumed_by', 'resumed_at', 'resume_note', 'modified', 'therapy_type', 'scope_starts_at', 'scope_ends_at')
+          'resumed_by', 'resumed_at', 'resume_note', 'modified', 'therapy_type', 'scope_starts_at', 'scope_ends_at','scope_dimension','reason_category')
 
 
 def clinical_manager():
@@ -233,7 +233,7 @@ def candidates(patient, encounter_key):
 @atomic
 def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, treatment_task=None,
                 therapist=None, clinical_reference='', review_due=None, stop=0,
-                therapy_type=None, scope_starts_at=None, scope_ends_at=None):
+                therapy_type=None, scope_starts_at=None, scope_ends_at=None,scope_dimension=None,reason_category=None):
     person, visit = _visit(patient, encounter_key)
     actor_lock()
     frappe.db.sql('select name from tabPatient where name=%s for update', (person.name,))
@@ -268,6 +268,10 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
         start,end=checked(period,scope_starts_at,scope_ends_at)
         if end<=start or start<now_datetime().replace(second=0,microsecond=0):frappe.throw('暂停开始时间不得早于当前分钟，结束时间须晚于开始时间。')
         scope=dict(therapy_type=therapy_type,scope_starts_at=start,scope_ends_at=end)
+    if scope_dimension or reason_category:
+        from rehab.patient_v7_policy import pause_scope
+        checked(pause_scope,dict(scope_dimension=scope_dimension,reason_category=reason_category,therapy_type=therapy_type,rehab_order=rehab_order,treatment_task=treatment_task,therapist=therapist,scope_starts_at=scope_starts_at,scope_ends_at=scope_ends_at))
+        scope.update(scope_dimension=scope_dimension,reason_category=reason_category)
     if task and task.status not in ('Scheduled', 'Accepted'):
         frappe.throw('只能暂停未关闭的治疗任务。')
     if therapist:

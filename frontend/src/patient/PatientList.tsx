@@ -51,6 +51,9 @@ export function PatientList() {
   const user = initialState?.user || '';
   const initial = memory.get(user) || {};
   const appliedDefault = useRef(new Set(initial.mode ? [initial.mode] : []));
+  const returnScroll = useRef(initial.scroll || 0);
+  const restoredScroll = useRef(false);
+  const currentView = useRef<Row>({});
   const [mode, setMode] = useState(initial.mode || 'current');
   const [filters, setFilters] = useState<Row>(initial.filters || { sort_by: 'department_entered' });
   const [input, setInput] = useState(filters.search || '');
@@ -72,6 +75,19 @@ export function PatientList() {
         : Promise.resolve(undefined),
     [discharge?.row_key],
   );
+  currentView.current = { mode, filters, page, columns: columnIds };
+  useEffect(
+    () => () => {
+      memory.set(user, { ...currentView.current, scroll: window.scrollY });
+    },
+    [user],
+  );
+  useEffect(() => {
+    if (result.data && !restoredScroll.current) {
+      restoredScroll.current = true;
+      requestAnimationFrame(() => window.scrollTo({ top: returnScroll.current }));
+    }
+  }, [result.data]);
   useEffect(() => {
     memory.set(user, { mode, filters, page, columns: columnIds, scroll: window.scrollY });
   }, [mode, filters, page, columnIds, user]);

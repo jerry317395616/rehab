@@ -66,7 +66,7 @@ try:
     step('restore own clinical draft',lambda:a.workspace_draft(patient,encounter,'create'))
     options=step('hold source candidates',lambda:a.hold_options(patient,encounter))
     if options:
-        pause=dict(reason='【演示】临时观察',clinical_reference='【演示】测试来源',scope_starts_at=str(now_datetime().replace(second=0,microsecond=0)+__import__('datetime').timedelta(minutes=2)),scope_ends_at=str(now_datetime()+__import__('datetime').timedelta(hours=2)))
+        pause=dict(scope_dimension='patient',reason_category='临床观察',reason='【演示】临时观察',clinical_reference='【演示】测试来源',scope_starts_at=str(now_datetime().replace(second=0,microsecond=0)+__import__('datetime').timedelta(minutes=2)),scope_ends_at=str(now_datetime()+__import__('datetime').timedelta(hours=2)))
         preview=step('pause impact preview',lambda:a.hold_preview(patient,encounter,pause))
         if preview:
             held=step('pause confirmed only after preview',lambda:command('pause',dict(patient=patient,encounter=encounter,values=pause,token=preview['token'])))
@@ -81,7 +81,7 @@ try:
         if queue and queue['rows']:
             case=queue['rows'][0];fixture['screening_case']=dict(kind=kind,name=case['name'])
             step('frozen source evidence '+kind,lambda:a.screening_evidence(kind,case['name']))
-    applied=step('referral application',lambda:command('referral_submit',dict(patient=patient,encounter=encounter,recipient=recipient,target_department='【演示】康复医学科',content=dict(reason='【演示】早期康复会诊',clinical_question='【演示】评估功能与介入时机',contact='【演示】申请医师',expected_at=add_days(nowdate(),1)+' 14:00:00'))))
+    applied=step('referral application',lambda:command('referral_submit',dict(patient=patient,encounter=encounter,recipient=recipient,target_department='【演示】康复医学科',content=dict(reason='【演示】早期康复会诊',clinical_question='【演示】评估功能与介入时机-'+uuid4().hex[:8],contact='【演示】申请医师',expected_at=add_days(nowdate(),1)+' 14:00:00'))))
     if applied:
         fixture['referral']=applied['name'];name=applied['name']
         step('requester reads original referral',lambda:a.referral_detail(name))
@@ -92,7 +92,7 @@ try:
             frappe.set_user(doctor);detail=a.referral_detail(name)
             step('resubmit keeps original referral number',lambda:command('referral_resubmit',dict(name=name,expected_modified=detail['modified'],content=detail['application'],reason='【演示】已补充实际资料')))
         frappe.set_user(recipient);detail=a.referral_detail(name)
-        step('actual recipient accepts',lambda:command('referral_accept',dict(name=name,expected_modified=detail['modified'])))
+        step('actual recipient accepts',lambda:command('referral_accept',dict(name=name,expected_modified=detail['modified'],responsible_team=fixture['team'],responsible_physician=recipient,expected_receive_at=add_days(nowdate(),1)+' 09:00:00')))
         step('own notifications with no external delivery claim',lambda:a.my_notices())
     frappe.set_user(old['users']['responsible']['user'])
     step('technical role cannot read clinical center',lambda:expect_denied(a.patients))

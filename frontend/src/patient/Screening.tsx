@@ -77,6 +77,10 @@ export function Screening() {
         : Promise.resolve(undefined),
     [company, department, kind, page, dates, dimension, axis],
   );
+  const reports = useRemote(
+    () => (tab === 'reports' ? call('export_jobs') : Promise.resolve(undefined)),
+    [tab, receipt?.operation],
+  );
   const evidence = useRemote(
     () =>
       row && ['evidence', 'defer'].includes(pane || '')
@@ -131,12 +135,14 @@ export function Screening() {
         source_digest: evidence.data?.current.source_digest,
         reason: values.reason,
         condition: values.condition,
+        reason_category: values.reason_category,
         responsible: values.responsible,
         review_due: values.review_due.format('YYYY-MM-DD'),
       });
     else if (pane === 'assign') {
       if (!preview) {
         const next = {
+          responsible_team: values.responsible_team,
           items: chosen.map((r: Row) => ({ kind: r.kind, name: r.name })),
           assignments: serializeAssignments(values.assignments || []),
           stage: values.stage,
@@ -160,6 +166,7 @@ export function Screening() {
         fields: values.fields,
         mask: values.mask,
         purpose: values.purpose,
+        [dimension]: axis,
       });
     } else return;
     c.setDirty(false);
@@ -317,10 +324,34 @@ export function Screening() {
             { key: 'board', label: '风险分布看板' },
             { key: 'cases', label: '高风险患者清单' },
             { key: 'radar', label: '来源患者与触发线索' },
+            { key: 'reports', label: '筛查报表中心' },
           ]}
         />
         <Alert showIcon type="info" title={result.data?.notice || '请选择当前授权机构后读取真实筛查记录。'} />
-        {tab !== 'radar' ? (
+        {tab === 'reports' ? (
+          <Card title="本人筛查报表与受控下载" className="patient-section-gap">
+            <Loading busy={reports.busy} error={reports.error}>
+              <Alert showIcon title={reports.data?.notice} />
+              <CompactTable
+                rows={reports.data?.rows}
+                columns={[
+                  { title: '报表', dataIndex: 'title' },
+                  {
+                    title: '授权机构 / 科室',
+                    render: (_: any, r: Row) => `${r.company} · ${r.department || '当前授权科室'}`,
+                  },
+                  { title: '生成时间', render: (_: any, r: Row) => stamp(r.created_at) },
+                  { title: '导出用途', dataIndex: 'purpose' },
+                  { title: '线索数', dataIndex: 'count' },
+                  {
+                    title: '下载',
+                    render: (_: any, r: Row) => <Button href={r.download_url}>重新核验并下载</Button>,
+                  },
+                ]}
+              />
+            </Loading>
+          </Card>
+        ) : tab !== 'radar' ? (
           <div
             className={tab === 'board' ? 'patient-risk-layout patient-section-gap' : 'patient-section-gap'}
           >
@@ -583,6 +614,14 @@ export function Screening() {
                   >
                     <Input.TextArea rows={3} maxLength={2000} />
                   </Form.Item>
+                  <Form.Item name="reason_category" label="暂缓原因类别" rules={[{ required: true }]}>
+                    <Select
+                      options={['临床条件待稳定', '临床资料待补齐', '患者暂缓参与', '其他'].map((value) => ({
+                        value,
+                        label: value,
+                      }))}
+                    />
+                  </Form.Item>
                   <Form.Item name="condition" label="重新筛查条件" rules={[{ required: true }]}>
                     <Input.TextArea rows={3} maxLength={2000} />
                   </Form.Item>
@@ -630,6 +669,13 @@ export function Screening() {
                       <DatePicker />
                     </Form.Item>
                   </div>
+                  <Form.Item name="responsible_team" label="责任团队" rules={[{ required: true }]}>
+                    <Select
+                      options={options.data?.teams
+                        .filter((t: Row) => t.company === company)
+                        .map((t: Row) => ({ value: t.name, label: t.team_name }))}
+                    />
+                  </Form.Item>
                   <Form.Item name="assignments" label="量表与实际执行人" rules={[{ required: true }]}>
                     <Assignments options={assignment.data || {}} />
                   </Form.Item>
@@ -663,6 +709,7 @@ export function Screening() {
               <Alert
                 type="info"
                 showIcon
+                description={`${company} · ${department || '当前授权科室'} · ${text(dimension)}：${axis || '全部'} · 每条筛查线索一行`}
                 title="导出与患者读取分别授权，下载时再次核验本次来源范围；姓名和联系方式不会默认导出。"
               />
               <div className="patient-form-grid patient-section-gap">

@@ -220,10 +220,12 @@ export function useRemote<T>(loader: () => Promise<T>, keys: any[]) {
   const ref = useRef(loader);
   ref.current = loader;
   const key = JSON.stringify(keys);
+  const loadedKey = useRef<string | undefined>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: explicit serialized query and refresh revision drive this reusable loader.
   useEffect(() => {
     let live = true;
-    setData(undefined);
+    if (loadedKey.current !== key) setData(undefined);
+    loadedKey.current = key;
     setError(undefined);
     setBusy(true);
     ref
@@ -232,7 +234,10 @@ export function useRemote<T>(loader: () => Promise<T>, keys: any[]) {
         if (live) setData(v);
       })
       .catch((e) => {
-        if (live) setError(e.message);
+        if (live) {
+          setData(undefined);
+          setError(e.message);
+        }
       })
       .finally(() => {
         if (live) setBusy(false);

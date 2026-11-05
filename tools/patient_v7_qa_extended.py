@@ -22,9 +22,9 @@ def denied(fn):
 
 def feedback_flow(a,f,task,doctor,receiver,cmd):
     frappe.set_user(doctor)
-    row=cmd('referral_submit',dict(patient=f['patient'],encounter=f['encounter'],recipient=receiver,target_department='【演示】康复医学科',content=dict(reason='【演示】归档报告反馈核验',clinical_question='【演示】核对本次功能评估',contact='【演示】申请医生',expected_at=add_days(nowdate(),1)+' 14:00:00')))
+    row=cmd('referral_submit',dict(patient=f['patient'],encounter=f['encounter'],recipient=receiver,target_department='【演示】康复医学科',content=dict(reason='【演示】归档报告反馈核验',clinical_question='【演示】核对本次功能评估-'+uuid4().hex[:8],contact='【演示】申请医生',expected_at=add_days(nowdate(),1)+' 14:00:00')))
     name=row['name'];frappe.db.commit();frappe.set_user(receiver);current=a.referral_detail(name)
-    cmd('referral_accept',dict(name=name,expected_modified=current['modified']));current=a.referral_detail(name)
+    cmd('referral_accept',dict(name=name,expected_modified=current['modified'],responsible_team=f['team'],responsible_physician=receiver,expected_receive_at=add_days(nowdate(),1)+' 09:00:00'));current=a.referral_detail(name)
     content=dict(outcome='Suitable',assessment='【演示】本次功能评估已完成',plan='【演示】按本次方案核对后安排',reason='',reassessment='')
     cmd('referral_feedback_draft',dict(name=name,expected_modified=current['modified'],content=content,report=task))
     preview=a.feedback_preview(name,content,task)
@@ -56,7 +56,7 @@ try:
     for user in (doctor,receiver):frappe.get_doc('User',user).add_roles('Rehab Therapist')
     frappe.get_doc('User',therapist).add_roles('Physician');frappe.db.commit();frappe.clear_cache()
     frappe.set_user(doctor);frappe.local.session.data.csrf_token='qa-internal-call-only'
-    def cmd(action,data):return a.command(action,str(uuid4()),data)
+    def cmd(action,data):return a.command(action,str(uuid4()),a.serial(data))
     candidates=a.hold_options(patient,enc)
     order=next(o for o in candidates['orders'] if o['status'] in ('Pending Review','Awaiting Signature','Authorized'))
     start=now_datetime().replace(second=0,microsecond=0)+timedelta(minutes=10);end=start+timedelta(minutes=30)
@@ -66,7 +66,7 @@ try:
         name=prefix+'-task-'+str(i);task_ids.append(name)
         frappe.get_doc(dict(doctype='Rehab Treatment Task',name=name,patient=patient,patient_name='【演示】隔离排程',company=company,rehab_order=order['name'],therapy_type=order['therapy_type'],assigned_to=user,scheduled_by=doctor,starts_at=start,ends_at=end,status='Scheduled',therapy_team=f['team'])).db_insert()
     frappe.db.commit()
-    values=dict(therapy_type=order['therapy_type'],therapist=doctor,scope_starts_at=str(start-timedelta(minutes=1)),scope_ends_at=str(end+timedelta(minutes=1)),reason='【演示】按实际治疗师暂停',clinical_reference='【演示】隔离流程核验')
+    values=dict(scope_dimension='therapist',reason_category='临床观察',therapy_type=order['therapy_type'],therapist=doctor,scope_starts_at=str(start-timedelta(minutes=1)),scope_ends_at=str(end+timedelta(minutes=1)),reason='【演示】按实际治疗师暂停',clinical_reference='【演示】隔离流程核验')
     preview=step('scoped hold has affected and continuing schedules',lambda:a.hold_preview(patient,enc,values))
     if preview:
         step('other therapist remains outside pause',lambda:assertion(task_ids[0] in [t['name'] for t in preview['affected']] and task_ids[1] in [t['name'] for t in preview['continuing']]))
@@ -74,7 +74,7 @@ try:
         if held:
             from rehab import treatment_hold_api as H
             native=frappe.get_doc('Rehab Order',order['name'])
-            step('execution guard blocks only selected therapist and time',lambda:(assertion(bool(H.active_for(native,doctor,task_ids[0],start,end))),assertion(not H.active_for(native,receiver,task_ids[1],start,end)),assertion(not H.active_for(native,doctor,task_ids[0],end+timedelta(hours=1),end+timedelta(hours=2)))))
+            step('execution guard blocks only selected therapist and time',lambda:(assertion(bool(H.active_for(native,doctor,task_ids[0],starts_at=start,ends_at=end))),assertion(not H.active_for(native,receiver,task_ids[1],starts_at=start,ends_at=end)),assertion(not H.active_for(native,doctor,task_ids[0],starts_at=end+timedelta(hours=1),ends_at=end+timedelta(hours=2)))))
             frappe.set_user(doctor);hold=next(h for h in a.hold_list(patient,enc)['rows'] if h['name']==held['name'])
             notice=a.my_notices();own=next((n for n in notice['rows'] if '治疗范围' in n['title']),None)
             if own:step('actual recipient reads notice without clinical transition',lambda:a.read_notice(own['name']))
@@ -97,15 +97,19 @@ try:
         case=step('current native source creates screening case',lambda:cmd('screen_record',dict(kind='inpatient',source=enc[3:],rule=rule)))
         if case:
             detail=a.screening_evidence('inpatient',case['name'])
-            step('defer requires reason conditions owner and due',lambda:cmd('screen_defer',dict(kind='inpatient',name=case['name'],expected_modified=detail['case']['modified'],source_digest=detail['current']['source_digest'],reason='【演示】先补充核实',condition='【演示】资料完整后复核',responsible=receiver,review_due=add_days(nowdate(),1))))
+            step('defer requires reason conditions owner and due',lambda:cmd('screen_defer',dict(kind='inpatient',name=case['name'],expected_modified=detail['case']['modified'],source_digest=detail['current']['source_digest'],reason='【演示】先补充核实',condition='【演示】资料完整后复核',reason_category='临床资料待补齐',responsible=receiver,review_due=add_days(nowdate(),1))))
             step('defer evidence and original frozen inputs retained',lambda:assertion(bool(a.screening_evidence('inpatient',case['name'])['deferred'])))
             detail=a.screening_evidence('inpatient',case['name'])
             step('clinical confirmation uses current source fingerprint',lambda:cmd('screen_confirm',dict(kind='inpatient',name=case['name'],expected_modified=detail['case']['modified'],source_digest=detail['current']['source_digest'],reason='【演示】实际核对来源')))
             options=a.assignment_options(patient);template=options['templates'][0]['name'];assign=[dict(template=template,assignee=doctor,role='Rehab Physician')]
-            selected=[dict(kind='inpatient',name=case['name'])];plan=step('batch assessment preview validates current template and assignee',lambda:a.screening_assign_preview(selected,assign,'Initial',add_days(nowdate(),2)))
+            ep_plan=step('new course initial assessment preview',lambda:a.episode_assignment_preview(f['episode'],assign,add_days(nowdate(),2)))
+            if ep_plan:step('initial assessment binds the existing course without recreating identity',lambda:cmd('episode_assessment_assign',dict(name=f['episode'],assignments=assign,due_date=add_days(nowdate(),2),token=ep_plan['token'])))
+            step('consent entry only offers ready same-course sources',lambda:a.episode_consent_sources(f['episode']))
+            selected=[dict(kind='inpatient',name=case['name'])];plan=step('batch assessment preview validates current template and assignee',lambda:a.screening_assign_preview(selected,assign,'Initial',add_days(nowdate(),2),f['team']))
             if plan:
                 step('batch preview accepts correct clinical bindings',lambda:assertion(plan['rows'][0]['valid']))
-                applied=step('batch creates real native assessment task',lambda:cmd('screen_assign',dict(items=selected,assignments=assign,stage='Initial',due_date=add_days(nowdate(),2),remarks='【演示】评估分派',token=plan['token'])))
+                applied=step('batch creates real native assessment task',lambda:cmd('screen_assign',dict(items=selected,assignments=assign,stage='Initial',responsible_team=f['team'],due_date=add_days(nowdate(),2),remarks='【演示】评估分派',token=plan['token'])))
+                if applied:step('dispatch row reports actual success and exact team',lambda:assertion(applied['rows'][0].get('success') and applied['rows'][0]['responsible_team']==f['team']))
                 if applied and applied['rows'][0].get('success'):
                     task=applied['rows'][0]['tasks'][0]['name'];f['assessment_task']=task
                     initial=A.get_task(task)['task'];responses=[]
