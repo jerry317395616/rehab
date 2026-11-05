@@ -2,25 +2,25 @@
   "schema": 1,
   "version": "v8-clinical-20261105",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.d8ced8da.js",
-    "/assets/rehab/frontend/umi.249e727b.js"
+    "/assets/rehab/frontend/preload_helper.8ea2bfee.js",
+    "/assets/rehab/frontend/umi.e152b6a8.js"
   ],
   "styles": [],
   "files": {
     "116.6790b865.async.js": "cc68bbe9ace127a37959a6579a66d7dee7bfe638df4eb0d5d41183094f11679a",
     "163.be14b52e.async.js": "d67a89c3b17f77118249f65e527975faf46a799822ee070beece23f860c06614",
-    "174.e5896be1.async.js": "4a3a2d747ec9afe61b8d9238b5d65e3b5b0f88ec5a454d7281cf89670fcdda81",
+    "174.7fafb1bf.async.js": "401df046c9fec81d88982182dbe2cdbd931d0446fc806bf753221a364aee823c",
     "204.9a4579e2.async.js": "7c4d7ae6bf317daf71ea745e3d3d76109243a4193d2186f1ad4cb603e34ce26d",
     "462.30ecc203.async.js": "2a3e507d2c425472601b026e1b15b5125ca8a7815a4add9c3308067daa595462",
     "95.52b1b0dc.async.js": "e75e86fc678f4c711c87f21b83e3fc98362bf077d7b9853329c60a1ad2c03db1",
-    "index.html": "6529df51128584cbeccf711b6136f1e2373f895004dcd3c8fdb488b9b52490d9",
-    "preload_helper.d8ced8da.js": "36be9186824059e5386f0c126214a5329bf477e2ce19030a3eb6dfbb996e2c7e",
+    "index.html": "9b99e63b35e18645972a7b79f4a02c14cd879705ff5d88a1758b7a3e799a50e6",
+    "preload_helper.8ea2bfee.js": "4f13e1105dfee185a6807688b57edd19575de6cb73819402b3a52a52da6b0896",
     "p__Admin.11e7c3af.async.js": "1a2a2ada0b9f2bb69ab4fc17aebdacaed6176d00a93049970d39664648735a84",
     "p__Admin.ad80e482.chunk.css": "62c7d9e79ec9cc617bdf0cfeb04abe42b3b9eeca6e39a5a7c73d2ae6f17cb6d4",
     "p__ClinicalCenter.001ff1af.chunk.css": "15d36c00ff7013b8b3901bdcb1b3d828b81708ebc43b05f3b31774f36444710a",
     "p__ClinicalCenter.5a646b08.async.js": "2203d91bafe219e31721ca567a76376fa646722b8ecbc2a5d73269ebab0e052f",
     "p__NotFound.974ab344.async.js": "e7729d898e89fb12f62a6a3ae52e8bf49943ac029d9d754d7f94e5b50962be5d",
     "p__PatientCenter.001ff1af.chunk.css": "15d36c00ff7013b8b3901bdcb1b3d828b81708ebc43b05f3b31774f36444710a",
-    "umi.249e727b.js": "17b7f687e2f5a08d37162bb6d132f2dc4ad0b0ed19245a55ca0b56d06e0eb7c8"
+    "umi.e152b6a8.js": "cbc4013f655b0c5335015102f1f6693495bc5f72b2499321e151cf999d925c68"
   }
 }
