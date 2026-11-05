@@ -1,0 +1,100 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Clinical Workspace Operation",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "actor",
+  "request_id",
+  "action",
+  "request_digest",
+  "target",
+  "patient",
+  "encounter_key",
+  "refs_json",
+  "receipt_json",
+  "extra_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "actor",
+   "label": "actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_id",
+   "label": "request_id",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "action",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "request_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "target",
+   "label": "target",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "patient",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "encounter_key",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "refs_json",
+   "label": "refs_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "receipt_json",
+   "label": "receipt_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "extra_json",
+   "label": "extra_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON"
+  }
+ ],
+ "permissions": []
+}

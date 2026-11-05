@@ -40,6 +40,8 @@ def setup():
     admin_setup()
     from rehab.patient_v7_install import install as patient_workspace_setup
     patient_workspace_setup()
+    from rehab.clinical_v8_install import install as clinical_workspace_setup
+    clinical_workspace_setup()
     ensure_order_links()
     from rehab.execution_install import ensure_precision
     ensure_precision()

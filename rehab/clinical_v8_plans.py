@@ -1,0 +1,213 @@
+"""Patient goals, reviewed plan versions and separately signed summaries."""
+import json
+import frappe
+from frappe.utils import getdate,get_datetime,now_datetime,nowdate
+from rehab import clinical_v8_store as S
+from rehab.clinical_v8_rules import rows,text,interval
+from rehab.protocol_api import version
+
+
+def queue(filters,page):
+    from rehab.clinical_v8_api import records
+    kinds=[filters['kind']] if filters.get('kind') in ('Goal','Plan','Summary','PlanTemplate','PathTemplate') else ['Goal','Plan','Summary']
+    return records(kinds,filters,page)
+
+
+def detail(name):
+    doc=S.read(name);value=S.public(doc)
+    if doc.kind not in ('Goal','Plan','Summary','PlanTemplate','PathTemplate'):frappe.throw('非目标、方案或模板记录。')
+    value['can_edit']=bool(S.can_write() and doc.author==frappe.session.user and doc.status in ('Draft','Returned'))
+    value['can_review']=bool(S.clinical() and doc.reviewer==frappe.session.user and doc.author!=frappe.session.user and doc.status=='Pending Review')
+    if doc.patient:
+        value['facts']=facts(doc.patient,doc.encounter_key,doc.patient_episode)
+        if doc.kind=='Goal':
+            value['evaluations']=frappe.get_all(S.EVENT,filters={'record':doc.name,'action':'Goal Evaluated'},fields=['actor','creation','note','snapshot_json'],order_by='creation desc',limit_page_length=100)
+    return S.plain(value)
+
+
+def facts(patient,encounter,episode):
+    S.context(patient,encounter,episode)
+    value=S.V.archive(patient,encounter,episode or None)
+    orders=value.get('orders',{});tasks=value.get('tasks',{})
+    # The existing archive owns field projection and source/episode membership.
+    return dict(workspace=value,notice='评估、执行和费用分别取原始业务记录；方案批准不等于医嘱确认或资源已占用。')
+
+
+def baseline(reference,patient,encounter):
+    if not reference:frappe.throw('请明确关联原始基线报告。')
+    return S.evidence(dict(doctype='Rehab Assessment Task',name=reference),patient,encounter)
+
+
+def normalize_goal(value,patient,encounter,episode,complete=False):
+    value=dict(value)
+    if set(value)-{'title','goal_type','parent','description','baseline','method','due_on','responsible','baseline_observation','target','evaluation'}:frappe.throw('目标包含不可编辑字段。')
+    value['title']=S.rule(text,value.get('title',''),'目标名称',True,160)
+    if value.get('goal_type') not in ('Short Term','Long Term'):frappe.throw('请选择短期或长期目标。')
+    for key,label in [('description','目标描述'),('method','评价方式'),('baseline_observation','基线表现'),('target','经临床确认的目标表现')]:value[key]=S.rule(text,value.get(key,''),label,complete,4000)
+    if value.get('baseline'):value['baseline_evidence']=baseline(value['baseline'],patient,encounter)
+    elif complete:frappe.throw('请关联本次就诊的基线报告。')
+    if value.get('responsible'):S.staff(value['responsible'],patient,encounter)
+    elif complete:frappe.throw('请明确目标责任人。')
+    if value.get('due_on'):
+        day=getdate(value['due_on'])
+        if episode:
+            e,_,_=S.E.read_episode(episode)
+            if e.starts_on and day<getdate(e.starts_on) or e.ends_on and day>getdate(e.ends_on):frappe.throw('目标期限须在明确疗程范围；院后目标请建立相应院后计划。')
+    elif complete:frappe.throw('请明确目标期限。')
+    if value.get('parent'):
+        parent=S.read(value['parent'],kind='Goal')
+        if (parent.patient,parent.encounter_key,parent.patient_episode)!=(patient,encounter,episode or None):S.deny('上级目标不属于本疗程。')
+        if json.loads(parent.content_json)['goal_type']!='Long Term' or value['goal_type']!='Short Term':frappe.throw('短期目标只可关联本疗程的长期上级目标。')
+    return value
+
+
+def normalize_plan(value,patient='',encounter='',episode='',complete=False):
+    value=dict(value)
+    allowed={'title','starts_on','ends_on','review_on','physician','goals','items','source_template','source_template_digest','reason','clinical_note','admission_conditions','stages','special_arrangement','evaluations','summary','signers','snapshot'}
+    if set(value)-allowed:frappe.throw('方案或模板包含不可编辑字段。')
+    value['title']=S.rule(text,value.get('title',''),'方案名称',True,160)
+    items=S.rule(rows,value.get('items',[]),'治疗项目',50,complete)
+    for row in items:
+        if set(row)-{'therapy_type','frequency','sessions','starts_on','ends_on','responsible_role','team','resource','review_on','reuse_order','purpose'}:frappe.throw('治疗项目配置字段无效。')
+        if row.get('therapy_type'):
+            if not S._visible_link('Therapy Type',row['therapy_type']):S.deny()
+            if frappe.db.get_value('Therapy Type',row['therapy_type'],'disabled'):frappe.throw('所选治疗项目已停用。')
+        elif complete:frappe.throw('请逐项选择治疗项目。')
+        if complete:
+            for key,label in [('frequency','频次'),('resource','资源与资质要求'),('purpose','临床目的')]:S.rule(text,row.get(key,''),label,True,2000)
+            if row.get('responsible_role') not in ('Rehab Physician','Rehab Therapist','Rehab Nurse'):frappe.throw('请逐项目明确实际执行岗位。')
+            if not isinstance(row.get('sessions'),int) or not 1<=row['sessions']<=10000:frappe.throw('计划次数须为1至10000的整数。')
+        if patient and row.get('team'):
+            native=S.context(patient,encounter,episode);S.V.team_metadata(row['team'],native.company)
+        elif complete:frappe.throw('请逐项目选择责任团队。')
+        if row.get('reuse_order') and patient:
+            order=S.evidence(dict(doctype='Rehab Order',name=row['reuse_order']),patient,encounter,complete=False)
+            actual=frappe.get_doc('Rehab Order',order['name'])
+            if actual.therapy_type!=row['therapy_type'] or actual.status not in ('Pending Review','Awaiting Signature','Authorized'):frappe.throw('复用医嘱须项目一致且为本次未关闭版本。')
+    if value.get('starts_on') and value.get('ends_on'):
+        start,end=getdate(value['starts_on']),getdate(value['ends_on'])
+        if start>end:frappe.throw('方案开始日期不得晚于结束日期。')
+        for key in ('review_on',):
+            if value.get(key) and not start<=getdate(value[key])<=end:frappe.throw('复评节点须在方案周期内。')
+        for row in items:
+            if complete and (not row.get('starts_on') or not row.get('ends_on')):frappe.throw('请逐项明确治疗周期。')
+            if row.get('starts_on') and row.get('ends_on') and not start<=getdate(row['starts_on'])<=getdate(row['ends_on'])<=end:frappe.throw('项目周期须在方案有效范围内。')
+            if row.get('review_on') and not start<=getdate(row['review_on'])<=end:frappe.throw('项目复评节点超出方案。')
+    elif complete:frappe.throw('请完整填写方案起止日期。')
+    if patient:
+        if value.get('physician'):S.staff(value['physician'],patient,encounter,professional=True)
+        elif complete:frappe.throw('请指定负责医师。')
+        for name in value.get('goals',[]):
+            goal=S.read(name,kind='Goal')
+            if (goal.patient,goal.encounter_key,goal.patient_episode)!=(patient,encounter,episode or None):S.deny('目标不属于本次疗程。')
+    return value
+
+
+def preview(action,data):
+    if action=='impact':
+        doc=S.read(data['name']);value=json.loads(doc.content_json)
+        tasks=[]
+        if doc.patient:
+            archive=S.V.archive(doc.patient,doc.encounter_key,doc.patient_episode or None,tab='orders')
+            tasks=archive.get('tasks',archive.get('sections',{}).get('treatments',{}))
+        return dict(original=S.public(doc),proposed=data.get('content'),tasks=tasks,
+            notice='调整仅生成新版本与待处理清单，已执行记录、原医嘱及原排程不被重写。',token=digest([doc.name,str(doc.modified),data.get('content'),tasks]))
+    if action=='templates':
+        from rehab.clinical_v8_api import records
+        return records(['PlanTemplate','PathTemplate'],dict(company=data.get('company',''),status='Published'),1)
+    if action=='facts':return facts(data['patient'],data['encounter'],data.get('episode',''))
+    if action=='validate':
+        return dict(content=normalize_plan(data['content'],data.get('patient',''),data.get('encounter',''),data.get('episode',''),True))
+    frappe.throw('方案预览操作无效。')
+
+
+def command(action,data,request):
+    if action.startswith('template_'):
+        if not S.clinical():S.deny('模板维护须具备实际临床职责。')
+        if action=='template_save':
+            kind=data['kind']
+            if kind not in ('PlanTemplate','PathTemplate'):frappe.throw('模板类别无效。')
+            value=normalize_plan(data['content'],complete=False)
+            if data.get('name'):
+                doc=S.read(data['name'],True,kind)
+                if doc.author!=frappe.session.user:S.deny()
+                S.edit(doc,data['expected_modified'],value)
+            else:doc=S.create(kind,value['title'],value,data['company'],previous=data.get('previous'))
+        else:
+            doc=S.read(data['name'],True)
+            if doc.kind not in ('PlanTemplate','PathTemplate'):S.deny()
+            if action=='template_submit':
+                normalize_plan(json.loads(doc.content_json),complete=True)
+                if doc.kind=='PathTemplate':
+                    value=json.loads(doc.content_json)
+                    S.rule(rows,value.get('admission_conditions'),'路径准入条件',30)
+                    S.rule(rows,value.get('stages'),'路径阶段',30)
+                    for r in value['admission_conditions']:S.rule(text,r.get('condition',''),'准入条件',True,1000)
+                    for r in value['stages']:
+                        S.rule(text,r.get('title',''),'阶段名称',True,160);S.rule(rows,r.get('tasks'),'阶段任务',30)
+                S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
+            elif action=='template_review':S.review(doc,data['expected_modified'],data['decision'],data['note'])
+            elif action=='template_suspend':
+                version(doc,data['expected_modified'])
+                if doc.status!='Published':frappe.throw('仅已发布模板可停用。')
+                doc.status='Suspended';S.save(doc,'Template Suspended',S.rule(text,data['note'],'停用原因'))
+            else:frappe.throw('模板操作无效。')
+        return dict(name=doc.name,status=doc.status),S.refs_for(doc),{}
+    patient=data.get('patient','');encounter=data.get('encounter','');episode=data.get('episode','')
+    if data.get('name'):
+        doc=S.read(data['name'],True);patient,encounter,episode=doc.patient,doc.encounter_key,doc.patient_episode or ''
+    else:doc=None
+    visit=S.context(patient,encounter,episode,active=action in ('goal_save','plan_save','plan_copy'))
+    if action in ('goal_save','plan_save','plan_copy'):
+        if not S.doctor():S.deny('目标与方案须由实际康复医师制定。')
+        if not episode:frappe.throw('请先明确本次康复疗程。')
+        kind='Goal' if action=='goal_save' else 'Plan'
+        if action=='plan_copy':
+            template=S.read(data['template'])
+            if template.kind!='PlanTemplate' or template.status!='Published' or template.company!=visit.company:frappe.throw('只能引用本机构已发布的适用方案模板。')
+            value=dict(json.loads(template.content_json),source_template=template.name,source_template_digest=template.content_digest)
+        else:value=data['content']
+        value=normalize_goal(value,patient,encounter,episode,True) if kind=='Goal' else normalize_plan(value,patient,encounter,episode,False)
+        if doc:
+            if doc.kind!=kind or doc.author!=frappe.session.user:S.deny()
+            # Derived evidence is recomputed from original reports, never accepted from a client.
+            S.edit(doc,data['expected_modified'],value)
+        else:doc=S.create(kind,value['title'],value,visit.company,patient,encounter,episode,previous=data.get('previous'),responsible=value.get('responsible') or value.get('physician',''))
+    elif action=='plan_submit':
+        if doc.kind!='Plan':S.deny()
+        normalize_plan(json.loads(doc.content_json),patient,encounter,episode,True)
+        if doc.previous_record:
+            check=preview('impact',dict(name=doc.previous_record,content=json.loads(doc.content_json)));S.V.validate_token(check['token'],data['token'])
+        S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
+    elif action=='plan_review':
+        if doc.kind!='Plan':S.deny()
+        normalize_plan(json.loads(doc.content_json),patient,encounter,episode,True)
+        S.review(doc,data['expected_modified'],data['decision'],data['note'])
+    elif action=='goal_evaluate':
+        if not S.doctor() or doc.kind!='Goal':S.deny()
+        version(doc,data['expected_modified']);value=dict(data['evaluation'])
+        if value.get('outcome') not in ('Achieved','Partially Achieved','Not Achieved'):frappe.throw('请选择实际目标评价。')
+        S.rule(text,value.get('observation',''),'实际评价发现')
+        if value['outcome']!='Achieved':S.rule(text,value.get('reason',''),'未达成原因')
+        S.rule(text,value.get('recommendations',''),'后续建议')
+        if get_datetime(value.get('observed_at'))>now_datetime():frappe.throw('评价时间不能晚于当前医院时间。')
+        value['evidence']=S.evidence(value['evidence'],patient,encounter)
+        content=json.loads(doc.content_json);content['evaluation']=dict(value,actor=frappe.session.user)
+        S.edit(doc,data['expected_modified'],content,'Goal Evaluated')
+    elif action=='summary_save':
+        if not S.doctor():S.deny()
+        value=dict(data['content'])
+        for key,label in [('title','小结名称'),('functional_change','功能变化'),('goal_evaluation','目标完成情况'),('unfinished','未完成与后续安排')]:S.rule(text,value.get(key,''),label)
+        value['evidence']=[S.evidence(ref,patient,encounter) for ref in S.rule(rows,value.get('evidence'),'评估与执行证据',50)]
+        value['signers']=[frappe.session.user]
+        if doc:
+            if doc.kind!='Summary' or doc.author!=frappe.session.user:S.deny()
+            S.edit(doc,data['expected_modified'],value)
+        else:doc=S.create('Summary',value['title'],value,visit.company,patient,encounter,episode,responsible=frappe.session.user)
+    elif action=='summary_submit':
+        if not doc or doc.kind!='Summary' or doc.author!=frappe.session.user:S.deny()
+        version(doc,data['expected_modified'])
+        if doc.status not in ('Draft','Returned'):frappe.throw('小结已提交。')
+        doc.status='Pending Signature';S.save(doc,'Summary Sent To Personal Signature','康复小结独立签署；疗程结束与费用仍须各自核对。')
+    else:frappe.throw('目标与方案操作无效。')
+    return dict(name=doc.name,status=doc.status,modified=str(doc.modified)),S.refs_for(doc),dict(patient=patient,encounter=encounter)

@@ -58,6 +58,7 @@ override_whitelisted_methods = {
 }
 
 permission_query_conditions = {
+    **{name:'rehab.clinical_v8_models.no_query' for name in ('Rehab Clinical Workspace','Rehab Clinical Workspace Event','Rehab Clinical Workspace Operation')},
     **{name:'rehab.admin_models.no_query' for name in ('Rehab Admin Record','Rehab Admin Event','Rehab Admin Command')},
     **{name:'rehab.insurance_sources.no_generic_query' for name in ('Rehab Transfer Request','Rehab Transfer Decision','Rehab Handoff Notice')},
     'Rehab Handoff Routing':'rehab.handoff_routing.query',
@@ -135,6 +136,7 @@ permission_query_conditions = {
     "Rehab Order Event": "rehab.permissions.event_query",
 }
 has_permission = {
+    **{name:'rehab.clinical_v8_models.permission' for name in ('Rehab Clinical Workspace','Rehab Clinical Workspace Event','Rehab Clinical Workspace Operation')},
     **{name:'rehab.admin_models.no_permission' for name in ('Rehab Admin Record','Rehab Admin Event','Rehab Admin Command')},
     **{name:'rehab.insurance_sources.no_generic_permission' for name in ('Rehab Transfer Request','Rehab Transfer Decision','Rehab Handoff Notice')},
     'Rehab Handoff Routing':'rehab.handoff_routing.permission',

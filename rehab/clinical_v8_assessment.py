@@ -1,0 +1,200 @@
+"""Frozen scale entry, role-bound items, three-way drafts and report handoff."""
+import json
+from uuid import uuid5,NAMESPACE_URL
+import frappe
+from frappe.utils import now_datetime,get_datetime,getdate,nowdate
+from rehab import clinical_v8_store as S
+from rehab import assessment_api as A
+from rehab import assessment_workbench_api as W
+from rehab.assessment_rules import snapshot_from_task,digest
+from rehab.clinical_v8_rules import assessment_answers,merge_answers,rows,text
+from rehab.protocol_api import version
+
+
+def encounter(task):return 'ip:'+task.inpatient_record if task.inpatient_record else 'pe:'+task.patient_encounter if task.patient_encounter else ''
+
+
+def wrapper(task):
+    names=frappe.get_all(S.RECORD,filters={'kind':'Assessment','source_doctype':A.TASK,'source_name':task.name},pluck='name',order_by='revision desc',limit_page_length=1)
+    return S.read(names[0]) if names else None
+
+
+def initial(task):
+    return dict(answers=[dict(idx=r.idx,state='Answered' if r.answered else 'Unanswered',score=r.score if r.answered else None,reason='') for r in task.responses],
+        conclusion=task.conclusion or '',recommendations=task.recommendations or '',problem='',goal='',review_on='',observed_at=str(task.assessed_at) if task.assessed_at else '',
+        native_modified=str(task.modified),template_digest=task.template_digest,responsibilities=[],signers=[],notes='')
+
+
+def queue(filters,page):
+    W.access();native={}
+    for key in ('patient','company','department','stage','assessment_template'):
+        if filters.get(key):native[key]=S.V.ident(filters[key])
+    if filters.get('encounter'):
+        key=filters['encounter']
+        if not filters.get('patient'):frappe.throw('按就诊查询须同时选择患者。')
+        S.context(filters['patient'],key,filters.get('patient_episode',''))
+        native['inpatient_record' if key.startswith('ip:') else 'patient_encounter']=key[3:]
+    view=filters.get('view','pending')
+    if view=='mine':native.update(assigned_to=frappe.session.user,status=['in',['Assigned','In Progress']])
+    elif view=='pending':native['status']=['in',['Assigned','In Progress']]
+    elif view in ('results','completed'):native.update(status='Completed',docstatus=1)
+    elif view=='signing':
+        names=frappe.get_all(S.RECORD,filters={'kind':'Assessment','status':'Pending Signature'},pluck='source_name',limit_page_length=2001)
+        if len(names)>2000:frappe.throw('请按患者限定待签报告。')
+        native['name']=['in',names or ['__none__']]
+    elif view!='all':frappe.throw('评估队列视图无效。')
+    if filters.get('starts_on') or filters.get('ends_on'):
+        if not filters.get('starts_on') or not filters.get('ends_on') or getdate(filters['starts_on'])>getdate(filters['ends_on']):frappe.throw('请填写有效起止日期。')
+        native['assessed_at' if view in ('results','completed') else 'due_date']=['between',[filters['starts_on']+' 00:00:00',filters['ends_on']+' 23:59:59']] if view in ('results','completed') else ['between',[filters['starts_on'],filters['ends_on']]]
+    search=S.rule(text,filters.get('search',''),'检索词',False,100)
+    fields=list(A.LIST_FIELDS)
+    values=W.query(fields,native,search,order_by='modified desc,name desc',start=(page-1)*20,limit_page_length=21)
+    result=[]
+    for row in values[:20]:
+        row=dict(row);task=A._read_task(row['name']);doc=wrapper(task)
+        row.update(report_status=doc.status if doc else ('内部已归档' if task.docstatus==1 else task.status),clinical_record=doc.name if doc else None,encounter_key=encounter(task),template_digest=task.template_digest,
+            assigned_to_name=frappe.db.get_value('User',task.assigned_to,'full_name'),can_edit=A._capabilities(task)['can_edit'])
+        result.append(S.plain(row))
+    return dict(rows=result,page=page,has_more=len(values)>20,total=None,can_assign=A._can_assign())
+
+
+def detail(name):
+    value=W.get_workspace(name);task=A._read_task(name);doc=wrapper(task);content=json.loads(doc.content_json) if doc else initial(task)
+    definition=snapshot_from_task(task);score=S.rule(assessment_answers,definition,content['answers'])
+    delegated={r['idx']:r for r in content.get('responsibilities',[])}
+    editable=[]
+    if task.status in ('Assigned','In Progress') and not task.docstatus and (doc is None or doc.status in ('Draft','Returned')):
+        for p in definition['parameters']:
+            party=delegated.get(p['idx'])
+            if party and party['user']==frappe.session.user and party['role'] in S.roles():editable.append(p['idx'])
+            elif not party and task.assigned_to==frappe.session.user and task.assigned_role in S.roles():editable.append(p['idx'])
+    value.update(definition=definition,workspace_record=S.public(doc) if doc else None,content=content,score=score,editable_items=editable,encounter_key=encounter(task),
+        can_conclude=bool(A._capabilities(task)['can_edit']),signature=dict(status='Not Configured',verified=False,notice='任务数据归档与正式医护签署分别记录；CA未接通时报告保持待签。'))
+    if encounter(task):
+        from rehab.assessment_history_sources import history
+        value['baseline']=S.V.quietly(lambda:history(task.name,'episode','summary','current')) if task.docstatus==1 else baseline(task)
+    return S.plain(value)
+
+
+def baseline(task):
+    filters={'patient':task.patient,'company':task.company,'assessment_template':task.assessment_template,'status':'Completed','docstatus':1,'template_digest':task.template_digest}
+    filters['inpatient_record' if task.inpatient_record else 'patient_encounter']=task.inpatient_record or task.patient_encounter
+    names=frappe.get_list(A.TASK,filters=filters,pluck='name',order_by='assessed_at desc,name',limit_page_length=10)
+    from rehab.assessment_history_sources import read
+    result=[]
+    for name in names:
+        _,value,_,_=read(name);result.append(value)
+    return dict(records=S.plain(result),notice='同次就诊、同冻结量表版本，基线只读。本次题项须重新评估。')
+
+
+def preview(action,data):
+    if action=='assignment':return assignment_preview(data)
+    if action=='entry':
+        task=A._read_task(S.V.ident(data['name']));content=data['content']
+        score=S.rule(assessment_answers,snapshot_from_task(task),content['answers'])
+        problems=list(score['errors'])
+        for field,label in [('observed_at','实际评估时间'),('problem','功能问题'),('conclusion','专业结论'),('recommendations','后续建议'),('review_on','复评日期')]:
+            if not content.get(field):problems.append(dict(field=field,message='请填写'+label))
+        if content.get('observed_at') and get_datetime(content['observed_at'])>now_datetime():problems.append(dict(field='observed_at',message='实际评估时间不能晚于当前医院时间。'))
+        if content.get('review_on') and content.get('observed_at') and getdate(content['review_on'])<getdate(content['observed_at']):problems.append(dict(field='review_on',message='复评日期不能早于本次评估。'))
+        if content.get('goal'):
+            goal=S.read(content['goal'],kind='Goal')
+            if (goal.patient,goal.encounter_key)!=(task.patient,encounter(task)):S.deny('关联目标不属于本次评估就诊。')
+        frozen={k:content.get(k,'') for k in ('conclusion','recommendations','problem','goal','review_on','observed_at','notes')}
+        frozen['answers']=[{k:r.get(k) for k in ('idx','state','score','reason')} for r in score['answers']]
+        return dict(score=score,problems=problems,ready=not problems,token=digest([task.name,str(task.modified),frozen]),task=A._public_task(task))
+    if action=='conflict':
+        value=detail(data['name']);return dict(server=value['content'],server_modified=value['workspace_record']['modified'] if value['workspace_record'] else '',native_modified=value['task']['modified'],template_digest=value['task']['template_digest'])
+    frappe.throw('评估预览操作无效。')
+
+
+def assignment_preview(data):
+    if not A._can_assign():S.deny()
+    patients=S.rule(rows,data['patients'],'患者选择',20);assignments=S.rule(rows,data['assignments'],'量表责任分派',30);result=[]
+    for patient in patients:
+        row=dict(patient=patient['patient'],encounter=patient['encounter'],episode=patient.get('episode',''))
+        try:
+            S.context(row['patient'],row['encounter'],row['episode'],active=True)
+            plan=S.V.assignment_plan(row['patient'],row['encounter'],assignments,data['stage'],data['due_date'])
+            row.update(valid=True,existing=plan['existing'],new_count=len(plan['missing']),token=plan['token'])
+        except (frappe.ValidationError,frappe.PermissionError) as e:row.update(valid=False,reason=str(e));frappe.clear_messages()
+        result.append(S.plain(row))
+    return dict(rows=result,token=digest([result,assignments,data['stage'],data['due_date']]))
+
+
+def ensure_wrapper(task,episode=''):
+    doc=wrapper(task)
+    if doc:return doc
+    if not A._capabilities(task)['can_edit']:S.deny('须由原任务责任人开始本次评估。')
+    key=encounter(task)
+    if not key:frappe.throw('任务缺少明确就诊，须先核对原派工记录。')
+    S.context(task.patient,key,episode)
+    return S.create('Assessment',task.template_name_snapshot or task.assessment_template,initial(task),task.company,task.patient,key,episode,
+        A.TASK,task.name,responsible=task.assigned_to)
+
+
+def command(action,data,request):
+    if action=='assessment_assign':
+        preview=assignment_preview(data);S.V.validate_token(preview['token'],data['token']);results=[]
+        from rehab.patient_v7_effects import snapshot,restore
+        for i,row in enumerate(preview['rows']):
+            state=snapshot(frappe.db,frappe.local);savepoint='clinical_assessment_'+str(i);frappe.db.savepoint(savepoint)
+            try:
+                if not row['valid']:frappe.throw(row['reason'])
+                plan=S.V.assignment_plan(row['patient'],row['encounter'],data['assignments'],data['stage'],data['due_date']);S.V.validate_token(plan['token'],row['token'])
+                tasks=S.V.assign_plan(plan,data['stage'],data['due_date'],data.get('remarks',''),str(uuid5(NAMESPACE_URL,request+':'+str(i))))
+                if row['episode']:
+                    for task in tasks:S.E.add_source(row['episode'],'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':link:'+task['name'])),evidence='评估责任派工明确关联本疗程',confirmed=True)
+                results.append(dict(**row,status='Assigned',tasks=tasks))
+            except (frappe.ValidationError,frappe.PermissionError) as error:
+                frappe.db.rollback(save_point=savepoint);restore(state,frappe.local);frappe.clear_messages();results.append(dict(**row,status='Failed',reason=str(error)))
+        refs=[dict(kind='assessment',name=t['name']) for row in results if row['status']=='Assigned' for t in row['tasks']]
+        refs.extend(dict(kind='visit',patient=r['patient'],name=r['encounter']) for r in results if r['status']=='Assigned')
+        if not refs:frappe.throw('没有成功派出的任务，请核对失败原因后重试。')
+        return dict(status='Partial' if any(r['status']=='Failed' for r in results) else 'Assigned',results=results,message='已按逐人逐量表返回派工与复用结果。'),refs,{}
+    task=A._read_task(S.V.ident(data['name']),lock=True);doc=ensure_wrapper(task,data.get('episode',''))
+    refs=S.refs_for(doc)+[dict(kind='assessment',name=task.name)];extra=dict(patient=task.patient,encounter=encounter(task))
+    if action=='assessment_start':return dict(name=doc.name,status=doc.status),refs,extra
+    version(doc,data['expected_modified'])
+    if task.docstatus or task.status not in ('Assigned','In Progress') or doc.status not in ('Draft','Returned'):frappe.throw('已关闭或待签报告不能覆盖，请走修订。')
+    if action=='assessment_delegate':
+        if frappe.session.user not in (task.assigned_by,task.assigned_to) and not S.manager():S.deny()
+        content=json.loads(doc.content_json);parties=S.rule(rows,data['responsibilities'],'题项职责',500,False);seen=set()
+        for row in parties:
+            idx=row['idx']
+            if type(idx) is not int or not 1<=idx<=len(task.responses) or idx in seen:frappe.throw('题项职责有重复或无效序号。')
+            seen.add(idx);S.staff(row['user'],task.patient,encounter(task),task.company)
+            if row['role'] not in ('Rehab Physician','Rehab Therapist','Rehab Nurse') or row['role'] not in S.V.live_roles(row['user']):S.deny()
+            if content['answers'][idx-1]['state']!='Unanswered':frappe.throw('已录题项不可静默转交，须保留原录入人并重新派工。')
+        content['responsibilities']=parties;S.edit(doc,data['expected_modified'],content,'Item Responsibilities Assigned')
+        return dict(name=doc.name,status=doc.status),refs,extra
+    current=json.loads(doc.content_json);content=dict(data['content'])
+    if data.get('native_modified')!=str(task.modified):frappe.throw('原任务已被更新，请逐项比较后再同步。',frappe.TimestampMismatchError)
+    if action=='assessment_merge':
+        content['answers']=S.rule(merge_answers,data['base_answers'],current['answers'],content['answers'],data['choices'])
+    allowed={'answers','conclusion','recommendations','problem','goal','review_on','observed_at','notes'}
+    if set(content)-allowed:frappe.throw('评估草稿包含不可编辑字段。')
+    merged={**current,**content};validated=S.rule(assessment_answers,snapshot_from_task(task),merged['answers']);merged['answers']=validated['answers']
+    editable=set(detail(task.name)['editable_items'])
+    for before,after in zip(current['answers'],merged['answers']):
+        if {k:before.get(k) for k in ('idx','state','score','reason')}!=after and after['idx'] not in editable:S.deny('不能代录其他岗位负责的题项。')
+        if after['idx'] in editable and before!=after:after.update(actor=frappe.session.user,recorded_at=str(now_datetime()))
+        elif before.get('actor'):after.update(actor=before['actor'],recorded_at=before.get('recorded_at'))
+    owner=A._capabilities(task)['can_edit']
+    if not owner and any(merged.get(k)!=current.get(k) for k in ('conclusion','recommendations','problem','goal','review_on','observed_at','notes')):S.deny('题项协作者不能代替主评估人填写结论。')
+    if action=='assessment_submit':
+        if not owner:S.deny()
+        check=preview('entry',dict(name=task.name,content=merged))
+        if not check['ready']:frappe.throw('完整性复核未通过：'+'；'.join(p['message'] for p in check['problems']))
+        S.V.validate_token(check['token'],data['token'])
+        A.submit_assessment(task.name,validated['native'],merged['conclusion'],merged['recommendations'],str(task.modified),merged['observed_at'])
+        merged['native_modified']=str(frappe.db.get_value(A.TASK,task.name,'modified'));merged['signers']=list({r.get('actor') for r in merged['answers'] if r.get('actor')}|{task.assigned_to})
+        for user in merged['signers']:S.staff(user,task.patient,encounter(task),task.company)
+        S.edit(doc,data['expected_modified'],merged,'Assessment Content Frozen');doc.status='Pending Signature';S.save(doc,'Required Signatures Created')
+        return dict(name=doc.name,status=doc.status,task=task.name,message='评估内容已冻结，报告进入待签；正式签署与归档尚未完成。'),refs,extra
+    if action not in ('assessment_save','assessment_merge'):frappe.throw('评估操作无效。')
+    if owner:
+        value=A.save_assessment(task.name,validated['native'],merged['conclusion'],merged['recommendations'],str(task.modified),merged.get('observed_at') or None)
+        merged['native_modified']=str(value['task']['modified'])
+    S.edit(doc,data['expected_modified'],merged,'Merged Draft' if action=='assessment_merge' else 'Draft Saved')
+    return dict(name=doc.name,status=doc.status,modified=str(doc.modified),native_modified=merged['native_modified'],message='本人职责内的评估草稿已保存，尚未签署。'),refs,extra

@@ -124,11 +124,11 @@ def assert_allowed(order, therapist=None, task=None, lock=True, starts_at=None, 
         frappe.throw('该治疗范围已暂停或已停止执行，请核对相关记录。')
 
 
-def order_stopped(order, lock=False):
+def order_stopped(order, lock=False, include_scheduled=False):
     if not order_encounter(order):return False
     rows=frappe.db.sql("select name from `tabRehab Treatment Hold` where patient=%s and company=%s and encounter_key=%s "
-        "and rehab_order=%s and status='Stopped' limit 1"+(' for update' if lock else ''),
-        (order.patient,order.company,order_encounter(order),order.name))
+        "and rehab_order=%s and status='Stopped' "+('' if include_scheduled else 'and (scope_starts_at is null or scope_starts_at<=%s) ')+"limit 1"+(' for update' if lock else ''),
+        (order.patient,order.company,order_encounter(order),order.name)+(() if include_scheduled else (now_datetime(),)))
     return bool(rows)
 
 
@@ -233,7 +233,7 @@ def candidates(patient, encounter_key):
 @atomic
 def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, treatment_task=None,
                 therapist=None, clinical_reference='', review_due=None, stop=0,
-                therapy_type=None, scope_starts_at=None, scope_ends_at=None,scope_dimension=None,reason_category=None):
+                therapy_type=None, scope_starts_at=None, scope_ends_at=None,scope_dimension=None,reason_category=None,stop_effective_at=None):
     person, visit = _visit(patient, encounter_key)
     actor_lock()
     frappe.db.sql('select name from tabPatient where name=%s for update', (person.name,))
@@ -257,6 +257,12 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
         frappe.throw('单次任务暂停须选择对应医嘱。')
     task = _task(treatment_task, order) if treatment_task else None
     scope={}
+    if stop_effective_at:
+        from frappe.utils import get_datetime
+        if not stop or therapy_type or scope_starts_at or scope_ends_at or scope_dimension or reason_category:frappe.throw('停止生效时间只适用于明确的一张医嘱。')
+        effective=get_datetime(stop_effective_at)
+        if effective<now_datetime().replace(second=0,microsecond=0):frappe.throw('停止生效时间不得早于当前医院分钟。')
+        scope=dict(scope_starts_at=effective)
     if therapy_type or scope_starts_at or scope_ends_at:
         if stop:frappe.throw('停止医嘱不能限定为临时时段或单个项目。')
         if therapy_type:
@@ -295,7 +301,7 @@ def create_hold(patient, encounter_key, reason, request_id, rehab_order=None, tr
         doc = frappe.get_doc(HOLD, existing.name)
         if not _can_show(doc): _deny()
         return dict(hold=_public(doc), reused=True)
-    if stop and order_stopped(order,lock=True):
+    if stop and order_stopped(order,lock=True,include_scheduled=True):
         frappe.throw('该医嘱已有停止执行登记。')
     doc = _save(frappe.get_doc(dict(doctype=HOLD, patient=person.name, company=visit['company'],
         encounter_key=visit['key'], rehab_order=rehab_order or None, treatment_task=treatment_task or None,
