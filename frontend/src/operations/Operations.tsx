@@ -505,8 +505,8 @@ const output = (record: Row): Sheet => ({
   },
 });
 
-export function Workload({ ctx }: { ctx: Context }) {
-  const [view, setView] = useState('summary');
+export function Workload({ ctx, initialPerson = '' }: { ctx: Context; initialPerson?: string }) {
+  const [view, setView] = useState(initialPerson ? 'personal' : 'summary');
   const [selected, select] = useState<Row>();
   const [active, setActive] = useState<Row>();
   const [sheet, setSheet] = useState<Sheet>();
@@ -540,7 +540,7 @@ export function Workload({ ctx }: { ctx: Context }) {
   };
   const record = detail.data;
   const list = (kind: string) => records.data?.rows?.filter((r: Row) => r.kind === kind);
-  const [person, setPerson] = useState('');
+  const [person, setPerson] = useState(initialPerson);
   return (
     <>
       <Head title={titles[view]} detail={q.data?.rule} />

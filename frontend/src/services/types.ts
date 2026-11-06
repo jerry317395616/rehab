@@ -19,6 +19,7 @@ export type Bootstrap = {
     billing_modules?: string[];
     operations_modules?: string[];
     equipment_modules?: string[];
+    workbench_modules?: string[];
   };
   environment: string;
   version: string;

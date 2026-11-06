@@ -3,9 +3,11 @@ import {
   ApartmentOutlined,
   ApiOutlined,
   AuditOutlined,
+  BellOutlined,
   BookOutlined,
   BranchesOutlined,
   CalendarOutlined,
+  DashboardOutlined,
   CheckCircleOutlined,
   DollarOutlined,
   FileSearchOutlined,
@@ -20,6 +22,12 @@ import {
 } from '@ant-design/icons';
 import type { Bootstrap } from '../services/types';
 import admin from '../spec/catalog.json';
+
+export const workbenchMenus = [
+  { code: '01', name: '我的工作台', icon: <CalendarOutlined /> },
+  { code: '02', name: '科室工作台', icon: <DashboardOutlined /> },
+  { code: '03', name: '消息中心', icon: <BellOutlined /> },
+];
 
 export const patientMenus = [
   { code: '01', name: '患者列表', icon: <TeamOutlined /> },
@@ -79,6 +87,11 @@ const icons = [
 ];
 export function navigation(boot: Bootstrap) {
   return [
+    ...(boot.capabilities.workbench_modules?.length ? [{
+      path: '/01', name: '工作台', icon: <DashboardOutlined />,
+      routes: workbenchMenus.filter(m => boot.capabilities.workbench_modules?.includes(m.code))
+        .map(m => ({path: '/01/' + m.code, name: m.name, icon: m.icon})),
+    }] : []),
     ...(boot.capabilities.patient_modules?.length
       ? [
           {

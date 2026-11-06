@@ -17,12 +17,12 @@ class RehabAssessmentTask(Document):
             frappe.throw("评估任务只能通过康复评估工作台派工。", frappe.PermissionError)
 
     def before_validate(self):
-        if current_operation() not in ("assign", "save", "submit", "cancel"):
+        if current_operation() not in ("assign", "save", "submit", "cancel", "receive_workbench_transfer"):
             frappe.throw("评估任务只能通过康复评估工作台操作。", frappe.PermissionError)
 
     def validate(self):
         operation = current_operation()
-        if operation not in ("assign", "save", "submit", "cancel"):
+        if operation not in ("assign", "save", "submit", "cancel", "receive_workbench_transfer"):
             frappe.throw("评估任务只能通过康复评估工作台操作。", frappe.PermissionError)
         old = self.get_doc_before_save()
         if self.is_new():
@@ -34,6 +34,8 @@ class RehabAssessmentTask(Document):
             if not old or old.docstatus != 0 or old.status not in ACTIVE_STATES:
                 frappe.throw("已关闭或已提交的评估不可修改。", frappe.PermissionError)
             for field in IMMUTABLE_FIELDS:
+                if operation == "receive_workbench_transfer" and field == "assigned_to":
+                    continue
                 if str(old.get(field) or "") != str(self.get(field) or ""):
                     frappe.throw("派工信息和量表快照不可修改。", frappe.PermissionError)
             if operation in ("save", "submit"):
@@ -42,6 +44,21 @@ class RehabAssessmentTask(Document):
                 expected = "Completed" if operation == "submit" else "In Progress"
                 if self.status != expected or self.docstatus != (1 if operation == "submit" else 0):
                     frappe.throw("评估任务状态无效。")
+            elif operation == "receive_workbench_transfer":
+                if self.assigned_to != frappe.session.user or old.assigned_to == self.assigned_to:
+                    frappe.throw("只能由指定接收人确认评估交接。", frappe.PermissionError)
+                for field in ("status", "docstatus", "conclusion", "recommendations", "total_score",
+                              "submitted_by", "submitted_at", "assessed_at", "signature_status"):
+                    if old.get(field) != self.get(field):
+                        frappe.throw("交接不能改写评估结果。", frappe.PermissionError)
+                if [r.as_dict(no_nulls=True) for r in old.responses] != [r.as_dict(no_nulls=True) for r in self.responses]:
+                    # Child-row save timestamps are bookkeeping; compare clinical values only.
+                    fields = ("idx", "parameter", "description", "minimum_score", "maximum_score",
+                              "answered", "score", "allowed_scores_json")
+                    if [tuple(r.get(k) for k in fields) for r in old.responses] != [
+                        tuple(r.get(k) for k in fields) for r in self.responses
+                    ]:
+                        frappe.throw("交接不能改写评估评分。", frappe.PermissionError)
             elif operation == "cancel":
                 if self.status != "Cancelled" or self.docstatus != 0 or not self.cancel_reason:
                     frappe.throw("取消任务必须填写原因。")

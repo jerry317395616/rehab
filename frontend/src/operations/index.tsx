@@ -135,7 +135,7 @@ export function OperationsModule({ section }: { section: string }) {
         {company && today && (
           <section className="v13-view" key={section + ':' + company + ':' + department}>
             {section === '09/01' && <Analytics ctx={ctx} />}
-            {section === '09/02' && <Workload ctx={ctx} />}
+            {section === '09/02' && <Workload ctx={ctx} initialPerson={input.get('person') || ''} />}
             {section === '09/03' && (
               <Reports ctx={ctx} initialCategory={input.get('category') || undefined} />
             )}
@@ -145,6 +145,7 @@ export function OperationsModule({ section }: { section: string }) {
                 ctx={ctx}
                 initialDevice={input.get('device') || ''}
                 initialView={input.get('view') || ''}
+                initialRecord={input.get('record') || ''}
               />
             )}
           </section>
