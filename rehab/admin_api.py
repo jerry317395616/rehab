@@ -80,11 +80,14 @@ def project(doc):
         if isinstance(value,dict):display_users(value)
     blocker=None
     if doc.kind in {'connection','interface_mapping','protocol_test','migration'}:blocker='正式厂商适配器或迁移执行器尚未接入，可保存配置及核对证据，当前不能执行正式切换。'
-    if doc.kind=='rule' and result['data'].get('domain')!='排程':blocker='此业务域沿用原有专业审核发布接口，当前页面保留变更与模拟记录，不改写已运行的临床事实。'
+    if doc.kind=='rule' and result['data'].get('domain')=='医嘱':blocker='医嘱仍由原生临床审核与签署服务校验；CA尚未接入，配置生效不能代替有效签署。'
     if doc.kind in {'release','restore_drill'}:blocker='须由隔离恢复或发布工具提供真实执行记录；计划审批不代表已经执行。'
     if doc.kind=='export_permission':blocker='输出须同时满足原生岗位的独立导出或打印权限；数据授权不能替代输出授权。'
     if doc.kind=='dictionary' and result['data'].get('target_doctype')=='Rehab Acupoint':blocker='经络穴位沿用已部署的专业来源核验流程，通用字典表单不能代替来源审核。'
     result['activation_blocker']=blocker
+    if doc.kind=='rule':
+        from rehab.admin_v11_integrations import rule_runtime_state
+        result.update(rule_runtime_state(doc))
     result['can_edit']=doc.status in {'Draft','Returned'} and doc.kind in creatable(a)
     return result
 
@@ -107,7 +110,7 @@ def get_catalog():
     return json.loads(Path(__file__).with_name('admin_catalog.json').read_text(encoding='utf-8'))
 
 @frappe.whitelist(methods=['GET'])
-def list_records(module, mode='native', source=None, search='', page=1, page_size=20, company=None, department=None, status=None, kinds=None):
+def list_records(module, mode='native', source=None, search='', page=1, page_size=20, company=None, department=None, status=None, kinds=None,domain=None,actor=None,starts_on=None,ends_on=None):
     module=section(module);a=authority(module,company=company)
     assignee=a['user'] if module=='06' and not a['admin'] and 'Rehab Security Reviewer' not in a['roles'] else None
     page=max(1,min(cint(page),10000));page_size=max(1,min(cint(page_size),100));search=str(search or '')[:100]
@@ -117,12 +120,12 @@ def list_records(module, mode='native', source=None, search='', page=1, page_siz
     if mode=='records':
         kinds=parsed(kinds,[])
         if not isinstance(kinds,list) or any(KINDS.get(k)!=module for k in kinds):frappe.throw('业务类型不属于当前模块。')
-        return record_list(module,kinds,search,page,page_size,company,status,allow_global=a['admin'],assignee=assignee)
+        return record_list(module,kinds,search,page,page_size,company,status,allow_global=a['admin'],assignee=assignee,domain=domain)
     if mode=='events':
         return event_list(module,search,page,page_size,company,allow_global=a['admin'],assignee=assignee)
     if mode!='native':frappe.throw('查询方式无效。')
     if assignee:return dict(rows=[],total=0,columns=[],sources=[],notice='当前岗位仅可处理本人整改任务，请切换到变更与审核并选择所属机构。')
-    return native_list(module,source,search,page,page_size,company,department,status)
+    return native_list(module,source,search,page,page_size,company,department,status,actor,starts_on,ends_on)
 
 @frappe.whitelist(methods=['GET'])
 def detail(name, module, source=None):
@@ -147,8 +150,8 @@ def options(module):
     users=rows('User','full_name');staff=rows('Healthcare Practitioner','practitioner_name')
     from rehab.admin_v11_commands import grantable_doctypes
     targets=frappe.conf.get('rehab_admin_restore_targets') or []
-    return dict(companies=rows('Company'),departments=rows('Medical Department'),therapy_types=rows('Therapy Type'),staff=staff+[u for u in users if u['value'] not in {s['value'] for s in staff}],users=users,roles=sorted(SAFE_ROLES),sources=dict(his='Not Configured',ca='Not Configured',archive='Not Configured'),
-                grantable_doctypes=grantable_doctypes() if module=='02' else [],grantable_actions=['read','write','create','print','export','if_owner'],
+    return dict(companies=rows('Company'),departments=rows('Medical Department'),therapy_types=rows('Therapy Type'),practitioners=staff,item_groups=rows('Item Group'),staff=staff+[u for u in users if u['value'] not in {s['value'] for s in staff}],users=users,roles=sorted(SAFE_ROLES),sources=dict(his='Not Configured',ca='Not Configured',archive='Not Configured'),
+                grantable_doctypes=grantable_doctypes() if module=='02' else [],output_doctypes=grantable_doctypes('output') if module=='02' else [],grantable_actions=['read','write','create','print','export','if_owner'],
                 restore_targets=[dict(value=x,label=x) for x in targets if isinstance(x,str) and x!=frappe.local.site])
 
 @frappe.whitelist(methods=['GET'])
@@ -168,6 +171,9 @@ def evidence(name, module):
     authority(section(module))
     doc=frappe.get_doc(EVENT,name)
     if doc.module_code!=module:deny()
+    if not doc.record:
+        from rehab.admin_v11_audit import read,datasets
+        return dict(event=read('admin_events',name),datasets=datasets('admin_events',name))
     if doc.record:project(frappe.get_doc(RECORD,doc.record))
     return {key:doc.get(key) for key in ('name','record','action','actor','request_id','before_json','after_json','note','creation')}
 
@@ -188,7 +194,9 @@ def save_doc(doc):
         else:doc.save(ignore_permissions=True)
 
 def append_event(doc,action,request_id,before,note=''):
-    event=frappe.get_doc(dict(doctype=EVENT,record=doc.name,module_code=doc.module_code,kind=doc.kind,action=action,actor=frappe.session.user,request_id=request_id,before_json=canonical(before),after_json=canonical(project(doc)),note=note[:2000]))
+    after=project(doc)
+    after['authorization_snapshot']=dict(actor=frappe.session.user,roles=sorted(frappe.get_roles(frappe.session.user)),company=doc.company,module=doc.module_code)
+    event=frappe.get_doc(dict(doctype=EVENT,record=doc.name,module_code=doc.module_code,kind=doc.kind,action=action,actor=frappe.session.user,request_id=request_id,before_json=canonical(before),after_json=canonical(after),note=note[:2000]))
     save_doc(event)
 
 def ensure_reviewer(doc,data):
@@ -333,9 +341,21 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         if kind!='dictionary_import' or doc.status not in {'Draft','Returned'}:frappe.throw('仅导入草稿可以预览。')
         try:rows=import_preview(data.get('rows'))
         except ValueError as error:frappe.throw(str(error))
+        labels=set();items=set()
         for row in rows:
+            source=(data.get('rows') or [])[row['row']-1]
             if frappe.db.exists('Therapy Type',row['code']):row['valid']=False;row['errors'].append('原生项目编码已存在，禁止覆盖')
             if frappe.db.exists(RECORD,{'kind':'code_mapping','title':row['code'],'status':'Active'}):row['valid']=False;row['errors'].append('已有生效编码映射')
+            if row['label'] in labels or frappe.db.exists('Therapy Type',row['label']):row['errors'].append('原生名称重复，不能覆盖旧来源')
+            labels.add(row['label'])
+            if frappe.db.exists(COMMAND,digest(['admin-v11-native-code',doc.company,'Therapy Type',row['code']])):row['errors'].append('本地编码已关联原来源')
+            if source.get('item_code') in items:row['errors'].append('批内原生服务项编码重复')
+            if source.get('item_code'):items.add(source['item_code'])
+            from rehab.admin_commands import therapy_values
+            try:therapy_values(source)
+            except (ValueError,frappe.ValidationError,frappe.PermissionError,frappe.DoesNotExistError):
+                row['errors'].append('请核对必填服务项新编码、可读项目分组及5至720分钟时长；不得使用已有服务项编码')
+            row['valid']=not row['errors']
         doc.result_json=canonical({**parsed(doc.result_json,{}),'preview':rows,'source_digest':digest(data)})
     elif action=='simulate':
         if kind!='rule' or doc.status not in {'Draft','Returned'}:frappe.throw('仅规则草稿可以模拟。')
@@ -395,11 +415,19 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
 def receipt(request_id):
     authority()
     key=digest([frappe.session.user,request_id])
-    if not frappe.db.exists(COMMAND,key):return dict(found=False,request_id=request_id)
+    if not frappe.db.exists(COMMAND,key):
+        from rehab.admin_v11_audit import output_receipt
+        return output_receipt(request_id)
     doc=frappe.get_doc(COMMAND,key)
     if doc.actor!=frappe.session.user:deny()
     if doc.record:project(frappe.get_doc(RECORD,doc.record))
-    return dict(found=True,receipt=parsed(doc.receipt_json))
+    result=parsed(doc.receipt_json)
+    context=result.get('original_context')
+    if context:
+        authority('05')
+        from rehab.admin_v11_integrations import read_native
+        read_native(context['source'],context['name'])
+    return dict(found=True,receipt=result)
 
 @frappe.whitelist(methods=['GET'])
 def role_matrix(role):

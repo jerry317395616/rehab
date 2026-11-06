@@ -65,12 +65,19 @@ def required(data, *keys):
     missing = [key for key in keys if data.get(key) is None or (isinstance(data.get(key),str) and not data[key].strip()) or (isinstance(data.get(key),(list,dict)) and not data[key])]
     if missing: raise ValueError('请完整填写必填项：' + '、'.join(missing))
 
+def validate_role_boundaries(data):
+    """DocPerm is real; free-text scopes must never masquerade as a guard."""
+    if data.get('scope_mode') not in (None,'','existing_native'):raise ValueError('岗位数据范围仅支持沿用已生效的原生权限及康复业务守卫。')
+    for key in ('grant_scope','team','cross_department','sensitive_fields','field_scope','output_scope','print_scope'):
+        if data.get(key):raise ValueError('此岗位不能通过说明文字或角色矩阵应用自定义范围：'+key+'。请沿用原生字段与数据范围，跨科室申请须另走受控临时或代班授权。')
+    if data.get('output_matrix') and data['output_matrix']!=data.get('matrix'):raise ValueError('输出动作必须来自同一实际权限矩阵，不能另存未生效的输出矩阵。')
+
 def validate_payload(kind, data, *, draft=False):
     def need(*keys):
         if not draft:required(data,*keys)
     safe_payload(data)
     if kind not in KINDS: raise ValueError('不支持的管理业务类型。')
-    for key in ('company','department','staff','user','reviewer','responsible','business_approver','it_approver','therapy_type','target_doctype','target_name','check_record','copy_from'):
+    for key in ('company','department','staff','user','reviewer','responsible','business_approver','it_approver','therapy_type','target_doctype','target_name','check_record','copy_from','item_code','item_group'):
         identifier(data.get(key),key,optional=True)
     required(data,'title')
     if not isinstance(data['title'],str) or len(data['title'])>140:raise ValueError('名称须为140字以内的文字。')
@@ -85,6 +92,8 @@ def validate_payload(kind, data, *, draft=False):
     if kind in {'temporary_access', 'cover_access'}:
         need('staff', 'purpose', 'valid_from', 'valid_to', 'company', 'scope')
         if data.get('valid_to') and data.get('valid_from') and data['valid_to'] <= data['valid_from']: raise ValueError('授权结束时间须晚于开始时间。')
+    if not draft and kind in {'temporary_access','cover_access','export_permission'}:
+        if any(data.get(key) for key in ('sensitive_fields','field_scope','output_scope','print_scope')):raise ValueError('此申请不能以文字应用自定义敏感字段、脱敏或输出内容限制；请沿用原生字段及输出守卫。')
     if kind == 'rule' and (not draft or 'configuration' in data):
         need('domain', 'company', 'configuration')
         cfg = data['configuration']
@@ -98,10 +107,12 @@ def validate_payload(kind, data, *, draft=False):
         if data.get('endpoint') and not str(data['endpoint']).startswith('https://'):
             raise ValueError('正式接口地址须使用HTTPS。')
     if kind == 'dictionary': need('target_doctype', 'code', 'label', 'authority')
+    if kind=='dictionary' and data.get('target_doctype')=='Therapy Type' and data.get('operation','Create')=='Create':need('duration','item_code','item_group')
     if kind == 'code_mapping': need('system', 'external_code', 'target_doctype', 'target_name', 'authority')
     if kind in {'dictionary','code_mapping'} and data.get('target_doctype') and data['target_doctype'] not in {'Therapy Type','Medical Department','Rehab Acupoint','Rehab Resource','Healthcare Service Unit','Diagnosis'}:raise ValueError('此类型不属于基础字典管理范围。')
     if kind == 'role_profile':
         need('role_name','matrix','scope')
+        if not draft:validate_role_boundaries(data)
         identifier(data.get('role_name'),'角色名称',optional=draft)
         if (not draft or 'matrix' in data) and (not isinstance(data.get('matrix'),list) or len(data['matrix'])>500):raise ValueError('角色矩阵需包含1至500个业务对象。')
         seen=set()

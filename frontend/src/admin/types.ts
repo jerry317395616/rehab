@@ -52,6 +52,8 @@ export type AdminAction = {
     | 'verify_migration'
     | 'test_mapping'
     | 'apply_master'
+    | 'acupoint_preview'
+    | 'acupoint_approve'
     | 'record_retest';
   to?: string;
   primary?: boolean;

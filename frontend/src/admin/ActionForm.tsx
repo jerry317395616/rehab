@@ -100,7 +100,7 @@ export function serializeActionExtra(action: string, values: Row): Row {
     expected &&
     result.checks &&
     (result.checks.length !== expected.length ||
-      result.checks.some((row: Row, index: number) => row.key !== expected[index].key))
+      result.checks.some((row: Row, index: number) => row.key !== expected[index]?.key))
   ) {
     throw new Error('核验清单发生变化，请重新打开当前操作。');
   }
@@ -306,6 +306,31 @@ export function AdminActionFields({ action: requested, kind, record, form, optio
           : Promise.reject(new Error('实际结束时间不能早于实际开始时间。')),
     },
   ];
+  if (action === 'download')
+    return (
+      <>
+        <Alert
+          type="info"
+          showIcon
+          message={
+            kind === 'dictionary_import'
+              ? '只输出当前字典导入版本的异常行，下载时再次核验本人权限和有效期。'
+              : kind === 'rule'
+                ? '只输出当前规则版本的模拟结论，不输出模拟输入或临床正文。'
+                : '只输出所选原事件的必要元数据；下载时再次核验本人权限、来源和有效期。'
+          }
+        />
+        <Form.Item
+          name="purpose"
+          label="本次实际输出用途"
+          rules={[
+            { required: true, whitespace: true, min: 5, max: 500, message: '请填写5至500字的实际输出用途。' },
+          ]}
+        >
+          <Input.TextArea rows={4} minLength={5} maxLength={500} showCount />
+        </Form.Item>
+      </>
+    );
   return (
     <Space direction="vertical" size={14} style={{ width: '100%' }}>
       {action === 'submit' && kind !== 'release' && (
@@ -320,6 +345,27 @@ export function AdminActionFields({ action: requested, kind, record, form, optio
           />
         </Form.Item>
       )}
+      {action === 'approve' && kind === 'rule' && source.domain === '筛查' && (
+        <Form.Item
+          name="confirmed"
+          valuePropName="checked"
+          rules={affirmative('请确认已按专业依据逐项核验本次筛查规则。')}
+        >
+          <Checkbox>我已核对当前筛查规则的临床依据、阈值、适用人群与模拟结果，并确认本次版本</Checkbox>
+        </Form.Item>
+      )}
+      {action === 'submit' &&
+        kind === 'dictionary' &&
+        source.target_name &&
+        ['Rehab Resource', 'Therapy Type', 'Healthcare Service Unit'].includes(source.target_doctype) && (
+          <Form.Item
+            name="impact_acknowledged"
+            valuePropName="checked"
+            rules={affirmative('请核对预约影响预览及后续处理安排。')}
+          >
+            <Checkbox>已核对本次预约影响预览，保留原任务并安排后续处理</Checkbox>
+          </Form.Item>
+        )}
       {action === 'assign' && (
         <Form.Item name="user" label="岗位分配对象" rules={required('岗位分配对象')}>
           <Select showSearch optionFilterProp="label" options={options.users || []} />

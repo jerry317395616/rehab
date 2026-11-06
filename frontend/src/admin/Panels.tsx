@@ -31,7 +31,8 @@ import StructuredField from '../components/StructuredField';
 import { api } from '../services/api';
 import type { Field, Row } from '../services/types';
 import { common, forms, kindNames, statusNames } from '../spec/forms';
-import { MappingSamples, MigrationSourceRows } from './SampleEditors';
+import { DictionaryImportRows, MappingSamples, MigrationSourceRows } from './SampleEditors';
+import ScreeningSamples from './ScreeningSamples';
 import type { AdminColumn, AdminField, AdminPanel } from './types';
 
 export type AdminPanelProps = {
@@ -78,6 +79,7 @@ const names: Row = {
 };
 const nativeNames: Row = {
   Local: '本地维护',
+  existing_native: '沿用已生效原生权限及康复业务守卫',
   'Therapy Type': '康复治疗项目',
   Diagnosis: '诊断',
   'Medical Department': '医疗科室',
@@ -123,6 +125,7 @@ const fieldOptions: Row = {
   copy_from: 'roles',
   team: 'teams',
   target_doctype: 'grantable_doctypes',
+  item_group: 'item_groups',
 };
 const lookupFields = new Set([
   'company',
@@ -239,7 +242,11 @@ function LookupControl({
     setLoading(true);
     setFailed(false);
     try {
-      const rows = await api<Row[]>('lookup', { module, field: field.key, search: term });
+      const rows = await api<Row[]>('lookup', {
+        module,
+        field: fieldOptions[field.key] || field.key,
+        search: term,
+      });
       if (sequence.current === id) setResults(rows);
     } catch {
       if (sequence.current === id) setFailed(true);
@@ -311,7 +318,7 @@ function PermissionMatrix({
   const editable = new Set<string>(
     options.grantable_actions || ['read', 'write', 'create', 'print', 'export', 'if_owner'],
   );
-  const dimensions = outputOnly
+  const dimensions: [string, string][] = outputOnly
     ? [
         ['read', '查看'],
         ['export', '导出'],
@@ -547,7 +554,7 @@ function ScreeningConditions({
         ]),
       )}
       {['age_min', 'age_max', 'admission_hours_max', 'vital_max_age_hours'].map((key, index) => {
-        const label = ['最低年龄', '最高年龄', '入院后最长小时数', '生命体征最长有效小时数'][index];
+        const label = ['最低年龄', '最高年龄', '入院后最长小时数', '生命体征最长有效小时数'][index] || key;
         return field(
           label,
           <InputNumber
@@ -676,7 +683,7 @@ function ScreeningConditions({
                     aria-label={`第${i + 1}项${label}`}
                     disabled={disabled}
                     value={v}
-                    onChange={(next) => changeRow('vitals', vitals, i, key, next)}
+                    onChange={(next) => changeRow('vitals', vitals, i, key || '', next)}
                   />
                 ),
               })),
@@ -956,7 +963,15 @@ export function AdminPanelView(props: AdminPanelProps) {
   } = props;
   const { message } = App.useApp();
   const [uploading, setUploading] = useState(false);
-  const resolved = (panel.fields || []).map((field) => resolveField(field, kind));
+  const targetDoctype = Form.useWatch('target_doctype', props.form) || data.target_doctype;
+  const resolved = (panel.fields || [])
+    .map((field) => resolveField(field, kind))
+    .filter(
+      (field) =>
+        !['item_code', 'item_group'].includes(field.key) ||
+        kind === 'dictionary_import' ||
+        targetDoctype === 'Therapy Type',
+    );
   const raw =
     panel.dataset === 'context'
       ? data
@@ -970,6 +985,21 @@ export function AdminPanelView(props: AdminPanelProps) {
     return selected?.value === rawValue ? selected.label : valueAt(source, `${field.key}_name`) || rawValue;
   };
   function control(field: Field, readOnly: boolean): ReactNode {
+    if (field.key === 'rows' && kind === 'dictionary_import')
+      return <DictionaryImportRows disabled={readOnly} />;
+    if (field.key === 'test_cases' && kind === 'rule' && domain === '筛查')
+      return <ScreeningSamples disabled={readOnly} />;
+    if (field.key === 'output_actions')
+      return (
+        <Select
+          mode="multiple"
+          disabled={readOnly}
+          options={[
+            { value: 'print', label: '打印' },
+            { value: 'export', label: '导出' },
+          ]}
+        />
+      );
     if (field.key === 'source_rows') return <MigrationSourceRows disabled={readOnly} />;
     if (field.key === 'test_cases' && kind === 'interface_mapping')
       return <MappingSamples disabled={readOnly} mapping={mapping} />;
@@ -1012,7 +1042,19 @@ export function AdminPanelView(props: AdminPanelProps) {
       return <DateControl disabled={readOnly} withTime={field.type === 'datetime'} />;
     if (field.type === 'select' || fieldOptions[field.key])
       return (
-        <LookupControl field={field} module={module} options={options} record={record} disabled={readOnly} />
+        <LookupControl
+          field={field}
+          module={module}
+          options={
+            ['identity', 'staff_change'].includes(kind) && field.key === 'staff'
+              ? { ...options, staff: options.practitioners || options.staff || [] }
+              : kind === 'export_permission'
+                ? { ...options, grantable_doctypes: options.output_doctypes || [] }
+                : options
+          }
+          record={record}
+          disabled={readOnly}
+        />
       );
     return <Input disabled={readOnly} maxLength={1000} autoComplete="off" />;
   }
@@ -1022,6 +1064,17 @@ export function AdminPanelView(props: AdminPanelProps) {
         {resolved.map((field) => {
           const review = field.key === 'review_decision' || field.key === 'review_comment';
           const contextOnly = !!reviewChoices?.length && !review;
+          const unsupportedRoleScope =
+            kind === 'role_profile' &&
+            [
+              'team',
+              'cross_department',
+              'grant_scope',
+              'sensitive_fields',
+              'field_scope',
+              'output_scope',
+              'print_scope',
+            ].includes(field.key);
           const wide = field.type === 'textarea' || field.type === 'json' || review;
           return (
             <Col xs={24} md={wide ? 24 : 12} key={field.key}>
@@ -1035,12 +1088,16 @@ export function AdminPanelView(props: AdminPanelProps) {
                   name={field.key.includes('.') ? field.key.split('.') : field.key}
                   label={field.label}
                   valuePropName={field.type === 'switch' ? 'checked' : 'value'}
-                  extra={field.hint}
+                  extra={
+                    unsupportedRoleScope
+                      ? '当前沿用原生范围；此自定义设置尚不支持生效，请使用临时或代班授权。'
+                      : field.hint
+                  }
                   rules={
                     field.required && !disabled ? [{ required: true, message: `请填写${field.label}` }] : []
                   }
                 >
-                  {control(field, disabled)}
+                  {control(field, disabled || unsupportedRoleScope)}
                 </Form.Item>
               )}
             </Col>
@@ -1103,7 +1160,7 @@ export function AdminPanelView(props: AdminPanelProps) {
                 {display(valueAt(row, column.key))}
               </Button>
             ) : column.status ? (
-              status(value)
+              status(column.key === 'status' ? row.runtime_status || value : value)
             ) : (
               display(valueAt(row, column.key))
             ),

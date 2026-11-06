@@ -6,7 +6,7 @@ from types import ModuleType,SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from rehab.admin_policy import validate_draft,validate_payload
+from rehab.admin_policy import validate_draft,validate_payload,validate_role_boundaries
 from rehab.acupoint_review_rules import batch_digest
 
 
@@ -32,6 +32,14 @@ def load_commands():
 
 
 class DraftValidationTests(unittest.TestCase):
+    def test_free_text_cannot_publish_fake_scope_or_masking(self):
+        data=dict(title='岗位',role_name='岗位',scope='业务用途说明',scope_mode='existing_native',matrix=[dict(doctype='Rehab Order',read=True,if_owner=True)])
+        validate_payload('role_profile',data)
+        for key in ('grant_scope','team','cross_department','sensitive_fields','field_scope','output_scope','print_scope'):
+            with self.subTest(key=key):
+                validate_draft('role_profile',{**data,key:'拟议范围'})
+                with self.assertRaises(ValueError):validate_payload('role_profile',{**data,key:'拟议范围'})
+
     def test_partial_steps_are_not_ready_to_submit(self):
         for kind in ('qualification','role_profile','rule','release','dictionary','export_permission'):
             validate_draft(kind,{'title':'草稿'})
@@ -139,6 +147,11 @@ class ExecutionEvidenceTests(unittest.TestCase):
         checks=[dict(key=key,passed=(key!='expiry'),evidence='实际复测') for key in ('access','output','expiry','revocation')]
         result=self.C.handle(self.doc,'record_retest',{},dict(reason='到期复测失败',evidence_reference='PDF',checks=checks),self.actor)
         self.assertEqual(result['status'],'In Progress');self.assertEqual(len(result['result']['retest_history']),1)
+
+    def test_legacy_verify_cannot_replace_the_required_four_scenarios(self):
+        self.doc.kind='security_issue'
+        checks=[dict(key='invented-'+str(n),passed=True,evidence='not the required scenario') for n in range(4)]
+        with self.assertRaises(ValueError):self.C.validate_action(self.doc,'verify',{},dict(checks=checks),self.actor)
 
 
 if __name__=='__main__':unittest.main()

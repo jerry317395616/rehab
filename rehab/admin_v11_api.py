@@ -1,10 +1,11 @@
 """V11 administration read models; original sources and authority stay authoritative."""
 import json
+import uuid
 from pathlib import Path
 import frappe
 from frappe.utils import cint
 from rehab import admin_api as A
-from rehab.admin_policy import RECORD, EVENT, KINDS, canonical
+from rehab.admin_policy import RECORD, EVENT, COMMAND, KINDS, canonical, digest, safe_payload
 from rehab.admin_sources import SOURCES, ALLOWED, display_users
 
 RECORD_DATASETS = {
@@ -77,17 +78,28 @@ def capabilities(projected,a):
                 preview=status in {'Draft','Returned'},simulate=status in {'Draft','Returned'},copy=True)
 
 @frappe.whitelist(methods=['GET'])
-def workspace(module,view,record=None,native=None,source=None,dataset='rows',mode='native',kinds=None,status=None,search='',company=None,department=None,page=1):
+@A.validated
+def workspace(module,view,record=None,native=None,source=None,dataset='rows',mode='native',kinds=None,status=None,search='',company=None,department=None,page=1,actor=None,starts_on=None,ends_on=None):
     spec=definition(module,view);a=A.authority(module,company=company)
     page=max(1,min(cint(page),10000));payload=dict(module=module,mode=mode,search=search,page=page,page_size=20,company=company,department=department,status=status,kinds=kinds)
-    if dataset in RECORD_DATASETS:
+    if isinstance(dataset,str) and dataset.startswith('rules:'):
+        payload.update(mode='records',kinds=['rule'],domain=dataset.split(':',1)[1])
+    elif isinstance(dataset,str) and dataset.startswith('records:'):
+        selected=dataset.split(':',1)[1]
+        if KINDS.get(selected)!=module:A.deny('数据范围不属于当前管理功能。')
+        payload.update(mode='records',kinds=[selected])
+    elif dataset in RECORD_DATASETS:
         selected=RECORD_DATASETS[dataset]
         if any(KINDS.get(k)!=module for k in selected):A.deny('数据范围不属于当前管理功能。')
         payload.update(mode='records',kinds=selected)
     elif dataset=='events':payload['mode']='events'
     elif dataset in ALLOWED[module]:payload.update(mode='native',source=dataset)
     elif source:payload['source']=source
-    listing=A.list_records(**payload)
+    if module=='06' and payload.get('source') in {'admin_events','audit_outputs'} and payload['mode']=='native':
+        from rehab.admin_v11_audit import listing as audit_listing
+        listing=audit_listing(payload['source'],search,page,20,company,department,status,actor,starts_on,ends_on)
+    else:listing=A.list_records(**payload,actor=actor,starts_on=starts_on,ends_on=ends_on)
+    enrich_listing(listing,module)
     value=None;native_value=None;datasets={'rows':listing['rows'],dataset:listing['rows']}
     if record:
         A.identifier(record)
@@ -97,19 +109,56 @@ def workspace(module,view,record=None,native=None,source=None,dataset='rows',mod
     if native:
         if record:A.deny('不能同时载入两个不同来源对象。')
         if source not in ALLOWED[module]:A.deny('当前原生对象来源无效。')
-        native_value=A.detail(native,module,source)['native']
+        if source in {'admin_events','audit_outputs'}:
+            from rehab.admin_v11_audit import read as read_audit,datasets as audit_datasets
+            native_value=read_audit(source,native)
+            datasets.update(audit_datasets(source,native))
+        else:native_value=A.detail(native,module,source)['native']
         display_users(native_value)
         datasets['context']=structured_rows(native_value)
         from rehab import admin_v11_commands as C
-        if hasattr(C,'native_data'):datasets.update(C.native_data(source,native,a) or {})
-        if source=='roles':datasets['matrix']=A.role_matrix(native)['permissions']
+        if module in {'01','02','03'} and hasattr(C,'native_data'):datasets.update(C.native_data(source,native,a) or {})
+        if source=='roles':datasets['matrix']=[dict(**row,doctype=row['parent']) for row in A.role_matrix(native)['permissions']]
         if source=='staff':datasets['impact']=A.impact(native,company)['tasks']
+        if source=='activity_logs':
+            from rehab.admin_v11_audit import datasets as audit_datasets
+            datasets.update(audit_datasets(source,native))
+            native_value.update(source_name=native,event_time=native_value.get('creation'),actor_name=native_value.get('user_name'))
     if module in {'04','05'}:
         from rehab.admin_v11_integrations import source_datasets
         datasets.update(source_datasets(module,source,native_value,company,department))
     return plain(dict(version='v11-admin',view=spec['id'],listing=listing,record=value,native=native_value,
                       datasets=datasets,capabilities=capabilities(value,a),notice=listing.get('notice'),
                       source_context=dict(record=record,native=native,source=source)))
+
+
+def enrich_listing(listing,module):
+    """Only selected, authorized rows are enriched; never return the full draft payload."""
+    allowed={'domain','scope','system','position','output_type','operation','source_system','target_doctype','severity'}
+    for row in listing['rows']:
+        if row.get('kind') in KINDS:
+            if row.get('_source') and row['_source']!=RECORD:continue
+            value=A.project(frappe.get_doc(RECORD,row['name']))
+            row['_source']=RECORD
+            for key in allowed:
+                item=value['data'].get(key)
+                if isinstance(item,(str,int,float,bool)):row[key]=item
+            row['responsibility']=value.get('assigned_to_name') or ''
+            if value.get('runtime_status'):row['runtime_status']=value['runtime_status']
+            continue
+        if module=='01' and row.get('_source')=='Healthcare Practitioner':
+            doc=frappe.get_doc('Healthcare Practitioner',row['name']);doc.check_permission('read')
+            employee=doc.get('employee')
+            if employee and frappe.has_permission('Employee','read',doc=employee):
+                row['position']=frappe.db.get_value('Employee',employee,'designation') or ''
+            if doc.get('user_id') and frappe.has_permission('Rehab Therapy Team','read'):
+                teams=frappe.get_list('Rehab Therapy Team',filters={'enabled':1},fields=['name','team_name'],page_length=501)
+                permitted={team.name:team.team_name for team in teams}
+                if permitted:
+                    from frappe.utils import today
+                    members=frappe.get_all('Rehab Therapy Team Member',filters={'parent':['in',list(permitted)],'therapist':doc.user_id,'valid_from':['<=',today()]},or_filters=[['valid_to','is','not set'],['valid_to','>=',today()]],fields=['parent'],limit_page_length=501)
+                    row['team_name']='、'.join(sorted({permitted[x.parent] for x in members}))
+            row['qualification_status']='按项目与执行时点核验'
 
 @frappe.whitelist(methods=['POST'])
 @A.atomic
@@ -121,3 +170,37 @@ def copy_version(module,name,expected_version,request_id):
     data['source_record']=doc.name;data['source_version']=str(doc.modified)
     # Never carry signatures, prior approvals or output grants into a new version.
     return A.command(module,doc.kind,'save',request_id,data=data)
+
+
+@frappe.whitelist(methods=['POST'])
+@A.atomic
+def original_request(source,name,expected_version,action,request_id,extra=None):
+    """Query the exact original object; never turn transport failure into a retry."""
+    a=A.authority('05',True)
+    A.identifier(name)
+    if source not in ALLOWED['05'] or action not in {'query_receipt','retry'}:
+        A.deny('原请求的来源或操作无效。')
+    try:uuid.UUID(str(request_id))
+    except (ValueError,TypeError,AttributeError):frappe.throw('操作请求号无效。')
+    extra=A.parsed(extra,{})
+    try:safe_payload(extra)
+    except ValueError as error:frappe.throw(str(error))
+    from rehab.admin_v11_integrations import read_native,native_command
+    # Check access and exact version even when returning a previously stored receipt.
+    original=read_native(source,name,expected_version)
+    if not expected_version:frappe.throw('请重新载入来源版本后处理。')
+    frappe.db.sql('select name from tabUser where name=%s for update',(a['user'],))
+    key=digest([a['user'],request_id])
+    payload_digest=digest(dict(source=source,name=name,expected_version=expected_version,action=action,extra=extra))
+    if frappe.db.exists(COMMAND,key):
+        saved=frappe.get_doc(COMMAND,key)
+        if saved.request_digest!=payload_digest:frappe.throw('同一请求号不能用于不同原请求或内容。')
+        return A.parsed(saved.receipt_json)
+    result=native_command(source,name,str(original.modified),action,extra,a)
+    status='NotConfigured' if result.get('provider_status')=='NotConfigured' else 'Queried'
+    receipt=dict(success=True,status=status,request_id=request_id,
+        original_context=dict(source=source,name=name,version=str(original.modified)),
+        message=result.get('notice') or '已核对原请求，未新建业务操作。',result=result)
+    A.save_doc(frappe.get_doc(dict(doctype=COMMAND,name=key,actor=a['user'],request_id=request_id,
+        request_digest=payload_digest,receipt_json=canonical(receipt))))
+    return plain(receipt)

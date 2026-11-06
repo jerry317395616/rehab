@@ -1,41 +1,209 @@
-.admin-v11 .ant-pro-page-container-children-container { padding: 24px 28px 104px !important; }
-.admin-v11 .ant-alert { margin-bottom: 16px; }
-.admin-v11 .ant-steps { margin: 0 0 24px; }
-.admin11-panels { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
-.admin11-panels.single { grid-template-columns: minmax(0, 1fr); }
-.admin11-panels .ant-card { border-color: #e6ebf1; min-width: 0; box-shadow: none; }
-.admin11-panels .ant-card-head { border-bottom: 0; min-height: 54px; padding: 0 22px; }
-.admin11-panels .ant-card-head-title { font-size: 16px; font-weight: 600; }
-.admin11-panels .ant-card-body { padding: 16px 22px 22px; }
-.admin11-panels .ant-form-item { margin-bottom: 18px; }
-.admin11-panels .ant-form-item-label { padding-bottom: 6px; }
-.admin11-fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 18px; }
-.admin11-field-wide { grid-column: 1 / -1; }
-.admin11-panels .ant-table-thead > tr > th { background: #f5f7fb; font-size: 13px; }
-.admin11-panels .ant-table-cell { overflow-wrap: anywhere; }
-.admin11-tree-layout { display: grid; grid-template-columns: 240px minmax(0,1fr); gap: 18px; }
-.admin11-tree { min-height: 420px; }
-.admin11-list { min-width: 0; }
-.admin11-list .ant-card-body .ant-card { border: 0; }
-.admin11-list .ant-card-body .ant-card-body { padding: 0; }
-.admin11-list-controls { margin-top: 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.admin11-record-tools { margin-top: 18px; color: #627589; }
-.admin11-footer { position: fixed; bottom: 0; right: 0; min-height: 64px; padding: 12px 28px; display: flex; justify-content: space-between; align-items: center; gap: 18px; z-index: 90; background: white; border-top: 1px solid #e2e8f0; }
-.admin11-footer > .ant-typography { font-size: 12px; }
-.admin-v11 .filter-card .ant-form-item { margin-bottom: 0; }
-.admin-v11 .filter-card .ant-col { align-self: flex-end; }
-.admin11-context-value { white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-v11 .ant-pro-page-container-children-container {
+  padding: 24px 28px 104px;
+}
+.admin-v11 .ant-alert {
+  margin-bottom: 16px;
+}
+.admin-v11 .ant-steps {
+  margin: 0 0 24px;
+}
+.admin11-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.admin11-panels.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.admin11-panels .ant-card {
+  border-color: #e6ebf1;
+  min-width: 0;
+  box-shadow: none;
+}
+.admin11-panels .ant-card-head {
+  border-bottom: 0;
+  min-height: 54px;
+  padding: 0 22px;
+}
+.admin11-panels .ant-card-head-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.admin11-panels .ant-card-body {
+  padding: 16px 22px 22px;
+}
+.admin11-panels .ant-form-item {
+  margin-bottom: 18px;
+}
+.admin11-panels .ant-form-item-label {
+  padding-bottom: 6px;
+}
+.admin11-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+.admin11-field-wide {
+  grid-column: 1 / -1;
+}
+.admin11-panels .ant-table-thead > tr > th {
+  background: #f5f7fb;
+  font-size: 13px;
+}
+.admin11-panels .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+.admin11-tree-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 18px;
+}
+.admin11-tree {
+  min-height: 420px;
+}
+.admin11-list {
+  min-width: 0;
+}
+.admin11-list .ant-card-body .ant-card {
+  border: 0;
+}
+.admin11-list .ant-card-body .ant-card-body {
+  padding: 0;
+}
+.admin11-list-controls {
+  margin-top: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.admin11-record-tools {
+  margin-top: 18px;
+  color: #627589;
+}
+.admin11-footer {
+  position: fixed;
+  bottom: 0;
+  right: 0;
+  min-height: 64px;
+  padding: 12px 28px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 18px;
+  z-index: 90;
+  background: white;
+  border-top: 1px solid #e2e8f0;
+}
+.admin11-footer > .ant-typography {
+  font-size: 12px;
+}
+.admin-v11 .filter-card .ant-form-item {
+  margin-bottom: 0;
+}
+.admin-v11 .filter-card .ant-col {
+  align-self: flex-end;
+}
+.admin11-context-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.admin11-source-picker,
+.admin11-scope-card {
+  margin-bottom: 18px;
+  border-color: #e6ebf1;
+}
+.admin11-scope-card .ant-form-item {
+  margin-bottom: 0;
+}
+.admin-v11-panel .ant-select,
+.admin-v11-panel .ant-picker {
+  max-width: 100%;
+}
+.admin-context-field {
+  margin-bottom: 18px;
+  min-height: 52px;
+}
+.admin-context-field > div {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.admin-panel-note {
+  margin-top: 18px;
+  margin-bottom: 0;
+}
+.admin-panel-inputs {
+  margin-top: 18px;
+}
+.admin-row-link {
+  padding-inline: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+}
+.admin-evidence-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 10px;
+  border-bottom: 1px solid #eef1f5;
+}
+.admin-action-check {
+  padding: 14px 16px;
+  border: 1px solid #e6ebf1;
+  border-radius: 8px;
+  background: #fafcff;
+}
+.admin-action-check .ant-form-item:last-child {
+  margin-bottom: 0;
+}
+.admin-v11 .ant-modal-body {
+  max-height: 72vh;
+  overflow-y: auto;
+}
 @media (max-width: 1100px) {
- .admin11-panels { grid-template-columns: minmax(0,1.25fr) minmax(270px,1fr); }
- .admin11-tree-layout { grid-template-columns: 190px minmax(0,1fr); }
- .admin11-footer { padding-inline: 18px; }
+  .admin11-panels {
+    grid-template-columns: minmax(0, 1.25fr) minmax(270px, 1fr);
+  }
+  .admin11-tree-layout {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+  .admin11-footer {
+    padding-inline: 18px;
+  }
 }
 @media (max-width: 767px) {
- .admin-v11 .ant-pro-page-container-children-container { padding: 16px 12px 24px !important; }
- .admin11-panels,.admin11-tree-layout,.admin11-fields { grid-template-columns: minmax(0,1fr); }
- .admin11-tree { min-height: auto; }
- .admin11-footer { position: static; margin-top: 20px; padding: 14px; flex-direction: column; align-items: stretch; }
- .admin11-list-controls { flex-direction: column; align-items: flex-start; }
- .admin-v11 .app-brand strong { font-size: 18px; }
- .admin-v11 .app-header { padding: 0 12px; gap: 8px; }
+  .admin-v11 .ant-pro-page-container-children-container {
+    padding: 16px 12px 24px;
+  }
+  .admin11-panels,
+  .admin11-tree-layout,
+  .admin11-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin11-tree {
+    min-height: auto;
+  }
+  .admin11-footer {
+    position: static;
+    margin-top: 20px;
+    padding: 14px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin11-list-controls {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .admin-v11 .app-brand strong {
+    font-size: 18px;
+  }
+  .admin-v11 .app-header {
+    padding: 0 12px;
+    gap: 8px;
+  }
 }

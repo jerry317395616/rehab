@@ -141,7 +141,7 @@ export const screensA: AdminScreen[] = [
       ),
     ],
     actions: [cmd('保存业务分组', 'apply_master', '12-01-01', true), nav('配置患者范围', '12-02-04')],
-    note: '同院区组编码唯一，成员须为有效人员；移动组织节点前核对在途任务，历史归属持续保留。',
+    note: '本地组编码与原生组织名称分别保留；原生科室名称作为来源标识，不原地更名。成员须为有效人员，移动前核对在途任务，历史归属持续保留。',
   },
   {
     id: '12-01-03',
@@ -368,7 +368,8 @@ export const screensA: AdminScreen[] = [
     mode: 'native',
     filterLabels: ['角色名称', '角色类别', '生效状态'],
     listTabs: [
-      { key: 'roles', title: '岗位角色', dataset: 'rows', source: 'roles', mode: 'native' },
+      { key: 'roles', title: '岗位角色', dataset: 'role_profiles', mode: 'records', kinds: ['role_profile'] },
+      { key: 'native_roles', title: '已发布原生角色', dataset: 'rows', source: 'roles', mode: 'native' },
       { key: 'temporary', title: '临时授权', dataset: 'rows', mode: 'records', kinds: ['temporary_access'] },
       { key: 'cover', title: '代班授权', dataset: 'rows', mode: 'records', kinds: ['cover_access'] },
       {
@@ -376,7 +377,7 @@ export const screensA: AdminScreen[] = [
         title: '授权记录',
         dataset: 'rows',
         mode: 'records',
-        kinds: ['temporary_access', 'cover_access'],
+        kinds: ['temporary_access', 'cover_access', 'export_permission'],
       },
     ],
     views: [
@@ -459,7 +460,8 @@ export const screensA: AdminScreen[] = [
           f('company', '院区', 'select'),
           f('department', '科室', 'select'),
           f('team', '治疗组', 'text'),
-          f('scope', '患者集合', 'textarea', true),
+          f('scope_mode', '数据范围模式', 'select', true, ['existing_native']),
+          f('scope', '患者集合与业务说明', 'textarea', true),
           f('cross_department', '跨科室说明', 'textarea'),
           f('sensitive_fields', '敏感字段', 'textarea'),
           'grant_scope',
@@ -472,7 +474,7 @@ export const screensA: AdminScreen[] = [
       ),
     ],
     actions: [cmd('配置导出打印', 'save', '12-02-05', true), cmd('查看授权影响', 'save', '12-02-10')],
-    note: '患者范围与菜单权限同时核验。跨科室用途及疗程须明确，不默认开放患者全历史。',
+    note: '数据范围沿用已生效的原生权限与康复逐次业务守卫，患者集合文字仅是业务说明。自定义跨科室、字段脱敏及打印范围尚不能由此角色配置生效；须通过临时或代班授权限定实际范围。',
   },
   {
     id: '12-02-05',
@@ -487,7 +489,7 @@ export const screensA: AdminScreen[] = [
         form('导出与打印', [
           f('role_name', '岗位角色', 'text', true),
           f('purpose', '用途', 'textarea', true),
-          f('output_scope', '字段范围', 'textarea', true),
+          f('output_scope', '字段范围', 'textarea'),
           f('print_scope', '打印限制', 'textarea'),
         ]),
       ),
@@ -595,7 +597,7 @@ export const screensA: AdminScreen[] = [
     kind: 'temporary_access',
     layout: 'detail',
     mode: 'records',
-    kinds: ['temporary_access', 'cover_access'],
+    kinds: ['temporary_access', 'cover_access', 'export_permission'],
     views: [
       v(
         'grants',
@@ -725,6 +727,8 @@ export const screensA: AdminScreen[] = [
           f('label', '名称', 'text', true),
           f('target_doctype', '所属分类', 'select', true, ['Diagnosis', 'Therapy Type']),
           f('unit', '计量单位', 'text', true),
+          f('item_code', '原生服务项编码', 'text', true),
+          f('item_group', '原生服务项分组', 'select', true),
           'duration',
           'authority',
           'source_reference',
@@ -749,7 +753,7 @@ export const screensA: AdminScreen[] = [
       ),
     ],
     actions: [cmd('提交字典审核', 'submit', '12-03-07', true), nav('查看收费映射', '/rehab/08/03')],
-    note: '同来源编码唯一；单位变更须说明新业务影响，不将诊断或治疗编码直接作为收费编码。',
+    note: '本地项目编码与原生名称分别保留。诊断、科室和治疗项目的原生名称是来源标识，改名须新建版本并保留旧映射。单位变更须核对引用，不将诊断或治疗编码直接作为收费编码。',
   },
   {
     id: '12-03-03',
@@ -895,7 +899,13 @@ export const screensA: AdminScreen[] = [
           c('status', '处理结果', true),
           c('reason', '问题说明'),
         ]),
-        form('逐行校验', ['system', 'batch_number', 'source_reference', 'rows']),
+        form('逐行校验', [
+          'system',
+          'batch_number',
+          'source_reference',
+          f('item_group', '原生服务项分组', 'select', true),
+          'rows',
+        ]),
       ),
     ],
     actions: [

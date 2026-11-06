@@ -36,6 +36,7 @@ def main():
     frappe.init(SITE);frappe.connect();frappe.set_user('Administrator')
     try:
         assert frappe.conf.db_name==SITE and frappe.conf.pause_scheduler and frappe.conf.mute_emails
+        frappe.reload_doc('rehab','doctype','rehab_acupoint',force=True)
         from frappe.installer import update_site_config
         update_site_config('rehab_admin_restore_targets',[SITE]);frappe.conf.rehab_admin_restore_targets=[SITE]
         from rehab import admin_api as A
@@ -46,7 +47,7 @@ def main():
         f=json.loads(fixture_path.read_text()) if fixture_path.exists() else dict(prefix=PREFIX,users={})
         assert f['prefix']==PREFIX
         cases={
-            'admin':('系统管理人员',['System Manager','Rehab Manager','Healthcare Administrator']),
+            'admin':('系统管理人员',['System Manager','Rehab System Administrator','Rehab Manager','Healthcare Administrator']),
             'reviewer':('独立管理审核员',['System Manager','Rehab Manager']),
             'doctor':('临床专业审核医师',['Rehab Clinical Reviewer','Rehab Physician','Rehab Manager']),
             'security':('独立安全复核员',['Rehab Security Reviewer','Rehab Manager']),
@@ -61,7 +62,13 @@ def main():
             if not frappe.db.exists('User',email):
                 assert all(frappe.db.exists('Role',role) for role in roles)
                 frappe.get_doc(dict(doctype='User',email=email,first_name='【演示】'+label,enabled=1,user_type='System User',send_welcome_email=0,roles=[dict(role=role) for role in roles])).insert(ignore_permissions=True)
-            else:assert frappe.db.get_value('User',email,'first_name')=='【演示】'+label
+            else:
+                assert frappe.db.get_value('User',email,'first_name')=='【演示】'+label
+                account=frappe.get_doc('User',email)
+                if key=='admin':account.set('roles',[r for r in account.roles if r.role!='Physician'])
+                for role in roles:
+                    if role not in {r.role for r in account.roles}:account.append('roles',dict(role=role))
+                account.save(ignore_permissions=True)
             from frappe.utils.password import update_password
             update_password(email,password,logout_all_sessions=True)
             f['users'][key]=dict(user=email,password=password,label='【演示】'+label)
@@ -89,6 +96,7 @@ def main():
             with patch.object(frappe,'request',request):value=upload(record['result']['module'],record['name'],record['version'],str(uuid.uuid4()))
             frappe.db.commit();return value
         user('admin')
+        assert 'Physician' not in frappe.get_roles() and frappe.has_permission('Healthcare Practitioner','create') and frappe.has_permission('Healthcare Practitioner','write');yes('technical identity maintenance does not grant a clinical physician role')
         for module in ('01','02','03','06','07'):
             assert isinstance(A.list_records(module)['rows'],list);yes('native management source '+module)
         partial=save('02','role_profile',{})
@@ -103,13 +111,15 @@ def main():
         amend=save('01','organization',{'target_doctype':'Medical Department','target_name':department,'label':PREFIX+'科室修订-'+nonce,'operation':'Update','expected_source_version':'stale','reason':'【演示】来源版本检查'})
         reject(lambda:act(amend,'apply_master'),'stale native source cannot be overwritten')
         amend=act(amend,'save',data={'expected_source_version':str(source.modified)})
-        amend=act(amend,'apply_master');assert frappe.db.get_value('Medical Department',department,'department')==PREFIX+'科室修订-'+nonce;yes('source-version checked master update preserves original identifier')
+        reject(lambda:act(amend,'apply_master'),'native identity rename cannot silently rewrite historical references')
+        assert frappe.db.get_value('Medical Department',department,'department')==department;yes('failed rename preserves native identity and label')
         onboarding=save('01','onboarding',dict(email='qa_v11_identity_'+nonce+'@example.invalid',full_name='【演示】身份核验人员'))
         onboarding=act(onboarding,'apply_master');account=onboarding['result']['result']['activation']['name']
         assert frappe.db.get_value('User',account,'enabled');yes('onboarding confirmation creates a real unprivileged account')
         practitioner=frappe.get_doc(dict(doctype='Healthcare Practitioner',first_name='【演示】V11身份-'+nonce,department=department));practitioner.insert();frappe.db.commit()
         binding=save('01','identity',dict(staff=practitioner.name,user=account,evidence_reference='QA-IDENTITY-'+nonce,expected_source_version=str(practitioner.modified)))
         binding=act(binding,'apply_master');assert frappe.db.get_value('Healthcare Practitioner',practitioner.name,'user_id')==account;yes('verified identity binds the actual native practitioner')
+        assert not {'Physician','Rehab Physician','Rehab Therapist','Rehab Clinical Reviewer'}&set(frappe.get_roles(account));yes('identity binding does not add clinical execution or signing roles')
         second=frappe.get_doc(dict(doctype='Healthcare Practitioner',first_name='【演示】V11冲突-'+nonce,department=department));second.insert();frappe.db.commit()
         conflict=save('01','identity',dict(staff=second.name,user=account,evidence_reference='QA-CONFLICT-'+nonce,expected_source_version=str(second.modified)))
         reject(lambda:act(conflict,'apply_master'),'one native account cannot bind two clinical identities')
@@ -117,6 +127,22 @@ def main():
         reject(lambda:act(conflict,'apply_master'),'guest account cannot become a clinical staff identity')
         ordinary=f['users']['ordinary']['user']
         baseline_roles=set(frappe.get_roles(ordinary))
+        profile=approved('02','role_profile',dict(role_name=PREFIX+'OWNER-'+nonce,matrix=[dict(doctype='Rehab Order',read=True,if_owner=True)],scope='【演示】仅业务说明，实际沿用原生范围',scope_mode='existing_native'))
+        user('admin');profile=act(profile,'activate');profile=act(profile,'assign',dict(user=ordinary,reason='【演示】原生本人记录权限'))
+        role_name=profile['result']['result']['activation']['name'];permission=frappe.get_all('Custom DocPerm',filters={'role':role_name},fields=['read','if_owner','submit','cancel','delete','share'])
+        assert len(permission)==1 and permission[0]['read'] and permission[0]['if_owner'] and not any(permission[0][key] for key in ('submit','cancel','delete','share')) and baseline_roles<=set(frappe.get_roles(ordinary));yes('native role publishes owner-scoped actions and preserves existing legal roles')
+        role_bad=save('02','role_profile',dict(role_name=PREFIX+'FAKE-SCOPE-'+nonce,matrix=[dict(doctype='Rehab Order',read=True)],scope='说明',sensitive_fields='【演示】未实现的脱敏范围',reviewer=f['users']['reviewer']['user']))
+        reject(lambda:act(role_bad,'submit'),'custom masking text cannot be approved as an effective native restriction')
+        profile=act(profile,'revoke',{'reason':'【演示】停用自定义角色，保留其他岗位'})
+        assert frappe.db.get_value('Role',role_name,'disabled') and baseline_roles<=set(frappe.get_roles(ordinary));yes('role revocation disables its source without removing other roles')
+        baseline_roles=set(frappe.get_roles(ordinary))
+        original_scope=dict(user=ordinary,allow='Medical Department',for_value=f['department'],applicable_for='Rehab Order',apply_to_all_doctypes=0)
+        existing_scope=frappe.db.get_value('User Permission',original_scope,'name')
+        permission=frappe.get_doc('User Permission',existing_scope) if existing_scope else frappe.get_doc(dict(doctype='User Permission',**original_scope)).insert();frappe.db.commit()
+        limited=approved('02','temporary_access',dict(staff=ordinary,purpose='【演示】明确科室临时范围',scope='【演示】仅指定原生科室范围',valid_from=str(add_to_date(now_datetime(),minutes=-1)),valid_to=str(add_to_date(now_datetime(),hours=1)),grant_scope=[dict(allow='Medical Department',for_value=department,applicable_for='Rehab Order')]))
+        user('admin');limited=act(limited,'activate');owned=limited['result']['result']['activation']['grants'][0]
+        assert owned['owned'] and frappe.db.exists('User Permission',owned['name']) and frappe.db.exists('User Permission',permission.name);yes('temporary access creates only a named source-owned native scope')
+        limited=act(limited,'revoke',{'reason':'【演示】撤权保留原生合法范围'});assert not frappe.db.exists('User Permission',owned['name']) and frappe.db.exists('User Permission',permission.name);yes('temporary scope revocation preserves prior independent permission')
         grant=approved('02','export_permission',dict(staff=ordinary,target_doctype='Rehab Order',output_actions=['print'],purpose='【演示】原有权限保留',valid_from=str(add_to_date(now_datetime(),minutes=-1)),valid_to=str(add_to_date(now_datetime(),hours=1))))
         user('admin');grant=act(grant,'activate');role=grant['result']['result']['activation']['role']
         assert role in frappe.get_roles(ordinary) and baseline_roles<=set(frappe.get_roles(ordinary));yes('output grant adds only the source-owned role')
@@ -131,13 +157,35 @@ def main():
         expire_current_session();assert frappe.db.get_value(RECORD,timed.name,'status')=='Revoked' and baseline_roles==set(frappe.get_roles(ordinary));yes('existing session expires only its owned output grant')
         user('admin')
         reject(lambda:A.command('01','organization','save',str(uuid.uuid4()),data={'title':'bad','company':{'like':'%'}}),'filter injection rejected')
-        dictionary=approved('03','dictionary',dict(target_doctype='Therapy Type',code=PREFIX+'PT-'+nonce,label='【演示】V11治疗字典',authority='Local',duration=20),reviewer='doctor')
+        therapy_label='【演示】V11治疗字典-'+nonce
+        item_group=frappe.db.get_value('Item Group',{'is_group':0},'name');assert item_group
+        dictionary=approved('03','dictionary',dict(target_doctype='Therapy Type',code=PREFIX+'PT-'+nonce,label=therapy_label,authority='Local',duration=20,item_code=PREFIX+'SERVICE-'+nonce,item_group=item_group),reviewer='doctor')
         user('admin');dictionary=act(dictionary,'activate');therapy=dictionary['result']['result']['activation']['name']
-        assert frappe.db.exists('Therapy Type',therapy);yes('professionally reviewed dictionary creates a real source')
+        assert therapy==therapy_label and frappe.db.get_value('Therapy Type',therapy,'therapy_type')==therapy_label;yes('professionally reviewed dictionary preserves native label and separate local code')
+        assert frappe.db.exists('Item',PREFIX+'SERVICE-'+nonce) and not frappe.db.get_value('Therapy Type',therapy,'is_billable') and not frappe.db.exists('Item Price',{'item_code':PREFIX+'SERVICE-'+nonce});yes('native service item is linked without enabling billing or zero-price placeholder')
+        duplicate=approved('03','dictionary',dict(target_doctype='Therapy Type',code=PREFIX+'PT-'+nonce,label=therapy_label+' duplicate',authority='Local',duration=20,item_code=PREFIX+'SERVICE-DUP-'+nonce,item_group=item_group),reviewer='doctor')
+        user('admin');reject(lambda:act(duplicate,'activate'),'duplicate local code cannot create another native dictionary source')
+        assert not frappe.db.exists('Item',PREFIX+'SERVICE-DUP-'+nonce);yes('failed duplicate does not leave a partial native service item')
         source=frappe.get_doc('Therapy Type',therapy)
-        change=save('03','dictionary',dict(target_doctype='Therapy Type',target_name=therapy,code=therapy,label='【演示】V11治疗字典',authority='Local',duration=25,operation='Update',reason='【演示】时长修订',expected_source_version=str(source.modified),reviewer=f['users']['doctor']['user'],impact_acknowledged=True))
+        change=save('03','dictionary',dict(target_doctype='Therapy Type',target_name=therapy,code=PREFIX+'PT-'+nonce,label=therapy_label,authority='Local',duration=25,operation='Update',reason='【演示】时长修订',expected_source_version=str(source.modified),reviewer=f['users']['doctor']['user'],impact_acknowledged=True))
         change=act(change,'resource_impact');change=act(change,'submit');user('doctor');change=act(change,'approve',{'reason':'【演示】核对无未来占用'});user('admin');change=act(change,'activate')
         assert frappe.db.get_value('Therapy Type',therapy,'default_duration')==25 and change['result']['result']['activation']['before']['default_duration']==20;yes('dictionary change preserves old source snapshot and verified impact')
+        qualification=approved('01','qualification',dict(staff=ordinary,department=f['department'],therapy_type=therapy,valid_from=str(add_to_date(now_datetime(),minutes=-1)),valid_to=str(add_to_date(now_datetime(),days=1)),evidence_reference='QA-QUALIFICATION-'+nonce),reviewer='doctor')
+        user('admin');qualification=act(qualification,'activate')
+        from rehab.admin_qualification import assert_current
+        assert_current(ordinary,f['company'],f['department'],therapy,now_datetime(),add_to_date(now_datetime(),hours=1));yes('approved qualification is read by the real treatment credential guard')
+        qualification=act(qualification,'revoke',{'reason':'【演示】核验撤销后不能继续排程'})
+        reject(lambda:assert_current(ordinary,f['company'],f['department'],therapy,now_datetime(),add_to_date(now_datetime(),hours=1)),'revoked qualification blocks the actual treatment credential guard')
+        acupoint=approved('03','dictionary',dict(target_doctype='Rehab Acupoint',code='QA-V11-'+nonce.upper(),label='【演示】V11专用核验词条-'+nonce,authority='Local',entry_kind='Meridian',source_reference='【演示】仅隔离QA自有合成词条，非临床词典或专业依据',source_version='QA-V11-'+nonce,location='【演示】隔离QA定位字段版本一'),reviewer='doctor')
+        user('admin');acupoint=act(acupoint,'activate');entry_name=acupoint['result']['result']['activation']['name']
+        assert acupoint['status']=='Pending Verification' and not frappe.db.get_value('Rehab Acupoint',entry_name,'enabled');yes('management approval leaves professional dictionary entry disabled and pending verification')
+        reject(lambda:act(acupoint,'acupoint_preview'),'technical administrator cannot impersonate a clinical dictionary reviewer')
+        user('doctor');acupoint=act(acupoint,'acupoint_preview');preview_digest=acupoint['result']['result']['acupoint_review']['digest']
+        user('admin');entry=frappe.get_doc('Rehab Acupoint',entry_name);entry.location='【演示】隔离QA定位字段版本二';entry.save();frappe.db.commit()
+        user('doctor');reject(lambda:act(acupoint,'acupoint_approve',dict(reason='【演示】核对过期预览',expected_digest=preview_digest,confirmed=True)),'changed professional location invalidates the reviewed source digest')
+        acupoint=act(acupoint,'acupoint_preview');preview_digest=acupoint['result']['result']['acupoint_review']['digest']
+        acupoint=act(acupoint,'acupoint_approve',dict(reason='【演示】隔离QA逐项核验合成来源及定位，禁止用于临床',expected_digest=preview_digest,confirmed=True))
+        assert acupoint['status']=='Active' and frappe.db.get_value('Rehab Acupoint',entry_name,'enabled') and frappe.db.get_value('Rehab Acupoint',entry_name,'reviewed_by')==f['users']['doctor']['user'];yes('actual independent clinical source verification activates only the reviewed dictionary version')
         check=approved('06','security_check',dict(scope='【演示】独立安全检查',responsible=f['users']['responsible']['user'],scheduled_on=today()),reviewer='security')
         user('responsible');check=act(check,'start');check=attach(check)
         check=act(check,'feedback',dict(reason='【演示】实际检查证据',evidence_reference='QA-SECURITY-'+nonce,report_date=today()))

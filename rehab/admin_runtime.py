@@ -6,11 +6,20 @@ from frappe.utils import get_datetime, now_datetime, getdate
 
 def rules(company,department,domain,at):
     if not frappe.db.exists('DocType','Rehab Admin Record'):return []
-    rows=frappe.get_all('Rehab Admin Record',filters={'kind':'rule','company':company,'status':'Active'},or_filters=[['department','=',department],['department','is','not set']],fields=['name','department','data_json','valid_from','valid_to','revision'],limit_page_length=101)
-    if len(rows)>100:frappe.throw('生效规则超过核对上限，请先核对规则系列。')
+    rows=frappe.get_all('Rehab Admin Record',filters={'kind':'rule','company':company,'status':['in',['Active','Revoked']]},or_filters=[['department','=',department],['department','is','not set']],fields=['name','department','data_json','result_json','status','valid_from','valid_to','revision','modified'],limit_page_length=501)
+    if len(rows)>500:frappe.throw('规则版本超过核对上限，请先核对规则系列。')
+    superseded=set()
+    for row in rows:
+        data=json.loads(row.data_json);link=json.loads(row.result_json or '{}').get('activation',{}).get('supersession') or {}
+        if data.get('domain')!=domain or link.get('domain')!=domain or link.get('company')!=company or (link.get('department') or '')!=(row.department or ''):continue
+        when=get_datetime(link.get('effective_from')) if link.get('effective_from') else None
+        if not when or get_datetime(at)<when:continue
+        if row.status=='Revoked' and get_datetime(row.modified)<when:continue
+        superseded.add(link.get('source_record'))
     result=[]
     for row in rows:
         data=json.loads(row.data_json)
+        if row.status!='Active' or row.name in superseded:continue
         if data.get('domain')!=domain or (row.department and row.department!=department):continue
         if row.valid_from and get_datetime(at)<get_datetime(row.valid_from):continue
         if row.valid_to and get_datetime(at)>get_datetime(row.valid_to):continue
@@ -34,7 +43,7 @@ def assert_schedule(order,start,end,exclude=None,lock=False):
 def schedule_defaults(company,department=None,at=None):
     """Defaults do not replace native treatment gates or limit user date filters."""
     active=rules(company,department,'排程',at or now_datetime())
-    active.sort(key=lambda item:(bool(item[0].department),int(item[0].revision or 0),item[0].name))
+    active.sort(key=lambda item:(bool(item[0].department),str(item[0].modified),item[0].name))
     result={}
     for record,cfg in active:
         for key in ('window_days','page_size'):

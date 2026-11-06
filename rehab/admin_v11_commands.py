@@ -55,6 +55,9 @@ def activate_source_change(record,data,actor):
     if dt not in allowed:frappe.throw('此主数据沿用对应专业来源维护入口。')
     if kind=='dictionary' and data.get('authority')!='Local':frappe.throw('外部权威字段必须由原系统同步，不能本地改写。')
     doc=native(dt,data['target_name'],data['expected_source_version'],True)
+    name_field=(doc.meta.autoname or '').removeprefix('field:') if (doc.meta.autoname or '').startswith('field:') else None
+    if operation=='Update' and name_field and name_field in {'department','diagnosis','therapy_type'} and data.get('label') and data['label']!=doc.get(name_field):
+        frappe.throw('此原生名称同时是历史标识，不能原地改名；请新建来源并保留原标识与引用。')
     if doc.get('company') and doc.company!=record.company:denied('来源与变更机构不一致。')
     before=plain(doc.as_dict());impact=None
     if kind=='dictionary' and dt in {'Therapy Type','Rehab Resource','Healthcare Service Unit'}:
@@ -197,7 +200,7 @@ def validate_action(doc,action,data,extra,actor):
         frappe.throw('发布和恢复须通过实际执行登记及独立验证入口，普通实施反馈不能代替部署或恢复。')
     if doc.kind=='security_issue' and action=='verify':
         checks=extra.get('checks')
-        if not isinstance(checks,list) or len(checks)!=4 or any(not isinstance(row,dict) or type(row.get('passed')) is not bool or not row.get('evidence') for row in checks):frappe.throw('须保存四项独立复测的实际结论和证据。')
+        if not complete_checks(checks,('access','output','expiry','revocation')):frappe.throw('存在未通过场景，请通过实际复测登记保留失败结果并退回整改。')
         current=result(doc)
         current['retest_checks']=plain(checks)
         current['retest_history']=(current.get('retest_history') or [])+[dict(actor=actor['user'],at=str(now_datetime()),checks=plain(checks))]
@@ -225,11 +228,13 @@ def handle(doc,action,data,extra,actor):
     if action in {'acupoint_preview','acupoint_approve'}:
         activation=current.get('activation') or {}
         if doc.kind!='dictionary' or data.get('target_doctype')!='Rehab Acupoint' or activation.get('doctype')!='Rehab Acupoint':frappe.throw('须先登记本次来源词条。')
+        if doc.status!='Pending Verification':frappe.throw('须先完成本版管理审核并登记为待专业核验。')
         source=native('Rehab Acupoint',activation['name'])
         if source.company!=doc.company or source.enabled:frappe.throw('词条范围不符或已完成核验，请重新读取原状态。')
         from rehab import acupoint_review
         if action=='acupoint_preview':current['acupoint_review']=acupoint_review.preview([source.name])
         else:
+            if actor['user']!=doc.reviewed_by or actor['user'] in {doc.created_by,doc.get('last_edited_by'),source.owner}:denied('须由本版指定且独立于登记人的实际临床审核人核验词条。')
             required(extra,'reason','expected_digest')
             checked=current.get('acupoint_review') or {}
             if checked.get('digest')!=extra['expected_digest']:frappe.throw('请先核对本次来源词条预览。')
@@ -323,6 +328,52 @@ def datasets(doc,actor):
             if doc.company and frappe.get_meta(dt).has_field('company'):filters['company']=doc.company
             for row in frappe.get_list(dt,filters=filters,fields=['name','modified'],page_length=101):
                 value['references'].append(dict(doctype=dt,name=row.name,modified=str(row.modified)))
+    activation=current.get('activation') or {}
+    value['qualification_evidence']=[dict(item=row.get('file_name') or row.get('name'),reference=row.get('sha256'),status='已登记，下载时再核验') for row in current.get('attachments') or []]
+    if data.get('evidence_reference'):
+        value['qualification_evidence'].append(dict(item='来源依据',reference=data['evidence_reference'],status=doc.status))
+    value['evidence']=[dict(**row,actor_name=frappe.db.get_value('User',row.get('uploaded_by'),'full_name') if row.get('uploaded_by') else '未记录',status='已登记') for row in current.get('attachments') or []]
+    value['grant_scope']=[dict(dimension=row.get('allow'),boundary=row.get('applicable_for'),requested=row.get('for_value')) for row in data.get('grant_scope') or [] if isinstance(row,dict)]
+    value['grant_records']=[dict(name=row.get('name') or row.get('reference') or '未新增范围行',scope=' / '.join(str(row.get('fields',{}).get(key) or '') for key in ('allow','for_value','applicable_for')),status='保留原范围' if row.get('already_allowed') or row.get('already_unrestricted') else doc.status) for row in activation.get('grants') or []]
+    if activation.get('role'):
+        value['grant_records'].append(dict(name=activation['role'],scope=activation.get('doctype'),status=doc.status))
+    value['grant_impact']=[dict(dimension=row.get('doctype')+' / '+row.get('action'),before='允许' if row.get('current_allowed') else '拒绝',after='核验期望：'+('允许' if row.get('expected') else '拒绝') if type(row.get('expected')) is bool else '未指定期望') for row in (current.get('permission_simulation') or {}).get('rows') or []]
+    value['field_scope']=[dict(field=row.get('field') or row.get('fieldname'),display=row.get('display') or row.get('sensitivity'),scope=row.get('scope')) for row in data.get('field_scope') or [] if isinstance(row,dict)]
+    if doc.kind=='role_profile':
+        value['field_scope']=[];value['output_matrix']=data.get('matrix') or []
+        value['role_boundaries']=[dict(dimension='数据范围',source='原生 User Permission 与康复逐次业务守卫',status='沿用既有范围；不把业务说明作为新增限制'),dict(dimension='敏感字段',source='DocField.permlevel / hidden 及既有专用业务接口',status='保留原生限制；未配置自定义脱敏'),dict(dimension='输出',source='同一 DocPerm 矩阵 print / export 与原生来源输出校验',status='独立动作核验；数据读取权不代替输出权')]
+        for dt in sorted({row.get('doctype') for row in data.get('matrix') or [] if isinstance(row,dict) and isinstance(row.get('doctype'),str)}):
+            if not dt.startswith('Rehab ') or dt.startswith('Rehab Admin ') or not frappe.db.exists('DocType',dt) or not frappe.has_permission(dt,'read'):continue
+            for field in frappe.get_meta(dt).fields:
+                if field.fieldtype in {'Section Break','Column Break','Tab Break','HTML','Button','Heading'}:continue
+                value['field_scope'].append(dict(field=dt+'.'+field.fieldname,display=field.label or field.fieldname,scope=('原生隐藏；' if field.hidden else '')+'字段权限级 '+str(field.permlevel or 0)+('；此角色不授予非0级字段权限' if field.permlevel else '；仍按岗位、本人范围和来源数据权限核验')))
+                if len(value['field_scope'])>=1000:break
+            if len(value['field_scope'])>=1000:break
+    value['tasks']=[dict(task=row.get('task'),responsible=data.get('staff'),scope=data.get('scope')) for row in data.get('tasks') or [] if isinstance(row,dict)]
+    impact=current.get('resource_impact') or {}
+    value['dictionary_impact']=[dict(object=row.get('name'),change=data.get('operation') or '待核对',effect=' / '.join(str(row.get(k) or '') for k in ('starts_at','ends_at','status')),history='保留原任务与执行历史') for row in impact.get('tasks') or []]
+    value['resource_impact']=[dict(object=row.get('name'),evaluation=row.get('status'),handling='先核对预约后通过原生门禁处理') for row in impact.get('tasks') or []]
+    value['references']=[dict(item=row['name'],source=row['doctype'],handling='保留来源引用，版本 '+row['modified']) for row in value['references']]
+    value['code_relations']=[dict(type=doc.kind,entry=data.get('target_name') or activation.get('name'),code=data.get('code') or data.get('external_code'))] if data.get('target_doctype') else []
+    if activation.get('item_code'):value['code_relations'].append(dict(type='原生服务项（未启用收费）',entry=activation.get('item'),code=activation['item_code']))
+    value['code_mappings']=[dict(system=data.get('system'),external_code=data.get('external_code'),object=data.get('target_doctype'),target_name=data.get('target_name'))] if doc.kind=='code_mapping' else []
+    value['preview']=[dict(**row,reason='；'.join(row.get('errors') or []),status='Valid' if row.get('valid') else 'Rejected') for row in current.get('preview') or []]
+    labels={'access':'访问范围','output':'输出权限','expiry':'到期撤权','revocation':'主动撤权','version':'实际版本','login':'登录入口','business':'业务恢复','evidence':'关联证据','new_business':'新增业务保留','database':'数据库','relationships':'关系完整性','attachments':'附件完整性','signatures':'签署证据'}
+    verification=current.get('execution_verification') or {}
+    value['execution_checks']=[dict(name=labels.get(row.get('key'),row.get('key')),evidence=row.get('evidence'),passed=row.get('passed')) for row in verification.get('checks') or []]
+    value['rollback_checks']=value['execution_checks'] if current.get('rollback_execution') else []
+    value['checks']=[dict(name=labels.get(row.get('key'),row.get('key') or row.get('name')),evidence=row.get('evidence'),passed=row.get('passed')) for row in current.get('retest_checks') or []]
+    value['failed_checks']=[dict(name=row['name'],evidence=row['evidence'],remediation='待责任人重新实施') for row in value['checks'] if row['passed'] is False]
+    value['release_approvals']=[dict(name={'business':'业务审批','it':'信息科审批'}.get(slot,slot),actor_name=frappe.db.get_value('User',row.get('actor'),'full_name') or '历史人员',evidence=row.get('reason'),status='已批准') for slot,row in (current.get('plan_approvals') or {}).items()]
+    value['receipts']=[dict(at=row.get('finished_at') or row.get('at'),actor_name=frappe.db.get_value('User',row.get('actor'),'full_name') or '历史人员',stage=stage,evidence_reference=row.get('evidence_reference'),status=row.get('outcome') or ('Passed' if row.get('passed') else 'Failed'),next_action='独立核验' if stage!='独立核验' else doc.status) for stage,row in [('实际执行登记',current.get('execution')),('实际回退登记',current.get('rollback_execution')),('独立核验',current.get('execution_verification'))] if row]
+    execution=current.get('execution') or {}
+    value['backup_inventory']=[dict(backup_reference=execution['backup_reference'],created_at=execution.get('backup_verified_at'),status='实际责任人登记，需独立核验')] if execution.get('backup_reference') else []
+    if data.get('staff') and doc.module_code=='01':
+        from rehab.admin_api import impact as staff_impact
+        value['impact']=staff_impact(data['staff'],doc.company)['tasks']
+        value['qualifications']=[dict(therapy_type=data.get('therapy_type'),scope=data.get('scope') or data.get('evidence_reference'),status=doc.status)] if doc.kind=='qualification' else []
+        value['staff_change_impact']=[dict(item=row['name'],before=row.get('status'),after='须先完成任务交接，原任务保持') for row in value['impact']]
+        value['staff_change_handoff']=[dict(object=row['name'],route='/rehab/04/04',result='待原生转派与本人接收') for row in value['impact']]
     return value
 
 def native_data(source,name,actor):
@@ -330,24 +381,42 @@ def native_data(source,name,actor):
     if source not in SOURCES:return {}
     dt=SOURCES[source][0];doc=native(dt,name)
     value=dict(source_version=str(doc.modified))
+    if dt=='Rehab Staff Shift':
+        value['qualifications']=[dict(therapy_type=doc.therapy_type,scope=doc.get('credential_reference') or '缺少原生资质依据',status='启用' if doc.enabled else '停用')]
+        value['qualification_evidence']=[dict(item='班次专业核验',reference=doc.get('credential_reference') or '未提供',status='已有核验人记录' if doc.get('verified_by') else '待核实')]
+        from rehab.admin_api import impact as staff_impact
+        value['impact']=[row for row in staff_impact(doc.therapist,doc.company)['tasks'] if row.get('therapy_type')==doc.therapy_type]
+    elif dt=='Role':
+        from rehab.admin_api import role_matrix
+        value['role_copy_sources']=[dict(dimension=row.get('parent'),source=doc.name,status='当前原生权限') for row in role_matrix(doc.name)['permissions']]
+    elif dt=='Rehab Acupoint':
+        value['acupoint_references']=[dict(item='权威来源与版本',reference=' / '.join(str(doc.get(key) or '') for key in ('source_reference','source_version')),responsible=frappe.db.get_value('User',doc.get('reviewed_by'),'full_name') if doc.get('reviewed_by') else '待专业核验')]
+        if doc.get('location'):value['acupoint_references'].append(dict(item='专业定位',reference=doc.location,responsible=frappe.db.get_value('User',doc.get('reviewed_by'),'full_name') if doc.get('reviewed_by') else '待专业核验'))
+    elif dt=='Rehab Resource':
+        value['resource_references']=[dict(resource=doc.resource_name,constraint=doc.resource_type,impact='启用' if doc.enabled else '停用')]
+        if doc.get('native_service_unit') and frappe.has_permission('Healthcare Service Unit','read',doc=doc.native_service_unit):
+            unit=native('Healthcare Service Unit',doc.native_service_unit)
+            value['resource_references'].append(dict(resource=unit.name,constraint='原生预约容量 '+str(unit.get('service_unit_capacity') or ''),impact='容量调整须重新核对预约'))
     if dt=='Healthcare Practitioner':
         user=doc.get('user_id');employee=doc.get('employee')
-        value['identity_checks']=[dict(kind='医疗人员',identifier=doc.name,matched=True)]
+        value['identity_checks']=[dict(item='医疗人员',source=doc.name,status='原生记录存在')]
         if user:
             account=native('User',user)
-            value['identity_checks'].append(dict(kind='院内账号',identifier=user,label=account.full_name,enabled=bool(account.enabled),matched=True))
+            value['identity_checks'].append(dict(item='院内账号',source=account.full_name,status='启用' if account.enabled else '停用'))
             duplicates=frappe.get_list('Healthcare Practitioner',filters={'user_id':user,'name':['!=',doc.name]},fields=['name','practitioner_name'],page_length=101)
-            value['identity_conflicts']=plain(duplicates)
+            value['identity_conflicts']=[dict(field='已有同账号人员',existing=row.practitioner_name,requested=doc.practitioner_name) for row in duplicates]
         if employee and frappe.has_permission('Employee','read',doc=employee):
-            staff=native('Employee',employee);value['identity_checks'].append(dict(kind='人事档案',identifier=staff.name,label=staff.employee_name,matched=True))
+            staff=native('Employee',employee);value['identity_checks'].append(dict(item='人事档案',source=staff.employee_name,status='已关联'))
         # Only authorized management records, never aggregate unrelated patients.
         from rehab.admin_api import project
-        records=frappe.get_all('Rehab Admin Record',filters={'module_code':'01','kind':['in',['qualification','identity','staff_change']]},fields=['name','data_json'],order_by='modified desc',limit_page_length=501)
+        identities=[item for item in (doc.name,user) if item]
+        records=frappe.db.sql("select name,data_json from `tabRehab Admin Record` where module_code='01' and kind in ('qualification','identity','staff_change') and JSON_UNQUOTE(JSON_EXTRACT(data_json,'$.staff')) in ("+','.join(['%s']*len(identities))+") order by modified desc limit 501",tuple(identities),as_dict=True)
         qualifications=[];corrections=[]
         for row in records:
             if json.loads(row.data_json or '{}').get('staff') not in {name for name in (doc.name,user) if name}:continue
             try:related=project(frappe.get_doc('Rehab Admin Record',row.name))
             except frappe.PermissionError:continue
-            (qualifications if related['kind']=='qualification' else corrections).append(related)
+            if related['kind']=='qualification':qualifications.append(dict(therapy_type=related['data'].get('therapy_type'),scope=related['data'].get('scope') or related['data'].get('evidence_reference'),status=related['status'],name=related['name']))
+            else:corrections.append(dict(step=related['title'],evidence=related['data'].get('evidence_reference') or related['data'].get('reason'),status=related['status']))
         value.update(qualifications=qualifications,identity_corrections=corrections,related_truncated=len(records)>500)
     return value

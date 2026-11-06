@@ -1024,7 +1024,14 @@ export const screensB: AdminScreen[] = [
         main: {
           title: '业务标识对照',
           type: 'form',
-          fields: ['system', 'business_type', 'mapping', 'authority', 'source_reference'],
+          fields: [
+            'system',
+            'business_type',
+            'mapping',
+            'authority',
+            'source_reference',
+            { key: 'test_cases', label: '实际映射样例与预期结果', type: 'json' },
+          ],
         },
         side: {
           title: '字段映射',
@@ -1271,6 +1278,8 @@ export const screensB: AdminScreen[] = [
   },
   {
     id: '12-05-06',
+    source: 'orders',
+    mode: 'native',
     title: 'CA 签名与档案回执联动',
     kind: 'archive',
     layout: 'detail',
@@ -1364,6 +1373,8 @@ export const screensB: AdminScreen[] = [
   },
   {
     id: '12-05-07',
+    source: 'clinical_records',
+    mode: 'native',
     title: 'LIS PACS 授权引用与来源',
     kind: 'reference',
     layout: 'detail',
@@ -1449,6 +1460,8 @@ export const screensB: AdminScreen[] = [
   },
   {
     id: '12-05-08',
+    source: 'alert_deliveries',
+    mode: 'native',
     title: '身份考勤与患者服务交换',
     kind: 'connection',
     layout: 'detail',
@@ -1622,7 +1635,14 @@ export const screensB: AdminScreen[] = [
         main: {
           title: '验证迁移',
           type: 'form',
-          fields: ['source_system', 'scope', 'mapping', 'isolated_target', 'rollback_plan'],
+          fields: [
+            'source_system',
+            'scope',
+            'mapping',
+            'isolated_target',
+            'rollback_plan',
+            { key: 'source_rows', label: '来源索引与分层关系', type: 'json' },
+          ],
         },
         side: {
           title: '迁移对象',
@@ -1892,14 +1912,14 @@ export const screensB: AdminScreen[] = [
       {
         key: 'changes',
         title: '关键操作',
-        mode: 'events',
+        mode: 'native',
+        source: 'admin_events',
       },
       {
         key: 'outputs',
         title: '受控输出',
-        mode: 'records',
-        kinds: ['export_request'],
-        dataset: 'output_audit',
+        mode: 'native',
+        source: 'audit_outputs',
       },
       {
         key: 'sessions',
@@ -2105,11 +2125,11 @@ export const screensB: AdminScreen[] = [
   },
   {
     id: '12-06-03',
+    source: 'audit_outputs',
+    mode: 'native',
     title: '数据导出与打印用途审计',
     kind: 'export_request',
-    layout: 'list',
-    mode: 'records',
-    kinds: ['export_request'],
+    layout: 'detail',
     views: [
       {
         key: 'outputs',

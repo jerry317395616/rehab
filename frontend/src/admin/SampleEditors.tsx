@@ -3,6 +3,95 @@ import { Alert, Button, Card, Empty, Input, InputNumber, Select, Space, Table } 
 import { useEffect, useRef, useState } from 'react';
 import type { Row } from '../services/types';
 
+export function DictionaryImportRows({
+  value,
+  onChange,
+  disabled,
+}: {
+  value?: Row[];
+  onChange?: (rows: Row[]) => void;
+  disabled: boolean;
+}) {
+  const rows = Array.isArray(value) ? value : [];
+  const keys: [string, string][] = [
+    ['system', '来源系统'],
+    ['code', '本地项目编码'],
+    ['label', '原生项目名称'],
+    ['item_code', '原生服务项新编码'],
+    ['duration', '治疗时长（分钟）'],
+  ];
+  const change = (index: number, key: string, next: any) =>
+    onChange?.(rows.map((row, i) => (i === index ? { ...row, [key]: next } : row)));
+  return (
+    <Space direction="vertical" style={{ width: '100%' }}>
+      <Table<Row>
+        size="small"
+        rowKey={(_, index) => String(index)}
+        pagination={false}
+        dataSource={rows}
+        scroll={{ x: 'max-content' }}
+        columns={[
+          ...keys.map(([key, title]) => ({
+            key,
+            title,
+            dataIndex: key,
+            width: 180,
+            render: (current: any, _row: Row, index: number) =>
+              key === 'duration' ? (
+                <InputNumber
+                  aria-label={`${title} ${index + 1}`}
+                  min={1}
+                  disabled={disabled}
+                  value={current}
+                  onChange={(next) => change(index, key, next)}
+                />
+              ) : (
+                <Input
+                  aria-label={`${title} ${index + 1}`}
+                  disabled={disabled}
+                  value={current}
+                  maxLength={140}
+                  onChange={(event) => change(index, key, event.target.value)}
+                />
+              ),
+          })),
+          ...(!disabled
+            ? [
+                {
+                  key: 'remove',
+                  title: '操作',
+                  render: (_value: any, _row: Row, index: number) => (
+                    <Button
+                      danger
+                      type="text"
+                      aria-label={`移除第${index + 1}行`}
+                      icon={<DeleteOutlined />}
+                      onClick={() => onChange?.(rows.filter((_, i) => i !== index))}
+                    />
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
+      {!disabled && (
+        <Button
+          icon={<PlusOutlined />}
+          disabled={rows.length >= 200}
+          onClick={() => onChange?.([...rows, {}])}
+        >
+          添加来源条目
+        </Button>
+      )}
+      <Alert
+        showIcon
+        type="info"
+        message="项目编码与原生服务项编码独立保留。预览只核对实际输入，生效后创建原生服务项目；本入口不设置收费价格或 HIS 收费映射。"
+      />
+    </Space>
+  );
+}
+
 function SampleValue({
   value,
   onChange,
@@ -194,7 +283,7 @@ export function MigrationSourceRows({
   disabled: boolean;
 }) {
   const rows = Array.isArray(value) ? value : [];
-  const fields = [
+  const fields: [string, string][] = [
     ['source_id', '来源记录标识'],
     ['patient_id', '患者主索引'],
     ['encounter_id', '就诊标识'],
