@@ -215,6 +215,11 @@ def read(name, kind=None, lock=False):
             if visit.company != doc.company:
                 denied()
     organization(doc.company, doc.department)
+    if doc.kind == 'TCMObservation':
+        vital = value(doc).get('observation', {}).get('vital')
+        if vital:
+            from rehab.specialty_v14_clinical import vital_reference
+            vital_reference(doc, vital['name'])
     if doc.kind == 'ClinicalReport' and doc.menu_code == '04':
         for row in value(doc).get('dimensions', []):
             source, _, context = clinical_source('Rehab Assessment Task', row['task'], doc.episode or '')

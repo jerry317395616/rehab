@@ -325,7 +325,7 @@ function Workspace() {
       if (plan.command === 'tcm_observe') {
         base.record_modified = find('TCMObservation')?.modified;
         base.observation = { occurred_at: values.observed_at, node: values['观察节点'], reaction: values.reaction,
-          handling: values['处理记录'], assessment: values.assessment };
+          handling: values['处理记录'], assessment: values.assessment, pain_state: values.pain_state, vital: values.vital };
       }
       if (plan.command === 'tcm_evaluate') {
         const course = list(task.tcm_courses).find((entry) => entry.course.name === values.course);
@@ -375,10 +375,18 @@ function Workspace() {
   if (!boot || !allowed) return <Result status="403" title="当前账号没有此专科入口" />;
   if (!page) return <Result status="404" title="此专科界面不存在" extra={<Button onClick={() => showView('01')}>返回任务清单</Button>} />;
   if (page.mode === 'vrpatient') return <Result title="患者准备终端" extra={<Button onClick={() => showView('04')}>返回场景准备</Button>} />;
-  const formOptions = optionsFor(options, task, details);
+  const formOptions = {
+    ...optionsFor(options, task, details),
+    '观察节点': ['治疗中', '治疗后'].map((name) => ({ value: name, label: name })),
+    pain_state: [{ value: 'Observed', label: '已评估' }, { value: 'Pending', label: '未评估' },
+      { value: 'Unable', label: '无法评估' }],
+    vital: list(task.tcm_vitals).map((item) => ({ value: item.name,
+      label: `${item.measured_at} · ${item.name} · 原记录人 ${item.owner}` })),
+  };
   const existingFields = new Set(page.fields.map((field) => fieldKey(field.label)));
-  const prototypeFields = formKey === '0602' ? page.fields.filter((field) => field.label !== '研究期限')
-    .map((field) => field.label === '项目负责人' ? { ...field, type: 'readonly' } : field) : page.fields;
+  const prototypeFields = page.fields.filter((field) => formKey !== '0602' || field.label !== '研究期限')
+    .map((field) => formKey === '0602' && field.label === '项目负责人' ? { ...field, type: 'readonly' }
+      : formKey === '0107' && field.label === '体征引用' ? { ...field, type: 'select' } : field);
   const fields = [...prototypeFields, ...Object.entries(additional[formKey] || {})
     .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: name, key, type }))];
   const reportRows = list(record.content?.dimensions || record.content?.statistics || record.content?.rounds || record.content?.output);
@@ -389,7 +397,11 @@ function Workspace() {
     ...list(details.dimensions), ...list(details.segments), ...list(details.children),
     ...(taskId ? list(task.records) : []), ...(!tableMode && record.name ? [record] : []),
   ];
-  const grid = sectionRows(page, { rows: modelRows });
+  const observation = formKey === '0107' ? find('TCMObservation')?.content?.observation : undefined;
+  const grid = observation?.vital ? [{
+    name: observation.vital.name, cells: [observation.node, observation.vital.name,
+      observation.vital.measured_at, observation.vital.phase],
+  }] : sectionRows(page, { rows: modelRows });
   const tcmCourse = record.content?.course || record.content?.evaluation?.evaluation?.care_course;
   const tcmCourses = list(task.tcm_courses).filter((entry) => !tcmCourse || entry.course.name === tcmCourse);
   const tcmComparison = formKey === '0110' ? (record.content?.nodes || tcmCourses

@@ -148,13 +148,46 @@ def tcm_record(data, request):
                       data, '中医专项记录', 'Recorded' if data.get('finalize') else 'Draft')
 
 
+def vital_context(scope):
+    kind, name = scope.get('encounter_key').split(':', 1)
+    field = 'inpatient_record' if kind == 'ip' else 'encounter'
+    return {'patient': scope.get('patient'), 'company': scope.get('company'), field: name, 'docstatus': 1}
+
+
+def vital_reference(scope, name):
+    from rehab.protocol_permissions import fields_allowed
+    from rehab.screening_vital_rules import measurement_time
+    criteria = vital_context(scope)
+    if not fields_allowed('Vital Signs', set(criteria).difference({'docstatus'}) | {'signs_date', 'signs_time', 'owner'}):
+        store.denied('当前岗位缺少原生命体征的读取权限。')
+    if not frappe.db.exists('Vital Signs', dict(criteria, name=name)):
+        store.denied('体征须明确关联本次就诊。')
+    doc = frappe.get_doc('Vital Signs', name)
+    doc.check_permission('read')
+    at = measurement_time(doc.signs_date, doc.signs_time)
+    if not at or at > now_datetime():
+        return None
+    return dict(name=doc.name, measured_at=str(at), owner=doc.owner, source_modified=str(doc.modified))
+
+
+def vital_choices(scope):
+    names = store.patient.quietly(lambda: frappe.get_list('Vital Signs', filters=vital_context(scope),
+        pluck='name', order_by='signs_date desc,signs_time desc,name', limit_page_length=50), [])
+    result = []
+    for name in names:
+        vital = store.patient.quietly(lambda: vital_reference(scope, name))
+        if vital:
+            result.append(vital)
+    return result
+
+
 def tcm_observation(data, request):
     task, order, scope, _ = source(data, '01', True, True)
     from rehab import execution_api as execution
     _, _, run = execution._read(task.name, True)
     if not run:
         frappe.throw('请先核对原治疗执行。')
-    content = obj(data.get('observation'), {'occurred_at', 'node', 'reaction', 'handling', 'assessment'},
+    content = obj(data.get('observation'), {'occurred_at', 'node', 'reaction', 'handling', 'assessment', 'pain_state', 'vital'},
                   {'occurred_at', 'node', 'reaction'})
     actual = when(content['occurred_at'], '实际观察时间')
     if not run.actual_start or not get_datetime(run.actual_start) <= get_datetime(actual) <= now_datetime():
@@ -162,6 +195,17 @@ def tcm_observation(data, request):
     observation = dict(time=actual, node=note(content['node'], '观察节点', limit=80),
                        reaction=note(content['reaction'], '患者反馈'),
                        handling=note(content.get('handling'), required=False))
+    if content.get('pain_state'):
+        observation['pain_state'] = choose(content['pain_state'], {'Observed', 'Pending', 'Unable'}, '疼痛评估状态')
+    if content.get('vital'):
+        ref = vital_reference(scope, store.patient.ident(content['vital'], '原体征'))
+        if not ref:
+            frappe.throw('所选体征缺少可核验的原测量时间。')
+        measured = get_datetime(ref['measured_at'])
+        if measured > get_datetime(actual):
+            frappe.throw('原体征测量时间晚于本次观察。')
+        ref['phase'] = '治疗前参考' if measured < get_datetime(run.actual_start) else '本次实际引用'
+        observation['vital'] = ref
     if content.get('assessment'):
         observation['assessment'] = store.clinical.evidence(dict(doctype=ASSESSMENT, name=content['assessment']),
                                                             task.patient, scope['encounter_key'], True)
@@ -207,11 +251,17 @@ def interrupt(data, request):
     _, _, run = execution_api._read(task.name, True)
     if not run:
         frappe.throw('当前任务没有实际执行。')
+    occurred = when(data['occurred_at'], '实际中断时间') if data.get('occurred_at') else ''
+    if occurred and run.actual_end and get_datetime(occurred) != get_datetime(run.actual_end):
+        frappe.throw('实际中断时间须与原执行的已保存时间一致。')
     result = interruption_api.register(task.name, str(run.modified), data.get('receiver'),
                                        note(data.get('reason')), note(data.get('handling'), '实际处置'),
                                        request, amount=data.get('amount'), unit=data.get('unit'),
-                                       result=data.get('result'), reaction=data.get('reaction'))
-    return record_for('InterruptionLink', menu, task, scope, dict(handoff=store.patient.serial(result)), data,
+                                       result=data.get('result'), reaction=data.get('reaction'),
+                                       time_mode='Recorded' if occurred else 'Now', actual_end=occurred,
+                                       entry_reason=data.get('entry_reason') or '')
+    return record_for('InterruptionLink', menu, task, scope, dict(handoff=store.patient.serial(result),
+                      event=note(data.get('event'), '事件类别', required=False, limit=80)), data,
                       '原执行中断及交接', 'Recorded')
 
 

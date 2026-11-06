@@ -189,6 +189,8 @@ def task_detail(menu, task, doctype=clinical.TREATMENT, episode='', view=''):
     if menu == '01':
         from rehab.care_workbench_api import get_workspace
         result['tcm'] = get_workspace(task)
+        if view == '07':
+            result['tcm_vitals'] = clinical.vital_choices(scope)
         if view in ('09', '10'):
             from rehab.course_api import get_comparison, get_context, get_evaluation
             courses = get_context(order.name)['courses']

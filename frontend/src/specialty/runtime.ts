@@ -31,7 +31,7 @@ export function optionsFor(options: Row, task: Row, detail: Row) {
 type Fields = Record<string, [string, string]>;
 export const additional: Record<string, Fields> = {
   '0107': { reaction: ['患者主诉', 'textarea'] },
-  '0108': { reason: ['中断原因', 'textarea'] },
+  '0108': { reason: ['中断原因', 'textarea'], entry_reason: ['实际发生时间补录依据', 'text'] },
   '0202': { device: ['设备协议', 'select'], mode: ['采集模式', 'select'], method: ['已审核方法', 'select'] },
   '0204': { result: ['本次训练模式引用与说明', 'textarea'] },
   '0207': { conclusion: ['执行核对意见', 'textarea'] },

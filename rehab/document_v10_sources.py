@@ -194,6 +194,9 @@ def _source_options(patient,encounter,episode=''):
     if len(order_names)>500:frappe.throw('本次就诊医嘱来源过多，请按原始业务编号定位。')
     for dt in TYPES-{'Rehab Treatment Execution'}:
         criteria={'patient':patient}
+        if dt=='Rehab Specialty Record':
+            if not frappe.db.table_exists(dt):continue
+            criteria.update(kind='ClinicalReport',encounter_key=encounter)
         if dt=='Rehab Clinical Workspace':criteria['kind']=['in',['Summary','ReportChange']]
         if dt==S.RECORD:criteria['kind']=['in',['Communication','Consent']]
         if dt in ('Rehab Assessment Task','Rehab Order') and visit_field:criteria[visit_field]=encounter[3:]

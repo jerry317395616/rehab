@@ -60,6 +60,7 @@ export const inputKeys: Record<string, string> = {
   '提示方式': 'cue', '帮助程度': 'assistance', '目标与下次侧重点': 'next',
   '活动模板': 'method', '训练模式': 'method', '训练侧别': 'cue',
   '观察时间': 'observed_at', '事件时间': 'occurred_at', '发生时间': 'occurred_at',
+  '疼痛评估状态': 'pain_state', '体征引用': 'vital',
   '撤回时间': 'occurred_at', '事件类型': 'event', '事件类别': 'event', '备注说明': 'note',
   '患者描述': 'reaction', '已实施措施': 'handling', '通知对象': 'receiver',
   '原因与安排': 'arrangement', '原因为何': 'reason', '处理说明': 'reason', '说明': 'note',

@@ -170,7 +170,7 @@ def signature_prepare(data, request):
     result = command('document_freeze', request, dict(
         source=dict(doctype=doc.doctype, name=doc.name), episode=doc.episode or '',
         expected_digest=source['digest']))
-    return store.create('SignatureLink', doc.menu_code, '报告签署关联', dict(document=result['result']['name']),
+    return store.create('SignatureLink', doc.menu_code, '报告签署关联', dict(document=result['name']),
                         status='Recorded', parent_key=doc.name,
                         **{key: doc.get(key) for key in ('company', 'department', 'patient', 'encounter_key',
                                                        'episode', 'source_doctype', 'source_name')})
@@ -188,7 +188,7 @@ def execution_signature_prepare(data, request):
         source=dict(doctype=task.doctype, name=task.name), episode=scope['episode'],
         expected_digest=document['digest']))
     return store.create('SignatureLink', menu, '原治疗执行签署关联',
-                        dict(document=result['result']['name']), status='Recorded', **scope)
+                        dict(document=result['name']), status='Recorded', **scope)
 
 
 def compatible(current, prior):
