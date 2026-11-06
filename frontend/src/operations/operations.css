@@ -1,43 +1,178 @@
-.rehab-v13 .app-header { height: 51px; padding: 0 16px; }
-.rehab-v13 .app-brand { font-size: 18px; }
-.rehab-v13 .brand-cross { height: 29px; width: 29px; font-size: 20px; }
-.rehab-v13 .ant-pro-layout .ant-layout-sider { top: 51px !important; height: calc(100vh - 51px) !important; }
-.rehab-v13 .ant-pro-page-container-warp-page-header { padding: 10px 18px 12px; }
-.rehab-v13 .v13-shell-title.ant-typography { margin: 0; font-size: 21px; }
-.rehab-v13 .ant-pro-page-container-children-container { padding: 12px 16px !important; }
-.v13-workspace { padding-bottom: 64px; min-width: 0; display: flex; flex-direction: column; }
-.v13-view { display: contents; }
-.v13-title { order: -2; }
-.v13-global-filter { order: -1; }
-.v13-workspace .ant-card { margin-bottom: 12px; box-shadow: none; border-color: #e9edf3; }
-.v13-workspace .ant-card-head { min-height: 43px; }
-.v13-workspace .ant-alert { margin-bottom: 12px; }
-.v13-filter { background: #fff; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 12px; margin-bottom: 12px; }
-.v13-filter > .ant-input-affix-wrapper { max-width: 255px; }
-.v13-filter > .ant-select { min-width: 155px; max-width: 290px; }
-.v13-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
-.v13-title h4.ant-typography { margin: 0; }
-.v13-two { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.v13-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: 12px; }
-.v13-stats .ant-statistic-content { font-size: 21px; font-weight: 600; }
-.v13-facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin: 0; }
-.v13-facts dt { color: #718296; font-size: 12px; margin-bottom: 3px; }
-.v13-facts dd { margin: 0; overflow-wrap: anywhere; }
-.v13-actions { position: fixed; z-index: 20; bottom: 0; left: 171px; right: 0; background: #fff;
-  border-top: 1px solid #dfe7ef; padding: 10px 17px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.ant-pro-sider-collapsed ~ .ant-layout .v13-actions { left: 64px; }
-[data-v13-sidebar="collapsed"] .v13-actions { left: 64px; }
-.v13-editor-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.v13-editor-row > .ant-form-item { flex: 1 1 130px; }
-.v13-list-field { margin-bottom: 20px; }
-.v13-bar { display: grid; grid-template-columns: minmax(70px,1fr) 3fr; gap: 10px; margin: 8px 0; align-items: center; }
-.v13-trend { display:block; width:100%; max-height:240px; }
-.v13-workspace .ant-table-wrapper { overflow: auto; }
+.rehab-v13 .app-header {
+  height: 51px;
+  padding: 0 16px;
+}
+.rehab-v13 .app-brand {
+  font-size: 18px;
+}
+.rehab-v13 .brand-cross {
+  height: 29px;
+  width: 29px;
+  font-size: 20px;
+}
+.rehab-v13 .ant-pro-layout .ant-layout-sider {
+  top: 51px !important;
+  height: calc(100vh - 51px) !important;
+}
+.rehab-v13 .ant-pro-page-container-warp-page-header {
+  padding: 10px 18px 12px;
+}
+.rehab-v13 .v13-shell-title.ant-typography {
+  margin: 0;
+  font-size: 21px;
+}
+.rehab-v13 .ant-pro-page-container-children-container {
+  padding: 12px 16px !important;
+}
+.v13-workspace {
+  padding-bottom: 64px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.v13-view {
+  display: contents;
+}
+.v13-title {
+  order: -2;
+}
+.v13-global-filter {
+  order: -1;
+}
+.v13-workspace .ant-card {
+  margin-bottom: 12px;
+  box-shadow: none;
+  border-color: #e9edf3;
+}
+.v13-workspace .ant-card-head {
+  min-height: 43px;
+}
+.v13-workspace .ant-alert {
+  margin-bottom: 12px;
+}
+.v13-filter {
+  background: #fff;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.v13-filter > .ant-input-affix-wrapper {
+  max-width: 255px;
+}
+.v13-filter > .ant-select {
+  min-width: 155px;
+  max-width: 290px;
+}
+.v13-title {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+.v13-title h4.ant-typography {
+  margin: 0;
+}
+.v13-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.v13-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
+}
+.v13-stats .ant-statistic-content {
+  font-size: 21px;
+  font-weight: 600;
+}
+.v13-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+}
+.v13-facts dt {
+  color: #718296;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.v13-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.v13-actions {
+  position: fixed;
+  z-index: 20;
+  bottom: 0;
+  left: 171px;
+  right: 0;
+  background: #fff;
+  border-top: 1px solid #dfe7ef;
+  padding: 10px 17px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ant-pro-sider-collapsed ~ .ant-layout .v13-actions {
+  left: 64px;
+}
+[data-v13-sidebar="collapsed"] .v13-actions {
+  left: 64px;
+}
+.v13-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.v13-editor-row > .ant-form-item {
+  flex: 1 1 130px;
+}
+.v13-list-field {
+  margin-bottom: 20px;
+}
+.v13-bar {
+  display: grid;
+  grid-template-columns: minmax(70px, 1fr) 3fr;
+  gap: 10px;
+  margin: 8px 0;
+  align-items: center;
+}
+.v13-trend {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+}
+.v13-workspace .ant-table-wrapper {
+  overflow: auto;
+}
 @media (max-width: 767px) {
-  .v13-two, .v13-facts { grid-template-columns: minmax(0,1fr); }
-  .v13-filter > * { max-width: 100%; }
-  .v13-actions { left: 0; padding: 8px 12px; justify-content: flex-end; }
-  [data-v13-sidebar="collapsed"] .v13-actions { left: 0; }
-  .v13-actions > .ant-typography { display: none; }
-  .v13-workspace { padding-bottom: 110px; }
+  .v13-two,
+  .v13-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v13-filter > * {
+    max-width: 100%;
+  }
+  .v13-actions {
+    left: 0;
+    padding: 8px 12px;
+    justify-content: flex-end;
+  }
+  [data-v13-sidebar="collapsed"] .v13-actions {
+    left: 0;
+  }
+  .v13-actions > .ant-typography {
+    display: none;
+  }
+  .v13-workspace {
+    padding-bottom: 110px;
+  }
 }

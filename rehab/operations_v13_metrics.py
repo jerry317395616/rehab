@@ -176,8 +176,12 @@ def snapshot_body(company, department, args, category='patient'):
     start, end = period(args)
     runs = actual(company, department, start, end)
     finance = certified_finance(company, department, args, start, end) if category == 'finance' else None
-    return dict(start=start, end=end, category=category, rows=runs, metrics=summarize(runs),
+    body = dict(start=start, end=end, category=category, rows=runs, metrics=summarize(runs),
                 finance=finance, cutoff=str(now_datetime()), definition='V13-实际执行-1')
+    if category == 'equipment':
+        from rehab.operations_v13_capacity import device_efficiency
+        body['equipment']=device_efficiency(company,department,start,end)['rows']
+    return body
 
 
 def authorized_content(doc):
@@ -188,6 +192,10 @@ def authorized_content(doc):
             S.deny('冻结明细的患者或科室已变更，请重新核对授权。')
     if content.get('execution'):
         execution(content['execution'])
+    for equipment in content.get('equipment',[]):
+        item = S.native('Rehab Resource',equipment['name'],('company','department'))
+        if item.company != doc.company or doc.department and item.department != doc.department:
+            S.deny('原设备授权范围已变化。')
     if content.get('finance'):
         from rehab.billing_v11_store import read
         if content['finance'].get('reconciliation'):

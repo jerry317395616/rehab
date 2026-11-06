@@ -17,7 +17,7 @@ RECEIPT = 'Rehab Operations Workspace Request'
 
 SECTIONS = {
     '09/01': ('Overview', 'Snapshot', 'MetricPolicy', 'Screen'),
-    '09/02': ('Allocation', 'PeriodClose', 'AttendanceIssue'),
+    '09/02': ('Allocation', 'PeriodClose', 'AttendanceIssue','Output'),
     '09/03': ('Report', 'Output'),
     '09/04': ('ServiceAcceptance',),
     '10/01': ('Intake', 'Retirement'),

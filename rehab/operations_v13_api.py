@@ -163,12 +163,8 @@ def assert_resource_scope(resource, company, department):
 
 
 def efficiency(company, department, args):
-    from rehab.analytics_api import get_report
-    start, end = M.period(args, 62)
-    if not department and frappe.db.exists('User Permission', {'user': frappe.session.user, 'allow': 'Medical Department'}):
-        S.deny('请选择明确的授权科室。')
-    result = get_report(company, start, end, ['equipment'], {'department': department} if department else {})
-    return result
+    from rehab.operations_v13_capacity import device_efficiency
+    return device_efficiency(company,department,*M.period(args,62))
 
 
 def register_acceptance(company, department, args):
@@ -239,19 +235,25 @@ def request_output(args):
     mode = args.get('mode')
     if mode not in ('csv','pdf','print') or args.get('confirmed') is not True:
         frappe.throw('请核对输出格式、范围和用途后确认。')
-    M.authorized_content(doc)
+    body = M.authorized_content(doc)
     permission = 'Rehab Report Printer' if mode == 'print' else 'Rehab Report Exporter'
     if not S.can(permission):
         S.deny('当前岗位缺少原始执行的报表输出权限。')
+    include_detail = args.get('include_detail') is True
+    if include_detail:
+        authorize_output_details(body)
     out = S.create('Output', doc.title+' 输出', doc.company, doc.department, 'Ready',
                    dict(report=doc.name, source_section=source, source_digest=doc.content_digest, mode=mode, reason=purpose,
-                        column_set='summary'), S.RECORD, doc.name)
+                        column_set='summary_and_detail' if include_detail else 'summary'), S.RECORD, doc.name)
     return dict(S.public(out, body=False), url='/api/method/rehab.operations_v13_api.download?'+urlencode({'name':out.name}))
 
 
 @frappe.whitelist()
 def download(name):
-    out = S.read('09/03', name, 'Output')
+    identity = frappe.get_doc(S.RECORD, S.text(name,'输出编号',140))
+    if identity.kind != 'Output' or identity.author != frappe.session.user:
+        S.deny('当前账号没有原输出权限。')
+    out = S.read(S.value(identity)['source_section'], name, 'Output')
     if frappe.session.user != out.author or get_datetime(out.creation) + M.timedelta(hours=24) <= now_datetime():
         S.deny('输出须由原申请人在 24 小时内使用。')
     data = S.value(out)
@@ -262,6 +264,9 @@ def download(name):
     if data['source_digest'] != source.content_digest:
         frappe.throw('报表版本摘要已变化，须重新申请。')
     content = M.authorized_content(source)
+    show_detail = data['column_set']=='summary_and_detail'
+    if show_detail:
+        authorize_output_details(content)
     selected = content.get('parameters',{}).get('columns') or M.REPORT_COLUMNS
     cells = [[item['metric'], item['unit'], str(content.get('metrics', {}).get(key, '—'))]
              for item, key in zip(M.DEFINITIONS, M.REPORT_COLUMNS) if key in selected]
@@ -269,19 +274,35 @@ def download(name):
     for item in finance.get('totals', []):
         cells.append(['已入账净额', item['currency'], item['net']])
     columns = ['指标', '单位', '结果']
+    details = []
+    if show_detail:
+        details = [['原执行','患者编号','就诊','疗程','项目','实际执行人','完成时间']]
+        details += [[str(row.get(k) or '') for k in ('name','patient','encounter','episode','project','actor','end')]
+                    for row in content['rows']]
     if data['mode'] == 'csv':
         stream = StringIO()
-        csv.writer(stream).writerows([columns,*cells])
+        safe_details = [["'"+cell if cell.lstrip().startswith(('=','+','-','@')) else cell for cell in row]
+                        for row in details]
+        csv.writer(stream).writerows([columns,*cells,*([[]]+safe_details if safe_details else [])])
         mime, filecontent, ext = 'text/csv', ('\ufeff'+stream.getvalue()).encode('utf-8'), 'csv'
     else:
         from frappe.utils.pdf import get_pdf
-        rows = ''.join('<tr>'+''.join('<td>'+escape(cell)+'</td>' for cell in row)+'</tr>' for row in [columns,*cells])
+        rows = ''.join('<tr>'+''.join('<td>'+escape(cell)+'</td>' for cell in row)+'</tr>' for row in [columns,*cells,*details])
         html = f'<meta charset="utf-8"><h1>{escape(source.title)}</h1><p>{escape(source.name)}</p><table>{rows}</table>'
         mime, filecontent, ext = ('text/html',html.encode('utf-8'),'html') if data['mode']=='print' else ('application/pdf',get_pdf(html),'pdf')
     S.event(out, '打印输出' if data['mode']=='print' else '下载报表', data['reason'])
     frappe.db.commit()
     frappe.local.response.update(type='download', filename=f'v13-{source.name}.{ext}', content_type=mime,
                                  filecontent=filecontent, display_content_as='inline' if ext=='html' else 'attachment')
+
+
+def authorize_output_details(content):
+    if not S.can('Rehab Report Detail Exporter'):
+        S.deny('输出患者明细须具有独立的明细导出权限。')
+    for patient in {row['patient'] for row in content.get('rows',[])}:
+        person = S.native('Patient',patient,('name',))
+        if not frappe.has_permission('Patient','export',doc=person):
+            S.deny('现有患者明细导出权限不覆盖此快照。')
 
 
 COMMANDS = {
@@ -350,7 +371,7 @@ def command(section, action, request_id, company, department='', data=None):
 
     def authorize(result):
         if result.get('kind') == 'Output':
-            doc = S.read('09/03', result['name'], 'Output')
+            doc = S.read(section, result['name'], 'Output')
         elif result.get('kind') and result.get('name'):
             doc = S.read(section, result['name'])
         else:
