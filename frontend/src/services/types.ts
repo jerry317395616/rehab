@@ -14,6 +14,7 @@ export type Bootstrap = {
     create_kinds: string[];
     patient_modules?: string[];
     clinical_modules?: string[];
+    treatment_modules?: string[];
   };
   environment: string;
   version: string;

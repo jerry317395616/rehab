@@ -10,6 +10,10 @@ import {
   SwapOutlined,
   TeamOutlined,
   ToolOutlined,
+  CalendarOutlined,
+  CheckCircleOutlined,
+  MedicineBoxOutlined,
+  FileSearchOutlined,
 } from '@ant-design/icons';
 import type { Bootstrap } from '../services/types';
 import admin from '../spec/catalog.json';
@@ -28,6 +32,14 @@ export const clinicalMenus = [
   { code: '04', name: '医嘱管理', icon: <SafetyCertificateOutlined /> },
   { code: '05', name: '临床路径', icon: <ApartmentOutlined /> },
   { code: '06', name: '多学科协作', icon: <TeamOutlined /> },
+];
+export const treatmentMenus = [
+  { code: '01', name: '治疗排程', icon: <CalendarOutlined /> },
+  { code: '02', name: '签到候诊', icon: <CheckCircleOutlined /> },
+  { code: '03', name: '治疗工作站', icon: <MedicineBoxOutlined /> },
+  { code: '04', name: '交接与异常', icon: <SwapOutlined /> },
+  { code: '05', name: '护理工作站', icon: <HeartOutlined /> },
+  { code: '06', name: '执行记录', icon: <FileSearchOutlined /> },
 ];
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
@@ -63,6 +75,11 @@ export function navigation(boot: Bootstrap) {
               .map((m) => ({ path: `/03/${m.code}`, name: m.name, icon: m.icon })),
           },
         ]
+      : []),
+    ...(boot.capabilities.treatment_modules?.length
+      ? [{ path: '/04', name: '治疗管理', icon: <MedicineBoxOutlined />,
+           routes: treatmentMenus.filter(m => boot.capabilities.treatment_modules?.includes(m.code))
+             .map(m => ({path: `/04/${m.code}`, name: m.name, icon: m.icon})) }]
       : []),
     ...(boot.capabilities.modules.length
       ? [

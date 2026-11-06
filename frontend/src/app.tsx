@@ -8,8 +8,9 @@ import type { Bootstrap } from './services/types';
 
 dayjs.locale('zh-cn');
 
-export async function getInitialState(): Promise<Bootstrap> {
-  return api<Bootstrap>('clinical_v8_api.bootstrap');
+export async function getInitialState(): Promise<Bootstrap | undefined> {
+  if (['/rehab/checkin-terminal', '/rehab/waiting-display', '/rehab/my-visit'].includes(window.location.pathname.replace(/\/$/, ''))) return undefined;
+  return api<Bootstrap>('treatment_v9_api.bootstrap');
 }
 
 export function rootContainer(container: React.ReactNode) {

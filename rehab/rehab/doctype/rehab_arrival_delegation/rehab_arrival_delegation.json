@@ -1,0 +1,175 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Arrival Delegation",
+ "module": "Rehab",
+ "custom": 0,
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "kind",
+  "access",
+  "patient",
+  "company",
+  "treatment_task",
+  "patient_user",
+  "caregiver",
+  "station",
+  "expires_at",
+  "created_by",
+  "delegation",
+  "status",
+  "content_json",
+  "content_digest",
+  "token_hash",
+  "nonce",
+  "request_key",
+  "request_digest",
+  "receipt_json",
+  "revoked_at",
+  "revoke_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "fieldtype": "Data",
+   "label": "kind",
+   "read_only": 1
+  },
+  {
+   "fieldname": "access",
+   "fieldtype": "Link",
+   "label": "access",
+   "read_only": 1,
+   "options": "Rehab Patient Access"
+  },
+  {
+   "fieldname": "patient",
+   "fieldtype": "Link",
+   "label": "patient",
+   "read_only": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "company",
+   "read_only": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "treatment_task",
+   "fieldtype": "Link",
+   "label": "treatment_task",
+   "read_only": 1,
+   "options": "Rehab Treatment Task"
+  },
+  {
+   "fieldname": "patient_user",
+   "fieldtype": "Link",
+   "label": "patient_user",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "caregiver",
+   "fieldtype": "Link",
+   "label": "caregiver",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "station",
+   "fieldtype": "Link",
+   "label": "station",
+   "read_only": 1,
+   "options": "Rehab Checkin Station"
+  },
+  {
+   "fieldname": "expires_at",
+   "fieldtype": "Datetime",
+   "label": "expires_at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "created_by",
+   "fieldtype": "Link",
+   "label": "created_by",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "delegation",
+   "fieldtype": "Link",
+   "label": "delegation",
+   "read_only": 1,
+   "options": "Rehab Arrival Delegation"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Data",
+   "label": "status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_json",
+   "fieldtype": "Code",
+   "label": "content_json",
+   "read_only": 1,
+   "options": "JSON",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "fieldtype": "Data",
+   "label": "content_digest",
+   "read_only": 1
+  },
+  {
+   "fieldname": "token_hash",
+   "fieldtype": "Data",
+   "label": "token_hash",
+   "read_only": 1
+  },
+  {
+   "fieldname": "nonce",
+   "fieldtype": "Data",
+   "label": "nonce",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "fieldtype": "Data",
+   "label": "request_key",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "fieldtype": "Data",
+   "label": "request_digest",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receipt_json",
+   "fieldtype": "Code",
+   "label": "receipt_json",
+   "read_only": 1,
+   "options": "JSON",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "revoked_at",
+   "fieldtype": "Datetime",
+   "label": "revoked_at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoke_reason",
+   "fieldtype": "Small Text",
+   "label": "revoke_reason",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

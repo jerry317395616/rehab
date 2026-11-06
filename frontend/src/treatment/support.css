@@ -1,0 +1,50 @@
+.treatment-support-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.treatment-support-gap {
+  margin-block: 16px;
+}
+.treatment-support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 16px;
+}
+.treatment-support-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 0;
+}
+.treatment-support-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.treatment-support-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.treatment-support-prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.treatment-support-layout .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  .treatment-support-layout {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .treatment-support-form-grid {
+    grid-template-columns: 1fr;
+  }
+}

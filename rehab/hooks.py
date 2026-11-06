@@ -8,14 +8,14 @@ before_migrate = "rehab.install.ensure_roles"
 app_home = "/rehab/02/01"
 website_route_rules = [{"from_route": "/rehab/<path:app_path>", "to_route": "rehab"}]
 after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response"]
-before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard","rehab.admin_grants.expire_current_session","rehab.clinical_v8_files.guard"]
+before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard","rehab.admin_grants.expire_current_session","rehab.clinical_v8_files.guard","rehab.treatment_v9_files.guard"]
 auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
 required_apps = ["frappe", "erpnext", "healthcare"]
 app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=booking-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=booking-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
 extend_doctype_class = {
-    'File':['rehab.clinical_v8_files.ClinicalFileMixin','rehab.admin_evidence.AdminFileMixin','rehab.discipline_media.DisciplineFileMixin'],
+    'File':['rehab.treatment_v9_files.TreatmentFileMixin','rehab.clinical_v8_files.ClinicalFileMixin','rehab.admin_evidence.AdminFileMixin','rehab.discipline_media.DisciplineFileMixin'],
     'Rehab Clinical Record':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Sales Invoice':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],
@@ -348,3 +348,12 @@ permission_query_conditions['Rehab Patient Operation']='rehab.insurance_sources.
 has_permission['Rehab Patient Operation']='rehab.insurance_sources.no_generic_permission'
 notification_skip_email_types=['Rehab Patient Care Notice']
 notification_self_notify_types=['Rehab Patient Care Notice']
+
+for _treatment_type in ("Rehab Treatment Workspace","Rehab Treatment Workspace Event","Rehab Treatment Workspace Operation"):
+    permission_query_conditions[_treatment_type]="rehab.treatment_v9_models.no_query"
+    has_permission[_treatment_type]="rehab.treatment_v9_models.permission"
+permission_query_conditions["File"]="rehab.treatment_v9_files.query"
+has_permission["File"]="rehab.treatment_v9_files.permission"
+for _arrival_delegation_type in ("Rehab Arrival Delegation", "Rehab Arrival Delegation Event"):
+    permission_query_conditions[_arrival_delegation_type]="rehab.treatment_v9_patient_models.no_query"
+    has_permission[_arrival_delegation_type]="rehab.treatment_v9_patient_models.permission"

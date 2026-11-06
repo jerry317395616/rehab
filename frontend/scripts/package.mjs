@@ -29,6 +29,6 @@ if (!scripts.length || scripts.some((s) => !s.startsWith('/assets/rehab/frontend
   throw new Error('Unexpected SPA asset paths');
 await writeFile(
   path.join(target, 'manifest.json'),
-  JSON.stringify({ schema: 1, version: 'v8-clinical-20261105', scripts, styles, files }, null, 2),
+  JSON.stringify({ schema: 1, version: 'v9-treatment-20261106', scripts, styles, files }, null, 2),
 );
 console.log(`Packaged ${Object.keys(files).length} frontend assets.`);

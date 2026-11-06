@@ -1,0 +1,59 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Arrival Delegation Event",
+ "module": "Rehab",
+ "custom": 0,
+ "autoname": "hash",
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "reference",
+  "actor",
+  "action",
+  "event_time",
+  "content_digest",
+  "detail"
+ ],
+ "fields": [
+  {
+   "fieldname": "reference",
+   "fieldtype": "Link",
+   "label": "reference",
+   "read_only": 1,
+   "options": "Rehab Arrival Delegation"
+  },
+  {
+   "fieldname": "actor",
+   "fieldtype": "Link",
+   "label": "actor",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Data",
+   "label": "action",
+   "read_only": 1
+  },
+  {
+   "fieldname": "event_time",
+   "fieldtype": "Datetime",
+   "label": "event_time",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "fieldtype": "Data",
+   "label": "content_digest",
+   "read_only": 1
+  },
+  {
+   "fieldname": "detail",
+   "fieldtype": "Code",
+   "label": "detail",
+   "read_only": 1,
+   "options": "JSON"
+  }
+ ],
+ "permissions": []
+}

@@ -8,6 +8,8 @@ no_cache=1
 
 def get_context(context):
     context.no_cache=1
+    request=getattr(frappe.local,'request',None)
+    current_path=request.path.rstrip('/') if request else ''
     if frappe.session.user=='Guest':
         from urllib.parse import quote
         request=getattr(frappe.local,'request',None)
@@ -16,7 +18,14 @@ def get_context(context):
         frappe.local.flags.redirect_location='/login?redirect-to='+quote(path,safe='')
         raise frappe.Redirect
     staff=frappe.db.get_value('User',frappe.session.user,['enabled','user_type'],as_dict=True)
-    if not staff or not staff.enabled or staff.user_type!='System User':frappe.throw('仅院内工作人员可进入康复桌面。',frappe.PermissionError)
+    dedicated=False
+    if current_path=='/rehab/checkin-terminal':
+        from rehab.kiosk_guard import account
+        dedicated=account()
+    elif current_path=='/rehab/my-visit':
+        from rehab.patient_portal_rules import ROLE
+        dedicated=bool(staff and staff.enabled and staff.user_type=='Website User' and ROLE in frappe.get_roles())
+    if not staff or not staff.enabled or not dedicated and staff.user_type!='System User':frappe.throw('请使用此入口对应的医院授权账号。',frappe.PermissionError)
     if frappe.conf.get('rehab_pro_frontend_disabled'):
         frappe.local.flags.redirect_location='/desk/rehab-patients'
         raise frappe.Redirect
@@ -26,7 +35,7 @@ def get_context(context):
 
 def no_cache_response(response,request=None):
     request=getattr(frappe.local,'request',None)
-    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_')):
+    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_')):
         response.headers['Cache-Control']='no-store, private'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'

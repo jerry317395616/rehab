@@ -53,5 +53,6 @@ def allowed_request(path,cmd=''):
  if cmd and routed and cmd!=routed:return False
  method=cmd or routed
  methods={'login','logout','web_logout','frappe.core.doctype.user.user.update_password'}|{'rehab.kiosk_api.'+m for m in ('get_status','preview','confirm')}
+ methods|={'rehab.treatment_v9_checkin.'+m for m in ('kiosk_status','kiosk_preview','kiosk_confirm','kiosk_help')}
  if method:return method in methods
- return path in ('/','/login','/logout','/update-password','/rehab-kiosk') or path.startswith('/assets/')
+ return path in ('/','/login','/logout','/update-password','/rehab-kiosk','/rehab/checkin-terminal') or path.startswith('/assets/')

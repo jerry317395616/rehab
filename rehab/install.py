@@ -42,6 +42,8 @@ def setup():
     patient_workspace_setup()
     from rehab.clinical_v8_install import install as clinical_workspace_setup
     clinical_workspace_setup()
+    from rehab.treatment_v9_install import install as treatment_workspace_setup
+    treatment_workspace_setup()
     ensure_order_links()
     from rehab.execution_install import ensure_precision
     ensure_precision()

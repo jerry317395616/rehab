@@ -28,6 +28,7 @@ PATIENT_METHODS |= frozenset('rehab.patient_feedback_api.'+m for m in ('get_pati
 PATIENT_METHODS |= frozenset('rehab.assistant_patient_api.'+m for m in ('get_options','search','create_session','get_sessions','get_session','ask','cancel','archive','feedback'))
 PATIENT_METHODS |= frozenset('rehab.consent_patient_api.'+m for m in ('get_cases','get_case','capture_signature','get_owned_handles','withdraw'))
 PATIENT_METHODS |= frozenset('rehab.patient_message_receipts.'+m for m in ('acknowledge','get_history'))
+PATIENT_METHODS |= frozenset('rehab.treatment_v9_patient.'+m for m in ('get_portal','get_options','preview_delegation','create_delegation','revoke_delegation','create_pass','pass_state'))
 
 def canonical(value):return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False)
 def digest(value):return hashlib.sha256(canonical(value).encode()).hexdigest()
@@ -102,7 +103,7 @@ def allowed_request(path,cmd=''):
     if cmd and routed and cmd!=routed:return False
     method=cmd or routed
     if method:return method in PATIENT_METHODS|PUBLIC_METHODS
-    return path in ('/','/login','/logout','/update-password','/rehab-patient','/rehab-education','/rehab-live') or path.startswith(('/assets/','/files/'))
+    return path in ('/','/login','/logout','/update-password','/rehab-patient','/rehab-education','/rehab-live','/rehab/my-visit') or path.startswith(('/assets/','/files/'))
 
 
 def own_followup_answers(doc, task_name, plan_name):
