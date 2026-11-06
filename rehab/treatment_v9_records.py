@@ -36,7 +36,7 @@ def optional(fn):
 def facts(task):
     _,order,key=S.source('Rehab Treatment Task',task.name)
     run=E.by_task(task)
-    value=E.public(run) if run else None
+    value=S.plain(E.public(run)) if run else None
     records=[]
     from rehab.care_api import read_record,result
     from rehab.care_workbench_api import BODY
@@ -253,7 +253,7 @@ def revision_content(data,task):
     if value['occurred_at'] and get_datetime(value['occurred_at'])>now_datetime():frappe.throw('补记实际发生时间不能晚于当前时间。')
     value['correct_amount']=raw.get('correct_amount') is True
     if value['correct_amount']:value['amount'],value['unit']=S.rule(quantity,raw.get('amount'),raw.get('unit'))
-    run=E.by_task(task);value['original']=E.public(run) if run else {'task':task.name,'status':task.status}
+    run=E.by_task(task);value['original']=S.plain(E.public(run)) if run else {'task':task.name,'status':task.status}
     value['original_task_modified']=str(task.modified);value['recorded_at']=str(now_datetime());value['billing_review']='Required' if value['correct_amount'] else 'Not Requested'
     value['source_stamp']=clinical_stamp(task)
     value['signature_verified']=False

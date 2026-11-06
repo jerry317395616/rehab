@@ -130,7 +130,7 @@ def command(action,data,request):
         status={'unable':'Unable','requested':'Requested'}.get(status,status)
         if status not in ('Unable','Requested'):S.deny('患者本人确认须由患者本人办理，工作人员不能代签或代确认。')
         reason=S.rule(text,data.get('reason') or data.get('note'),'患者无法确认原因' if status=='Unable' else '确认安排说明',True,4000)
-        doc=S.create('PatientConfirmation','患者确认情况',dict(execution=run.name,execution_digest=digest(E.public(run)),reason=reason,
+        doc=S.create('PatientConfirmation','患者确认情况',dict(execution=run.name,execution_digest=digest(S.plain(E.public(run))),reason=reason,
             captured_by=frappe.session.user,recorded_at=str(now_datetime()),patient_signature=False),task.company,task.patient,key,run.episode,'Rehab Treatment Task',name,status=status)
         return S.public(doc),S.refs_for(doc),dict(patient=task.patient,encounter=key)
     elif action=='execution_signature_request':
