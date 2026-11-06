@@ -13,7 +13,7 @@ import type { Bootstrap, Row } from '../services/types';
 import { actionPlan, fieldKey, label, taskView, views } from '../specialty/contract';
 import { Badge, DataGrid, Footer, Inputs, Panel, Playback, RecordTimeline, Report, ScopeNotice, Trend, Waveform } from '../specialty/Parts';
 import { additional, choices, optionsFor, sectionRows } from '../specialty/runtime';
-import { configChoices, downloadResearch, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards,
+import { configChoices, downloadResearch, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards, TcmEvaluationFields,
   WorkflowDialog, type DialogSpec } from '../specialty/Editors';
 import './specialty.css';
 
@@ -44,6 +44,7 @@ function Workspace() {
   const [details, setDetails] = useState<Row>({});
   const [task, setTask] = useState<Row>({});
   const [linked, setLinked] = useState<Row>({});
+  const [sourceSessions, setSourceSessions] = useState<Row[]>([]);
   const [wave, setWave] = useState<Row>();
   const [events, setEvents] = useState<Row[]>([]);
   const [loading, setLoading] = useState(false);
@@ -60,6 +61,7 @@ function Workspace() {
   const [dialog, setDialog] = useState<DialogSpec>();
   const [form] = Form.useForm<Row>();
   const checkedByActor = Form.useWatch('confirmed', form);
+  const tcmNode = Form.useWatch('node', form);
   const { modal, message } = App.useApp();
   const commands = useCommands('specialty_v14_api', 'rehab-v14-pending', boot?.user || '');
   const id = params.get('record') || '';
@@ -116,11 +118,12 @@ function Workspace() {
       company: params.get('company') || undefined, status: params.get('status') || undefined,
       scope: params.get('scope') || undefined,
       domain: params.get('domain') || undefined, category: params.get('category') || undefined,
-      project: params.get('project') || id || undefined, kind: state === '04' && researcher ? 'Subject' : undefined };
+      project: params.get('project') || id || undefined, kind: state === '04' && researcher ? 'Subject' : undefined,
+      stage: state === '01' && researcher ? params.get('stage') || 'active' : params.get('stage') || undefined };
     const items = tableMode ? rpc('queue', { menu, filters, page: params.get('page') || 1, page_size: params.get('size') || 20 })
       : Promise.resolve(emptyList);
     const actual = taskId && !researcher && menu !== '04'
-      ? rpc('task_detail', { menu, task: taskId, doctype: params.get('dt') || 'Rehab Treatment Task', episode: params.get('ep') || '' })
+      ? rpc('task_detail', { menu, task: taskId, doctype: params.get('dt') || 'Rehab Treatment Task', episode: params.get('ep') || '', view: state })
       : Promise.resolve({});
     const selected = id ? rpc('detail', { name: id }) : Promise.resolve({});
     Promise.all([rpc('options', { menu }), items, actual, selected])
@@ -130,9 +133,15 @@ function Workspace() {
         const subjectName = openedRecord?.subject_key || (openedRecord?.kind === 'Subject' ? openedRecord.name : params.get('subject'));
         const parentName = openedRecord?.parent_key;
         const targets = researcher ? [...new Set([projectName, subjectName, parentName].filter(Boolean))] : [];
-        const contexts = await Promise.all(targets.map((name) => rpc('detail', { name })));
+        const [contexts, eligibleSessions] = await Promise.all([
+          Promise.all(targets.map((name) => rpc('detail', { name }))),
+          researcher && projectName && !id && ['08', '10', '12'].includes(state)
+            ? rpc('queue', { menu, filters: { kind: 'ResearchSession', project: projectName }, page_size: 100 })
+            : Promise.resolve(emptyList),
+        ]);
         if (cancelled) return;
         setLinked(Object.fromEntries(contexts.map((item) => [item.record.kind, item])));
+        setSourceSessions(list(eligibleSessions.rows).filter((item) => !subjectName || item.subject_key === subjectName));
         setOptions(available);
         setData(rows);
         setTask(context);
@@ -149,6 +158,14 @@ function Workspace() {
           const points = list(openedContext.records).find((item) => item.kind === 'TCMPoints')?.content?.points || [];
           form.setFieldsValue({ ...openedRecord?.content, answers: openedContext.tcm?.answers,
             point_choices: points.map((item: Row) => JSON.stringify([item.point, item.side])) });
+          if (state === '09' && openedRecord?.kind === 'TCMEvaluation') {
+            const draft = openedRecord.content.evaluation;
+            form.setFieldsValue({ course: draft.evaluation.care_course, node: draft.evaluation.node_key,
+              conclusion: draft.evaluation.clinical_summary, assessment: draft.evaluation.assessment_task,
+              adverse_event: draft.evaluation.adverse_event, adverse_notes: draft.evaluation.adverse_notes,
+              occurred_at: draft.evaluation.observed_at ? dayjs(draft.evaluation.observed_at) : null,
+              observations: draft.observations });
+          }
           setDirty(false);
           setTab('current');
         }
@@ -219,6 +236,10 @@ function Workspace() {
         (saved) => history.push(`/07/02?record=${encodeURIComponent(saved.result.document)}`));
       return;
     }
+    if (target === '07-02' && menu === '01' && state === '10') {
+      message.warning('请先起草中医治疗小结并完成独立复核。');
+      return;
+    }
     if (target === '07-02' && currentScope.task && currentScope.doctype === 'Rehab Treatment Task') {
       ask('核对原治疗执行', 'execution_signature_prepare', undefined, { confirmed: { title: '签署对象确认', type: 'check' } }, undefined,
         (saved) => history.push(`/07/02?record=${encodeURIComponent(saved.result.document)}`));
@@ -269,6 +290,7 @@ function Workspace() {
           if (entry.user && entry.role) (members[entry.user] ||= []).push(entry.role);
         }
         base.values = { title: values.title, code: values.code, purpose: values.purpose, protocol: values.protocol,
+          starts_on: values.starts_on, ends_on: values.ends_on,
           approval_ref: values.approval_ref, retention: values.retention, members };
         base.name = project?.name;
         base.modified = project?.modified;
@@ -306,9 +328,16 @@ function Workspace() {
           handling: values['处理记录'], assessment: values.assessment };
       }
       if (plan.command === 'tcm_evaluate') {
-        base.record_modified = find('TCMEvaluation')?.modified;
-        base.evaluation_modified = find('TCMEvaluation')?.content?.evaluation?.evaluation?.modified;
-        base.conclusion = values['医师评价'];
+        const course = list(task.tcm_courses).find((entry) => entry.course.name === values.course);
+        const previous = list(task.records).find((entry) => {
+          const native = entry.content?.evaluation?.evaluation;
+          return native?.care_course === values.course && native?.node_key === values.node;
+        });
+        base.record_modified = previous?.modified;
+        base.evaluation_modified = list(course?.evaluations).find((entry) => entry.node_key === values.node)?.draft?.evaluation?.modified;
+        base.occurred_at = values.occurred_at?.format('YYYY-MM-DD HH:mm:ss');
+        const pain = values.observations?.pain;
+        base.observations = { vitals: values.observations?.vitals || {}, pain: pain?.method ? pain : null };
         base.finalize = action.label !== '暂存';
         if (base.finalize) base.confirmed = true;
       }
@@ -348,7 +377,9 @@ function Workspace() {
   if (page.mode === 'vrpatient') return <Result title="患者准备终端" extra={<Button onClick={() => showView('04')}>返回场景准备</Button>} />;
   const formOptions = optionsFor(options, task, details);
   const existingFields = new Set(page.fields.map((field) => fieldKey(field.label)));
-  const fields = [...page.fields, ...Object.entries(additional[formKey] || {})
+  const prototypeFields = formKey === '0602' ? page.fields.filter((field) => field.label !== '研究期限')
+    .map((field) => field.label === '项目负责人' ? { ...field, type: 'readonly' } : field) : page.fields;
+  const fields = [...prototypeFields, ...Object.entries(additional[formKey] || {})
     .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: name, key, type }))];
   const reportRows = list(record.content?.dimensions || record.content?.statistics || record.content?.rounds || record.content?.output);
   const rounds = list(details.children).filter((item) => item.kind === 'VRRound').map((item) => item.content)
@@ -359,10 +390,17 @@ function Workspace() {
     ...(taskId ? list(task.records) : []), ...(!tableMode && record.name ? [record] : []),
   ];
   const grid = sectionRows(page, { rows: modelRows });
+  const tcmCourse = record.content?.course || record.content?.evaluation?.evaluation?.care_course;
+  const tcmCourses = list(task.tcm_courses).filter((entry) => !tcmCourse || entry.course.name === tcmCourse);
+  const tcmComparison = formKey === '0110' ? (record.content?.nodes || tcmCourses
+    .flatMap((entry) => list(entry.comparison?.points))).map((point: Row) => ({ name: point.evaluation,
+      cells: [point.node_label, point.assessment?.name || point.evaluation,
+        point.assessment?.template_digest || '原节点记录', label('Submitted')] })) : [];
   const value = { ...record.content, ...record, ...task.configuration?.content };
   const facts = { ...value, '当前版本': value.version || value.protocol, '处方版本': task.order?.digest,
     '当前时钟': value.synchronized_at, '采集会话': session?.name, '采集状态': label(session?.status),
-    '最后数据': details.segments?.at(-1)?.capture_time, '本次就诊': currentScope.encounter };
+    '最后数据': details.segments?.at(-1)?.capture_time, '本次就诊': currentScope.encounter,
+    '项目负责人': project?.responsible || boot.full_name };
   const actions = page.actions.map((action, index) => {
     const plan = actionPlan(menu, state, action.label);
     const requiresConfirmation = ['tcm_preflight', 'cga_assign', 'cga_intervention', 'vr_screening', 'vr_start', 'vr_adjust',
@@ -372,9 +410,12 @@ function Workspace() {
     const matchingTask = !tableMode || researcher || menu === '04' || !action.target.startsWith('05-') ||
       action.target.slice(-2) === taskView(menu, queued || {}) || ['09', '10', '08'].includes(action.target.slice(-2));
     const disabled = loading || commands.writing || Boolean(commands.pending) || !matchingTask ||
+      (tableMode && queued?.collaboration_only && action.target !== '05-04-08') ||
       (tableMode && !queued && !(researcher && action.target === '05-06-02') && !(menu === '04' && action.target === '05-04-02')) ||
       (tableMode && researcher && state === '01' && action.target === '05-06-05' && !currentScope.subject) ||
       (requiresConfirmation && canConfirm && checkedByActor !== true) ||
+      (plan.command === 'tcm_evaluate' && (!tcmNode || !options.roles?.includes('Rehab Physician'))) ||
+      (formKey === '0110' && action.target === '07-02' && report?.status !== 'Ready') ||
       Boolean(plan.record && !find(plan.record));
     return <Button key={action.label} type={index === 0 ? 'primary' : 'default'} disabled={disabled} onClick={() => void invoke(action)}>{action.label}</Button>;
   });
@@ -384,6 +425,21 @@ function Workspace() {
     : '当前视图按本次选中对象和原始记录版本办理。';
   const confirmField = { title: '本人核对', type: 'check' };
   const moreActions = !tableMode && <Space wrap className="sp-context-actions">
+    {researcher && !session && ['08', '10', '12'].includes(state) && project &&
+      <Select aria-label="选择原采集会话" placeholder="选择原采集会话" options={sourceSessions.map((item) => ({
+        value: item.name, label: `${item.name} · ${label(item.status)}`,
+      }))} onChange={(name) => leave(() => patch({ record: name }))} />}
+    {formKey === '0409' && record.kind === 'CGAReassessment' &&
+      Object.entries(record.content?.tasks || {}).map(([dimension, name]) =>
+        <Button key={dimension} onClick={() => leave(() => history.push(`/03/01?task=${encodeURIComponent(String(name))}`))}>
+          {formOptions.dimension.find((item) => item.value === dimension)?.label}原量表</Button>)}
+    {formKey === '0110' && tcmComparison.length > 0 && options.roles?.includes('Rehab Physician') &&
+      <Button onClick={() => ask('起草中医治疗小结', 'tcm_summary', undefined, {
+        course: { title: '原中医疗程', type: 'select', items: tcmCourses
+          .filter((entry) => entry.comparison?.points?.length).map((entry) => ({ value: entry.course.name, label: entry.course.name })) },
+        conclusion: { title: '医师小结', type: 'textarea' }, recommendations: { title: '后续意见', type: 'textarea', required: false },
+        confirmed: confirmField,
+      }, undefined, (saved) => patch({ record: saved.name }))}>起草小结</Button>}
     {formKey === '0504' && !session && <Button onClick={() => {
       void form.validateFields().then(async (values) => {
         const saved = await commands.perform('vr_prepare', { ...currentScope, ...values });
@@ -407,7 +463,7 @@ function Workspace() {
     {formKey === '0406' && record.kind === 'CGA' && <Button onClick={() => ask('医师确认综合报告', 'cga_report', record,
       { conclusion: { title: '专业结论', type: 'textarea' }, recommendations: { title: '干预意见', type: 'textarea' },
         confirmed: confirmField })}>确认报告</Button>}
-    {formKey === '0408' && record.kind === 'CGA' && <Button onClick={() => ask('发布老年风险标签', 'cga_publish_risk', record, {
+    {formKey === '0408' && record.kind === 'CGA' && !record.collaboration_only && <Button onClick={() => ask('发布老年风险标签', 'cga_publish_risk', record, {
       dimension: { title: '风险维度', type: 'select', items: formOptions.dimension },
       risk: { title: '临床风险结论', type: 'select', items: [{ label: '需注意', value: 'Precaution' },
         { label: '存在禁忌', value: 'Contraindicated' }, { label: '已复核无本项阻断', value: 'Clear' }] },
@@ -422,11 +478,15 @@ function Workspace() {
         {item.status === 'Assigned' ? '接收' : '反馈'}{item.title}</Button>)}
     {report?.status === 'Draft' && <Button onClick={() => ask('报告专业复核', 'clinical_report_review', report,
       { review: { title: '复核意见', type: 'textarea' }, confirmed: confirmField })}>专业复核</Button>}
-    {formKey === '0602' && project && <Button onClick={() => {
+    {formKey === '0602' && project && project.status !== 'Suspended' && <Button onClick={() => {
       const decision = project.status === 'Draft' ? 'submit' : project.status === 'Submitted' ? 'publish' : 'revise';
       ask('项目版本办理', 'project_transition', project, { confirmed: confirmField,
         reason: { title: '办理依据', required: decision !== 'submit' } }, (values) => ({ ...values, decision }));
     }}>{project.status === 'Draft' ? '提交项目审核' : project.status === 'Submitted' ? '审核并启用' : '建立修订草稿'}</Button>}
+    {formKey === '0602' && project?.status === 'Published' && project.responsible === boot.user &&
+      <Button onClick={() => ask('封存科研项目', 'project_transition', project,
+        { confirmed: confirmField, reason: { title: '封存依据' } }, (values) => ({ ...values, decision: 'suspend' }))}>
+        封存项目</Button>}
     {formKey === '0603' && subject && <Button onClick={() => ask('留存科研同意原证据', 'consent_save', undefined, {
       code: { title: '同意书版本编号' }, proof_type: { title: '证据类型', type: 'select', items: [
         { label: '签署文件', value: 'Signed' }, { label: '已核验电子同意', value: 'VerifiedElectronic' }] },
@@ -502,9 +562,12 @@ function Workspace() {
           {tableMode ? <>
             {page.tabs.length > 0 && <Tabs items={page.tabs.map((tab, i) => ({ key: String(i), label: tab }))}
               activeKey={params.get('tab') || '0'} onChange={(key) => {
-                const category = menu === '01' ? options.categories?.find((item: Row) => item.label.includes(page.tabs[Number(key)] || ''))?.name : '';
+                const category = menu === '01' && key !== '0' ? options.categories?.find((item: Row) => item.label.includes(page.tabs[Number(key)] || ''))?.name : '';
                 const domains: Row = { '02': ['', 'PT', 'Hand', 'OT'], '03': ['', 'Speech', 'TonguePressure', 'Swallowing'] };
-                patch({ tab: key, category, domain: domains[menu]?.[Number(key)] || '', page: 1 }, state);
+                const stages: Row = { '04': ['', 'PendingAssessment', 'In Progress', 'PendingReview', 'Scheduled'],
+                  '06': ['active', 'pending', 'archived'] };
+                patch({ tab: key, category, domain: domains[menu]?.[Number(key)] || '',
+                  stage: stages[menu]?.[Number(key)] || '', status: '', page: 1 }, state);
               }} />}
             <div className="sp-filter">
               <Input prefix={<SearchOutlined />} placeholder={researcher ? '项目名称 / 研究编码' : '患者姓名 / 患者号 / 任务编号'} value={search}
@@ -512,13 +575,15 @@ function Workspace() {
               <Select placeholder="全部任务状态" allowClear options={[...new Set<string>(list(data.rows).map((item) => item.status).filter(Boolean))]
                 .map((status) => ({ label: label(status), value: status }))} value={params.get('status') || undefined}
                 onChange={(status) => patch({ status, page: 1 })} />
-              {!researcher && <DatePicker value={params.get('day') ? dayjs(params.get('day')) : options.date ? dayjs(options.date) : null}
+              {(!researcher || state === '01') && <DatePicker value={params.get('day') ? dayjs(params.get('day')) : options.date ? dayjs(options.date) : null}
                 onChange={(day) => patch({ day: day?.format('YYYY-MM-DD'), page: 1 })} />}
               <Button type="primary" onClick={() => patch({ q: search, page: 1 })}>查 询</Button>
-              <Button onClick={() => { setSearch(''); patch({ q: '', day: '', status: '', category: '', domain: '', tab: '', page: 1 }); }}>重 置</Button>
+              <Button onClick={() => { setSearch(''); patch({ q: '', day: '', status: '', category: '', domain: '', stage: '', tab: '', page: 1 }); }}>重 置</Button>
               <Button aria-label="更多条件" icon={<FilterOutlined />} onClick={() => setAdvanced(true)}>更多条件</Button>
             </div>
             <Panel title={page.panel} extra={<Space><Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => refresh((n) => n + 1)} />
+              {researcher && state === '01' && options.roles?.includes('Rehab Researcher') &&
+                <Button type="link" onClick={() => patch({ record: '', project: '', subject: '', seq: '' }, '02')}>新建项目</Button>}
               {researcher && state === '04' && project && <Button onClick={() => ask('登记编码受试者', 'subject_enroll', undefined,
                 { code: { title: '受试者编码' }, confirmed: confirmField })}>登记受试者</Button>}
               <Button type="text" aria-label="专科设置" icon={<SettingOutlined />} onClick={() => setConfig(true)} /></Space>}>
@@ -547,7 +612,7 @@ function Workspace() {
               </Drawer>
             </> : page.mode === 'report' ? <div className="sp-report-grid">
               <Report title={record.title || page.title} identity={reportIdentity}>
-                <DataGrid columns={columns} rows={grid} />
+                <DataGrid columns={columns} rows={formKey === '0110' ? tcmComparison : grid} />
                 {value.conclusion && <p>{value.conclusion}</p>}
                 {value.recommendations && <p>{value.recommendations}</p>}
               </Report><div className="sp-form-group">
@@ -585,7 +650,8 @@ function Workspace() {
                     episode: currentScope.episode || '' }} onChange={(context) => leave(() =>
                     patch({ p: context.patient, enc: context.encounter, ep: context.episode, record: '' }))} />
                 </div>}
-                <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />
+                {formKey === '0109' ? <TcmEvaluationFields task={task} form={form} />
+                  : <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />}
                 {menu === '01' && ['04','05','06'].includes(state) && <NativeTCMFields task={task} />}
                 <InlineRequirements state={formKey} options={options} form={form} project={project} />
               </Panel>

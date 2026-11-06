@@ -18,20 +18,22 @@ export function taskView(menu: string, row: Row) {
   if (menu === '01') return Object.entries(tcm).find(([name]) => row.category_name?.includes(name))?.[1] || '13';
   if (menu === '02') return ({ PT: '02', Hand: '04', OT: '05' } as Row)[row.domain] || '02';
   if (menu === '03') return ({ Speech: '02', TonguePressure: '03', Swallowing: '05' } as Row)[row.domain] || '02';
+  if (menu === '04' && row.kind === 'CGAReassessment') return '09';
+  if (menu === '04' && row.collaboration_only) return '08';
   if (menu === '06' && row.kind === 'Subject') return '03';
   return ({ '04': '03', '05': '02', '06': '02' } as Row)[menu];
 }
 
 const labels: Record<string, string> = {
   Draft: '草稿', Submitted: '待审核', Published: '已启用', Active: '有效', Withdrawn: '已撤回',
-  Superseded: '已替换', Enrolled: '已登记', Prepared: '准备中', Capturing: '正在采集',
+  Superseded: '已替换', Suspended: '已封存', Enrolled: '已登记', Prepared: '准备中', Capturing: '正在采集',
   Running: '进行中', Stopped: '已结束', Interrupted: '已中断', Scheduled: '已排程',
   Accepted: '已接单', Completed: '已完成', Pending: '待补充', Unable: '无法评估',
   'In Progress': '办理中', PendingReview: '待专业审批', PendingTechnical: '待技术核验',
   Approved: '已批准', Rejected: '已拒绝', Ready: '待签署', Reviewed: '已复核',
   Quarantined: '已隔离', 'Not Configured': '未配置', Configured: '已配置', Unknown: '待核对',
   Passed: '已通过', Blocked: '未通过', Recorded: '已记录', Assigned: '待接收',
-  Received: '已接收', Restricted: '权限受限', Authorized: '已确认', Cancelled: '已取消',
+  Received: '已接收', Restricted: '权限受限', Authorized: '已确认', Cancelled: '已取消', PendingAssessment: '待评估',
   PT: '运动训练', Hand: '手功能', OT: 'OT活动', Speech: '言语活动', TonguePressure: '舌压评估',
   Swallowing: '吞咽训练', VR: 'VR认知训练', CGA: '老年综合评估',
 };

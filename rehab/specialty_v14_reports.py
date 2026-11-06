@@ -112,6 +112,24 @@ def clinical_report(data, request):
                                                        'episode', 'source_doctype', 'source_name')})
 
 
+def tcm_summary(data, request):
+    from rehab.course_api import _read, get_comparison
+    from rehab.specialty_v14_clinical import source
+    task, order, scope, _ = source(data, '01')
+    store.require_role('Rehab Physician')
+    confirm(data)
+    course = _read(store.patient.ident(data.get('course'), '原中医疗程'))
+    if (course.patient, course.company, course.rehab_order) != (task.patient, task.company, order.name):
+        store.denied('治疗小结须关联同一患者及原中医疗程。')
+    points = get_comparison(course.name)['points']
+    if not points:
+        frappe.throw('原疗程尚无已归档的节点依据。')
+    content = dict(report_type='TCMSummary', course=course.name, nodes=points,
+                   conclusion=note(data.get('conclusion'), '医师小结'),
+                   recommendations=note(data.get('recommendations'), '后续意见', required=False))
+    return store.create('ClinicalReport', '01', '中医治疗小结', content, **scope)
+
+
 def review_report(data, request):
     store.require_role('Rehab Physician')
     doc = store.read(data.get('name'), 'ClinicalReport', True)
@@ -249,6 +267,6 @@ def download(name):
                                  filecontent=pack.getvalue(), content_type='application/zip')
 
 
-ACTIONS = {'clinical_report': clinical_report, 'clinical_report_review': review_report,
+ACTIONS = {'clinical_report': clinical_report, 'tcm_summary': tcm_summary, 'clinical_report_review': review_report,
            'clinical_quality': clinical_quality, 'signature_prepare': signature_prepare,
            'execution_signature_prepare': execution_signature_prepare, 'research_analyze': analyze}

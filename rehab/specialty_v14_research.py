@@ -29,8 +29,12 @@ def independent(project, role, owner):
 
 
 def project_values(data, company, owner):
-    obj(data, {'title', 'code', 'purpose', 'protocol', 'approval_ref', 'retention', 'members'},
-        {'title', 'code', 'purpose', 'protocol', 'approval_ref', 'retention', 'members'})
+    fields = {'title', 'code', 'purpose', 'protocol', 'approval_ref', 'retention', 'members', 'starts_on', 'ends_on'}
+    obj(data, fields, fields)
+    starts_on = when(data['starts_on'], '研究开始日期')[:10]
+    ends_on = when(data['ends_on'], '研究截止日期')[:10]
+    if ends_on < starts_on:
+        frappe.throw('研究截止日期不能早于开始日期。')
     members = obj(data['members'])
     if len(members) > 40 or not members:
         frappe.throw('请核对项目参与人与岗位。')
@@ -52,6 +56,7 @@ def project_values(data, company, owner):
         frappe.throw('项目须明确负责人和独立专业审核人。')
     return dict(title=note(data['title'], '项目名称', limit=120), code=code(data['code'], '项目编码'),
                 purpose=note(data['purpose'], '研究目的'), protocol=code(data['protocol'], '采集方案版本'),
+                starts_on=starts_on, ends_on=ends_on,
                 approval_ref=code(data['approval_ref'], '批准文件编号'),
                 retention=choose(data['retention'], {'Restricted', 'ApprovedHistoricalRead'}, '历史资料处置'),
                 members=normalized)
@@ -103,8 +108,11 @@ def project_transition(data, request):
     if decision == 'publish':
         if not content.get('proof_key'):
             frappe.throw('启用前须留存本版本实际批准文件。')
+        if not content.get('starts_on') or (content.get('ends_on') or '') < frappe.utils.nowdate():
+            frappe.throw('启用前须核对有效的研究起止日期。')
         content['protocol_digest'] = store.digest([content['protocol'], content['approval_ref'],
-                                                   content['purpose'], content['retention'], content['proof_sha256']])
+                                                   content['purpose'], content['retention'], content['proof_sha256'],
+                                                   content['starts_on'], content['ends_on']])
     return store.change(project, data.get('modified'), content, 'Project'+decision.title(),
                         statuses={before}, status=after)
 
@@ -199,9 +207,13 @@ def activate_consent(data, request):
                         statuses={'Submitted'}, status='Active')
 
 
+def within_period(value, day):
+    return (value.get('starts_on') or '0001-01-01') <= day <= (value.get('ends_on') or '9999-12-31')
+
+
 def active_consent(project, subject_name, use):
-    if project.status != 'Published':
-        frappe.throw('当前研究方案未启用。')
+    if project.status != 'Published' or not within_period(store.value(project), frappe.utils.nowdate()):
+        frappe.throw('当前研究方案未启用或超出批准的研究期限。')
     names = store.candidates({'kind': 'Consent', 'project_key': project.name,
                               'subject_key': subject_name, 'status': 'Active'}, max_rows=10)
     if len(names) != 1:
@@ -224,7 +236,8 @@ def historical_access(session, project, use='capture'):
     protocol = store.value(project)
     if use not in value['uses']:
         return False
-    if (project.status == 'Published' and consent.status == 'Active' and store.live_until(value['expires_at'])
+    if (project.status == 'Published' and within_period(protocol, frappe.utils.nowdate())
+            and consent.status == 'Active' and store.live_until(value['expires_at'])
             and value['protocol_digest'] == protocol.get('protocol_digest')):
         return True
     return protocol['retention'] == 'ApprovedHistoricalRead' and session.status in FINAL_STATES

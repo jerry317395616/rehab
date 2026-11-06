@@ -56,6 +56,18 @@ def access(menu):
         denied()
 
 
+def nutrition_only():
+    _, roles = staff()
+    return 'Rehab Nutritionist' in roles and not patient.quietly(lambda: (patient.guard(), True)[1], False)
+
+
+def nutrition_assignments(parent=None):
+    filters = {'kind': 'CGAIntervention', 'menu_code': '04', 'responsible': frappe.session.user}
+    if parent:
+        filters['parent_key'] = parent
+    return [raw(name, 'CGAIntervention') for name in candidates(filters)]
+
+
 def config_manager():
     user, roles = staff()
     if user != 'Administrator' and 'Rehab Manager' not in roles:
@@ -156,6 +168,22 @@ def read(name, kind=None, lock=False):
     if doc.kind in CONFIG_KINDS:
         organization(doc.company, doc.department)
         return doc
+    if doc.menu_code == '04' and nutrition_only():
+        if doc.kind == 'CGA':
+            parent = doc
+            assignments = nutrition_assignments(parent.name)
+        elif doc.kind == 'CGAIntervention' and doc.responsible == frappe.session.user:
+            parent = raw(doc.parent_key, 'CGA')
+            assignments = [doc]
+        else:
+            denied('当前岗位只能读取本人分派的营养协作。')
+        key = ('patient', 'company', 'department', 'encounter_key', 'episode')
+        if not any(value(item)['role'] == 'Rehab Nutritionist' and
+                   all(item.get(field) == parent.get(field) for field in key) for item in assignments):
+            denied('当前账号没有本次营养协作授权。')
+        referral_api.visit(parent.patient, parent.encounter_key, expected_company=parent.company)
+        organization(parent.company, parent.department)
+        return doc
     if doc.kind == 'Project':
         return project_access(doc.name, lock=lock)
     if doc.project_key:
@@ -207,8 +235,14 @@ def public(doc, detail=True):
         result['patient_name'] = patient.P.patient_doc(doc.patient).patient_name
     if detail:
         data = value(doc)
+        if doc.kind == 'CGA' and nutrition_only():
+            result['collaboration_only'] = True
+            data = {'bundle_version': data['bundle_version']}
         if doc.kind == 'Project':
             data = {k: v for k, v in data.items() if k != 'members' or doc.owner_actor == frappe.session.user}
+            result['responsible'] = doc.owner_actor
+        if doc.kind in ('CGA', 'CGAReassessment'):
+            result['responsible'] = doc.responsible or doc.owner_actor
         result['content'] = data
     return patient.serial(result)
 

@@ -118,7 +118,7 @@ def day_tasks(menu, filters):
 @frappe.whitelist(methods=['POST'])
 def queue(menu, filters=None, page=1, page_size=20):
     store.access(menu)
-    filters = obj(filters or {}, {'date', 'scope', 'search', 'company', 'department', 'patient', 'category',
+    filters = obj(filters or {}, {'date', 'scope', 'search', 'company', 'department', 'patient', 'category', 'stage',
                                   'status', 'domain', 'project', 'kind'})
     page = checked(page_number, page)
     if str(page_size) not in {'20', '50', '100'}:
@@ -133,11 +133,28 @@ def queue(menu, filters=None, page=1, page_size=20):
             project = store.project_access(filters.get('project'))
             scope['project_key'] = project.name
         rows = store.rows(scope, detail=True)
+        if kind == 'Project':
+            if filters.get('date'):
+                from rehab.specialty_v14_inputs import when
+                day = when(filters['date'], '研究日期')[:10]
+                rows = [row for row in rows if research.within_period(row['content'], day)]
+            if filters.get('stage'):
+                lifecycle = {'active': {'Published'}, 'pending': {'Draft', 'Submitted'}, 'archived': {'Suspended'}}
+                stage = choose(filters['stage'], lifecycle, '科研项目阶段')
+                rows = [row for row in rows if row['status'] in lifecycle[stage]]
     elif menu == '04':
         criteria = {'kind': ['in', ['CGA', 'CGAReassessment']], 'menu_code': '04'}
+        if store.nutrition_only():
+            assigned = sorted({item.parent_key for item in store.nutrition_assignments()
+                               if store.value(item)['role'] == 'Rehab Nutritionist'})
+            if not assigned:
+                return dict(rows=[], total=0, page=page)
+            criteria['name'] = ['in', assigned]
         if filters.get('patient'):
             criteria['patient'] = store.patient.ident(filters['patient'])
-        rows = store.rows(criteria, detail=True)
+        rows = cga.queue_states(store.rows(criteria, detail=True))
+        if filters.get('stage'):
+            rows = [row for row in rows if row.get('phase') == filters['stage']]
     else:
         rows = day_tasks(menu, filters)
     term = note(filters.get('search'), '检索词', required=False, limit=100).casefold()
@@ -147,12 +164,12 @@ def queue(menu, filters=None, page=1, page_size=20):
     if term:
         rows = [row for row in rows if term in ' '.join(str(row.get(key) or '') for key in
                 ('name', 'title', 'patient_name', 'patient', 'category_name', 'therapy_type', 'template',
-                 'source_name')).casefold()]
+                 'source_name', 'responsible')).casefold() or term in (row.get('content', {}).get('code') or '').casefold()]
     return store.patient.serial(dict(rows=rows[(page-1)*limit:page*limit], total=len(rows), page=page))
 
 
 @frappe.whitelist(methods=['POST'])
-def task_detail(menu, task, doctype=clinical.TREATMENT, episode=''):
+def task_detail(menu, task, doctype=clinical.TREATMENT, episode='', view=''):
     original, order, scope, config = clinical.source(dict(task=task, doctype=doctype, episode=episode), menu)
     native = {}
     if doctype == clinical.TREATMENT:
@@ -172,6 +189,19 @@ def task_detail(menu, task, doctype=clinical.TREATMENT, episode=''):
     if menu == '01':
         from rehab.care_workbench_api import get_workspace
         result['tcm'] = get_workspace(task)
+        if view in ('09', '10'):
+            from rehab.course_api import get_comparison, get_context, get_evaluation
+            courses = get_context(order.name)['courses']
+            result['tcm_courses'] = courses
+            for course in courses:
+                if view == '10':
+                    course['comparison'] = get_comparison(course['course']['name'])
+                else:
+                    for row in course['evaluations']:
+                        if row['status'] == 'Draft' and row['recorded_by'] == frappe.session.user:
+                            row['draft'] = get_evaluation(row['name'])
+            from rehab.course_rules import VITALS
+            result['tcm_vitals'] = {key: f'{title}（{unit}）' for key, (title, unit) in VITALS.items()}
     return store.patient.serial(result)
 
 
@@ -184,7 +214,7 @@ def detail(name):
     elif doc.kind == 'Subject':
         criteria = {'project_key': doc.project_key, 'subject_key': doc.name, 'kind': ['in', ['Consent', 'ResearchSession']]}
     result = dict(record=store.public(doc), children=store.rows(criteria, detail=True))
-    if doc.kind == 'CGA':
+    if doc.kind == 'CGA' and not store.nutrition_only():
         result['dimensions'] = []
         for key, title in configuration.CGA_DOMAINS.items():
             row = store.patient.quietly(lambda: cga.dimension_result(doc, key, {}))
@@ -228,6 +258,8 @@ def wave(name, sequence):
 @frappe.whitelist(methods=['POST'])
 def history(name):
     doc = store.read(name)
+    if doc.kind == 'CGA' and store.nutrition_only():
+        store.denied()
     rows = frappe.get_all(EVENT, filters={'record': doc.name},
                           fields=['name', 'actor', 'action', 'creation', 'after_digest'],
                           order_by='creation desc', limit_page_length=200)

@@ -54,6 +54,7 @@ export const additional: Record<string, Fields> = {
   '0508': { note: ['现场停止观察', 'textarea'] },
   '0509': { conclusion: ['实际结果复核', 'textarea'], reaction: ['患者反应', 'textarea'] },
   '0602': { company: ['项目机构', 'select'], code: ['项目编码', 'text'], approval_ref: ['批准文件编号', 'text'],
+    starts_on: ['研究开始日期', 'day'], ends_on: ['研究截止日期', 'day'],
     retention: ['历史资料处置', 'select'] },
   '0605': { device: ['设备协议', 'select'], clock_offset_ms: ['时钟偏差（毫秒）', 'number'],
     synchronized_at: ['同步核对时间', 'date'], quality_evidence: ['信号质量核验证据', 'text'] },
@@ -71,6 +72,13 @@ export function sectionRows(view: SpecialtyView, model: Row): Row[] {
       cells: view.columns.map((title) => {
         const direct = item[title];
         if (direct !== undefined) return direct;
+        if (title === '综合任务') return item.name;
+        if (title === '完成维度') return item.progress;
+        if (title === '当前阶段') return item.phase || item.status;
+        if (title === '项目编号') return item.code;
+        if (title === '负责人') return item.responsible;
+        if (title === '研究期限') return [item.starts_on, item.ends_on].filter(Boolean).join(' 至 ');
+        if (title === '方案') return item.protocol;
         if (/患者/.test(title)) return [item.patient_name, item.patient].filter(Boolean).join(' ');
         if (/预约|计划时间|计划开始/.test(title)) return item.starts_at || item.due_date || item.due;
         if (/时间|期限|时点/.test(title)) return item.capture_time || item.time || item.expires_at || item.creation;

@@ -49,6 +49,8 @@ def run():
     assert api.command('cga_assign', request, payload)['name'] == result['name']
     cga = api.detail(result['name'])
     assert len(cga['dimensions']) == 6 and all(item['state'] == 'Pending' and 'score' not in item for item in cga['dimensions'])
+    pending_rows = api.queue('04', {'patient': data['patient'], 'stage': 'PendingAssessment'})['rows']
+    assert next(item for item in pending_rows if item['name'] == result['name'])['progress'] == '0 / 6'
     login(assigned['cognition'])
     changed = api.command('cga_dimension', str(uuid4()), dict(name=result['name'], modified=cga['record']['modified'],
         dimension='cognition', state='Unable', note='【演示】无法评估原因验收'))
@@ -67,7 +69,37 @@ def run():
         confirmed=True, due=due, scope='Cognition', note='隔离复评计划'))
     pending = api.detail(plan['name'])['record']['content']['tasks']
     assert list(pending) == ['cognition'] and frappe.db.get_value('Rehab Assessment Task', pending['cognition'], 'status') == 'Assigned'
+    scheduled_rows = api.queue('04', {'patient': data['patient'], 'stage': 'Scheduled'})['rows']
+    assert next(item for item in scheduled_rows if item['name'] == plan['name'])['progress'] == '0 / 1'
     print('PASS CGA six original tasks, exact-replay protection, unable vs zero, report gate and separate reassessment', flush=True)
+
+    if '--prepare-visual' not in sys.argv:
+        from frappe.permissions import add_permission
+        login('Administrator')
+        role = 'QA V14 Nutrition Source Reader'
+        frappe.get_doc(dict(doctype='Role', role_name=role, desk_access=1)).insert(ignore_permissions=True)
+        for doctype in ('Patient', 'Company', 'Medical Department', visit.doctype):
+            add_permission(doctype, role, 0, 'read')
+        nutrition = frappe.get_doc(dict(doctype='User', email=f'qa-v14-nutrition-{uuid4().hex[:8]}@example.invalid',
+            first_name='【演示】V14营养协作', user_type='System User', enabled=1, send_welcome_email=0,
+            roles=[dict(role='Rehab Nutritionist'), dict(role=role)])).insert(ignore_permissions=True)
+        login(nutrition.name)
+        assert api.bootstrap()['capabilities']['specialty_modules'] == ['04']
+        assert not api.queue('04')['rows']
+        login(user)
+        collaboration = api.command('cga_intervention', str(uuid4()), dict(name=result['name'],
+            modified=api.detail(result['name'])['record']['modified'], confirmed=True, dimension='nutrition',
+            role='Rehab Nutritionist', assignee=nutrition.name, due=due, instruction='隔离营养协作验收'))['result']
+        login(nutrition.name)
+        limited = api.detail(result['name'])
+        assert limited['record']['collaboration_only'] and 'dimensions' not in limited
+        assert {item['kind'] for item in limited['children']} == {'CGAIntervention'}
+        assert [item['name'] for item in api.queue('04')['rows']] == [result['name']]
+        for decision, status in [('receive', 'Received'), ('complete', 'Completed')]:
+            collaboration = api.command('cga_feedback', str(uuid4()), dict(name=collaboration['name'],
+                modified=collaboration['modified'], confirmed=True, decision=decision, feedback='隔离核验'))['result']
+            assert collaboration['status'] == status
+        print('PASS nutrition-only assignment, minimized view and scoped feedback', flush=True)
 
     login('Administrator')
     original = next(task for task in frappe.get_all('Rehab Treatment Task', filters={'patient': data['patient']},

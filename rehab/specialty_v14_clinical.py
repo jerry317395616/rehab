@@ -57,8 +57,8 @@ def source(data, menu, write=False, gate=False):
     return task, order, scope, configuration
 
 
-def record_for(kind, menu, task, scope, data, request, title, status='Draft'):
-    key = [kind, menu, task.name]
+def record_for(kind, menu, task, scope, data, request, title, status='Draft', *, binding_suffix=()):
+    key = [kind, menu, task.name, *binding_suffix]
     previous = store.by_binding(*key, lock=True)
     if previous:
         if previous.owner_actor != frappe.session.user or (previous.episode or '') != scope['episode']:
@@ -192,8 +192,11 @@ def tcm_evaluation(data, request):
                                        observed_at=data.get('occurred_at'), clinical_summary=note(data.get('conclusion'), '医师评价', required=finalize),
                                        adverse_event=data.get('adverse_event'), adverse_notes=data.get('adverse_notes') or '',
                                        assessment_task=data.get('assessment'), submit=finalize)
-    return record_for('TCMEvaluation', '01', task, scope, dict(evaluation=store.patient.serial(value)),
-                      data, '中医节点评估', 'Recorded' if finalize else 'Draft')
+    context = dict(evaluation=store.patient.serial(value),
+                   feedback=note(data.get('feedback'), '患者反馈', required=False),
+                   next_step=note(data.get('next_step'), '后续意见', required=False))
+    return record_for('TCMEvaluation', '01', task, scope, context, data, '中医节点评估',
+                      'Recorded' if finalize else 'Draft', binding_suffix=(course.name, node))
 
 
 def interrupt(data, request):

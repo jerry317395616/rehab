@@ -107,6 +107,55 @@ export function NativeTCMFields({ task }: { task: Row }) {
   })}</div>;
 }
 
+export function TcmEvaluationFields({ task, form }: { task: Row; form: FormInstance<Row> }) {
+  const courseKey = Form.useWatch('course', form);
+  const nodeKey = Form.useWatch('node', form);
+  const method = Form.useWatch(['observations', 'pain', 'method'], form);
+  const courses: Row[] = task.tcm_courses || [];
+  const course = courses.find((entry) => entry.course.name === courseKey);
+  const node = (course?.nodes || []).find((entry: Row) => entry.node_key === nodeKey);
+  const fill = (key?: string) => {
+    const draft = course?.evaluations.find((entry: Row) => entry.node_key === key)?.draft;
+    const local = (task.records || []).find((entry: Row) => {
+      const source = entry.content?.evaluation?.evaluation;
+      return source?.care_course === courseKey && source?.node_key === key;
+    });
+    form.setFieldValue('observations', draft?.observations || { vitals: {}, pain: {} });
+    form.setFieldsValue({ occurred_at: draft?.evaluation?.observed_at ? dayjs(draft.evaluation.observed_at) : null,
+      assessment: draft?.evaluation?.assessment_task ?? null, conclusion: draft?.evaluation?.clinical_summary ?? '',
+      adverse_event: draft?.evaluation?.adverse_event ?? null, adverse_notes: draft?.evaluation?.adverse_notes ?? '',
+      feedback: local?.content?.feedback ?? '', next_step: local?.content?.next_step ?? '' });
+  };
+  return <div className="sp-fields sp-field-group">
+    <Form.Item label="原中医疗程" name="course" rules={rules}><Select
+      options={courses.map((entry) => ({ value: entry.course.name, label: entry.course.name }))}
+      onChange={() => { form.setFieldValue('node', undefined); fill(); }} /></Form.Item>
+    <Form.Item label="评价节点" name="node" rules={rules}><Select
+      options={(course?.nodes || []).map((entry: Row) => ({ value: entry.node_key, label: entry.node_label,
+        disabled: !course?.node_states[entry.node_key]?.can_evaluate || !course?.node_states[entry.node_key]?.ready }))}
+      onChange={fill} /></Form.Item>
+    {node && <>
+      <Form.Item label="实际观察时间" name="occurred_at"><DatePicker showTime format="YYYY-MM-DD HH:mm:ss" /></Form.Item>
+      <Form.Item label="量表来源" name="assessment"><Input placeholder={node.assessment_template || '原已归档评估编号'} /></Form.Item>
+      {Object.entries(task.tcm_vitals || {}).map(([key, title]) => <Form.Item key={key}
+        name={['observations', 'vitals', key]} label={String(title)}><InputNumber /></Form.Item>)}
+      <Form.Item label="疼痛评估方法" name={['observations', 'pain', 'method']}><Select allowClear options={[
+        { value: 'NRS', label: 'NRS' }, { value: 'Other', label: '其他院内方法' }, { value: 'Unable', label: '无法评估' },
+      ]} /></Form.Item>
+      {method === 'NRS' && <Form.Item label="NRS 实际评分" name={['observations', 'pain', 'score']} preserve={false}>
+        <InputNumber min={0} max={10} precision={0} /></Form.Item>}
+      {method && <Form.Item label="评估说明" name={['observations', 'pain', 'description']} preserve={false}><Input /></Form.Item>}
+      <Form.Item label="患者反馈" name="feedback"><Input.TextArea rows={2} /></Form.Item>
+      <Form.Item label="医师评价" name="conclusion"><Input.TextArea rows={3} /></Form.Item>
+      <Form.Item label="不良事件" name="adverse_event"><Select options={[
+        { value: 'No', label: '未发现' }, { value: 'Yes', label: '已发现' },
+      ]} /></Form.Item>
+      <Form.Item label="不良事件与处置" name="adverse_notes"><Input /></Form.Item>
+      <Form.Item label="后续意见" name="next_step"><Input /></Form.Item>
+    </>}
+  </div>;
+}
+
 export function InlineRequirements({ state, options, form, project }: { state: string; options: Row; form: FormInstance<Row>; project?: Row }) {
   const rule = Form.useWatch('rule', form);
   const screening = (options.configuration || []).find((item: Row) => item.name === rule);

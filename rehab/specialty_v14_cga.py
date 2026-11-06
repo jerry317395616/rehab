@@ -82,6 +82,37 @@ def dimensions(doc):
     return [dimension_result(doc, key, {}) for key in CGA_DOMAINS]
 
 
+def queue_states(rows):
+    refs = sorted({item['task'] for row in rows for item in row['content'].get('dimensions', {}).values()} |
+                  {name for row in rows for name in row['content'].get('tasks', {}).values()})
+    tasks = {}
+    for start in range(0, len(refs), 200):
+        names = refs[start:start+200]
+        found = store.patient.quietly(lambda: frappe.get_list('Rehab Assessment Task', filters={'name': ['in', names]},
+            fields=['name', 'status', 'docstatus'], limit_page_length=len(names)), [])
+        tasks.update((item['name'], item) for item in found)
+    for row in rows:
+        value = row['content']
+        dimensions = list(value.get('dimensions', {}).values())
+        names = [item['task'] for item in dimensions] or list(value.get('tasks', {}).values())
+        actual = [tasks.get(name, {}) for name in names]
+        complete = sum(item.get('status') == 'Completed' and item.get('docstatus') == 1 for item in actual)
+        if names and len([item for item in actual if item]) == len(names):
+            row['progress'] = f'{complete} / {len(names)}'
+        if row['kind'] == 'CGAReassessment':
+            row['phase'] = 'Scheduled' if complete < len(names) else 'Completed'
+        elif row['status'] == 'Reviewed':
+            row['phase'] = 'Reviewed'
+        elif names and complete == len(names):
+            row['phase'] = 'PendingReview'
+        elif complete or any(item.get('status') == 'In Progress' for item in actual) or any(
+                item['state'] == 'Unable' for item in dimensions):
+            row['phase'] = 'In Progress'
+        else:
+            row['phase'] = 'PendingAssessment'
+    return rows
+
+
 def update_dimension(data, request):
     doc = store.read(data.get('name'), 'CGA', True)
     key = choose(data.get('dimension'), CGA_DOMAINS, '评估维度')
@@ -195,7 +226,7 @@ def reassess(data, request):
         add_source(original.episode, 'assessments', task['name'], store.digest([request, key]),
                    evidence='本次老年评估复评计划关联', confirmed=True)
     plan = store.create('CGAReassessment', '04', '老年复评计划',
-                        dict(due=due, scope=kind, bundle=content['bundle'], instruction=instruction,
+                        dict(due=due, scope=kind, bundle=content['bundle'], bundle_version=content['bundle_version'], instruction=instruction,
                              tasks={key: item['name'] for key, item in zip(selected, actual['tasks'], strict=True)}),
                         status='Scheduled', parent_key=original.name, binding=binding, **scope(original))
     for item, task in zip(assignments, actual['tasks'], strict=True):

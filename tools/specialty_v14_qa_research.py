@@ -69,6 +69,8 @@ def run():
     assert api.bootstrap()['capabilities']['specialty_modules'] == ['06']
     project_data = dict(company=company, values=dict(title='【演示】隔离科研验收', code='QA-'+prefix,
                         purpose='隔离软件验收', protocol='QA-PROTOCOL-1', approval_ref='QA-APPROVAL',
+                        starts_on=now_datetime().date().isoformat(),
+                        ends_on=(now_datetime()+timedelta(days=3)).date().isoformat(),
                         retention='Restricted', members=members), proof=proof)
     request = str(uuid4())
     created = api.command('project_save', request, project_data)
@@ -89,6 +91,8 @@ def run():
     print('PASS project roles, independent approval, idempotent commands and scoped receipts', flush=True)
 
     login(people['operator'])
+    assert [row['name'] for row in api.queue('06', {'search': 'QA-'+prefix, 'stage': 'active'})['rows']] == [project]
+    assert not api.queue('06', {'search': 'QA-'+prefix, 'stage': 'archived'})['rows']
     person = cmd('subject_enroll', project=project, code='SUB-QA-1', confirmed=True)
     assert person['patient'] in (None, '')
     denied(lambda: api.queue('01'))

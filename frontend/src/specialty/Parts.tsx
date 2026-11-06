@@ -37,7 +37,7 @@ export function DataGrid({ columns, rows, selected, select, open, pagination }: 
       title, key: title,
       render: (_, row) => title === '操作' && open
         ? <Button type="link" size="small" onClick={() => open(row)}>查看</Button>
-        : /状态|完整性|校验|结果/.test(title) && hasStatusLabel(row.cells?.[index])
+        : /状态|阶段|完整性|校验|结果/.test(title) && hasStatusLabel(row.cells?.[index])
           ? <Badge value={row.cells[index]} />
           : label(row.cells?.[index]),
     }))}
@@ -71,11 +71,12 @@ export function Inputs({ fields, values, options, disabled }: {
       return <Form.Item key={field.label} name={name} label={field.label} valuePropName="checked" className={className}>
         <Checkbox disabled={disabled}>已核对本次业务及原始依据</Checkbox>
       </Form.Item>;
-    if (field.type === 'date')
+    if (field.type === 'date' || field.type === 'day')
       return <Form.Item key={field.label} name={name} label={field.label}
         getValueProps={(value) => ({ value: value ? dayjs(value) : null })}
-        normalize={(value) => value?.format('YYYY-MM-DD HH:mm:ss.SSS')}>
-        <DatePicker showTime disabled={disabled} format="YYYY-MM-DD HH:mm:ss" style={{ width: '100%' }} />
+        normalize={(value) => value?.format(field.type === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss.SSS')}>
+        <DatePicker showTime={field.type === 'date'} disabled={disabled}
+          format={field.type === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss'} style={{ width: '100%' }} />
       </Form.Item>;
     if (field.type === 'file')
       return <Form.Item key={field.label} name={name} label={field.label} className={className}

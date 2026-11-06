@@ -133,19 +133,20 @@ def _read_source(doctype,name,patient='',encounter='',episode='',ready=False):
         doc=specialty.read(name,'ClinicalReport');body=specialty.value(doc)
         if not doc.patient or doc.project_key:S.deny('科研报告不进入临床签署链。')
         key=doc.encounter_key;ep=doc.episode or '';author=doc.owner_actor;title=doc.title
-        kind='Assessment' if body.get('report_type') in ('CGA','TonguePressure') else 'Execution'
+        kind={'CGA':'Assessment','TonguePressure':'Assessment','TCMSummary':'Summary'}.get(body.get('report_type'),'Execution')
         available=doc.status=='Ready'
         sections=[section('专业结论',body.get('conclusion')),section('患者反应',body.get('reaction')),
                   section('干预建议',body.get('recommendations'))]
         if body.get('partial'):sections.insert(0,section('部分结果','未完成维度和原因见下方明细。'))
-        for field,label in (('dimensions','维度及实际来源'),('statistics','原始采集统计'),('inputs','原始片段摘要'),('rounds','实际训练轮次')):
+        for field,label in (('dimensions','维度及实际来源'),('statistics','原始采集统计'),('inputs','原始片段摘要'),('rounds','实际训练轮次'),('nodes','原疗程节点评估')):
             if body.get(field):sections.append(section(label,rows=body[field]))
         review=body.get('professional_review',{})
         if review:
             sections.append(section('专业复核',review.get('note')))
             signers=[dict(user=user,role='Clinician') for user in dict.fromkeys([author,review['actor']])]
-        state={'02':'09','03':'08','04':'06','05':'10'}[doc.menu_code]
+        state={'01':'10','02':'09','03':'08','04':'06','05':'10'}[doc.menu_code]
         url=f'/05/{doc.menu_code}?view={state}&record='+quote(name)
+        if doc.source_name:url+='&task='+quote(doc.source_name)+'&dt='+quote(doc.source_doctype)
     elif doctype=='Rehab Consent Case':
         from rehab.consent_api import staff_case
         doc,body,fresh,_=staff_case(name);original=read_source(doc.source_doctype,doc.source_name)
