@@ -1,5 +1,6 @@
 """Isolated rehab release with verified backups and source/permission rollback."""
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -26,6 +27,10 @@ USER = ['/usr/sbin/runuser', '-u', 'zyd', '--', 'env',
 def main():
     p = argparse.ArgumentParser(); p.add_argument('--commit', required=True); p.add_argument('--bundle', required=True); p.add_argument('--baseline', required=True)
     args = p.parse_args()
+    release_lock = (B/'sites/.rehab-release.lock').open('a')
+    fcntl.flock(release_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    admin_lock = Path('/home/zyd/frappe/operations/rehab-discharge-20261102/rehab-production-release.lock').open('a')
+    fcntl.flock(admin_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     OLD = args.baseline
     assert len(OLD) == 40 and all(c in '0123456789abcdef' for c in OLD)
     assert len(args.commit) == 40 and all(c in '0123456789abcdef' for c in args.commit)
@@ -88,6 +93,7 @@ def main():
         checksums = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in backup.iterdir() if f.is_file()}
         (backup/'backup-sha256.json').write_text(json.dumps(checksums, indent=2))
         print('V10_DOCUMENT_DATABASE_AND_FILES_BACKUPS_VERIFIED', flush=True)
+        assert git('rev-parse', 'HEAD') == OLD and not git('status', '--porcelain'), 'Production source changed during backup'
         git('merge', '--ff-only', 'FETCH_HEAD')
         helper('install'); helper('verify')
         manifest = json.loads((A/'rehab/public/frontend/manifest.json').read_text())
