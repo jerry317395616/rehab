@@ -27,7 +27,7 @@ try:
     f=json.loads(Path('/home/zyd/frappe/operations/rehab-discharge-20261102/v9-treatment-fixture.json').read_text());extended=json.loads((O/'v10-consent-extended-fixture.json').read_text())
     frappe.set_user('Administrator');frappe.local.session.data.csrf_token='v10-qa-only'
     cmd=lambda action,data,request=None:A.command(action,request or str(uuid4()),data)
-    name=cmd('document_save',dict(kind='Communication',patient=f['patient'],encounter=f['encounter'],episode=f['episode'],content=dict(occurred_at=str(now_datetime()),participants='【演示】QA稳定请求',body='【演示】进程崩溃重试工程测试')))['name']
+    name=cmd('document_save',dict(kind='Communication',patient=f['patient'],encounter=f['encounter'],episode=f['episode'],content=dict(occurred_at=str(now_datetime()),communication_target='【演示】测试沟通对象',participants='【演示】QA稳定请求',body='【演示】进程崩溃重试工程测试')))['name']
     d=S.read(name);cmd('document_submit',dict(name=name,expected_modified=str(d.modified),confirmed=True,signers=[dict(user='Administrator',role='Clinician')],patient_required=False));d=S.read(name)
     provider=SyntheticProvider();request=str(uuid4());sign_data=dict(name=name,expected_modified=str(d.modified),expected_digest=d.content_digest,confirmed=True)
     frappe.db.savepoint('before_external_sign')

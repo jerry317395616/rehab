@@ -44,9 +44,11 @@ def source_options(patient,encounter,episode='',kind=''):
     with S.queue_cache():return read(patient,encounter,episode)
 
 @frappe.whitelist(methods=['POST'])
-def queue(menu,filters=None,page=1):
+def queue(menu,filters=None,page=1,page_size=20):
     S.access()
-    with S.queue_cache():return S.plain(module(menu).queue(checked(object_value,frappe.parse_json(filters) or {}),checked(page_rule,page)))
+    from rehab.document_v10_document_rules import document_page_size
+    size=checked(document_page_size,page_size)
+    with S.queue_cache():return S.plain(module(menu).queue(checked(object_value,frappe.parse_json(filters) or {}),checked(page_rule,page),**({'page_size':size} if menu=='01' else {})))
 
 @frappe.whitelist(methods=['POST'])
 def detail(menu,name,episode=''):
