@@ -19,6 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, ClinicalDate, PaginationBar, required } from '../clinical/shared';
 import { ClinicalDrawer, CompactTable, Loading, text, useClinical, useRemote } from '../patient/shared';
 import type { Row } from '../services/types';
+import { DispatchQueue } from './DispatchQueue';
 import {
   type Context,
   EmptyPanel,
@@ -38,6 +39,7 @@ const views = [
   ['resource', '场地设备'],
   ['outpatient', '门诊当日'],
   ['events', '出院与停嘱事件'],
+  ['dispatch', '待分派'],
 ];
 const options = (rows: any, key = 'name', label = 'full_name') =>
   (rows || []).map((r: Row) => ({
@@ -50,7 +52,8 @@ export function Schedule(ctx: Context) {
   const query = new URLSearchParams(location.search);
   const selected = query.get('record') || '';
   const [date, setDate] = useState(query.get('date') || ctx.options?.date || dayjs().format('YYYY-MM-DD'));
-  const [view, setView] = useState('therapist');
+  const [view, setView] = useState(query.get('view') === 'dispatch' ? 'dispatch' : 'therapist');
+  const [dispatchOrder, setDispatchOrder] = useState<Row>();
   const [resourceKind, setResourceKind] = useState('room');
   const [scope, setScope] = useState('visible');
   const [company, setCompany] = useState(query.get('company') || ctx.options?.context?.company || '');
@@ -80,7 +83,12 @@ export function Schedule(ctx: Context) {
     search,
   };
   const list = useRemote(
-    () => T('queue', { menu: '01', filters, page }),
+    () =>
+      T('queue', {
+        menu: '01',
+        filters: { ...filters, view: view === 'dispatch' ? 'therapist' : view },
+        page,
+      }),
     [date, view, ctx.patient, ctx.encounter, ctx.episode, search, page, scope, company, resourceKind],
   );
   const waiting = useRemote(
@@ -272,6 +280,33 @@ export function Schedule(ctx: Context) {
     },
     (_, i) => (pref.start_hour ?? 8) + (i * (pref.slot_minutes || 30)) / 60,
   );
+  const tabs = (
+    <Tabs
+      activeKey={view}
+      onChange={(value) => {
+        setView(value);
+        setPage(1);
+        setDispatchOrder(undefined);
+      }}
+      items={views.map(([key, label]) => ({ key: key || '', label }))}
+    />
+  );
+  if (view === 'dispatch')
+    return (
+      <div className="v9-main" data-testid="treatment-schedule">
+        {tabs}
+        <DispatchQueue
+          company={company}
+          patient={ctx.patient}
+          originTeam={query.get('team') || undefined}
+          initialOrder={dispatchOrder}
+          closeOrder={() => {
+            setDispatchOrder(undefined);
+            waiting.reload();
+          }}
+        />
+      </div>
+    );
   return (
     <div className="v9-main" data-testid="treatment-schedule">
       <div className="v9-toolbar">
@@ -300,14 +335,7 @@ export function Schedule(ctx: Context) {
           </Typography.Text>
         )}
       </div>
-      <Tabs
-        activeKey={view}
-        onChange={(v) => {
-          setView(v);
-          setPage(1);
-        }}
-        items={views.map(([key, label]) => ({ key: key || '', label }))}
-      />
+      {tabs}
       {view === 'resource' && (
         <Radio.Group
           value={resourceKind}
@@ -366,13 +394,26 @@ export function Schedule(ctx: Context) {
                   </Typography.Text>
                   <p>{r.name}</p>
                   <p>{r.execution?.label || r.execution?.reason || text(r.status)}</p>
-                  <Button
-                    size="small"
-                    disabled={!list.data?.can_plan}
-                    onClick={() => open('manual', { rehab_order: r.name })}
-                  >
-                    安排治疗
-                  </Button>
+                  <Space wrap>
+                    <Button
+                      size="small"
+                      disabled={!list.data?.can_plan || !!r.dispatch_status}
+                      onClick={() => open('manual', { rehab_order: r.name })}
+                    >
+                      安排治疗
+                    </Button>
+                    {r.dispatch_status || list.data?.can_plan ? (
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          setDispatchOrder(r.dispatch_status ? undefined : r);
+                          setView('dispatch');
+                        }}
+                      >
+                        {r.dispatch_status ? '查看待分派' : '加入待分派'}
+                      </Button>
+                    ) : null}
+                  </Space>
                 </Card>
               ))}
               <PaginationBar data={waiting.data} page={waitingPage} onChange={setWaitingPage} />

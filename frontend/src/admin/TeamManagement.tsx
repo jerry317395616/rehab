@@ -207,6 +207,48 @@ function TeamTables({
             </span>
             <span>组长 {team.lead_name || '待指定'}</span>
             {team.can_edit && <Button onClick={() => setEditingTeam(true)}>编辑治疗组与组长</Button>}
+            <Button
+              onClick={() =>
+                history.push(
+                  `/04/01?${new URLSearchParams({ view: 'dispatch', team: team.name, company: team.company })}`,
+                )
+              }
+            >
+              查看待分派
+            </Button>
+            {team.can_edit && (
+              <Button
+                danger={!!team.enabled}
+                onClick={() =>
+                  modal.confirm({
+                    title: team.enabled ? '停用治疗组' : '重新启用治疗组',
+                    content: team.enabled
+                      ? '组内待分派任务将回收给当前组长。若仍有未关闭的治疗预约，请先处理预约。'
+                      : '治疗组将恢复接收新的派工。已经回收的任务仍由对应组长处理。',
+                    okText: team.enabled ? '确认停用' : '确认启用',
+                    okButtonProps: { danger: !!team.enabled },
+                    onOk: async () => {
+                      try {
+                        const result = await api<{ returned: number }>(
+                          'team_dispatch.set_team_enabled',
+                          { name: team.name, expected: team.version, enabled: team.enabled ? 0 : 1 },
+                          true,
+                        );
+                        changed(team.name);
+                        message.success(
+                          team.enabled ? `已停用，回收 ${result.returned} 条待分派任务` : '治疗组已启用',
+                        );
+                      } catch (error) {
+                        message.error((error as Error).message);
+                        throw error;
+                      }
+                    },
+                  })
+                }
+              >
+                {team.enabled ? '停用治疗组' : '重新启用'}
+              </Button>
+            )}
           </Space>
         </Card>
       )}

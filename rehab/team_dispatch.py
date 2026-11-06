@@ -264,6 +264,8 @@ def options(rehab_order=None, name=None, target_team=None, include_people=0):
         item = frappe.get_doc(ITEM, rule(identifier, name, "待分派任务"))
         origin = current(TEAM, item.origin_team)
         order = item_order(item, origin)
+        if item.status not in OPEN:
+            frappe.throw("待分派任务已办结，请刷新。")
     else:
         if not scheduling._planner():
             scheduling._deny()
