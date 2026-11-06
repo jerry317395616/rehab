@@ -103,7 +103,10 @@ def command(action,data,request):
             doc=S.read(data['draft_name'],True,'InterruptDraft')
             if doc.source_name!=task.name or doc.author!=frappe.session.user:S.deny()
             S.edit(doc,data['draft_modified'],value)
-        else:doc=S.create('InterruptDraft','中断现场草稿',value,task.company,task.patient,run.encounter_key,run.episode,'Rehab Treatment Task',task.name)
+        else:
+            if frappe.db.exists(S.RECORD,{'kind':'InterruptDraft','source_doctype':'Rehab Treatment Task','source_name':task.name,'author':frappe.session.user,'status':'Draft'}):
+                frappe.throw('本人已有中断草稿，请先刷新并核对原草稿版本。',frappe.TimestampMismatchError)
+            doc=S.create('InterruptDraft','中断现场草稿',value,task.company,task.patient,run.encounter_key,run.episode,'Rehab Treatment Task',task.name)
         return S.public(doc),S.refs_for(doc),{}
     if action.startswith('interrupt_'):
         draft=None
@@ -113,6 +116,8 @@ def command(action,data,request):
             if draft.source_doctype!='Rehab Treatment Task' or draft.source_name!=data['name'] or draft.author!=frappe.session.user:S.deny('中断草稿不属于本次任务和原执行人。')
             S.version(draft,data['draft_modified'])
             if draft.status!='Draft':frappe.throw('中断草稿已提交，不能作为新的中断申请重复使用。')
+        elif action=='interrupt_submit' and frappe.db.exists(S.RECORD,{'kind':'InterruptDraft','source_doctype':'Rehab Treatment Task','source_name':data['name'],'author':frappe.session.user,'status':'Draft'}):
+            frappe.throw('本人已有中断草稿，请刷新核对并提交明确的草稿版本。',frappe.TimestampMismatchError)
         fn={'interrupt_submit':I.register,'interrupt_receive':I.receive,'interrupt_review':I.review,
             'interrupt_save_handling':I.save_handling,'interrupt_makeup':I.create_makeup}[action]
         result=invoke(fn,data,request)

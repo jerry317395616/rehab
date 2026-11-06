@@ -263,6 +263,10 @@ try:
         draft = step('independent interrupt draft leaves execution running', lambda: cmd('interrupt_save',dict(name=interrupted_task,
             expected_modified=str(run(interrupted_task).modified), content=raw)))
         if draft:
+            step('another window cannot silently create a competing interrupt draft', lambda: denied(lambda: cmd('interrupt_save',dict(name=interrupted_task,
+                expected_modified=str(run(interrupted_task).modified), content=raw))))
+            step('submission cannot ignore a saved private interrupt draft', lambda: denied(lambda: cmd('interrupt_submit',dict(raw,name=interrupted_task,
+                expected_modified=str(run(interrupted_task).modified)))))
             raw['handling'] = '【演示】更新本人现场处理草稿'
             updated = step('interrupt draft edits require current private version', lambda: cmd('interrupt_save',dict(name=interrupted_task,
                 expected_modified=str(run(interrupted_task).modified), draft_name=draft['name'],draft_modified=draft['modified'],content=raw)))
