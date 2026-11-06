@@ -1,4 +1,4 @@
-"""V9 treatment management entry: native workflows plus audited supplemental facts."""
+"""V10 document and quality workflows with source-bound, auditable commands."""
 import importlib,json
 import frappe
 from frappe.utils import nowdate,now_datetime,get_system_timezone
@@ -20,7 +20,7 @@ def module(menu):
 def bootstrap():
     from rehab.treatment_v9_api import bootstrap as previous
     result=previous()
-    result['capabilities']['document_modules']=list(MODULES) if result['capabilities'].get('patient_modules') else []
+    result['capabilities']['document_modules']=list(MODULES) if result['capabilities'].get('patient_modules') and not frappe.conf.get('rehab_document_frontend_disabled') else []
     result['version']='v10-documents-20261106'
     return result
 
@@ -41,21 +41,22 @@ def directory(company,search='',selected=''):
 @frappe.whitelist(methods=['POST'])
 def source_options(patient,encounter,episode='',kind=''):
     from rehab.document_v10_sources import source_options as read
-    return read(patient,encounter,episode)
+    with S.queue_cache():return read(patient,encounter,episode)
 
 @frappe.whitelist(methods=['POST'])
 def queue(menu,filters=None,page=1):
     S.access()
-    return S.plain(module(menu).queue(checked(object_value,frappe.parse_json(filters) or {}),checked(page_rule,page)))
+    with S.queue_cache():return S.plain(module(menu).queue(checked(object_value,frappe.parse_json(filters) or {}),checked(page_rule,page)))
 
 @frappe.whitelist(methods=['POST'])
 def detail(menu,name,episode=''):
     S.access()
-    return S.plain(module(menu).detail(S.V.ident(name)))
+    with S.queue_cache():return S.plain(module(menu).detail(S.V.ident(name),**({'episode':episode} if menu in ('01','02') else {})))
 
 @frappe.whitelist(methods=['POST'])
 def preview(menu,action,data):
-    S.access();return S.plain(module(menu).preview(action,checked(object_value,frappe.parse_json(data) or {})))
+    S.access()
+    with S.queue_cache():return S.plain(module(menu).preview(action,checked(object_value,frappe.parse_json(data) or {})))
 
 def receipt_for(doc):
     S.verify_refs(json.loads(doc.refs_json))

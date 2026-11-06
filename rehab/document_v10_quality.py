@@ -1,5 +1,5 @@
 """Source-authorized quality runs, immutable findings and independent exclusions."""
-import json
+import json,math
 from datetime import timedelta
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime, nowdate
@@ -14,7 +14,7 @@ from rehab.document_v10_qc_rules import text, confirm, independent, ratio
 
 ACTIONS = {'qc_run','qc_retry','qc_generate_issues','qc_exclusion_save','qc_exclusion_submit','qc_exclusion_review'}
 RULE_SOURCES = {'assessment_timeliness':'Rehab Assessment Task','order_execution':'Rehab Treatment Task',
-    'tcm_node':'Rehab Clinical Record','document_completeness':'Rehab Document Workspace','risk_verification':'Rehab Treatment Task'}
+    'tcm_node':'Rehab Care Course','document_completeness':'Rehab Document Workspace','risk_verification':'Rehab Treatment Task'}
 
 def access(write=False, company='', department=''):
     S.access()
@@ -27,9 +27,32 @@ def put(doc, content, action, note=''):
     doc.content_json=canonical(content);doc.content_digest=digest(content)
     return S.save(doc,action,note)
 
+def fail_job(name,message):
+    """Persist a generic job failure even when the author has lost source access."""
+    from rehab.document_v10_models import controlled
+    doc=frappe.get_doc(S.RECORD,name,for_update=True)
+    if doc.author!=frappe.session.user or doc.status not in ('Queued','Running','Failed'):return
+    data=value(doc);data['error']=message;doc.status='Failed';doc.content_json=canonical(data);doc.content_digest=digest(data)
+    with controlled():doc.save(ignore_permissions=True)
+    S.log(doc,'Job Failed',message);frappe.db.commit()
+
 def source(ref, patient='', encounter=''):
+    if ref['doctype']=='Rehab Care Course':return course_source(ref['name'],patient,encounter)
     from rehab.document_v10_sources import read_source
     return read_source(ref['doctype'],ref['name'],patient=patient,encounter=encounter)
+
+def course_source(name,patient='',encounter=''):
+    from urllib.parse import quote
+    from rehab import course_api as C,scheduling_api
+    from rehab.treatment_hold_rules import order_encounter
+    doc=C._read(name);order=scheduling_api._order(doc.rehab_order);key=order_encounter(order)
+    if patient and patient!=doc.patient or encounter and encounter!=key:S.deny('中医疗程不属于所选患者与就诊。')
+    S.context(doc.patient,key);state=C._result(doc);completed=state['progress']['completed']
+    due=[n for n in state['nodes'] if doc.status in ('Active','Completed') and (completed>=n['session_number'] if n['stage']=='Final' else completed>=n['session_number']-1)]
+    missing=[dict(node_key=n['node_key'],node_label=n['node_label'],assigned_to=n['assigned_to'],assigned_role=n['assigned_role'],stage=n['stage'],session_number=n['session_number']) for n in due if not state['node_states'][n['node_key']]['complete']]
+    facts=dict(nodes=state['nodes'],progress=state['progress'],evaluations=state['evaluations'],missing_nodes=missing,status=doc.status)
+    author=doc.created_by or doc.owner
+    return dict(doctype=C.COURSE,name=doc.name,type='CareCourse',author=author,author_name=frappe.db.get_value('User',author,'full_name') or '姓名未登记',title='中医疗效节点 '+doc.name,patient=doc.patient,patient_name=S.V.P.patient_doc(doc.patient).patient_name,company=doc.company,encounter_key=key,patient_episode='',status=doc.status,modified=str(doc.modified),digest=digest(S.plain(facts)),sections=[dict(title='批准节点与执行进度',text='',rows=S.plain(state['nodes'])),dict(title='缺失必需节点',text='',rows=missing)],source_url='/desk/rehab-courses?order='+quote(order.name),ready=not missing and doc.status in ('Active','Completed'),required_signers=[],patient_required=False,facts=S.plain(facts))
 
 def safe_source(ref):
     messages=list(getattr(frappe.local,'message_log',[]) or [])
@@ -103,20 +126,27 @@ def evaluate(rule, ref, as_of):
         reason='发生实际执行但医嘱确认或验签依据不完整。' if hit else '未发现实际违规执行；已阻断风险不记作违规完成。'
     elif kind=='risk_verification':
         from rehab.execution_api import by_task
+        from rehab import onsite_api as onsite, scheduling_api
+        from rehab.onsite_rules import CHECK,digest as risk_digest
         run=by_task(doc)
-        from rehab.treatment_workstation_api import get_task
-        state=get_task(doc.name)
-        risk=state.get('preflight') or state.get('checks') or {}
-        # Only explicit verification evidence can establish compliance.
-        verified=bool(run and run.get('risk_check') and run.get('context_digest'))
+        order=scheduling_api._order(doc.rehab_order);live_risk=onsite._risk(doc,order)
+        name=run.get('risk_check') if run else frappe.db.get_value(CHECK,{'treatment_task':doc.name,'actor':doc.assigned_to,'kind':'Risk'},'name',order_by='creation desc')
+        check=frappe.get_doc(CHECK,name) if name else None
+        snapshot=json.loads(check.snapshot_json).get('context',{}) if check else {}
         started=bool(run and run.get('actual_start'))
-        hit=started and not verified
-        facts=dict(execution=run.name if run else None,started=started,verification_digest=run.get('context_digest') if run else None)
-        reason='实际开始前没有可核对的风险核验摘要。' if hit else '尚未实际开始或已有执行时冻结的核验摘要。'
+        at=get_datetime(run.actual_start) if started else get_datetime(as_of)
+        verified=bool(check and check.treatment_task==doc.name and check.patient==doc.patient and check.kind=='Risk' and check.actor==doc.assigned_to and get_datetime(check.checked_at)<=at<get_datetime(check.expires_at))
+        changed=bool(check and risk_digest(snapshot.get('risk'))!=risk_digest(live_risk))
+        high_risk=live_risk.get('disposition')!='Clear' or any(r.get('result')!='Clear' for r in live_risk.get('checks',[]))
+        active=not run or run.status=='Running'
+        hit=(started and not verified) or (active and (changed or high_risk and not verified))
+        facts=dict(execution=run.name if run else None,started=started,verification_digest=check.context_digest if check else None,risk_changed=changed,requires_reverification=active and (changed or not verified),historical_check_valid=verified,current_risk_disposition=live_risk.get('disposition'))
+        reason='当前风险更新或核验依据缺失，实际放行须返回治疗工作站重新核验。' if hit else '本次起始核验可追溯；当前风险与原实际执行事实分别保存。'
     elif kind=='tcm_node':
-        hit=doc.status=='Submitted' and not str(doc.get('outcome') or '').strip()
-        facts=dict(status=doc.status,outcome_present=bool(doc.get('outcome')))
-        reason='中医记录已提交但缺少疗效结论节点。' if hit else '本次未发现已提交记录的疗效结论缺项。'
+        facts=s['facts'];hit=bool(facts['missing_nodes'])
+        if doc.status not in ('Active','Completed'):
+            return dict(source_ref=ref_of(s),included=False,numerator=False,reason='中医疗程尚未启用或已取消，未进入正式节点检查。')
+        reason='本中医疗程进度已到达必需节点，但对应的实际节点评价尚未提交。' if hit else '当前进度要求的批准节点均有原始提交记录。'
     else:
         v=value(S.read(doc.name));body=v.get('body') or v.get('sections')
         signature=v.get('signature_state') or v.get('signing_status') or '待独立核对'
@@ -128,8 +158,31 @@ def evaluate(rule, ref, as_of):
 
 def calculate(rule, data, frozen=None, as_of=None):
     as_of=as_of or str(now_datetime());refs=frozen if frozen is not None else candidates(rule,data)
-    rows=[evaluate(rule,r,as_of) for r in refs]
+    rows=[]
+    for ref in refs:
+        try:rows.append(evaluate(rule,ref,as_of))
+        except (frappe.PermissionError,frappe.ValidationError,frappe.DoesNotExistError):
+            rows.append(dict(source_ref=ref,included=False,numerator=False,unavailable=True,reason='原始检查依据不可读取或未准备齐全，本项未检查。'))
     return dict(rows=rows,as_of=as_of,source_refs=[r['source_ref'] for r in rows if not r.get('unavailable')],gaps=[r for r in rows if r.get('unavailable')],**ratio(rows))
+
+def warning_result(batch,rule,definition,calculation):
+    """Approved actions create a traceable signal; they never rewrite clinical facts."""
+    config=definition['warning'];rate=calculation['rate']
+    if calculation['gaps'] or rate is None:return dict(triggered=False,status='Not Evaluated',reason='数据存在缺口或分母为空，未触发正式预警。')
+    if rate>=config['threshold']:return dict(triggered=False,status='Not Triggered',rate=rate,threshold=config['threshold'])
+    S.read(rule.name,True,kind='QCRule')
+    interval=max(1,float(config['dedupe_hours'])*3600);bucket=math.floor(now_datetime().timestamp()/interval)
+    data=value(batch);key=digest([rule.name,batch.company,data.get('department',''),data['starts_on'],data['ends_on'],bucket])
+    events=frappe.get_all(S.EVENT,filters={'action':'Quality Warning','note':['like','%'+key+'%']},fields=['note'],order_by='creation desc',limit_page_length=2)
+    for event in events:
+        receipt=json.loads(event.note)
+        if receipt.get('dedupe_key')==key and receipt.get('delivery',{}).get('name'):return dict(triggered=True,status='Deduplicated',original_batch=receipt['batch'],mode=receipt['mode'],dedupe_key=key)
+    recipient=S.staff(config['recipient'],company=batch.company)
+    if not scope(batch.company,data.get('department',''),recipient):S.deny('预警接收人当前不具备本检查范围的质控授权。')
+    mode=config['mode'];title={'提示':'质控规则提示','阻断':'质控规则阻断条件待核验','升级':'质控问题升级待办'}[mode]
+    delivery=S.V.notify_user(recipient,title+'：'+rule.title,'/rehab/07/03?record='+batch.name,S.RECORD,batch.name)
+    result=dict(triggered=True,status='Registered' if delivery.get('name') else 'Delivery Failed',mode=mode,blocking_signal=mode=='阻断',escalated=mode=='升级',recipient=recipient,delivery=delivery,rate=rate,threshold=config['threshold'],dedupe_key=key,batch=batch.name,rule_name=rule.name,at=str(now_datetime()),source_action='原临床工作站按自身当前门禁办理，检查不会修改原始诊疗状态。')
+    S.log(batch,'Quality Warning',canonical(result));return result
 
 def queue(filters,page=1):
     access(company=filters.get('company',''),department=filters.get('department',''))
@@ -139,13 +192,15 @@ def queue(filters,page=1):
     rows=result['rows']
     if filters.get('rule_type'):rows=[r for r in rows if r['content'].get('rule_type')==filters['rule_type']]
     result=dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=len(rows)>page*20)
+    issues=S.records(['QCIssue'],{k:v for k,v in filters.items() if k in ('company','patient','encounter','patient_episode')},1,limit=2000)['rows']
+    result['summary']=dict(total=len(issues),open=sum(r['status']!='Closed' for r in issues),closed=sum(r['status']=='Closed' for r in issues),overdue=sum(r['status']!='Closed' and bool(r['content'].get('due_at')) and get_datetime(r['content']['due_at'])<now_datetime() for r in issues))
     result['capabilities']=dict(can_run=writer(),can_generate=writer())
     return result
 
 def detail(name):
     access();doc=S.read(name);v=value(doc)
     if doc.kind not in ('QCCheck','QCHit','QCExclusion'):frappe.throw('不是质控检查记录。')
-    result=dict(record=S.public(doc),content=v,history=S.history(doc),capabilities=dict(can_run=writer(),can_generate=writer() and doc.kind=='QCCheck' and doc.status in ('Succeeded','Partial'),can_retry=writer() and doc.kind=='QCCheck' and doc.status=='Failed',can_exclude=writer() and doc.kind=='QCHit' and doc.status!='Excluded',can_submit=doc.kind=='QCExclusion' and doc.author==frappe.session.user and doc.status in ('Draft','Returned'),can_review=doc.kind=='QCExclusion' and doc.reviewer==frappe.session.user and doc.author!=frappe.session.user and professional() and doc.status=='Pending Review'))
+    result=dict(record=S.public(doc),content=v,history=S.history(doc),capabilities=dict(can_run=writer(),can_generate=writer() and doc.kind=='QCCheck' and doc.status in ('Succeeded','Partial'),can_retry=writer() and doc.author==frappe.session.user and doc.kind=='QCCheck' and doc.status=='Failed',can_exclude=writer() and doc.kind=='QCHit' and doc.status!='Excluded',can_submit=doc.kind=='QCExclusion' and doc.author==frappe.session.user and doc.status in ('Draft','Returned'),can_review=doc.kind=='QCExclusion' and doc.reviewer==frappe.session.user and doc.author!=frappe.session.user and professional() and doc.status=='Pending Review'))
     if doc.kind=='QCCheck':result['hits']=S.records(['QCHit'],{'source_doctype':S.RECORD,'source_name':doc.name},1,limit=2000)['rows']
     if doc.kind=='QCHit' and v.get('source_refs'):
         current,gap=safe_source(v['source_refs'][0]);result['current_source']=current;result['source_gap']=gap
@@ -176,18 +231,18 @@ def run_batch(name):
                     existing=frappe.get_all(S.RECORD,filters={'kind':'QCHit','source_name':batch.name},pluck='name',limit_page_length=2001)
                     found=next((n for n in existing if value(S.read(n)).get('finding_key')==key),None)
                     if not found:
-                        hit=S.create('QCHit',row['title'],dict(row,rule_name=r.name,rule_digest=r.content_digest,rule_type=entry['definition']['rule_type'],finding_key=key,check_at=data['as_of'],starts_on=data['starts_on'],ends_on=data['ends_on'],source_refs=[row['source_ref']]),batch.company,patient=row.get('patient') or '',encounter=row.get('encounter_key') or '',episode=row.get('patient_episode') or '',source_doctype=S.RECORD,source_name=batch.name,status='Pending Confirmation')
+                        hit=S.create('QCHit',row['title'],dict(row,department=data.get('department',''),rule_name=r.name,rule_digest=r.content_digest,rule_type=entry['definition']['rule_type'],finding_key=key,check_at=data['as_of'],starts_on=data['starts_on'],ends_on=data['ends_on'],source_refs=[row['source_ref']]),batch.company,patient=row.get('patient') or '',encounter=row.get('encounter_key') or '',episode=row.get('patient_episode') or '',source_doctype=S.RECORD,source_name=batch.name,status='Pending Confirmation')
                         found=hit.name
                     row['hit_name']=found
-            results.append(dict(rule_name=r.name,**calc));gaps.extend(calc['gaps'])
+            notification=warning_result(batch,r,entry['definition'],calc)
+            results.append(dict(rule_name=r.name,warning=notification,**calc));gaps.extend(calc['gaps'])
         batch=S.read(name,True);data['results']=results;data['gaps']=gaps;data['completed_at']=str(now_datetime())
         data['source_refs']=[ref for result in results for ref in result['source_refs']]
         batch.status='Partial' if gaps else 'Succeeded';put(batch,data,'Check Completed');frappe.db.commit()
     except Exception:
         frappe.db.rollback()
         # Keep the original query scope and never classify an exception as a clinical defect.
-        batch=frappe.get_doc(S.RECORD,name);batch.status='Failed';data=value(batch);data['error']='检查失败，原输入范围已保留；请按原批次重试。'
-        put(batch,data,'Check Failed');frappe.db.commit();frappe.log_error(title='V10 quality check failed')
+        fail_job(name,'检查失败或授权已变化，原输入范围已保留；请核对授权后按原批次重试。');frappe.log_error(title='V10 quality check failed')
     finally:frappe.set_user(previous)
 
 def command(action,data,request):
@@ -223,14 +278,14 @@ def command(action,data,request):
             old=next((i for i in issues if i['content'].get('finding_key')==h['finding_key']),None)
             if old:created.append(old['name'])
             else:
-                issue=S.create('QCIssue',hit.title,dict(hit_snapshot=h,hit_name=hit.name,finding_key=h['finding_key'],source_refs=h.get('source_refs',[]),rounds=[],reminders=[]),hit.company,patient=hit.patient or '',encounter=hit.encounter_key or '',episode=hit.patient_episode or '',source_doctype=S.RECORD,source_name=hit.name,status='Unassigned');created.append(issue.name)
+                issue=S.create('QCIssue',hit.title,dict(department=h.get('department',''),hit_snapshot=h,hit_name=hit.name,finding_key=h['finding_key'],source_refs=h.get('source_refs',[]),rounds=[],reminders=[]),hit.company,patient=hit.patient or '',encounter=hit.encounter_key or '',episode=hit.patient_episode or '',source_doctype=S.RECORD,source_name=hit.name,status='Unassigned');created.append(issue.name)
             hit.status='Issue Created';S.save(hit,'Issue Linked')
         S.log(doc,'Issues Confirmed',canonical(created));return dict(S.public(doc),issue_names=created),S.refs_for(doc),{}
     elif action=='qc_exclusion_save':
         hit=S.read(data['hit'],kind='QCHit');h=value(hit);evidence=[]
         for ref in data.get('evidence') or []:
             s=source(ref,hit.patient,hit.encounter_key);evidence.append(ref_of(s))
-        content=dict(hit_name=hit.name,hit_digest=hit.content_digest,rule_digest=h['rule_digest'],reason=checked(text,data.get('reason'),'误报说明',False),evidence=evidence,source_refs=h.get('source_refs',[])+evidence)
+        content=dict(department=h.get('department',''),hit_name=hit.name,hit_digest=hit.content_digest,rule_digest=h['rule_digest'],reason=checked(text,data.get('reason'),'误报说明',False),evidence=evidence,source_refs=h.get('source_refs',[])+evidence)
         if data.get('name'):
             doc=S.read(data['name'],True,kind='QCExclusion');version(doc,data.get('expected_modified'))
             if doc.author!=frappe.session.user or doc.status not in ('Draft','Returned') or value(doc)['hit_name']!=hit.name:S.deny()
@@ -245,6 +300,7 @@ def command(action,data,request):
             if not v.get('evidence') or not v.get('reason'):frappe.throw('误报复核须提供理由和来源证据。')
             reviewer=S.staff(data.get('reviewer'),doc.patient,doc.encounter_key,doc.company,professional=True)
             if reviewer==doc.author:S.deny('误报申请人不能自行复核。')
+            if not scope(doc.company,v.get('department',''),reviewer):S.deny('请选择具有本次质控机构及科室范围的独立复核人。')
             doc.reviewer=reviewer;doc.status='Pending Review';doc.submitted_at=now_datetime();S.save(doc,'Exclusion Submitted')
         elif action=='qc_exclusion_review':
             checked(confirm,data.get('confirmed'));checked(independent,doc.author,'',doc.reviewer,frappe.session.user,doc.status)

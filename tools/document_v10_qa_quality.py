@@ -68,6 +68,11 @@ try:
     with patch('frappe.enqueue',return_value={'job':'isolated deterministic dispatch'}):batch=cmd('qc_run',dict(company=company,department=department,starts_on=add_days(nowdate(),-1),ends_on=nowdate(),rule_names=[rule],patient=f['patient']))['name']
     frappe.db.commit();Q.run_batch(batch);switch('Administrator');created['batch']=batch
     check('real quality batch succeeds',S.read(batch).status=='Succeeded')
+    warning=S.value(S.read(batch))['results'][0]['warning']
+    check('approved warning creates an actual internal notification',warning.get('triggered') and warning.get('delivery',{}).get('name'))
+    with patch('frappe.enqueue',return_value={'job':'isolated deterministic dispatch'}):repeat_batch=cmd('qc_run',dict(company=company,department=department,starts_on=add_days(nowdate(),-1),ends_on=nowdate(),rule_names=[rule],patient=f['patient']))['name']
+    frappe.db.commit();Q.run_batch(repeat_batch);switch('Administrator')
+    check('repeat warning scope is deduplicated',S.value(S.read(repeat_batch))['results'][0]['warning']['status']=='Deduplicated')
     hit=next(h for h in Q.detail(batch)['hits'] if h['content']['source_ref']['name']==task)
     created['hit']=hit['name'];snapshot=hit['content']
     check('snapshot keeps the original overdue deadline',snapshot['facts']['due_at'][:10]==add_days(nowdate(),-1))

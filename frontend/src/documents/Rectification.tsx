@@ -1,5 +1,6 @@
-import { Alert, Card, Form, Input, Select, Space, Steps, Tabs, Typography } from 'antd';
+import { Alert, Card, Checkbox, Form, Input, Select, Space, Steps, Tabs, Typography } from 'antd';
 import { useEffect, useState } from 'react';
+import { PatientNotifications } from '../patient/Notifications';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import type { Row } from '../services/types';
 import {
@@ -50,13 +51,15 @@ const ids: Record<string, string> = {
   remind: '09',
 };
 export function Rectification(ctx: ClinicalContext & { options?: Row }) {
-  const w = useQC('04', ctx, 'QCIssue');
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const w = useQC('04', ctx, 'QCIssue', { overdue: overdueOnly || undefined });
   const { c, record, content, cap } = w;
   const [pane, setPane] = useState('');
   const [form] = Form.useForm();
   const [error, setError] = useState<string>();
   const [validationFailed, setValidationFailed] = useState(false);
   const [decision, setDecision] = useState('');
+  const [receipt, setReceipt] = useState<Row>();
   const evidence = useRemote(
     () =>
       record
@@ -71,6 +74,7 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
     form.resetFields();
     setDecision('');
     setValidationFailed(false);
+    setReceipt(undefined);
   }, [w.selected, form]);
   const base = () => ({ name: record?.name, expected_modified: record?.modified });
   const begin = (mode: string) => {
@@ -98,6 +102,7 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
     try {
       setError(undefined);
       const result = await c.perform(action, data);
+      setReceipt(result);
       c.setDirty(false);
       await w.refresh();
       if (close) setPane('');
@@ -147,6 +152,26 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
   };
   const inDrawer = ['assign', 'return', 'close', 'reopen'].includes(pane);
   const allow = (key: string) => cap[key] === true;
+  const hit = content.hit_snapshot || {};
+  const decisions = content.decisions || [];
+  const lastDecision = decisions[decisions.length - 1];
+  const history = w.detail.data?.history || [];
+  const closeEvents = history.filter((h: Row) => h.action === 'Issue Closed');
+  const closedEvent = closeEvents[closeEvents.length - 1];
+  const unavailableSources = (w.detail.data?.current_sources || []).filter(
+    (r: Row) => r.gap || !r.source?.ready,
+  );
+  const reminders: Row[] = [...(content.reminders || [])];
+  for (const event of history.filter((h: Row) => h.action === 'Issue Reminded')) {
+    try {
+      const logged = JSON.parse(event.note || '{}');
+      if (logged.event_id && !reminders.some((r) => r.event_id === logged.event_id)) reminders.push(logged);
+    } catch {
+      /* Earlier reminder events only recorded their event identifier. */
+    }
+  }
+  if (receipt?.reminder && !reminders.some((r) => r.event_id === receipt.reminder.event_id))
+    reminders.push(receipt.reminder);
   const actions = (
     <>
       <Button disabled={!allow('can_assign')} onClick={() => begin('assign')}>
@@ -161,10 +186,13 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
       <Button disabled={!allow('can_review')} onClick={() => begin('review')}>
         独立复核
       </Button>
-      <Button disabled={!allow('can_close')} onClick={() => begin('close')}>
+      <Button
+        disabled={!allow('can_close') || (!content.approved_exclusion && unavailableSources.length > 0)}
+        onClick={() => begin('close')}
+      >
         关闭问题
       </Button>
-      <Button disabled={!allow('can_remind')} onClick={() => begin('remind')}>
+      <Button disabled={!allow('can_remind') || !cap.overdue} onClick={() => begin('remind')}>
         逾期催办
       </Button>
       {record && <Button onClick={() => begin('history')}>闭环历史</Button>}
@@ -290,7 +318,7 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
                   ['独立复核人', record?.reviewer_name],
                   ['原业务截止', stamp(content.original_due_at)],
                   ['整改截止', stamp(content.due_at)],
-                  ['前次退回意见', content.return_note || content.review?.note],
+                  ['前次退回意见', lastDecision?.decision === 'return' ? lastDecision.note : '—'],
                 ]}
               />
             </Card>
@@ -304,7 +332,7 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
                 items={[
                   ['整改责任人', record?.responsible_name],
                   ['独立复核人', record?.reviewer_name],
-                  ['整改提交时间', stamp(content.feedback_submitted_at)],
+                  ['整改提交时间', stamp(record?.submitted_at)],
                 ]}
               />
               {pane === 'review' && (
@@ -364,10 +392,12 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
                 ['独立复核', qtext(record?.status)],
                 ['复核人员', record?.reviewer_name],
                 ['复核时间', stamp(record?.reviewed_at)],
-                ['原始命中', content.hit || record?.source_name],
+                ['原始命中', content.hit_name || record?.source_name],
                 [
                   '未完成关联任务',
-                  content.open_tasks?.length ?? w.detail.data?.open_tasks?.length ?? '服务端提交时复核',
+                  content.approved_exclusion
+                    ? '误报排除已获独立复核，提交时再次核验'
+                    : unavailableSources.length,
                 ],
               ]}
             />
@@ -443,6 +473,17 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
             options={ctx.options}
             status={w.status}
             onStatus={w.setStatus}
+            extra={
+              <Checkbox
+                checked={overdueOnly}
+                onChange={(e) => {
+                  setOverdueOnly(e.target.checked);
+                  w.setPage(1);
+                }}
+              >
+                仅逾期问题
+              </Checkbox>
+            }
           />
           <Loading busy={w.list.busy} error={w.list.error} retry={w.list.reload}>
             <QCList
@@ -497,7 +538,7 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
                 current={Math.max(
                   0,
                   ['Unassigned', 'Assigned', 'In Progress', 'Pending Review', 'Approved', 'Closed'].indexOf(
-                    record.status,
+                    record.status === 'Returned' ? 'In Progress' : record.status,
                   ),
                 )}
                 items={['待分派', '责任确认', '整改反馈', '独立复核', '待关闭', '已关闭'].map((title) => ({
@@ -510,12 +551,12 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
                     <QCFacts
                       title="原问题与证据"
                       items={[
-                        ['问题要求', content.requirement || content.reason || record.title],
-                        ['原命中时点', stamp(content.hit_at || content.as_of || record.creation)],
-                        ['原业务截止', stamp(content.original_due_at)],
+                        ['问题要求', hit.reason || record.title],
+                        ['原命中时点', stamp(hit.check_at || hit.as_of)],
+                        ['原业务截止', stamp(content.original_due_at || hit.facts?.due_at)],
                         ['整改截止', stamp(content.due_at)],
-                        ['来源记录', record.source_name || content.source?.name],
-                        ['规则版本', content.rule_name || content.rule_code],
+                        ['来源记录', hit.source_ref?.name || hit.source_refs?.[0]?.name],
+                        ['规则版本', hit.rule_name],
                       ]}
                     />
                     <QCFacts
@@ -525,7 +566,7 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
                         ['独立复核人', record.reviewer_name],
                         ['当前状态', qtext(record.status)],
                         ['已提交反馈', feedback.measures],
-                        ['复核意见', content.review?.note || content.return_note],
+                        ['复核意见', lastDecision?.note],
                       ]}
                     />
                   </div>
@@ -538,7 +579,43 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
               )}
               {pane === 'history' && (
                 <div className="qc-columns">
-                  <QCHistory rows={w.detail.data?.history} />
+                  <div>
+                    <QCHistory rows={history} />
+                    <Card size="small" title="历轮整改提交证据" className="qc-gap-top">
+                      <CompactTable
+                        rows={(content.rounds || []).map((r: Row, index: number) => ({
+                          ...r,
+                          round: index + 1,
+                        }))}
+                        rowKey="round"
+                        columns={[
+                          {
+                            title: '轮次 / 提交时间',
+                            render: (_: any, r: Row) => `第 ${r.round} 轮 · ${stamp(r.submitted_at)}`,
+                          },
+                          { title: '整改措施', render: (_: any, r: Row) => r.feedback?.measures },
+                          { title: '实际完成', render: (_: any, r: Row) => stamp(r.feedback?.completed_at) },
+                          {
+                            title: '保留源版本',
+                            render: (_: any, r: Row) =>
+                              (r.feedback?.evidence || [])
+                                .map((e: Row) => `${e.name} · ${e.modified}`)
+                                .join('；'),
+                          },
+                          {
+                            title: '附件版本',
+                            render: (_: any, r: Row) =>
+                              (r.feedback?.attachments || [])
+                                .map(
+                                  (a: Row) =>
+                                    `${a.file_name || a.name} · ${String(a.digest || '').slice(0, 16)}`,
+                                )
+                                .join('；') || '本轮无附件',
+                          },
+                        ]}
+                      />
+                    </Card>
+                  </div>
                   <QCFacts
                     title="关闭与责任事实"
                     items={[
@@ -546,13 +623,39 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
                       ['整改截止', stamp(content.due_at)],
                       ['实际完成', stamp(feedback.completed_at)],
                       ['复核时间', stamp(record.reviewed_at)],
-                      ['关闭时间', stamp(content.closed_at)],
-                      ['关闭意见', content.close_note],
+                      ['最近关闭时间', stamp(closedEvent?.creation)],
+                      ['最近关闭意见', closedEvent?.note],
                     ]}
                   />
                 </div>
               )}
               {pane && !inDrawer && pane !== 'history' && pane !== 'accept' && fields}
+              {reminders.length > 0 && (
+                <Card size="small" title="催办与升级实际回执" className="qc-gap-top">
+                  <CompactTable
+                    rows={reminders.flatMap((r) =>
+                      (r.receipts || []).map((d: Row, index: number) => ({
+                        key: `${r.event_id}-${index}`,
+                        at: r.at,
+                        note: r.note,
+                        ...d.result,
+                      })),
+                    )}
+                    rowKey="key"
+                    columns={[
+                      { title: '登记时间', dataIndex: 'at', render: stamp },
+                      { title: '责任接收人', dataIndex: 'user_name' },
+                      { title: '通知状态', dataIndex: 'state' },
+                      { title: '真实通知编号', dataIndex: 'name' },
+                      { title: '送达 / 失败说明', render: (_: any, r: Row) => r.reason || r.delivery },
+                    ]}
+                  />
+                  <Space>
+                    <Typography.Text>查看本人消息</Typography.Text>
+                    <PatientNotifications />
+                  </Space>
+                </Card>
+              )}
             </>
           )}
         </Loading>

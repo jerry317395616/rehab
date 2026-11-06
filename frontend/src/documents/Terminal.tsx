@@ -44,6 +44,7 @@ function TerminalView() {
   const [closed, setClosed] = useState(false);
   const [unknown, setUnknown] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [deadline, setDeadline] = useState(0);
   const request = useRef(crypto.randomUUID());
   const active = useRef(false);
   const load = useCallback(async () => {
@@ -54,6 +55,7 @@ function TerminalView() {
     try {
       const response = await terminalCall('get_session', { token: token.current });
       setSession(response);
+      setDeadline(typeof response.expires_in === 'number' ? Date.now() + response.expires_in * 1000 : 0);
       if (response.capture || response.status === 'Captured') setReceipt(response.capture || response);
       setUnknown(false);
     } catch (e) {
@@ -71,6 +73,7 @@ function TerminalView() {
   }, []);
   useEffect(() => {
     window.history.replaceState(null, '', window.location.pathname);
+    if (ended) return;
     if (!token.current) {
       setError('本次签署窗口未获授权，请联系工作人员重新核验并开启。');
       return;
@@ -93,8 +96,17 @@ function TerminalView() {
       window.removeEventListener('pageshow', restored);
     };
   }, [load, ended]);
-  const expires = session?.expires_at ? new Date(String(session.expires_at).replace(' ', 'T')).getTime() : 0;
-  const expired = !!expires && now >= expires;
+  const expired = !!deadline && now >= deadline;
+  useEffect(() => {
+    if (!expired) return;
+    token.current = '';
+    setSession(undefined);
+    setReceipt(undefined);
+    setSignature('');
+    setStrokes([]);
+    setConfirmed(false);
+    setError('本次签署会话已到期，内容已清除。请工作人员重新核验并开启。');
+  }, [expired]);
   const capture = async () => {
     if (active.current || !confirmed || !strokes.length || expired || ended || unknown) return;
     active.current = true;

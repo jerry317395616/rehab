@@ -21,6 +21,7 @@ import {
   DocumentIdentity,
   DocumentPaper,
   DocumentSources,
+  documentSectionText,
   EvidenceHistory,
 } from './DocumentParts';
 import {
@@ -36,6 +37,7 @@ import {
   State,
   stamp,
   TextAreaField,
+  t,
   useClinical,
   useRemote,
 } from './shared';
@@ -132,8 +134,8 @@ export function Signing(ctx: ClinicalContext) {
         ).map((title) => ({
           field: title,
           label: title,
-          before: prior.data?.sections?.find((r: Row) => r.title === title)?.text || '—',
-          after: record?.sections?.find((r: Row) => r.title === title)?.text || '—',
+          before: documentSectionText(prior.data?.sections?.find((r: Row) => r.title === title)),
+          after: documentSectionText(record?.sections?.find((r: Row) => r.title === title)),
         }))
       : []);
   const caReady = configured(record?.provider?.ca);
@@ -202,7 +204,16 @@ export function Signing(ctx: ClinicalContext) {
       key: 'role',
       render: (_: any, row: Row) => (
         <>
-          {row.role}
+          {(
+            {
+              Patient: '患者本人或临床代理',
+              Physician: '医师',
+              Therapist: '治疗师',
+              Nurse: '护士',
+              Reviewer: '审核人',
+              Clinician: '临床责任人',
+            } as Row
+          )[row.role] || t(row.role)}
           <div className="document-muted">{row.evidence_type || '本人CA证书'}</div>
         </>
       ),
@@ -232,7 +243,7 @@ export function Signing(ctx: ClinicalContext) {
     .filter((r) => (pane === 'unknown' ? r.kind === 'SignatureRequest' : r.kind === 'ArchiveRequest'))
     .map((r) => ({
       value: r.name,
-      label: `${r.name} · ${r.kind || r.type || ''} · ${r.status}`,
+      label: `${r.name} · ${r.kind === 'SignatureRequest' ? '本人签署请求' : '病历归档请求'} · ${t(r.status)}`,
     }));
   const selectedRequest = requests.find((r) => r.name === request);
   const isDrawer = ['revise', 'export', 'patient', 'proxy'].includes(pane);
@@ -321,18 +332,45 @@ export function Signing(ctx: ClinicalContext) {
           {record && (
             <>
               <DocumentIdentity record={record} />
+              {record.fresh === false && (
+                <Notice
+                  warning
+                  title={record.message || '原始来源已变化，请核对当前有效文书；历史签署证据继续保留。'}
+                />
+              )}
               <Typography.Title level={4}>{headings[pane] || '签署与归档'}</Typography.Title>
               <Space wrap className="document-toolbar">
                 <Button onClick={() => open('preview')}>签前核对</Button>
                 <Button onClick={() => open('progress')}>多人签署进度</Button>
                 <Button onClick={() => open('evidence')}>签名证据</Button>
+                <Button
+                  disabled={!requests.some((r) => r.kind === 'SignatureRequest')}
+                  onClick={() => open('unknown')}
+                >
+                  CA原请求核查
+                </Button>
+                <Button
+                  disabled={!record.previous_record && !record.differences?.length}
+                  onClick={() => open('diff')}
+                >
+                  修订差异
+                </Button>
                 <Button disabled={!p.revise} onClick={() => open('revise')}>
                   修订重签
                 </Button>
                 <Button disabled={!p.archive} onClick={() => open('archive')}>
                   归档发送
                 </Button>
-                <Button disabled={!requests.length} onClick={() => open('failure')}>
+                <Button
+                  disabled={!requests.some((r) => r.kind === 'ArchiveRequest')}
+                  onClick={() => open('archived')}
+                >
+                  归档回执
+                </Button>
+                <Button
+                  disabled={!requests.some((r) => r.kind === 'ArchiveRequest')}
+                  onClick={() => open('failure')}
+                >
                   失败核查
                 </Button>
                 <Button disabled={!p.export} onClick={() => open('export')}>
@@ -437,8 +475,16 @@ export function Signing(ctx: ClinicalContext) {
                       <Descriptions
                         column={1}
                         items={[
-                          { key: 'sign', label: '签署完整性', children: record.signature_status },
-                          { key: 'archive', label: '归档回执', children: record.archive_status },
+                          {
+                            key: 'sign',
+                            label: '签署完整性',
+                            children: <State value={record.signature_status} />,
+                          },
+                          {
+                            key: 'archive',
+                            label: '归档回执',
+                            children: <State value={record.archive_status} />,
+                          },
                           { key: 'revision', label: '当前版本', children: `V${record.revision}` },
                         ]}
                       />
@@ -475,7 +521,7 @@ export function Signing(ctx: ClinicalContext) {
                           .filter((r) => r.evidence || r.evidence_name)
                           .map((r) => ({
                             value: r.evidence || r.evidence_name,
-                            label: `${r.name} · ${r.status}`,
+                            label: `${r.name} · ${t(r.status)}`,
                           }))}
                       />
                       <CompactTable
@@ -540,7 +586,7 @@ export function Signing(ctx: ClinicalContext) {
                       </Button>
                       {result && (
                         <Notice
-                          warning={!!result.blocked}
+                          warning={!!result.blocked || result.verified === false}
                           title={result.message || '已读取当前证据验证结果'}
                         />
                       )}
@@ -548,6 +594,28 @@ export function Signing(ctx: ClinicalContext) {
                   }
                   secondary={
                     <Card title="签名与验证历史">
+                      <CompactTable
+                        rows={(record.verifications || []).filter(
+                          (r: Row) => r.content?.evidence === evidence,
+                        )}
+                        columns={[
+                          { title: '核验时间', dataIndex: 'creation', render: stamp },
+                          {
+                            title: '本次核验结果',
+                            key: 'result',
+                            render: (_: any, r: Row) => <State value={r.content?.verification_status} />,
+                          },
+                          {
+                            title: '核验说明',
+                            key: 'message',
+                            render: (_: any, r: Row) =>
+                              r.content?.response?.message ||
+                              (r.content?.verification_status === 'Verified'
+                                ? '正文、签署人及证书证据核验一致'
+                                : '本次未获得有效通过证据，须核查后再归档'),
+                          },
+                        ]}
+                      />
                       <EvidenceHistory
                         events={(evidenceDoc?.events || record.events || []).filter((r: Row) =>
                           /sign|verif|签|验/i.test(r.action || r.action_label || ''),
@@ -675,8 +743,16 @@ export function Signing(ctx: ClinicalContext) {
                               label: '文书版本',
                               children: `${record.name} · V${record.revision}`,
                             },
-                            { key: 'signature', label: '签署完整性', children: record.signature_status },
-                            { key: 'archive', label: '原归档状态', children: record.archive_status },
+                            {
+                              key: 'signature',
+                              label: '签署完整性',
+                              children: <State value={record.signature_status} />,
+                            },
+                            {
+                              key: 'archive',
+                              label: '原归档状态',
+                              children: <State value={record.archive_status} />,
+                            },
                           ]}
                         />
                         <Checkbox checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}>
@@ -691,7 +767,7 @@ export function Signing(ctx: ClinicalContext) {
                             record.archive_checks || [
                               { name: '患者与就诊', value: `${record.patient} / ${record.encounter_key}` },
                               { name: '正文版本', value: `${record.name} V${record.revision}` },
-                              { name: '签署责任链', value: record.signature_status },
+                              { name: '签署责任链', value: t(record.signature_status) },
                               { name: '附件', value: record.attachment_status || '提交时重新校验' },
                             ]
                           }
@@ -1013,7 +1089,7 @@ export function Signing(ctx: ClinicalContext) {
                           <Select
                             options={[
                               { value: 'code_only', label: '脱敏，仅保留患者编号' },
-                              { value: 'full', label: '完整身份（须独立授权）' },
+                              { value: 'full', label: '按授权显示患者姓名' },
                             ]}
                           />
                         </Form.Item>

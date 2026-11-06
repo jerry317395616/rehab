@@ -40,16 +40,24 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<Row>();
   const [targetBatch, setTargetBatch] = useState<Row>();
+  const [ruleSearch, setRuleSearch] = useState('');
   const rules = useRemote(
     () =>
       w.company
         ? C('queue', {
             menu: '05',
-            filters: { kind: 'QCRule', company: w.company, status: 'Effective' },
+            filters: { kind: 'QCRule', company: w.company, status: 'Effective', search: ruleSearch },
             page: 1,
           })
         : Promise.resolve(undefined),
-    [w.company],
+    [w.company, ruleSearch],
+  );
+  const originalHit = useRemote(
+    () =>
+      record?.kind === 'QCExclusion' && content.hit_name
+        ? C('detail', { menu: '03', name: content.hit_name })
+        : Promise.resolve(undefined),
+    [record?.kind, content.hit_name],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: changing the selected object resets its form and preserves isolation.
   useEffect(() => {
@@ -85,7 +93,11 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
     }
   };
   const base = () => ({ name: record?.name, expected_modified: record?.modified });
-  const selectedCategory = content.rule_type || content.rule?.rule_type || category;
+  const hitContent = record?.kind === 'QCExclusion' ? originalHit.data?.content || {} : content;
+  const currentSource =
+    record?.kind === 'QCExclusion' ? originalHit.data?.current_source : w.detail.data?.current_source;
+  const sourceGap = record?.kind === 'QCExclusion' ? originalHit.data?.source_gap : w.detail.data?.source_gap;
+  const selectedCategory = hitContent.rule_type || category;
   const batch = record?.kind === 'QCCheck';
   const hits = w.detail.data?.hits || content.hits || [];
   const filtered = w.list.data?.rows || [];
@@ -106,15 +118,23 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
   };
   return (
     <QCPage
-      id={`07-03-${batch ? '07' : record ? categoryState[selectedCategory] || '01' : '01'}`}
+      id={`07-03-${record?.kind === 'QCExclusion' ? '08' : batch ? '07' : record ? categoryState[selectedCategory] || '01' : '01'}`}
       title={
-        batch ? '运行质控检查与结果预览' : record ? `${qtext(selectedCategory)}检查详情` : '康复质控工作台'
+        record?.kind === 'QCExclusion'
+          ? '检查误报复核与排除'
+          : batch
+            ? '运行质控检查与结果预览'
+            : record
+              ? `${qtext(selectedCategory)}检查详情`
+              : '康复质控工作台'
       }
       actions={
         <>
           <Button
             type="primary"
-            disabled={!w.company || ctx.options?.capabilities?.can_run === false}
+            disabled={
+              !w.company || (w.detail.data?.capabilities || w.list.data?.capabilities)?.can_run !== true
+            }
             onClick={() => open('run')}
           >
             运行检查
@@ -124,6 +144,7 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
             <>
               <QCSource source={w.detail.data?.current_source || content.source} label="打开原业务" />
               <Button
+                disabled={cap.can_run !== true}
                 onClick={async () => {
                   const issue = w.detail.data?.issue_names?.[0];
                   if (issue) {
@@ -209,7 +230,7 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
               items={Object.entries(w.list.data.summary)
                 .filter(([k]) => ['total', 'open', 'overdue', 'closed'].includes(k))
                 .map(([k, v]) => [
-                  ({ total: '检查命中', open: '待处理', overdue: '整改逾期', closed: '已关闭' } as Row)[k],
+                  ({ total: '关联问题', open: '待处理', overdue: '整改逾期', closed: '已关闭' } as Row)[k],
                   v,
                 ])}
             />
@@ -237,8 +258,12 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
                   title: '规则版本 / 取数时点',
                   render: (_: any, r: Row) => (
                     <>
-                      {r.content?.rule_code || r.content?.rule_name || '—'} · V
-                      {r.content?.rule_revision || r.revision}
+                      {r.content?.rule_code ||
+                        r.content?.rule_name ||
+                        (r.content?.rules || [])
+                          .map((x: Row) => x.definition?.rule_code || x.name)
+                          .join('；') ||
+                        '—'}
                       <div>{stamp(r.content?.as_of || r.creation)}</div>
                     </>
                   ),
@@ -267,13 +292,23 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
                 <QCFacts
                   title={batch ? '本次检查范围' : '原命中快照'}
                   items={[
-                    ['检查批次', content.batch || record.name],
-                    ['规则版本', content.rule_code || content.rule_name || content.rule?.name],
-                    ['原命中时点', stamp(content.check_at || content.as_of || record.creation)],
-                    ['原业务截止', stamp(content.facts?.due_at || content.original_due_at)],
-                    ['检查开始', content.starts_on],
-                    ['检查结束', content.ends_on],
-                    ['命中结论', content.reason || content.message],
+                    [
+                      '检查批次',
+                      batch ? record.name : originalHit.data?.record?.source_name || record.source_name,
+                    ],
+                    [
+                      '规则版本',
+                      batch
+                        ? (content.rules || [])
+                            .map((r: Row) => `${r.definition?.rule_code || ''} · ${r.name}`)
+                            .join('；')
+                        : hitContent.rule_name,
+                    ],
+                    ['原命中时点', stamp(hitContent.check_at || hitContent.as_of || record.creation)],
+                    ['原业务截止', stamp(hitContent.facts?.due_at)],
+                    ['检查开始', hitContent.starts_on],
+                    ['检查结束', hitContent.ends_on],
+                    ['命中结论', hitContent.reason || hitContent.message],
                     ['检查状态', <QCState key="status" value={record.status} />],
                   ]}
                 />
@@ -282,12 +317,14 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
                   items={[
                     [
                       '原业务编号',
-                      content.source_ref?.name || content.source_refs?.[0]?.name || record.source_name,
+                      batch
+                        ? `已冻结 ${content.source_refs?.length || 0} 项已检查来源`
+                        : hitContent.source_ref?.name || hitContent.source_refs?.[0]?.name,
                     ],
-                    ['来源当前状态', qtext(w.detail.data?.current_source?.status)],
-                    ['来源当前版本', w.detail.data?.current_source?.modified],
+                    ['来源当前状态', batch ? qtext(record.status) : qtext(currentSource?.status)],
+                    ['来源当前版本', batch ? stamp(content.completed_at) : currentSource?.modified],
                     ['责任人', record.responsible_name],
-                    ['原始命中', content.reason],
+                    ['原始命中', batch ? `${hits.length} 项` : hitContent.reason],
                     [
                       '数据缺口',
                       (content.gaps || [])
@@ -297,35 +334,8 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
                   ]}
                 />
               </div>
-              {content.facts && (
-                <QCFacts
-                  title="命中时的业务证据"
-                  items={Object.entries(content.facts).map(([k, v]) => [
-                    (
-                      {
-                        due_at: '原业务截止',
-                        completed_at: '原完成时间',
-                        status: '原业务状态',
-                        order: '原医嘱',
-                        order_status: '医嘱状态',
-                        signature_verified: '验签事实',
-                        execution_status: '执行状态',
-                        classification: '风险与实际执行分类',
-                        fee_state: '费用状态',
-                        started: '是否实际开始',
-                        verification_digest: '核验摘要',
-                        body_present: '正文是否存在',
-                        document_status: '文书状态',
-                        signature_status: '签署状态',
-                        archive_status: '归档状态',
-                        outcome_present: '疗效结论是否已填写',
-                        execution: '执行记录',
-                      } as Row
-                    )[k] || '原始依据',
-                    qtext(v),
-                  ])}
-                />
-              )}
+              {sourceGap && <Alert type="warning" showIcon title={sourceGap} className="qc-gap" />}
+              {hitContent.facts && <HitFacts facts={hitContent.facts} />}
               {content.gaps?.length > 0 && (
                 <Alert
                   type="warning"
@@ -353,8 +363,8 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
                       },
                       { title: '命中依据', render: (_: any, r: Row) => r.reason || r.content?.reason },
                       {
-                        title: '已有问题',
-                        render: (_: any, r: Row) => r.issue || r.content?.issue || '待确认',
+                        title: '问题生成状态',
+                        render: (_: any, r: Row) => <QCState value={r.status} />,
                       },
                       {
                         title: '处理',
@@ -366,6 +376,40 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
                       },
                     ]}
                   />
+                </Card>
+              )}
+              {batch && content.results?.length > 0 && (
+                <Card size="small" title="本次规则预警与真实通知回执" className="qc-gap-top">
+                  <CompactTable
+                    rows={content.results}
+                    rowKey="rule_name"
+                    columns={[
+                      { title: '规则版本', dataIndex: 'rule_name' },
+                      {
+                        title: '本次结果',
+                        render: (_: any, r: Row) =>
+                          r.rate === null ? '无法计算' : `${r.numerator}/${r.denominator} · ${r.rate}%`,
+                      },
+                      { title: '预警动作', render: (_: any, r: Row) => r.warning?.mode || '—' },
+                      {
+                        title: '登记状态',
+                        render: (_: any, r: Row) =>
+                          (
+                            ({
+                              'Not Evaluated': '数据不完整，未判断',
+                              'Not Triggered': '未触发',
+                              Registered: '已登记站内通知',
+                              'Delivery Failed': '站内登记失败',
+                              Deduplicated: '已按原事件去重',
+                            }) as Row
+                          )[r.warning?.status] || '未取得预警回执',
+                      },
+                      { title: '通知回执', render: (_: any, r: Row) => r.warning?.delivery?.name || '—' },
+                    ]}
+                  />
+                  <Typography.Paragraph type="secondary">
+                    站内登记不等于外部送达。阻断信号不修改临床事实，实际放行仍由源工作站核验。
+                  </Typography.Paragraph>
                 </Card>
               )}
               {record.kind === 'QCExclusion' && (
@@ -461,7 +505,7 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
             >
               {pane === 'run'
                 ? '运行并预览'
-                : pane === 'generate'
+                : pane === 'generate' || pane === 'generate-hit'
                   ? '确认生成问题'
                   : pane === 'review'
                     ? '保存复核决定'
@@ -486,6 +530,9 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
               <Form.Item name="rule_names" label="已生效检查规则" rules={required}>
                 <Select
                   mode="multiple"
+                  showSearch
+                  filterOption={false}
+                  onSearch={setRuleSearch}
                   options={rules.data?.rows?.map((r: Row) => ({
                     value: r.name,
                     label: `${r.title} · V${r.revision}`,
@@ -505,6 +552,19 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
           )}
           {pane === 'exclusion' && (
             <>
+              <Loading busy={originalHit.busy} error={originalHit.error} retry={originalHit.reload}>
+                <HitEvidenceComparison
+                  snapshot={record?.kind === 'QCExclusion' ? originalHit.data?.content || {} : content}
+                  current={
+                    record?.kind === 'QCExclusion'
+                      ? originalHit.data?.current_source
+                      : w.detail.data?.current_source
+                  }
+                  sourceGap={
+                    record?.kind === 'QCExclusion' ? originalHit.data?.source_gap : w.detail.data?.source_gap
+                  }
+                />
+              </Loading>
               <Form.Item name="reason" label="核查说明与排除依据" rules={required}>
                 <Input.TextArea rows={4} />
               </Form.Item>
@@ -532,6 +592,13 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
           )}
           {pane === 'review' && (
             <>
+              <Loading busy={originalHit.busy} error={originalHit.error} retry={originalHit.reload}>
+                <HitEvidenceComparison
+                  snapshot={originalHit.data?.content || {}}
+                  current={originalHit.data?.current_source}
+                  sourceGap={originalHit.data?.source_gap}
+                />
+              </Loading>
               <Form.Item name="decision" label="复核决定" rules={required}>
                 <Select
                   options={[
@@ -549,5 +616,189 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
         </Form>
       </ClinicalDrawer>
     </QCPage>
+  );
+}
+function HitFacts({ facts }: { facts: Row }) {
+  const labels: Record<string, string> = {
+    due_at: '原业务截止',
+    completed_at: '原完成时间',
+    status: '原业务状态',
+    order: '原医嘱',
+    order_status: '医嘱状态',
+    signature_verified: '验签事实',
+    execution_status: '执行状态',
+    classification: '风险与实际执行分类',
+    fee_state: '费用状态',
+    started: '是否实际开始',
+    verification_digest: '核验摘要',
+    body_present: '正文是否存在',
+    document_status: '文书状态',
+    signature_status: '签署状态',
+    archive_status: '归档状态',
+    outcome_present: '疗效结论是否已填写',
+    execution: '执行记录',
+    risk_changed: '当前风险是否变化',
+    requires_reverification: '是否须重新核验',
+    historical_check_valid: '原执行核验是否有效',
+    current_risk_disposition: '当前风险处置',
+  };
+  const scalarFacts = Object.entries(facts).filter(
+    ([, value]) => value === null || typeof value !== 'object',
+  );
+  const evaluations = Array.isArray(facts.evaluations) ? facts.evaluations : [];
+  const missing = new Set((facts.missing_nodes || []).map((r: Row) => r.node_key));
+  const nodes = (facts.nodes || facts.missing_nodes || []).map((r: Row) => ({
+    ...r,
+    evaluation: evaluations.find((e: Row) => e.node_key === r.node_key && e.status === 'Submitted'),
+    missing: missing.has(r.node_key),
+  }));
+  return (
+    <>
+      <QCFacts
+        title="命中时的业务证据"
+        items={scalarFacts.map(([key, value]) => [labels[key] || key, qtext(value)])}
+      />
+      {facts.progress && (
+        <QCFacts
+          title="命中时疗程进度"
+          items={[
+            ['已完成治疗次数', facts.progress.completed],
+            ['剩余次数', facts.progress.remaining],
+            ['最近实际完成', stamp(facts.progress.last_end)],
+          ]}
+        />
+      )}
+      {nodes.length > 0 && (
+        <Card title="批准疗效节点与实际评价证据" size="small" className="qc-gap-top">
+          <CompactTable
+            rows={nodes}
+            rowKey="node_key"
+            columns={[
+              { title: '节点', render: (_: any, r: Row) => r.node_label || r.node_key },
+              {
+                title: '阶段 / 次序',
+                render: (_: any, r: Row) => `${qtext(r.stage)} · 第 ${r.session_number} 次`,
+              },
+              {
+                title: '责任岗位 / 人员',
+                render: (_: any, r: Row) => `${qtext(r.assigned_role)} · ${r.assigned_to || '—'}`,
+              },
+              { title: '原评价记录', render: (_: any, r: Row) => r.evaluation?.name || '尚无已提交评价' },
+              {
+                title: '实际评价 / 提交时间',
+                render: (_: any, r: Row) =>
+                  `${stamp(r.evaluation?.observed_at)} / ${stamp(r.evaluation?.submitted_at)}`,
+              },
+              {
+                title: '原快照结论',
+                render: (_: any, r: Row) => (
+                  <QCState
+                    value={r.missing ? '必需节点缺项' : r.evaluation ? '已提交' : '未到本次必检进度'}
+                  />
+                ),
+              },
+            ]}
+          />
+        </Card>
+      )}
+    </>
+  );
+}
+function HitEvidenceComparison({
+  snapshot,
+  current,
+  sourceGap,
+}: {
+  snapshot: Row;
+  current?: Row;
+  sourceGap?: string;
+}) {
+  const original = snapshot.source_ref || snapshot.source_refs?.[0] || {};
+  const same = current && original.digest === current.digest && original.modified === current.modified;
+  const rows = [
+    {
+      key: 'check_at',
+      label: '原命中时点',
+      old: stamp(snapshot.check_at || snapshot.as_of),
+      current: '保持原检查时点',
+      result: '不变',
+    },
+    {
+      key: 'due_at',
+      label: '原业务截止',
+      old: stamp(snapshot.facts?.due_at),
+      current: '由原业务保存，补录不改写原快照',
+      result: '不随整改延期',
+    },
+    {
+      key: 'completed_at',
+      label: '命中时完成情况',
+      old: stamp(snapshot.facts?.completed_at),
+      current: current ? `${qtext(current.status)}；具体完成时间查源记录` : '来源不可用',
+      result: '后续补齐不消除原逾期',
+    },
+    {
+      key: 'source',
+      label: '唯一源记录',
+      old: original.name,
+      current: current?.name || '来源不可用',
+      result: current && current.name === original.name ? '同一对象' : '须核对',
+    },
+    {
+      key: 'version',
+      label: '源记录版本',
+      old: original.modified,
+      current: current?.modified || '来源不可用',
+      result: same ? '版本一致' : current ? '版本已变化，须复核' : '未检查',
+    },
+    {
+      key: 'digest',
+      label: '证据摘要',
+      old: original.digest,
+      current: current?.digest || '来源不可用',
+      result:
+        current && current.digest === original.digest
+          ? '内容一致'
+          : current
+            ? '内容已变化，须复核'
+            : '未检查',
+    },
+    {
+      key: 'rule',
+      label: '原规则版本',
+      old: snapshot.rule_name,
+      current: '沿用命中时规则与排除条件',
+      result: '本次核查不修改规则',
+    },
+  ];
+  return (
+    <Card size="small" title="原问题证据核查" className="qc-gap">
+      {sourceGap && <Alert showIcon type="warning" title={sourceGap} />}
+      <CompactTable
+        rows={rows}
+        rowKey="key"
+        columns={[
+          { title: '核查项', dataIndex: 'label', width: 130 },
+          {
+            title: '原始值',
+            render: (_: any, r: Row) => (
+              <Typography.Text title={String(r.old || '')}>
+                {r.key === 'digest' ? String(r.old || '—').slice(0, 16) : qtext(r.old)}
+              </Typography.Text>
+            ),
+          },
+          {
+            title: '当前核查',
+            render: (_: any, r: Row) => (
+              <Typography.Text title={String(r.current || '')}>
+                {r.key === 'digest' ? String(r.current || '—').slice(0, 16) : qtext(r.current)}
+              </Typography.Text>
+            ),
+          },
+          { title: '结论', dataIndex: 'result', width: 170 },
+        ]}
+      />
+      <QCSource source={current} label="核对原业务与后续完成事实" />
+    </Card>
   );
 }

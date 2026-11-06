@@ -12,6 +12,9 @@ export const docTypes = [
   { value: 'Consent', label: '知情同意书' },
   { value: 'Communication', label: '沟通记录' },
   { value: 'Summary', label: '康复小结' },
+  { value: 'AssessmentRevision', label: '评估修订报告' },
+  { value: 'CareCourse', label: '中医疗程记录' },
+  { value: 'Order', label: '康复医嘱' },
 ];
 export const docType = (value: string) =>
   docTypes.find((r) => r.value === value)?.label || value || '临床文书';
@@ -83,6 +86,40 @@ const bodyLabels: Record<string, string> = {
   facts: '事实依据',
   notes: '说明',
 };
+export const documentFieldLabel = (key: string) =>
+  (
+    ({
+      parameter: '评估项目',
+      description: '评估说明',
+      answered: '作答状态',
+      minimum_score: '最低分',
+      maximum_score: '最高分',
+      doctype: '业务类型',
+      actor_name: '实际人员',
+      actual_start: '实际开始',
+      actual_end: '实际结束',
+      treatment_task: '治疗任务',
+      therapy_type: '治疗项目',
+      recorded_at: '登记时间',
+      idx: '题号',
+      state: '作答状态',
+      score: '分值',
+      reason: '说明',
+    }) as Row
+  )[key] ||
+  fieldNames[key] ||
+  key;
+export const documentSectionText = (section?: Row): string => {
+  if (!section) return '—';
+  const rows = (section.rows || []).map(
+    (row: Row, index: number) =>
+      `${index + 1}. ${Object.entries(row)
+        .filter(([key]) => !/digest|token|json|password/.test(key))
+        .map(([key, value]) => `${documentFieldLabel(key)}：${text(value)}`)
+        .join('；')}`,
+  );
+  return [section.text || section.content || section.value, ...rows].filter(Boolean).join('\n') || '—';
+};
 export function DocumentPaper({ record }: { record: Row }) {
   const content = record.body || record.content || {};
   const sections: Row[] =
@@ -115,25 +152,7 @@ export function DocumentPaper({ record }: { record: Row }) {
                 columns={Array.from(new Set<string>(r.rows.flatMap((row: Row) => Object.keys(row))))
                   .filter((key) => !/digest|token|json|password/.test(key))
                   .map((key) => ({
-                    title:
-                      (
-                        {
-                          parameter: '评估项目',
-                          description: '评估说明',
-                          answered: '作答状态',
-                          minimum_score: '最低分',
-                          maximum_score: '最高分',
-                          doctype: '业务类型',
-                          actor_name: '实际人员',
-                          actual_start: '实际开始',
-                          actual_end: '实际结束',
-                          treatment_task: '治疗任务',
-                          therapy_type: '治疗项目',
-                          recorded_at: '登记时间',
-                        } as Row
-                      )[key] ||
-                      fieldNames[key] ||
-                      key,
+                    title: documentFieldLabel(key),
                     dataIndex: key,
                     render: text,
                   }))}

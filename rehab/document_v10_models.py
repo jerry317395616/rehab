@@ -7,7 +7,7 @@ from frappe.model.document import Document
 from rehab.assessment_rules import digest
 
 _operation=ContextVar('rehab_document_v10_operation',default=False)
-KINDS={'Communication','Consent','DocumentIndex','AccessRequest','SignatureRequest','SignatureEvidence','PatientCapture','TerminalSession','ArchiveRequest','ArchiveTicket','DocumentRevision','Output','QCCheck','QCHit','QCExclusion','QCIssue','QCRule','QCTrial','QCReport','QCPackage'}
+KINDS={'Communication','Consent','DocumentIndex','AccessRequest','SignatureRequest','SignatureEvidence','SignatureVerification','PatientCapture','TerminalSession','ArchiveRequest','ArchiveTicket','DocumentRevision','Output','QCCheck','QCHit','QCExclusion','QCIssue','QCRule','QCTrial','QCReport','QCPackage'}
 EDITABLE={'Draft','Returned','Assigned','Unassigned','In Progress','Pending','Queued','Running','Partial','Failed','Unknown','Open','Requested','Pending Review','Not Configured'}
 @contextmanager
 def controlled():

@@ -23,14 +23,49 @@ import {
   PaginationBar,
   QueryBar,
   required,
-  SourcePicker,
   StaffPicker,
   State,
   stamp,
   TextAreaField,
+  t,
   useClinical,
   useRemote,
 } from './shared';
+
+function ActivitySource({
+  patient,
+  encounter,
+  episode,
+  value,
+  onChange,
+}: ClinicalContext & { value?: Row; onChange?: (v?: Row) => void }) {
+  const source = useRemote(
+    () =>
+      patient && encounter
+        ? C<Row[]>('source_options', { patient, encounter, episode })
+        : Promise.resolve([]),
+    [patient, encounter, episode],
+  );
+  return (
+    <>
+      <Select
+        showSearch
+        optionFilterProp="label"
+        value={value ? `${value.doctype}|${value.name}` : undefined}
+        loading={source.busy}
+        placeholder="选择本次就诊的真实医嘱或治疗任务"
+        options={(source.data || []).filter((r) =>
+          ['Rehab Order', 'Rehab Treatment Task'].includes(r.doctype),
+        )}
+        onChange={(key) => {
+          const row = source.data?.find((r) => r.value === key);
+          onChange?.(row ? { doctype: row.doctype, name: row.name } : undefined);
+        }}
+      />
+      {source.error && <Alert type="error" title={source.error} />}
+    </>
+  );
+}
 
 export function Documents(ctx: ClinicalContext) {
   const c = useClinical();
@@ -64,23 +99,48 @@ export function Documents(ctx: ClinicalContext) {
     [ctx.patient, ctx.encounter, ctx.episode, type, search, filters, page],
   );
   const detail = useRemote(
-    () => (selected ? C('detail', { menu: '01', name: selected }) : Promise.resolve(undefined)),
-    [selected],
+    () =>
+      selected
+        ? C('detail', { menu: '01', name: selected, episode: ctx.episode })
+        : Promise.resolve(undefined),
+    [selected, ctx.episode],
   );
   const current = detail.data as Row | undefined;
-  const editorContext = pane === 'edit' && current ? { patient: current.patient, encounter: current.encounter_key, episode: current.patient_episode || '' } : ctx;
-  const editorMeta = useRemote(() => ['create', 'edit'].includes(pane) && editorContext.patient && editorContext.encounter ? C('options', editorContext) : Promise.resolve(undefined), [pane, editorContext.patient, editorContext.encounter, editorContext.episode]);
+  const editorContext =
+    pane === 'edit' && current
+      ? { patient: current.patient, encounter: current.encounter_key, episode: current.patient_episode || '' }
+      : ctx;
+  const editorMeta = useRemote(
+    () =>
+      ['create', 'edit'].includes(pane) && editorContext.patient && editorContext.encounter
+        ? C('options', {
+            patient: editorContext.patient,
+            encounter: editorContext.encounter,
+            episode: editorContext.episode,
+          })
+        : Promise.resolve(undefined),
+    [pane, editorContext.patient, editorContext.encounter, editorContext.episode],
+  );
   const templateCompany = current?.company || editorMeta.data?.context?.company || '';
   const templates = useRemote(async () => {
     if (!['create', 'edit'].includes(pane) || newKind !== 'Consent' || !templateCompany) return [];
     const rows: Row[] = [];
     for (let pageNumber = 1; pageNumber <= 100; pageNumber++) {
-      const response = await C('preview', { menu: '01', action: 'templates', data: { company: templateCompany, page_number: pageNumber } });
+      const response = await C('preview', {
+        menu: '01',
+        action: 'templates',
+        data: { company: templateCompany, page_number: pageNumber },
+      });
       rows.push(...(response.rows || []));
       if (!response.has_more) break;
       if (pageNumber === 100) throw new Error('文书模板过多，请联系管理人员核对有效模板范围。');
     }
-    return rows.filter((r) => r.template?.status === 'Published' && r.template?.purpose === 'ClinicalConsent' && r.template?.company === templateCompany);
+    return rows.filter(
+      (r) =>
+        r.template?.status === 'Published' &&
+        r.template?.purpose === 'ClinicalConsent' &&
+        r.template?.company === templateCompany,
+    );
   }, [pane, newKind, templateCompany]);
   const selectedTemplate = Form.useWatch('template', form);
   const templateValue = templates.data?.find((r) => r.template.name === selectedTemplate);
@@ -115,7 +175,7 @@ export function Documents(ctx: ClinicalContext) {
     setPane(editing ? 'edit' : 'create');
   };
   const save = async () => {
-    const values = await form.validateFields();
+    const values = form.getFieldsValue();
     const isEdit = pane === 'edit';
     const result = await c.perform('document_save', {
       ...(isEdit ? { name: current?.name, expected_modified: current?.modified } : {}),
@@ -140,7 +200,7 @@ export function Documents(ctx: ClinicalContext) {
         (current?.chain?.some((r: Row) => r.user)
           ? current.chain.filter((r: Row) => r.user).map((r: Row) => ({ user: r.user, role: r.role }))
           : current?.author
-            ? [{ user: current.author, role: 'Clinician' }]
+            ? [{ user: current.author, role: current.kind === 'Consent' ? 'Physician' : 'Clinician' }]
             : []),
       patient_required:
         !!current?.patient_required ||
@@ -158,6 +218,7 @@ export function Documents(ctx: ClinicalContext) {
       expected_modified: current?.modified,
       expected_digest: current?.source?.digest || current?.digest,
       source: current?.source || { doctype: current?.source_doctype, name: current?.source_name },
+      episode: current?.patient_episode || '',
       ...values,
     });
     if (result.blocked) return;
@@ -183,7 +244,10 @@ export function Documents(ctx: ClinicalContext) {
             <>
               <DocumentIdentity record={current} />
               {!current.fresh && current.fresh !== undefined && (
-                <Notice warning title="原业务来源已更新，请重新打开来源核对后再提交当前文书。" />
+                <Notice
+                  warning
+                  title={current.message || '原业务来源已更新，请重新打开来源核对后再提交当前文书。'}
+                />
               )}
               <Tabs
                 activeKey={subview}
@@ -368,8 +432,10 @@ export function Documents(ctx: ClinicalContext) {
                     key: 'stage',
                     render: (_: any, r: Row) => (
                       <>
-                        {r.signature_status || '未签署'}
-                        <div>{r.archive_status || '未归档'}</div>
+                        <State value={r.signature_status || 'Not Prepared'} />
+                        <div>
+                          <State value={r.archive_status || 'Not Archived'} />
+                        </div>
                       </>
                     ),
                   },
@@ -455,7 +521,7 @@ export function Documents(ctx: ClinicalContext) {
                 allowClear
                 options={['Draft', 'Pending Signature', 'Signed', 'Archived'].map((value) => ({
                   value,
-                  label: value,
+                  label: t(value),
                 }))}
               />
             </Form.Item>
@@ -523,7 +589,9 @@ export function Documents(ctx: ClinicalContext) {
                 </Form.Item>
                 {newKind === 'Consent' ? (
                   <>
-                    <Form.Item name="activity_source" label="本次具体医嘱来源" rules={required}><SourcePicker {...editorContext} kind="Rehab Order" /></Form.Item>
+                    <Form.Item name="activity_source" label="本次具体医嘱来源" rules={required}>
+                      <ActivitySource {...editorContext} />
+                    </Form.Item>
                     <TextAreaField name="activity" label="具体诊疗活动及业务编号" />
                     <TextAreaField name="notice" label="实际告知内容" />
                     <TextAreaField name="risks" label="风险、替代方案与注意事项" />
@@ -548,8 +616,30 @@ export function Documents(ctx: ClinicalContext) {
                     { key: 'course', label: '疗程', children: current?.patient_episode || ctx.episode },
                   ]}
                 />
-                <Form.Item name="template" label="院内已发布文书模板" rules={newKind === 'Consent' ? required : undefined}>
-                  {newKind === 'Consent' ? <Select loading={templates.busy} options={(templates.data || []).map((r) => ({ value: r.template.name, label: `${r.template.title} · V${r.template.version}` }))} placeholder="选择本机构已发布知情同意模板" onChange={(name) => { const selected = templates.data?.find((r) => r.template.name === name); form.setFieldsValue({ template_version: selected ? String(selected.template.version) : '', read_confirmed: false }); }} /> : <Input placeholder="填写实际使用的沟通模板（如适用）" />}
+                <Form.Item
+                  name="template"
+                  label="院内已发布文书模板"
+                  rules={newKind === 'Consent' ? required : undefined}
+                >
+                  {newKind === 'Consent' ? (
+                    <Select
+                      loading={templates.busy}
+                      options={(templates.data || []).map((r) => ({
+                        value: r.template.name,
+                        label: `${r.template.title} · V${r.template.version}`,
+                      }))}
+                      placeholder="选择本机构已发布知情同意模板"
+                      onChange={(name) => {
+                        const selected = templates.data?.find((r) => r.template.name === name);
+                        form.setFieldsValue({
+                          template_version: selected ? String(selected.template.version) : '',
+                          read_confirmed: false,
+                        });
+                      }}
+                    />
+                  ) : (
+                    <Input placeholder="填写实际使用的沟通模板（如适用）" />
+                  )}
                 </Form.Item>
                 <Form.Item
                   name="template_version"
@@ -559,8 +649,19 @@ export function Documents(ctx: ClinicalContext) {
                   <Input readOnly={newKind === 'Consent'} placeholder="模板对应版本" />
                 </Form.Item>
                 {templates.error && <Alert type="error" title={templates.error} />}
-                {newKind === 'Consent' && !templates.busy && !templates.data?.length && <Notice warning title="当前机构没有可用的已发布知情同意模板，须先由模板管理完成审核发布。" />}
-                {templateValue && <Card title="已发布模板正文" size="small"><Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>{templateValue.content?.body || templateValue.content?.content}</Typography.Paragraph></Card>}
+                {newKind === 'Consent' && !templates.busy && !templates.data?.length && (
+                  <Notice
+                    warning
+                    title="当前机构没有可用的已发布知情同意模板，须先由模板管理完成审核发布。"
+                  />
+                )}
+                {templateValue && (
+                  <Card title="已发布模板正文" size="small">
+                    <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>
+                      {templateValue.content?.body || templateValue.content?.content}
+                    </Typography.Paragraph>
+                  </Card>
+                )}
                 {newKind === 'Consent' && (
                   <Form.Item name="read_confirmed" valuePropName="checked">
                     <Checkbox>本人已完成本次活动的告知宣读，并记录患者实际回应</Checkbox>
