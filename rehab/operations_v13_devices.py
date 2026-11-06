@@ -148,6 +148,7 @@ def publish(args):
 
 
 def binding(device, args, lock=False):
+    from rehab.patient_episode_api import read_episode
     task = S.native(TASK, args['task'], ('patient','company','department','rehab_order','equipment','status',
                                        'starts_at','ends_at','assigned_to'), lock)
     if (task.company, task.department, task.equipment) != (device.company, device.department, device.name):
@@ -155,7 +156,7 @@ def binding(device, args, lock=False):
     order = S.native('Rehab Order', task.rehab_order, ('patient','company','patient_encounter','inpatient_record'))
     encounter = order_encounter(order)
     visit(task.patient, encounter, expected_company=task.company)
-    episode = S.native('Rehab Patient Episode', args['episode'], ('patient','company','encounter_key'))
+    episode = read_episode(args['episode'])
     if (episode.company, episode.patient, episode.encounter_key) != (task.company, task.patient, encounter):
         frappe.throw('所选疗程与原任务患者、就诊不一致。')
     expected = dict(patient=task.patient, encounter=encounter, episode=episode.name, task=task.name)
@@ -200,12 +201,15 @@ def bind(args):
 
 
 def collection_access(doc):
+    from rehab.patient_episode_api import read_episode
     body = S.value(doc)
     task = S.native(TASK, body['task'], ('company','department','patient','rehab_order','equipment'))
     if (task.company, task.department, task.patient, task.equipment) != (doc.company, doc.department, body['patient'], doc.source_name):
         S.deny('原会话与治疗任务身份已经变化。')
     visit(body['patient'], body['encounter'], expected_company=doc.company)
-    S.native('Rehab Patient Episode', body['episode'], ('patient', 'company', 'encounter_key'))
+    episode = read_episode(body['episode'])
+    if (episode.company, episode.patient, episode.encounter_key) != (doc.company, body['patient'], body['encounter']):
+        S.deny('原采集疗程与当前就诊身份不一致。')
     return body
 
 
@@ -328,6 +332,10 @@ def authorized(doc):
             S.deny()
     if body.get('execution'):
         execution(body['execution'])
+    if doc.kind in ('Packet','Isolation') and isinstance(body.get('raw'), dict):
+        body = dict(body, raw={k: body['raw'].get(k) for k in ('id','captured_at','protocol_version','firmware')})
+    if body.get('reported') and not S._visible_link('Patient', body['reported'].get('patient')):
+        body = dict(body, reported={'status':'设备侧身份超出当前授权范围'})
     return body
 
 

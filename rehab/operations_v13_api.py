@@ -239,8 +239,8 @@ def request_output(args):
     if mode not in ('csv','pdf','print') or args.get('confirmed') is not True:
         frappe.throw('请核对输出格式、范围和用途后确认。')
     M.authorized_content(doc)
-    permission = 'print' if mode == 'print' else 'export'
-    if not frappe.has_permission('Rehab Treatment Execution', permission):
+    permission = 'Rehab Report Printer' if mode == 'print' else 'Rehab Report Exporter'
+    if not S.can(permission):
         S.deny('当前岗位缺少原始执行的报表输出权限。')
     out = S.create('Output', doc.title+' 输出', doc.company, doc.department, 'Ready',
                    dict(report=doc.name, source_section=source, source_digest=doc.content_digest, mode=mode, reason=purpose,
@@ -255,8 +255,8 @@ def download(name):
         S.deny('输出须由原申请人在 24 小时内使用。')
     data = S.value(out)
     source = S.read(data['source_section'], data['report'])
-    permission = 'print' if data['mode'] == 'print' else 'export'
-    if not frappe.has_permission('Rehab Treatment Execution', permission):
+    permission = 'Rehab Report Printer' if data['mode'] == 'print' else 'Rehab Report Exporter'
+    if not S.can(permission):
         S.deny('当前岗位缺少原始执行的报表输出权限。')
     if data['source_digest'] != source.content_digest:
         frappe.throw('报表版本摘要已变化，须重新申请。')

@@ -39,13 +39,17 @@ def period(data, maximum=366):
 
 
 def execution(name, lock=False):
-    run = S.native(RUN, name, RUN_FIELDS, lock)
-    task = S.native(TASK, run.treatment_task, TASK_FIELDS, lock)
+    from rehab.execution_api import _read
+    from rehab.patient_episode_api import read_episode
+    original = frappe.get_doc(RUN, name)
+    task, _, run = _read(original.treatment_task, lock)
+    if not run or run.name != original.name:
+        S.deny('原执行不再对应唯一授权治疗任务。')
     if (run.company, run.patient, run.rehab_order) != (task.company, task.patient, task.rehab_order):
         frappe.throw('实际执行与原任务身份不一致。')
     visit(run.patient, run.encounter_key, expected_company=run.company)
     if run.episode:
-        episode = S.native('Rehab Patient Episode', run.episode, ('patient', 'company', 'encounter_key'))
+        episode = read_episode(run.episode)
         if (episode.company, episode.patient, episode.encounter_key) != (run.company, run.patient, run.encounter_key):
             frappe.throw('原疗程与本次执行的就诊不一致。')
     return run, task
@@ -62,8 +66,17 @@ def bounded(doctype, filters, fields=('name',), limit=3000, order_by='name'):
 
 def actual(company, department, start, end):
     until = getdate(end) + timedelta(days=1)
-    rows = bounded(RUN, {'company': company, 'status': 'Ended',
-                         'actual_end': ['between', [start+' 00:00:00', str(until)+' 00:00:00']]})
+    from rehab.assessment_api import _query_for
+    task_scope = _query_for(TASK, frappe.session.user)
+    where = ' and t.department=%s' if department else ''
+    params = [company, start+' 00:00:00', str(until)+' 00:00:00']
+    if department:
+        params.append(department)
+    rows = frappe.db.sql(f"""select r.name from `tab{RUN}` r join `tab{TASK}` t on t.name=r.treatment_task
+        where r.company=%s and r.status='Ended' and r.actual_end>=%s and r.actual_end<%s
+        {where} and t.name in ({task_scope}) order by r.name limit 3001""", params, as_dict=True)
+    if len(rows) > 3000:
+        frappe.throw('实际执行超过完整在线范围，请缩小统计时段或科室。')
     result = []
     for row in rows:
         run, task = execution(row.name)
@@ -310,7 +323,7 @@ def workload(company, department, args):
     runs = actual(company, department, start, end)
     scores = defaultdict(lambda: Decimal(0))
     for row in runs:
-        run = S.native(RUN, row['name'], ('actor',))
+        run = frappe._dict(name=row['name'], actor=row['actor'])
         row['allocations'] = current_allocation(run)
         for user, share in row['allocations'].items():
             scores[user] += Decimal(share)/100
