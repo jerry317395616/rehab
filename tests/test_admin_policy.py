@@ -55,7 +55,7 @@ class AdminPolicyTests(unittest.TestCase):
         self.assertEqual(digest({'x':1,'y':2}),digest({'y':2,'x':1}))
 
     def test_role_matrix_cannot_hide_true_permissions_in_strings_or_duplicates(self):
-        base={'title':'岗位','role_name':'岗位','scope':'本机构'}
+        base={'title':'岗位','role_name':'岗位','role_code':'QA_ROLE','scope':'本机构'}
         with self.assertRaises(ValueError):validate_payload('role_profile',{**base,'matrix':[{'doctype':'Rehab Order','read':'false'}]})
         with self.assertRaises(ValueError):validate_payload('role_profile',{**base,'matrix':[{'doctype':'Rehab Order','read':True},{'doctype':'Rehab Order','read':False}]})
         validate_payload('role_profile',{**base,'matrix':[{'doctype':'Rehab Order','read':True},{'doctype':'Rehab Order','write':True,'if_owner':True}]})

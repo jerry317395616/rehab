@@ -17,24 +17,49 @@ SOURCES = {
     'screening_rules': ('Rehab Screening Rule', [('name','规则编号'),('title','规则'),('version','版本'),('status','状态'),('company','机构'),('reviewer','审核人')]),
     'shifts': ('Rehab Staff Shift', [('name','编号'),('therapist','治疗师'),('company','机构'),('department','科室'),('therapy_type','可执行项目'),('starts_at','开始时间'),('ends_at','结束时间'),('enabled','启用')]),
     'integration_logs': ('Integration Request', [('name','请求编号'),('integration_request_service','服务'),('status','技术状态'),('creation','发生时间'),('modified','更新时间')]),
+    'clinical_operations': ('Rehab Clinical Workspace Operation', [('name','操作编号'),('request_id','原请求号'),('action','实际操作'),('actor','操作者'),('creation','发生时间'),('modified','来源版本')]),
+    'patient_operations': ('Rehab Patient Operation', [('name','操作编号'),('request_id','原请求号'),('action','实际操作'),('actor','操作者'),('creation','发生时间'),('modified','来源版本')]),
+    'alert_deliveries': ('Rehab Alert Delivery', [('name','原消息编号'),('channel','渠道'),('recipient','接收人'),('status','投递状态'),('attempts','实际尝试次数'),('outcome_code','结果码'),('created_at','登记时间'),('changed_at','更新时间')]),
+    'clinical_records': ('Rehab Clinical Workspace', [('name','原文书编号'),('kind','文书类别'),('revision','内容版本'),('status','业务状态'),('company','机构'),('author','作者'),('reviewer','审核人'),('modified','来源版本')]),
+    'orders': ('Rehab Order', [('name','医嘱编号'),('company','机构'),('clinical_department','科室'),('status','业务状态'),('modified','来源版本')]),
     'activity_logs': ('Activity Log', [('name','事件号'),('subject','事件'),('operation','操作'),('user','账号'),('ip_address','来源IP'),('status','状态'),('creation','发生时间')]),
     'error_logs': ('Error Log', [('name','日志号'),('method','来源'),('creation','发生时间'),('seen','已读')]),
     'job_logs': ('Scheduled Job Log', [('name','任务号'),('scheduled_job_type','任务'),('status','状态'),('creation','发生时间')]),
 }
 DEFAULTS = {'01':'staff','02':'roles','03':'therapy_types','04':'scheduling_rules','05':'integration_logs','06':'activity_logs','07':'error_logs'}
 ALLOWED = {'01':{'staff','employees','departments','teams','shifts'},'02':{'roles'},'03':{'therapy_types','acupoints','resources','departments'},'04':{'scheduling_rules','screening_rules','shifts','resources'},'05':{'integration_logs'},'06':{'activity_logs'},'07':{'error_logs','job_logs'}}
+ALLOWED['05'].update({'clinical_operations','patient_operations','alert_deliveries','clinical_records','orders'})
+
+SOURCES.update({source:(EVENT,[('name','事件号'),('action','实际操作'),('actor','操作者'),('creation','发生时间')]) for source in ('admin_events','audit_outputs')})
+ALLOWED['06'].update({'admin_events','audit_outputs'})
 
 def available_fields(dt, columns):
     meta = frappe.get_meta(dt)
     return [(key, label) for key,label in columns if key in {'name','modified','creation','owner'} or meta.has_field(key)]
 
-def native_list(module, source=None, search='', page=1, page_size=20, company=None, department=None, status=None):
+def native_list(module, source=None, search='', page=1, page_size=20, company=None, department=None, status=None,actor=None,starts_on=None,ends_on=None):
     source = source or DEFAULTS[module]
     if source not in ALLOWED[module]: frappe.throw('所选数据来源不属于当前功能。',frappe.PermissionError)
+    if source in {'admin_events','audit_outputs'}:
+        from rehab.admin_v11_audit import listing
+        return listing(source,search,page,page_size,company,department,status)
+    if source in {'clinical_operations','patient_operations','alert_deliveries','clinical_records','orders'}:
+        from rehab.admin_v11_integrations import native_listing
+        return native_listing(source,search,page,page_size,company,department,status)
+    if source=='integration_logs' and (company or department):
+        return dict(rows=[],total=0,columns=[dict(key=k,title=v) for k,v in SOURCES[source][1]],sources=['Integration Request'],notice='原技术日志没有可核验的机构/科室关联，不能推定为当前范围；请查询有明确业务来源的请求，或经全局授权清除机构筛选查看技术日志。')
     dt,columns = SOURCES[source]; columns = available_fields(dt,columns)
     if not frappe.has_permission(dt,'read'): return dict(rows=[],total=0,columns=[dict(key=k,title=v) for k,v in columns],sources=[dt],notice='当前岗位没有原生来源的读取权限。')
     fields = ['name','modified'] + [k for k,_ in columns if k not in {'name','modified'}]
     filters = {}; meta = frappe.get_meta(dt)
+    if source=='activity_logs':
+        from frappe.utils import get_datetime
+        if actor:filters['user']=actor
+        if starts_on and ends_on:
+            if get_datetime(starts_on)>get_datetime(ends_on):frappe.throw('审计起始时间不能晚于结束时间。')
+            filters['creation']=['between',[get_datetime(starts_on),get_datetime(ends_on)]]
+        elif starts_on:filters['creation']=['>=',get_datetime(starts_on)]
+        elif ends_on:filters['creation']=['<=',get_datetime(ends_on)]
     for key,value in [('company',company),('department',department),('status',status)]:
         if value and meta.has_field(key): filters[key] = value
     if source=='staff' and company and not meta.has_field('company'):
@@ -80,12 +105,15 @@ def company_scope(company=None,allow_global=False,alias='r'):
     if allow_global and not company:clause='('+clause+" or coalesce("+alias+".company,'')='')"
     return clause,values
 
-def record_list(module, kinds=None, search='', page=1, page_size=20, company=None, status=None, reviewer=None,allow_global=False,assignee=None):
+def record_list(module, kinds=None, search='', page=1, page_size=20, company=None, status=None, reviewer=None,allow_global=False,assignee=None,domain=None):
     scope,scope_values=company_scope(company,allow_global)
     clauses=['r.module_code=%s',scope];values=[module,*scope_values]
     if kinds:clauses.append('r.kind in ('+','.join(['%s']*len(kinds))+')');values.extend(kinds)
+    if domain:
+        if module!='04' or domain not in {'医嘱','筛查','排程','消息'}:frappe.throw('规则业务域无效。')
+        clauses.append("JSON_UNQUOTE(JSON_EXTRACT(r.data_json,'$.domain'))=%s");values.append(domain)
     if status:clauses.append('r.status=%s');values.append(status)
-    if reviewer:clauses.append('r.reviewer=%s');values.append(reviewer)
+    if reviewer:clauses.extend(['r.reviewer=%s',"r.status!='Draft'"]);values.append(reviewer)
     if assignee:clauses.append('r.assigned_to=%s');values.append(assignee)
     if search:clauses.append('(r.title like %s or r.name like %s)');values.extend(['%'+search+'%']*2)
     where=' and '.join(clauses)
@@ -109,11 +137,15 @@ def event_list(module, search='', page=1, page_size=20,company=None,allow_global
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in [('name','事件号'),('record','管理对象'),('action','实际操作'),('actor','实际操作者'),('request_id','请求号'),('creation','发生时间'),('note','说明')]],sources=[EVENT])
 
 def display_users(row):
-    for key in ('actor','user','user_id','therapist','assigned_to','reviewer','created_by'):
+    for key in ('actor','user','user_id','therapist','assigned_to','reviewer','created_by','author','recipient'):
         if row.get(key):row[key+'_name']=frappe.db.get_value('User',row[key],'full_name') or '未登记姓名'
 
 def native_detail(dt,name):
     if dt not in {x[0] for x in SOURCES.values()}:frappe.throw('不允许读取此类来源。',frappe.PermissionError)
+    special=next((source for source in ('clinical_operations','patient_operations','alert_deliveries','clinical_records','orders') if SOURCES[source][0]==dt),None)
+    if special:
+        from rehab.admin_v11_integrations import read_native,native_projection
+        return native_projection(special,read_native(special,name))
     doc=frappe.get_doc(dt,name);doc.check_permission('read')
     columns=next(cols for source,cols in SOURCES.values() if source==dt)
     keys=[k for k,_ in available_fields(dt,columns)]+['name','modified','creation','owner']

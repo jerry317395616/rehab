@@ -245,7 +245,7 @@ def command(action, data, request):
         doc=S.read(data['name'],True) if data.get('name') else None
         kind='InsuranceCode' if '.code.' in action else 'InsuranceRule'
         if doc:
-            allowed(doc);version(doc,data.get('expected')); 
+            allowed(doc);version(doc,data.get('expected'));
             if doc.kind!=kind or doc.company!=company or doc.author!=frappe.session.user or doc.status not in ('Draft','Returned'):S.deny('只可编辑同机构本人未提交草稿。')
         if previous and (previous.kind!=kind or previous.company!=company): frappe.throw('后继版本的种类和机构不可更换。')
         if kind=='InsuranceCode':

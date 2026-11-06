@@ -298,12 +298,19 @@ export function PaginationBar({
   page: number;
   onChange: (v: number) => void;
 }) {
+  const pageSize =
+    typeof data?.page_size === 'number' &&
+    Number.isInteger(data.page_size) &&
+    data.page_size >= 1 &&
+    data.page_size <= 200
+      ? data.page_size
+      : 20;
   return (
     <Pagination
       size="small"
       current={page}
-      pageSize={20}
-      total={data?.total ?? page * 20 + (data?.has_more ? 1 : 0)}
+      pageSize={pageSize}
+      total={data?.total ?? page * pageSize + (data?.has_more ? 1 : 0)}
       showSizeChanger={false}
       onChange={onChange}
     />

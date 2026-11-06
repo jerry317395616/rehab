@@ -7,7 +7,8 @@ app_license = "Unlicensed"
 before_migrate = "rehab.install.ensure_roles"
 app_home = "/rehab/02/01"
 website_route_rules = [{"from_route": "/rehab/<path:app_path>", "to_route": "rehab"}]
-after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response"]
+web_include_js = ['/assets/rehab/js/admin_login_help.js?v=20261106']
+after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response","rehab.admin_v11_audit.record_denied_response"]
 before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard","rehab.admin_grants.expire_current_session","rehab.clinical_v8_files.guard","rehab.treatment_v9_files.guard"]
 auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}

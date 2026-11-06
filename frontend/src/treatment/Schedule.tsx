@@ -294,6 +294,11 @@ export function Schedule(ctx: Context) {
           style={{ width: 240 }}
         />
         <Button onClick={() => open('preferences')}>个人显示设置</Button>
+        {list.data?.display_defaults?.window_days && (
+          <Typography.Text type="secondary">
+            机构默认参考窗口 {list.data.display_defaults.window_days} 天，当前按日查看；可自由选择日期
+          </Typography.Text>
+        )}
       </div>
       <Tabs
         activeKey={view}
