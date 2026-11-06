@@ -14,6 +14,7 @@ import {
   Typography,
 } from 'antd';
 import { useEffect, useState } from 'react';
+import { MedicalTemplateInput, medicalTemplateForSave } from '../components/MedicalTemplateInput';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import type { Row } from '../services/types';
 import {
@@ -443,25 +444,25 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
                       content,
                     });
                   } else if (pane === 'plan') {
+                    const isPlanTemplate =
+                      template ||
+                      editing?.kind === 'PlanTemplate' ||
+                      (previous && current?.kind === 'PlanTemplate');
                     const content = Object.fromEntries(
                       planFields.filter((k) => values[k] !== undefined).map((k) => [k, values[k]]),
                     );
-                    result = await c.perform(
-                      template ||
-                        editing?.kind === 'PlanTemplate' ||
-                        (previous && current?.kind === 'PlanTemplate')
-                        ? 'template_save'
-                        : 'plan_save',
-                      {
-                        ...identity,
-                        company: institution,
-                        name: editing?.name,
-                        expected_modified: editing?.modified,
-                        previous: previous || undefined,
-                        kind: 'PlanTemplate',
-                        content,
-                      },
-                    );
+                    result = await c.perform(isPlanTemplate ? 'template_save' : 'plan_save', {
+                      ...identity,
+                      company: institution,
+                      name: editing?.name,
+                      expected_modified: editing?.modified,
+                      previous: previous || undefined,
+                      kind: 'PlanTemplate',
+                      ...(!isPlanTemplate && !editing?.name
+                        ? { medical_template: medicalTemplateForSave(form, 'clinical_note') }
+                        : {}),
+                      content,
+                    });
                   } else if (pane === 'submit') {
                     let token: string | undefined;
                     if (editing?.previous_record) {
@@ -598,6 +599,21 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
                   </Form.Item>
                 )}
               </div>
+              {!template && editing?.kind !== 'PlanTemplate' && (
+                <>
+                  <MedicalTemplateInput
+                    form={form}
+                    context={identity}
+                    kind="Plan"
+                    field="clinical_note"
+                    frozen={editing?.content?.medical_template_snapshot}
+                    canChoose={!editing?.name}
+                    disabled={c.writing || !!c.pending}
+                    changed={() => c.setDirty(true)}
+                  />
+                  <TextAreaField name="clinical_note" label="方案说明" required={false} />
+                </>
+              )}
               <PlanItems form={form} catalog={catalog.data} options={ctx.options} company={institution} />
               {previous && <TextAreaField name="reason" label="本次调整原因" />}
               <TextAreaField name="special_arrangement" label="特殊安排与资源说明" required={false} />

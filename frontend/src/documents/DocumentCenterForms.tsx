@@ -1,8 +1,8 @@
 import type { FormInstance } from 'antd';
-import { Alert, App, Card, Checkbox, Form, Input, Select, Typography } from 'antd';
+import { Alert, Card, Checkbox, Form, Input, Select, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { api } from '../services/api';
+import { MedicalTemplateInput } from '../components/MedicalTemplateInput';
 import type { Row } from '../services/types';
 import {
   CenterColumns,
@@ -264,40 +264,11 @@ export function CenterEditor({
   cancel: () => void;
 }) {
   const c = useClinical();
-  const { message } = App.useApp();
   const templateKey = Form.useWatch('template', form);
   const template = templates.data?.find((r: Row) => r.template.name === templateKey);
   const activity = Form.useWatch('activity_source', form);
   const occurred = Form.useWatch('occurred_at', form);
   const consent = kind === 'Consent';
-  const selectedMedicalTemplate = Form.useWatch('medical_template', form);
-  const frozenTemplate = current?.content?.medical_template_snapshot;
-  const medicalTemplates = useRemote(
-    () =>
-      !consent && !current && valid(ctx)
-        ? api<{ value: string; label: string }[]>('medical_templates.document_options', ctx)
-        : Promise.resolve([]),
-    [consent, current?.name, ctx.patient, ctx.encounter, ctx.episode],
-  );
-  const [applying, setApplying] = useState(false);
-  const applyTemplate = async () => {
-    setApplying(true);
-    try {
-      const result = await api<{ rendered: string }>('medical_templates.document_options', {
-        ...ctx,
-        template: selectedMedicalTemplate,
-      });
-      if (form.getFieldValue('medical_template') === selectedMedicalTemplate) {
-        form.setFieldValue('body', result.rendered);
-        form.setFieldValue('medical_template_applied', selectedMedicalTemplate);
-        c.setDirty(true);
-      }
-    } catch (error) {
-      message.error((error as Error).message);
-    } finally {
-      setApplying(false);
-    }
-  };
   const [sourceEditing, setSourceEditing] = useState(false);
   const saveForm = async (next: 'draft' | 'submit') => {
     if (consent && ['activity_source', 'activity', 'template'].some((key) => !form.getFieldValue(key)))
@@ -359,6 +330,16 @@ export function CenterEditor({
                   </Form.Item>
                 )}
               </div>
+              <MedicalTemplateInput
+                form={form}
+                context={ctx}
+                kind={consent ? 'Consent' : 'Communication'}
+                field={consent ? 'notice' : 'body'}
+                frozen={current?.content?.medical_template_snapshot}
+                canChoose={!current}
+                disabled={locked}
+                changed={() => c.setDirty(true)}
+              />
               {consent ? (
                 <>
                   <Form.Item name="notice" label="目的与实施安排" rules={required}>
@@ -389,33 +370,6 @@ export function CenterEditor({
                 </>
               ) : (
                 <>
-                  {!current && (
-                    <>
-                      <Form.Item name="medical_template" label="病历模板">
-                        <Select
-                          allowClear
-                          showSearch={{ optionFilterProp: 'label' }}
-                          loading={medicalTemplates.busy}
-                          options={medicalTemplates.data || []}
-                          placeholder="可选个人模板或已审核科室模板"
-                        />
-                      </Form.Item>
-                      <Button
-                        disabled={!selectedMedicalTemplate || locked || !valid(ctx)}
-                        loading={applying}
-                        onClick={applyTemplate}
-                      >
-                        填入模板正文
-                      </Button>
-                      {medicalTemplates.error && <Alert type="error" title={medicalTemplates.error} />}
-                    </>
-                  )}
-                  {frozenTemplate && (
-                    <Alert
-                      type="info"
-                      title={`生成模板 ${frozenTemplate.title} V${frozenTemplate.revision}`}
-                    />
-                  )}
                   <div className="document-center-form-grid">
                     <Form.Item name="participants" label="实际参与人" rules={required}>
                       <Input />

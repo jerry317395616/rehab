@@ -3,6 +3,7 @@ import { useLocation } from '@umijs/max';
 import { Alert, Card, Checkbox, Form, Input, Modal, Pagination, Select, Space, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { medicalTemplateForSave } from '../components/MedicalTemplateInput';
 import { Loading } from '../patient/shared';
 import type { Row } from '../services/types';
 import { CenterEditor, CenterNew, CenterResponsibilities } from './DocumentCenterForms';
@@ -237,14 +238,9 @@ export function Documents(ctx: ClinicalContext) {
       throw new Error('当前文书尚未加载或不允许修改，请重新核对。');
     if (next === 'submit') await form.validateFields();
     else if (kind === 'Communication') await form.validateFields(['communication_target']);
-    const medicalTemplate =
-      !selected && kind === 'Communication' ? form.getFieldValue('medical_template') : undefined;
-    if (
-      medicalTemplate &&
-      form.getFieldValue('body') &&
-      medicalTemplate !== form.getFieldValue('medical_template_applied')
-    )
-      throw new Error('所选模板尚未填入，请点击「填入模板正文」后保存。');
+    const medicalTemplate = selected
+      ? undefined
+      : medicalTemplateForSave(form, kind === 'Consent' ? 'notice' : 'body');
     const result = await c.perform('document_save', {
       ...(selected ? { name: selected, expected_modified: current?.modified } : {}),
       ...(medicalTemplate ? { medical_template: medicalTemplate } : {}),

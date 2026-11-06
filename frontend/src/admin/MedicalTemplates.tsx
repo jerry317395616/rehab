@@ -11,6 +11,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Tabs, Tag } from 'antd';
 import { useRef, useState } from 'react';
+import { medicalTemplateKinds } from '../components/MedicalTemplateInput';
 import { useRemote } from '../patient/shared';
 import { api } from '../services/api';
 import type { Row } from '../services/types';
@@ -131,6 +132,7 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
       },
     },
     { title: '适用范围', dataIndex: 'scope', valueType: 'select', valueEnum: scopes },
+    { title: '文书用途', dataIndex: 'document_kind', valueType: 'select', valueEnum: medicalTemplateKinds },
     { title: '科室', dataIndex: 'department', search: false },
     { title: '版本', dataIndex: 'revision', search: false, render: (_, item) => `V${item.revision}` },
     statusColumn,
@@ -175,7 +177,7 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
     }));
   const initial = editor?.copy
     ? { ...editor.copy, template_title: `${editor.copy.template_title}（副本）` }
-    : row || { scope: 'Personal' };
+    : row || { scope: 'Personal', document_kind: 'Communication' };
   const operations = row
     ? [
         ...(row.can_edit ? [row.scope === 'Personal' ? 'publish' : 'submit', 'discard'] : []),
@@ -340,6 +342,14 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
             disabled={!!row}
           />
           <ProFormSelect name="scope" label="适用范围" valueEnum={scopes} rules={required} disabled={!!row} />
+          <ProFormSelect
+            name="document_kind"
+            label="文书用途"
+            valueEnum={medicalTemplateKinds}
+            rules={required}
+            disabled={!!row}
+            fieldProps={{ 'aria-label': '文书用途' }}
+          />
           <ProFormDependency name={['company', 'scope']}>
             {({ company, scope }) => (
               <>
