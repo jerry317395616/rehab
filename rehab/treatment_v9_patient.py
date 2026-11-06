@@ -34,7 +34,7 @@ def _save(doc):
     return doc
 
 def _record(kind,grant,source,station,caregiver,end,content,key,payload,delegation=None,nonce=None,hash_value=None,name=None):
-    return _save(frappe.get_doc(dict(doctype=DOCTYPE,name=name,kind=kind,access=grant.name,patient=grant.patient,company=grant.company,
+    return _save(frappe.get_doc(dict(doctype=DOCTYPE,__islocal=1,name=name,kind=kind,access=grant.name,patient=grant.patient,company=grant.company,
         treatment_task=source['task']['name'],patient_user=grant.portal_user,caregiver=caregiver,station=station.name,expires_at=end,
         status='Active' if kind=='Grant' else 'Issued',created_by=frappe.session.user,delegation=delegation,
         content_json=canonical(content),content_digest=digest(content),request_key=key,request_digest=payload,nonce=nonce,token_hash=hash_value)))
