@@ -34,7 +34,7 @@ const routes=[
  try{
   const login=await context.request.post(base+'/api/method/login',{form:{usr:user.user,pwd:user.password}});
   assert.equal(login.status(),200);
-  for(const [route,title] of routes){
+  for(const [route,title] of routes.filter(([route])=>!process.argv.includes('--equipment-only')||route.startsWith('10/'))){
    await open(route,title);
    await page.screenshot({path:output+'/'+route.replace('/','-')+'-desktop.png',animations:'disabled'});
    checks.push(route+' role navigation and real data workbench render');
@@ -60,7 +60,7 @@ const routes=[
     await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'继续填写',exact:true}).click();
     assert.equal(await page.getByLabel('资产编码',{exact:true}).inputValue(),'仅验收保留输入');
-    await page.getByRole('dialog',{name:'设备入库登记'}).getByRole('button',{name:'取消',exact:true}).click();
+    await page.getByRole('dialog',{name:'设备入库登记'}).getByRole('button',{name:/^取\s*消$/}).click();
     await page.getByRole('button',{name:'放弃修改',exact:true}).click();
     await page.getByRole('dialog',{name:'设备入库登记'}).waitFor({state:'hidden'});
     checks.push('10/01 Escape offers retaining or explicitly discarding draft inputs');
@@ -85,7 +85,8 @@ const routes=[
   await page.screenshot({path:output+'/failure.png'}).catch(()=>{});
   process.exitCode=1;
  }finally{
-  fs.writeFileSync(output+'/results.json',JSON.stringify({checks,errors},null,2));
+  const resultName=process.argv.includes('--equipment-only')?'final-equipment-results.json':'results.json';
+  fs.writeFileSync(output+'/'+resultName,JSON.stringify({checks,errors},null,2));
   console.log(JSON.stringify({checks,errors}));
   await context.close();await browser.close();
  }
