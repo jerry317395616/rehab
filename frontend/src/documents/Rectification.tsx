@@ -1,4 +1,4 @@
-import { Alert, Card, Checkbox, Form, Input, Select, Space, Steps, Tabs, Typography } from 'antd';
+import { Alert, Card, Checkbox, Form, Input, Select, Space, Steps, Tabs, Tooltip, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { PatientNotifications } from '../patient/Notifications';
 import { ClinicalDrawer, Loading } from '../patient/shared';
@@ -364,16 +364,41 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
               <CompactTable
                 rows={w.detail.data?.evidence_comparison || evidenceRows}
                 rowKey={(r: Row) => r.name || r.field}
+                tableLayout="fixed"
+                scroll={undefined}
                 columns={[
-                  { title: '核查项', render: (_: any, r: Row) => r.field_label || r.name },
-                  { title: '提交版本', render: (_: any, r: Row) => r.submitted_version || r.modified },
+                  {
+                    title: '核查项',
+                    width: '24%',
+                    render: (_: any, r: Row) => (
+                      <Typography.Text style={{ overflowWrap: 'anywhere' }}>
+                        {r.field_label || r.name}
+                      </Typography.Text>
+                    ),
+                  },
+                  {
+                    title: '提交版本',
+                    width: '30%',
+                    render: (_: any, r: Row) => <EvidenceVersion value={r.submitted_version || r.modified} />,
+                  },
                   {
                     title: '当前版本',
-                    render: (_: any, r: Row) => r.current_version || r.current_modified || '请核对原件',
+                    width: '30%',
+                    render: (_: any, r: Row) => (
+                      <EvidenceVersion value={r.current_version || r.current_modified || '请核对原件'} />
+                    ),
                   },
                   {
                     title: '结果',
-                    render: (_: any, r: Row) => <QCState value={r.result || r.status || 'Pending'} />,
+                    width: '16%',
+                    render: (_: any, r: Row) => (
+                      <Typography.Text
+                        type={r.result === '一致' ? 'success' : 'warning'}
+                        style={{ overflowWrap: 'anywhere' }}
+                      >
+                        {qtext(r.result || r.status || 'Pending')}
+                      </Typography.Text>
+                    ),
                   },
                 ]}
               />
@@ -691,5 +716,26 @@ export function Rectification(ctx: ClinicalContext & { options?: Row }) {
         )}
       </ClinicalDrawer>
     </QCPage>
+  );
+}
+function EvidenceVersion({ value }: { value?: string }) {
+  const text = String(value || '—');
+  const parts = text.split(' / ');
+  return (
+    <span style={{ overflowWrap: 'anywhere' }}>
+      {parts.map((part) => (
+        <span key={part} style={{ display: 'block' }}>
+          {/^[a-f\d]{64}$/i.test(part) ? (
+            <Tooltip title={part} trigger={['hover', 'focus']}>
+              <Typography.Text tabIndex={0} aria-label={`完整证据摘要 ${part}`}>
+                {part.slice(0, 16)}…
+              </Typography.Text>
+            </Tooltip>
+          ) : (
+            part
+          )}
+        </span>
+      ))}
+    </span>
   );
 }

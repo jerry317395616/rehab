@@ -128,14 +128,18 @@ export function Signing(ctx: ClinicalContext) {
     (prior.data
       ? Array.from(
           new Set<string>([
-            ...(prior.data.sections || []).map((r: Row) => r.title),
-            ...(record?.sections || []).map((r: Row) => r.title),
+            ...(prior.data.display_sections || prior.data.sections || []).map((r: Row) => r.title),
+            ...(record?.display_sections || record?.sections || []).map((r: Row) => r.title),
           ]),
         ).map((title) => ({
           field: title,
           label: title,
-          before: documentSectionText(prior.data?.sections?.find((r: Row) => r.title === title)),
-          after: documentSectionText(record?.sections?.find((r: Row) => r.title === title)),
+          before: documentSectionText(
+            (prior.data?.display_sections || prior.data?.sections)?.find((r: Row) => r.title === title),
+          ),
+          after: documentSectionText(
+            (record?.display_sections || record?.sections)?.find((r: Row) => r.title === title),
+          ),
         }))
       : []);
   const caReady = configured(record?.provider?.ca);

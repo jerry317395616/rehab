@@ -452,6 +452,7 @@ export function useQC(menu: string, ctx: ClinicalContext & { options?: Row }, ki
         filters: {
           kind,
           company: institution,
+          department: ctx.options?.context?.department || undefined,
           patient: menu === '05' || kind === 'QCCheck' ? '' : ctx.patient,
           encounter: menu === '05' || kind === 'QCCheck' || ctx.encounter === 'current' ? '' : ctx.encounter,
           patient_episode: menu === '05' || kind === 'QCCheck' ? '' : ctx.episode,
@@ -461,7 +462,19 @@ export function useQC(menu: string, ctx: ClinicalContext & { options?: Row }, ki
         },
         page,
       }),
-    [menu, kind, institution, ctx.patient, ctx.encounter, ctx.episode, search, status, page, extra],
+    [
+      menu,
+      kind,
+      institution,
+      ctx.options?.context?.department,
+      ctx.patient,
+      ctx.encounter,
+      ctx.episode,
+      search,
+      status,
+      page,
+      extra,
+    ],
   );
   const detail = useRemote(
     () => (selected ? C('detail', { menu, name: selected }) : Promise.resolve(undefined)),

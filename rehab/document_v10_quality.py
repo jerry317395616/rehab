@@ -21,6 +21,12 @@ def access(write=False, company='', department=''):
     if not (writer() if write else reader()): S.deny('需要当前质控岗位授权。')
     if company and not scope(company,department): S.deny('没有本次机构或科室的质控授权。')
 
+def list_access(filters):
+    """An unfiltered list contains readable rows, not an institution-wide grant."""
+    access();company=filters.get('company') or '';department=filters.get('department') or ''
+    if company and not _visible_link('Company',company):S.deny('没有所选机构的读取授权。')
+    if department and (not company or not scope(company,department)):S.deny('没有所选机构和科室的质控授权。')
+
 def value(doc): return json.loads(doc.content_json)
 
 def put(doc, content, action, note=''):
@@ -41,6 +47,12 @@ def source(ref, patient='', encounter=''):
     from rehab.document_v10_sources import read_source
     return read_source(ref['doctype'],ref['name'],patient=patient,encounter=encounter)
 
+def course_display_sections(sections):
+    from rehab.document_v10_document_rules import staff_display_rows
+    users={row.get('assigned_to') for section in sections for row in section.get('rows',[]) if row.get('assigned_to')}
+    names={user:frappe.db.get_value('User',user,'full_name') or '姓名未登记' for user in users}
+    return [dict(section,rows=staff_display_rows(section['rows'],names)) if 'rows' in section else dict(section) for section in sections]
+
 def course_source(name,patient='',encounter=''):
     from urllib.parse import quote
     from rehab import course_api as C,scheduling_api
@@ -51,8 +63,9 @@ def course_source(name,patient='',encounter=''):
     due=[n for n in state['nodes'] if doc.status in ('Active','Completed') and (completed>=n['session_number'] if n['stage']=='Final' else completed>=n['session_number']-1)]
     missing=[dict(node_key=n['node_key'],node_label=n['node_label'],assigned_to=n['assigned_to'],assigned_role=n['assigned_role'],stage=n['stage'],session_number=n['session_number']) for n in due if not state['node_states'][n['node_key']]['complete']]
     facts=dict(nodes=state['nodes'],progress=state['progress'],evaluations=state['evaluations'],missing_nodes=missing,status=doc.status)
+    sections=[dict(title='批准节点与执行进度',text='',rows=S.plain(state['nodes'])),dict(title='缺失必需节点',text='',rows=missing)]
     author=doc.created_by or doc.owner
-    return dict(doctype=C.COURSE,name=doc.name,type='CareCourse',author=author,author_name=frappe.db.get_value('User',author,'full_name') or '姓名未登记',title='中医疗效节点 '+doc.name,patient=doc.patient,patient_name=S.V.P.patient_doc(doc.patient).patient_name,company=doc.company,encounter_key=key,patient_episode='',status=doc.status,modified=str(doc.modified),digest=digest(S.plain(facts)),sections=[dict(title='批准节点与执行进度',text='',rows=S.plain(state['nodes'])),dict(title='缺失必需节点',text='',rows=missing)],source_url='/desk/rehab-courses?order='+quote(order.name),ready=not missing and doc.status in ('Active','Completed'),required_signers=[],patient_required=False,facts=S.plain(facts))
+    return dict(doctype=C.COURSE,name=doc.name,type='CareCourse',author=author,author_name=frappe.db.get_value('User',author,'full_name') or '姓名未登记',title='中医疗效节点 '+doc.name,patient=doc.patient,patient_name=S.V.P.patient_doc(doc.patient).patient_name,company=doc.company,encounter_key=key,patient_episode='',status=doc.status,modified=str(doc.modified),digest=digest(S.plain(facts)),sections=sections,display_sections=course_display_sections(sections),source_url='/desk/rehab-courses?order='+quote(order.name),ready=not missing and doc.status in ('Active','Completed'),required_signers=[],patient_required=False,facts=S.plain(facts))
 
 def safe_source(ref):
     messages=list(getattr(frappe.local,'message_log',[]) or [])
@@ -185,7 +198,7 @@ def warning_result(batch,rule,definition,calculation):
     S.log(batch,'Quality Warning',canonical(result));return result
 
 def queue(filters,page=1):
-    access(company=filters.get('company',''),department=filters.get('department',''))
+    list_access(filters)
     kind=filters.get('kind') or 'QCHit'
     if kind not in ('QCCheck','QCHit','QCExclusion'):frappe.throw('质控清单类别无效。')
     result=S.records([kind],filters,1,limit=2000)
@@ -204,6 +217,7 @@ def detail(name):
     if doc.kind=='QCCheck':result['hits']=S.records(['QCHit'],{'source_doctype':S.RECORD,'source_name':doc.name},1,limit=2000)['rows']
     if doc.kind=='QCHit' and v.get('source_refs'):
         current,gap=safe_source(v['source_refs'][0]);result['current_source']=current;result['source_gap']=gap
+        result['staff_names']={n['assigned_to']:frappe.db.get_value('User',n['assigned_to'],'full_name') or '姓名待核对' for n in v.get('facts',{}).get('nodes',[]) if n.get('assigned_to')}
         result['issue_names']=[r['name'] for r in S.records(['QCIssue'],{'company':doc.company},1,limit=2000)['rows'] if r['content'].get('finding_key')==v['finding_key']]
     return result
 
@@ -301,6 +315,8 @@ def command(action,data,request):
             reviewer=S.staff(data.get('reviewer'),doc.patient,doc.encounter_key,doc.company,professional=True)
             if reviewer==doc.author:S.deny('误报申请人不能自行复核。')
             if not scope(doc.company,v.get('department',''),reviewer):S.deny('请选择具有本次质控机构及科室范围的独立复核人。')
+            from rehab.patient_portal_api import as_user
+            with as_user(reviewer):S.read(doc.name)
             doc.reviewer=reviewer;doc.status='Pending Review';doc.submitted_at=now_datetime();S.save(doc,'Exclusion Submitted')
         elif action=='qc_exclusion_review':
             checked(confirm,data.get('confirmed'));checked(independent,doc.author,'',doc.reviewer,frappe.session.user,doc.status)
