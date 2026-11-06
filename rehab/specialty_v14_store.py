@@ -19,6 +19,7 @@ CONFIG_KINDS = {'ClinicalConfiguration', 'DeviceConfiguration', 'CGABundle', 'VR
 RESEARCH_KINDS = {'Project', 'Subject', 'Consent', 'ResearchSession', 'Annotation', 'QualityReview',
                   'Analysis', 'ControlRequest', 'ExportRequest'}
 INTERNAL_KINDS = {'IdentityMapping', 'PatientTicket', 'ProviderMessage', 'ConsentProof', 'ProjectProof'}
+RESEARCH_PAYLOADS = {'Annotation', 'Analysis', 'QualityReview', 'DeviceEvent'}
 INDEPENDENT_ROLES = {
     'reviewer': 'Rehab Research Reviewer', 'technician': 'Rehab Research Technician',
     'custodian': 'Rehab Research Custodian',
@@ -152,10 +153,19 @@ def read(name, kind=None, lock=False):
         access(doc.menu_code)
     if doc.kind in INTERNAL_KINDS:
         denied()
+    if doc.kind in CONFIG_KINDS:
+        organization(doc.company, doc.department)
+        return doc
     if doc.kind == 'Project':
         return project_access(doc.name, lock=lock)
     if doc.project_key:
-        project_access(doc.project_key)
+        project = project_access(doc.project_key)
+        if doc.kind in RESEARCH_PAYLOADS:
+            from rehab.specialty_v14_research import historical_access
+            session = raw(doc.parent_key, 'ResearchSession')
+            if ((session.project_key, session.subject_key) != (doc.project_key, doc.subject_key)
+                    or not historical_access(session, project, 'analysis' if doc.kind == 'Analysis' else 'capture')):
+                denied('当前同意状态不允许读取该科研数据。')
         if doc.kind in ('ControlRequest', 'ExportRequest'):
             user, _ = staff()
             if doc.owner_actor != user and doc.responsible != user:
@@ -190,7 +200,10 @@ def public(doc, detail=True):
         'name', 'kind', 'menu_code', 'title', 'company', 'patient', 'encounter_key', 'episode',
         'source_doctype', 'source_name', 'project_key', 'subject_key', 'parent_key', 'previous_key',
         'responsible', 'status', 'content_digest', 'modified', 'creation')}
-    if doc.patient:
+    if doc.kind in CONFIG_KINDS or doc.menu_code == '06':
+        for key in ('patient', 'encounter_key', 'episode', 'source_doctype', 'source_name'):
+            result[key] = None
+    elif doc.patient:
         result['patient_name'] = patient.P.patient_doc(doc.patient).patient_name
     if detail:
         data = value(doc)
@@ -222,6 +235,9 @@ def persist(doc, data, action, status=None):
 
 
 def create(kind, menu, title, data, *, status='Draft', binding=None, **scope):
+    # Frappe fills missing Links from the current user's defaults on insert.
+    for field in ('patient', 'department', 'project_key', 'subject_key', 'parent_key', 'responsible', 'previous_key'):
+        scope[field] = scope.get(field) or ''
     doc = frappe.get_doc(doctype=RECORD, kind=kind, menu_code=menu, title=title,
                          binding_key=digest(binding) if binding is not None else None,
                          owner_actor=frappe.session.user, status=status, **scope)

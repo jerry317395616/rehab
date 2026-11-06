@@ -78,6 +78,7 @@ def run():
         steps=['请等待现场治疗师'], prompt='【演示】请按提示选择已审核物品',
         preview_items=[dict(label='水杯', icon='Cup'), dict(label='毛巾', icon='Towel'), dict(label='钥匙', icon='Key')],
     ), company=scope['company'], status='Published')
+    assert not frappe.db.get_value(store.RECORD, scene.name, 'patient')
     session = store.create('VRSession', '05', '【演示】终端权限验收', dict(scene=scene.name), status='Prepared', **scope)
     ticket = vr.issue_terminal(session.name, str(session.modified))
     key = urlparse(ticket['url']).fragment

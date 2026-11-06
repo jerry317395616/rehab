@@ -177,6 +177,10 @@ def run():
     denied(lambda: active_consent(store.project_access(project), person['name'], 'capture'))
     denied(lambda: api.download(apply['name']))
     denied(lambda: api.wave(session['name'], 1))
+    denied(lambda: api.detail(analysis['name']))
+    denied(lambda: api.detail(quality['name']))
+    assert not api.detail(session['name'])['segments']
+    assert api.detail(apply['name'])['record']['status'] == 'Approved'
     print('PASS coded subjects, protected consent evidence and effective withdrawal', flush=True)
 
 

@@ -215,6 +215,21 @@ def active_consent(project, subject_name, use):
     return consent
 
 
+def historical_access(session, project, use='capture'):
+    from rehab.specialty_v14_device import FINAL_STATES
+    consent = store.raw(store.value(session)['consent_key'], 'Consent')
+    if (consent.project_key, consent.subject_key) != (project.name, session.subject_key):
+        return False
+    value = store.value(consent)
+    protocol = store.value(project)
+    if use not in value['uses']:
+        return False
+    if (project.status == 'Published' and consent.status == 'Active' and store.live_until(value['expires_at'])
+            and value['protocol_digest'] == protocol.get('protocol_digest')):
+        return True
+    return protocol['retention'] == 'ApprovedHistoricalRead' and session.status in FINAL_STATES
+
+
 def withdraw(data, request):
     consent = store.read(data.get('name'), 'Consent', True)
     project = store.project_access(consent.project_key, 'operate', True)
@@ -283,7 +298,7 @@ def annotate(data, request):
 
 def quality(data, request):
     from rehab.specialty_v14_device import original_segments
-    row, project, person = session(data)
+    row, project, person = session(data, 'capture')
     if row.status not in {'Stopped', 'Interrupted'}:
         frappe.throw('先停止本次采集，再确认异常及排除片段。')
     original = {part['external_key'] for part in original_segments(row.name)}

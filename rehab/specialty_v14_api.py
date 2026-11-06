@@ -190,7 +190,8 @@ def detail(name):
             row = store.patient.quietly(lambda: cga.dimension_result(doc, key, {}))
             result['dimensions'].append(row or dict(title=title, state='Restricted'))
     if doc.kind in device.SESSION_KINDS and doc.kind != 'VRSession':
-        result['segments'] = device.original_segments(doc.name, limit=500)
+        can_read = doc.kind != 'ResearchSession' or research.historical_access(doc, store.project_access(doc.project_key))
+        result['segments'] = device.original_segments(doc.name, limit=500) if can_read else []
     if doc.kind == 'VRSession':
         tickets = store.candidates(dict(kind='PatientTicket', parent_key=doc.name, status=['in', ['Prepared', 'Understood', 'Exited']]))
         result['preparation'] = store.raw(tickets[0]).status if tickets else 'Not Issued'
@@ -214,10 +215,7 @@ def wave(name, sequence):
         store.denied()
     if doc.kind == 'ResearchSession':
         project = store.project_access(doc.project_key)
-        consent = store.raw(store.value(doc)['consent_key'], 'Consent')
-        if (consent.status != 'Active' or not store.live_until(store.value(consent)['expires_at'])) and (
-            store.value(project)['retention'] != 'ApprovedHistoricalRead' or doc.status not in device.FINAL_STATES
-        ):
+        if not research.historical_access(doc, project):
             store.denied('当前同意状态不允许读取历史原始信号。')
     try:
         index = int(sequence)
