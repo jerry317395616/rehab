@@ -291,6 +291,7 @@ COMMANDS = {
     '09/02': {
         'allocation': M.allocation, 'review_allocation': lambda c,d,a: M.review_allocation(a), 'seal': M.seal_period,
         'output': lambda c,d,a: request_output(dict(a, source_section='09/02')),
+        'attendance_issue': M.attendance_issue, 'review_attendance': lambda c,d,a: M.review_attendance(a),
     },
     '09/03': {
         'report': M.report, 'cancel': lambda c,d,a: M.cancel_report(a), 'output': lambda c,d,a: request_output(a),
@@ -341,7 +342,7 @@ def command(section, action, request_id, company, department='', data=None):
         original = S.read(section, args['name'])
         if original.company != company or (department and original.department != department):
             S.deny('原记录不在当前工作台范围。')
-    if action in ('intake','allocation','seal') and not department:
+    if action in ('intake','allocation','seal','attendance_issue') and not department:
         frappe.throw('请明确选择办理科室。')
 
     def authorize(result):
@@ -366,5 +367,10 @@ def command(section, action, request_id, company, department='', data=None):
         else:
             M.authorized_content(doc)
 
-    return S.run_once(action, request_id, [section, company, department, args],
-                      lambda: handler(company, department, args), authorize)
+    def execute():
+        try:
+            return handler(company, department, args)
+        except KeyError as error:
+            frappe.throw(f'缺少原业务办理字段 {error.args[0]}。')
+
+    return S.run_once(action, request_id, [section, company, department, args], execute, authorize)

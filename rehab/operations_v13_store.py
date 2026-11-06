@@ -146,6 +146,13 @@ def read(section, name, kind=None, lock=False):
     if doc.source_type == 'Rehab Resource':
         from rehab.equipment_api import resource
         resource(doc.source_name)
+    if doc.source_type == 'Attendance':
+        original = native('Attendance',doc.source_name,('company','employee','attendance_date','status'))
+        if original.company != doc.company:
+            deny()
+    if doc.source_type == 'Rehab Discipline Project':
+        from rehab.discipline_sources import read_project
+        read_project(doc.source_name)
     value(doc)
     return doc
 

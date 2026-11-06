@@ -58,7 +58,7 @@ export function Analytics({ ctx }: { ctx: Context }) {
     yesterday.setUTCDate(yesterday.getUTCDate()-1);
     const day = yesterday.toISOString().slice(0,10);
     setSheet({ title:prior ? '日结快照版本与补回执处理' : '生成经营日结快照', action:'freeze',
-      fields:prior ? [...spanFields,reason] : spanFields,
+      fields:[...spanFields,field('reconciliation','已独立复核对账报告编号'),...(prior?[reason]:[])],
       initial:{start:prior?.content?.start || day,end:prior?.content?.end || day},
       map:v => ({...v,original:prior?.name}), done:r => pane('snapshot',r) });
   };
@@ -186,7 +186,7 @@ export function Workload({ ctx }: { ctx: Context }) {
         <Cards items={[{label:'统计周期',value:ctx.start+' 至 '+ctx.end},{label:'参与人员',value:q.data?.summaries?.length,unit:'人'},
           {label:'有效执行',value:q.data?.metrics?.executions,unit:'次'}]} />
         <Grid title="岗位工作量" rows={q.data?.summaries} selected={selected?.name} onSelect={select}
-          columns={[[ '人员','staff'],['绩效归属量（次）','performance'],['护理完成（条）','nursing']]} />
+          columns={[[ '人员','staff'],['绩效归属量（次）','performance'],['评估完成（份）','assessments'],['护理完成（条）','nursing']]} />
       </>}
       {view==='projects' && <div className="v13-two">
         <Breakdown title="按项目完成量" values={q.data?.metrics?.projects} /><Breakdown title="按日有效执行" values={q.data?.metrics?.days} />
@@ -197,7 +197,11 @@ export function Workload({ ctx }: { ctx: Context }) {
       {view==='attendance' && <Loading busy={at.busy} error={at.error} retry={at.reload}>
         {!at.data?.available && <Alert type="info" title={at.data?.reason || '正在核对权威考勤来源'} />}
         <Grid title="权威考勤与有效治疗对照" rows={at.data?.rows} columns={[[ '日期','attendance_date'],['人员','staff'],
-          ['班次','shift'],stateColumn,['有效执行（次）','executions']]} />
+          ['班次','shift'],stateColumn,['有效执行（次）','executions']]} selected={selected?.name} onSelect={select} />
+        <RecordList ctx={ctx} records={{rows:list('AttendanceIssue')}} title="考勤差异核对记录" selected={active?.name}
+          onSelect={setActive} />
+        {record?.kind==='AttendanceIssue' && <Facts title="权威考勤核对" items={[[ '原考勤',record.source_name],
+          ['差异说明',record.content?.difference],['原状态',record.content?.original_status],['复核',record.content?.review?.reason]]}/>}
       </Loading>}
     </Loading>
     {(view==='review'||view==='seal') && <div className="v13-two">
@@ -218,15 +222,24 @@ export function Workload({ ctx }: { ctx: Context }) {
       </>}
       {view==='personal' && <Button type="primary" disabled={!selected||!ctx.canWrite} onClick={()=>setSheet({
         title:'绩效归属调整申请',action:'allocation',initial:{allocations:Object.entries(selected?.allocations||{}).map(([user,percent])=>({user,percent}))},
-        fields:[{name:'allocations',label:'归属人员及比例',kind:'list',fields:[field('user','人员账号'),field('percent','比例（%）','number')]},reason,reviewer,confirmed()],
+        fields:[{name:'allocations',label:'归属人员及比例',kind:'list',fields:[field('user','人员账号'),field('percent','比例（%）','number')]},
+          field('supplement_of','已封存周期的原版本编号','text',true),reason,reviewer,confirmed()],
         map:v=>({...v,execution:selected?.name}),done:r=>{pane('review');setActive(r);}
       })}>提交归属异议</Button>}
       {view==='review' && <Button type="primary" disabled={record?.status!=='Pending Review'||record?.reviewer!==ctx.user}
         onClick={()=>setSheet({title:'绩效调整审批与前后对照',action:'review_allocation',fields:reviewFields,
           map:v=>({...v,name:record?.name,modified:record?.modified})})}>办理审批</Button>}
+      {view==='attendance' && <>
+        <Button type="primary" disabled={!selected||!ctx.canWrite} onClick={()=>setSheet({title:'记录考勤差异',action:'attendance_issue',
+          fields:[reason,reviewer,confirmed()],map:v=>({...v,attendance:selected?.name}),done:setActive})}>记录考勤差异</Button>
+        <Button disabled={record?.kind!=='AttendanceIssue'||record?.status!=='Pending Review'||record?.reviewer!==ctx.user}
+          onClick={()=>setSheet({title:'复核权威考勤差异',action:'review_attendance',fields:reviewFields,
+            map:v=>({...v,name:record?.name,modified:record?.modified})})}>复核差异</Button>
+      </>}
       {view==='seal' && <>
         <Button type="primary" disabled={!ctx.canWrite} onClick={()=>setSheet({title:'核对期间及封存条件',action:'seal',
-          initial:span(ctx),fields:[...spanFields,field('deadline','异议截止日期','date'),confirmed('本周期已完成异议核对')],
+          initial:span(ctx),fields:[...spanFields,field('deadline','异议截止日期','date'),
+            field('original','补充封存的原版本编号','text',true),{...reason,optional:true},confirmed('本周期已完成异议核对')],
           done:setActive})}>确认封存</Button>
         <Button disabled={record?.kind!=='PeriodClose'} onClick={()=>record&&setSheet(output(record))}>导出核对报告</Button>
       </>}
@@ -256,7 +269,8 @@ export function Reports({ ctx, initialCategory }: { ctx: Context; initialCategor
   const create=(prior?:Row)=>setSheet({title:prior?'来源补齐复核与原参数重试':'报表参数与字段选择',action:'report',
     fields:prior?[confirmed('已补齐来源，沿用原参数重试')]:[choice('category','报表目录',categories),...spanFields,
       choice('group','分组维度',[['day','日期'],['department','科室'],['project','项目'],['device','设备']]),
-      field('snapshot','已封存来源快照编号','text',true),confirmed('已核对报表范围及授权字段')],
+      field('snapshot','已封存来源快照编号','text',true),field('reconciliation','费用报表原对账报告','text',true),
+      confirmed('已核对报表范围及授权字段')],
     initial:{...span(ctx),category,group:'day'}, map:v=>prior?{...prior.content.parameters,original:prior.name}:v,
     done:r=>{select(r);setView('detail');}
   });

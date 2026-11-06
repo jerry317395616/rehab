@@ -8,7 +8,7 @@ from frappe.utils import get_datetime, getdate, now_datetime
 
 from rehab import operations_v13_store as S
 from rehab.assessment_rules import digest
-from rehab.referral_api import visit
+from rehab.treatment_hold_rules import order_encounter
 from rehab.protocol_permissions import fields_allowed
 
 RUN = 'Rehab Treatment Execution'
@@ -40,14 +40,17 @@ def period(data, maximum=366):
 
 def execution(name, lock=False):
     from rehab.execution_api import _read
-    from rehab.patient_episode_api import read_episode
+    from rehab.patient_episode_api import read_episode, visit
+    from rehab.patient_center_api import patient_doc
     original = frappe.get_doc(RUN, name)
-    task, _, run = _read(original.treatment_task, lock)
+    task, order, run = _read(original.treatment_task, lock)
     if not run or run.name != original.name:
         S.deny('原执行不再对应唯一授权治疗任务。')
     if (run.company, run.patient, run.rehab_order) != (task.company, task.patient, task.rehab_order):
         frappe.throw('实际执行与原任务身份不一致。')
-    visit(run.patient, run.encounter_key, expected_company=run.company)
+    if order_encounter(order) != run.encounter_key:
+        S.deny('原执行与医嘱就诊不一致。')
+    visit(patient_doc(run.patient), run.encounter_key, run.company)
     if run.episode:
         episode = read_episode(run.episode)
         if (episode.company, episode.patient, episode.encounter_key) != (run.company, run.patient, run.encounter_key):
@@ -147,10 +150,29 @@ def summarize(runs):
                 people=dict(by_actor), devices=dict(by_device), departments=dict(by_department))
 
 
+def certified_finance(company, department, args, start, end):
+    result = charges(company, department, start, end)
+    if not result['available']:
+        return result
+    source = args.get('reconciliation')
+    if not source:
+        return dict(result, available=False, reason='须选择已独立确认的同范围日终对账报告。')
+    from rehab.billing_v11_store import read, value
+    from rehab.billing_v11_reconciliation import local_rows
+    report = read(source, kind='ReconciliationReport')
+    body = value(report)
+    params = body['original']['parameters']
+    if (report.status != 'Completed' or (report.company, report.department or '') != (company, department or '') or
+            (params['starts_on'],params['ends_on'],params['basis']) != (start,end,'Posting Date') or
+            not body['original']['statement']['complete'] or digest(local_rows(params)) != body['current_digest']):
+        return dict(result, available=False, reason='所选对账报告范围不一致或原回执已变化，须先完成新复核。')
+    return dict(result, reconciliation=report.name, reconciliation_digest=report.content_digest)
+
+
 def snapshot_body(company, department, args, category='patient'):
     start, end = period(args)
     runs = actual(company, department, start, end)
-    finance = charges(company, department, start, end) if category == 'finance' else None
+    finance = certified_finance(company, department, args, start, end) if category == 'finance' else None
     return dict(start=start, end=end, category=category, rows=runs, metrics=summarize(runs),
                 finance=finance, cutoff=str(now_datetime()), definition='V13-实际执行-1')
 
@@ -165,6 +187,10 @@ def authorized_content(doc):
         execution(content['execution'])
     if content.get('finance'):
         from rehab.billing_v11_store import read
+        if content['finance'].get('reconciliation'):
+            report = read(content['finance']['reconciliation'], kind='ReconciliationReport')
+            if report.content_digest != content['finance']['reconciliation_digest']:
+                frappe.throw('原对账报告摘要已变化。')
         for line in content['finance']['lines']:
             read(line['name'])
     return content
@@ -278,6 +304,9 @@ def allocation(company, department, args):
     if (run.company, task.department) != (company, department) or run.status != 'Ended':
         frappe.throw('只可对本科室已结束的真实执行申请绩效调整。')
     day = str(run.actual_end)[:10]
+    closed = overlapping_period(company,department,day)
+    if closed and args.get('supplement_of') != closed.name:
+        frappe.throw('本期已封存，须明确引用最新原封存版本提交补充审批。')
     proposed = attribution(args.get('allocations'))
     allowed = {run.actor}
     task = S.native(TASK, task.name, ('therapy_team',))
@@ -295,7 +324,8 @@ def allocation(company, department, args):
     reviewer = S.reviewer(args.get('reviewer'), '09/02', company, department, *PERFORMANCE)
     reason = S.text(args.get('reason'), '绩效调整依据', 2000)
     body = dict(execution=run.name, clinical_actor=run.actor, actual_end=day, before=current, after=proposed,
-                source_modified=str(run.modified), reason=reason, policy='V13-绩效归属-1')
+                source_modified=str(run.modified), reason=reason, policy='V13-绩效归属-1',
+                supplement_of=closed.name if closed else None)
     return S.public(S.create('Allocation', f'{run.name} 归属调整', company, department, 'Pending Review', body,
                              RUN, run.name, reviewer))
 
@@ -304,6 +334,20 @@ def current_allocation(run):
     names = frappe.db.sql(f"""select name from `tab{S.RECORD}` where kind='Allocation' and source_name=%s
                              and status='Approved' order by modified desc,name desc limit 1 lock in share mode""", run.name)
     return S.value(S.read('09/02', names[0][0]))['after'] if names else {run.actor: 100}
+
+
+def overlapping_period(company, department, start, end=None):
+    rows = frappe.db.sql(f"""select name from `tab{S.RECORD}` where company=%s and department=%s
+        and kind='PeriodClose' and status='Sealed' order by creation desc,name desc limit 1001 lock in share mode""",
+        (company,department))
+    if len(rows)>1000:
+        frappe.throw('封存版本超过完整在线核对范围。')
+    for (name,) in rows:
+        doc = S.read('09/02', name, 'PeriodClose')
+        body = S.value(doc)
+        if body['start'] <= (end or start) and start <= body['end']:
+            return doc
+    return None
 
 
 def review_allocation(args):
@@ -337,8 +381,18 @@ def workload(company, department, args):
         for row in bounded('Rehab Nursing Task', filters, fields):
             if row.completed_by and start <= str(row.completed_at)[:10] <= end:
                 nursing[row.completed_by] += 1
-    summaries = [dict(name=user, staff=user, performance=str(scores[user]), nursing=nursing[user])
-                 for user in sorted(scores.keys() | nursing.keys())]
+    assessments = Counter()
+    if frappe.has_permission('Rehab Assessment Task','read'):
+        filters = {'company': company, 'status': 'Completed',
+                   'submitted_at': ['between',[start+' 00:00:00',str(getdate(end)+timedelta(days=1))+' 00:00:00']]}
+        if department:
+            filters['department'] = department
+        for row in bounded('Rehab Assessment Task', filters, ('name','submitted_by','submitted_at','department')):
+            if row.submitted_by and start <= str(row.submitted_at)[:10] <= end and (
+                not row.department or S.in_scope(frappe.session.user,'Medical Department',row.department)):
+                assessments[row.submitted_by] += 1
+    summaries = [dict(name=user, staff=user, performance=str(scores[user]), nursing=nursing[user], assessments=assessments[user])
+                 for user in sorted(scores.keys() | nursing.keys() | assessments.keys())]
     return dict(start=start, end=end, runs=runs, summaries=summaries, metrics=summarize(runs),
                 nursing_available=frappe.has_permission('Rehab Nursing Task', 'read'), rule='V13-绩效归属-1')
 
@@ -347,7 +401,8 @@ def seal_period(company, department, args):
     S.require(*PERFORMANCE)
     start, end = period(args, 92)
     deadline = getdate(S.text(args.get('deadline'), '异议截止日期', 10))
-    if deadline < getdate(end) or deadline >= now_datetime().date():
+    wait = max(0, int(frappe.conf.get('rehab_v13_performance_dispute_days', 5)))
+    if deadline < getdate(end)+timedelta(days=wait) or deadline >= now_datetime().date():
         frappe.throw('统计期和异议期均结束后才可封存。')
     # A shared department lock serializes sealing against creating/reviewing an adjustment.
     frappe.db.sql('select name from `tabMedical Department` where name=%s for update', department)
@@ -358,6 +413,9 @@ def seal_period(company, department, args):
             frappe.throw('本周期仍有未处理归属或考勤异议。')
     body = workload(company, department, args)
     body.update(rows=body.pop('runs'), deadline=str(deadline))
+    existing_period = overlapping_period(company,department,start,end)
+    if existing_period and args.get('original') != existing_period.name:
+        frappe.throw('已有重叠封存版本，须沿原封存范围办理补充版。')
     if args.get('original'):
         previous = S.read('09/02', args['original'], 'PeriodClose')
         prior = S.value(previous)
@@ -380,6 +438,8 @@ def report(company, department, args):
     if group not in ('day', 'department', 'project', 'device'):
         frappe.throw('请选择受支持的报表分组。')
     params = dict(category=category, start=start, end=end, group=group)
+    if category == 'finance' and args.get('reconciliation'):
+        params['reconciliation'] = S.text(args['reconciliation'], '原对账报告', 140)
     source = args.get('snapshot')
     if source:
         original = S.read('09/01', source, 'Snapshot')
@@ -455,6 +515,35 @@ def cancel_report(args):
     doc = S.read('09/03', args['name'], 'Report', True)
     S.state(doc, 'Queued')
     S.version(doc, args.get('modified'))
-    if doc.author != frappe.session.user:
+    if doc.author != frappe.session.user or args.get('confirmed') is not True:
         S.deny('仅原申请人可取消报表任务。')
     return S.public(S.update(doc, 'Cancelled', S.value(doc), '取消生成'), body=False)
+
+
+def attendance_issue(company, department, args):
+    S.require(*PERFORMANCE)
+    original = S.native('Attendance', args['attendance'], ('employee','company','attendance_date','status'))
+    if original.company != company or original.docstatus != 1:
+        frappe.throw('须选择本机构已提交的原权威考勤。')
+    employee = S.native('Employee', original.employee, ('user_id','department'))
+    if not employee.user_id:
+        frappe.throw('原考勤未关联康复账号。')
+    day = str(original.attendance_date)
+    relevant = actual(company,department,day,day)
+    if department and not any(r['actor']==employee.user_id for r in relevant):
+        S.deny('原考勤人员不在本次科室对照范围内。')
+    frappe.db.sql('select name from `tabMedical Department` where name=%s for update', department)
+    reviewer = S.reviewer(args.get('reviewer'), '09/02', company, department, *PERFORMANCE)
+    body = dict(actual_end=day, employee=employee.name, original_status=original.status,
+                difference=S.text(args.get('reason'), '实际考勤差异与待核对说明', 2000))
+    return S.public(S.create('AttendanceIssue', '权威考勤差异核对', company, department, 'Pending Review',
+                             body, 'Attendance', original.name, reviewer))
+
+
+def review_attendance(args):
+    doc = S.read('09/02', args['name'], 'AttendanceIssue')
+    original = S.native('Attendance', doc.source_name, ('company','employee','attendance_date','status'))
+    if original.company != doc.company or original.docstatus != 1:
+        frappe.throw('原权威考勤状态已变化。')
+    frappe.db.sql('select name from `tabMedical Department` where name=%s for update', doc.department)
+    return review('09/02',args,PERFORMANCE,'Closed')
