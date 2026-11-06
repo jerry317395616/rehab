@@ -40,12 +40,19 @@ def get_context(context):
     if (current_path=='/rehab/08' or current_path.startswith('/rehab/08/')) and frappe.conf.get('rehab_billing_frontend_disabled'):
         frappe.local.flags.redirect_location='/desk/rehab-patients'
         raise frappe.Redirect
+    if any(current_path.startswith('/rehab/'+section+'/') for section in ('09','10')) and frappe.conf.get('rehab_v13_frontend_disabled'):
+        frappe.local.flags.redirect_location='/desk'
+        raise frappe.Redirect
     manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
     context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
     context.csrf_token=get_csrf_token()
 
 def no_cache_response(response,request=None):
     request=getattr(frappe.local,'request',None)
+    if request and request.path.startswith('/api/method/rehab.operations_v13_'):
+        response.headers['Cache-Control']='no-store, private'
+        response.headers['X-Content-Type-Options']='nosniff'
+        response.headers['Referrer-Policy']='same-origin'
     if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_') or request.path.startswith('/api/method/rehab.document_v10_') or request.path.startswith('/api/method/rehab.billing_v11_')):
         response.headers['Cache-Control']='no-store, private'
         response.headers['X-Content-Type-Options']='nosniff'

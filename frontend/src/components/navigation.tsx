@@ -57,6 +57,17 @@ export const billingMenus = [
   { code: '03', name: '收费目录', icon: <BookOutlined /> },
   { code: '04', name: '医保规则', icon: <SafetyCertificateOutlined /> },
 ];
+export const operationsMenus = [
+  { code: '01', name: '运营分析', icon: <AuditOutlined /> },
+  { code: '02', name: '工作量与绩效', icon: <TeamOutlined /> },
+  { code: '03', name: '报表中心', icon: <FileSearchOutlined /> },
+  { code: '04', name: '学科运营', icon: <ApartmentOutlined /> },
+];
+export const equipmentMenus = [
+  { code: '01', name: '设备台账', icon: <BookOutlined /> },
+  { code: '02', name: '设备运维', icon: <ToolOutlined /> },
+  { code: '03', name: '设备接入', icon: <ApiOutlined /> },
+];
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
   <SafetyCertificateOutlined key="SafetyCertificateOutlined" />,
@@ -128,6 +139,16 @@ export function navigation(boot: Bootstrap) {
           },
         ]
       : []),
+    ...[
+      { prefix: '09', name: '科室运营', icon: <AuditOutlined />, menus: operationsMenus, allowed: boot.capabilities.operations_modules },
+      { prefix: '10', name: '设备管理', icon: <ToolOutlined />, menus: equipmentMenus, allowed: boot.capabilities.equipment_modules },
+    ].filter(group => group.allowed?.length).map(group => ({
+      path: '/' + group.prefix,
+      name: group.name,
+      icon: group.icon,
+      routes: group.menus.filter(menu => group.allowed?.includes(menu.code))
+        .map(menu => ({ path: '/' + group.prefix + '/' + menu.code, name: menu.name, icon: menu.icon })),
+    })),
     ...(boot.capabilities.modules.length
       ? [
           {

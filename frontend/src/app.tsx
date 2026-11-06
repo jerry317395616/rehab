@@ -15,7 +15,7 @@ export async function getInitialState(): Promise<Bootstrap | undefined> {
     )
   )
     return undefined;
-  return api<Bootstrap>('billing_v11_api.bootstrap');
+  return api<Bootstrap>('operations_v13_api.bootstrap');
 }
 
 export function rootContainer(container: React.ReactNode) {

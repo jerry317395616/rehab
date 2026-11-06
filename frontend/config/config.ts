@@ -11,6 +11,8 @@ export default defineConfig({
     { path: '/03/:menu', component: '@/pages/ClinicalCenter' },
     { path: '/04/:menu', component: '@/pages/TreatmentCenter' },
     { path: '/08/:menu', component: '@/pages/BillingCenter' },
+    { path: '/09/:menu', component: '@/pages/OperationsCenter' },
+    { path: '/10/:menu', component: '@/pages/EquipmentCenter' },
     { path: '/07/:menu', component: '@/pages/DocumentCenter' },
     { path: '/document-sign', component: '@/documents/Terminal' },
     { path: '/checkin-terminal', component: '@/pages/CheckinTerminal' },

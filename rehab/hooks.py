@@ -379,3 +379,8 @@ scheduler_events['cron']['* * * * *'].append('rehab.billing_v11_provider.recover
 on_session_creation = ['rehab.session_init.mark_new_session']
 before_request.append('rehab.session_init.initialize_csrf')
 after_request.append('rehab.session_init.initialize_csrf')
+
+for _operations_type in ('Rehab Operations Workspace', 'Rehab Operations Workspace Event', 'Rehab Operations Workspace Request'):
+    permission_query_conditions[_operations_type] = 'rehab.operations_v13_store.no_query'
+    has_permission[_operations_type] = 'rehab.operations_v13_store.no_permission'
+scheduler_events['cron']['* * * * *'].append('rehab.operations_v13_metrics.recover_reports')

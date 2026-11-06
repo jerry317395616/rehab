@@ -9,7 +9,9 @@ import {
   billingMenus,
   clinicalMenus,
   documentMenus,
+  equipmentMenus,
   navigation,
+  operationsMenus,
   patientMenus,
   treatmentMenus,
 } from '../components/navigation';
@@ -24,10 +26,11 @@ import { SafeButton as Button, Clinical, useCommands } from '../patient/shared';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 import { TreatmentModule } from '../treatment';
+import { OperationsModule } from '../operations';
 import './admin.css';
 import '../patient/patient.css';
 
-export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' | '07' | '08' } = {}) {
+export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' | '07' | '08' | '09' | '10' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
   const { initialState, setInitialState } = useModel('@@initialState');
@@ -39,6 +42,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const [denied, setDenied] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
+  const operations = section === '09' || section === '10';
   const commands = useCommands(
     section === '08'
       ? 'billing_v11_api'
@@ -67,7 +71,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
     setDirtyState(value);
   }, []);
   const allowed =
-    (section === '08'
+    (section === '09'
+      ? boot?.capabilities.operations_modules
+      : section === '10'
+        ? boot?.capabilities.equipment_modules
+        : section === '08'
       ? boot?.capabilities.billing_modules
       : section === '07'
         ? boot?.capabilities.document_modules
@@ -78,7 +86,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             : boot?.capabilities.patient_modules) || [];
   const routes = boot ? navigation(boot) : [];
   const title = (
-    section === '08'
+    section === '09'
+      ? operationsMenus
+      : section === '10'
+        ? equipmentMenus
+        : section === '08'
       ? billingMenus
       : section === '07'
         ? documentMenus
@@ -89,7 +101,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             : patientMenus
   ).find((m) => m.code === menu)?.name;
   const sectionName =
-    section === '08'
+    section === '09'
+      ? '科室运营'
+      : section === '10'
+        ? '设备管理'
+        : section === '08'
       ? '费用与医保'
       : section === '07'
         ? '文书与质控'
@@ -236,7 +252,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         extra={
           <Button
             onClick={async () => {
-              const current = await api<Bootstrap>('billing_v11_api.bootstrap');
+              const current = await api<Bootstrap>('operations_v13_api.bootstrap');
               await setInitialState(current);
               setDenied(false);
             }}
@@ -286,7 +302,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         perform: commands.perform,
       }}
     >
-      <div className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}`}>
+      <div className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}${operations ? ' rehab-v13' : ''}`}>
         <header className="app-header">
           <Button
             className="mobile-menu-button"
@@ -303,9 +319,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             应用导航
           </Button>
           <div className="header-spacer" />
-          <PatientNotifications
+          {!operations && <PatientNotifications
             namespace={section === '08' ? 'billing_v11_notifications' : 'patient_v7_api'}
-          />
+          />}
           <Input.Search
             className="patient-global-search"
             prefix={<SearchOutlined />}
@@ -329,7 +345,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           logo={false}
           layout="side"
           headerRender={false}
-          siderWidth={216}
+          siderWidth={operations ? 171 : 216}
           collapsed={collapsed}
           onCollapse={setCollapsed}
           breakpoint="lg"
@@ -391,7 +407,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
               />
             )}
             <div key={`${menu}:${patient}:${encounter}:${episode}`}>
-              {section === '08' ? (
+              {operations ? (
+                <OperationsModule section={`${section}/${menu}`} />
+              ) : section === '08' ? (
                 <BillingModule menu={menu} {...selected} />
               ) : section === '07' ? (
                 <DocumentModule menu={menu} {...selected} />
