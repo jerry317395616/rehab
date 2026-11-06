@@ -168,6 +168,7 @@ export default function AcupointDictionary({ refresh }: { refresh: number }) {
       {editing !== undefined && (
         <DrawerForm<Values>
           key={editing?.name || kind}
+          name="acupoint-editor"
           open
           title={editing ? `${editing.entry_name} · ${statuses[entryStatus(editing)]}` : `新增${label}`}
           width={640}
@@ -345,6 +346,7 @@ export default function AcupointDictionary({ refresh }: { refresh: number }) {
       )}
       {editing && review && (
         <ModalForm<{ note: string }>
+          name="acupoint-transition"
           open
           title={commands[review]}
           modalProps={{ destroyOnHidden: true }}

@@ -2,8 +2,8 @@
   "schema": 1,
   "version": "v15-integrated-20261106",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.21a09c90.js",
-    "/assets/rehab/frontend/umi.82122a01.js"
+    "/assets/rehab/frontend/preload_helper.f939e769.js",
+    "/assets/rehab/frontend/umi.e6e56c71.js"
   ],
   "styles": [],
   "files": {
@@ -26,11 +26,11 @@
     "864.d93936c9.async.js": "0661b339d0c3f6e719aeed8cc128a39f9da4c27b76bc7e9b1f4e4ae0eb6d298f",
     "893.fa10934e.async.js": "dc64ba43c6304f47386f76f7d9ebb150d01f63729705508af2e96956c7374613",
     "admin__Workspace.03b447fb.chunk.css": "b9a4c0327dd4e2de2fd681dfad28686093e0ddc82025e2b52959c64163ce1869",
-    "admin__Workspace.1cac2944.async.js": "b79a0e1a70736222a41f4cff95dabefc87099e1061e9cc2f4aad9acc8717d8a0",
+    "admin__Workspace.9fda69db.async.js": "5e2bda01c6ed27562fed640ebcb5420d4cad89ec2842f121dddf6623440905b4",
     "documents__Terminal.8aa405fd.chunk.css": "0cc5ef1726d9730a7ceabd4b1bc71ae9d11bef84104e03e3a8e3e9e9b3c039ef",
     "documents__Terminal.fa9efea9.async.js": "9c7411ccceb9aa340ac8294b19252ae60d2b3201ee7b7e03ce79bc51960c7ca1",
-    "index.html": "f8c177d3a1985a0b1f0c4f1cb3b044f60af513b139c748ff6d8a4dad66c872a6",
-    "preload_helper.21a09c90.js": "85f2d66be248ec53c97805911ceff31c5ca04f3b8405040734b1acd8b5ec9866",
+    "index.html": "de362f1f684edd73909bb83ca331975a2abbe38c7ff4db3c22bb0e815bef0e08",
+    "preload_helper.f939e769.js": "e79644b8c7ec81fae056865edc24ce484c8f57182e5fd9bc4f4bd0ff852b8346",
     "p__BillingCenter.1ab358df.async.js": "8582b61afc33362372cf0762ba36e87e9aa0ac9e9e3eb37f390b7c4c7f8fdb38",
     "p__CheckinTerminal.8db80aee.async.js": "bd3841b7afa239cd88b896667c5871ebf889ea94e9fef4f58e6ceb0e5af1753e",
     "p__CheckinTerminal.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
@@ -53,6 +53,6 @@
     "p__WaitingDisplay.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
     "p__WorkbenchCenter.a5e0b6b2.async.js": "2befbf11996c2902fe78e24c74ee1982beec2f8b2d5041f3586b7420b9daef5d",
     "p__WorkspaceLanding.526f240d.async.js": "338c2f72c12a52e1ba4537971f0ee09bd403cb83fa7b8c5a84784b1949868d24",
-    "umi.82122a01.js": "804aded227a3d0a64d44475b55b6042d1bdd78ddf718213410599fed84332259"
+    "umi.e6e56c71.js": "c5405931a08f749001b5fa3284f71b822dd228195717ef1188458028a9db230f"
   }
 }
