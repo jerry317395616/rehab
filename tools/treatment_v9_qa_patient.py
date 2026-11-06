@@ -118,6 +118,7 @@ try:
                                           location=title + '位置', expires_on=add_days(nowdate(), 1)), uuid4().hex, True)['station']
         stations.append(station['name'])
     fixture['station'], fixture['other_station'] = stations
+    frappe.set_user(doctor)
     order = T._order(f['v9_order'])
     base_task = frappe.get_doc(T.TASK, f['v9_browser_task'])
     now = now_datetime().replace(microsecond=0)
@@ -133,6 +134,7 @@ try:
         tasks.append(T._save(task, 'schedule')['name'])
     fixture['task'], fixture['other_task'] = tasks
     frappe.db.commit()
+    frappe.set_user('Administrator')
     frappe.clear_cache()
     os.umask(0o077)
     (O / 'v9-patient-arrival-fixture.json').write_text(json.dumps(fixture, ensure_ascii=False))

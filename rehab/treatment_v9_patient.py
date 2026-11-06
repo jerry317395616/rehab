@@ -18,6 +18,13 @@ from rehab.treatment_v9_patient_models import controlled
 def account():
     if not portal_account():deny('请使用医院已启用的患者服务门户账号。')
 
+def principals(patient_user,caregiver,locked=False):
+    if locked:
+        for user in sorted({patient_user,caregiver}):
+            rows=frappe.db.sql('select enabled,user_type from tabUser where name=%s for update nowait',(user,),as_dict=True)
+            if not rows or not rows[0].enabled or rows[0].user_type!='Website User':deny('本人或代办账号已停用或职责改变。')
+    if not portal_account(caregiver) or not portal_account(patient_user):deny('本人或代办账号已停用或职责改变。')
+
 def _save(doc):
     with controlled():
         doc.insert(ignore_permissions=True,set_name=doc.name) if doc.is_new() else doc.save(ignore_permissions=True)
@@ -58,7 +65,7 @@ def _live(doc,role='',locked=False):
     if doc.kind!='Grant':deny()
     if role=='patient' and doc.patient_user!=frappe.session.user:deny()
     if role=='caregiver' and doc.caregiver!=frappe.session.user:deny()
-    if not portal_account(doc.caregiver) or not portal_account(doc.patient_user):deny('本人或代办账号已停用或职责改变。')
+    principals(doc.patient_user,doc.caregiver,locked)
     if doc.status!='Active' or get_datetime(doc.expires_at)<=now_datetime():deny('代办授权已撤回或到期。')
     grant=frappe.get_doc('Rehab Patient Access',doc.access,for_update=locked)
     if grant.portal_user!=doc.patient_user or (grant.patient,grant.company)!=(doc.patient,doc.company):deny()
@@ -72,6 +79,10 @@ def _public(doc,person=None):
         patient_name=person.patient_name if person else None,caregiver_name=frappe.db.get_value('User',doc.caregiver,'full_name') or '照护者姓名待核对',
         patient_user_name=frappe.db.get_value('User',doc.patient_user,'full_name') or '患者本人',identity='Caregiver',
         company=doc.company,task=doc.treatment_task,station=doc.station,administrative_only=True)
+
+def _fresh(doc,role=''):
+    from rehab.knowledge_api import fresh_authority
+    with fresh_authority():_live(doc,role)
 
 @frappe.whitelist(methods=['POST'])
 def get_portal():
@@ -126,6 +137,7 @@ def create_delegation(name,treatment_task,station,caregiver,expires_at,preview_d
         _,person,_,_=_live(old,'patient');return dict(_public(old,person),reused=True)
     check=preview_delegation(name,treatment_task,station,caregiver,expires_at)
     if check['preview_digest']!=preview_digest:deny('预约或授权范围已变化，请重新核对。')
+    principals(grant.portal_user,caregiver,True)
     person,source,target=_source(grant,treatment_task,station,True)
     end=checked(expiry,expires_at,now_datetime(),source['task']['starts_at'],source['task']['ends_at'])
     existing=frappe.get_all(DOCTYPE,filters={'kind':'Grant','access':name,'caregiver':caregiver,'treatment_task':treatment_task,'status':'Active'},pluck='name',limit_page_length=101)
@@ -133,6 +145,7 @@ def create_delegation(name,treatment_task,station,caregiver,expires_at,preview_d
     for identifier in existing:
         prior=frappe.get_doc(DOCTYPE,identifier,for_update=True);prior.status='Revoked';prior.revoked_at=now_datetime();prior.revoke_reason='本人重新授权同一预约，以新范围替代';_save(prior)
     doc=_record('Grant',grant,source,target,caregiver,end,dict(source_digest=digest(source),station_digest=digest(K.station_snapshot(target)),policy_digest=digest(POLICY),policy=POLICY,patient_confirmed_at=str(now_datetime())),key,payload)
+    _fresh(doc,'patient')
     return _public(doc,person)
 
 @frappe.whitelist(methods=['POST'])
@@ -174,6 +187,7 @@ def create_pass(name,request_id,confirmed=False):
     content=dict(delegation_digest=parent.content_digest,source_digest=digest(source),station_digest=digest(K.station_snapshot(station)),caregiver_confirmed_at=str(now_datetime()))
     raw=checked(token,frappe.local.conf.get('encryption_key'),nonce,[frappe.local.site,identifier,parent.name,digest(content),str(expiry_at)])
     doc=_record('Pass',grant,source,station,parent.caregiver,expiry_at,content,key,payload,parent.name,nonce,token_hash(raw),identifier)
+    _fresh(parent,'caregiver')
     return _pass_result(doc)
 
 @frappe.whitelist(methods=['POST'])
@@ -224,4 +238,5 @@ def kiosk_confirm(value,preview_digest,request_id,confirmed=False):
             _save_value(ledger,content,'Delegated Arrival','真实终端操作者 '+processor+'；患者本人授权 '+parent.name)
     if doc.status=='Issued':
         doc.status='Redeemed';doc.receipt_json=canonical(dict(processed_by=processor,request=request_id,at=str(now_datetime())));_save(doc)
+    _fresh(parent)
     return dict(_receipt(doc,parent,person,station),reused=not created)
