@@ -9,6 +9,7 @@ import {
   Space,
   Statistic,
   Tabs,
+  Tag,
   Typography,
 } from 'antd';
 import { useState } from 'react';
@@ -180,6 +181,15 @@ export function Records(ctx: Props) {
                             column={{ xs: 1, sm: 2 }}
                             items={[
                               { key: 'id', label: '执行编号', children: execution?.name || '尚无实际执行' },
+                              ...(current?.record_tcm?.category_name
+                                ? [
+                                    {
+                                      key: 'tcm',
+                                      label: '中医分类',
+                                      children: <Tag color="processing">{current.record_tcm.category_name}</Tag>,
+                                    },
+                                  ]
+                                : []),
                               {
                                 key: 'status',
                                 label: '执行状态',
@@ -232,6 +242,7 @@ export function Records(ctx: Props) {
                             }}
                             columns={[
                               { title: '文书编号', dataIndex: 'name' },
+                              { title: '中医分类', render: (_: unknown, r: Row) => r.tcm?.category_name || '—' },
                               { title: '版本', dataIndex: 'revision' },
                               { title: '状态', dataIndex: 'status', render: (v: any) => <State value={v} /> },
                             ]}
@@ -484,7 +495,15 @@ export function Records(ctx: Props) {
                     ),
                   },
                   { title: '患者', dataIndex: 'patient_name' },
-                  { title: '项目', dataIndex: 'therapy_type' },
+                  {
+                    title: '项目',
+                    render: (_: unknown, row: Row) => (
+                      <Space size={4} wrap>
+                        {row.therapy_type}
+                        {row.tcm?.category_name && <Tag color="processing">{row.tcm.category_name}</Tag>}
+                      </Space>
+                    ),
+                  },
                   {
                     title: '实际时间',
                     render: (_: any, r: Row) => (

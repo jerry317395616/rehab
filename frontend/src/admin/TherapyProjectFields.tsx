@@ -21,6 +21,7 @@ export type TherapyOptions = {
   departments: Choice[];
   devices: (Choice & { company?: string; department?: string })[];
   equipment_categories?: string[];
+  tcm_categories?: (Choice & { company: string; disabled: boolean })[];
   orders: OrderChoice[];
   projects: ProjectChoice[];
 };
@@ -40,6 +41,7 @@ export type TherapySettings = {
   departments: LinkRow[];
   devices: LinkRow[];
   equipment_categories?: string[];
+  tcm_categories?: string[];
   orders: LinkRow[];
 };
 
@@ -245,6 +247,19 @@ export default function TherapyProjectFields({
                 .includes(query.toLowerCase())
             }
             placeholder="选择或输入治疗类型"
+          />
+        </Form.Item>
+        <Form.Item name={field('tcm_categories')} label="中医分类标签" extra="每家机构可绑定一个分类。">
+          <Select
+            mode="multiple"
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            placeholder="选择机构及中医分类"
+            options={references?.tcm_categories?.map(({ value, label, company, disabled }) => ({
+              value,
+              label: `${company} · ${label}${disabled ? '（停用）' : ''}`,
+              disabled,
+            }))}
           />
         </Form.Item>
         <Form.Item name={field('reference_amount')} label="收费金额（目录参考）">

@@ -38,15 +38,17 @@ def facts(task):
     run=E.by_task(task)
     value=S.plain(E.public(run)) if run else None
     records=[]
-    from rehab.care_api import read_record,result
+    from rehab.care_api import read_record
     from rehab.care_workbench_api import BODY
+    from rehab.project_tcm import snapshot_label
     if S.V.P.allowed('Rehab Clinical Record',BODY):
         names=frappe.get_list('Rehab Clinical Record',filters={'treatment_task':task.name},pluck='name',limit_page_length=101,order_by='creation,name')
         if len(names)>100:frappe.throw('本任务临床记录过多，请按原始编号核对。')
         for name in names:
             r=optional(lambda:read_record(name))
             if r:records.append(dict(name=r.name,status=r.status,revision=r.get('revision') or 1,actual_start=str(r.actual_start) if r.actual_start else None,
-                actual_end=str(r.actual_end) if r.actual_end else None,outcome=r.outcome,recorded_by_name=W.staff_name(r.recorded_by),recorded_at=str(r.creation),modified=str(r.modified)))
+                actual_end=str(r.actual_end) if r.actual_end else None,outcome=r.outcome,recorded_by_name=W.staff_name(r.recorded_by),recorded_at=str(r.creation),modified=str(r.modified),
+                tcm=snapshot_label(json.loads(r.schema_snapshot),r.company) if r.kind=='TCM' else None))
     # Legacy records remain available as historical original sources. Their presence never fabricates an online check.
     if not value and records:
         r=next((r for r in records if r['status']=='Submitted'),records[0])
@@ -124,9 +126,16 @@ def ledger(filters):
                  status=(actual or {}).get('status') or task.status,reason=reason or ('原因缺失待补齐' if task.status=='Not Completed' or run and run.status=='Interrupted' else ''),task_status=task.status,
                  **{k:(actual or {}).get(k) for k in ('actual_start','actual_end','recorded_at','amount','unit','actor_name','result','reaction')})
         if term and term not in ' '.join(str(row.get(k) or '') for k in ('patient','patient_name','name','execution')).casefold():continue
-        row['source_stamp']=digest([str(task.modified),str(run.modified) if run else '',records])
+        row['source_stamp']=digest([str(task.modified),str(run.modified) if run else '',
+                                    [{k:v for k,v in record.items() if k!='tcm'} for record in records]])
+        row['tcm']=record_tcm(records)
         rows.append(row)
     return sorted(rows,key=lambda r:(r.get('actual_start') or '',r['name']),reverse=True)
+
+
+def record_tcm(records):
+    return next((r['tcm'] for status in ('Submitted','Draft') for r in records
+                 if r['status']==status and r.get('tcm')),None)
 
 def queue(filters,page):
     view=filters.get('view','all')
@@ -201,7 +210,7 @@ def detail(name):
         if doc:receipts[1].update(name=doc['name'],status='已采集未验签' if doc.get('parties') and any(p.get('captured_at') for p in doc['parties']) else '待本人签署')
         for bill in documents.get('local_bills',[]):receipts.append(dict(kind='local_bill',title='本地费用来源',name=bill.get('name'),status=bill.get('status') or '可调阅原单',occurred_at=bill.get('posting_date')))
     result=dict(value)
-    result.update(execution=actual,records=records,timeline=sorted(timeline,key=lambda x:x['event_time']),receipts=receipts,revisions=revisions,
+    result.update(execution=actual,records=records,record_tcm=record_tcm(records),timeline=sorted(timeline,key=lambda x:x['event_time']),receipts=receipts,revisions=revisions,
                   encounter_key=key,patient_episode=run.episode if run else value.get('episode'),reason=task.close_reason,documents=documents,
                   time_basis='实际、录入、复核、签署及接收时间分别保存，默认按实际开始日期统计。')
     return result

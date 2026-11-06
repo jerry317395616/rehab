@@ -118,6 +118,14 @@ def publish_template(name,expected_modified,review_note):
     note=rule(validate_note,review_note,"院内审核说明",required=True,maximum=2000)
     if not (doc.clinical_reference or "").strip():frappe.throw("请先填写院内临床规范或表单依据。")
     schema=rule(build_schema,doc.as_dict())
+    if doc.kind=="TCM":
+        from rehab.project_tcm import configured
+        binding=configured([doc.therapy_type],lock=True).get(doc.therapy_type,{}).get(doc.company)
+        if binding and binding!=doc.category:frappe.throw("表单分类须与该机构的治疗项目标签一致。")
+        category=frappe.get_doc("Rehab TCM Category",doc.category,for_update=True)
+        category.check_permission("read")
+        if category.company!=doc.company or not category.enabled:frappe.throw("请选择同机构启用的中医分类。")
+        schema["category_name"]=category.category_name
     previous=frappe.db.sql("select name from `tabRehab Clinical Template` where company=%s and therapy_type=%s "
         "and kind=%s and status='Published' for update",(doc.company,doc.therapy_type,doc.kind),as_dict=True)
     with care_operation("template_status"):

@@ -19,7 +19,7 @@ def invoke(fn,data,request=None,**extra):
 def all_tasks(filters):
     # Filter the complete authorized day before pagination; never silently lose a row.
     result=[];last={}
-    args={k:filters[k] for k in ('date','therapy_type','scope','patient') if filters.get(k)}
+    args={k:filters[k] for k in ('date','scope','patient') if filters.get(k)}
     args.update(date=args.get('date') or nowdate(),tab='',encounter_key=filters.get('encounter') or filters.get('encounter_key') or '',episode=filters.get('patient_episode') or filters.get('episode') or '')
     for page in range(1,102):
         last=W.get_tasks(**args,page=page);result.extend(last['rows'])
@@ -41,8 +41,15 @@ def queue(filters,page):
     if filters.get('care_setting'):rows=[r for r in rows if r['care_setting']==filters['care_setting']]
     term=S.rule(text,filters.get('search',''),'检索词',False,100).casefold()
     if term:rows=[r for r in rows if term in ' '.join(str(r.get(k) or '') for k in ('name','patient','patient_name','rehab_order')).casefold()]
+    labels={}
+    for row in rows:
+        values=labels.setdefault(row['therapy_type'],set())
+        if row['tcm'].get('category_name'):values.add(row['tcm']['category_name'])
+    projects=[dict(value=project,label=' · '.join([project,*sorted(values)])) for project,values in sorted(labels.items())]
+    therapy_type=filters.get('therapy_type')
+    if therapy_type:rows=[row for row in rows if row['therapy_type']==therapy_type]
     return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),
-                counts=meta.get('counts'),now=meta.get('now'),timezone=meta.get('timezone'),can_execute=meta.get('can_execute'))
+                counts=meta.get('counts'),now=meta.get('now'),timezone=meta.get('timezone'),can_execute=meta.get('can_execute'),projects=projects)
 
 def detail(name,episode=''):
     value=W.get_task(name,episode=episode);task=S.scheduling._read(name)

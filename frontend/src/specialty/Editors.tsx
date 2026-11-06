@@ -90,7 +90,9 @@ export function NativeTCMFields({ task }: { task: Row }) {
   const native = task.tcm;
   if (!native?.schema) return null;
   const choices = task.records?.find((item: Row) => item.kind === 'TCMPoints')?.content?.points || [];
-  return <div className="sp-fields sp-field-group">{native.schema.fields.map((field: Row) => {
+  return <div className="sp-fields sp-field-group">
+    {native.tcm?.category_name && <Tag color="processing">{native.tcm.category_name}</Tag>}
+    {native.schema.fields.map((field: Row) => {
     const name = ['answers', String(field.key)];
     const title = field.label || field.key;
     let input;

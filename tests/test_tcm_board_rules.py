@@ -39,6 +39,16 @@ class TCMBoardRulesTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 self.assertEqual(classification('hospital', [form()], True, categories(**changes))['state'], 'review')
 
+    def test_explicit_tag_is_visible_before_a_form_is_published(self):
+        result = classification('hospital', [], True, categories(), 'cat')
+        self.assertEqual((result['state'], result['category_name']), ('none', '针灸'))
+
+    def test_conflicting_template_never_appears_ready(self):
+        other = dict(form(), category='different')
+        result = classification('hospital', [other], True, categories(), 'cat')
+        self.assertEqual(result['state'], 'review')
+        self.assertNotIn('category_name', result)
+
 
 if __name__ == '__main__':
     unittest.main()

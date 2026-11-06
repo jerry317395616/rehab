@@ -34,7 +34,12 @@ type ProjectValues = {
   settings?: TherapySettings;
 };
 
-type Project = ProjectValues & { name: string; version: string; billable?: boolean };
+type Project = ProjectValues & {
+  name: string;
+  version: string;
+  billable?: boolean;
+  tcm_labels?: { name: string; label: string; company: string; enabled: boolean }[];
+};
 type CatalogPage = {
   rows: Project[];
   total: number;
@@ -257,6 +262,22 @@ export default function ProjectManagement({
       ]
     : [
         { title: '默认时长（分钟）', dataIndex: 'duration' },
+        {
+          title: '中医分类标签',
+          render: (_, row) =>
+            row.tcm_labels?.length ? (
+              <Space size={4} wrap>
+                {row.tcm_labels.map((item) => (
+                  <Tag key={item.name} title={item.company} color={item.enabled ? 'processing' : 'default'}>
+                    {item.label}
+                    {!item.enabled && '（停用）'}
+                  </Tag>
+                ))}
+              </Space>
+            ) : (
+              '—'
+            ),
+        },
         {
           title: '是否预约',
           render: (_, row) =>

@@ -13,6 +13,7 @@ import {
   Space,
   Steps,
   Tabs,
+  Tag,
   Timeline,
   Typography,
 } from 'antd';
@@ -37,6 +38,7 @@ export function Treatment(ctx: Context) {
   const [date, setDate] = useState(ctx.options?.date || dayjs().format('YYYY-MM-DD'));
   const [tab, setTab] = useState('');
   const [scope, setScope] = useState('mine');
+  const [project, setProject] = useState<string>();
   const [page, setPage] = useState(1);
   const [bedside, setBedside] = useState(false);
   const [pane, setPane] = useState('');
@@ -62,6 +64,7 @@ export function Treatment(ctx: Context) {
           tab,
           view: tab || (scope === 'mine' ? 'mine' : 'visible'),
           scope,
+          therapy_type: project,
           patient: ctx.patient,
           encounter: ctx.encounter === 'current' ? '' : ctx.encounter,
           episode: ctx.episode,
@@ -69,7 +72,7 @@ export function Treatment(ctx: Context) {
         },
         page,
       }),
-    [date, tab, scope, ctx.patient, ctx.encounter, ctx.episode, page, bedside],
+    [date, tab, scope, project, ctx.patient, ctx.encounter, ctx.episode, page, bedside],
   );
   const detail = useRemote(
     () =>
@@ -307,6 +310,19 @@ export function Treatment(ctx: Context) {
             { value: 'visible', label: '授权可见任务' },
           ]}
         />
+        <Select
+          aria-label="筛选治疗项目"
+          placeholder="筛选治疗项目"
+          allowClear
+          showSearch={{ optionFilterProp: 'label' }}
+          value={project}
+          options={list.data?.projects || []}
+          style={{ minWidth: 220 }}
+          onChange={(value) => {
+            setProject(value);
+            setPage(1);
+          }}
+        />
         <Checkbox checked={bedside} onChange={(e) => setBedside(e.target.checked)}>
           床旁移动视图
         </Checkbox>
@@ -324,7 +340,15 @@ export function Treatment(ctx: Context) {
             columns={[
               { title: '任务', dataIndex: 'name' },
               { title: '患者', dataIndex: 'patient_name' },
-              { title: '项目', dataIndex: 'therapy_type' },
+              {
+                title: '项目',
+                render: (_: unknown, row: Row) => (
+                  <Space size={4} wrap>
+                    {row.therapy_type}
+                    {row.tcm?.category_name && <Tag color="processing">{row.tcm.category_name}</Tag>}
+                  </Space>
+                ),
+              },
               { title: '计划时间', render: (_: any, r: Row) => r.starts_at?.slice(11, 16) },
               { title: '状态', render: (_: any, r: Row) => r.state_label || <StateTag value={r.status} /> },
               { title: '责任人', dataIndex: 'assigned_to_name' },
@@ -346,6 +370,7 @@ export function Treatment(ctx: Context) {
           {d && (
             <>
               <IdentityStrip data={d} />
+              {task?.tcm?.category_name && <Tag color="processing">{task.tcm.category_name}</Tag>}
               {!online && (
                 <Alert
                   showIcon

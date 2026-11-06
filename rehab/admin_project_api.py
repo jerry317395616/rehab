@@ -8,6 +8,7 @@ import frappe
 from frappe.utils import cint
 
 from rehab import admin_api as admin
+from rehab import project_tcm
 from rehab.project_equipment import category_options, category_reference, settings_name
 from rehab.admin_policy import RECORD, canonical, controlled, identifier
 
@@ -43,6 +44,18 @@ def therapy_row(row, settings=None):
         item_group=row.item_group, version=str(row.modified), native_rate=row.rate,
         settings=settings,
     )
+
+
+def expose_tcm(row, categories):
+    settings = row["settings"]
+    names = settings.get("tcm_categories", {}).values()
+    row["settings"] = dict(settings, tcm_categories=[name for name in names if name in categories])
+    row["tcm_labels"] = [
+        dict(name=name, label=categories[name].category_name, company=categories[name].company,
+             enabled=bool(categories[name].enabled))
+        for name in row["settings"]["tcm_categories"]
+    ]
+    return row
 
 
 THERAPY_FIELDS = ["name", "therapy_type", "item_code", "default_duration", "description",
@@ -93,6 +106,9 @@ def directory(catalog, search="", page=1, category="", reservation="", page_size
             if term in label.casefold() or term in (row.item_code or "").casefold():
                 matches.append(therapy_row(row, data))
         values = matches[start:start + size]
+        links = {name for row in values for name in row["settings"].get("tcm_categories", {}).values()}
+        visible = project_tcm.visible_categories(links)
+        values = [expose_tcm(row, visible) for row in values]
         actions = {action: actor["admin"] and bool(frappe.has_permission(THERAPY, action))
                    for action in ("create", "write", "delete")}
         return dict(rows=values, total=len(matches), has_more=len(matches) > start + size,
@@ -132,7 +148,9 @@ def therapy_options():
         row["category"] = config.get("category") or "未分类"
         row.label = config.get("display_label") or row.label
     return dict(departments=depts, devices=devices, orders=enabled_templates({row.value for row in projects if not row.disabled}),
-                projects=projects, equipment_categories=category_options())
+                projects=projects, equipment_categories=category_options(),
+                tcm_categories=[dict(value=row.name, label=row.category_name, company=row.company, disabled=not row.enabled)
+                                for row in project_tcm.visible_categories().values()])
 
 
 def label_value(value, field, limit, required=True):
@@ -327,6 +345,11 @@ def save_therapy(value, label, enabled, name, expected_version):
     settings = treatment_settings(value["settings"]) if "settings" in value else existing
     if "equipment_categories" in existing:
         settings.setdefault("equipment_categories", existing["equipment_categories"])
+    prior_tcm = existing.get("tcm_categories", {})
+    if "tcm_categories" in value.get("settings", {}):
+        settings["tcm_categories"] = project_tcm.validate_changes(value["settings"]["tcm_categories"], prior_tcm, name)
+    elif prior_tcm:
+        settings["tcm_categories"] = prior_tcm
     if not name and frappe.db.exists(THERAPY, {"therapy_type": label}):
         frappe.throw("治疗项目名称已存在。")
     settings["display_label"] = label
@@ -337,7 +360,7 @@ def save_therapy(value, label, enabled, name, expected_version):
     save_config(doc.name, settings_name(doc.name), SETTINGS, settings, config or settings_doc(doc.name, lock=True))
     after = therapy_row(doc, settings)
     audit_therapy("修改治疗项目" if name else "新增治疗项目", before, after)
-    return after
+    return expose_tcm(after, project_tcm.visible_categories(set(settings.get("tcm_categories", {}).values())))
 
 
 @frappe.whitelist(methods=["POST"])

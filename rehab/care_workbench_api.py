@@ -83,20 +83,23 @@ def get_queue(date=None,scope='mine',view='',search='',company='',department='',
     meta,complete=records_for([r.name for r in rows]);by_task={}
     for r in meta:by_task.setdefault(r.treatment_task,[]).append(r)
     cats=category_names()
+    from rehab.tcm_board import classifications
+    classifications_by_project=classifications(rows)
     if category and (category not in cats or not W._visible_link(CATEGORY,category)):S._deny('无权读取所选中医分类。')
     result=[];orders={};people={}
     for task in rows:
         found=by_task.get(task.name,[]);key=(task.company,task.therapy_type)
-        if key not in classified and not found:continue
+        label=classifications_by_project.get(key,{})
+        if key not in classified and not found and not label.get('category'):continue
         active=current.get(key,[]);form=active[0] if len(active)==1 else None
-        if category and (not form or form.category!=category):continue
+        if category and label.get('category')!=category:continue
         if task.rehab_order not in orders:orders[task.rehab_order]=W.read_order(task.rehab_order)
         if task.patient not in people:
             p=readable_document('Patient',task.patient);people[task.patient]=p.patient_name if p else '患者身份不可读取'
         task['patient_name']=people[task.patient];task['execution']=W.execution(orders[task.rehab_order],task.status)
         task['record_state']=record_state(found,complete.get(task.name,False));task['record_count_known']=complete.get(task.name,False)
-        task['category_name']=cats[form.category].category_name if form and form.category in cats else '分类待核对'
-        task['category']=form.category if form and form.category in cats else None
+        task['category_name']=label.get('category_name') or '分类待核对'
+        task['category']=label.get('category')
         task['blocked']=not task.execution['order_ready'] or task.status!='Accepted' or not form or task.record_state=='unknown'
         task['record']=next((r.name for r in found if r.status in ('Draft','Submitted')),None)
         result.append(task)
@@ -159,6 +162,7 @@ def get_workspace(treatment_task,record=None):
     own='Rehab Therapist' in frappe.get_roles() and task.assigned_to==frappe.session.user
     data['capabilities']=dict(can_create=bool(own and not any(r.status in ('Draft','Submitted') for r in meta) and ready['ready']),can_edit=bool(chosen and chosen.status=='Draft' and chosen.recorded_by==frappe.session.user and ready['ready']),can_cancel=bool(chosen and chosen.status=='Draft' and (chosen.recorded_by==frappe.session.user or S.is_manager())))
     detail=W.get_context(task.name);detail['task'].pop('prescription',None)
+    if not chosen:data['tcm']=detail['task'].get('tcm')
     native=None;can_read_session_link=W.allowed(S.TASK,{'therapy_session'})
     native_state='未关联' if can_read_session_link else '来源待核验'
     if can_read_session_link and task.therapy_session:

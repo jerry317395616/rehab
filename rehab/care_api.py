@@ -52,9 +52,11 @@ def read_record(name):
 
 
 def result(doc):
+    from rehab.project_tcm import snapshot_label
     doc.apply_fieldlevel_read_permissions();data=doc.as_dict()
     fields={key:data[key] for key in FIELDS if key in data}
-    return {"record":fields,"schema":json.loads(doc.schema_snapshot),"answers":json.loads(doc.answers_json or "{}"),
+    schema=json.loads(doc.schema_snapshot)
+    return {"record":fields,"schema":schema,"tcm":snapshot_label(schema, doc.company),"answers":json.loads(doc.answers_json or "{}"),
         "points":json.loads(doc.point_snapshots or "{}"),"capabilities":{
             "can_edit":doc.status=="Draft" and doc.recorded_by==frappe.session.user,
             "can_cancel":doc.status=="Draft" and (doc.recorded_by==frappe.session.user or is_manager())}}

@@ -62,6 +62,16 @@
  ],
  "permissions": [
   {
+   "role": "System Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab System Administrator",
+   "read": 1,
+   "select": 1
+  },
+  {
    "role": "Rehab Manager",
    "read": 1,
    "select": 1,

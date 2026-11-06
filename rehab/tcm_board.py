@@ -4,6 +4,7 @@ from collections import defaultdict
 import frappe
 
 from rehab.protocol_permissions import fields_allowed
+from rehab.project_tcm import configured, visible_categories
 from rehab.tcm_board_rules import classification
 
 TEMPLATE = 'Rehab Clinical Template'
@@ -23,6 +24,7 @@ def classifications(tasks):
         return unknown
     companies = sorted({company for company, _ in pairs})
     types = sorted({therapy for _, therapy in pairs})
+    bindings = configured(types)
     filters = {'company': ['in', companies], 'therapy_type': ['in', types], 'kind': 'TCM',
                'status': ['in', ['Published', 'Superseded', 'Withdrawn']]}
     try:
@@ -41,16 +43,12 @@ def classifications(tasks):
         for row in visible:
             key = (row.company, row.therapy_type)
             if key in pairs: readable[key].append(row)
-        cat_names = sorted({r.category for r in visible if r.status == 'Published' and r.category})
-        categories = {}
-        if cat_names:
-            rows = frappe.get_list(CATEGORY, filters={'name': ['in', cat_names], 'company': ['in', companies]},
-                                   fields=['name', *sorted(CATEGORY_FIELDS)], limit_page_length=MAX_ROWS + 1)
-            if len(rows) > MAX_ROWS:
-                return unknown
-            categories = {row.name: row for row in rows}
+        cat_names = {r.category for r in visible if r.status == 'Published' and r.category}
+        cat_names.update(bindings.get(therapy, {}).get(company) for company, therapy in pairs)
+        categories = visible_categories(cat_names - {None}, set(companies))
         return {key: classification(key[0], readable[key],
-                                    {row.name for row in readable[key]} == expected[key], categories)
+                                    {row.name for row in readable[key]} == expected[key], categories,
+                                    bindings.get(key[1], {}).get(key[0]))
                 for key in pairs}
     except frappe.PermissionError:
         return unknown
