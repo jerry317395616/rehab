@@ -11,6 +11,7 @@ def main():
     frappe.local.session.data.csrf_token='v9-read-only-release-smoke'
     try:
         assert frappe.conf.db_name==('test_rehab_outday_20261101' if args.qa else 'rehab_20261022')
+        assert not frappe.conf.get('rehab_pro_frontend_disabled'),'Rehab Pro frontend is disabled'
         from rehab import treatment_v9_api as A
         boot=A.bootstrap();assert boot['version']=='v9-treatment-20261106'
         assert boot['capabilities']['treatment_modules']==['01','02','03','04','05','06']
