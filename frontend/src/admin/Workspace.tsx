@@ -28,7 +28,7 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { navigation } from '../components/navigation';
+import { navigation, navigationHref } from '../components/navigation';
 import { ApiError, api, command, newRequestID, uploadEvidence } from '../services/api';
 import { forgetRequest, recoveredRequest, rememberRequest } from '../services/recovery';
 import type { Field, Receipt, Row } from '../services/types';
@@ -1109,7 +1109,7 @@ function AdminWorkspaceContent() {
         route={{ routes: navigation(boot) }}
         menuItemRender={(item) => (
           <a
-            href={`/rehab${item.path}`}
+            href={navigationHref(item.path || '/12/01')}
             onClick={(e) => {
               e.preventDefault();
               route(item.path || '/12/01');

@@ -56,7 +56,7 @@ body:has(.specialty-v14) { margin: 0; }
   color: #c7d5e4;
   gap: 3px;
 }
-.sp-sidebar > button,.sp-side-title {
+.sp-sidebar > button {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -72,11 +72,15 @@ body:has(.specialty-v14) { margin: 0; }
 .sp-sidebar > button { cursor: pointer; text-align: left; }
 .sp-sidebar > button:first-child { min-height: 50px; font-size: 13px; color: #9fb2c6; border-bottom: 1px solid #284055; border-radius: 0; }
 .sp-sidebar > button:hover { background: #173a53; color: white; }
-.sp-sidebar > button[aria-current=page] { background: #1668dc; color: white; font-weight: 700; }
-.sp-side-title { color: white; font-size: 16px; font-weight: 700; margin-top: 9px; }
+.sp-sidebar-menu { flex: 1; min-height: 0; overflow-y: auto; }
+.sp-sidebar-menu .ant-menu { background: transparent; }
+.sp-sidebar-menu .ant-menu-title-content a { color: inherit; }
+.sp-sidebar-menu .ant-menu-inline-collapsed { width: 100%; }
+.sp-sidebar-menu .ant-menu-inline-collapsed .ant-menu-submenu-title { padding-inline: 12px; }
 .sp-online { margin-top: auto; padding: 12px; color: #60bdac; font-size: 10px; }
 .sp-online span { color: #a8bacb; margin-left: 6px; }
-.sp-collapsed .sp-sidebar span:not(.anticon) { display: none; }
+.sp-collapsed .sp-sidebar > button > span:not(.anticon),
+.sp-collapsed .sp-online span { display: none; }
 .sp-main { min-width: 0; margin-left: var(--sp-sider); padding-top: var(--sp-header); padding-bottom: var(--sp-footer); }
 .sp-title { padding: 13px 24px 15px; background: #fff; border-bottom: 1px solid var(--sp-line); }
 .sp-title > div:first-child,.sp-title > div:last-child > span { color: var(--sp-muted); font-size: 13px; }
@@ -180,8 +184,6 @@ body:has(.specialty-v14) { margin: 0; }
 .sp-scenes h3 { margin: 7px 0 5px; }
 .sp-scene-mark { min-width: 52px; min-height: 60px; display: grid; place-items: center; background: #edf4ff; color: #347bce; border-radius: 7px; font-size: 25px; }
 @media(max-width: 1040px) {
-  .specialty-v14 { --sp-sider: 65px; }
-  .sp-sidebar span:not(.anticon) { display: none; }
   .sp-organization { width: 150px; }
   .sp-header-search { width: 160px; }
 }

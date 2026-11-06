@@ -21,6 +21,7 @@ export type Bootstrap = {
     equipment_modules?: string[];
     workbench_modules?: string[];
     specialty_modules?: string[];
+    desk_pages?: string[];
   };
   environment: string;
   version: string;
