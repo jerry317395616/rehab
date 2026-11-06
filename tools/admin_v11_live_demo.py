@@ -13,13 +13,13 @@ import frappe
 from frappe.utils import add_to_date, now_datetime, today
 
 from rehab import admin_api as A
-from rehab.admin_demo_scope import COMPANY
+from rehab.admin_demo_scope import COMPANY, DEPARTMENT
 from rehab.admin_policy import COMMAND, EVENT, KINDS, RECORD
 
 LIVE = 'rehab.myyr.top'
 QA = 'test_rehab_adminv11_20261106'
 PREFIX = '【演示】'
-DEPT = PREFIX+'V11演练科'
+DEPT = DEPARTMENT
 ABBR = 'RVD11'
 USER = {
     'review': 'v11-training-review@rehab-demo.invalid',
@@ -99,8 +99,9 @@ def setup():
                send_welcome_email=0,roles=[dict(role=r) for r in roles[key]])
         if enabled:
             native('User Permission',user=USER[key],allow='Company',for_value=COMPANY,apply_to_all_doctypes=1)
-    staff=native('Healthcare Practitioner',first_name=PREFIX+'宋嘉宁',department=DEPT,user_id=USER['staff'],status='Disabled')
-    native('Healthcare Practitioner',first_name=PREFIX+'陈雨岑',department=DEPT,status='Disabled')
+    scope=dict(company=COMPANY) if frappe.get_meta('Healthcare Practitioner').has_field('company') else {}
+    staff=native('Healthcare Practitioner',first_name=PREFIX+'宋嘉宁',department=DEPT,user_id=USER['staff'],status='Disabled',**scope)
+    native('Healthcare Practitioner',first_name=PREFIX+'陈雨岑',department=DEPT,status='Disabled',**scope)
     room=native('Rehab Resource',resource_name=PREFIX+'资源校验室（停用）',company=COMPANY,department=DEPT,resource_type='Room',enabled=0)
     return staff,room
 
@@ -243,9 +244,65 @@ def verify():
     return dict(count=len(rows),types=len(KINDS),states=dict(Counter(r.status for r in rows)))
 
 
+def coverage(index, manifest):
+    from urllib.parse import urlencode
+    from rehab import admin_v11_api as W
+    keys=[
+        ['', 'organization','onboarding','identity','qualification','qualification','staff_change','staff_change',''],
+        ['', 'role_profile','role_profile','role_profile','role_profile','temporary_access','cover_access','temporary_access','temporary_access','role_profile','cover_access'],
+        ['', 'dictionary','acupoint','resource','code_mapping','dictionary_import','dictionary','dictionary'],
+        ['', 'order_rule','screen_rule','message_rule','schedule_rule','schedule_rule','schedule_rule','schedule_rule','schedule_rule','schedule_rule'],
+        ['connection','connection','interface_mapping','interface_mapping','interface_mapping','ca','references','attendance','protocol_test','migration','migration_failed','migration'],
+        ['', '', '', 'remote_session','security_check','security_issue','security_issue','','security_issue'],
+        ['', 'incident','incident','incident','inspection','backup_policy','restore_drill','release','release','release','handover','release','release'],
+    ]
+    native_views={'12-06-02':'admin_events','12-06-03':'audit_outputs','12-06-08':'admin_events'}
+    list_sources={'12-01-01':'staff','12-03-01':'resources','12-06-01':'admin_events'}
+    result=[]
+    for s in json.loads(manifest.read_text(encoding='utf-8')):
+        ident=s['id'];_,m,n=ident.split('-')
+        key=keys[int(m)-1][int(n)-1]
+        record=index['records'].get(key)
+        native_source=native_views.get(ident)
+        native_name=index['sources'].get(native_source)
+        source=native_source or list_sources.get(ident) or s.get('source')
+        listing=s.get('listTabs') or [{}]
+        opts=next((item for item in listing if item.get('key')=='changes'),listing[0]) if ident=='12-06-01' else listing[0]
+        mode='native' if source else 'records'
+        kinds=opts.get('kinds') or ([s['kind']] if s['kind'] in KINDS else [])
+        if s['layout']=='login':
+            view_data=None
+        else:
+            view_data=W.workspace(m,ident,record=record,native=native_name,source=source,
+                                 dataset=source or 'rows',mode=mode,kinds=kinds,company=COMPANY)
+        for v in s['views']:
+            params=dict(view=ident,tab=v['key'],company=COMPANY)
+            if record:params['record']=record
+            if source:params['source']=source
+            if native_name:params['native']=native_name
+            if opts.get('key'):params['list']=opts['key']
+            panel=v['main'];dataset=panel.get('dataset') or 'context'
+            if view_data is None:
+                count=1
+            elif panel['type']=='form':
+                fields=[f.get('key') if isinstance(f,dict) else f for f in panel.get('fields',[])]
+                saved=(view_data.get('record') or {}).get('data') or {}
+                count=sum((saved.get(f) or view_data['datasets'].get(f)) not in (None,'',[],{}) for f in fields)
+            elif s['layout']=='list':
+                count=len(view_data['listing']['rows'])
+            else:
+                count=len(view_data['datasets'].get(dataset) or [])
+            context=bool(record or native_name or count)
+            result.append(dict(state=ident,title=s['title'],tab=v['title'],items=count,context=context,dataset=dataset,
+                               url='/rehab-login-help' if view_data is None else '/rehab/12/'+m+'?'+urlencode(params)))
+    assert len(result)==114 and len({r['state'] for r in result})==72
+    assert all(r['context'] for r in result), [r['state'] for r in result if not r['context']]
+    return result
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('mode',choices=['inventory','dry-run','apply','verify'])
-    parser.add_argument('--qa',action='store_true');parser.add_argument('--report',type=Path)
+    parser.add_argument('--qa',action='store_true');parser.add_argument('--report',type=Path);parser.add_argument('--manifest',type=Path)
     args=parser.parse_args();site=QA if args.qa else LIVE
     frappe.init(site);frappe.connect()
     try:
@@ -259,7 +316,16 @@ def main():
             result=verify()
         else:
             assert args.report and not args.report.exists()
+            assert args.qa or args.mode=='apply'
+            if not args.qa:
+                import rehab
+                assert Path(rehab.__file__).resolve().is_relative_to(Path('/home/zyd/frappe/rehab-bench/apps/rehab'))
+            assert frappe.db.sql("select get_lock('rehab_v11_teaching_seed',0)")[0][0]==1
             result=seed();result['verified']=verify()
+            if args.manifest:
+                result['views']=coverage(result,args.manifest)
+                result['verified']['views']=len(result['views'])
+                result['verified']['populated']=sum(r['items']>0 for r in result['views'])
             if args.mode=='apply':frappe.db.commit()
             else:frappe.db.rollback()
             os.umask(0o077);args.report.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')

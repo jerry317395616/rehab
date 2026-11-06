@@ -429,7 +429,7 @@ def datasets(doc,actor):
         source=native(data['target_doctype'],data['target_name'])
         value['source_version']=str(source.modified)
         links={'Therapy Type':[('Rehab Order','therapy_type'),('Rehab Staff Shift','therapy_type')],
-               'Rehab Resource':[('Rehab Treatment Task','room' if source.resource_type=='Room' else 'equipment')],
+               'Rehab Resource':[('Rehab Treatment Task','room' if source.get('resource_type')=='Room' else 'equipment')],
                'Healthcare Service Unit':[('Rehab Resource','native_service_unit')]}
         for dt,field in links[data['target_doctype']]:
             if not frappe.has_permission(dt,'read'):continue

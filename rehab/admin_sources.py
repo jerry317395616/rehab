@@ -63,7 +63,12 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
         elif ends_on:filters['creation']=['<=',get_datetime(ends_on)]
     for key,value in [('company',company),('department',department),('status',None if account_filter else status)]:
         if value and meta.has_field(key): filters[key] = value
-    if source=='staff' and company and not meta.has_field('company'):
+    from rehab.admin_demo_scope import DEPARTMENT, demo_company
+    if source=='staff' and demo_company(company):
+        # This teaching department has no HR/payroll enrollments or enabled clinicians.
+        if department and department!=DEPARTMENT:filters['name']='__no_staff_mapping__'
+        filters['department']=DEPARTMENT
+    elif source=='staff' and company and not meta.has_field('company'):
         # A company filter must not quietly disappear on global practitioner
         # masters. Use real HR or Rehab-team associations, never guessed labels.
         if meta.has_field('employee') and frappe.has_permission('Employee','read'):

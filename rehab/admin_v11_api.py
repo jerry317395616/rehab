@@ -136,8 +136,14 @@ def workspace(module,view,record=None,native=None,source=None,dataset='rows',mod
     if module in {'04','05'}:
         from rehab.admin_v11_integrations import source_datasets
         datasets.update(source_datasets(module,source,native_value,company,department))
+    caps=capabilities(value,a)
+    from rehab.admin_demo_scope import demo_company, project_datasets
+    if value and demo_company(value['company']):
+        project_datasets(value,datasets)
+        caps.update(activate=False,assign=False,revoke=False)
+        if value['kind']=='rule' and value['data'].get('domain')=='筛查':caps.update(submit=False,approve=False)
     return plain(dict(version='v11-admin',view=spec['id'],listing=listing,record=value,native=native_value,
-                      datasets=datasets,capabilities=capabilities(value,a),notice=listing.get('notice'),
+                      datasets=datasets,capabilities=caps,notice=listing.get('notice'),
                       source_context=dict(record=record,native=native,source=source)))
 
 

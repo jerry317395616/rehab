@@ -162,6 +162,7 @@ function AdminWorkspaceContent() {
   const [actionDialog, setActionDialog] = useState<AdminAction>();
   const [selected, setSelected] = useState<Row>();
   const [auditOutput, setAuditOutput] = useState<Row>();
+  const initialCompany = query.get('company') || undefined;
   const leaveDialogOpen = useRef(false);
   const requestSequence = useRef(0),
     loadedContext = useRef(''),
@@ -227,6 +228,7 @@ function AdminWorkspaceContent() {
   }, [boot?.user]);
   useEffect(() => {
     let active = true;
+    setOptions({});
     api<Row>('options', { module: menu })
       .then((v) => {
         if (active) setOptions(v);
@@ -240,11 +242,10 @@ function AdminWorkspaceContent() {
   }, [menu]);
   useEffect(() => {
     setFilterModule(menu);
-    setFilters({});
+    setFilters(initialCompany ? { company: initialCompany } : {});
     setSearch('');
     setPage(1);
-    setOptions({});
-  }, [menu]);
+  }, [menu, initialCompany]);
   const requestedRecord = query.get('record') || undefined;
   const requestedNative = query.get('native') || undefined;
   const requestPayload = useMemo(
