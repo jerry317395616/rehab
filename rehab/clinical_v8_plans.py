@@ -67,6 +67,8 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
     allowed={'title','starts_on','ends_on','review_on','physician','goals','items','source_template','source_template_digest','reason','clinical_note','admission_conditions','stages','special_arrangement','evaluations','summary','signers','snapshot'}
     if set(value)-allowed:frappe.throw('方案或模板包含不可编辑字段。')
     value['title']=S.rule(text,value.get('title',''),'方案名称',True,160)
+    if 'clinical_note' in value:
+        value['clinical_note']=S.rule(text,value.get('clinical_note',''),'方案说明',False,10000)
     items=S.rule(rows,value.get('items',[]),'治疗项目',50,complete)
     for row in items:
         if set(row)-{'therapy_type','frequency','sessions','starts_on','ends_on','responsible_role','team','resource','review_on','reuse_order','purpose'}:frappe.throw('治疗项目配置字段无效。')
@@ -106,6 +108,12 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
             if complete and goal.status=='Superseded':frappe.throw('目标已有后继版本，请核对当前目标后再提交方案。')
             if complete:baseline(json.loads(goal.content_json).get('baseline'),patient,encounter)
     return value
+
+
+def validate_saved_plan(doc, patient, encounter, episode):
+    value=json.loads(doc.content_json)
+    value.pop('medical_template_snapshot',None)
+    normalize_plan(value,patient,encounter,episode,True)
 
 
 def preview(action,data):
@@ -174,14 +182,31 @@ def command(action,data,request):
             value=dict(json.loads(template.content_json),source_template=template.name,source_template_digest=template.content_digest)
         else:value=data['content']
         value=dict(value)
+        frozen=None
         if kind=='Plan':
             previous_value=json.loads(doc.content_json) if doc else {}
+            if data.get('medical_template'):
+                if doc:
+                    frappe.throw('已生成方案保留创建时的模板，请新建方案版本以改用其他模板。')
+                from rehab.medical_templates import snapshot
+                frozen=snapshot(data['medical_template'],visit.company,visit.medical_department,
+                                patient,encounter,episode,kind='Plan')
+                value['clinical_note']=value.get('clinical_note') or frozen['rendered']
+            elif doc:
+                frozen=previous_value.get('medical_template_snapshot')
+            elif data.get('previous'):
+                prior=S.read(data['previous'],kind='Plan')
+                if (prior.company,prior.patient,prior.encounter_key,prior.patient_episode)!=(visit.company,patient,encounter,episode):
+                    S.deny('原方案不属于当前患者与疗程。')
+                frozen=json.loads(prior.content_json).get('medical_template_snapshot')
             if previous_value.get('source_template'):
                 value['source_template']=previous_value['source_template'];value['source_template_digest']=previous_value['source_template_digest']
             if value.get('source_template'):
                 template=S.read(value['source_template'],kind='PlanTemplate')
                 if template.company!=visit.company or template.content_digest!=value.get('source_template_digest') or (not doc and template.status!='Published'):frappe.throw('来源模板未发布、机构不匹配或版本不一致。')
         value=normalize_goal(value,patient,encounter,episode,True) if kind=='Goal' else normalize_plan(value,patient,encounter,episode,False)
+        if frozen:
+            value['medical_template_snapshot']=frozen
         if doc:
             if doc.kind!=kind or doc.author!=frappe.session.user:S.deny()
             if kind=='Goal':
@@ -199,13 +224,13 @@ def command(action,data,request):
         else:doc=S.create(kind,value['title'],value,visit.company,patient,encounter,episode,previous=data.get('previous'),responsible=value.get('responsible') or value.get('physician',''))
     elif action=='plan_submit':
         if doc.kind!='Plan':S.deny()
-        normalize_plan(json.loads(doc.content_json),patient,encounter,episode,True)
+        validate_saved_plan(doc,patient,encounter,episode)
         if doc.previous_record:
             check=preview('impact',dict(name=doc.previous_record,content=json.loads(doc.content_json)));S.V.validate_token(check['token'],data['token'])
         S.submit(doc,data['expected_modified'],data['reviewer'],data.get('note',''))
     elif action=='plan_review':
         if doc.kind!='Plan':S.deny()
-        if data['decision']=='approve':normalize_plan(json.loads(doc.content_json),patient,encounter,episode,True)
+        if data['decision']=='approve':validate_saved_plan(doc,patient,encounter,episode)
         S.review(doc,data['expected_modified'],data['decision'],data['note'])
     elif action=='goal_evaluate':
         if not S.doctor() or doc.kind!='Goal':S.deny()

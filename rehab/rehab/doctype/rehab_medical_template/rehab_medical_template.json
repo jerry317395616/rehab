@@ -13,6 +13,7 @@
   "template_title",
   "company",
   "category",
+  "document_kind",
   "scope",
   "department",
   "authored_by",
@@ -51,6 +52,14 @@
    "options": "Rehab Medical Template Category",
    "reqd": 1,
    "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "document_kind",
+   "label": "文书用途",
+   "fieldtype": "Select",
+   "options": "Communication\nPlan\nConsent",
+   "default": "Communication",
    "read_only": 1
   },
   {

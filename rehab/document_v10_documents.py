@@ -316,15 +316,16 @@ def command(action,data,request):
             doc=S.read(data['name'],True,kind)
             if doc.author!=frappe.session.user or (doc.patient,doc.encounter_key,doc.patient_episode or '')!=(data['patient'],data['encounter'],data.get('episode','')):S.deny()
             snapshot=S.value(doc).get('medical_template_snapshot')
-            if snapshot and kind=='Communication':content['medical_template_snapshot']=snapshot
+            if snapshot:content['medical_template_snapshot']=snapshot
             S.edit(doc,data['expected_modified'],content)
         else:
-            if kind=='Communication' and data.get('medical_template'):
+            if data.get('medical_template'):
                 from rehab.medical_templates import snapshot
                 frozen=snapshot(data['medical_template'],visit.company,visit.medical_department,
-                                data['patient'],data['encounter'],data.get('episode',''))
+                                data['patient'],data['encounter'],data.get('episode',''),kind=kind)
                 content['medical_template_snapshot']=frozen
-                content['body']=content['body'] or frozen['rendered']
+                field='notice' if kind=='Consent' else 'body'
+                content[field]=content[field] or frozen['rendered']
             doc=S.create(kind,'康复诊疗活动知情同意' if kind=='Consent' else '医患沟通记录',content,visit.company,data['patient'],data['encounter'],data.get('episode',''))
     elif action=='document_submit':
         doc=S.read(data['name'],True);version(doc,data['expected_modified'])
@@ -333,7 +334,7 @@ def command(action,data,request):
         value=S.value(doc)
         snapshot=value.pop('medical_template_snapshot',None)
         body=normalize(value,doc.kind,True)
-        if snapshot and doc.kind=='Communication':body['medical_template_snapshot']=snapshot
+        if snapshot:body['medical_template_snapshot']=snapshot
         if doc.kind=='Consent':
             if not S.doctor():S.deny('知情同意告知须由本次有职责的实际医师办理。')
             from rehab.consent_api import template
