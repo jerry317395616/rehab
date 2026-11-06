@@ -134,10 +134,11 @@ try:
     access = grant['name']
     fixture['access'] = access
     stations = []
-    for who, title in ((terminal, '【演示】V9指定终端'), (terminal_other, '【演示】V9其他终端')):
+    for who, title in ((terminal, '【演示】V9指定终端 '+suffix), (terminal_other, '【演示】V9其他终端 '+suffix)):
         station = K.register_station(dict(title=title, company=f['company'], kiosk_user=who,
                                           location=title + '位置', expires_on=add_days(nowdate(), 1)), uuid4().hex, True)['station']
         stations.append(station['name'])
+        if who == terminal:fixture['station_label'] = station['title'] + ' · ' + station['location']
     fixture['station'], fixture['other_station'] = stations
     frappe.set_user(doctor)
     order = T._order(f['v9_order'])
@@ -170,11 +171,11 @@ try:
     patient.request('rehab.patient_portal_api.accept_consent', dict(name=access, consent_digest=grant['consent_digest'], confirmed=True))
     yes('real patient explicitly accepts original hospital authorization')
     yes('dedicated terminal HTTP shell and status available', kiosk.request('rehab.treatment_v9_checkin.kiosk_status')['location'])
-    for client in (patient, care, kiosk):
-        yes('HTTP generic document API blocked for ' + ('kiosk' if client == kiosk else 'patient' if client == patient else 'caregiver'),
+    for role, client in (('patient',patient), ('caregiver',care), ('kiosk',kiosk)):
+        yes('HTTP generic document API blocked for ' + role,
             client.request('frappe.client.get', dict(doctype='Patient', name=f['patient']), denied=True))
-        yes('HTTP generic resource route blocked for restricted account', client.resource_denied('Patient', f['patient']))
-        yes('HTTP staff clinical command blocked for restricted account', client.request('rehab.treatment_v9_api.queue', dict(menu='03', filters={}), denied=True))
+        yes('HTTP generic resource route blocked for ' + role, client.resource_denied('Patient', f['patient']))
+        yes('HTTP staff clinical command blocked for ' + role, client.request('rehab.treatment_v9_api.queue', dict(menu='03', filters={}), denied=True))
 
     stage = 'explicit bounded patient delegation through HTTP'
     expires = str(frappe.db.get_value(T.TASK, tasks[0], 'ends_at'))
@@ -215,7 +216,7 @@ try:
     yes('actual terminal creates administrative arrival and queue number', bool(number) and arrived['arrival']['status'] == 'Waiting' and arrived['reused'] is False)
     yes('same request returns original queue number', kiosk.request('rehab.treatment_v9_checkin.kiosk_confirm', payload)['arrival']['queue_number'] == number)
     yes('new request on same delegated pass deduplicates arrival', kiosk.request('rehab.treatment_v9_checkin.kiosk_confirm', dict(payload, request_id=uuid4().hex))['arrival']['queue_number'] == number)
-    help_request = dict(request_id=uuid4().hex)
+    help_request = dict(request_id=str(uuid4()))
     help_receipt = kiosk.request('rehab.treatment_v9_checkin.kiosk_help', help_request)
     yes('actual dedicated terminal can request administrative help', bool(help_receipt['service_number']) and help_receipt['arrival_changed'] is False)
     yes('terminal help replay preserves original service number', kiosk.request('rehab.treatment_v9_checkin.kiosk_help', help_request)['service_number'] == help_receipt['service_number'])
@@ -224,6 +225,13 @@ try:
     events = frappe.get_all('Rehab Arrival Delegation Event', filters={'reference': issued['name']}, fields=['actor', 'action'])
     yes('append-only private history names actual caregiver and terminal', any(r.actor == caregiver and r.action == 'Pass Issued' for r in events) and any(r.actor == terminal and r.action == 'Pass Redeemed' for r in events))
     yes('used pass is no longer active on mobile', care.request('rehab.treatment_v9_patient.pass_state', dict(name=issued['name']))['active'] is False)
+    own_task = None
+    for page in range(1, 102):
+        own_page = patient.request('rehab.treatment_v9_patient.get_options', dict(name=access, page=page, terminal_page=1))
+        own_task = next((r for r in own_page['tasks'] if r['name'] == tasks[0]), None)
+        if own_task or not own_page.get('has_more'):break
+    yes('own patient sees same delegated administrative queue through live scoped pagination',
+        own_task and own_task['arrival']['queue_number'] == number and own_task['arrival']['status'] == 'Waiting')
 
     stage = 'revocation and current source invalidation'
     # A fresh second task provides independently revocable administrative scope.
@@ -234,9 +242,11 @@ try:
     value2 = D._pass_value(frappe.get_doc('Rehab Arrival Delegation', issued2['name']))
     if os.environ.get('REHAB_V9_PATIENT_BROWSER') == '1':
         stage = 'live independent patient caregiver terminal display UI'
-        script = Path(rehab.__file__).resolve().parent.parent / 'tools/treatment_v9_patient_browser.cjs'
+        script = O / 'treatment_v9_patient_browser.cjs'
         browser_input = dict(fixture, value=value2, patient_name=frappe.db.get_value('Patient', f['patient'], 'patient_name'),
-                             doctor=f['users']['doctor'], queue_number=number)
+                             doctor=f['users']['doctor'], queue_number=number,
+                             task_starts=str(frappe.db.get_value(T.TASK, tasks[1], 'starts_at')),
+                             task_ends=str(frappe.db.get_value(T.TASK, tasks[1], 'ends_at')))
         frappe.db.rollback()
         result = subprocess.run(['node', str(script)], input=json.dumps(browser_input, ensure_ascii=False), text=True, timeout=240)
         assert result.returncode == 0, 'Independent arrival surface browser acceptance failed'
@@ -267,8 +277,8 @@ try:
     frappe.db.commit()
     yes('changed task source invalidates previously minted QR', kiosk.request('rehab.treatment_v9_checkin.kiosk_preview', dict(value=value3), denied=True))
     yes('changed task cannot silently widen current delegation', care.request('rehab.treatment_v9_patient.get_options', dict(name=delegation3['name'], delegated=True), denied=True))
-    for client in (patient, care, kiosk):
-        yes('generic private delegation remains unreadable over HTTP', client.resource_denied('Rehab Arrival Delegation', delegation['name']))
+    for role, client in (('patient',patient), ('caregiver',care), ('kiosk',kiosk)):
+        yes('generic private delegation HTTP read denied for '+role, client.resource_denied('Rehab Arrival Delegation', delegation['name']))
     staff = HTTP(f['users']['doctor'], '/rehab/04/01')
     yes('clinical staff generic private delegation read denied', staff.request('frappe.client.get', dict(doctype='Rehab Arrival Delegation', name=delegation['name']), denied=True))
     event_name = frappe.db.get_value('Rehab Arrival Delegation Event', {'reference': issued['name']}, 'name')

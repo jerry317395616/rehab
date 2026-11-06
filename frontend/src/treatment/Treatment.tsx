@@ -44,6 +44,10 @@ export function Treatment(ctx: Context) {
   const [receipt, setReceipt] = useState<Row>();
   const [form] = Form.useForm();
   const [episode, setEpisode] = useState(ctx.episode);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear a locally chosen episode when its patient or encounter changes, including to a blank episode.
+  useEffect(() => {
+    setEpisode(ctx.episode);
+  }, [ctx.patient, ctx.encounter, ctx.episode]);
   const [phrase, setPhrase] = useState('');
   const [localDraft, setLocalDraft] = useState<Row>();
   const [offlineSaved, setOfflineSaved] = useState(false);
@@ -375,7 +379,16 @@ export function Treatment(ctx: Context) {
                     column={1}
                     items={[
                       { key: 'task', label: '任务', children: task.name },
-                      { key: 'order', label: '医嘱', children: task.rehab_order },
+                      {
+                        key: 'order',
+                        label: '医嘱',
+                        children: (
+                          <>
+                            {task.rehab_order} <StateTag value={d.order?.status} />
+                            <div>版本更新 {d.order?.modified || '待核对'}</div>
+                          </>
+                        ),
+                      },
                       { key: 'owner', label: '责任治疗师', children: d.responsible_name },
                       { key: 'plan', label: '计划时段', children: `${task.starts_at} — ${task.ends_at}` },
                       { key: 'start', label: '实际开始', children: run?.actual_start || '尚未开始' },
@@ -514,6 +527,13 @@ export function Treatment(ctx: Context) {
                         key: 'fee',
                         label: '费用状态',
                         children: <StateTag value={d.documents?.fee?.label || '费用结果待独立核对'} />,
+                      },
+                      {
+                        key: 'fee_intent',
+                        label: '费用核对意图',
+                        children: d.fee_intent
+                          ? `${d.fee_intent.name} · 未计费，待签署及费用核对`
+                          : '尚无已登记的费用核对意图',
                       },
                     ]}
                   />

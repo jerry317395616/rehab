@@ -172,6 +172,8 @@ def detail(name):
         with source_scope(frappe.session.user,task.patient,task.company,order.name,[task.name]):return detail(name)
     value=W.get_task(name);task=S.scheduling._read(name)
     order,key,run,actual,records=facts(task)
+    value['task']['assigned_to_name']=value['responsible_name']
+    value['order']=S.order_header(order)
     timeline=[]
     def event(title,at,actor='',reference=''):
         if at:timeline.append(dict(title=title,event_time=str(at),actor_name=W.staff_name(actor) if actor else '',name=reference))

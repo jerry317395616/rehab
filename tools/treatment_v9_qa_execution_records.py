@@ -14,6 +14,7 @@ from contextlib import contextmanager, ExitStack
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from time import sleep
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -77,6 +78,7 @@ try:
     from rehab.execution_history_rules import run_period
 
     f = json.loads((O/'v9-treatment-fixture.json').read_text())
+    initial_fixture = json.loads(json.dumps(f))
     doctor = f['users']['doctor']['user']
     receiver = f['users']['receiver']['user']
     therapist = f['users']['therapist']['user']
@@ -103,6 +105,8 @@ try:
     read_visit(f['patient'],f['encounter'])
     assert not set(frappe.get_roles()) & {'Rehab Physician','Physician','Rehab Manager','System Manager','Rehab Nurse'}
     switch('Administrator')
+    control_patient=frappe.get_doc(dict(doctype='Patient',first_name='【演示】V9权限对照 '+suffix,
+        sex=frappe.db.get_value('Patient',f['patient'],'sex'),status='Active')).insert(ignore_permissions=True)
     seed = frappe.get_doc('Rehab Order', f['v9_order'])
     # A separate project avoids changing existing demo protocol or TCM gates.
     project = frappe.copy_doc(frappe.get_doc('Therapy Type', seed.therapy_type))
@@ -183,7 +187,13 @@ try:
     def task_fixture(label, historical=False):
         switch(doctor)
         order = T._order(order_name)
-        start = now_datetime().replace(second=0,microsecond=0)-(timedelta(days=1,minutes=25) if historical else timedelta(minutes=16 if label=='actual-end' else 1))
+        if label=='actual-interruption':
+            # Scheduling is minute-granular. Wait for the next minute instead
+            # of making the next planned slot overlap the real previous end.
+            current=now_datetime();boundary=current.replace(second=0,microsecond=0)+timedelta(minutes=1)
+            print('Preparing next nonoverlapping QA minute slot',flush=True)
+            sleep(min(60,(boundary-current).total_seconds()+0.01))
+        start = now_datetime().replace(second=0,microsecond=0)-(timedelta(days=1,minutes=25) if historical else timedelta(minutes=16 if label=='actual-end' else 0))
         doc = frappe.get_doc(dict(doctype=T.TASK, rehab_order=order_name, patient=order.patient,
             patient_name=order.patient_name, company=order.company, department=order.clinical_department,
             therapy_type=project.name, assigned_to=therapist, scheduled_by=doctor,
@@ -263,6 +273,15 @@ try:
             ended = step('real API saves actual end after mock source removed', lambda: cmd('execution_finish',payload,key))
             if ended:
                 step('same end request recovers exact saved fact', lambda: ok(cmd('execution_finish',payload,key)['execution']==ended['execution']))
+                fee = ended.get('fee_intent')
+                if fee:
+                    step('actual end creates one separate local fee verification intent', lambda: ok(frappe.db.count(S.RECORD,{'kind':'FeeIntent','source_name':ended_task})==1))
+                    step('end retry reuses the exact local fee intent', lambda: ok(cmd('execution_finish',payload,key)['fee_intent']['name']==fee['name']))
+                    step('fee intent is not an invoice or HIS success receipt', lambda: ok(not fee['content']['invoice'] and not fee['content']['his_receipt'] and not fee['content']['billed'] and not fee['content']['sent'] and not fee['content']['signature_verified']))
+                    step('fee intent freezes actual execution quantity and digest',lambda:ok(fee['content']['amount']==str(run(ended_task).amount) and fee['content']['end_digest']==run(ended_task).end_request_digest and fee['content']['amount_source']=='Actual Execution'))
+                    step('fee intent cannot overwrite the frozen source amount',lambda:denied(lambda:S.edit(S.read(fee['name']),fee['modified'],dict(fee['content'],amount='999'))))
+                else:
+                    step('actual end must expose local fee verification intent',lambda:ok(False))
                 step('same end request cannot alter submitted amount', lambda: denied(lambda: cmd('execution_finish',dict(payload,amount='2'),key)))
                 step('another request cannot overwrite ended facts', lambda: denied(lambda: cmd('execution_finish',payload)))
                 step('ended source has canonical actual history', lambda: run_period(frappe.get_doc(T.TASK,ended_task).as_dict(),run(ended_task).as_dict(),now_datetime()))
@@ -304,6 +323,8 @@ try:
                 interruption = step('real interrupted zero dose and handoff save atomically', lambda: cmd('interrupt_submit',final,key))
                 if interruption:
                     f['v9_interrupt_draft'] = updated['name']
+                    fee=interruption.get('fee_intent')
+                    step('partial interrupted dose has one pending-review local fee intent',lambda:ok(fee and fee['status']=='Pending Review' and frappe.db.count(S.RECORD,{'kind':'FeeIntent','source_name':interrupted_task})==1))
                     step('submitted interrupt draft retained and completed', lambda: ok(S.read(updated['name']).status=='Completed' and S.read(updated['name']).content_digest==digest(raw)))
                     step('completed interrupt draft no longer restores as pending', lambda: ok(A.detail('04',interrupted_task)['interrupt_draft'] is None))
                     step('same interrupted request preserves original handoff', lambda: ok(cmd('interrupt_submit',final,key)['handoff']['name']==interruption['handoff']['name']))
@@ -385,6 +406,14 @@ try:
             step('incomplete ledger excludes ended record', lambda: ok(any(r['name']==interrupted_task for r in incomplete['rows']) and not any(r['name']==ended_task for r in incomplete['rows'])))
     export_data = dict(filters=filters,fields=['task','patient','patient_name','actual_start','actual_end','amount','unit','status','reason'],mask='code_only',purpose='【演示】隔离工程执行台账验收')
     if ledger and ledger['total']:
+        switch(therapist)
+        granted = bool(frappe.has_permission('Patient','export',doc=f['patient']) and frappe.has_permission(visit_type,'export',doc=f['encounter'][3:]))
+        if granted:
+            step('export preview honors actual native export permission without creating output',lambda:ok(A.preview('06','export',export_data)['total']==ledger['total']))
+        else:
+            step('missing native export permission blocks output preview',lambda:denied(lambda:A.preview('06','export',export_data),'导出权限'))
+        export_actor=therapist if granted else 'Administrator'
+        switch(export_actor)
         preview = step('authorized export freezes current actual source versions', lambda: A.preview('06','export',export_data))
         if preview:
             step('tampered export token creates no output', lambda: denied(lambda: cmd('record_export',dict(export_data,token='stale'))))
@@ -410,6 +439,24 @@ try:
                 def raw_path():
                     with patch.object(frappe.local,'request',SimpleNamespace(path=private.file_url),create=True):F.guard()
                 step('raw private path is blocked even for output author', lambda: denied(raw_path))
+                if export_actor==therapist:
+                    def revoked_source_download():
+                        switch('Administrator')
+                        permission_name=frappe.db.get_value('User Permission',{'user':therapist,'allow':'Patient','for_value':f['patient']},'name')
+                        assert permission_name
+                        permission=frappe.get_doc('User Permission',permission_name)
+                        try:
+                            permission.for_value=control_patient.name;permission.save(ignore_permissions=True)
+                            frappe.db.commit();frappe.clear_cache(user=therapist);switch(therapist)
+                            return denied(lambda:R.download(output.name))
+                        finally:
+                            switch('Administrator')
+                            permission=frappe.get_doc('User Permission',permission_name)
+                            permission.for_value=f['patient'];permission.save(ignore_permissions=True)
+                            frappe.db.commit();frappe.clear_cache(user=therapist);switch(therapist)
+                    step('same output author loses download after real patient source permission changes',revoked_source_download)
+                    step('source restoration permits controlled download again',lambda:R.download(output.name))
+                    frappe.local.response.pop('filecontent',None);frappe.local.response.pop('type',None)
                 switch(receiver)
                 step('another source-authorized clinician cannot download private output', lambda: denied(lambda:R.download(output.name)))
                 switch(outsider)
@@ -424,7 +471,9 @@ try:
     f['v9_execution_qa_source'] = 'MOCK_CA_SOURCE: in-memory signature source only; real CA remains unavailable; all inputs synthetic'
     os.umask(0o077)
     path = O/'v9-treatment-fixture.json'
-    path.write_text(json.dumps(f,ensure_ascii=False,default=str));path.chmod(0o600)
+    current_fixture=json.loads(path.read_text())
+    current_fixture.update({key:value for key,value in f.items() if key not in initial_fixture or initial_fixture[key]!=value})
+    path.write_text(json.dumps(current_fixture,ensure_ascii=False,default=str));path.chmod(0o600)
     (O/'v9-execution-records-results.json').write_text(json.dumps(dict(checks=checks,failures=failures,
         boundaries={'real_ca':'unavailable; real gate rejects','mock':'in-memory source for this isolated demo order only',
                     'actual_clinical_care':False,'persisted_signature':False,

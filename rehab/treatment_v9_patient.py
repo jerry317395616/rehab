@@ -83,10 +83,11 @@ def _live(doc,role='',locked=False):
     return grant,person,source,station
 
 def _public(doc,person=None):
+    appointment=frappe.db.get_value('Rehab Treatment Task',doc.treatment_task,['starts_at','therapy_type'],as_dict=True)
     return dict(name=doc.name,kind=doc.kind,status=doc.status,modified=str(doc.modified),expires_at=str(doc.expires_at),
         patient_name=person.patient_name if person else None,caregiver_name=frappe.db.get_value('User',doc.caregiver,'full_name') or '照护者姓名待核对',
         patient_user_name=frappe.db.get_value('User',doc.patient_user,'full_name') or '患者本人',identity='Caregiver',
-        company=doc.company,task=doc.treatment_task,station=doc.station,administrative_only=True)
+        company=doc.company,task=doc.treatment_task,station=doc.station,starts_at=str(appointment.starts_at),therapy_type=appointment.therapy_type,administrative_only=True)
 
 def _fresh(doc,role=''):
     from rehab.knowledge_api import fresh_authority
@@ -111,17 +112,29 @@ def get_portal():
     return result
 
 @frappe.whitelist(methods=['POST'])
-def get_options(name,delegated=False):
+def get_options(name,delegated=False,page=1,terminal_page=1,station_search=''):
     account()
     if delegated in (True,1,'1'):
         doc=frappe.get_doc(DOCTYPE,checked(text,name,'代办授权'))
         _,person,source,station=_live(doc,'caregiver')
         from rehab.treatment_v9_checkin import state
         with as_user(station.created_by):arrival=state(frappe.get_doc('Rehab Treatment Task',doc.treatment_task))
-        return dict(identity=_public(doc,person),tasks=[dict(task_view(source),location=station.location)],stations=[dict(name=station.name,title=station.title,location=station.location)],
+        return dict(identity=_public(doc,person),tasks=[dict(task_view(source),location=station.location,arrival={k:arrival.get(k) for k in ('status','label','queue_number','actual_at')})],stations=[dict(name=station.name,title=station.title,location=station.location)],
             policy=POLICY['text'],policy_digest=digest(POLICY),arrival={k:arrival.get(k) for k in ('status','queue_number','actual_at')},administrative_only=True)
     from rehab.arrival_pass_api import get_options as original
-    result=original(name);result['delegation_policy']=POLICY;return result
+    result=original(name,page_number=page,station_page=terminal_page,station_search=station_search)
+    grant,_=own(name);visible=[];unavailable=0
+    from rehab.treatment_v9_checkin import state
+    for row in result['tasks']:
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
+        try:
+            source=patient_source(grant,'task',row['name'])
+            with as_user(grant.granted_by):arrival=state(frappe.get_doc('Rehab Treatment Task',row['name']))
+            visible.append(dict(task_view(source),arrival={k:arrival.get(k) for k in ('status','label','queue_number','actual_at')}))
+        except (frappe.PermissionError,frappe.ValidationError):unavailable+=1
+        finally:frappe.local.message_log=messages
+    result.update(tasks=visible,unavailable_task_count=unavailable,delegation_policy=POLICY)
+    return result
 
 @frappe.whitelist(methods=['POST'])
 @rate_limit(limit=20,seconds=60,user_based=True,ip_based=False)

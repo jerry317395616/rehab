@@ -27,6 +27,10 @@ can_write=V8.can_write
 staff=V8.staff
 def access():V8.access();scheduling._access()
 
+def order_header(doc):
+    if not doc:return {}
+    return plain({'name':doc.name,**{field:doc.get(field) for field in ('status','modified','therapy_type','order_digest') if V.P.allowed('Rehab Order',{field})}})
+
 def source(doctype,name):
     access();name=V.ident(name)
     if doctype=='Rehab Treatment Task':

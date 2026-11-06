@@ -12,6 +12,23 @@ let step = 'browser setup';
   const browser = await chromium.launch({headless:true,executablePath:'/home/zyd/.cache/ms-playwright/chromium-1228/chrome-linux/chrome',args:['--no-sandbox']});
   const contexts = [];
   const yes = (label) => { checked.push(label); console.log('PASS', label); };
+  const loaded = async page => {
+    await page.waitForLoadState('networkidle');
+    await page.waitForFunction(()=>!document.querySelector('.ant-spin-spinning'));
+  };
+  async function findOption(page, label) {
+    const popup = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+    const choice = popup.locator('.ant-select-item-option').filter({hasText:label});
+    const scroll = popup.locator('.ant-select-dropdown-list-holder');
+    await scroll.hover();await page.mouse.wheel(0,-10000);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    for(let i=0;i<12 && !(await choice.count());i++) {
+      await page.mouse.wheel(0,200);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    }
+    if(await choice.count()){await choice.first().click();return true;}
+    return false;
+  }
   async function login(key, route, viewport={width:1280,height:900}) {
     const ctx = await browser.newContext({viewport});
     contexts.push(ctx);
@@ -28,7 +45,40 @@ let step = 'browser setup';
     await own.page.getByText('本人发出的照护者授权',{exact:true}).waitFor();
     await own.page.getByRole('combobox').first().click();
     await own.page.getByText(`本人 · ${fixture.patient_name} · ${fixture.company}`,{exact:true}).click();
-    await own.page.getByText('今日计划',{exact:true}).waitFor();
+    await own.page.getByRole('combobox').first().press('Escape');
+    await loaded(own.page);
+    const taskCard=own.page.locator('.patient-mobile-record').filter({hasText:fixture.task_starts});
+    for(let i=0;i<100 && !(await taskCard.count());i++) {
+      const next=own.page.getByRole('button',{name:'下一页安排',exact:true});
+      assert.ok(await next.isEnabled(),'Current actual task must be reachable through scoped pagination');
+      await next.click();await loaded(own.page);
+    }
+    await taskCard.first().getByRole('button',{name:'选择本次预约',exact:true}).click();
+    yes('patient reaches the actual current task through paginated today plans');
+    let terminalChosen=false;
+    for(let i=0;i<100 && !terminalChosen;i++) {
+      await own.page.getByText('选择就诊现场终端',{exact:true}).click();
+      terminalChosen=await findOption(own.page,fixture.station_label);
+      if(!terminalChosen){
+        await own.page.keyboard.press('Escape');
+        const next=own.page.getByRole('button',{name:'下一页终端',exact:true});
+        assert.ok(await next.isEnabled(),'Exact live station must be reachable through scoped pagination');
+        await next.click();await loaded(own.page);
+      }
+    }
+    assert.ok(terminalChosen);
+    await own.page.getByRole('button',{name:'授权照护者代办',exact:true}).click();
+    const dialog=own.page.getByRole('dialog');
+    await dialog.getByLabel('照护者患者服务账号',{exact:true}).fill(fixture.users.caregiver.user);
+    const until=dialog.getByLabel('授权截止时间（院内时间）',{exact:true});
+    await until.fill(fixture.task_ends.slice(0,16));await until.press('Enter');await until.press('Tab');
+    await dialog.getByRole('button',{name:'核对人员及授权范围',exact:true}).click();
+    await dialog.getByText('【演示】V9受托照护者',{exact:true}).waitFor();
+    await dialog.getByRole('checkbox').check();
+    assert.ok(await dialog.getByRole('button',{name:'确认授权本次代办',exact:true}).isEnabled());
+    yes('patient authorization form verifies live caregiver and selected task before explicit consent');
+    await dialog.locator('button.ant-modal-close').click();
+    await loaded(own.page);
     assert.ok(await own.page.getByText('【演示】V9受托照护者',{exact:true}).count());
     assert.ok(await own.page.getByRole('button',{name:'撤回授权',exact:true}).count());
     assert.equal(await own.page.locator('[data-testid="treatment-schedule"]').count(),0);
@@ -64,7 +114,7 @@ let step = 'browser setup';
     await caregiver.page.getByRole('combobox').first().click();
     // Exercise a real active delegated scope with the display identity provided
     // by the server; Python separately verifies its exact task/station binding.
-    const option = caregiver.page.locator('.ant-select-item-option').filter({hasText:`代办人 【演示】V9受托照护者 · 授权患者 ${fixture.patient_name}`});
+    const option = caregiver.page.locator('.ant-select-item-option').filter({hasText:`代办人 【演示】V9受托照护者 · 授权患者 ${fixture.patient_name}`}).filter({hasText:fixture.task_starts});
     assert.ok(await option.count());
     await option.last().click();
     await caregiver.page.getByText('受托代办的本次到达',{exact:true}).waitFor();
@@ -88,7 +138,7 @@ let step = 'browser setup';
     const institution = screen.page.getByRole('combobox',{name:'展示机构'});
     if (await institution.count()) {
       await institution.click();
-      await screen.page.locator('.ant-select-item-option').filter({hasText:fixture.company}).first().click();
+      assert.ok(await findOption(screen.page,fixture.company));
     }
     await screen.page.getByTestId('treatment-waiting-display').waitFor();
     await screen.page.getByText(fixture.queue_number,{exact:true}).waitFor({timeout:15000});

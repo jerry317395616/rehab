@@ -104,7 +104,16 @@ export function Feedback({ value }: { value?: Row }) {
             },
             {
               title: '原因 / 通知回执',
-              render: (_: any, r: Row) => r.reason || r.message || text(r.notification),
+              render: (_: any, r: Row) =>
+                r.reason ||
+                r.message ||
+                (
+                  {
+                    'Queued locally': '已登记院内通知，外部送达待核实',
+                    'Not sent': '尚未发送通知',
+                  } as Record<string, string>
+                )[r.notification] ||
+                text(r.notification),
             },
           ]}
         />
