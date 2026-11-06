@@ -38,6 +38,8 @@ export type Context = {
   now: string;
   user: string;
   canWrite: boolean;
+  equipmentCategories?: string[];
+  canCreateEquipmentCategory?: boolean;
   deviceIdentityReady?: boolean;
   devicePacketsReady?: boolean;
   scope: Row;

@@ -11,6 +11,7 @@ from rehab import operations_v13_equipment as E
 from rehab import operations_v13_metrics as M
 from rehab import operations_v13_devices as D
 from rehab import discipline_api as discipline, live_api
+from rehab.permissions import is_manager
 from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 
@@ -47,9 +48,13 @@ def options(section):
     if len(companies) > 2000 or len(departments) > 2000:
         frappe.throw('机构或科室选项超过在线范围。')
     user = frappe.session.user
+    from rehab.project_equipment import TYPE, category_options
     return dict(companies=[r.name for r in companies if S.in_scope(user, 'Company', r.name)],
                 departments=[r.name for r in departments if S.in_scope(user, 'Medical Department', r.name)],
                 now=str(now_datetime()), user=user,
+                equipment_categories=category_options() if section == '10/01' else [],
+                create_equipment_category=(section == '10/01' and S.can(*E.DEVICE)
+                                           and is_manager() and frappe.has_permission(TYPE, 'create')),
                 device_identity_ready=len(frappe.get_hooks('rehab_v13_device_identity_reader') or []) == 1,
                 device_packets_ready=len(frappe.get_hooks('rehab_v13_device_batch_verifier') or []) == 1,
                 write=S.can(*M.ANALYST, *M.PERFORMANCE, *M.REPORTER, *E.DEVICE, *E.ENGINEER,
@@ -334,6 +339,8 @@ COMMANDS = {
     '10/01': {
         'intake': E.intake, 'activate': lambda c,d,a: E.activate(a),
         'retire': lambda c,d,a: E.retirement(a), 'review_retirement': lambda c,d,a: E.review_retirement(a),
+        'equipment_category': lambda c,d,a: E.update_category(a),
+        'create_equipment_category': lambda c,d,a: E.create_category(a),
     },
     '10/02': {
         'work_order': lambda c,d,a: E.work_order(a), 'plan': lambda c,d,a: new_plan(a),

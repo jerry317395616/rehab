@@ -20,6 +20,7 @@ type OrderChoice = { name: string; label: string; code: string; reference_amount
 export type TherapyOptions = {
   departments: Choice[];
   devices: (Choice & { company?: string; department?: string })[];
+  equipment_categories?: string[];
   orders: OrderChoice[];
   projects: ProjectChoice[];
 };
@@ -38,6 +39,7 @@ export type TherapySettings = {
   reservation_limit?: number;
   departments: LinkRow[];
   devices: LinkRow[];
+  equipment_categories?: string[];
   orders: LinkRow[];
 };
 
@@ -313,15 +315,33 @@ export default function TherapyProjectFields({
             label: '关联设备',
             forceRender: true,
             children: (
-              <Links
-                form={form}
-                kind="devices"
-                choices={(references?.devices || []).map((device) => ({
-                  value: device.value,
-                  label: [device.label, device.company, device.department].filter(Boolean).join(' / '),
-                }))}
-                readOnly={readOnly}
-              />
+              <>
+                <Form.Item
+                  name={field('equipment_categories')}
+                  label="适用设备类型"
+                  extra="已选类型用于手工和智能排程。清空后允许选择符合其他排程规则的设备。"
+                >
+                  <Select
+                    mode="multiple"
+                    allowClear
+                    showSearch={{ optionFilterProp: 'label' }}
+                    options={(references?.equipment_categories || []).map((value) => ({
+                      value,
+                      label: value,
+                    }))}
+                    placeholder="选择适用设备类型"
+                  />
+                </Form.Item>
+                <Links
+                  form={form}
+                  kind="devices"
+                  choices={(references?.devices || []).map((device) => ({
+                    value: device.value,
+                    label: [device.label, device.company, device.department].filter(Boolean).join(' / '),
+                  }))}
+                  readOnly={readOnly}
+                />
+              </>
             ),
           },
           {

@@ -13,10 +13,10 @@ export function OperationsModule({ section }: { section: string }) {
   const location = useLocation();
   const input = new URLSearchParams(location.search);
   const clinic = useClinical();
-  const options = useRemote(() => V13('options', { section }), [section]);
+  const [refresh, setRefresh] = useState(0);
+  const options = useRemote(() => V13('options', { section }), [section, section === '10/01' ? refresh : 0]);
   const [company, setCompany] = useState(input.get('company') || '');
   const [department, setDepartment] = useState(input.get('department') || '');
-  const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState('');
   const [start, setStart] = useState(input.get('start') || '');
   const [end, setEnd] = useState(input.get('end') || '');
@@ -46,6 +46,8 @@ export function OperationsModule({ section }: { section: string }) {
     refresh,
     user: options.data?.user,
     canWrite: options.data?.write,
+    equipmentCategories: options.data?.equipment_categories,
+    canCreateEquipmentCategory: options.data?.create_equipment_category,
     deviceIdentityReady: options.data?.device_identity_ready,
     devicePacketsReady: options.data?.device_packets_ready,
     reload: () => setRefresh((v) => v + 1),

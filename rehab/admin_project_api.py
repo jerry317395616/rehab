@@ -8,7 +8,8 @@ import frappe
 from frappe.utils import cint
 
 from rehab import admin_api as admin
-from rehab.admin_policy import RECORD, canonical, controlled, digest, identifier
+from rehab.project_equipment import category_options, category_reference, settings_name
+from rehab.admin_policy import RECORD, canonical, controlled, identifier
 
 ORDER = "order_item"
 THERAPY = "Therapy Type"
@@ -131,7 +132,7 @@ def therapy_options():
         row["category"] = config.get("category") or "未分类"
         row.label = config.get("display_label") or row.label
     return dict(departments=depts, devices=devices, orders=enabled_templates({row.value for row in projects if not row.disabled}),
-                projects=projects)
+                projects=projects, equipment_categories=category_options())
 
 
 def label_value(value, field, limit, required=True):
@@ -256,6 +257,11 @@ def treatment_settings(data):
     result["reservation_limit"] = integer(data.get("reservation_limit"), "同时段预约数量限制", 500) if result["shared_reservation"] else None
     result["departments"] = choice_rows(data, "departments", "执行科室", ("default",))
     result["devices"] = choice_rows(data, "devices", "关联设备", ("default", "ward_occupies"))
+    if "equipment_categories" in data:
+        categories = data["equipment_categories"]
+        if not isinstance(categories, list) or len(categories) > 100:
+            frappe.throw("适用设备类型须为列表，最多选择 100 项。")
+        result["equipment_categories"] = sorted({category_reference(value) for value in categories})
     result["orders"] = choice_rows(data, "orders", "关联医嘱")
     for row in result["departments"]:
         frappe.get_doc("Medical Department", row["name"]).check_permission("read")
@@ -269,10 +275,6 @@ def treatment_settings(data):
         if order.module_code != "03" or order.kind != ORDER or order.status != "Active":
             frappe.throw("请选择启用的医嘱项目。")
     return result
-
-
-def settings_name(name):
-    return "THERAPY-CONFIG-" + digest(name)
 
 
 def settings_doc(name, lock=False):
@@ -323,6 +325,8 @@ def save_therapy(value, label, enabled, name, expected_version):
         doc.check_permission("create")
         before, existing, config = {}, {}, None
     settings = treatment_settings(value["settings"]) if "settings" in value else existing
+    if "equipment_categories" in existing:
+        settings.setdefault("equipment_categories", existing["equipment_categories"])
     if not name and frappe.db.exists(THERAPY, {"therapy_type": label}):
         frappe.throw("治疗项目名称已存在。")
     settings["display_label"] = label

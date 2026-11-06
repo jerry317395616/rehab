@@ -218,6 +218,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     check_area(resources['Room'],order,lock)
     check_team(therapy_team,assignee,order,start,end,lock)
     device=resources['Equipment']
+    from rehab.project_equipment import assert_match
+    assert_match(order.therapy_type, device, lock)
     if device and device.get('area') and device.get('area')!=resources['Room'].get('area') and not device.get('portable'):
         frappe.throw('固定设备与治疗场地须属于同一区域；移动设备须由管理者明确配置。')
     if equipment:
@@ -331,8 +333,17 @@ def get_planning_options(rehab_order):
     for row in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, fields=["name", "full_name"], limit_page_length=5000):
         if "Rehab Therapist" in frappe.get_roles(row.name) and _visible_link("Patient", order.patient, row.name) and _visible_link("Company", order.company, row.name):
             users.append(row)
+    from rehab.project_equipment import allowed_categories, resource_categories
+    categories = allowed_categories(order.therapy_type)
     resources = frappe.get_list("Rehab Resource", filters={"company": order.company,
-        "department": order.clinical_department, "enabled": 1}, fields=["name", "resource_name", "resource_type"], limit_page_length=500)
+        "department": order.clinical_department, "enabled": 1}, fields=["name", "resource_name", "resource_type"],
+        limit_page_length=0 if categories else 500)
+    if categories:
+        names = [row.name for row in resources if row.resource_type == "Equipment"]
+        devices = frappe.get_all("Rehab Resource", filters={"name": ["in", names]},
+                                 fields=["name", "resource_type", "asset", "equipment_category"]) if names else []
+        types = resource_categories(devices)
+        resources = [row for row in resources if row.resource_type != "Equipment" or types.get(row.name) in categories]
     teams=frappe.get_list("Rehab Therapy Team",filters={"company":order.company,"department":order.clinical_department,"enabled":1},fields=["name","team_name"],order_by="team_name",limit_page_length=501)
     from rehab.prescription_policy import rules
     prescription=rules(order)

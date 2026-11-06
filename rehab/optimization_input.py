@@ -106,7 +106,12 @@ class InputBuilder:
             self.versions.append(dict(rehab_order=order.name,patient=order.patient,requested_count=row['count'],duration=row['duration'],
                 order_modified=str(order.modified),order_digest=order.order_digest or '',risk_digest=row['risk_digest']))
         visible=listed('Rehab Resource',{'company':self.company,'department':['in',list(departments)],'enabled':1},['name'])
-        self.resources={r.name:r for r in fetch('Rehab Resource','name,resource_name,resource_type,company,department,enabled,area,portable,asset,native_service_unit','name',[r.name for r in visible])}
+        self.resources={r.name:r for r in fetch('Rehab Resource','name,resource_name,resource_type,company,department,enabled,area,portable,asset,native_service_unit,equipment_category','name',[r.name for r in visible])}
+        from rehab.project_equipment import allowed_categories, resource_categories
+        self.project_device_types = {
+            project: allowed_categories(project) for project in {order.therapy_type for order in self.orders.values()}
+        }
+        self.device_types = resource_categories(self.resources.values())
         self.areas={r.name:r for r in listed('Rehab Treatment Area',{'company':self.company,'department':['in',list(departments)]},['name','area_name','enabled','company','department'])}
         self.shifts=listed('Rehab Staff Shift',{'company':self.company,'department':['in',list(departments)],'enabled':1,
             'starts_at':['<',self.end],'ends_at':['>',self.anchor]},['name','therapist','company','department','therapy_type','starts_at','ends_at','credential_reference','verified_by'],10000)
@@ -175,11 +180,14 @@ class InputBuilder:
 
     def resource_pool(self,row,order):
         rooms=[];equipment=[]
+        allowed = self.project_device_types[order.therapy_type]
         for value in self.resources.values():
             if value.department!=order.clinical_department:continue
             if value.area and (value.area not in self.areas or not self.areas[value.area].enabled) and (value.resource_type=='Room' or not value.portable):continue
             if value.resource_type=='Room' and (not row['rooms'] or value.name in row['rooms']):rooms.append(value)
-            if value.resource_type=='Equipment' and (not row['equipment'] or value.name in row['equipment']):equipment.append(value)
+            if (value.resource_type=='Equipment' and (not row['equipment'] or value.name in row['equipment'])
+                    and (not allowed or self.device_types.get(value.name) in allowed)):
+                equipment.append(value)
         for key,kind in (('rooms','Room'),('equipment','Equipment')):
             for name in row[key]:
                 if name not in self.resources or self.resources[name].resource_type!=kind or self.resources[name].department!=order.clinical_department:

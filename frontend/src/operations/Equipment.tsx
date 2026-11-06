@@ -323,6 +323,7 @@ export function Equipment({
               items={[
                 ['原设备', device],
                 ['设备名称', resource?.resource_name],
+                ['治疗设备类型', resource?.equipment_category],
                 ['责任科室', resource?.department],
                 ['位置', resource?.area_display],
                 ['原生资产', detail.data?.asset?.name],
@@ -592,6 +593,19 @@ export function Equipment({
             >
               设备入库
             </Button>
+            {ctx.canCreateEquipmentCategory && (
+              <Button
+                onClick={() =>
+                  open({
+                    title: '新增治疗设备类型',
+                    action: 'create_equipment_category',
+                    fields: [field('label', '设备类型名称')],
+                  })
+                }
+              >
+                新增设备类型
+              </Button>
+            )}
             <Button disabled={!device} onClick={() => setView('profile')}>
               设备档案
             </Button>
@@ -605,6 +619,31 @@ export function Equipment({
             <Button type="primary" onClick={() => setView('usage')}>
               使用记录
             </Button>
+            {ctx.section === '10/01' && ctx.canWrite && detail.data?.can_manage && (
+              <Button
+                disabled={!resource?.modified}
+                onClick={() =>
+                  open({
+                    title: '维护治疗设备类型',
+                    action: 'equipment_category',
+                    initial: { equipment_category: resource?.configured_category || '__asset__' },
+                    fields: [
+                      choice('equipment_category', '治疗设备类型', [
+                        ['__asset__', '使用关联原生资产的类别'],
+                        ...(ctx.equipmentCategories || []),
+                      ]),
+                    ],
+                    map: ({ equipment_category }) => ({
+                      device,
+                      expected_modified: resource?.modified,
+                      equipment_category: equipment_category === '__asset__' ? null : equipment_category,
+                    }),
+                  })
+                }
+              >
+                维护设备类型
+              </Button>
+            )}
             <Button disabled={!device} onClick={() => ctx.navigate('/10/03', { device })}>
               接入与权限
             </Button>

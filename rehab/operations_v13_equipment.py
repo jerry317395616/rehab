@@ -101,9 +101,37 @@ def device_queue(company, department, args, section='10/01'):
     return queue
 
 
+def update_category(args):
+    from rehab.project_equipment import category_reference, resource_categories
+    S.require(*DEVICE)
+    E.manager()
+    doc = device(args["device"], lock=True)
+    doc.check_permission("write")
+    E.check_version(doc, args["expected_modified"])
+    category = args.get("equipment_category")
+    doc.equipment_category = category_reference(category) if category is not None else None
+    doc.save()
+    return {"device": doc.name, "equipment_category": resource_categories([doc])[doc.name]}
+
+
+def create_category(args):
+    from rehab.project_equipment import TYPE
+    S.require(*DEVICE)
+    E.manager()
+    label = S.text(args.get("label"), "设备类型名称", 100)
+    doc = frappe.get_doc({"doctype": TYPE, "equipment_type_name": label})
+    doc.insert()
+    return {"equipment_category": doc.name}
+
+
 def detail(name, section):
     resource = device(name, section)
     result = W.get_context(resource.name)
+    from rehab.project_equipment import resource_categories
+    result["resource"].update(
+        configured_category=resource.get("equipment_category"),
+        equipment_category=resource_categories([resource])[resource.name],
+    )
     result['events'] = W.get_events(resource.name)
     result['lifecycle'] = list(S.rows('10/01', resource.company, resource.department, ('Intake','Retirement'),
                                       (RESOURCE, resource.name))) if S.enabled('10/01') else []

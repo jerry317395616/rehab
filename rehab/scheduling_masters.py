@@ -15,6 +15,11 @@ def validate_master(doc):
         if not _visible_link(doctype, name):
             frappe.throw("无权使用所选机构或科室。", frappe.PermissionError)
     if doc.doctype == "Rehab Resource":
+        if doc.get("equipment_category"):
+            if doc.resource_type != "Equipment":
+                frappe.throw("仅治疗设备可设置设备类型。")
+            from rehab.project_equipment import category_reference
+            category_reference(doc.equipment_category)
         if doc.get('portable') and doc.resource_type!='Equipment':
             frappe.throw('仅设备资源可设置跨区域移动。')
         if doc.get('area'):
