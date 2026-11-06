@@ -26,7 +26,9 @@ CANDIDATE=O/'admin-v11-candidate'
 PROD_SITE='rehab.myyr.top'
 QA_SITE='test_rehab_adminv11_20261106'
 SERVICES=('frappe-rehab-web','frappe-rehab-socketio','frappe-rehab-worker-short-default',
-          'frappe-rehab-worker-long','frappe-rehab-scheduler','frappe-rehab-proxy')
+          'frappe-rehab-worker-long','frappe-rehab-scheduler','frappe-rehab-proxy','frappe-rehab-video-worker')
+DISPATCH=('frappe-rehab-alert-dispatch','frappe-rehab-wecom-dispatch','frappe-rehab-wechat-dispatch')
+TIMERS=tuple(name+'.timer' for name in DISPATCH)
 USER=['/usr/sbin/runuser','-u','zyd','--','env','PATH=/home/zyd/.local/opt/node24/bin:/home/zyd/.local/bin:/usr/bin:/bin']
 ROUTES=['/rehab']+['/rehab/02/0'+str(i) for i in range(1,6)]+['/rehab/12/0'+str(i) for i in range(1,8)]+['/rehab/03/0'+str(i) for i in range(1,7)]+['/rehab/04/0'+str(i) for i in range(1,7)]+['/rehab/'+p for p in ('checkin-terminal','waiting-display','my-visit')]
 ROUTES+=['/rehab/07/0'+str(i) for i in range(1,6)]
@@ -102,7 +104,7 @@ def origin_checks(root,host,port):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--commit',required=True);parser.add_argument('--base',required=True);parser.add_argument('--bundle');parser.add_argument('--qa',action='store_true')
+    parser=argparse.ArgumentParser();parser.add_argument('--commit',required=True);parser.add_argument('--base',required=True);parser.add_argument('--bundle');parser.add_argument('--qa',action='store_true');parser.add_argument('--preflight',action='store_true')
     args=parser.parse_args();assert len(args.commit)==40 and all(c in '0123456789abcdef' for c in args.commit)
     OLD=args.base
     assert len(OLD)==40 and all(c in '0123456789abcdef' for c in OLD) and OLD!=args.commit
@@ -130,8 +132,35 @@ def main():
         assert current['db_name']=='rehab_20261022' and bool(current.get('maintenance_mode'))==(value=='on')
     def other_services():
         units=run(['systemctl','list-units','--all','--type=service','--no-legend','--plain']).splitlines()
-        names=sorted(row.split()[0] for row in units if row.split() and ('frappe' in row.split()[0] or 'child' in row.split()[0]) and row.split()[0].removesuffix('.service') not in SERVICES)
-        return {name:run(['systemctl','show',name,'--property=ActiveState,MainPID,ExecMainStartTimestampMonotonic']) for name in names}
+        names=sorted(row.split()[0] for row in units if row.split() and ('frappe' in row.split()[0] or 'child' in row.split()[0]) and row.split()[0].removesuffix('.service') not in (*SERVICES,*DISPATCH))
+        result={}
+        for name in names:
+            kind=run(['systemctl','show',name,'--property=Type','--value'])
+            # A timer's normal oneshot invocation is not a hospital server restart.
+            # Keep its identity under observation without freezing its normal clock.
+            properties='LoadState,FragmentPath,Type' if kind=='oneshot' else 'LoadState,Type,ActiveState,MainPID,ExecMainStartTimestampMonotonic'
+            result[name]=run(['systemctl','show',name,'--property='+properties])
+        return result
+    def dispatch_states():
+        for name in (*SERVICES,*DISPATCH):
+            directory=run(['systemctl','show',name,'--property=WorkingDirectory','--value'])
+            assert Path(directory).resolve()==B,'Service does not belong to the rehab bench: '+name
+        values={}
+        for name in TIMERS:
+            assert run(['systemctl','show',name,'--property=LoadState','--value'])=='loaded'
+            assert run(['systemctl','show',name,'--property=Triggers','--value'])==name.removesuffix('.timer')+'.service'
+            state=run(['systemctl','show',name,'--property=ActiveState','--value'])
+            assert state in {'active','inactive'},'Timer is transitioning; retry before maintenance: '+name
+            values[name]=state
+        return values
+    def pause_dispatch():
+        run(['systemctl','stop',*TIMERS])
+        run(['systemctl','stop',*DISPATCH])
+    def resume_dispatch(before):
+        names=[name for name,state in before.items() if state=='active']
+        if names:run(['systemctl','start',*names])
+        for name,state in before.items():
+            assert run(['systemctl','show',name,'--property=ActiveState','--value'])==state,'Original dispatch timer state was not restored'
     def switch(expected,target):
         # Atomic compare-and-swap of the Git ref; read-tree refuses dirty local
         # changes instead of force-resetting another operator's source/worktree.
@@ -162,15 +191,18 @@ def main():
     assert config['db_name']=='rehab_20261022' and not config.get('maintenance_mode') and not config.get('rehab_pro_frontend_disabled')
     exact(A,OLD)
     assert run(['systemctl','is-active',*SERVICES]).splitlines()==['active']*len(SERVICES)
-    peers=other_services()
+    peers=other_services();timers=dispatch_states()
     git(A,'fetch',bundle,'HEAD');assert git(A,'rev-parse','FETCH_HEAD')==args.commit
     git(A,'merge-base','--is-ancestor',OLD,args.commit);exact(A,OLD)
-    (backup/'release-input.json').write_text(json.dumps(dict(base=OLD,commit=args.commit,bundle_sha256=sha(bundle),peer_services=peers,restore_targets=config.get('rehab_admin_restore_targets') or []),indent=2))
+    (backup/'release-input.json').write_text(json.dumps(dict(base=OLD,commit=args.commit,bundle_sha256=sha(bundle),peer_services=peers,dispatch_timers=timers,controlled_services=list(SERVICES),restore_targets=config.get('rehab_admin_restore_targets') or []),indent=2))
+    if args.preflight:
+        os.close(lock)
+        print('V11_ADMIN_READ_ONLY_PRODUCTION_PREFLIGHT_OK '+str(backup),flush=True);return
     changed=False
     print('V11_ADMIN_PRODUCTION_PREFLIGHT_OK',flush=True)
     try:
         exact(A,OLD);exact(CANDIDATE,args.commit)
-        maintenance('on');run(['systemctl','stop',*SERVICES])
+        maintenance('on');pause_dispatch();run(['systemctl','stop',*SERVICES])
         exact(A,OLD);assert other_services()==peers,'Another hospital service changed during isolation'
         helper('snapshot',OLD)
         run(['/home/zyd/.local/bin/bench','--site',PROD_SITE,'backup','--with-files','--compress','--ignore-backup-conf','--backup-path',backup],True,timeout=3600)
@@ -190,16 +222,17 @@ def main():
         assert other_services()==peers
         run(['systemctl','start',*SERVICES]);assert run(['systemctl','is-active',*SERVICES]).splitlines()==['active']*len(SERVICES)
         maintenance('off')
+        resume_dispatch(timers)
         verification=origin_checks(A,PROD_SITE,17084)
         exact(A,args.commit);assert other_services()==peers
-        (backup/'release-verification.json').write_text(json.dumps(dict(commit=args.commit,**verification),indent=2))
+        (backup/'release-verification.json').write_text(json.dumps(dict(commit=args.commit,peer_services_unchanged=True,dispatch_timers_restored=True,**verification),indent=2))
         print('V11_ADMIN_PRODUCTION_RELEASED '+args.commit,flush=True)
     except Exception as error:
         with log.open('a',encoding='utf-8') as stream:traceback.print_exc(file=stream)
         print('V11_ADMIN_RELEASE_FAILED '+str(error),flush=True)
         try:
             try:maintenance('on')
-            finally:run(['systemctl','stop',*SERVICES])
+            finally:pause_dispatch();run(['systemctl','stop',*SERVICES])
             head=git(A,'rev-parse','HEAD')
             assert head in {OLD,args.commit},'Concurrent production HEAD detected; manual recovery required, source untouched'
             exact(A,head)
@@ -214,15 +247,17 @@ def main():
                     if head==args.commit:switch(args.commit,OLD);head=OLD
                     helper('restore-location',head);helper('sync-scheduler',head)
             else:assert head==OLD and not changed,'No metadata baseline available for activated source'
-            exact(A,head);assert other_services()==peers
+            exact(A,head)
             run(['systemctl','start',*SERVICES]);assert run(['systemctl','is-active',*SERVICES]).splitlines()==['active']*len(SERVICES)
             maintenance('off')
+            resume_dispatch(timers)
+            if other_services()!=peers:print('V11_ADMIN_PEER_CHANGE_RECORDED_OWN_SERVICE_RECOVERED',flush=True)
             print('V11_ADMIN_RECOVERY_COMPLETE_BUSINESS_HISTORY_PRESERVED',flush=True)
         except Exception as recovery:
             with log.open('a',encoding='utf-8') as stream:traceback.print_exc(file=stream)
             try:maintenance('on')
             except Exception:pass
-            try:run(['systemctl','stop',*SERVICES])
+            try:pause_dispatch();run(['systemctl','stop',*SERVICES])
             except Exception:pass
             print('V11_ADMIN_MANUAL_RECOVERY_REQUIRED '+str(recovery),flush=True)
         sys.exit(1)
