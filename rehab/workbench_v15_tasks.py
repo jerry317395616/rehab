@@ -10,12 +10,16 @@ from rehab.protocol_permissions import fields_allowed
 
 ASSESSMENT = A.TASK
 TREATMENT = T.TASK
+NURSING = 'Rehab Nursing Task'
 AF = ('patient','patient_name','company','department','assigned_to','assigned_role','assigned_by',
       'due_date','status','stage','care_setting','inpatient_record','patient_encounter',
       'submitted_at','modified','creation','docstatus','template_name_snapshot')
 TF = ('patient','patient_name','company','department','assigned_to','scheduled_by','starts_at',
       'ends_at','status','therapy_type','equipment','room','rehab_order','modified','creation')
-LIVE = {'Assigned','In Progress','Scheduled','Accepted'}
+NF = ('patient','patient_name','company','department','assigned_to','assigned_by','due_at',
+      'status','therapy_type','rehab_order','modified','creation')
+LIVE = {'Assigned','In Progress','Scheduled','Accepted','Verified','Mismatch'}
+SOURCES = {'assessment':(ASSESSMENT,AF),'treatment':(TREATMENT,TF),'nursing':(NURSING,NF)}
 
 
 def username(user):
@@ -33,6 +37,14 @@ def source(kind, name, lock=False):
         if lock:
             doc = frappe.get_doc(dt, name, for_update=True)
             if not T.task_permission(doc):
+                S.deny()
+    elif kind == 'nursing':
+        from rehab import nursing_api as N
+        dt, fields = NURSING, NF
+        doc = N.read_task(name)
+        if lock:
+            doc = frappe.get_doc(dt,name,for_update=True)
+            if not N.task_permission(doc):
                 S.deny()
     else:
         S.deny()
@@ -122,28 +134,29 @@ def device_issue(doc, at=None):
 
 def serialize(doc, verbose=False):
     assess = doc.doctype == ASSESSMENT
+    nursing = doc.doctype == NURSING
     visit = encounter(doc)
-    due = (str(doc.due_date)+' 23:59:59') if assess else str(doc.ends_at)
-    at = str(doc.due_date) if assess else str(doc.starts_at)
+    due = (str(doc.due_date)+' 23:59:59') if assess else str(doc.due_at if nursing else doc.ends_at)
+    at = str(doc.due_date) if assess else str(doc.due_at if nursing else doc.starts_at)
     try:
         overdue = doc.status in LIVE and get_datetime(due) < now_datetime()
     except (ValueError, TypeError):
         overdue = False
-    result = dict(kind='assessment' if assess else 'treatment', name=doc.name, patient=doc.patient,
+    result = dict(kind='assessment' if assess else 'nursing' if nursing else 'treatment', name=doc.name, patient=doc.patient,
                   patient_name=doc.patient_name, encounter=visit, episode=episode(doc, visit) if visit else '',
                   company=doc.company, department=doc.department, location=location(doc, visit),
                   actor=doc.assigned_to, actor_name=username(doc.assigned_to), status=doc.status, due=due,
                   at=at, version=str(doc.modified), created=str(doc.creation), overdue=overdue,
                   label=(doc.template_name_snapshot or {'Initial':'初期评估','Interim':'阶段评估','Final':'末期评估'}.get(doc.stage,'康复评估'))
-                        if assess else doc.therapy_type,
-                  issue=device_issue(doc), route='/03/01' if assess else '/04/03',
+                        if assess else ('护理核验 · ' if nursing else '')+doc.therapy_type,
+                  issue=device_issue(doc), route='/03/01' if assess else '/04/05' if nursing else '/04/03',
                   care='Inpatient' if visit.startswith('ip:') else 'Outpatient' if visit.startswith('pe:') else '')
     if verbose:
         result['can_start'] = doc.assigned_to == frappe.session.user and doc.status in LIVE and (
             not assess or doc.assigned_role in S.roles())
         result['can_transfer'] = assess and doc.status in ACTIVE_STATES and can_assign(doc)
         result['history'] = [dict(at=str(doc.creation), label='原业务建立',
-                                  actor=username(doc.assigned_by if assess else doc.scheduled_by))]
+                                  actor=username(doc.assigned_by if assess or nursing else doc.scheduled_by))]
         for r in reversed(S.rows('assessment_transfer', {'source':doc.name}, limit=100)) if assess else ():
             if frappe.session.user not in (r.principal, S.body(r)['from'], S.body(r)['sender']) and not A._can_assign():
                 continue
@@ -173,13 +186,13 @@ def verify(doc, user, bedside=False):
             frappe.throw('原任务尚未关联当前康复疗程，请先核对疗程。')
     else:
         from rehab.treatment_hold_api import assert_allowed
-        assert_allowed(order_for(doc), user, doc.name, lock=False)
+        assert_allowed(order_for(doc), user, doc.get('treatment_task') or doc.name, lock=False)
         if device_issue(doc):
             frappe.throw('设备停机，未开始预约须先改约。')
 
 
 def list_native(kind, filters):
-    dt, fields = (ASSESSMENT, AF) if kind == 'assessment' else (TREATMENT, TF)
+    dt, fields = SOURCES[kind]
     rows = S.visible_rows(dt, filters, fields)
     result = []
     for row in rows:
@@ -198,7 +211,9 @@ def mine(day, role):
         S.deny('当前岗位未授权。')
     if role == 'Rehab Therapist':
         kinds = ['assessment','treatment']
-    elif role in ('Rehab Physician','Rehab Nurse'):
+    elif role == 'Rehab Nurse':
+        kinds = ['assessment','nursing']
+    elif role == 'Rehab Physician':
         kinds = ['assessment']
     else:
         kinds = []
@@ -207,6 +222,8 @@ def mine(day, role):
         filters = dict(assigned_to=user, status=['!=','Cancelled'])
         if kind == 'assessment':
             filters.update(assigned_role=role, due_date=['<=',day])
+        elif kind == 'nursing':
+            filters.update(due_at=['<',str(getdate(day)+timedelta(days=1))+' 00:00:00'])
         else:
             filters.update(starts_at=['<',str(getdate(day)+timedelta(days=1))+' 00:00:00'])
         values = S.checked(list_native, kind, filters)
@@ -215,6 +232,27 @@ def mine(day, role):
         else:
             rows += values
     return rows, unavailable
+
+
+def treatment_handoffs(company, department):
+    from rehab.transfer_api import inbox
+    result = []
+    for row in (inbox().get('rows') or []):
+        doc = S.checked(source,'treatment',row['source_task'])
+        # The pending receiver's task may only be visible through the native
+        # handoff read scope. Show the validated handoff link without a raw task.
+        if not doc:
+            from rehab.transfer_api import read
+            native = S.checked(read,row['name'])
+            doc = native[2] if native else None
+        if not doc or not S.scope(doc.company,doc.department,applicable=TREATMENT):
+            continue
+        if (company and doc.company!=company) or (department and doc.department!=department):
+            continue
+        result.append(dict(name=row['name'],task=doc.name,label=doc.therapy_type,receiver=row['receiver_name'],
+                           patient=doc.patient,encounter=row['encounter_key'],episode=row['episode'],
+                           state=row['handoff_status']))
+    return result
 
 
 def pending(doc):

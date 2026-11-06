@@ -282,6 +282,7 @@ has_permission['Rehab Assessment Report Event']='rehab.insurance_sources.no_gene
 permission_query_conditions['Rehab Patient Message Receipt']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Patient Message Receipt']='rehab.insurance_sources.no_generic_permission'
 permission_query_conditions['Rehab Alert Provider Receipt']='rehab.insurance_sources.no_generic_query'
+permission_query_conditions['Rehab Workbench Entry']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Alert Provider Receipt']='rehab.insurance_sources.no_generic_permission'
 for _limit_type in ('Rehab Scheduling Limit','Rehab Scheduling Limit Event'):
     permission_query_conditions[_limit_type]='rehab.insurance_sources.no_generic_query'

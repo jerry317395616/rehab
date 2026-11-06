@@ -7,7 +7,7 @@ from frappe.utils import get_datetime, now_datetime
 from rehab import workbench_v15_store as S, workbench_v15_tasks as T
 from rehab.alert_rules import SOURCES
 
-SOURCE_KIND = {T.ASSESSMENT:'assessment', T.TREATMENT:'treatment'}
+SOURCE_KIND = {T.ASSESSMENT:'assessment', T.TREATMENT:'treatment', T.NURSING:'nursing'}
 
 
 def event(event_name, recipient, kind, source, company, department, label, actor=None, transfer=None):
@@ -24,15 +24,15 @@ def event(event_name, recipient, kind, source, company, department, label, actor
 
 
 def nudge(task):
+    kind = SOURCE_KIND[task.doctype]
     recent = S.rows('message', {'source':task.name,'principal':task.assigned_to,
                               'creation':['>=', now_datetime()-timedelta(minutes=5)]},limit=100)
     for row in recent:
         data = S.body(row)
-        if data.get('label') == '任务催办' and data.get('kind') == ('assessment' if task.doctype == T.ASSESSMENT else 'treatment'):
+        if data.get('label') == '任务催办' and data.get('kind') == kind:
             return dict(name=row.name, merged=True)
-    label = 'assessment' if task.doctype == T.ASSESSMENT else 'treatment'
     key = S.key('nudge',task.doctype,task.name,task.assigned_to,str(now_datetime()))
-    row = event(key,task.assigned_to,label,task.name,task.company,task.department,'任务催办',frappe.session.user)
+    row = event(key,task.assigned_to,kind,task.name,task.company,task.department,'任务催办',frappe.session.user)
     return dict(name=row.name, merged=False)
 
 
@@ -178,14 +178,22 @@ def external(name, operator=True, lock=False):
     if not S.scope(row.company,department,applicable='Rehab Alert Delivery'):
         S.deny()
     receipt = {}
-    if row.channel == 'WeChat Service Account' and frappe.db.table_exists('Rehab Alert Provider Receipt'):
-        from rehab.wechat_receipts import _projection
-        receipt = _projection(row) or {}
+    if row.channel == 'WeChat Service Account' and row.status=='Accepted' and frappe.db.table_exists('Rehab Alert Provider Receipt'):
+        from rehab import wechat_receipts as W, wechat_receipt_rules as R
+        if W._linked(row):
+            reports = W._rows(row)
+            try:
+                W._verify_rows(reports,row)
+                receipt = R.summarize(reports[:200],len(reports)>200)
+            except (ValueError,KeyError):
+                receipt = {'status':'Conflict'}
     status = row.status
     if receipt.get('status') == 'Delivered':
         status = 'Delivered'
     elif receipt.get('status') in ('Rejected','Failed'):
         status = 'Failed'
+    elif receipt.get('status') in ('Conflict','Unknown'):
+        status = 'Unknown'
     binding = frappe.get_doc('Rehab Alert Delivery Binding',row.binding)
     from rehab.alert_delivery_api import binding_current
     binding_ok = (binding.recipient,binding.company,binding.channel)==(row.recipient,row.company,row.channel) and binding_current(binding)

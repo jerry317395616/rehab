@@ -28,7 +28,8 @@ def options(menu):
     S.require(menu)
     return dict(roles=[dict(value=r,label=label) for r,label in ROLE_NAMES.items() if r in S.roles()],
                 companies=S.choices('Company'), departments=S.choices('Medical Department'),
-                now=str(now_datetime()), timezone=get_system_timezone(), message_ops=S.authorized(S.OPS))
+                now=str(now_datetime()), timezone=get_system_timezone(), message_ops=S.authorized(S.OPS),
+                manage_channels=frappe.session.user!='Administrator' and 'Rehab Manager' in S.roles())
 
 
 def layout_name(role):
@@ -74,7 +75,8 @@ def personal(role, day, company='', department=''):
     recent = S.checked(M.inbox,day) if '03' in S.menus() else []
     visible_names = {r['name'] for r in rows}
     recent = [r for r in recent or [] if r['task'] and r['task']['name'] in visible_names]
-    return dict(rows=today,unfinished=unfinished,patients=list(assigned.values()), transfers=pending,
+    native_handoffs = T.treatment_handoffs(company,department) if role in ('Rehab Therapist','Rehab Manager','Rehab Physician') else []
+    return dict(rows=today,unfinished=unfinished,patients=list(assigned.values()), transfers=pending, handoffs=native_handoffs,
                 reminders=recent,unavailable=unavailable, layout=S.body(layout) if layout else default_layout(),
                 layout_version=str(layout.modified) if layout else '')
 

@@ -36,7 +36,7 @@ def enabled():
 
 
 def menus():
-    if not enabled() or not staff():
+    if not enabled() or not staff(frappe.session.user):
         return []
     r = roles()
     return [key for key, accepted in (('01', PERSONAL), ('02', DEPARTMENT), ('03', PERSONAL | DEPARTMENT | {OPS}))
@@ -49,7 +49,7 @@ def require(menu):
 
 
 def authorized(role):
-    return staff() and frappe.session.user != 'Administrator' and role in roles()
+    return staff(frappe.session.user) and frappe.session.user != 'Administrator' and role in roles()
 
 
 def in_scope(user, dt, value, applicable=None):

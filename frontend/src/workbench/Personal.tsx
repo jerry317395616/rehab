@@ -84,6 +84,7 @@ export function Personal({ user, options }: { user:string;options:Row }) {
   const patients:Row[]=data.data?.patients||[];
   const reminders:Row[]=data.data?.reminders||[];
   const transfers:Row[]=data.data?.transfers||[];
+  const handoffs:Row[]=data.data?.handoffs||[];
   const filtered=[...(view==='unfinished'?unfinished:view==='patients'?patients:view==='reminders'?reminders:rows)]
     .filter(r=>searchMatch(r,search))
     .filter(r=>tab==='all'||(tab==='pending'?LIVE.includes(r.status):tab==='done'?r.status==='Completed':
@@ -170,7 +171,7 @@ export function Personal({ user, options }: { user:string;options:Row }) {
   const metrics=<Cards items={[
     {title:'今日评估',value:rows.filter(r=>r.kind==='assessment').length,note:'按评估任务到期日',onClick:()=>move('today',{tab:'assessment'})},
     {title:'今日治疗',value:rows.filter(r=>r.kind==='treatment').length,note:'按原治疗预约',onClick:()=>move('today',{tab:'treatment'})},
-    {title:'协作任务',value:transfers.length,note:'等待转交接收'},
+    {title:'协作任务',value:transfers.length+handoffs.length,note:'评估转交与治疗交接'},
     {title:'历史未完成',value:unfinished.length,note:`逾期 ${unfinished.filter(r=>r.overdue).length} 项`,onClick:()=>move('unfinished')},
   ]}/>;
   const taskCols:Parameters<typeof Grid>[0]['columns']=[
@@ -188,7 +189,7 @@ export function Personal({ user, options }: { user:string;options:Row }) {
   </>;
   const todayPanels:Record<string,any>={
     tasks:<Panel title="今日责任任务" extra={<TagCount n={rows.length}/>}>
-      {tabs([['all',`全部 ${rows.length}`],['assessment','评估'],['treatment','治疗'],['pending','待办理'],['done','已完成']])}{taskGrid}</Panel>,
+      {tabs([['all',`全部 ${rows.length}`],['assessment','评估'],['treatment','治疗'],...(role==='Rehab Nurse'?[['nursing','护理'] as [string,string]]:[]),['pending','待办理'],['done','已完成']])}{taskGrid}</Panel>,
     unfinished:<Panel title="未完成事项" extra={<Button type="link" onClick={()=>move('unfinished')}>查看详情</Button>}>
       {unfinished.length ? <Facts values={unfinished.slice(0,3).map(r=>[r.label,<Button key={r.name} type="link" onClick={()=>open(r)}>{shortDate(r.due)} · {labels[r.status]}</Button>])}/> : <Typography.Text type="secondary">暂无历史未完成事项</Typography.Text>}
     </Panel>,
@@ -230,7 +231,10 @@ export function Personal({ user, options }: { user:string;options:Row }) {
         {(data.data?.layout?.cards||defaults.cards).filter((x:string)=>!(data.data?.layout?.hidden||defaults.hidden).includes(x)).map((x:string)=><div key={x}>{todayPanels[x]}</div>)}
       </div><div className="v15-stack">
         <Panel title="今日协作动态" extra={<Button type="link" onClick={()=>move('reminders')}>近期提醒</Button>}>
-          {transfers.length?<Timeline items={transfers.map(r=>({children:<Button type="link" onClick={()=>move('waiting',{transfer:r.name})}>{r.task.label} · {r.receiver}待接收</Button>}))}/>:
+          {transfers.length+handoffs.length?<Timeline items={[
+            ...transfers.map(r=>({children:<Button type="link" onClick={()=>move('waiting',{transfer:r.name})}>{r.task.label} · {r.receiver}待接收</Button>})),
+            ...handoffs.map(r=>({children:<Button type="link" onClick={()=>nav.go('/04/04',{task:r.task,transfer:r.name,p:r.patient,enc:r.encounter,ep:r.episode})}>{r.label} · {r.receiver} · <State value={r.state}/></Button>})),
+          ]}/>:
             <Typography.Text type="secondary">暂无等待接收的转交</Typography.Text>}
         </Panel>
         <Panel title="快捷办理"><Space wrap><Button onClick={()=>move('patients')}>我的患者</Button><Button onClick={()=>move('unfinished')}>未完成事项</Button>

@@ -52,7 +52,10 @@ export function Messages({user,options}:{user:string;options:Row}) {
   const sent=receipt||(channel?.retry||[]).at(-1);
   const move=(v:string, extra:Row={})=>nav.set({view:v,...extra});
   const back=()=>move('inbox',{sender:'',msg:''});
-  const open=(r:Row)=>move('detail',{msg:r.name,sender:''});
+  const open=(r:Row)=>{
+    move('detail',{msg:r.name,sender:''});
+    if(!r.read_at&&!writer.pending)writer.perform('read',{ids:[r.name],confirmed:true},refresh);
+  };
   const actions=(r:Row)=>{
     if(r.assessment_transfer){nav.go('/01/01',{view:'waiting',transfer:r.assessment_transfer});return;}
     if(r.transfer){nav.go('/04/04',{transfer:r.transfer,task:r.source,p:r.patient,enc:r.task?.encounter,ep:r.task?.episode});return;}
@@ -98,11 +101,12 @@ export function Messages({user,options}:{user:string;options:Row}) {
       <Button disabled={!options.message_ops} onClick={()=>move('failures',{attempt:''})}>失败队列</Button></>:
       ['detail','trace'].includes(view)?<><Button type="primary" disabled={!hasTarget} onClick={()=>detailValue&&actions(detailValue)}>
         {detailValue?.assessment_transfer||detailValue?.transfer?'查看交接':detailValue?.task?.kind==='assessment'?'处理评估':'处理原任务'}</Button>
-        <Button disabled={detailValue?.task?.kind!=='assessment'||!detailValue?.task} onClick={()=>detailValue?.task&&nav.go('/01/01',{view:'detail',task:detailValue.task.name,kind:'assessment'})}>责任任务</Button>
+        <Button disabled={detailValue?.task?.kind!=='assessment'||!detailValue?.task} onClick={()=>detailValue?.task&&nav.go('/01/01',{view:'detail',task:detailValue.task.name,kind:'assessment'})}>转交任务</Button>
         <Button onClick={back}>返回消息</Button></>:
       view==='records'?<><Button type="primary" disabled={!process} onClick={()=>process&&open(process)}>回到详情</Button><Button onClick={back}>返回收件箱</Button></>:
       view==='failures'?<><Button type="primary" disabled={!currentAttempt} onClick={()=>currentAttempt&&move('channel',{attempt:currentAttempt.name})}>核验回执</Button>
         <Button disabled={!currentAttempt?.can_retry} onClick={()=>currentAttempt&&move('channel',{attempt:currentAttempt.name})}>补发确认</Button>
+        <Button disabled={!options.manage_channels} onClick={()=>nav.go('/desk/rehab-alerts/delivery')}>处理账号</Button>
         <Button onClick={back}>返回收件箱</Button></>:
       view==='channel'?<><Button type="primary" disabled={!channel?.can_retry||!confirmed||!reason.trim()||!!writer.pending||!!sent}
         loading={writer.busy} onClick={retry}>确认补发</Button>
