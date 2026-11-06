@@ -26,6 +26,7 @@ DEFINITIONS = [
     dict(metric='已入账净额', unit='原回执币种', source='HIS 最终费用与冲正回执', rule='按入账业务日和币种统计，不计待回执'),
 ]
 REPORTS = {'patient': '患者与疗程报表', 'equipment': '设备利用率报表', 'finance': '费用日报', 'performance': '工作量报表'}
+REPORT_COLUMNS = ('patients', 'encounters', 'executions')
 
 
 def period(data, maximum=366):
@@ -138,6 +139,7 @@ def billing_v11_provider_status():
 
 def summarize(runs):
     by_day, by_project, by_actor, by_device, by_department = (Counter() for _ in range(5))
+    settings = Counter()
     for run in runs:
         by_day[run['end'][:10]] += 1
         by_project[run['project']] += 1
@@ -145,9 +147,10 @@ def summarize(runs):
         if run['device']:
             by_device[run['device']] += 1
         by_department[run['department']] += 1
+        settings['住院' if run['encounter'].startswith('ip:') else '门诊'] += 1
     return dict(patients=len({r['patient'] for r in runs}), encounters=len({(r['patient'], r['encounter']) for r in runs}),
                 executions=len(runs), days=dict(sorted(by_day.items())), projects=dict(by_project),
-                people=dict(by_actor), devices=dict(by_device), departments=dict(by_department))
+                people=dict(by_actor), devices=dict(by_device), departments=dict(by_department), settings=dict(settings))
 
 
 def certified_finance(company, department, args, start, end):
@@ -200,8 +203,15 @@ def overview(company, department, args):
     start, end = period(args, 62)
     runs = actual(company, department, start, end)
     metrics = summarize(runs)
+    dates = [(getdate(end)-timedelta(days=day)).isoformat() for day in range(6,-1,-1)]
+    history = actual(company, department, dates[0], (getdate(start)-timedelta(days=1)).isoformat()) if dates[0] < start else []
+    daily = summarize([*history, *runs])['days']
+    finance = None
+    if billing_v11_provider_status() == 'Ready':
+        finance = charges(company,department,start,end)
     return dict(start=start, end=end, metrics=metrics, cutoff=str(now_datetime()), refreshed_at=str(now_datetime()),
-                definitions=DEFINITIONS, source_digest=digest(runs), source_count=len(runs))
+                definitions=DEFINITIONS, source_digest=digest(runs), source_count=len(runs), finance=finance,
+                trend={day:daily.get(day,0) for day in dates})
 
 
 def drill(company, department, args):
@@ -438,6 +448,10 @@ def report(company, department, args):
     if group not in ('day', 'department', 'project', 'device'):
         frappe.throw('请选择受支持的报表分组。')
     params = dict(category=category, start=start, end=end, group=group)
+    columns = args.get('columns') or list(REPORT_COLUMNS)
+    if not isinstance(columns,list) or any(x not in REPORT_COLUMNS for x in columns) or len(set(columns))!=len(columns):
+        frappe.throw('报表字段选择超出受支持的授权列。')
+    params['columns'] = columns
     if category == 'finance' and args.get('reconciliation'):
         params['reconciliation'] = S.text(args['reconciliation'], '原对账报告', 140)
     source = args.get('snapshot')

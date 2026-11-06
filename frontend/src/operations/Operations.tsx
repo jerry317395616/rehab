@@ -22,6 +22,23 @@ function Breakdown({ title, values }: { title: string; values?: Record<string, n
   </div>) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="本时段暂无统计明细" />}</Card>;
 }
 
+function Trend({ values = {} }: { values?: Record<string,number> }) {
+  const days=Object.entries(values);
+  const max=Math.max(1,...days.map(([,count])=>count));
+  const points=days.map(([date,count],index)=>({date,count,x:44+index*520/Math.max(1,days.length-1),y:132-100*count/max}));
+  return <Card title="近 7 日完成治疗" size="small">
+    <svg className="v13-trend" viewBox="0 0 610 170" role="img" aria-label="近七日有效治疗次数">
+      <path d="M36 28V132H580 M36 80H580" fill="none" stroke="#e2eaf4" />
+      <polyline points={points.map(p=>`${p.x},${p.y}`).join(' ')} stroke="#2878c6" fill="none" strokeWidth="2"/>
+      {points.map(p=><g key={p.date}><title>{p.date} · {p.count} 次</title>
+        <circle cx={p.x} cy={p.y} r="3" fill="#2878c6"/>
+        <text x={p.x} y={p.y-8} textAnchor="middle" fill="#34536d" fontSize="11">{p.count}</text>
+        <text x={p.x} y="151" textAnchor="middle" fill="#5a7184" fontSize="11">{p.date.slice(5)}</text>
+      </g>)}
+    </svg>
+  </Card>;
+}
+
 export function Analytics({ ctx }: { ctx: Context }) {
   const [view, setView] = useState('real');
   const [selected, select] = useState<Row>();
@@ -42,6 +59,8 @@ export function Analytics({ ctx }: { ctx: Context }) {
   const metrics = view === 'snapshot' || view === 'finance' ? frozen.data?.content?.metrics : overview.data?.metrics;
   const snapshot = frozen.data?.content;
   const finance = snapshot?.finance;
+  const currentFinance=overview.data?.finance;
+  const currency=currentFinance?.available&&currentFinance.totals?.length===1 ? currentFinance.totals[0] : undefined;
   const pane = (name: string, item?: Row) => { setView(name); select(undefined); if (item) setActive(item); };
   const interval = Math.max(10, Number(snapshot?.seconds) || 30);
   useEffect(() => {
@@ -67,18 +86,18 @@ export function Analytics({ ctx }: { ctx: Context }) {
     {(view==='real' || view==='screen') && <Loading busy={overview.busy} error={overview.error} retry={overview.reload}>
       {view==='screen' && <Alert type="info" title={`主任轮播 · ${['实时运营','治疗趋势','设备使用'][screen]} · 每 ${interval} 秒`} />}
       {view==='real' || screen===0 ? <Cards items={[
-        {label:'今日患者',value:metrics?.patients,unit:'人'}, {label:'实际就诊',value:metrics?.encounters,unit:'人次'},
-        {label:'完成治疗',value:metrics?.executions,unit:'次'}]} /> : null}
+        {label:'当前患者',value:metrics?.patients,unit:'人'}, {label:'完成治疗',value:metrics?.executions,unit:'次'},
+        {label:'已入账净额',value:currency?.net,unit:currency?.currency}]} /> : null}
       <div className="v13-two">
-        <Breakdown title={view==='screen' && screen===2 ? '设备实际使用次数' : '完成治疗趋势'}
-          values={view==='screen' && screen===2 ? metrics?.devices : metrics?.days} />
-        <Breakdown title="完成治疗项目分布" values={metrics?.projects} />
+        {view==='screen' && screen===2?<Breakdown title="设备实际使用次数" values={metrics?.devices}/>:<Trend values={overview.data?.trend}/>}
+        <Breakdown title="完成治疗分布" values={metrics?.settings} />
       </div>
       <div className="v13-two">
-        <Grid title="业务分布" rows={toRows(metrics?.departments)} columns={[[ '科室','name'],['有效执行（次）','count']]} />
+        <Grid title="业务分布" rows={toRows(metrics?.settings)} columns={[[ '业务类型','name'],['有效执行（次）','count']]} />
         <Facts title="实时指标来源与授权范围" items={[
           ['业务截止',overview.data?.cutoff],['刷新时间',overview.data?.refreshed_at],['执行集合',overview.data?.source_count],
-          ['指标范围',ctx.department || '当前授权科室'],['执行来源','原实际结束执行']]} />
+          ['指标范围',ctx.department || '当前授权科室'],['实际就诊（人次）',metrics?.encounters],
+          ['收入来源',currentFinance?.reason || (currency?'原 HIS 回执':'待核验或按多币种分别查看')]]} />
       </div>
     </Loading>}
     {view==='drill' && <Loading busy={details.busy} error={details.error} retry={details.reload}>
@@ -87,9 +106,11 @@ export function Analytics({ ctx }: { ctx: Context }) {
     </Loading>}
     {view==='device' && <Loading busy={efficiency.busy} error={efficiency.error} retry={efficiency.reload}>
       <Breakdown title="本期设备实际使用次数" values={overview.data?.metrics?.devices} />
-      <Grid title="设备运行明细" rows={toRows(overview.data?.metrics?.devices)} columns={[[ '设备','name'],['实际使用（次）','count']]}
+      <Grid title="设备运行明细" rows={efficiency.data?.rows?.filter((r:Row)=>r.dimensions?.equipment)
+        .map((r:Row)=>({...r,name:r.dimensions.equipment}))} columns={[[ '设备','name'],['实际使用（次）','completed'],
+          ['实际使用（分钟）','actual_minutes'],['预约占用（分钟）','planned_minutes']]}
         selected={selected?.name} onSelect={select} />
-      <Typography.Text type="secondary">设备在线、可安排和实际使用分别核对。已授权的设备运行口径引用院内运营核算。</Typography.Text>
+      <Typography.Text type="secondary">{efficiency.data?.basis}</Typography.Text>
     </Loading>}
     {view==='snapshot' && <>
       <RecordList ctx={ctx} records={{rows:records.data?.rows?.filter((r:Row)=>r.kind==='Snapshot')}}
@@ -269,9 +290,10 @@ export function Reports({ ctx, initialCategory }: { ctx: Context; initialCategor
   const create=(prior?:Row)=>setSheet({title:prior?'来源补齐复核与原参数重试':'报表参数与字段选择',action:'report',
     fields:prior?[confirmed('已补齐来源，沿用原参数重试')]:[choice('category','报表目录',categories),...spanFields,
       choice('group','分组维度',[['day','日期'],['department','科室'],['project','项目'],['device','设备']]),
+      {name:'columns',label:'授权输出列',kind:'multi',choices:[['patients','独立患者'],['encounters','实际就诊'],['executions','有效治疗']]},
       field('snapshot','已封存来源快照编号','text',true),field('reconciliation','费用报表原对账报告','text',true),
       confirmed('已核对报表范围及授权字段')],
-    initial:{...span(ctx),category,group:'day'}, map:v=>prior?{...prior.content.parameters,original:prior.name}:v,
+    initial:{...span(ctx),category,group:'day',columns:['patients','encounters','executions']}, map:v=>prior?{...prior.content.parameters,original:prior.name}:v,
     done:r=>{select(r);setView('detail');}
   });
   return <>

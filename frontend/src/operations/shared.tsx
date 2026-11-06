@@ -1,6 +1,6 @@
 import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, InputNumber, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { api, ApiError, newRequestID } from '../services/api';
 import { useClinical } from '../patient/shared';
 import type { Row } from '../services/types';
@@ -9,6 +9,7 @@ export { Loading, useRemote } from '../patient/shared';
 export type { Row } from '../services/types';
 export const V13 = <T = Row>(method: string, args: Row, write = false) =>
   api<T>(`operations_v13_api.${method}`, args, write);
+export const OperationsHeading = createContext<((title: string) => void) | undefined>(undefined);
 
 export type Context = {
   section: string;
@@ -35,6 +36,7 @@ const states: Record<string, string> = {
   Repairing: '维修中', 'Awaiting Verification': '待恢复验证', Closed: '已关闭', Passed: '合格',
   Isolated: '已隔离', Linked: '已关联', Received: '已接收', Collecting: '采集中', Ended: '已结束',
   Superseded: '历史版本', Accepted: '已验收', Ready: '可输出',
+  Partial: '部分成功',
 };
 
 export function Status({ value }: { value: string }) {
@@ -45,7 +47,11 @@ export function Status({ value }: { value: string }) {
 }
 
 export function Head({ title, detail }: { title?: string; detail?: string }) {
-  return <div className="v13-title"><Typography.Title level={4}>{title}</Typography.Title>
+  const reportHeading = useContext(OperationsHeading);
+  useEffect(() => {
+    if (title) reportHeading?.(title);
+  }, [reportHeading,title]);
+  return <div className="v13-title">{!reportHeading && <Typography.Title level={4}>{title}</Typography.Title>}
     {detail && <Typography.Text type="secondary">{detail}</Typography.Text>}</div>;
 }
 
@@ -96,7 +102,7 @@ export function RecordList({ ctx, records, title, onSelect, selected }: {
 export type Field = {
   name: string;
   label: string;
-  kind?: 'text' | 'note' | 'date' | 'time' | 'number' | 'select' | 'check' | 'list';
+  kind?: 'text' | 'note' | 'date' | 'time' | 'number' | 'select' | 'multi' | 'check' | 'list';
   choices?: (string | [string,string])[];
   fields?: Field[];
   optional?: boolean;
@@ -135,7 +141,7 @@ function FieldInput({ item, name }: { item: Field; name: string | (string|number
   return <Form.Item name={name} label={item.kind === 'check' ? undefined : item.label} rules={rules}
     valuePropName={item.kind === 'check' ? 'checked' : 'value'}>
     {item.kind === 'check' ? <Checkbox>{item.label}</Checkbox> :
-      item.kind === 'select' ? <Select options={item.choices?.map(x => Array.isArray(x) ?
+      item.kind === 'select' || item.kind === 'multi' ? <Select mode={item.kind==='multi'?'multiple':undefined} options={item.choices?.map(x => Array.isArray(x) ?
         { value:x[0], label:x[1] } : { value:x, label:x })} /> :
       item.kind === 'number' ? <InputNumber precision={0} min={0} /> :
       item.kind === 'note' ? <Input.TextArea rows={3} maxLength={2000} /> :

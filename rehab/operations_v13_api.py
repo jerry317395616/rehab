@@ -185,8 +185,9 @@ def register_acceptance(company, department, args):
     for name in references:
         revision = discipline.get_revision(name)
         work = discipline.get_work(revision['revision']['work'])['work']
-        if work['project'] != args['project'] or revision['revision']['status'] != 'Approved' or not revision['source_current']:
-            frappe.throw('成果必须属于本项目并且原依据仍有效。')
+        if (work['project'] != args['project'] or revision['revision']['status'] != 'Approved' or
+                not revision['source_current'] or not revision['content']['performed_on']):
+            frappe.throw('须选用本项目有实际完成日期的已审核成果，原依据仍须有效。')
         confirmed.append(dict(work=work['name'], title=work['title'], kind=work['kind'],
                               revision=name, performed_on=revision['content']['performed_on']))
     reviewer = S.reviewer(args.get('reviewer'), '09/04', company, department, 'Rehab Manager', 'Rehab Discipline Operator')
@@ -261,8 +262,9 @@ def download(name):
     if data['source_digest'] != source.content_digest:
         frappe.throw('报表版本摘要已变化，须重新申请。')
     content = M.authorized_content(source)
+    selected = content.get('parameters',{}).get('columns') or M.REPORT_COLUMNS
     cells = [[item['metric'], item['unit'], str(content.get('metrics', {}).get(key, '—'))]
-             for item, key in zip(M.DEFINITIONS, ('patients','encounters','executions'))]
+             for item, key in zip(M.DEFINITIONS, M.REPORT_COLUMNS) if key in selected]
     finance = content.get('finance') or {}
     for item in finance.get('totals', []):
         cells.append(['已入账净额', item['currency'], item['net']])
@@ -323,6 +325,7 @@ COMMANDS = {
         'publish': lambda c,d,a: D.publish(a), 'bind': lambda c,d,a: D.bind(a), 'end': lambda c,d,a: D.end(a),
         'link': lambda c,d,a: D.link_report(a), 'isolate': lambda c,d,a: D.isolate(a),
         'control': lambda c,d,a: D.control_request(a), 'review_control': lambda c,d,a: D.control_review(a),
+        'replay_offline': lambda c,d,a: D.replay_offline(a), 'review_isolation': lambda c,d,a: D.review_isolation(a),
     },
 }
 

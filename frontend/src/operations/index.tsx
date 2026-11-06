@@ -20,7 +20,7 @@ export function OperationsModule({ section }: { section: string }) {
   const [search, setSearch] = useState('');
   const [start, setStart] = useState(input.get('start') || '');
   const [end, setEnd] = useState(input.get('end') || '');
-  const [filter, apply] = useState({start:'',end:'',search:''});
+  const [filter, apply] = useState({start:input.get('start')||'',end:input.get('end')||'',search:''});
   const now = options.data?.now || '';
   const today = now.slice(0,10);
   const monthStart = today.slice(0,8) + '01';
@@ -33,7 +33,7 @@ export function OperationsModule({ section }: { section: string }) {
   }, [companies,departments,company,department]);
   const scope = { section, company, department };
   const ctx: Context = {
-    ...scope, scope, now, start:filter.start || start || defaultStart, end:filter.end || end || today,
+    ...scope, scope, now, start:filter.start || defaultStart, end:filter.end || today,
     search:filter.search, refresh, user:options.data?.user, canWrite:options.data?.write,
     deviceIdentityReady:options.data?.device_identity_ready,devicePacketsReady:options.data?.device_packets_ready,
     reload:()=>setRefresh(v=>v+1),
@@ -48,7 +48,7 @@ export function OperationsModule({ section }: { section: string }) {
   const choices = (v: string[]) => v.map(value=>({value,label:value}));
   return <div className="v13-workspace">
     <Loading busy={options.busy} error={options.error} retry={options.reload}>
-      <div className="v13-filter">
+      <div className="v13-filter v13-global-filter">
         <Input aria-label="查询关键词" value={search} onChange={e=>setSearch(e.target.value)} placeholder="搜索名称 / 原记录编号" allowClear />
         <Select showSearch aria-label="业务机构" placeholder="选择业务机构" value={company||undefined}
           options={choices(companies)} disabled={clinic.dirty} onChange={v=>{setCompany(v);setDepartment('');}} />
@@ -61,7 +61,7 @@ export function OperationsModule({ section }: { section: string }) {
         <Button type="primary" disabled={!company||clinic.dirty} onClick={()=>{apply({start:start||defaultStart,end:end||today,search});ctx.reload();}}>查询</Button>
         <Button disabled={clinic.dirty} onClick={()=>{setStart('');setEnd('');setSearch('');apply({start:'',end:'',search:''});ctx.reload();}}>重置</Button>
       </div>
-      {company && today && <section key={section+':'+company+':'+department}>
+      {company && today && <section className="v13-view" key={section+':'+company+':'+department}>
         {section==='09/01' && <Analytics ctx={ctx} />}
         {section==='09/02' && <Workload ctx={ctx} />}
         {section==='09/03' && <Reports ctx={ctx} initialCategory={input.get('category')||undefined} />}

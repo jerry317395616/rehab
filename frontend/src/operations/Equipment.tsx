@@ -16,6 +16,7 @@ const titles:Record<string,string> = {
   inspection:'巡检结果已提交', connection:'设备接入与会话总览', protocol:'协议字段映射与单位验证',
   collection:'设备会话采集监测', packet:'设备训练报告与临床关联核对', isolation:'补传结果与异常数据隔离',
   control:'设备控制能力授权与验证', verification:'接入验证与版本生效记录',
+  offline:'离线缓存与补传队列',
 };
 
 export function Equipment({ ctx, initialDevice, initialView }: { ctx: Context; initialDevice: string; initialView: string }) {
@@ -52,11 +53,11 @@ export function Equipment({ ctx, initialDevice, initialView }: { ctx: Context; i
     select(row);
     if(row.source_name)setDevice(row.source_name);
     setView(({WorkOrder:'repair',Protocol:'protocol',Collection:'collection',Packet:row.status==='Isolated'?'isolation':'packet',
-      Isolation:'isolation',Control:'control',Verification:'verification'} as Record<string,string>)[row.kind]||'profile');
+      Isolation:'isolation',OfflineBatch:row.status==='Queued'?'offline':'isolation',Control:'control',Verification:'verification'} as Record<string,string>)[row.kind]||'profile');
   };
   const status = (r:Row) => <Status value={r.asset_state} />;
   const choose = records.data?.rows?.filter((r:Row)=>tab==='all'||(tab==='collect'&&r.kind==='Collection')||
-    (tab==='packets'&&['Packet','Isolation'].includes(r.kind))||(tab==='protocols'&&['Protocol','Control','Verification'].includes(r.kind)));
+    (tab==='packets'&&['OfflineBatch','Packet','Isolation'].includes(r.kind))||(tab==='protocols'&&['Protocol','Control','Verification'].includes(r.kind)));
   const taskTable = (rows:Row[]|undefined) => <Grid title="未开始预约与原任务范围" rows={rows} columns={[
     ['原任务','name'],['预约开始','starts_at'],['预约结束','ends_at'],stateColumn]} />;
   const formWork=(planned:boolean)=>open({title:planned?'设备停用影响确认':'故障报修与停机判断',action:'work_order',
@@ -110,8 +111,12 @@ export function Equipment({ ctx, initialDevice, initialView }: { ctx: Context; i
       <Grid title="生命周期与历史留痕" rows={detail.data?.events?.rows} columns={eventColumns}/>
     </Loading>}
     {view==='usage' && <Loading busy={usage.busy} error={usage.error} retry={usage.reload}>
-      <Facts title="设备实际使用统计" items={Object.entries(usage.data||{}).filter(([,v])=>typeof v==='number'||typeof v==='string')
-        .map(([k,v])=>[k,String(v)])}/>
+      <Cards items={[{label:'实际使用',value:usage.data?.actual?.count,unit:'次'},
+        {label:'实际使用时长',value:usage.data?.actual?.minutes,unit:'分钟'}]} />
+      <Grid title="预约占用与实际使用分别核对" rows={usage.data?.reservations} columns={[
+        stateColumn,['预约数','count'],['时段交集（分钟）','minutes']]} />
+      <Facts title="设备实际使用统计" items={[[ '统计起点',usage.data?.starts_at],['统计终点',usage.data?.ends_at],
+        ['统计依据',usage.data?.basis],['设备成本',usage.data?.financial?.message]]}/>
       <Alert type="info" title="患者会话和报告须沿原任务授权，在设备接入中查看。" />
     </Loading>}
     {view==='maintenance' && <>
@@ -145,18 +150,21 @@ export function Equipment({ ctx, initialDevice, initialView }: { ctx: Context; i
         <RecordList ctx={ctx} records={{rows:choose}} title="已接入设备、采集及验证记录" selected={selected?.name} onSelect={onRecord}/>
       </Loading>
     </>}
-    {['protocol','collection','packet','isolation','control','verification'].includes(view) &&
+    {['protocol','collection','packet','isolation','offline','control','verification'].includes(view) &&
       <Loading busy={original.busy} error={original.error} retry={original.reload}>
         <div className="v13-two">
           <Facts title="原设备与业务身份" items={[[ '原对象',current?.name],['设备',device],['状态',<Status value={current?.status}/>],
             ['厂家',body?.vendor],['型号',body?.model],['固件',body?.firmware],['协议版本',body?.version||body?.protocol_version],
-            ['原会话',body?.collection],['患者',body?.patient],['原任务',body?.task],['实际临床执行',body?.execution],
+            ['原会话',body?.collection],['原批次条数',body?.count],['患者',body?.patient],['原任务',body?.task],['实际临床执行',body?.execution],
             ['采集时间',body?.raw?.captured_at],['接收时间',body?.received_at],['范围与依据',body?.documentation||body?.reason||body?.request_scope]]}/>
           {body?.mapping ? <Grid title="协议字段、单位和处理规则" rows={Object.entries(body.mapping).map(([name,v])=>({name,...v as Row}))}
             columns={[[ '源字段','name'],['目标字段','target'],['源单位','unit'],['目标单位','output_unit']]}/> :
             <Facts title="来源核对与处理结果" items={[[ '转换结果',body?.normalized?JSON.stringify(body.normalized):undefined],
               ['验证回执',body?.verification_receipt],['通过依据',body?.review_note],['隔离原因',body?.reason],['原标识',body?.raw?.id]]}/>}
         </div>
+        {body?.results && <Grid title="原批次逐条补传结果" rows={body.results} columns={[
+          ['位置','index'],['保留记录','name'],stateColumn,['去重','reused',row=>row.reused?'复用原记录':'本次登记']]}
+          onSelect={row=>onDetail({...row,kind:row.status==='Isolated'?'Isolation':'Packet',source_name:device})}/>}
         <Grid title="原记录处理轨迹" rows={current?.events} columns={eventColumns}/>
       </Loading>}
     <Footer>
@@ -246,6 +254,11 @@ export function Equipment({ ctx, initialDevice, initialView }: { ctx: Context; i
       </>}
       {view==='control' && <Button disabled={current?.status!=='Pending Review'||current?.reviewer!==ctx.user}
         onClick={()=>docForm('独立控制验证审核','review_control',reviewFields)}>办理控制审核</Button>}
+      {view==='offline' && <Button type="primary" disabled={!ctx.canWrite||current?.status!=='Queued'}
+        onClick={()=>docForm('确认原缓存逐项补传','replay_offline',[confirmed('已核对原设备、会话及缓存版本')],
+          undefined,r=>register(r,'isolation'))}>确认补传</Button>}
+      {view==='isolation' && current?.status==='Isolated' && <Button disabled={!ctx.canWrite}
+        onClick={()=>docForm('身份差异处置与隔离留痕','review_isolation',[note,confirmed('保留原数据，另行重新核对身份')])}>登记来源核查</Button>}
       {view!==main && <Button onClick={()=>setView(main)}>返回列表</Button>}
     </Footer>
     {sheet && <SheetForm ctx={ctx} sheet={sheet} onClose={()=>setSheet(undefined)}/>}

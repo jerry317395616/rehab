@@ -22,7 +22,7 @@ SECTIONS = {
     '09/04': ('ServiceAcceptance',),
     '10/01': ('Intake', 'Retirement'),
     '10/02': ('WorkOrder',),
-    '10/03': ('Protocol', 'Verification', 'Collection', 'Packet', 'Isolation', 'Control'),
+    '10/03': ('Protocol', 'Verification', 'Collection', 'OfflineBatch', 'Packet', 'Isolation', 'Control'),
 }
 READ_ROLES = {
     '09/01': {'Rehab Manager', 'Rehab Auditor', 'Rehab Operations Analyst'},

@@ -53,6 +53,9 @@ def duplicates(body):
             found.append(dict(field=key, existing=doc.source_name if visible else None))
     if frappe.db.exists(RESOURCE, {'asset': body['asset']}):
         found.append(dict(field='asset', existing=None))
+    legacy = frappe.db.get_value(RESOURCE, {'resource_type':'Equipment','display_label':body['code']}, 'name')
+    if legacy and not any(row['field']=='code' for row in found):
+        found.append(dict(field='code',existing=legacy if S._visible_link(RESOURCE,legacy) else None))
     return found
 
 
@@ -146,9 +149,13 @@ def open_tasks(resource, start=None, end=None, lock=False):
 
 
 def active_execution(resource):
-    return frappe.db.sql("""select e.name from `tabRehab Treatment Execution` e
+    active = frappe.db.sql("""select e.name from `tabRehab Treatment Execution` e
         join `tabRehab Treatment Task` t on t.name=e.treatment_task
         where t.equipment=%s and e.status not in ('Ended','Cancelled') limit 1 lock in share mode""", resource.name)
+    if active:
+        return True
+    return bool(frappe.db.sql(f"""select name from `tab{S.RECORD}` where kind='Collection' and status='Collecting'
+            and source_name=%s limit 1 lock in share mode""", resource.name))
 
 
 def retirement(args):

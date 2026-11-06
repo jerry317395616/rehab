@@ -257,7 +257,7 @@ def packet(session, raw):
 
 
 @frappe.whitelist(methods=['POST'])
-def receive(device, collection, records):
+def receive(device, collection, records, mode='live'):
     """Only the installed vendor verifier can attest the batch; browser input is never trusted."""
     S.require('Rehab Device Gateway')
     source = E.device(device, PROTOCOL, True)
@@ -275,6 +275,24 @@ def receive(device, collection, records):
     verified = frappe.get_attr(handlers[0])(source.name, session.name, records)
     if verified != records:
         S.deny('设备批次未通过原厂适配签名验证。')
+    if mode == 'offline':
+        key = digest(['OfflineBatch', source.name, session.name, records])
+        prior = frappe.db.sql(f'select name from `tab{S.RECORD}` where identity_key=%s for update', key)
+        if prior:
+            existing = S.read(PROTOCOL, prior[0][0], 'OfflineBatch')
+            return dict(name=existing.name, status=existing.status, reused=True)
+        batch = S.create('OfflineBatch', '原设备离线缓存待补传', source.company, source.department, 'Queued',
+                         dict(collection=session.name, records=records, received_at=str(now_datetime()),
+                              count=len(records), original_digest=digest(records)), E.RESOURCE, source.name, key=key)
+        return dict(name=batch.name, status=batch.status, reused=False)
+    if mode != 'live':
+        frappe.throw('接收模式无效。')
+    if session.status != 'Collecting':
+        frappe.throw('原会话已结束，历史缓存须通过离线补传核对。')
+    return dict(rows=apply_packets(source, session, records))
+
+
+def apply_packets(source, session, records):
     results = []
     for index, raw in enumerate(records):
         mark = 'v13_packet_' + str(index)
@@ -287,7 +305,28 @@ def receive(device, collection, records):
                                 'Isolated', dict(collection=session.name, raw=raw, reason='原始编号或回传格式无效。'),
                                 E.RESOURCE, source.name)
             results.append(dict(index=index, name=original.name, status='Isolated', reused=False))
-    return dict(rows=results)
+    return results
+
+
+def replay_offline(args):
+    S.require(*E.ENGINEER)
+    prior = S.read(PROTOCOL, args['name'], 'OfflineBatch')
+    source = E.device(prior.source_name, PROTOCOL, True)
+    batch = S.read(PROTOCOL, prior.name, 'OfflineBatch', True)
+    S.version(batch, args.get('modified'))
+    S.state(batch, 'Queued')
+    body = S.value(batch)
+    session = S.read(PROTOCOL, body['collection'], 'Collection', True)
+    collection_access(session)
+    if session.source_name != source.name or body['original_digest'] != digest(body['records']):
+        frappe.throw('原补传设备、会话或封存内容不一致。')
+    if args.get('confirmed') is not True:
+        frappe.throw('请确认沿原封存会话逐项补传。')
+    rows = apply_packets(source, session, body['records'])
+    body.update(results=rows, replayed_at=str(now_datetime()))
+    status = 'Partial' if any(row['status']=='Isolated' for row in rows) else 'Complete'
+    S.update(batch, status, body, '原封存缓存逐条补传')
+    return dict(S.public(batch, body=False), content=authorized(batch))
 
 
 def link_report(args):
@@ -320,6 +359,21 @@ def isolate(args):
     return S.public(S.update(doc, 'Isolated', dict(body, reason=reason), '原报告隔离', reason))
 
 
+def review_isolation(args):
+    S.require(*E.ENGINEER, 'Rehab Therapist')
+    doc = S.read(PROTOCOL, args['name'], lock=True)
+    if doc.kind not in ('Packet','Isolation') or doc.status != 'Isolated':
+        frappe.throw('须选择原异常隔离记录。')
+    S.version(doc, args.get('modified'))
+    body = S.value(doc)
+    authorized(doc)
+    note = S.text(args.get('reason'), '原身份差异与来源修正依据', 2000)
+    changes = body.setdefault('checks', [])
+    changes.append(dict(actor=frappe.session.user, at=str(now_datetime()), reason=note))
+    S.update(doc,'Isolated',body,'记录来源核查，原数据仍隔离',note)
+    return dict(S.public(doc,body=False),content=authorized(doc))
+
+
 def authorized(doc):
     body = S.value(doc)
     if doc.kind == 'Collection':
@@ -336,6 +390,8 @@ def authorized(doc):
         body = dict(body, raw={k: body['raw'].get(k) for k in ('id','captured_at','protocol_version','firmware')})
     if body.get('reported') and not S._visible_link('Patient', body['reported'].get('patient')):
         body = dict(body, reported={'status':'设备侧身份超出当前授权范围'})
+    if doc.kind == 'OfflineBatch':
+        body = {key:value for key,value in body.items() if key != 'records'}
     return body
 
 

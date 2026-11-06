@@ -36,6 +36,7 @@ import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 import { TreatmentModule } from '../treatment';
 import { OperationsModule } from '../operations';
+import { OperationsHeading } from '../operations/shared';
 import './admin.css';
 import '../patient/patient.css';
 
@@ -65,6 +66,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const documentCenterReference = section === '07' && menu === '01';
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
   const operations = section === '09' || section === '10';
+  const [operationsHeading,setOperationsHeading] = useState('');
   const commands = useCommands(
     section === '08'
       ? 'billing_v11_api'
@@ -107,7 +109,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             ? boot?.capabilities.clinical_modules
             : boot?.capabilities.patient_modules) || [];
   const allRoutes = boot ? navigation(boot) : [];
-  const routes = documentCenterReference ? allRoutes.filter((group) => group.path === '/07') : allRoutes;
+  const routes = documentCenterReference || operations ? allRoutes.filter(group => group.path === '/'+section) : allRoutes;
   const title = (
     section === '09'
       ? operationsMenus
@@ -351,6 +353,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       <div
         className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}${documentCenterReference ? ' rehab-document-center-reference' : ''}${operations ? ' rehab-v13' : ''}`}
         data-document-sidebar={documentCenterReference ? (collapsed ? 'collapsed' : 'expanded') : undefined}
+        data-v13-sidebar={operations ? (collapsed ? 'collapsed' : 'expanded') : undefined}
       >
         <header className="app-header">
           <Button
@@ -415,7 +418,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           logo={false}
           layout="side"
           headerRender={false}
-          menuHeaderRender={documentCenterReference ? false : undefined}
+          menuHeaderRender={documentCenterReference || operations ? false : undefined}
           siderWidth={documentCenterReference || operations ? 171 : 216}
           collapsed={collapsed}
           onCollapse={setCollapsed}
@@ -495,7 +498,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         >
           <PageContainer
             pageHeaderRender={documentCenterReference ? false : undefined}
-            title={title}
+            title={operations ? <Typography.Title level={3} className="v13-shell-title">{operationsHeading || title}</Typography.Title> : title}
             breadcrumb={{ items: [{ title: sectionName }, { title }] }}
             extra={
               <Space>
@@ -522,7 +525,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             )}
             <div key={`${menu}:${patient}:${encounter}:${episode}`}>
               {operations ? (
-                <OperationsModule section={`${section}/${menu}`} />
+                <OperationsHeading.Provider value={setOperationsHeading}>
+                  <OperationsModule section={`${section}/${menu}`} />
+                </OperationsHeading.Provider>
               ) : section === '08' ? (
                 <BillingModule menu={menu} {...selected} />
               ) : section === '07' ? (
