@@ -34,11 +34,13 @@ def template_row(row):
 
 
 def therapy_row(row, settings=None):
+    settings = settings or {}
     return dict(
-        name=row.name, label=row.therapy_type, code=row.item_code, duration=row.default_duration,
+        name=row.name, label=settings.get("display_label") or row.therapy_type,
+        code=row.item_code, duration=cint(row.default_duration),
         description=row.description, enabled=not row.disabled, billable=bool(row.is_billable),
         item_group=row.item_group, version=str(row.modified), native_rate=row.rate,
-        settings=settings or {},
+        settings=settings,
     )
 
 
@@ -83,7 +85,8 @@ def directory(catalog, search="", page=1, category="", reservation=""):
             if reservation and ("yes" if data.get("reservation_required") is True else
                                 "no" if data.get("reservation_required") is False else "unset") != reservation:
                 continue
-            if term in (row.therapy_type or "").casefold() or term in (row.item_code or "").casefold():
+            label = data.get("display_label") or row.therapy_type or ""
+            if term in label.casefold() or term in (row.item_code or "").casefold():
                 matches.append(therapy_row(row, data))
         values = matches[start:start + PAGE_SIZE]
         actions = {action: actor["admin"] and bool(frappe.has_permission(THERAPY, action))
@@ -97,8 +100,12 @@ def directory(catalog, search="", page=1, category="", reservation=""):
 def options(catalog):
     access(catalog)
     if catalog == "order":
-        return frappe.get_list(THERAPY, fields=["name as value", "therapy_type as label"],
+        rows = frappe.get_list(THERAPY, fields=["name as value", "therapy_type as label"],
                                filters={"disabled": 0}, order_by="therapy_type asc", page_length=0)
+        configs = settings_rows()
+        for row in rows:
+            row.label = configs.get(row.value, {}).get("display_label") or row.label
+        return rows
     return frappe.get_list("Item Group", fields=["name as value", "name as label"],
                            filters={"is_group": 0}, order_by="name asc", page_length=0)
 
@@ -117,7 +124,9 @@ def therapy_options():
                                ) if frappe.has_permission(THERAPY, "read") else []
     configs = settings_rows()
     for row in projects:
-        row["category"] = configs.get(row.value, {}).get("category") or "未分类"
+        config = configs.get(row.value, {})
+        row["category"] = config.get("category") or "未分类"
+        row.label = config.get("display_label") or row.label
     return dict(departments=depts, devices=devices, orders=enabled_templates({row.value for row in projects if not row.disabled}),
                 projects=projects)
 
@@ -306,19 +315,19 @@ def save_therapy(value, label, enabled, name, expected_version):
         group.check_permission("read")
         if group.is_group:
             frappe.throw("请选择末级 ERP 项目组。")
-        doc = frappe.get_doc(dict(doctype=THERAPY, item_code=code_value(value.get("code")),
+        doc = frappe.get_doc(dict(doctype=THERAPY, therapy_type=label, item_code=code_value(value.get("code")),
                                   item_name=label, item_group=group.name, is_billable=0))
         doc.check_permission("create")
         before, existing, config = {}, {}, None
     settings = treatment_settings(value["settings"]) if "settings" in value else existing
-    if frappe.db.exists(THERAPY, {"name": ["!=", doc.name or ""], "therapy_type": label}):
+    if not name and frappe.db.exists(THERAPY, {"therapy_type": label}):
         frappe.throw("治疗项目名称已存在。")
-    doc.update(dict(therapy_type=label, default_duration=duration))
+    settings["display_label"] = label
+    doc.default_duration = duration
     if not doc.is_billable:
         doc.update(dict(disabled=int(not enabled), description=description))
     doc.save()
-    if "settings" in value:
-        save_config(doc.name, settings_name(doc.name), SETTINGS, settings, config or settings_doc(doc.name, lock=True))
+    save_config(doc.name, settings_name(doc.name), SETTINGS, settings, config or settings_doc(doc.name, lock=True))
     after = therapy_row(doc, settings)
     audit_therapy("修改治疗项目" if name else "新增治疗项目", before, after)
     return after

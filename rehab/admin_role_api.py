@@ -29,7 +29,24 @@ MENUS = {
 }
 GROUPS = {"01": "工作台", "02": "患者中心", "03": "诊疗与评估", "04": "治疗管理", "05": "专科与科研",
           "07": "文书与质控", "08": "费用与医保", "09": "科室运营", "10": "设备管理", "12": "系统管理"}
-MENU_PATHS = {f"/{group}/{idx:02}" for group, titles in MENUS.items() for idx in range(1, len(titles) + 1)}
+DESK_MENUS = {
+    "患者服务": {
+        "/desk/rehab-followups": "随访管理",
+        "/desk/rehab-menu-guide/v3-06-02": "家庭训练",
+        "/desk/rehab-menu-guide/v3-06-03": "宣教管理",
+        "/desk/rehab-patient-services": "服务与授权",
+    },
+    "知识与模板": {
+        "/desk/rehab-assessment-library": "量表管理",
+        "/desk/rehab-menu-guide/v3-11-02": "诊疗模板",
+        "/desk/rehab-knowledge": "专业知识库",
+        "/desk/rehab-assistant": "AI辅助",
+    },
+}
+MENU_PATHS = (
+    {f"/{group}/{idx:02}" for group, titles in MENUS.items() for idx in range(1, len(titles) + 1)}
+    | {path for menu in DESK_MENUS.values() for path in menu}
+)
 CAPABILITIES = {
     "01": "workbench_modules", "02": "patient_modules", "03": "clinical_modules", "04": "treatment_modules",
     "05": "specialty_modules", "07": "document_modules", "08": "billing_modules", "09": "operations_modules",
@@ -89,6 +106,7 @@ def apply_visibility(boot):
     if not policies:
         return boot
     visible = {path for policy in policies for path in policy.get("menus", []) if path in MENU_PATHS}
+    caps["visible_desk_paths"] = sorted(path for path in visible if path.startswith("/desk/"))
     caps["team_management"] = caps["team_management"] and "/12/08" in visible
     caps["order_item_management"] = caps["order_item_management"] and "/12/09" in visible
     caps["therapy_item_management"] = caps["therapy_item_management"] and "/12/10" in visible
@@ -131,6 +149,9 @@ def menu_options():
             dict(value=f"/{group}/{idx:02}", label=title)
             for idx, title in enumerate(titles, 1)
         ]) for group, titles in MENUS.items()
+    ] + [
+        dict(label=group, options=[dict(value=path, label=label) for path, label in links.items()])
+        for group, links in DESK_MENUS.items()
     ]
 
 

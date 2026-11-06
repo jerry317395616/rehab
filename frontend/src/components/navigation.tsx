@@ -21,6 +21,7 @@ import {
   TeamOutlined,
   ToolOutlined,
 } from '@ant-design/icons';
+import type { ReactNode } from 'react';
 import type { Bootstrap } from '../services/types';
 import admin from '../spec/catalog.json';
 
@@ -85,6 +86,23 @@ export const equipmentMenus = [
   { code: '02', name: '设备运维', icon: <ToolOutlined /> },
   { code: '03', name: '设备接入', icon: <ApiOutlined /> },
 ];
+const patientServiceLinks = [
+  { name: '随访管理', page: 'rehab-followups', icon: <CalendarOutlined /> },
+  { name: '家庭训练', page: 'rehab-menu-guide', route: 'v3-06-02', icon: <HeartOutlined /> },
+  { name: '宣教管理', page: 'rehab-menu-guide', route: 'v3-06-03', icon: <BookOutlined /> },
+  { name: '服务与授权', page: 'rehab-patient-services', icon: <SafetyCertificateOutlined /> },
+];
+const knowledgeLinks = [
+  { name: '量表管理', page: 'rehab-assessment-library', icon: <AuditOutlined /> },
+  { name: '诊疗模板', page: 'rehab-menu-guide', route: 'v3-11-02', icon: <FileSearchOutlined /> },
+  { name: '专业知识库', page: 'rehab-knowledge', icon: <BookOutlined /> },
+  { name: 'AI辅助', page: 'rehab-assistant', icon: <AppstoreOutlined /> },
+];
+
+export function navigationHref(path: string) {
+  return path.startsWith('/desk/') ? path : '/rehab' + path;
+}
+
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
   <SafetyCertificateOutlined key="SafetyCertificateOutlined" />,
@@ -109,12 +127,33 @@ export function navigation(boot: Bootstrap) {
     adminChildren.push({ path: '/12/09', name: '医嘱项目管理', icon: <FileSearchOutlined />, code: '09' });
   if (boot.capabilities.therapy_item_management)
     adminChildren.push({ path: '/12/10', name: '治疗项目管理', icon: <MedicineBoxOutlined />, code: '10' });
+  const deskGroup = (path: string, name: string, icon: ReactNode, entries: typeof patientServiceLinks) => {
+    const routes = entries
+      .filter((entry) => boot.capabilities.desk_pages?.includes(entry.page))
+      .map((entry) => ({
+        name: entry.name,
+        path: '/desk/' + entry.page + (entry.route ? '/' + entry.route : ''),
+        icon: entry.icon,
+      }))
+      .filter(
+        (entry) =>
+          !boot.capabilities.visible_desk_paths || boot.capabilities.visible_desk_paths.includes(entry.path),
+      );
+    return routes.length ? [{ path, name, icon, routes }] : [];
+  };
   return [
-    ...(boot.capabilities.workbench_modules?.length ? [{
-      path: '/01', name: '工作台', icon: <DashboardOutlined />,
-      routes: workbenchMenus.filter(m => boot.capabilities.workbench_modules?.includes(m.code))
-        .map(m => ({path: '/01/' + m.code, name: m.name, icon: m.icon})),
-    }] : []),
+    ...(boot.capabilities.workbench_modules?.length
+      ? [
+          {
+            path: '/01',
+            name: '工作台',
+            icon: <DashboardOutlined />,
+            routes: workbenchMenus
+              .filter((m) => boot.capabilities.workbench_modules?.includes(m.code))
+              .map((m) => ({ path: '/01/' + m.code, name: m.name, icon: m.icon })),
+          },
+        ]
+      : []),
     ...(boot.capabilities.patient_modules?.length
       ? [
           {
@@ -152,12 +191,18 @@ export function navigation(boot: Bootstrap) {
         ]
       : []),
     ...(boot.capabilities.specialty_modules?.length
-      ? [{
-          path: '/05', name: '专科与科研', icon: <MedicineBoxOutlined />,
-          routes: specialtyMenus.filter((item) => boot.capabilities.specialty_modules?.includes(item.code))
-            .map((item) => ({ path: `/05/${item.code}`, name: item.name, icon: item.icon })),
-        }]
+      ? [
+          {
+            path: '/05',
+            name: '专科与科研',
+            icon: <MedicineBoxOutlined />,
+            routes: specialtyMenus
+              .filter((item) => boot.capabilities.specialty_modules?.includes(item.code))
+              .map((item) => ({ path: `/05/${item.code}`, name: item.name, icon: item.icon })),
+          },
+        ]
       : []),
+    ...deskGroup('/06', '患者服务', <HeartOutlined />, patientServiceLinks),
     ...(boot.capabilities.document_modules?.length
       ? [
           {
@@ -183,15 +228,31 @@ export function navigation(boot: Bootstrap) {
         ]
       : []),
     ...[
-      { prefix: '09', name: '科室运营', icon: <AuditOutlined />, menus: operationsMenus, allowed: boot.capabilities.operations_modules },
-      { prefix: '10', name: '设备管理', icon: <ToolOutlined />, menus: equipmentMenus, allowed: boot.capabilities.equipment_modules },
-    ].filter(group => group.allowed?.length).map(group => ({
-      path: '/' + group.prefix,
-      name: group.name,
-      icon: group.icon,
-      routes: group.menus.filter(menu => group.allowed?.includes(menu.code))
-        .map(menu => ({ path: '/' + group.prefix + '/' + menu.code, name: menu.name, icon: menu.icon })),
-    })),
+      {
+        prefix: '09',
+        name: '科室运营',
+        icon: <AuditOutlined />,
+        menus: operationsMenus,
+        allowed: boot.capabilities.operations_modules,
+      },
+      {
+        prefix: '10',
+        name: '设备管理',
+        icon: <ToolOutlined />,
+        menus: equipmentMenus,
+        allowed: boot.capabilities.equipment_modules,
+      },
+    ]
+      .filter((group) => group.allowed?.length)
+      .map((group) => ({
+        path: '/' + group.prefix,
+        name: group.name,
+        icon: group.icon,
+        routes: group.menus
+          .filter((menu) => group.allowed?.includes(menu.code))
+          .map((menu) => ({ path: '/' + group.prefix + '/' + menu.code, name: menu.name, icon: menu.icon })),
+      })),
+    ...deskGroup('/11', '知识与模板', <BookOutlined />, knowledgeLinks),
     ...(adminChildren.length
       ? [
           {

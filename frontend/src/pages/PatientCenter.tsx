@@ -1,12 +1,8 @@
 import {
   AppstoreOutlined,
   ArrowLeftOutlined,
-  BranchesOutlined,
-  FileTextOutlined,
   MenuOutlined,
   SearchOutlined,
-  SettingOutlined,
-  SolutionOutlined,
 } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
@@ -20,6 +16,7 @@ import {
   documentMenus,
   equipmentMenus,
   navigation,
+  navigationHref,
   operationsMenus,
   patientMenus,
   treatmentMenus,
@@ -41,14 +38,6 @@ import { OperationsHeading } from '../operations/shared';
 import { Workbench } from '../workbench';
 import './admin.css';
 import '../patient/patient.css';
-
-const documentCenterIcons = {
-  '/07/01': <FileTextOutlined />,
-  '/07/02': <SolutionOutlined />,
-  '/07/03': <AppstoreOutlined />,
-  '/07/04': <BranchesOutlined />,
-  '/07/05': <SettingOutlined />,
-} as const;
 
 export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | '03' | '04' | '07' | '08' | '09' | '10' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
@@ -112,8 +101,6 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
           : section === '03'
             ? boot?.capabilities.clinical_modules
             : boot?.capabilities.patient_modules) || [];
-  const allRoutes = boot ? navigation(boot) : [];
-  const routes = documentCenterReference || compact ? allRoutes.filter(group => group.path === '/'+section) : allRoutes;
   const title = (
     workbench ? workbenchMenus : section === '09'
       ? operationsMenus
@@ -300,8 +287,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
   if (!boot) return bootError && !bootLoading ?
     <Result status="error" title="无法读取工作区授权" extra={<Button onClick={() => window.location.reload()}>重新加载</Button>} /> :
     <div style={{padding:24}}><Skeleton active paragraph={{rows:5}}/></div>;
-  if (denied)
-    return (
+  const unavailable = denied ? (
       <Result
         status="403"
         title="当前患者或岗位授权已变化"
@@ -318,15 +304,14 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
           </Button>
         }
       />
-    );
-  if (!title || !allowed.includes(menu))
-    return (
+    ) : !title || !allowed.includes(menu) ? (
       <Result
         status={title ? '403' : '404'}
         title={title ? `当前岗位未获${sectionName}授权` : '功能不存在'}
         extra={<Button href="/rehab">返回康复系统</Button>}
       />
-    );
+    ) : null;
+  const routes = navigation(boot);
   const q = new URLSearchParams(location.search);
   const patient = q.get('p') || '';
   const encounter = q.get('enc') || 'current';
@@ -444,53 +429,27 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
           onCollapse={setCollapsed}
           breakpoint="lg"
           location={{ pathname: `/${section}/${menu}` }}
-          menu={{ locale: false }}
+          menu={{ locale: false, defaultOpenAll: false }}
           route={{ routes }}
           collapsedButtonRender={documentCenterReference ? false : undefined}
-          menuContentRender={
+          menuExtraRender={
             documentCenterReference
               ? () => (
-                  <nav className="document-center-navigation" aria-label="文书与质控功能">
-                    <Button
-                      type="text"
-                      className="document-center-app-navigation"
-                      icon={<AppstoreOutlined />}
-                      title="应用导航"
-                      onClick={() => go('/desk')}
-                    >
-                      {!collapsed && '应用导航'}
-                    </Button>
-                    {!collapsed && (
-                      <div className="document-center-navigation-heading">
-                        <SolutionOutlined />
-                        <span>文书与质控</span>
-                      </div>
-                    )}
-                    {routes.flatMap((group) =>
-                      group.routes.map((item) => (
-                        <a
-                          key={item.path}
-                          href={`/rehab${item.path}`}
-                          className={item.path === '/07/01' ? 'is-active' : undefined}
-                          aria-current={item.path === '/07/01' ? 'page' : undefined}
-                          title={item.name}
-                          onClick={(event) => {
-                            event.preventDefault();
-                            navigateMenu(item.path);
-                          }}
-                        >
-                          {documentCenterIcons[item.path as keyof typeof documentCenterIcons]}
-                          {!collapsed && <span>{item.name}</span>}
-                        </a>
-                      )),
-                    )}
-                  </nav>
+                  <Button
+                    type="text"
+                    className="document-center-app-navigation"
+                    icon={<AppstoreOutlined />}
+                    title="应用导航"
+                    onClick={() => go('/desk')}
+                  >
+                    {!collapsed && '应用导航'}
+                  </Button>
                 )
               : undefined
           }
           menuItemRender={(item, dom) => (
             <a
-              href={`/rehab${item.path}`}
+              href={navigationHref(item.path || '/02/01')}
               onClick={(e) => {
                 e.preventDefault();
                 navigateMenu(item.path || '/02/01');
@@ -516,7 +475,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
             },
           }}
         >
-          <PageContainer
+          {unavailable || <PageContainer
             pageHeaderRender={documentCenterReference || workbench ? false : undefined}
             title={operations ? <Typography.Title level={3} className="v13-shell-title">{operationsHeading || title}</Typography.Title> : title}
             breadcrumb={{ items: [{ title: sectionName }, { title }] }}
@@ -570,7 +529,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
                 </>
               )}
             </div>
-          </PageContainer>
+          </PageContainer>}
         </ProLayout>
         <Drawer title="康复系统" open={mobile} onClose={() => setMobile(false)} placement="left" width={280}>
           {documentCenterReference && (
@@ -585,11 +544,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
                 {group.routes.map((item) => (
                   <Button
                     block
-                    icon={
-                      documentCenterReference
-                        ? documentCenterIcons[item.path as keyof typeof documentCenterIcons]
-                        : item.icon
-                    }
+                    icon={item.icon}
                     type={item.path === `/${section}/${menu}` ? 'primary' : 'text'}
                     key={item.path}
                     onClick={() => navigateMenu(item.path)}

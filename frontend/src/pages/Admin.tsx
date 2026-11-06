@@ -48,7 +48,7 @@ import {
 } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import MobileRecords from '../components/MobileRecords';
-import { navigation, patientMenus } from '../components/navigation';
+import { navigation, navigationHref, patientMenus } from '../components/navigation';
 import RecordForm, { formValues, serializeForm } from '../components/RecordForm';
 import StructuredField from '../components/StructuredField';
 import { ApiError, api, command, newRequestID, uploadEvidence } from '../services/api';
@@ -711,7 +711,7 @@ function AdminContent() {
         }}
         menuItemRender={(item, _dom) => (
           <a
-            href={`/rehab${item.path}`}
+            href={navigationHref(item.path || '/12/01')}
             onClick={(e) => {
               e.preventDefault();
               route(item.path || '/12/01');

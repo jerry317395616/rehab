@@ -77,9 +77,6 @@
 .rehab-document-center-reference .patient-request-alert {
   margin: 12px 20px;
 }
-.rehab-document-center-reference .document-center-navigation {
-  padding: 0 11px;
-}
 .rehab-document-center-reference .document-center-app-navigation {
   display: flex;
   justify-content: flex-start;
@@ -90,41 +87,6 @@
   border-radius: 0;
   color: #a9c1d4;
   font-size: 13px;
-}
-.rehab-document-center-reference .document-center-navigation-heading {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  height: 55px;
-  padding: 8px 11px 0;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 600;
-}
-.rehab-document-center-reference .document-center-navigation a {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 42px;
-  padding: 0 13px;
-  margin: 3px 0;
-  border-radius: 6px;
-  color: #bdd0df;
-  font-size: 14px;
-  white-space: nowrap;
-}
-.rehab-document-center-reference .document-center-navigation a:hover {
-  background: #1c3b54;
-  color: #fff;
-}
-.rehab-document-center-reference .document-center-navigation a.is-active {
-  background: #1668dc;
-  color: #fff;
-  font-weight: 600;
-}
-.rehab-document-center-reference .document-center-navigation a:focus-visible {
-  outline: 2px solid #91caff;
-  outline-offset: -2px;
 }
 .rehab-document-center-reference .connection-status {
   font-size: 10px;

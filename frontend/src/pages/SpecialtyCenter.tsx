@@ -1,11 +1,11 @@
 import { AppstoreOutlined, BellOutlined, FilterOutlined, LockOutlined, MenuFoldOutlined,
   ReloadOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import { Alert, App, Avatar, Button, DatePicker, Drawer, Form, Input, Modal, Result, Select,
+import { Alert, App, Avatar, Button, DatePicker, Drawer, Form, Grid, Input, Menu, Modal, Result, Select,
   Space, Spin, Tabs, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { navigation, specialtyMenus } from '../components/navigation';
+import { navigation, navigationHref, specialtyMenus } from '../components/navigation';
 import { CenterContext } from '../documents/DocumentCenterParts';
 import { useCommands } from '../patient/shared';
 import { api } from '../services/api';
@@ -51,6 +51,7 @@ function Workspace() {
   const [error, setError] = useState('');
   const [reload, refresh] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
+  const { lg } = Grid.useBreakpoint();
   const [navigator, setNavigator] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [config, setConfig] = useState(false);
@@ -520,7 +521,18 @@ function Workspace() {
           reason: { title: '独立核验依据' }, confirmed: confirmField })}>独立身份映射</Button>}
   </Space>;
 
-  return <div className={`specialty-v14 ${collapsed ? 'sp-collapsed' : ''}`} data-testid="specialty-workspace">
+  const sidebarCollapsed = collapsed || lg === false;
+  const routes = navigation(boot);
+  const currentPath = `/05/${menu}`;
+  function navigate(path: string) {
+    leave(() => {
+      setNavigator(false);
+      if (path.startsWith('/desk/')) window.location.assign(path);
+      else history.push(path);
+    });
+  }
+
+  return <div className={`specialty-v14 ${sidebarCollapsed ? 'sp-collapsed' : ''}`} data-testid="specialty-workspace">
     <header className="sp-header">
       <button type="button" className="sp-logo" onClick={() => leave(() => setNavigator(true))}><span>✚</span>康复诊疗平台</button>
       <Button type="text" aria-label="收起或展开菜单" icon={<MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />
@@ -532,12 +544,33 @@ function Workspace() {
       <Tag>{boot.environment}</Tag><Button type="text" aria-label="应用通知" icon={<BellOutlined />} onClick={() => setNavigator(true)} />
       <Avatar size={30}>{boot.full_name?.slice(0, 1)}</Avatar><span className="sp-actor">{boot.full_name}</span>
     </header>
-    <aside className="sp-sidebar">
+    <aside className="sp-sidebar" aria-label="功能导航">
       <button type="button" onClick={() => leave(() => setNavigator(true))}><AppstoreOutlined /><span>应用导航</span></button>
-      <div className="sp-side-title"><LockOutlined /><span>专科与科研</span></div>
-      {specialtyMenus.filter((entry) => boot.capabilities.specialty_modules?.includes(entry.code)).map((entry) =>
-        <button type="button" key={entry.code} title={entry.name} aria-current={menu === entry.code ? 'page' : undefined}
-          onClick={() => leave(() => history.push(`/05/${entry.code}`))}>{entry.icon}<span>{entry.name}</span></button>)}
+      <div className="sp-sidebar-menu">
+        <Menu
+          theme="dark"
+          mode="inline"
+          inlineCollapsed={sidebarCollapsed}
+          defaultOpenKeys={['/05']}
+          selectedKeys={[currentPath]}
+          items={routes.map((group) => ({
+            key: group.path,
+            label: group.name,
+            icon: group.icon,
+            children: group.routes.map((item) => ({
+              key: item.path,
+              icon: item.icon,
+              label: <a href={navigationHref(item.path)} aria-current={item.path === currentPath ? 'page' : undefined}>
+                {item.name}
+              </a>,
+            })),
+          }))}
+          onClick={({ key, domEvent }) => {
+            domEvent.preventDefault();
+            navigate(key);
+          }}
+        />
+      </div>
       <div className="sp-online">● <span>院内服务已连接</span></div>
     </aside>
     <main className="sp-main">
@@ -677,9 +710,9 @@ function Workspace() {
       {page.mode !== 'drawer' && <Footer>{actions}</Footer>}
     </main>
     <Drawer open={navigator} title="应用导航" onClose={() => setNavigator(false)}>
-      {navigation(boot).map((group) => <div key={group.path} className="sp-nav-group"><h3>{group.name}</h3>
+      {routes.map((group) => <div key={group.path} className="sp-nav-group"><h3>{group.name}</h3>
         {group.routes.map((item) => <Button key={item.path} type="link" icon={item.icon}
-          onClick={() => leave(() => history.push(item.path))}>{item.name}</Button>)}</div>)}
+          onClick={() => navigate(item.path)}>{item.name}</Button>)}</div>)}
     </Drawer>
     <Drawer open={advanced} title="更多条件" onClose={() => setAdvanced(false)} footer={<Button type="primary" onClick={() => setAdvanced(false)}>应用筛选</Button>}>
       <Form layout="vertical"><Form.Item label="机构"><Select options={choices(options.companies)} allowClear
