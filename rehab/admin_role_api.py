@@ -90,7 +90,7 @@ def apply_visibility(boot):
     from rehab.permissions import is_manager
     caps = boot["capabilities"]
     caps["role_management"] = can_manage()
-    caps["team_management"] = "01" in caps.get("modules", [])
+    caps["team_management"] = is_manager() or "01" in caps.get("modules", [])
     caps["order_item_management"] = "03" in caps.get("modules", []) and (
         boot["user"] == "Administrator" or bool(TECH_ROLES.intersection(boot["roles"]))
     )

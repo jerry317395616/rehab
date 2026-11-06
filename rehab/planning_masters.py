@@ -6,6 +6,8 @@ from rehab.assessment_api import _visible_link,_query_for
 from rehab.permissions import ROLES,is_manager
 from rehab.planning_rules import normalize_members,member_at
 
+TEAM_MEMBER_ROLES = ('Member', 'Coordinator', 'Mentor')
+
 
 def deny(message):frappe.throw(message,frappe.PermissionError)
 
@@ -93,17 +95,30 @@ class PlanningMaster(Document):
         if self.doctype=='Rehab Therapy Team':
             try:members=normalize_members([row.as_dict() for row in self.members])
             except ValueError as error:frappe.throw(str(error))
+            day=getdate()
+            for child in self.members:
+                if child.get('member_role') and child.member_role not in TEAM_MEMBER_ROLES:
+                    frappe.throw('治疗组成员角色无效。')
             for row in members:
+                if row['end']<day:
+                    continue
                 staff=frappe.db.get_value('User',row['therapist'],['enabled','user_type'],as_dict=True)
                 if not staff or not staff.enabled or staff.user_type!='System User' or 'Rehab Therapist' not in frappe.get_roles(row['therapist']):
                     frappe.throw('组内成员须为已启用、具有康复治疗师角色的系统账号。')
                 if not _visible_link('Company',self.company,row['therapist']):deny('组内成员没有所选机构权限。')
+            lead=self.get('team_lead')
+            if lead:
+                from rehab.staff_project_scope import INTERN, profile
+                lead_scope=profile(self.company,lead)
+                if (not member_at(members,lead,day) or not _visible_link('Medical Department',self.department,lead)
+                        or INTERN in frappe.get_roles(lead) or lead_scope and lead_scope.mentor):
+                    frappe.throw('组长须为当前在组且有本组科室权限的正式治疗师。')
         if old:
             field='therapy_team' if self.doctype=='Rehab Therapy Team' else 'area'
             tasks=frappe.db.sql(f"select assigned_to,starts_at,ends_at from `tabRehab Treatment Task` where {field}=%s and status in ('Scheduled','Accepted') order by name for update nowait",(self.name,),as_dict=True)
             if tasks and not self.enabled:frappe.throw('仍有未关闭治疗任务使用此配置，请先调整任务再停用。')
             for task in tasks:
-                if self.doctype=='Rehab Therapy Team' and not member_at(members,task.assigned_to,getdate(task.starts_at)):
+                if self.doctype=='Rehab Therapy Team' and not all(member_at(members,task.assigned_to,getdate(at)) for at in (task.starts_at,task.ends_at)):
                     frappe.throw('成员调整会使已有未关闭任务脱离治疗组，请先转派或处理对应任务。')
 
     def on_trash(self,*args,**kwargs):deny('治疗组和区域须保留追溯，请停用，不能删除或重命名。')

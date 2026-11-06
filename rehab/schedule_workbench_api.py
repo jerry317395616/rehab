@@ -9,6 +9,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.inpatient_context import readable_document
 from rehab.schedule_view_rules import lanes, merged_minutes, reservation_count, minute
 from rehab.outpatient_day_rules import CARE_SETTINGS,care_setting as normalized_care,scheduled_patients
+from rehab.team_lead_scope import planning_read
 
 TASK_FIELDS = {'patient','patient_name','company','department','therapy_type','assigned_to','starts_at','ends_at','room','equipment','status','rehab_order','modified'}
 ORDER_FIELDS = {'patient','patient_name','company','clinical_department','therapy_type','sessions_planned','start_date','end_date','status','modified'}
@@ -149,6 +150,7 @@ def order_execution(order):
 
 
 @frappe.whitelist()
+@planning_read
 def get_board(date=None,scope='visible',group_by='assigned_to',status='',search='',company='',department='',patient='',area='',plan='',include_beds=0,care_setting='',admission_view='current',encounter_key='',appointment=''):
     access();day=day_value(date or nowdate());filters=common(company,department,patient,area);search=text(search,'检索词',100)
     from rehab.patient_schedule_context import resolve,task_filters
@@ -290,6 +292,7 @@ def capacity(order):
 
 
 @frappe.whitelist()
+@planning_read
 def get_orders(date=None,search='',company='',department='',patient='',page=1,care_setting='',encounter_key='',appointment=''):
     access()
     if not S._planner():S._deny('仅排程人员可读取待排医嘱池。')
@@ -353,6 +356,7 @@ def get_discharge_pending(scope='visible',search='',company='',department='',pat
 
 
 @frappe.whitelist()
+@planning_read
 def get_context(name):
     access();doc=S._read(name);linked=bool(doc.get('native_appointment'));doc.apply_fieldlevel_read_permissions();values=doc.as_dict();task={k:values[k] for k in S.DETAIL if k in values}
     directory=resource_directory({'company':doc.company,'department':doc.department},[doc.get('room'),doc.get('equipment')])

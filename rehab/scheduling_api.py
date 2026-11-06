@@ -12,6 +12,7 @@ from rehab.eligibility import assert_authorized_order
 from rehab.permissions import ROLES, is_manager
 from rehab.scheduling_rules import ACTIVE, CLOSED, candidates, interval, scheduling_operation, transition
 from rehab.scheduling_writes import controlled_write,atomic_task_action
+from rehab.team_lead_scope import planning_read
 
 TASK = "Rehab Treatment Task"
 EVENT = "Rehab Treatment Event"
@@ -58,13 +59,16 @@ def task_query(user=None):
         from rehab.transfer_rules import reading
         scope=reading(user)
         pending=' or `tab'+TASK+'`.name in ('+','.join(frappe.db.escape(n) for n in scope['tasks'])+')' if scope and scope['tasks'] else ''
-        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated}{pending})")
+        from rehab.team_lead_scope import condition
+        team_lead=f" or {condition(f'`tab{TASK}`',user)}" if 'Rehab Therapist' in frappe.get_roles(user) else ''
+        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated}{pending}{team_lead})")
     return " and ".join(result)
 
 
 def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     user = user or frappe.session.user
-    if (ptype or permission_type or "read") not in ("read", "select", "report", "print") or user == "Guest":
+    action = ptype or permission_type or "read"
+    if action not in ("read", "select", "report", "print") or user == "Guest":
         return False
     if not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
         return False
@@ -73,8 +77,12 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     from rehab.transfer_rules import reading
     scope=reading(user)
     pending=bool(scope and (doc.patient,doc.company)==(scope['patient'],scope['company']) and doc.rehab_order in scope['orders'] and doc.name in scope['tasks'])
-    return (pending or is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by)
-        or ("Rehab Nurse" in frappe.get_roles(user) and bool(frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}))))
+    if pending or is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by):
+        return True
+    if "Rehab Nurse" in frappe.get_roles(user) and frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}):
+        return True
+    from rehab.team_lead_scope import allows_task
+    return action in ("read", "select") and "Rehab Therapist" in frappe.get_roles(user) and allows_task(doc,user)
 
 
 def event_query(user=None):
@@ -253,6 +261,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
 
 
 @frappe.whitelist()
+@planning_read
 def get_board(date=None, patient=None, status=None, group_by="assigned_to", page=1, company=None, department=None, area=None):
     _access()
     page = _rule(integer, page, "页码")

@@ -118,8 +118,11 @@ def _access_condition(user, table):
     escaped = frappe.db.escape(user)
     task_access = ""
     if "Rehab Therapist" in roles:
+        from rehab.team_lead_scope import condition
         task_access = (f" or exists (select 1 from `tabRehab Treatment Task` rt "
-                       f"where rt.rehab_order={table}.name and rt.assigned_to={escaped})")
+                       f"where rt.rehab_order={table}.name and (rt.assigned_to={escaped} or "
+                       f"(rt.patient={table}.patient and rt.company={table}.company and "
+                       f"rt.department={table}.clinical_department and {condition('rt',user)})))")
         from rehab.transfer_rules import reading
         scope=reading(user)
         if scope:task_access+=f" or {table}.name in ("+','.join(frappe.db.escape(n) for n in scope['orders'])+')'
@@ -164,6 +167,8 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
         scope=reading(user)
         if scope and doc.name in scope['orders'] and (doc.patient,doc.company)==(scope['patient'],scope['company']):return True
         if frappe.db.exists("Rehab Treatment Task", {"rehab_order": doc.name, "assigned_to": user}):return True
+        from rehab.team_lead_scope import allows_order
+        if action in ("read", "select") and allows_order(doc,user):return True
     if "Rehab Nurse" in roles and action in ("read", "select", "print", "report"):
         return bool(frappe.db.exists("Rehab Nursing Task", {"rehab_order": doc.name, "assigned_to": user}))
     return False

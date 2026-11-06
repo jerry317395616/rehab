@@ -2,33 +2,49 @@
 
 import json
 from collections import defaultdict
+from datetime import timedelta
 
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
 
 from rehab import admin_api as admin
 from rehab.admin_policy import RECORD
-from rehab.planning_masters import current
+from rehab.admin_policy import identifier
+from rehab.assessment_api import _visible_link
+from rehab.assessment_rules import validate_note
+from rehab.care_catalog import check_version, rule
+from rehab.care_rules import parse_object
+from rehab.permissions import is_manager
+from rehab.planning_masters import TEAM_MEMBER_ROLES, current
+from rehab.planning_rules import day
+from rehab.scheduling_writes import atomic_task_action, controlled_write
 
 TEAM = "Rehab Therapy Team"
 
 
+def access(company=None, write=False):
+    from rehab.staff_project_api import access as personnel_access
+    personnel_access(company, write=write)
+
+
 @frappe.whitelist(methods=["GET"])
 def departments():
-    admin.authority("01")
+    access()
     if not frappe.has_permission("Medical Department", "read"):
         return []
     return frappe.get_list("Medical Department", pluck="name", order_by="name asc", page_length=0)
 
 
 @frappe.whitelist(methods=["GET"])
-def directory(company=None):
-    admin.authority("01", company=company)
+def directory(company=None, department=None, team_lead=None):
+    access(company)
     if not frappe.has_permission(TEAM, "read"):
         return []
-    filters = {"company": company} if company else {}
+    filters = {key: rule(identifier, value, label) for key, value, label in (
+        ("company", company, "机构"), ("department", department, "科室"), ("team_lead", team_lead, "组长"),
+    ) if value}
     rows = frappe.get_list(
-        TEAM, filters=filters, fields=["name", "team_name", "enabled"],
+        TEAM, filters=filters, fields=["name", "team_name", "enabled", "department", "team_lead"],
         order_by="team_name asc, name asc", page_length=501,
     )
     if len(rows) > 500:
@@ -37,10 +53,97 @@ def directory(company=None):
 
 
 @frappe.whitelist(methods=["GET"])
+def options():
+    access()
+    return dict(companies=frappe.get_list("Company", fields=["name as value", "name as label"], limit_page_length=0),
+                departments=departments(), can_edit=is_manager() and frappe.has_permission(TEAM, "create"))
+
+
+@frappe.whitelist(methods=["GET"])
+def people(company, search=""):
+    from rehab.staff_project_api import choices
+    return choices(company, "staff", search)
+
+
+def read_edit(name, expected):
+    access(write=True)
+    team = current(TEAM, rule(identifier, name, "治疗组"), lock=True)
+    access(team.company, write=True)
+    team.check_permission("write")
+    check_version(team, expected)
+    return team
+
+
+@frappe.whitelist(methods=["POST"])
+@atomic_task_action
+@controlled_write
+def save_team(values, name=None, expected=None):
+    values = rule(parse_object, values, "治疗组")
+    company = rule(identifier, values.get("company"), "机构")
+    department = rule(identifier, values.get("department"), "科室")
+    lead = rule(identifier, values.get("team_lead"), "组长")
+    access(company, write=True)
+    title = rule(validate_note, values.get("team_name"), "治疗组名称", required=True, maximum=140)
+    if name:
+        team = read_edit(name, expected)
+        if (team.company, team.department) != (company, department):
+            frappe.throw("已有治疗组的机构和科室不可改写。")
+    else:
+        team = frappe.get_doc(dict(doctype=TEAM, company=company, department=department, enabled=1))
+        team.append("members", dict(therapist=lead, public_alias="成员01", member_role="Member", valid_from=getdate()))
+    team.team_name = title
+    team.team_lead = lead
+    team.save()
+    return dict(name=team.name, version=str(team.modified))
+
+
+@frappe.whitelist(methods=["POST"])
+@atomic_task_action
+@controlled_write
+def change_member(name, expected, action, values=None, member=None):
+    if action not in ("add", "edit", "remove"):
+        frappe.throw("成员维护操作无效。")
+    team = read_edit(name, expected)
+    if not team.enabled:
+        frappe.throw("请在启用的治疗组中维护成员。")
+    row = next((child for child in team.members if child.name == member), None) if action != "add" else None
+    if action != "add" and not row:
+        frappe.throw("成员记录已变化，请刷新后核对。")
+    today = getdate()
+    if row and row.valid_to and getdate(row.valid_to) < today:
+        frappe.throw("历史成员关系保留供查阅。")
+    if action == "remove":
+        if row.therapist == team.team_lead and getdate(row.valid_from) <= today:
+            frappe.throw("请先指定新的组长。")
+        if getdate(row.valid_from) >= today:
+            team.remove(row)
+        else:
+            row.valid_to = today - timedelta(days=1)
+    else:
+        values = rule(parse_object, values, "成员内容")
+        alias = rule(validate_note, values.get("public_alias"), "大屏人员代号", required=True, maximum=40)
+        role = values.get("member_role")
+        if role not in TEAM_MEMBER_ROLES:
+            frappe.throw("成员角色无效。")
+        until = rule(day, values["valid_to"]) if values.get("valid_to") else None
+        if action == "add":
+            therapist = rule(identifier, values.get("therapist"), "治疗师")
+            start = rule(day, values.get("valid_from"))
+            if start < today:
+                frappe.throw("新增成员的生效日期须为今天或以后。")
+            if not _visible_link("Medical Department", team.department, therapist):
+                admin.deny("该治疗师没有本组科室权限。")
+            row = team.append("members", dict(therapist=therapist, valid_from=start))
+        row.update(dict(public_alias=alias, member_role=role, valid_to=until))
+    team.save()
+    return dict(name=team.name, version=str(team.modified))
+
+
+@frappe.whitelist(methods=["GET"])
 def detail(name, company=None):
-    admin.authority("01", company=company)
+    access(company)
     team = current(TEAM, name)
-    authority = admin.authority("01", company=team.company)
+    access(team.company)
     if company and company != team.company:
         admin.deny("所选治疗组不属于当前机构。")
 
@@ -83,7 +186,8 @@ def detail(name, company=None):
         elif member.valid_to and getdate(member.valid_to) < today:
             membership_status = "已结束"
         members.append(dict(
-            name=member.name, person=person, practitioner=practitioner.name if practitioner else None,
+            name=member.name, person=person, therapist=member.therapist, practitioner=practitioner.name if practitioner else None,
+            member_role=member.member_role or "Member", is_lead=member.therapist==team.team_lead and membership_status=="当前成员",
             public_alias=member.public_alias, valid_from=member.valid_from,
             valid_to=member.valid_to, status=membership_status,
         ))
@@ -159,6 +263,7 @@ def detail(name, company=None):
         qualifications.extend(value for _, value in latest.values())
     return dict(
         team=dict(name=team.name, title=team.team_name, company=team.company, department=team.department,
-                  enabled=team.enabled, can_edit=bool(authority["admin"] and team.has_permission("write"))),
+                  team_lead=team.team_lead, lead_name=person_names.get(team.team_lead), version=str(team.modified),
+                  enabled=team.enabled, can_edit=bool(is_manager() and team.has_permission("write"))),
         members=members, qualifications=qualifications,
     )

@@ -12,6 +12,7 @@
  "field_order": [
   "therapist",
   "public_alias",
+  "member_role",
   "valid_from",
   "valid_to"
  ],
@@ -29,6 +30,14 @@
    "label": "大屏人员代号",
    "fieldtype": "Data",
    "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "member_role",
+   "label": "组内角色",
+   "fieldtype": "Select",
+   "options": "Member\nCoordinator\nMentor",
+   "default": "Member",
    "in_list_view": 1
   },
   {

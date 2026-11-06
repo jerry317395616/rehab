@@ -11,6 +11,7 @@ from rehab import schedule_workbench_api as B
 from rehab.assessment_rules import digest
 from rehab.patient_portal_rules import canonical
 from rehab.treatment_v9_scheduling_rules import preferences, expand_rows
+from rehab.team_lead_scope import planning_read
 
 FIELDS = ('rehab_order', 'assigned_to', 'starts_at', 'ends_at', 'room', 'equipment', 'therapy_team', 'native_appointment')
 ACTIONS = {'schedule_preferences', 'schedule_generate', 'schedule_save', 'schedule_adjust', 'schedule_apply'}
@@ -28,6 +29,7 @@ def _preference():
     return S.public(S.read(names[0], kind='SchedulePreference')) if names else None
 
 
+@planning_read
 def queue(filters, page):
     B.access()
     from rehab.admin_runtime import schedule_defaults
@@ -91,6 +93,7 @@ def queue(filters, page):
     return result
 
 
+@planning_read
 def detail(name):
     if frappe.db.exists(S.RECORD, name):
         doc = S.read(name)

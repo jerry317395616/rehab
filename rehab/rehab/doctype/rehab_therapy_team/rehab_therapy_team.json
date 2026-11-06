@@ -14,6 +14,7 @@
   "display_label",
   "company",
   "department",
+  "team_lead",
   "enabled",
   "members",
   "notes"
@@ -45,6 +46,13 @@
    "fieldtype": "Link",
    "options": "Medical Department",
    "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "team_lead",
+   "label": "治疗组长",
+   "fieldtype": "Link",
+   "options": "User",
    "search_index": 1
   },
   {
