@@ -375,3 +375,5 @@ permission_query_conditions['File']='rehab.billing_v11_files.query'
 has_permission['File']='rehab.billing_v11_files.permission'
 before_request.append('rehab.billing_v11_files.guard')
 scheduler_events['cron']['* * * * *'].append('rehab.billing_v11_provider.recover_prepared')
+
+on_session_creation = ['rehab.session_init.initialize_csrf']

@@ -20,13 +20,16 @@ const checks=[],errors=[];
   assert.equal((await context.request.post(base+'/api/method/login',{form:{usr:u.user,pwd:u.password}})).status(),200);
  }
  async function ready(menu,name){
-  await page.goto(base+'/rehab/08/'+menu+(name?'?record='+encodeURIComponent(name):''),{waitUntil:'networkidle',timeout:90000});
+  const response=await page.goto(base+'/rehab/08/'+menu+(name?'?record='+encodeURIComponent(name):''),{waitUntil:'networkidle',timeout:90000});
+  assert.equal(response.status(),200,'Workspace HTML must render successfully');
   await page.waitForFunction(()=>document.querySelectorAll('.ant-spin-spinning,.ant-skeleton').length===0);
   assert.equal(await page.getByText('暂无访问权限',{exact:true}).count(),0);
  }
  async function capture(label){await page.screenshot({path:output+'/'+label+'.png',fullPage:true});}
  async function mobile(label){
   await page.setViewportSize({width:390,height:844});
+  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1);
+  await page.locator('.ant-drawer:visible').waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,label+' horizontal overflow');
   await capture(label+'-mobile');await page.setViewportSize({width:1440,height:1000});
  }
