@@ -1,0 +1,71 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Document Workspace Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "record",
+  "actor",
+  "action",
+  "before_digest",
+  "after_digest",
+  "snapshot_json",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "record",
+   "label": "record",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "action",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "before_digest",
+   "label": "before_digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "after_digest",
+   "label": "after_digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "snapshot_json",
+   "label": "snapshot_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "note",
+   "label": "note",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

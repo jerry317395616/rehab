@@ -41,6 +41,13 @@ export const treatmentMenus = [
   { code: '05', name: '护理工作站', icon: <HeartOutlined /> },
   { code: '06', name: '执行记录', icon: <FileSearchOutlined /> },
 ];
+export const documentMenus = [
+  {code:'01',name:'文书中心',icon:<BookOutlined/>},
+  {code:'02',name:'签署与归档',icon:<SafetyCertificateOutlined/>},
+  {code:'03',name:'质控工作台',icon:<AuditOutlined/>},
+  {code:'04',name:'问题整改',icon:<ToolOutlined/>},
+  {code:'05',name:'指标与规则',icon:<FileSearchOutlined/>},
+];
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
   <SafetyCertificateOutlined key="SafetyCertificateOutlined" />,
@@ -87,6 +94,9 @@ export function navigation(boot: Bootstrap) {
               .map((m) => ({ path: `/04/${m.code}`, name: m.name, icon: m.icon })),
           },
         ]
+      : []),
+    ...(boot.capabilities.document_modules?.length
+      ? [{path:'/07',name:'文书与质控',icon:<BookOutlined/>,routes:documentMenus.filter(m=>boot.capabilities.document_modules?.includes(m.code)).map(m=>({path:`/07/${m.code}`,name:m.name,icon:m.icon}))}]
       : []),
     ...(boot.capabilities.modules.length
       ? [

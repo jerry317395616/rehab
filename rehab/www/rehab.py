@@ -10,6 +10,11 @@ def get_context(context):
     context.no_cache=1
     request=getattr(frappe.local,'request',None)
     current_path=request.path.rstrip('/') if request else ''
+    if current_path=='/rehab/document-sign':
+        manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
+        context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
+        context.csrf_token=get_csrf_token()
+        return
     if frappe.session.user=='Guest':
         from urllib.parse import quote
         request=getattr(frappe.local,'request',None)

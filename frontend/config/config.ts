@@ -10,6 +10,8 @@ export default defineConfig({
     { path: '/02/:menu', component: '@/pages/PatientCenter' },
     { path: '/03/:menu', component: '@/pages/ClinicalCenter' },
     { path: '/04/:menu', component: '@/pages/TreatmentCenter' },
+    { path: '/07/:menu', component: '@/pages/DocumentCenter' },
+    { path: '/document-sign', component: '@/documents/Terminal' },
     { path: '/checkin-terminal', component: '@/pages/CheckinTerminal' },
     { path: '/waiting-display', component: '@/pages/WaitingDisplay' },
     { path: '/my-visit', component: '@/pages/MyVisit' },
