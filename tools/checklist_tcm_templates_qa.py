@@ -64,7 +64,7 @@ def run():
     case = json.loads((OPERATION / "checklist-tcm-labels-data.json").read_text(encoding="utf-8"))
     assert first.name == case["first"]["project"]
     switch(users["ordinary"]["user"])
-    denied(api.directory, "权限")
+    denied(api.directory, "可办理模板业务", errors=(frappe.PermissionError,))
     switch(admin)
     assert api.options()["can_create"]
     created = []
@@ -114,10 +114,12 @@ def run():
     assert any(value == 0 for value in answer.values()) and "15" in answer.values()
     prior = frappe.get_doc(api.TEMPLATE, first_template["name"])
     assert prior.status == "Superseded" and prior.schema_digest == old_digest
+    switch(frappe.db.get_value("Rehab Treatment Task", case["first"]["task"], "assigned_to"))
     context = care_workbench_api.get_workspace(case["first"]["task"])
     assert context["preview"] and not context["capabilities"]["can_create"]
     assert context["template"]["name"] == current.name and context["schema"] == schema
 
+    switch(REVIEWER)
     withdraw = operate(created[-1], "withdraw")
     assert withdraw["status"] == "Withdrawn"
     assert care_catalog.requires_tcm_record(COMPANY, created[-1]["therapy_type"])

@@ -100,6 +100,7 @@ export default function ClinicalTemplates({
   const [editing, setEditing] = useState<Template | null>();
   const [review, setReview] = useState<Review>();
   const [dirty, setDirty] = useState(false);
+  const [working, setWorking] = useState(false);
   const [form] = Form.useForm<Values>();
   const company = Form.useWatch('company', form);
   const readOnly = !!editing && !editing.can_edit;
@@ -114,7 +115,8 @@ export default function ClinicalTemplates({
     }
   };
   const command = async (action: Review | 'clone', note?: string) => {
-    if (!editing) return false;
+    if (!editing || working) return false;
+    setWorking(true);
     try {
       const result = await api<Template>(
         `${service}.transition`,
@@ -136,6 +138,8 @@ export default function ClinicalTemplates({
     } catch (error) {
       message.error((error as Error).message);
       return false;
+    } finally {
+      setWorking(false);
     }
   };
   const columns: ProColumns<Template>[] = [
@@ -238,35 +242,40 @@ export default function ClinicalTemplates({
             render: (_, buttons) => [
               ...(editing?.can_publish
                 ? [
-                    <Button key="publish" disabled={dirty} onClick={() => setReview('publish')}>
+                    <Button key="publish" disabled={dirty || working} onClick={() => setReview('publish')}>
                       审核发布
                     </Button>,
                   ]
                 : []),
               ...(editing?.can_clone
                 ? [
-                    <Button key="clone" onClick={() => command('clone')}>
+                    <Button key="clone" disabled={working} loading={working} onClick={() => command('clone')}>
                       复制为新版本
                     </Button>,
                   ]
                 : []),
               ...(editing?.can_withdraw
                 ? [
-                    <Button key="withdraw" danger onClick={() => setReview('withdraw')}>
+                    <Button key="withdraw" danger disabled={working} onClick={() => setReview('withdraw')}>
                       停用模板
                     </Button>,
                   ]
                 : []),
               ...(editing?.can_discard
                 ? [
-                    <Button key="discard" danger disabled={dirty} onClick={() => setReview('discard')}>
+                    <Button
+                      key="discard"
+                      danger
+                      disabled={dirty || working}
+                      onClick={() => setReview('discard')}
+                    >
                       作废草稿
                     </Button>,
                   ]
                 : []),
               ...(readOnly
                 ? [
-                    <Button key="close" onClick={() => setEditing(undefined)}>
+                    <Button key="close" disabled={working} onClick={() => setEditing(undefined)}>
                       关闭
                     </Button>,
                   ]
@@ -318,6 +327,7 @@ export default function ClinicalTemplates({
               options={refs?.companies}
               rules={required}
               disabled={!!editing}
+              fieldProps={{ 'aria-label': '所属机构' }}
               showSearch
             />
             <ProFormSelect
@@ -327,6 +337,7 @@ export default function ClinicalTemplates({
               options={activeProjects}
               rules={required}
               disabled={!!editing}
+              fieldProps={{ 'aria-label': '治疗项目' }}
               showSearch
             />
             <ProFormSelect
@@ -335,6 +346,7 @@ export default function ClinicalTemplates({
               width="md"
               options={categories}
               rules={required}
+              fieldProps={{ 'aria-label': '中医分类' }}
               showSearch
             />
           </ProFormGroup>
@@ -348,6 +360,7 @@ export default function ClinicalTemplates({
             label="专项采集字段"
             min={1}
             max={100}
+            alwaysShowItemLabel
             copyIconProps={false}
             deleteIconProps={readOnly ? false : undefined}
             creatorButtonProps={readOnly ? false : { creatorButtonText: '新增采集字段' }}
@@ -368,6 +381,7 @@ export default function ClinicalTemplates({
                 width="sm"
                 options={fieldTypes}
                 rules={required}
+                fieldProps={{ 'aria-label': '录入类型' }}
               />
               <ProFormSwitch name="is_required" label="必填" />
             </ProFormGroup>
