@@ -219,7 +219,9 @@ def _batch(kind, rows, results, native_refs, company, request, extra=None):
     status = 'Completed' if passed == len(results) else 'Partial' if passed else 'Failed'
     content = dict(rows=rows, results=results, native_refs=native_refs, operation=kind,
                    successful=passed, failed=len(results)-passed, request=request, **(extra or {}))
-    doc = S.create('ScheduleBatch', '治疗排程办理结果', content, company, status=status)
+    # Native task receipts contain datetime/date objects. Freeze the JSON value
+    # before private record validation, not only at the outer API response.
+    doc = S.create('ScheduleBatch', '治疗排程办理结果', S.plain(content), company, status=status)
     result = S.public(doc)
     result.update(rows=results, successful=passed, failed=len(results)-passed,
                   message=f'本批 {passed} 项成功、{len(results)-passed} 项未保存；逐条结果已保留。',
@@ -258,7 +260,7 @@ def command(action, data, request):
         result = generate(requests, data.get('policy'), request)
         value = dict(native_refs=native_refs, optimizer=result, requests=requests, policy=data.get('policy'),
                      rows=result.get('assignments', []), reservation_created=False)
-        doc = S.create('ScheduleBatch', '智能排程候选', value, next(iter(companies)), status='Ready' if result.get('assignments') else 'Failed')
+        doc = S.create('ScheduleBatch', '智能排程候选', S.plain(value), next(iter(companies)), status='Ready' if result.get('assignments') else 'Failed')
         return dict(S.public(doc), **result, name=doc.name, reservation_created=False), S.refs_for(doc), {}
     if action in ('schedule_save', 'schedule_adjust', 'schedule_apply'):
         candidate = None

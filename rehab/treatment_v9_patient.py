@@ -58,7 +58,15 @@ def _source(grant,task,station,locked=False):
     # Additional current treatment admission and pause gates remain authoritative.
     from rehab.treatment_v9_checkin import task_context,_ready
     with as_user(station.created_by):
-        doc,order,_=task_context(task,locked);_ready(doc,order)
+        doc,order,_=task_context(task,locked)
+        if locked:_ready(doc,order)
+        else:
+            # The fresh-authority connection must remain read-only; re-acquiring
+            # the writer's own Patient lock would deadlock its final scope check.
+            from rehab.discharge_status import assert_schedulable
+            from rehab.treatment_hold_api import assert_allowed,replan_required
+            assert_schedulable(order,lock=False);assert_allowed(order,doc.assigned_to,doc.name,lock=False)
+            if replan_required(order,doc,lock=False):deny('暂停跨越原定治疗时间，请先重新安排。')
     return person,source,station
 
 def _live(doc,role='',locked=False):

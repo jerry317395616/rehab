@@ -12,7 +12,17 @@ const f = JSON.parse(fs.readFileSync(path.join(O, 'v9-treatment-fixture.json'), 
 assert(f.prefix?.startsWith('QA-V9-TREATMENT-') && f.v9_browser_task && f.v9_browser_nursing);
 const output = path.join(O, 'v9-ui');
 fs.mkdirSync(output, { recursive: true, mode: 0o700 });
-const reports = { checked: [], errors: [], failures: [], artifacts: [] };
+const from = process.env.REHAB_QA_BROWSER_FROM || '';
+assert(['', 'nursing'].includes(from), 'Unsupported resume point');
+const prior = from && fs.existsSync(path.join(output, 'results.json'))
+  ? JSON.parse(fs.readFileSync(path.join(output, 'results.json'), 'utf8')) : undefined;
+if (from) assert(prior?.checked?.length, 'Resuming requires retained original browser evidence');
+const reports = prior || { checked: [], errors: [], failures: [], artifacts: [] };
+if (reports.error) {
+  reports.attempts = [...(reports.attempts || []), reports.error];
+  delete reports.error;
+}
+if (from) reports.resumes = [...(reports.resumes || []), { from, at: new Date().toISOString() }];
 const query = new URLSearchParams({ p: f.patient, enc: f.encounter, ep: f.episode }).toString();
 const menus = [
   ['01', 'treatment-schedule'], ['02', 'treatment-checkin'], ['03', 'treatment-workstation'],
@@ -72,8 +82,15 @@ async function close(page) {
   await drawer(page).waitFor({ state: 'hidden' });
 }
 async function select(page, label, choice) {
-  await drawer(page).getByLabel(label, { exact: true }).click();
-  await page.locator('.ant-select-dropdown:visible').getByText(choice, { exact: true }).click();
+  const control = drawer(page).getByLabel(label, { exact: true });
+  await control.click();
+  // Ant keeps the previous dropdown during its closing animation and also renders
+  // an accessibility-only option copy. Target the newly opened visual option.
+  const listID = await control.getAttribute('aria-controls');
+  const popup = listID
+    ? page.locator('.ant-select-dropdown:visible').filter({ has: page.locator('[id="' + listID + '"]') }).last()
+    : page.locator('.ant-select-dropdown:visible').last();
+  await popup.locator('.ant-select-item-option-content').filter({ hasText: new RegExp('^' + choice.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }).last().click();
 }
 async function dateTime(page, label, value) {
   const input = drawer(page).getByLabel(label, { exact: true });
@@ -107,6 +124,8 @@ async function waitQueue(page, menu, match, click) {
 }
 async function run() {
   browser = await chromium.launch({ headless: true, executablePath: process.env.REHAB_QA_CHROMIUM || '/home/zyd/.cache/ms-playwright/chromium-1228/chrome-linux/chrome', args: ['--no-sandbox'] });
+  let nurse, patientName;
+  if (from !== 'nursing') {
   const doctor = await login('doctor');
   for (const width of [1920, 1366]) {
     await doctor.setViewportSize({ width, height: width === 1920 ? 1080 : 768 });
@@ -155,11 +174,11 @@ async function run() {
   passed('01 candidate hard failure and real pagination do not fabricate reservations');
   await capture(doctor, '01-patient-sources');
 
-  const nurse = await login('nurse');
+  nurse = await login('nurse');
   await go(nurse, '02', f.v9_browser_task);
   let source = await detail(nurse, '02', f.v9_browser_task);
   const identity = source.identity || source.patient || {};
-  const patientName = identity.patient_name || source.task.patient_name || original.task.patient_name;
+  patientName = identity.patient_name || source.task.patient_name || original.task.patient_name;
   assert(patientName?.startsWith('【演示】'));
   assert(['Not Arrived', undefined, null, ''].includes(source.arrival?.status), 'Use a fresh V9 browser fixture to keep this workflow independent');
   await nurse.getByRole('button', { name: '人工签到', exact: true }).click();
@@ -201,8 +220,15 @@ async function run() {
   assert.equal(filtered.rows.length, 1);
   assert.equal(filtered.rows[0].name, f.v9_browser_task);
   passed('02 patient/task filter changes actual server result');
+  }
 
+  if (!nurse) nurse = await login('nurse');
   await go(nurse, '05', f.v9_browser_nursing);
+  if (!patientName) {
+    const identity = await detail(nurse, '05', f.v9_browser_nursing);
+    patientName = identity.identity?.patient_name || identity.nursing?.patient_name;
+    assert(patientName?.startsWith('【演示】'));
+  }
   await nurse.getByRole('button', { name: '医嘱核对', exact: true }).click();
   for (const label of ['患者与本次就诊身份', '医嘱项目及版本', '频次与有效范围']) await select(nurse, label, '已逐项核对一致');
   await drawer(nurse).getByLabel('核对依据与不一致说明', { exact: true }).fill('【演示】仅对隔离验收库原始康复医嘱逐项核对，未声明HIS接通。');
@@ -281,6 +307,7 @@ async function run() {
   await drawer(nurse).getByLabel('本次打印用途', { exact: true }).fill('【演示】V9私有条码打印核验，供隔离验收。');
   await drawer(nurse).getByLabel('重打原因（重打时填写）', { exact: true }).fill('【演示】浏览器验收留样。');
   const printed = await command(nurse, 'nursing_print', () => drawer(nurse).getByRole('button', { name: '生成护理条码打印文件', exact: true }).click());
+  reports.browser_records = { observation: observation.name, handoff: handoff.result.name, output: printed.result.name };
   await drawer(nurse).getByRole('link', { name: '打开受控打印文件', exact: true }).waitFor();
   const file = await nurse.request.get(base + printed.result.download_url);
   assert.equal(file.status(), 200);
@@ -296,7 +323,7 @@ async function run() {
   const deniedDetail = await rpc(outsider, 'treatment_v9_api.detail', { menu: '05', name: f.v9_browser_nursing }, true);
   assert([400, 403].includes(deniedDetail.status));
   const deniedFile = await outsider.request.get(base + printed.result.download_url);
-  assert([400, 403].includes(deniedFile.status));
+  assert([400, 403].includes(deniedFile.status()));
   const outsiderQueue = await loadedQueue(outsider, '05');
   assert(!outsiderQueue.rows.some((r) => r.name === f.v9_browser_nursing));
   const guest = await browser.newContext(); contexts.push(guest);

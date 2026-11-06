@@ -191,6 +191,9 @@ def detail(name):
     receipts=[dict(kind='execution',title='实际执行',name=(actual or {}).get('name'),status=(actual or {}).get('status') or '尚无执行',occurred_at=(actual or {}).get('actual_end'),received_at=(actual or {}).get('recorded_at'))]
     for kind,title in [('signature','本人签署与验签'),('archive','医院正式归档'),('fee','HIS费用回执')]:
         receipts.append(dict(kind=kind,title=title,name=None,status='待核实',occurred_at=None,received_at=None))
+    from rehab.treatment_v9_fees import current
+    intent=current(name)
+    if intent:receipts.append(dict(kind='local_fee_intent',title='本地费用核对意图（未计费）',name=intent['name'],status=intent['status'],occurred_at=intent['content']['actual_end'],received_at=intent['creation']))
     if documents:
         doc=documents.get('document')
         if doc:receipts[1].update(name=doc['name'],status='已采集未验签' if doc.get('parties') and any(p.get('captured_at') for p in doc['parties']) else '待本人签署')

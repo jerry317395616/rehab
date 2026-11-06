@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import traceback
 from datetime import timedelta
 from pathlib import Path
@@ -36,31 +37,50 @@ def yes(label, value=True):
     print('PASS', label, flush=True)
 
 
+def safe_error(response):
+    """Diagnose real HTTP failures without identifiers, secrets or traceback bodies."""
+    try:
+        body = response.json()
+    except ValueError:
+        return 'status=' + str(response.status_code) + ' non-JSON authentication response'
+    values = []
+    if isinstance(body.get('message'), str): values.append(body['message'])
+    try:
+        for item in json.loads(body.get('_server_messages') or '[]'):
+            item = json.loads(item) if isinstance(item, str) else item
+            values.append(str(item.get('message', '')))
+    except (ValueError, TypeError, AttributeError): pass
+    text = re.sub(r'<[^>]+>', '', ' '.join(values))
+    text = re.sub(r'[^\s<>"\']+@[^\s<>"\']+', '[account]', text)
+    text = re.sub(r'[A-Za-z0-9_-]{20,}', '[identifier]', text)
+    text = re.sub(r'https?://\S+', '[url]', text)
+    return 'status=' + str(response.status_code) + ' type=' + str(body.get('exc_type')) + ' message=' + text[:500]
+
+
 class HTTP:
     def __init__(self, credential, route):
         self.session = requests.Session()
-        self.session.headers.update({'Host': 'test_rehab_outday_20261101'})
         self.base = 'http://127.0.0.1:18095'
         response = self.session.post(self.base + '/api/method/login', data={
             'usr': credential['user'], 'pwd': credential['password']}, timeout=25)
-        assert response.status_code == 200, 'QA HTTP login rejected'
+        assert response.status_code == 200, 'QA HTTP login rejected: ' + safe_error(response)
         page = self.session.get(self.base + route, timeout=25)
-        assert page.status_code == 200, 'QA authorized shell rejected'
+        assert page.status_code == 200, 'QA authorized shell rejected: ' + safe_error(page)
         match = re.search(r'<meta\s+name="(?:frappe-)?csrf-token"\s+content="([^"]+)"', page.text)
         assert match, 'Authorized shell must deliver session CSRF token'
         self.session.headers['X-Frappe-CSRF-Token'] = html.unescape(match[1])
 
     def request(self, method, values=None, denied=False):
         frappe.db.rollback()  # See the committed HTTP transaction; never hold a source row lock.
-        data = {k: json.dumps(v) if isinstance(v, (dict, list)) else int(v) if isinstance(v, bool) else v
-                for k, v in (values or {}).items()}
-        response = self.session.post(self.base + '/api/method/' + method, data=data, timeout=30)
+        # Match the real frontend's JSON request: clinical consent is boolean,
+        # never the truthy form string "1".
+        response = self.session.post(self.base + '/api/method/' + method, json=values or {}, timeout=30)
         body = response.json()
         if denied:
             assert response.status_code in (403, 417), 'Expected guard/workflow denial: ' + method + ' status=' + str(response.status_code)
             assert body.get('exc_type') in ('PermissionError', 'ValidationError', 'TimestampMismatchError'), 'Unexpected denial type: ' + str(body.get('exc_type'))
             return True
-        assert response.status_code == 200, 'HTTP failure: ' + method + ' status=' + str(response.status_code) + ' type=' + str(body.get('exc_type'))
+        assert response.status_code == 200, 'HTTP failure: ' + method + ' ' + safe_error(response)
         return body.get('message')
 
     def resource_denied(self, doctype, name):
@@ -101,6 +121,7 @@ try:
     terminal_other = user('terminal_other', '【演示】V9其他核验终端', TERMINAL_ROLE)
     # Existing QA consent, if present, cannot silently change to another identity.
     old_user = frappe.db.get_value('Patient', f['patient'], 'user_id')
+    fixture['previous_patient_user'] = old_user
     prior = frappe.get_all('Rehab Patient Access', filters={'patient': f['patient'], 'status': ['in', ['Active', 'Pending Consent']]}, pluck='name')
     assert not prior, 'Original QA patient has active portal consent; use a fresh QA clinical fixture instead of replacing it'
     person = frappe.get_doc('Patient', f['patient'])
@@ -194,6 +215,11 @@ try:
     yes('actual terminal creates administrative arrival and queue number', bool(number) and arrived['arrival']['status'] == 'Waiting' and arrived['reused'] is False)
     yes('same request returns original queue number', kiosk.request('rehab.treatment_v9_checkin.kiosk_confirm', payload)['arrival']['queue_number'] == number)
     yes('new request on same delegated pass deduplicates arrival', kiosk.request('rehab.treatment_v9_checkin.kiosk_confirm', dict(payload, request_id=uuid4().hex))['arrival']['queue_number'] == number)
+    help_request = dict(request_id=uuid4().hex)
+    help_receipt = kiosk.request('rehab.treatment_v9_checkin.kiosk_help', help_request)
+    yes('actual dedicated terminal can request administrative help', bool(help_receipt['service_number']) and help_receipt['arrival_changed'] is False)
+    yes('terminal help replay preserves original service number', kiosk.request('rehab.treatment_v9_checkin.kiosk_help', help_request)['service_number'] == help_receipt['service_number'])
+    yes('terminal help preserves original arrival and queue number', kiosk.request('rehab.treatment_v9_checkin.kiosk_preview', dict(value=value))['arrival']['queue_number'] == number)
     yes('no treatment or clinical signature is fabricated', frappe.db.get_value(T.TASK, tasks[0], 'status') == 'Scheduled' and not frappe.db.exists('Rehab Treatment Execution', {'treatment_task': tasks[0]}))
     events = frappe.get_all('Rehab Arrival Delegation Event', filters={'reference': issued['name']}, fields=['actor', 'action'])
     yes('append-only private history names actual caregiver and terminal', any(r.actor == caregiver and r.action == 'Pass Issued' for r in events) and any(r.actor == terminal and r.action == 'Pass Redeemed' for r in events))
@@ -206,6 +232,19 @@ try:
     delegation2 = patient.request('rehab.treatment_v9_patient.create_delegation', dict(values2, preview_digest=preview2['preview_digest'], request_id=uuid4().hex, confirmed=True))
     issued2 = care.request('rehab.treatment_v9_patient.create_pass', dict(name=delegation2['name'], request_id=uuid4().hex, confirmed=True))
     value2 = D._pass_value(frappe.get_doc('Rehab Arrival Delegation', issued2['name']))
+    if os.environ.get('REHAB_V9_PATIENT_BROWSER') == '1':
+        stage = 'live independent patient caregiver terminal display UI'
+        script = Path(rehab.__file__).resolve().parent.parent / 'tools/treatment_v9_patient_browser.cjs'
+        browser_input = dict(fixture, value=value2, patient_name=frappe.db.get_value('Patient', f['patient'], 'patient_name'),
+                             doctor=f['users']['doctor'], queue_number=number)
+        frappe.db.rollback()
+        result = subprocess.run(['node', str(script)], input=json.dumps(browser_input, ensure_ascii=False), text=True, timeout=240)
+        assert result.returncode == 0, 'Independent arrival surface browser acceptance failed'
+        yes('real standalone arrival surfaces pass browser acceptance')
+        # The UI generated a fresh pass; reissue explicitly for subsequent revoke tests.
+        issued2 = care.request('rehab.treatment_v9_patient.create_pass', dict(name=delegation2['name'], request_id=uuid4().hex, confirmed=True))
+        value2 = D._pass_value(frappe.get_doc('Rehab Arrival Delegation', issued2['name']))
+        stage = 'revocation and current source invalidation'
     yes('caregiver cannot revoke on behalf of patient', care.request('rehab.treatment_v9_patient.revoke_delegation', dict(name=delegation2['name'], expected_modified=delegation2['modified'], reason='wrong actor'), denied=True))
     patient.request('rehab.treatment_v9_patient.revoke_delegation', dict(name=delegation2['name'], expected_modified=delegation2['modified'], reason='【演示】本人撤回未使用的代办授权'))
     yes('patient withdrawal immediately invalidates existing terminal QR', kiosk.request('rehab.treatment_v9_checkin.kiosk_preview', dict(value=value2), denied=True))

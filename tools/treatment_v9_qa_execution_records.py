@@ -46,14 +46,15 @@ def step(label, fn):
         print('FAIL', label, flush=True)
 
 
-def denied(fn):
+def denied(fn, expected=None):
     name = 'v9_reject_'+uuid4().hex[:12]
     frappe.db.savepoint(name)
     try:
         fn()
-    except (frappe.PermissionError, frappe.ValidationError, frappe.TimestampMismatchError):
+    except (frappe.PermissionError, frappe.ValidationError, frappe.TimestampMismatchError) as error:
         frappe.db.rollback(save_point=name)
         frappe.clear_messages()
+        if expected and expected not in str(error):raise AssertionError('Rejected at the wrong gate: '+str(error)) from error
         return True
     raise AssertionError('Expected a source, version, or workflow rejection')
 
@@ -85,16 +86,37 @@ try:
     ccmd = lambda action, data: C.command(action, str(uuid4()), data)
     switch('Administrator')
     assert frappe.db.get_value('Patient', f['patient'], 'patient_name').startswith('【演示】')
+    # Explicitly authorize only read access to the native encounter source.
+    # This synthetic therapist must not gain physician/manager/nurse powers.
+    visit_type = 'Inpatient Record' if f['encounter'].startswith('ip:') else 'Patient Encounter'
+    reader_role = 'QA V9 Execution Source Reader'
+    if not frappe.db.exists('Role',reader_role):frappe.get_doc(dict(doctype='Role',role_name=reader_role,desk_access=1)).insert(ignore_permissions=True)
+    from frappe.permissions import add_permission
+    if not frappe.db.exists('Custom DocPerm',{'parent':visit_type,'role':reader_role,'permlevel':0}):add_permission(visit_type,reader_role,0,'read')
+    frappe.get_doc('User',therapist).add_roles(reader_role)
+    for allowed,value in (('Patient',f['patient']),(visit_type,f['encounter'][3:])):
+        if not frappe.db.exists('User Permission',{'user':therapist,'allow':allowed,'for_value':value}):
+            frappe.get_doc(dict(doctype='User Permission',user=therapist,allow=allowed,for_value=value,apply_to_all_doctypes=1)).insert(ignore_permissions=True)
+    frappe.db.commit();frappe.clear_cache(user=therapist)
+    switch(therapist)
+    from rehab.referral_api import visit as read_visit
+    read_visit(f['patient'],f['encounter'])
+    assert not set(frappe.get_roles()) & {'Rehab Physician','Physician','Rehab Manager','System Manager','Rehab Nurse'}
+    switch('Administrator')
     seed = frappe.get_doc('Rehab Order', f['v9_order'])
     # A separate project avoids changing existing demo protocol or TCM gates.
     project = frappe.copy_doc(frappe.get_doc('Therapy Type', seed.therapy_type))
     project.therapy_type = '【演示】V9执行接口验收 '+suffix
+    project.item_code = 'QA-V9-EXEC-'+suffix
+    project.item_name = project.therapy_type
+    project.item = None
+    project.is_billable = 0
     project.disabled = 0
     project.insert(ignore_permissions=True)
     room = frappe.get_doc(dict(doctype='Rehab Resource', resource_name='【演示】V9隔离接口场地 '+suffix,
         resource_type='Room', company=seed.company, department=seed.clinical_department,
         enabled=1, notes='【演示】仅工程验收，不是医院真实场地或资质证明')).insert(ignore_permissions=True)
-    clock = now_datetime()
+    clock = now_datetime().replace(second=0,microsecond=0)
     assert 1 <= clock.hour < 23, 'Run during the QA site day; do not cross midnight'
     shift = frappe.get_doc(dict(doctype='Rehab Staff Shift', therapist=therapist, company=seed.company,
         department=seed.clinical_department, therapy_type=project.name, starts_at=clock-timedelta(hours=1),
@@ -106,7 +128,7 @@ try:
     prescription = dict(schema='rehab-prescription-v1', duration_min=10, duration_max=30,
         period_kind='Calendar', period_days=1, period_limit=20, gap_minutes=0,
         weekdays=list(range(7)), equipment='Optional', risk=dict(disposition='Clear',
-            assessed_at=str(now_datetime()), checks=[dict(key='qa_source', label='【演示】工程风险核验', result='Clear', finding='')],
+            assessed_at=str(clock-timedelta(hours=1)), checks=[dict(key='qa_source', label='【演示】工程风险核验', result='Clear', finding='')],
             precautions='【演示】不构成真实诊疗建议'))
     item = dict(kind='Treatment', care_setting=seed.care_setting, therapy_type=project.name,
         sessions=12, start_date=nowdate(), end_date=add_days(nowdate(), 7), order_term='Temporary',
@@ -161,7 +183,7 @@ try:
     def task_fixture(label, historical=False):
         switch(doctor)
         order = T._order(order_name)
-        start = now_datetime()-timedelta(days=1, minutes=25) if historical else now_datetime()-timedelta(minutes=16 if label=='actual-end' else 1)
+        start = now_datetime().replace(second=0,microsecond=0)-(timedelta(days=1,minutes=25) if historical else timedelta(minutes=16 if label=='actual-end' else 1))
         doc = frappe.get_doc(dict(doctype=T.TASK, rehab_order=order_name, patient=order.patient,
             patient_name=order.patient_name, company=order.company, department=order.clinical_department,
             therapy_type=project.name, assigned_to=therapist, scheduled_by=doctor,
@@ -183,7 +205,7 @@ try:
     def native_start(name,test_clock=None):
         claim = dict(name=name, expected_modified=modified(T.TASK,name), patient=f['patient'],
             encounter_key=f['encounter'], episode=f['episode'], note='【演示】本人领取工程测试任务')
-        step('REAL_GATE_REJECTION unsigned order prevents claim '+name, lambda: denied(lambda: cmd('execution_claim',claim)))
+        step('REAL_GATE_REJECTION unsigned order prevents claim '+name, lambda: denied(lambda: cmd('execution_claim',claim),'有效签章'))
         with mock_ca_source(test_clock):
             claimed = step('MOCK_CA_SOURCE native personal claim '+name, lambda: cmd('execution_claim',claim))
         if not claimed:
@@ -192,7 +214,7 @@ try:
             method='Manual', patient_id=f['patient'], patient_name=baseline_order['patient_name'],
             encounter=f['encounter'], task_id=name, episode_id=f['episode'], face_confirmed=1,
             note='【演示】工程场景核对，不是医院真实患者')
-        step('REAL_GATE_REJECTION unsigned order prevents identity '+name, lambda: denied(lambda: cmd('execution_identity',identity)))
+        step('REAL_GATE_REJECTION unsigned order prevents identity '+name, lambda: denied(lambda: cmd('execution_identity',identity),'有效签章'))
         with mock_ca_source(test_clock):
             identified = step('MOCK_CA_SOURCE native patient and visit identity '+name, lambda: cmd('execution_identity',identity))
             if not identified:
@@ -206,7 +228,7 @@ try:
         start = dict(name=name, episode=f['episode'], expected_modified=modified(T.TASK,name),
             identity_check=identified['check']['name'], risk_check=risked['check']['name'],
             actual_location='【演示】隔离接口场地', location_confirmed=1)
-        step('REAL_GATE_REJECTION unsigned order still prevents start '+name, lambda: denied(lambda: cmd('execution_start',start)))
+        step('REAL_GATE_REJECTION unsigned order still prevents start '+name, lambda: denied(lambda: cmd('execution_start',start),'有效签章'))
         key = str(uuid4())
         with mock_ca_source(test_clock):
             started = step('MOCK_CA_SOURCE native actual start '+name, lambda: cmd('execution_start',start,key))

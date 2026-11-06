@@ -111,7 +111,7 @@ def create(kind,title,value,company='',patient='',encounter='',episode='',source
     name=frappe.generate_hash(length=12)
     revision=1
     if prior:
-        revision=int(frappe.db.get_value(RECORD,{'root_record':prior.root_record},'max(revision)') or 0)+1
+        revision=int(frappe.db.sql('select coalesce(max(revision),0) from `tabRehab Treatment Workspace` where root_record=%s',(prior.root_record,))[0][0])+1
     with controlled():
         doc=frappe.get_doc(dict(doctype=RECORD,name=name,kind=kind,title=rule(text,title,'名称',True,160),company=company or None,
             patient=patient or None,encounter_key=encounter or None,patient_episode=episode or None,

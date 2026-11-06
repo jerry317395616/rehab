@@ -121,6 +121,9 @@ def command(action,data,request):
         fn={'interrupt_submit':I.register,'interrupt_receive':I.receive,'interrupt_review':I.review,
             'interrupt_save_handling':I.save_handling,'interrupt_makeup':I.create_makeup}[action]
         result=invoke(fn,data,request)
+        if action=='interrupt_submit':
+            from rehab.treatment_v9_fees import register
+            result['fee_intent']=register(data['name'])
         refs=[dict(kind='interruption',name=data['name'])]
         if draft:
             # Retain the saved draft exactly. The native handoff is the submitted

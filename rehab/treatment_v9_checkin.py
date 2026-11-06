@@ -110,11 +110,20 @@ def state(task):
 
 def queue(filters, page):
     B.access()
-    board = B.get_board(**{k: v for k, v in filters.items() if k in ('date', 'company', 'department', 'patient', 'area', 'care_setting', 'search', 'scope')})
+    args={k:v for k,v in filters.items() if k in ('date','company','department','patient','area','care_setting','search','scope')}
+    encounter=filters.get('encounter') or filters.get('encounter_key') or ''
+    if encounter and encounter!='current':args['encounter_key']=encounter
+    episode=filters.get('patient_episode') or filters.get('episode') or ''
+    episode_orders=None
+    if episode:
+        if not filters.get('patient') or not encounter or encounter=='current':frappe.throw('按疗程查看签到须明确患者及本次就诊。')
+        from rehab.patient_episode_api import selected_sources
+        episode_orders=set(selected_sources(episode,filters['patient'],encounter)['sources']['orders'])
+    board = B.get_board(**args)
     from rehab.treatment_workstation_api import staff_name
     rows = []
     for task in board['tasks']:
-        if task.status not in N.ACTIVE:
+        if task.status not in N.ACTIVE or episode_orders is not None and task.rehab_order not in episode_orders:
             continue
         arrival = state(task)
         row = dict(task, arrival=arrival, queue_number=arrival['queue_number'], arrival_status=arrival['status'],
@@ -346,9 +355,9 @@ def kiosk_help(request_id):
     from rehab.kiosk_api import station_for_user
     from rehab.patient_portal_api import as_user
     from rehab.patient_v7_policy import request_id as normalize
-    from rehab.protocol_api import actor_lock
     request_id = S.rule(normalize, request_id)
-    actor_lock()
+    # The terminal's Website User row is locked and validated by its dedicated
+    # station resolver; the clinical actor_lock intentionally accepts staff only.
     station = station_for_user(True)
     actor = frappe.session.user
     with as_user(station.created_by):

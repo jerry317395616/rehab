@@ -55,6 +55,8 @@ def detail(name,episode=''):
         value['documents']=S.V.quietly(lambda:get_state(name))
     value['supplements']=S.records(['LateEntry','PatientConfirmation'],{'source_doctype':'Rehab Treatment Task','source_name':name},limit=100)['rows']
     value['can_supplement']=bool(not run and task.assigned_to==frappe.session.user and 'Rehab Therapist' in S.roles())
+    from rehab.treatment_v9_fees import current
+    value['fee_intent']=current(name)
     return value
 
 def preview(action,data):
@@ -119,6 +121,8 @@ def command(action,data,request):
         prepared=D.prepare_finish(name,data['expected_modified'],'End',raw,request,data.get('draft_revision',''))
         if not prepared.get('prepared'):frappe.throw('请补齐执行记录：'+json.dumps(prepared.get('validation_errors',{}),ensure_ascii=False))
         result=invoke(E.finish,dict(data,draft_revision=prepared['draft']['name'],interrupted=0),request)
+        from rehab.treatment_v9_fees import register
+        result['fee_intent']=register(name)
     elif action=='execution_patient_confirm':
         _,_,run=E._read(name,True);E._own(task,run)
         if run.status!='Ended':frappe.throw('请先保存本次真实结束事实。')

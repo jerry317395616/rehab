@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 from rehab.clinical_v8_rules import object_value, text
 
 KINDS = {'SchedulePreference','ScheduleBatch','Arrival','ArrivalHelp','NursingObservation',
-         'NursingHandoff','LateEntry','RecordAmendment','Output','PatientConfirmation','InterruptDraft'}
+         'NursingHandoff','LateEntry','RecordAmendment','Output','PatientConfirmation','InterruptDraft','FeeIntent'}
 STATES = {'Draft','Returned','Pending Review','Pending Signature','Active','Ready','Completed','Partial',
           'Failed','Waiting','Called','Present','Missed','Cancelled','Pending','Accepted','Reviewed',
           'Rechecked','Unable','Requested','Prepared','Superseded','Rejected'}
