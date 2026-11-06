@@ -159,7 +159,14 @@ def binding(device, args, lock=False):
     if (episode.company, episode.patient, episode.encounter_key) != (task.company, task.patient, encounter):
         frappe.throw('所选疗程与原任务患者、就诊不一致。')
     expected = dict(patient=task.patient, encounter=encounter, episode=episode.name, task=task.name)
-    actual = {key: S.text(args.get('device_'+key), '设备来源'+key, 140) for key in expected}
+    hooks = frappe.get_hooks('rehab_v13_device_identity_reader') or []
+    if len(hooks) != 1:
+        frappe.throw('设备身份适配尚未配置，无法从设备独立核验原始身份。')
+    reference = S.text(args.get('identity_receipt'), '设备侧原身份回执', 140)
+    payload = frappe.get_attr(hooks[0])(device.name, reference)
+    if not isinstance(payload, dict) or payload.get('device') != device.name or payload.get('verified') is not True:
+        frappe.throw('设备身份回执未通过独立核验。')
+    actual = {key: S.text(payload.get(key), '设备来源 '+key, 140) for key in expected}
     return task, expected, actual
 
 
@@ -186,7 +193,8 @@ def bind(args):
         frappe.throw('设备存在尚未结束的采集会话。')
     body = dict(expected, protocol=protocol.name, protocol_version=S.value(protocol)['version'],
                 firmware=S.value(protocol)['firmware'], mapping=S.value(protocol)['mapping'],
-                protocol_digest=protocol.content_digest, opened_at=str(now_datetime()), access='read-only')
+                protocol_digest=protocol.content_digest, opened_at=str(now_datetime()), access='read-only',
+                identity_receipt=args['identity_receipt'])
     return S.public(S.create('Collection', '设备只读采集会话', device.company, device.department, 'Collecting',
                              body, E.RESOURCE, device.name, key=digest(['OpenCollection', device.name])))
 

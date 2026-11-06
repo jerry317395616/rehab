@@ -21,6 +21,8 @@ export type Context = {
   now: string;
   user: string;
   canWrite: boolean;
+  deviceIdentityReady?: boolean;
+  devicePacketsReady?: boolean;
   scope: Row;
   reload: () => void;
   navigate: (path: string, context?: Row) => void;
@@ -110,6 +112,7 @@ export type Sheet = {
   title: string; action: string; fields: Field[]; initial?: Row;
   map?: (values: Row) => Row; done?: (result: Row) => void; extra?: ReactNode;
   validate?: (values: Row) => Promise<Row>;
+  checkedData?: (data: Row, preview: Row) => Row;
 };
 
 function Editor({ item }: { item: Field }) {
@@ -169,7 +172,7 @@ export function SheetForm({ ctx, sheet, onClose }: { ctx: Context; sheet: Sheet;
         setVerified(result);
         return;
       }
-      if (verified) data = { ...data, impact_token: verified.token };
+      if (verified) data = sheet.checkedData?.(data, verified) || { ...data, impact_token: verified.token };
       const payload = JSON.stringify(data);
       if (request.current && request.current.payload !== payload)
         throw new Error('原请求回执待确认，请先按原内容重试。');
@@ -203,7 +206,8 @@ export function SheetForm({ ctx, sheet, onClose }: { ctx: Context; sheet: Sheet;
     {sheet.extra}
     {error && <Alert title={error} type="error" showIcon />}
     {verified?.rows && <Grid title="原预约影响预览" rows={verified.rows} columns={[
-      ['原任务','name'],['开始','starts_at'],['结束','ends_at'],stateColumn]} />}
+      ['原任务','name',r=>r.name||r.row?.name],['开始','starts_at',r=>r.starts_at||r.row?.starts_at],
+      ['结束','ends_at',r=>r.ends_at||r.row?.ends_at],['校验','status',r=>r.ok==null?r.status:(r.ok?'已通过':r.reason)]]} />}
     {verified?.complete === false && <Alert title="预约影响范围不完整，须由有权岗位核对" type="warning" />}
     <Form form={form} layout="vertical" initialValues={sheet.initial} onFinish={submit} onValuesChange={change => {
       setDirty(true); markDirty(true); setVerified(undefined);

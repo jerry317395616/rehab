@@ -35,6 +35,7 @@ export function OperationsModule({ section }: { section: string }) {
   const ctx: Context = {
     ...scope, scope, now, start:filter.start || start || defaultStart, end:filter.end || end || today,
     search:filter.search, refresh, user:options.data?.user, canWrite:options.data?.write,
+    deviceIdentityReady:options.data?.device_identity_ready,devicePacketsReady:options.data?.device_packets_ready,
     reload:()=>setRefresh(v=>v+1),
     navigate:(path, extra: Row = {})=>{
       const params = new URLSearchParams();

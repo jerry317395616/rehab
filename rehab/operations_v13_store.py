@@ -231,7 +231,8 @@ def rows(section, company, department, kinds, source=None):
     if len(items) > 1000:
         frappe.throw('记录范围超过在线查询上限，请缩小科室或来源。')
     for item in items:
-        if item.department and not _visible_link('Medical Department', item.department):
+        if item.department and not (_visible_link('Medical Department', item.department)
+                                    and in_scope(frappe.session.user, 'Medical Department', item.department)):
             continue
         if item.source_type == 'Rehab Resource' and not _visible_link('Rehab Resource', item.source_name):
             continue

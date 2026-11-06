@@ -138,6 +138,7 @@ export function Equipment({ ctx, initialDevice, initialView }: { ctx: Context; i
     {view==='inspection' && <Facts title="巡检任务过程与检查范围追溯" items={[[ '原巡检',receipt?.name],['计划',receipt?.inspection_plan],
       ['实际时间',receipt?.performed_at],['提交人',receipt?.performed_by],['结果',<Status value={receipt?.result}/>],['检查结果',receipt?.answers_json]]}/>}
     {view==='connection' && <>
+      {!ctx.devicePacketsReady && <Alert type="info" showIcon title="设备原厂数据适配待接入" />}
       <Tabs activeKey={tab} onChange={setTab} items={[{key:'all',label:'接入设备与记录'},{key:'protocols',label:'协议与能力'},
         {key:'collect',label:'采集会话'},{key:'packets',label:'离线与补传'}]}/>
       <Loading busy={records.busy} error={records.error} retry={records.reload}>
@@ -197,16 +198,28 @@ export function Equipment({ ctx, initialDevice, initialView }: { ctx: Context; i
             field('protection','本体保护验证通过','check',true),field('test_session','独立测试会话通过','check',true),
             field('handover','预约交接已核验','check',true)])}>恢复使用验证</Button>}
       </>}
-      {view==='impacts' && <Button type="primary" onClick={()=>ctx.navigate('/04/01',{device,work:selected?.name})}>进入排程处理</Button>}
+      {view==='impacts' && <>
+        <Button type="primary" disabled={!current||!ctx.canWrite||!impact.data?.rows?.length} onClick={()=>open({
+          title:'批量改派与逐项冲突校验',action:'reschedule',
+          fields:[{name:'rows',label:'原受影响预约',kind:'list',fields:[
+            choice('name','原预约',impact.data?.rows?.map((r:Row)=>[r.name,r.name+' · '+r.starts_at])),
+            field('episode','原疗程'),field('equipment','替代设备'),field('starts_at','替代开始','time'),field('ends_at','替代结束','time')]},
+            note,field('notice_text','预约交接通知说明','note',true),confirmed('已核对患者、原任务及通知对象')],
+          map:v=>({...v,name:current?.name,modified:current?.modified}),
+          validate:v=>V13('preview',{...ctx.scope,action:'reschedule',data:v},true),
+          checkedData:(v,result)=>({...v,rows:result.rows.map((x:Row)=>({...x.row,preview_token:x.result?.preview_token}))}),
+          done:r=>{register(r,'repair');setReceipt(r);}
+        })}>进入批量改约</Button>
+        <Button onClick={()=>ctx.navigate('/04/01',{device,work:selected?.name})}>查看原排程</Button>
+      </>}
       {view==='connection' && <>
         <Button type="primary" disabled={!device||!ctx.canWrite} onClick={()=>open({title:'接入协议与能力登记',action:'protocol',
           fields:[field('version','协议版本'),field('documentation','厂家接口与验证资料','note'),{name:'mapping',label:'协议字段映射',kind:'list',
             fields:[field('source','原始字段'),choice('target','目标字段',[['duration','采集时长'],['repetitions','完成次数']]),
               choice('unit','源单位',[['s','秒'],['min','分钟'],['次','次']])]}],map:v=>({...v,device}),done:r=>register(r,'protocol')})}>协议管理</Button>
-        <Button disabled={!device||!ctx.canWrite} onClick={()=>open({title:'设备与患者治疗任务绑定',action:'bind',
+        <Button disabled={!device||!ctx.canWrite||!ctx.deviceIdentityReady} onClick={()=>open({title:'设备与患者治疗任务绑定',action:'bind',
           fields:[field('protocol','已发布采集协议编号'),field('task','原治疗任务'),field('episode','原疗程'),
-            field('device_patient','设备患者标识'),field('device_encounter','设备就诊标识'),field('device_episode','设备疗程标识'),
-            field('device_task','设备原任务'),confirmed('已逐项核对绑定来源，仅建立只读采集会话')],
+            field('identity_receipt','设备侧原身份回执'),confirmed('已逐项核对绑定来源，仅建立只读采集会话')],
           map:v=>({...v,device}),done:r=>register(r,r.kind==='Isolation'?'isolation':'collection')})}>绑定治疗任务</Button>
         <Button disabled={!selected} onClick={()=>selected&&onDetail(selected)}>查看原记录</Button>
       </>}

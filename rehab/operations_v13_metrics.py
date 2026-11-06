@@ -397,7 +397,8 @@ def report(company, department, args):
 
 def enqueue_report(doc):
     frappe.enqueue('rehab.operations_v13_metrics.build_report', name=doc.name, actor=doc.author,
-                   queue='long', enqueue_after_commit=True, job_id='rehab-v13-report-'+doc.name)
+                   queue=frappe.conf.get('rehab_operations_queue') or 'long',
+                   enqueue_after_commit=True, job_id='rehab-v13-report-'+doc.name, deduplicate=True)
 
 
 def recover_reports():
