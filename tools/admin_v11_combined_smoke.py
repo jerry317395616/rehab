@@ -30,6 +30,7 @@ def main():
             assert value['user']==frappe.session.user and value['site']==SITE and len(value['capabilities'][key])==count
             yes(api.__name__.split('.')[-1]+' real session and expected modules')
         frappe.set_user('Administrator')
+        frappe.local.session.data.csrf_token='isolated-read-only-smoke'
         value=F.bootstrap()
         assert value['user']=='Administrator' and set(value['capabilities']['billing_modules'])=={'01','02','03','04'}
         yes('released billing bootstrap and four financial workspaces retained')
@@ -40,6 +41,7 @@ def main():
             assert isinstance(value,dict) and isinstance(value.get('rows'),list)
             yes('released billing '+menu+' queue remains readable')
         frappe.set_user(fixture['users']['admin']['user'])
+        frappe.local.session.data.csrf_token='isolated-read-only-smoke'
         for module in ('01','02','03','04','05','06','07'):
             value=A.options(module)
             assert isinstance(value['companies'],list) and any(row['value']==fixture['company'] for row in value['companies'])
