@@ -1,0 +1,186 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Document Workspace",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "kind",
+  "title",
+  "company",
+  "patient",
+  "encounter_key",
+  "patient_episode",
+  "source_doctype",
+  "source_name",
+  "root_record",
+  "previous_record",
+  "revision",
+  "status",
+  "author",
+  "responsible",
+  "reviewer",
+  "content_json",
+  "content_digest",
+  "source_digest",
+  "submitted_at",
+  "reviewed_at",
+  "effective_at",
+  "archived_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "label": "kind",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "title",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 0
+  },
+  {
+   "fieldname": "patient",
+   "label": "patient",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient"
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "encounter_key",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "patient_episode",
+   "label": "patient_episode",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Episode"
+  },
+  {
+   "fieldname": "source_doctype",
+   "label": "source_doctype",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_name",
+   "label": "source_name",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "root_record",
+   "label": "root_record",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "previous_record",
+   "label": "previous_record",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "revision",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "status",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "author",
+   "label": "author",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "responsible",
+   "label": "responsible",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "reviewer",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "content_json",
+   "label": "content_json",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "reqd": 1,
+   "ignore_xss_filter": 1,
+   "options": "JSON"
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "content_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "source_digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "label": "submitted_at",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "reviewed_at",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "effective_at",
+   "label": "effective_at",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archived_at",
+   "label": "archived_at",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

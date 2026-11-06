@@ -4,7 +4,14 @@ import { history, useLocation, useModel, useParams } from '@umijs/max';
 import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClinicalModule } from '../clinical';
-import { clinicalMenus, navigation, patientMenus, treatmentMenus } from '../components/navigation';
+import {
+  clinicalMenus,
+  documentMenus,
+  navigation,
+  patientMenus,
+  treatmentMenus,
+} from '../components/navigation';
+import { DocumentModule } from '../documents';
 import { Courses } from '../patient/Courses';
 import { PatientNotifications } from '../patient/Notifications';
 import { Panorama } from '../patient/Panorama';
@@ -18,39 +25,66 @@ import { TreatmentModule } from '../treatment';
 import './admin.css';
 import '../patient/patient.css';
 
-export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' } = {}) {
+export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' | '07' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
   const { initialState, setInitialState } = useModel('@@initialState');
   const boot = initialState as Bootstrap;
   const { modal, message } = App.useApp();
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [denied, setDenied] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
   const commands = useCommands(
-    section === '04' ? 'treatment_v9_api' : section === '03' ? 'clinical_v8_api' : 'patient_v7_api',
-    section === '04'
-      ? 'rehab-v9-pending-request'
-      : section === '03'
-        ? 'rehab-v8-pending-request'
-        : 'rehab-v7-pending-request',
+    section === '07'
+      ? 'document_v10_api'
+      : section === '04'
+        ? 'treatment_v9_api'
+        : section === '03'
+          ? 'clinical_v8_api'
+          : 'patient_v7_api',
+    section === '07'
+      ? 'rehab-v10-pending-request'
+      : section === '04'
+        ? 'rehab-v9-pending-request'
+        : section === '03'
+          ? 'rehab-v8-pending-request'
+          : 'rehab-v7-pending-request',
   );
   const requestState = useRef({ dirty, busy: commands.writing, pending: commands.pending });
   requestState.current = { dirty, busy: commands.writing, pending: commands.pending };
+  const setDirty = useCallback((value: boolean) => {
+    requestState.current.dirty = value;
+    setDirtyState(value);
+  }, []);
   const allowed =
-    (section === '04'
-      ? boot?.capabilities.treatment_modules
-      : section === '03'
-        ? boot?.capabilities.clinical_modules
-        : boot?.capabilities.patient_modules) || [];
+    (section === '07'
+      ? boot?.capabilities.document_modules
+      : section === '04'
+        ? boot?.capabilities.treatment_modules
+        : section === '03'
+          ? boot?.capabilities.clinical_modules
+          : boot?.capabilities.patient_modules) || [];
   const routes = boot ? navigation(boot) : [];
-  const title = (section === '04' ? treatmentMenus : section === '03' ? clinicalMenus : patientMenus).find(
-    (m) => m.code === menu,
-  )?.name;
-  const sectionName = section === '04' ? '治疗管理' : section === '03' ? '诊疗与评估' : '患者中心';
+  const title = (
+    section === '07'
+      ? documentMenus
+      : section === '04'
+        ? treatmentMenus
+        : section === '03'
+          ? clinicalMenus
+          : patientMenus
+  ).find((m) => m.code === menu)?.name;
+  const sectionName =
+    section === '07'
+      ? '文书与质控'
+      : section === '04'
+        ? '治疗管理'
+        : section === '03'
+          ? '诊疗与评估'
+          : '患者中心';
   const registerDraft = useCallback((value?: () => Promise<void>) => {
     saver.current = value;
   }, []);
@@ -63,11 +97,12 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       if (url.startsWith('/desk')) window.location.assign(url);
       else history.push(url, state);
     };
-    if (commands.writing || commands.pending) {
+    const currentRequest = commands.getState();
+    if (currentRequest.busy || currentRequest.pending) {
       message.warning('请先核对当前请求的处理回执。');
       return;
     }
-    if (!dirty) {
+    if (!requestState.current.dirty) {
       perform();
       return;
     }
@@ -120,7 +155,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       window.removeEventListener('beforeunload', unload);
       window.removeEventListener('rehab-authority-changed', authority);
     };
-  }, []);
+  }, [setDirty]);
   useEffect(() => {
     if (!boot || denied || allowed.includes(menu)) return;
     if (allowed.length) history.replace(`/${section}/${allowed[0]}`);
@@ -129,7 +164,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   useEffect(() => {
     if (!dirty && !commands.writing && !commands.pending) return;
     const unblock = history.block(({ retry }) => {
-      const state = requestState.current;
+      const state = { ...requestState.current, ...commands.getState() };
       if (!state.dirty && !state.busy && !state.pending) {
         unblock();
         retry();
@@ -177,7 +212,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       });
     });
     return unblock;
-  }, [dirty, commands.writing, commands.pending, message, modal]);
+  }, [dirty, commands.writing, commands.pending, commands.getState, message, modal, setDirty]);
   if (!boot) return null;
   if (denied)
     return (
@@ -188,7 +223,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         extra={
           <Button
             onClick={async () => {
-              const current = await api<Bootstrap>('treatment_v9_api.bootstrap');
+              const current = await api<Bootstrap>('document_v10_api.bootstrap');
               await setInitialState(current);
               setDenied(false);
             }}
@@ -213,7 +248,13 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const selected = { patient, encounter, episode };
   const navigateMenu = (path: string) => {
     const context = new URLSearchParams();
-    if (patient && (path.startsWith('/03/') || ['/02/02', '/02/03'].includes(path))) {
+    if (
+      patient &&
+      (path.startsWith('/03/') ||
+        path.startsWith('/04/') ||
+        path.startsWith('/07/') ||
+        ['/02/02', '/02/03'].includes(path))
+    ) {
       context.set('p', patient);
       context.set('enc', encounter);
       if (episode) context.set('ep', episode);
@@ -232,7 +273,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         perform: commands.perform,
       }}
     >
-      <div className="rehab-admin rehab-clinical">
+      <div className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}`}>
         <header className="app-header">
           <Button
             className="mobile-menu-button"
@@ -335,7 +376,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
               />
             )}
             <div key={`${menu}:${patient}:${encounter}:${episode}`}>
-              {section === '04' ? (
+              {section === '07' ? (
+                <DocumentModule menu={menu} {...selected} />
+              ) : section === '04' ? (
                 <TreatmentModule menu={menu} {...selected} />
               ) : section === '03' ? (
                 <ClinicalModule menu={menu} {...selected} />

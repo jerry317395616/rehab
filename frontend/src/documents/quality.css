@@ -1,0 +1,118 @@
+.qc-page {
+  padding-bottom: 78px;
+}
+.qc-page-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.qc-page-title h4 {
+  margin: 4px 0;
+}
+.qc-gap,
+.qc-identity {
+  margin-bottom: 14px;
+}
+.qc-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 16px;
+  margin: 16px 0;
+}
+.qc-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.qc-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 14px 0;
+}
+.qc-action-bar {
+  position: sticky;
+  bottom: 0;
+  background: #fff;
+  border-top: 1px solid #e8edf3;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  margin-top: 24px;
+  z-index: 5;
+  box-shadow: 0 -3px 12px #14283c08;
+}
+.qc-page .ant-table-cell {
+  vertical-align: top;
+}
+.qc-page .ant-form-item {
+  margin-bottom: 18px;
+}
+.qc-page .ant-select,
+.qc-page .ant-picker {
+  max-width: 100%;
+}
+.qc-page .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+.qc-evidence-table {
+  margin: 14px 0;
+}
+.qc-page .ant-tabs {
+  margin-bottom: 8px;
+}
+.qc-gap-top {
+  margin-top: 16px;
+}
+.qc-source-note {
+  white-space: pre-wrap;
+  color: #526477;
+}
+.qc-paper {
+  background: white;
+  padding: 26px;
+  min-height: 360px;
+  border: 1px solid #e5eaf0;
+}
+.qc-paper h3 {
+  text-align: center;
+}
+@media (max-width: 1100px) {
+  .qc-columns {
+    grid-template-columns: 1fr;
+  }
+  .qc-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .qc-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .qc-action-bar {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 12px;
+  }
+  .qc-action-bar > .ant-typography {
+    display: none;
+  }
+  .qc-action-bar .ant-space {
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    overflow-x: auto;
+    max-width: 100%;
+    width: 100%;
+    padding-bottom: 4px;
+  }
+  .qc-stats {
+    gap: 8px;
+  }
+  .qc-paper {
+    padding: 16px;
+  }
+}

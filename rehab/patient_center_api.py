@@ -283,6 +283,20 @@ def _queue(search='',view='all',company='',department='',page=1,ended_from='',en
 
 
 def encounter_context(person, selection='current'):
+    # V10 lists repeatedly inspect the same visit through native source readers.
+    # Cache only within their explicit read-only, same-actor snapshot, never a
+    # write command or a later request. Callers receive independent dictionaries.
+    from copy import deepcopy
+    cache=getattr(frappe.local,'document_v10_queue_cache',None)
+    active=bool(cache and cache.get('actor')==frappe.session.user)
+    key=(person.name,selection)
+    values=cache.setdefault('encounters',{}) if active else None
+    if values is not None and key in values:return deepcopy(values[key])
+    value=_encounter_context(person,selection)
+    if values is not None:values[key]=deepcopy(value)
+    return value
+
+def _encounter_context(person, selection='current'):
     options=[];current=person.get('inpatient_record') if fields_allowed('Patient',{'inpatient_record'}) else None;selected=None
     if allowed('Inpatient Record',IP_FIELDS):
         for r in visible_rows('Inpatient Record',{'patient':person.name,'docstatus':['!=',2]},fields=sorted(IP_FIELDS-{'patient'}),order='admitted_datetime desc,creation desc'):

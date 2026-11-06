@@ -358,3 +358,12 @@ has_permission["File"]="rehab.treatment_v9_files.permission"
 for _arrival_delegation_type in ("Rehab Arrival Delegation", "Rehab Arrival Delegation Event"):
     permission_query_conditions[_arrival_delegation_type]="rehab.treatment_v9_patient_models.no_query"
     has_permission[_arrival_delegation_type]="rehab.treatment_v9_patient_models.permission"
+
+for _document_type in ('Rehab Document Workspace','Rehab Document Workspace Event','Rehab Document Workspace Operation'):
+    permission_query_conditions[_document_type]='rehab.document_v10_models.no_query'
+    has_permission[_document_type]='rehab.document_v10_models.permission'
+extend_doctype_class['File'].insert(0,'rehab.document_v10_files.DocumentFileMixin')
+permission_query_conditions['File']='rehab.document_v10_files.query'
+has_permission['File']='rehab.document_v10_files.permission'
+before_request.append('rehab.document_v10_files.guard')
+scheduler_events['cron']['* * * * *'].append('rehab.document_v10_metrics.activate_due_rules')

@@ -678,6 +678,9 @@ def verify_refs(refs):
         elif kind=='assessment':
             from rehab.assessment_api import _read_task
             _read_task(name)
+        elif kind=='document_workspace':
+            from rehab.document_v10_store import read
+            read(name)
         elif kind=='followup':
             from rehab.followup_api import read,PLAN
             read(PLAN,name)
@@ -1155,7 +1158,10 @@ def identity(patient):
 
 
 def check_notice_source(kind,name):
-    if kind==H.HOLD:
+    if kind=='Rehab Document Workspace':
+        from rehab.document_v10_store import read
+        read(name)
+    elif kind==H.HOLD:
         doc=frappe.get_doc(kind,name);H._visit(doc.patient,doc.encounter_key)
         if not H._can_show(doc):H._deny()
     elif kind==R.REFERRAL:R.read(name)
@@ -1181,6 +1187,11 @@ def notify_user(user,title,link,kind,name):
 
 @frappe.whitelist(methods=['POST'])
 def my_notices():
+    from rehab.document_v10_store import queue_cache
+    with queue_cache():return _my_notices()
+
+
+def _my_notices():
     guard('05');from rehab.patient_v7_install import NOTICE_TYPE
     rows=frappe.get_list('Notification Log',filters={'for_user':frappe.session.user,'type':NOTICE_TYPE},fields=['name','title','link','read','creation','document_type','document_name'],order_by='creation desc,name',limit_page_length=101)
     result=[]
@@ -1197,7 +1208,7 @@ def read_notice(name):
     check_notice_source(doc.document_type,doc.document_name)
     frappe.db.set_value('Notification Log',doc.name,'read',1,update_modified=False)
     if not frappe.db.exists(OPERATION,{'actor':frappe.session.user,'action':'notice_read','target':doc.name}):
-        ref_kind='hold' if doc.document_type==H.HOLD else 'referral' if doc.document_type==R.REFERRAL else 'inpatient' if doc.document_type==S.CASE else 'outpatient'
+        ref_kind='document_workspace' if doc.document_type=='Rehab Document Workspace' else 'hold' if doc.document_type==H.HOLD else 'referral' if doc.document_type==R.REFERRAL else 'inpatient' if doc.document_type==S.CASE else 'outpatient'
         with controlled():
             frappe.get_doc(dict(doctype=OPERATION,actor=frappe.session.user,request_id=str(uuid4()),action='notice_read',target=doc.name,
                 request_digest=digest([doc.name,frappe.session.user]),refs_json=canonical([dict(kind=ref_kind,name=doc.document_name)]),

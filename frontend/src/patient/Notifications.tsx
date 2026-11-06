@@ -33,7 +33,11 @@ export function PatientNotifications() {
                       await call('read_notice', { name: row.name });
                       data.reload();
                       setOpen(false);
-                      c.go(row.link?.startsWith('/rehab/02/') ? row.link.slice('/rehab'.length) : '/02/01');
+                      c.go(
+                        /^\/rehab\/(?:02|03|04|07)\/\d{2}(?:\?|$)/.test(row.link || '')
+                          ? row.link.slice('/rehab'.length)
+                          : '/02/01',
+                      );
                     }}
                   >
                     查看原业务

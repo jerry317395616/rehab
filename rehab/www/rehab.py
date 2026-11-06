@@ -10,6 +10,11 @@ def get_context(context):
     context.no_cache=1
     request=getattr(frappe.local,'request',None)
     current_path=request.path.rstrip('/') if request else ''
+    if current_path=='/rehab/document-sign':
+        manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
+        context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
+        context.csrf_token=get_csrf_token()
+        return
     if frappe.session.user=='Guest':
         from urllib.parse import quote
         request=getattr(frappe.local,'request',None)
@@ -29,13 +34,16 @@ def get_context(context):
     if frappe.conf.get('rehab_pro_frontend_disabled'):
         frappe.local.flags.redirect_location='/desk/rehab-patients'
         raise frappe.Redirect
+    if (current_path=='/rehab/07' or current_path.startswith('/rehab/07/')) and frappe.conf.get('rehab_document_frontend_disabled'):
+        frappe.local.flags.redirect_location='/desk/rehab-patients'
+        raise frappe.Redirect
     manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
     context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
     context.csrf_token=get_csrf_token()
 
 def no_cache_response(response,request=None):
     request=getattr(frappe.local,'request',None)
-    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_')):
+    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_') or request.path.startswith('/api/method/rehab.document_v10_')):
         response.headers['Cache-Control']='no-store, private'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'
