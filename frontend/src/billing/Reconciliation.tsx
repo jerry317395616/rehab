@@ -531,7 +531,7 @@ function Detail({
     form.setFieldsValue({
       decision: 'approve',
       conclusion: 'Resolved',
-      ...(d === 'refund_review' && row.status === 'Approved' ? { reason: v.review_note } : {}),
+      ...(d === 'refund_review' && ['Approved','Blocked'].includes(row.status) ? { reason: v.review_note } : {}),
     });
     setDialog(d);
   };
@@ -568,6 +568,14 @@ function Detail({
         )}
         {row.status === 'Reversed' && (
           <Alert type="success" showIcon title="冲正完成，原费用链及临床记录已保留" />
+        )}
+        {isRefund && row.status === 'Blocked' && (
+          <Alert
+            type="warning"
+            showIcon
+            title={q.data?.unsent_request?.verified ? '原冲正请求尚未发送，须核对原审批及余额' : '原冲正被阻断，须核查发送证据'}
+            description={q.data?.unsent_request?.reason || v.dispatch_blocker}
+          />
         )}
         <Tabs
           activeKey={tab}
@@ -610,6 +618,7 @@ function Detail({
                           { label: '在途', value: q.data?.refund_balance?.pending },
                           { label: '可退', value: q.data?.refund_balance?.remaining },
                           { label: '原收费请求', value: v.original_request },
+                          ...(v.review_note ? [{ label: '原审批依据', value: v.review_note }] : []),
                           { label: '冲正凭据', value: v.result?.provider_receipt },
                         ]
                       : [
@@ -776,6 +785,11 @@ function Detail({
               按原审批继续冲正
             </Button>
           )}
+          {isRefund && row.status === 'Blocked' && (
+            <Button disabled={disabled || !permissions.can_resume || q.data?.provider?.his !== 'Ready'} onClick={() => open('refund_review')}>
+              核对后恢复原冲正
+            </Button>
+          )}
           {isRefund &&
             !!v.request_name &&
             ['Sent', 'Unknown', 'Approved', 'Reversing', 'Pending Receipt', 'Pending'].includes(
@@ -885,7 +899,7 @@ function Detail({
             if (!Object.hasOwn(changed, 'confirmed')) form.setFieldValue('confirmed', false);
           }}
         >
-          {dialog === 'refund_review' && row.status === 'Approved' ? (
+          {dialog === 'refund_review' && ['Approved','Blocked'].includes(row.status) ? (
             <>
               <Facts
                 items={[

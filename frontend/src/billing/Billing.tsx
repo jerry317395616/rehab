@@ -147,6 +147,9 @@ export function Billing({ company, refresh }: { company: string; refresh: number
             setPage(1);
           }}
         />
+        <Button type="primary" onClick={() => { setQuery(search); setPage(1); reload(); }}>
+          查询
+        </Button>
         <Button
           onClick={() => {
             setSearch('');
@@ -160,21 +163,23 @@ export function Billing({ company, refresh }: { company: string; refresh: number
           重置
         </Button>
       </div>
-      <Summary
+      {['all','candidates'].includes(view) && <Summary
         items={[
-          { title: '待发送', value: q.data?.stats?.prepared },
+          { title: '待发送', value: q.data?.stats?.prepared, suffix: '笔', hint: '发送前再次核对当前条件' },
           {
             title: '结果待查询',
             value: q.data?.stats?.unknown,
+            suffix: '笔', hint: '沿原请求查询',
           },
           {
             title: '明确失败',
             value: q.data?.stats?.failed,
+            suffix: '笔', hint: '已取得最终未入账依据',
           },
         ]}
-      />
+      />}
       <Loading busy={q.busy} error={q.error} retry={q.reload}>
-        <Card title={view === 'candidates' ? '未计费执行候选' : '当前授权费用'}>
+        <Card title={{ candidates: '未计费执行候选', corrections: '费用补偿复核', batches: '待计费批次记录' }[view] || '当前授权费用'}>
           <CompactTable
             rows={rows}
             rowSelection={{
@@ -403,6 +408,14 @@ function Fee({
             description="请核对原失败证据和已生效收费映射，由独立人员复核后补偿。"
           />
         )}
+        {!candidate && record.kind === 'Fee' && record.status === 'Blocked' && (
+          <Alert
+            type="warning"
+            showIcon
+            title={d.data?.unsent_request?.verified ? '原请求尚未发送，须重新核对前置条件' : '原请求被阻断，须核查发送证据'}
+            description={d.data?.unsent_request?.reason || v.dispatch_blocker}
+          />
+        )}
         <Tabs
           activeKey={mode}
           onChange={setMode}
@@ -531,7 +544,7 @@ function Fee({
               ['Ready', 'Blocked', 'Draft', 'Prepared', 'Not Configured'].includes(record.status)) && (
               <Button
                 type="primary"
-                disabled={disabled || !confirmed || !(candidate ? checked.can_prepare : sendAllowed)}
+                disabled={disabled || !confirmed || !(candidate ? checked.can_prepare : sendAllowed) || (!candidate && record.status === 'Blocked' && !permissions.can_resume)}
                 onClick={async () => {
                   const r = await run(candidate ? 'billing.prepare' : 'billing.send', {
                     ...(candidate
@@ -544,7 +557,7 @@ function Fee({
                 }}
               >
                 {' '}
-                {candidate ? '确认生成费用' : '发送费用'}{' '}
+                {candidate ? '确认生成费用' : record.status === 'Blocked' ? '重新核对并恢复原请求' : '发送费用'}{' '}
               </Button>
             )}
           {!sendAllowed && !batch && !correction && record.status !== 'Posted' && (

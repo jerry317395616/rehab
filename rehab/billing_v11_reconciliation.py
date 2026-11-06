@@ -101,6 +101,9 @@ def detail(name):
     if doc.kind=='Refund':
         result['refund_balance']=balances(doc.source_name)[1];result['editable_balance']=balances(doc.source_name,doc.name)[1]
         result['current_reserved']=doc.status not in ('Draft','Returned','Rejected','Cancelled','Failed','Not Posted','Reversed');result['fee']=S.public(S.read(doc.source_name))
+        if doc.status=='Blocked':
+            result['unsent_request']=H.unsent_request(doc);body=S.value(doc)
+            result['permissions']['can_resume']=bool(result['unsent_request']['verified'] and result['permissions']['refund_review'] and doc.reviewer==frappe.session.user==body.get('reviewed_by') and doc.author!=frappe.session.user and doc.reviewed_at)
     if doc.kind=='Difference':result['reviews']=S.records(['DifferenceReview'],{'source_name':doc.name},1,100)['rows']
     return result
 def preview(action,data):
@@ -211,12 +214,16 @@ def command(action,data,request):
                 doc.submitted_at=now_datetime();S.update(doc,body,'Pending Review','Refund Submitted');result=dict(name=doc.name,status=doc.status)
             elif action=='refund.review':
                 checked(data)
-                if doc.status not in ('Pending Review','Approved') or doc.reviewer!=frappe.session.user or doc.author==frappe.session.user:S.deny('须由指定独立退费审批人办理。')
+                if doc.status not in ('Pending Review','Approved','Blocked') or doc.reviewer!=frappe.session.user or doc.author==frappe.session.user:S.deny('须由指定独立退费审批人办理。')
                 reason=text(data['reason']);decision=data['decision']
                 if decision=='Return':
                     if doc.status!='Pending Review':frappe.throw('已批准申请不能改写为退回。')
                     S.update(doc,dict(body,review_note=reason),'Returned','Refund Returned');result=dict(name=doc.name,status=doc.status)
                 elif decision=='Approve':
+                    if doc.status=='Blocked':
+                        if reason!=body.get('review_note'):frappe.throw('恢复原冲正必须沿用原审批意见，不能重新审批或改写依据。')
+                        result=H.resume(doc)
+                        return result,S.refs_for(doc),dict(patient=doc.patient or '',encounter=doc.encounter_key or '')
                     check_refund(doc)
                     if doc.status=='Approved' and reason!=body.get('review_note'):frappe.throw('已批准记录只能沿原审批依据继续发送。')
                     if doc.status!='Approved':

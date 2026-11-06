@@ -37,6 +37,10 @@ def main():
     args = p.parse_args()
     release_lock = (B / "sites/.rehab-release.lock").open("a")
     fcntl.flock(release_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    # Honor the established administration release lock as well, so independently
+    # reviewed workspaces cannot stop/start the same production units concurrently.
+    admin_lock = Path('/home/zyd/frappe/operations/rehab-discharge-20261102/rehab-production-release.lock').open('a')
+    fcntl.flock(admin_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     OLD = args.baseline
     assert len(OLD) == 40 and all(c in '0123456789abcdef' for c in OLD)
     assert len(args.commit) == 40 and all(c in '0123456789abcdef' for c in args.commit)
@@ -76,6 +80,8 @@ def main():
     candidate = O/'release-candidate'
     assert run(['git', '-C', candidate, 'rev-parse', 'HEAD'], True) == args.commit
     assert not run(['git', '-C', candidate, 'status', '--porcelain'], True)
+    assert file_hash(O/'billing_v11_site.py') == file_hash(candidate/'tools/billing_v11_site.py')
+    assert file_hash(Path(__file__)) == file_hash(candidate/'tools/billing_v11_release.py')
     git('fetch', bundle, 'HEAD'); assert git('rev-parse', 'FETCH_HEAD') == args.commit
     git('merge-base', '--is-ancestor', OLD, args.commit)
     backup.mkdir(mode=0o700, exist_ok=False)
@@ -99,6 +105,7 @@ def main():
         checksums = {f.name: file_hash(f) for f in backup.iterdir() if f.is_file()}
         (backup/'backup-sha256.json').write_text(json.dumps(checksums, indent=2))
         print('V11_BILLING_DATABASE_AND_FILES_BACKUPS_VERIFIED', flush=True)
+        assert git('rev-parse','HEAD') == OLD and not git('status','--porcelain'), 'Production source changed during backup'
         git('merge', '--ff-only', 'FETCH_HEAD')
         helper('install'); helper('verify')
         manifest = json.loads((A/'rehab/public/frontend/manifest.json').read_text())

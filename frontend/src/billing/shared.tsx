@@ -104,6 +104,8 @@ const labels: Record<string, string> = {
   'Dispatch Started': '开始发送原请求',
   'Dispatch Prerequisite Changed': '发送前置条件已变化',
   'Not Sent': '尚未发送',
+  'Unsent Request Resumed': '重新核对后恢复原未发送请求',
+  'Unsent Business Resumed': '原业务恢复待回执',
   'Adapter Unavailable': '接口尚未接通',
   'Provider Result': '收到 HIS 业务回执',
   'Business Result': '更新业务结果',
@@ -188,12 +190,13 @@ export function ActionBar({ children }: { children: ReactNode }) {
     </div>
   );
 }
-export function Summary({ items }: { items: { title: string; value: any; suffix?: string }[] }) {
+export function Summary({ items }: { items: { title: string; value: any; suffix?: string; hint?: string }[] }) {
   return (
     <div className="billing-summary">
       {items.map((x) => (
         <Card size="small" key={x.title}>
           <Statistic title={x.title} value={x.value ?? '—'} suffix={x.suffix} />
+          {x.hint && <Typography.Text type="secondary">{x.hint}</Typography.Text>}
         </Card>
       ))}
     </div>

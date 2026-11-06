@@ -67,6 +67,8 @@ def main():
         if args.action in ('install','verify'):
             from importlib.metadata import version
             from pypdf import PdfReader
+            from frappe.utils.background_jobs import get_queues_timeout
+            assert (frappe.conf.get('rehab_billing_queue') or 'default') in get_queues_timeout(),'Billing queue is not configured for this site'
             assert (6,10)<=tuple(map(int,version('pypdf').split('.')[:2]))<(7,0),'Validated passive PDF reader is unavailable'
             for dt in TABLES:assert frappe.db.table_exists(dt) and not frappe.get_meta(dt).permissions
             assert frappe.db.exists('Scheduled Job Type',{'method':'rehab.billing_v11_provider.recover_prepared'})

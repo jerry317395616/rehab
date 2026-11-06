@@ -27,4 +27,8 @@
 
 同一最终候选另以纯医保审核岗位执行只读原生范围选择核查：已发布工作区规则 `3783d4911ba6e694` 通过原生 `directory` 实际选中 `j3ucnf1a29`，保留明确审批的原规则系列；原校验与其重检继续使用原版本 `0s38hfcs63`，均未产生收费授权，工作区、事件、回执、File及原生Policy行数均不变。报告为同目录 `final-native-readonly-results.json`。
 
+最终补充候选 `ca8524a63d6cfbf871bf3b7f9d3c8623aeed1d2b`（前端 `umi.d77d71ef`）补齐患者只读投影：复核、重检与差异处置详情均重新授权读取原校验，再经患者及姓名字段权限核对取得真实患者身份；前端姓名缺失时回退真实ID，不回填历史业务。隔离站现有复核/重检记录的6项只读核查通过，涵盖维护岗/审核岗正确显示和纯计费岗拒绝，工作区内容摘要、业务与权限表行数均不变；未为此次检查新建处置夹具。报告为 `insurance-patient-readonly-results.json`。
+
+该候选最后7项浏览器只读短验全部通过：复核及重检显示原校验对应真实患者、复核证据保留、原规则重检及计费禁用保持、风险与创建事件中文显示、没有命令或上传、无运行或授权错误。报告为 `final-patient-browser-results.json`；完成态截图 `final-patient-review.png`、`final-patient-original-rule-recheck.png` 均已目视确认真实患者姓名、原规则、中文状态和禁用计费按钮。以上路径均相对于 `D:/frappe/.codex-tmp/v11-ui/insurance/`。
+
 夹具脚本 `tools/billing_v11_qa_insurance_fixture.py` 仅允许新V11隔离站，明确创建 synthetic 已排程服务；真实原生保单、合同、规则、范围、资费分类和支付关联均经原流程独立审核，随后调用实际历史采集和核验API。没有伪造核验快照或CA，没有执行治疗或收费。实际岗位只分配专用专业角色与必要源字段只读授权，保留机构、患者和科室范围校验。浏览器验收另见 `tools/billing_v11_insurance_browser.cjs` 与隔离QA报告。本文件不宣称生产上线或厂商联调已完成。

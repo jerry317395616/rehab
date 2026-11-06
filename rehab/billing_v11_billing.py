@@ -60,12 +60,13 @@ def prepare(data):
     return doc,False
 def send(doc,request):
     S.policy.require('billing',doc.company,doc.department or '')
+    if doc.status=='Blocked':return H.resume(doc)
     if doc.status not in ('Prepared','Not Configured'):return dict(name=doc.name,status=doc.status,already_exists=True,message='该执行已有费用或原请求，请查询原流水。')
     verify_fee(doc);body=S.value(doc)
     return H.prepare(doc,'charge',dict(fee=doc.name,execution=body['execution'],patient=doc.patient,encounter=doc.encounter_key,company=doc.company,
         quantity=body['quantity'],amount=body['amount'],currency=body['currency'],catalog=body['mapping'],source_digest=body['expected_digest']),request)
 def queue(filters,page):
-    view=filters.get('view','all');kinds={'fees':['Fee'],'corrections':['FeeCorrection'],'batches':['BillingBatch']}.get(view,['Fee','FeeCorrection','BillingBatch'])
+    view=filters.get('view','all');kinds={'fees':['Fee'],'corrections':['FeeCorrection'],'batches':['BillingBatch']}.get(view,['Fee'])
     rows=[] if view=='candidates' else S.records(kinds,filters,1,2000)['rows']
     if view in ('all','candidates'):
         for name in candidates(filters):
@@ -90,6 +91,9 @@ def detail(name):
     if doc.kind=='Fee':
         result['checks']=check(body['task'],body['mapping'].get('mapping',''))
         result['requests']=S.records(['FeeRequest','FeeReceipt','FeeCorrection'],{'source_name':doc.name},1,100)['rows']
+        if doc.status=='Blocked':
+            result['unsent_request']=H.unsent_request(doc)
+            result['permissions']['can_resume']=bool(result['unsent_request']['verified'] and result['permissions']['billing'] and result['checks']['eligible'] and result['checks']['expected_digest']==body.get('expected_digest'))
     elif doc.kind=='FeeCorrection':result['fee']=S.public(S.read(doc.source_name))
     return result
 def preview(action,data):
