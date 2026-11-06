@@ -98,6 +98,8 @@ export function NativeTCMFields({ task }: { task: Row }) {
     let input;
     if (field.type === 'Acupoints') {
       input = <Select mode="multiple" options={choices.map((row: Row) => ({ value: row.point, label: row.source.entry_name }))} />;
+    } else if (field.type === 'Check') {
+      input = <Select options={[{ value: 1, label: '是' }, { value: 0, label: '否' }]} />;
     } else if (['Number','Float','Integer','Int'].includes(field.type)) input = <InputNumber style={{ width: '100%' }} />;
     else if (['Select','Choice'].includes(field.type)) {
       const options = Array.isArray(field.options) ? field.options : String(field.options || '').split('\n').filter(Boolean);

@@ -29,7 +29,7 @@ def create_from_blueprint(company,therapy_type,blueprint_id):
     frappe.db.sql("select name from `tabTherapy Type` where name=%s for update",(therapy_type,))
     reference=blueprint['reference']+"\n蓝本："+blueprint['id']+" / "+blueprint['version']+"\n"+blueprint['source']
     existing=frappe.db.sql("select name from `tabRehab Clinical Template` where company=%s and therapy_type=%s "
-        "and kind=%s and clinical_reference=%s order by creation limit 1 for update",
+        "and kind=%s and clinical_reference=%s and status!='Discarded' order by creation limit 1 for update",
         (company,therapy_type,blueprint['kind'],reference),as_dict=True)
     if existing:
         doc=frappe.get_doc("Rehab Clinical Template",existing[0].name);doc.check_permission("read")
@@ -101,7 +101,7 @@ def requires_tcm_record(company,therapy_type):
 def get_template_options(name):
     require_access();doc=frappe.get_doc("Rehab Clinical Template",name);doc.check_permission("read");require_company(doc.company)
     return {"can_publish":doc.status=="Draft" and can_review(doc.kind),
-        "can_clone":is_manager(),"can_withdraw":doc.status in ("Published","Superseded") and can_review(doc.kind)}
+        "can_clone":is_manager() and doc.status!="Discarded","can_withdraw":doc.status in ("Published","Superseded") and can_review(doc.kind)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -145,6 +145,7 @@ def clone_template(name):
     require_access()
     if not is_manager():frappe.throw("仅康复管理者可创建表单新版本。",frappe.PermissionError)
     old=frappe.get_doc("Rehab Clinical Template",name,for_update=True);old.check_permission("read");require_company(old.company)
+    if old.status=="Discarded":frappe.throw("已作废草稿不能复制。")
     # Lock the first version, shared by every branch in this version family.
     family=frappe.db.sql("select name,revision from `tabRehab Clinical Template` where family_key=%s order by revision for update",
         (old.family_key,),as_dict=True)

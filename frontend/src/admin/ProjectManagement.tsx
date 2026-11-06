@@ -224,10 +224,12 @@ export default function ProjectManagement({
   catalog,
   refresh,
   canViewChargeMapping,
+  canViewClinicalTemplates,
 }: {
   catalog: Catalog;
   refresh: number;
   canViewChargeMapping: boolean;
+  canViewClinicalTemplates: boolean;
 }) {
   const table = useRef<ActionType>(undefined);
   const filterForm = useRef<ProFormInstance>(undefined);
@@ -333,6 +335,14 @@ export default function ProjectManagement({
               href={navigationHref(`/08/03?${new URLSearchParams({ therapy_type: row.name })}`)}
             >
               收费项目对照
+            </Button>
+          )}
+          {!isOrder && !!row.tcm_labels?.length && canViewClinicalTemplates && (
+            <Button
+              type="link"
+              href={navigationHref(`/12/11?${new URLSearchParams({ therapy_type: row.name })}`)}
+            >
+              专项字段模板
             </Button>
           )}
           {actions?.delete && !row.billable && (

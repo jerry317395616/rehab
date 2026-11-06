@@ -93,7 +93,8 @@ class TemplateDocument(RetainedDocument):
         if self.kind=="TCM":
             if not self.category:frappe.throw("中医治疗表单必须绑定中医分类。")
             category=frappe.get_doc("Rehab TCM Category",self.category);category.check_permission("read")
-            if category.company!=self.company or not category.enabled:frappe.throw("请选择同机构启用的中医分类。")
+            if category.company!=self.company or not category.enabled and operation()!="template_status":
+                frappe.throw("请选择同机构启用的中医分类。")
         used={row.field_key for row in self.form_fields if row.field_key}
         counter=1
         for row in self.form_fields:

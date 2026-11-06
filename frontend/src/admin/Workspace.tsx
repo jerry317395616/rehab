@@ -39,6 +39,7 @@ import { nativeDefaults, objectRoute, outputScreen } from './context';
 import { AdminLookupControl, AdminPanelView } from './Panels';
 import { screensA } from './peopleAccessDictionary';
 import ProjectManagement, { type Catalog } from './ProjectManagement';
+import ClinicalTemplates from './ClinicalTemplates';
 import { screensB } from './rulesInterfacesOperations';
 import RoleManagement from './RoleManagement';
 import StaffDirectoryTable from './StaffDirectoryTable';
@@ -128,10 +129,11 @@ function values(screen: AdminScreen, kind: string, data: Row) {
 function AdminWorkspaceContent() {
   const { menu: routeMenu = '01' } = useParams<{ menu: string }>();
   const teamsPage = routeMenu === '08';
+  const templatesPage = routeMenu === '11';
   const projectCatalog: Catalog | undefined =
     routeMenu === '09' ? 'order' : routeMenu === '10' ? 'therapy' : undefined;
-  const standalonePage = teamsPage || !!projectCatalog;
-  const menu = teamsPage ? '01' : projectCatalog ? '03' : routeMenu;
+  const standalonePage = teamsPage || templatesPage || !!projectCatalog;
+  const menu = teamsPage ? '01' : projectCatalog || templatesPage ? '03' : routeMenu;
   const location = useLocation();
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const baseScreen =
@@ -206,7 +208,7 @@ function AdminWorkspaceContent() {
         ['12-04-08', '12-03-06'].includes(screen.id));
   const decision = Form.useWatch('review_decision', form),
     reviewComment = Form.useWatch('review_comment', form);
-  const allowed = teamsPage
+  const allowed = templatesPage ? boot?.capabilities.clinical_template_management : teamsPage
     ? (boot?.capabilities.team_management ?? boot?.capabilities.modules.includes('01'))
     : projectCatalog === 'order'
       ? boot?.capabilities.order_item_management
@@ -240,7 +242,7 @@ function AdminWorkspaceContent() {
       typeof field === 'string' ? field : field.key,
     ),
   );
-  const stateName = teamsPage
+  const stateName = templatesPage ? '专项字段模板' : teamsPage
     ? '治疗组管理'
     : projectCatalog === 'order'
       ? '医嘱项目管理'
@@ -1298,12 +1300,15 @@ function AdminWorkspaceContent() {
               </Space>
             </Card>
           )}
-          {projectCatalog ? (
+          {templatesPage ? (
+            <ClinicalTemplates key={query.get('therapy_type') || ''} initialProject={query.get('therapy_type') || undefined} refresh={refresh} />
+          ) : projectCatalog ? (
             <ProjectManagement
               key={projectCatalog}
               catalog={projectCatalog}
               refresh={refresh}
               canViewChargeMapping={!!boot?.capabilities.billing_modules?.includes('03')}
+              canViewClinicalTemplates={!!boot?.capabilities.clinical_template_management}
             />
           ) : teamsPage ? (
             <TeamManagement

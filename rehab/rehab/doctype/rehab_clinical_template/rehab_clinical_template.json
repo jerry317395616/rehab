@@ -114,7 +114,7 @@
    "fieldname": "status",
    "label": "状态",
    "fieldtype": "Select",
-   "options": "Draft\nPublished\nSuperseded\nWithdrawn",
+   "options": "Draft\nPublished\nSuperseded\nWithdrawn\nDiscarded",
    "default": "Draft",
    "read_only": 1,
    "in_list_view": 1,
