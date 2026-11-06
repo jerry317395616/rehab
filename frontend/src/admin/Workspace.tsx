@@ -362,6 +362,7 @@ function AdminWorkspaceContent() {
       requestSequence.current++;
       setDenied(true);
       setContext({ datasets: {} });
+      setActionDialog(undefined);
       form.resetFields();
       setDirty(false);
       const b = (e as CustomEvent).detail;
@@ -1073,14 +1074,7 @@ function AdminWorkspaceContent() {
   };
   const route = (target: string) => navigate(target);
   if (!boot) return <Spin />;
-  if (denied || !allowed)
-    return (
-      <Result
-        status="403"
-        title="当前岗位未获此管理功能授权"
-        extra={<Button href="/desk">返回医院桌面</Button>}
-      />
-    );
+  const unavailable = denied || !allowed;
   return (
     <div className="rehab-admin admin-v11" data-testid="admin-v11-workspace">
       <header className="app-header">
@@ -1105,7 +1099,7 @@ function AdminWorkspaceContent() {
         collapsed={collapsed}
         onCollapse={setCollapsed}
         location={{ pathname: `/12/${routeMenu}` }}
-        menu={{ locale: false }}
+        menu={{ locale: false, defaultOpenAll: false }}
         route={{ routes: navigation(boot) }}
         menuItemRender={(item) => (
           <a
@@ -1137,7 +1131,13 @@ function AdminWorkspaceContent() {
           },
         }}
       >
-        <PageContainer
+        {unavailable ? (
+          <Result
+            status="403"
+            title="当前岗位未获此管理功能授权"
+            extra={<Button href="/desk">返回医院桌面</Button>}
+          />
+        ) : <PageContainer
           title={teamsPage ? stateName : screen.title}
           breadcrumbRender={() => (
             <Breadcrumb
@@ -1843,7 +1843,7 @@ function AdminWorkspaceContent() {
               ))}
             </Space>
           </div>}
-        </PageContainer>
+        </PageContainer>}
       </ProLayout>
       <Modal
         open={!!actionDialog}

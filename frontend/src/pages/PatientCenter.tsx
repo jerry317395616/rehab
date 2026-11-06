@@ -287,8 +287,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
   if (!boot) return bootError && !bootLoading ?
     <Result status="error" title="无法读取工作区授权" extra={<Button onClick={() => window.location.reload()}>重新加载</Button>} /> :
     <div style={{padding:24}}><Skeleton active paragraph={{rows:5}}/></div>;
-  if (denied)
-    return (
+  const unavailable = denied ? (
       <Result
         status="403"
         title="当前患者或岗位授权已变化"
@@ -305,15 +304,13 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
           </Button>
         }
       />
-    );
-  if (!title || !allowed.includes(menu))
-    return (
+    ) : !title || !allowed.includes(menu) ? (
       <Result
         status={title ? '403' : '404'}
         title={title ? `当前岗位未获${sectionName}授权` : '功能不存在'}
         extra={<Button href="/desk">返回医院桌面</Button>}
       />
-    );
+    ) : null;
   const routes = navigation(boot);
   const q = new URLSearchParams(location.search);
   const patient = q.get('p') || '';
@@ -478,7 +475,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
             },
           }}
         >
-          <PageContainer
+          {unavailable || <PageContainer
             pageHeaderRender={documentCenterReference || workbench ? false : undefined}
             title={operations ? <Typography.Title level={3} className="v13-shell-title">{operationsHeading || title}</Typography.Title> : title}
             breadcrumb={{ items: [{ title: sectionName }, { title }] }}
@@ -532,7 +529,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
                 </>
               )}
             </div>
-          </PageContainer>
+          </PageContainer>}
         </ProLayout>
         <Drawer title="康复系统" open={mobile} onClose={() => setMobile(false)} placement="left" width={280}>
           {documentCenterReference && (

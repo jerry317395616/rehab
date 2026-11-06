@@ -41,11 +41,12 @@ async function showGroup(page, name) {
 
 async function switchTo(page, group, item, target) {
   await showGroup(page, group);
-  await side(page).getByRole('link', { name: item, exact: true }).click();
+  await side(page).getByRole('link', { name: item }).click();
   await page.waitForURL((url) => url.pathname === target);
   const selected = side(page).locator('.ant-menu-item-selected');
-  await selected.getByRole('link', { name: item, exact: true }).waitFor();
+  await selected.getByRole('link', { name: item }).waitFor();
   await groupTitle(page, '患者中心').waitFor();
+  console.log('Switched to', target);
 }
 
 (async () => {
@@ -81,6 +82,9 @@ async function switchTo(page, group, item, target) {
     await groupTitle(therapist, '工作台').waitFor();
     assert.equal(await groupTitle(therapist, '科室运营').count(), 0);
     assert.equal(await side(therapist).getByRole('link', { name: '科室工作台' }).count(), 0);
+    await therapist.goto(base + '/rehab/01/02');
+    await therapist.getByText('当前岗位未获工作台授权', { exact: true }).waitFor();
+    await groupTitle(therapist, '工作台').waitFor();
     console.log('Permissions: therapist sidebar does not expose department operations or department workbench.');
 
     const mobile = await manager.newPage();

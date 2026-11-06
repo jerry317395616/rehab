@@ -14,7 +14,7 @@ function csrf() {
   return document.querySelector<HTMLMetaElement>('meta[name="frappe-csrf-token"]')?.content || '';
 }
 
-async function recheckSession(status: number, method: string) {
+async function recheckSession(status: number, method: string, requestPage: string) {
   if (method.endsWith('bootstrap') || ![400, 403].includes(status)) return;
   if (
     ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
@@ -35,6 +35,7 @@ async function recheckSession(status: number, method: string) {
     }
     if (status === 403) {
       const body = await probe.json().catch(() => ({}));
+      if (window.location.href !== requestPage) return;
       window.dispatchEvent(new CustomEvent(
         method.startsWith('workbench_v15_api.') ? 'rehab-workbench-authority' : 'rehab-authority-changed',
         { detail: body.message },
@@ -46,6 +47,7 @@ async function recheckSession(status: number, method: string) {
 }
 
 export async function api<T>(method: string, args: Row = {}, write = false): Promise<T> {
+  const requestPage = window.location.href;
   const name = method.includes('.') ? method : `admin_api.${method}`;
   const url = new URL(`/api/method/rehab.${name}`, window.location.origin);
   if (!write)
@@ -74,7 +76,7 @@ export async function api<T>(method: string, args: Row = {}, write = false): Pro
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok || body.exc) {
-    await recheckSession(response.status, method);
+    await recheckSession(response.status, method, requestPage);
     let message = response.status === 403 ? '当前账号没有此操作权限。' : '操作未完成，请核对信息后重试。';
     try {
       const errors = JSON.parse(body._server_messages || '[]');
@@ -98,6 +100,7 @@ export async function command(args: Row): Promise<Receipt> {
 }
 
 export async function uploadEvidence(file: File, args: Row): Promise<Receipt> {
+  const requestPage = window.location.href;
   const body = new FormData();
   body.set('file', file);
   for (const [key, value] of Object.entries(args)) body.set(key, String(value));
@@ -114,7 +117,7 @@ export async function uploadEvidence(file: File, args: Row): Promise<Receipt> {
   }
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    await recheckSession(response.status, 'upload');
+    await recheckSession(response.status, 'upload', requestPage);
     let message = '附件未保存，请核对当前版本和PDF文件。';
     try {
       message = JSON.parse(JSON.parse(result._server_messages)[0]).message.replace(/<[^>]+>/g, '');
