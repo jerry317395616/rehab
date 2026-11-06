@@ -30,7 +30,7 @@ try:
     f=json.loads(Path('/home/zyd/frappe/operations/rehab-discharge-20261102/v9-treatment-fixture.json').read_text())
     switch('Administrator');assert frappe.db.get_value('Patient',f['patient'],'patient_name').startswith('【演示】')
     cmd=lambda action,data,key=None:A.command(action,key or str(uuid4()),data)
-    payload=dict(kind='Communication',patient=f['patient'],encounter=f['encounter'],episode=f['episode'],content=dict(occurred_at=str(now_datetime()),participants='【演示】工程核验参与人',body='【演示】仅软件验收，不是临床沟通。',activity='【演示】工程核验',response='【演示】核验响应'))
+    payload=dict(kind='Communication',patient=f['patient'],encounter=f['encounter'],episode=f['episode'],content=dict(occurred_at=str(now_datetime()),communication_target='【演示】测试沟通对象',participants='【演示】工程核验参与人',body='【演示】仅软件验收，不是临床沟通。',activity='【演示】工程核验',response='【演示】核验响应'))
     key=str(uuid4());saved=cmd('document_save',payload,key);name=saved['name'];check('source communication draft created',S.read(name).status=='Draft')
     check('same operation reuses source receipt',cmd('document_save',payload,key)['operation']==saved['operation'])
     check('same key cannot change document',denied(lambda:cmd('document_save',dict(payload,content=dict(payload['content'],body='changed')),key)))

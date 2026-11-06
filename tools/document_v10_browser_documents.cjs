@@ -1,4 +1,7 @@
-/* Real document UI and anonymous handwriting acceptance on the dedicated QA site. */
+/* Historical 35b3cb4 document UI and anonymous handwriting acceptance.
+ * The redesigned 07-01 interface is verified by document_v10_reference_browser.cjs.
+ * Keep this script with its original result evidence; its old form locators are not the current UI contract.
+ */
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const O='/home/zyd/frappe/operations/rehab-v10-20261106',base='http://127.0.0.1:18096';

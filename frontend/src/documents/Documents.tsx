@@ -1,87 +1,64 @@
+import { FilterOutlined, SearchOutlined } from '@ant-design/icons';
 import { useLocation } from '@umijs/max';
-import { Alert, Card, Checkbox, Descriptions, Form, Input, Select, Tabs, Typography } from 'antd';
-import { useEffect, useState } from 'react';
-import { ClinicalDrawer, Loading } from '../patient/shared';
+import { Alert, Card, Checkbox, Form, Input, Modal, Pagination, Select, Space, Tabs } from 'antd';
+import dayjs from 'dayjs';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Loading } from '../patient/shared';
 import type { Row } from '../services/types';
+import { CenterEditor, CenterNew, CenterResponsibilities } from './DocumentCenterForms';
 import {
-  DocumentActions,
-  DocumentColumns,
-  DocumentIdentity,
-  DocumentPaper,
-  DocumentSources,
-  docType,
-  documentTabs,
-  EvidenceHistory,
-} from './DocumentParts';
-import {
-  Button,
-  C,
-  type ClinicalContext,
-  ClinicalDate,
-  CompactTable,
-  Notice,
-  PaginationBar,
-  QueryBar,
-  required,
-  StaffPicker,
-  State,
-  stamp,
-  TextAreaField,
-  t,
-  useClinical,
-  useRemote,
-} from './shared';
+  CenterContext,
+  CenterDrawer,
+  CenterFooter,
+  CenterHeader,
+  CenterIdentity,
+  CenterInfo,
+  CenterNotice,
+  CenterState,
+  CenterTable,
+  CenterTools,
+} from './DocumentCenterParts';
+import { CenterPreview, CenterSummary, CenterVersions } from './DocumentCenterViews';
+import { docType, docTypes, documentTabs } from './DocumentParts';
+import { Button, C, type ClinicalContext, ClinicalDate, required, t, useClinical, useRemote } from './shared';
 
-function ActivitySource({
-  patient,
-  encounter,
-  episode,
-  value,
-  onChange,
-}: ClinicalContext & { value?: Row; onChange?: (v?: Row) => void }) {
-  const source = useRemote(
-    () =>
-      patient && encounter
-        ? C<Row[]>('source_options', { patient, encounter, episode })
-        : Promise.resolve([]),
-    [patient, encounter, episode],
-  );
-  return (
-    <>
-      <Select
-        showSearch
-        optionFilterProp="label"
-        value={value ? `${value.doctype}|${value.name}` : undefined}
-        loading={source.busy}
-        placeholder="选择本次就诊的真实医嘱或治疗任务"
-        options={(source.data || []).filter((r) =>
-          ['Rehab Order', 'Rehab Treatment Task'].includes(r.doctype),
-        )}
-        onChange={(key) => {
-          const row = source.data?.find((r) => r.value === key);
-          onChange?.(row ? { doctype: row.doctype, name: row.name } : undefined);
-        }}
-      />
-      {source.error && <Alert type="error" title={source.error} />}
-    </>
-  );
-}
-
+const states = [
+  { value: 'Draft', label: '草稿' },
+  { value: 'ClinicianPending', label: '待医护签署' },
+  { value: 'PatientPending', label: '待患者确认' },
+  { value: 'SignatureComplete', label: '签署完整' },
+  { value: 'ArchiveFailed', label: '归档失败' },
+  { value: 'Archived', label: '已归档' },
+];
+export const centerContextValid = (v: ClinicalContext) =>
+  !!v.patient && !!v.encounter && v.encounter !== 'current' && !!v.episode;
 export function Documents(ctx: ClinicalContext) {
   const c = useClinical();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const selected = params.get('record') || '';
-  const [type, setType] = useState('');
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<Row>({});
-  const [page, setPage] = useState(1);
+  const view = params.get('docView') || (selected ? 'preview' : 'list');
+  const rowName = params.get('docRow') || '';
+  const type = params.get('dcType') || '';
+  const page = Number(params.get('dcPage')) || 1;
+  const size = Number(params.get('dcSize')) || 20;
+  const filters = {
+    search: params.get('dcSearch') || '',
+    team: params.get('dcTeam') || '',
+    date: params.get('dcDate') || '',
+    status: params.get('dcStatus') || '',
+    starts_on: params.get('dcStart') || '',
+    ends_on: params.get('dcEnd') || '',
+  };
+  const [search, setSearch] = useState(filters.search);
   const [pane, setPane] = useState('');
-  const [subview, setSubview] = useState('preview');
-  const [newKind, setNewKind] = useState('Communication');
   const [form] = Form.useForm();
-  const [choices, setChoices] = useState<Row[]>([]);
+  const [drawerForm] = Form.useForm();
   const [receipt, setReceipt] = useState<Row>();
+  const [selection, setSelection] = useState<ClinicalContext>(ctx);
+  const [autoSubmit, setAutoSubmit] = useState<Row>();
+  const [showColumns, setShowColumns] = useState(false);
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
   const list = useRemote(
     () =>
       C('queue', {
@@ -91,12 +68,25 @@ export function Documents(ctx: ClinicalContext) {
           encounter: ctx.encounter === 'current' ? '' : ctx.encounter,
           patient_episode: ctx.episode,
           type,
-          search,
           ...filters,
         },
         page,
+        page_size: size,
       }),
-    [ctx.patient, ctx.encounter, ctx.episode, type, search, filters, page],
+    [
+      ctx.patient,
+      ctx.encounter,
+      ctx.episode,
+      type,
+      filters.search,
+      filters.team,
+      filters.date,
+      filters.status,
+      filters.starts_on,
+      filters.ends_on,
+      page,
+      size,
+    ],
   );
   const detail = useRemote(
     () =>
@@ -105,114 +95,214 @@ export function Documents(ctx: ClinicalContext) {
         : Promise.resolve(undefined),
     [selected, ctx.episode],
   );
-  const current = detail.data as Row | undefined;
+  // A previous request may remain visible for one render while useRemote starts
+  // loading another document. Never seed or save an editor from that response.
+  const current = selected && detail.data?.name === selected ? (detail.data as Row) : undefined;
+  const activeRow = list.data?.rows?.find((r: Row) => r.name === rowName);
+  const editing = ['consent', 'communication'].includes(view);
+  const kind =
+    view === 'consent'
+      ? 'Consent'
+      : view === 'communication'
+        ? 'Communication'
+        : current?.content?.type || current?.type || current?.kind;
   const editorContext =
-    pane === 'edit' && current
+    selected && current
       ? { patient: current.patient, encounter: current.encounter_key, episode: current.patient_episode || '' }
       : ctx;
-  const editorMeta = useRemote(
-    () =>
-      ['create', 'edit'].includes(pane) && editorContext.patient && editorContext.encounter
-        ? C('options', {
-            patient: editorContext.patient,
-            encounter: editorContext.encounter,
-            episode: editorContext.episode,
-          })
-        : Promise.resolve(undefined),
-    [pane, editorContext.patient, editorContext.encounter, editorContext.episode],
+  const meta = useRemote(
+    () => C('options', centerContextValid(editorContext) ? editorContext : {}),
+    [editorContext.patient, editorContext.encounter, editorContext.episode],
   );
-  const templateCompany = current?.company || editorMeta.data?.context?.company || '';
+  const company = current?.company || meta.data?.context?.company || '';
   const templates = useRemote(async () => {
-    if (!['create', 'edit'].includes(pane) || newKind !== 'Consent' || !templateCompany) return [];
+    if (!company || !['new', 'consent'].includes(view)) return [];
     const rows: Row[] = [];
-    for (let pageNumber = 1; pageNumber <= 100; pageNumber++) {
-      const response = await C('preview', {
+    for (let number = 1; number <= 100; number++) {
+      const result = await C('preview', {
         menu: '01',
         action: 'templates',
-        data: { company: templateCompany, page_number: pageNumber },
+        data: { company, page_number: number },
       });
-      rows.push(...(response.rows || []));
-      if (!response.has_more) break;
-      if (pageNumber === 100) throw new Error('文书模板过多，请联系管理人员核对有效模板范围。');
+      rows.push(...(result.rows || []));
+      if (!result.has_more) break;
+      if (number === 100) throw new Error('有效模板过多，请由医院管理员整理模板版本。');
     }
     return rows.filter(
-      (r) =>
+      (r: Row) =>
         r.template?.status === 'Published' &&
         r.template?.purpose === 'ClinicalConsent' &&
-        r.template?.company === templateCompany,
+        r.template?.company === company,
     );
-  }, [pane, newKind, templateCompany]);
-  const selectedTemplate = Form.useWatch('template', form);
-  const templateValue = templates.data?.find((r) => r.template.name === selectedTemplate);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: selected document change clears all editing data.
-  useEffect(() => {
-    setPane('');
-    setSubview('preview');
-    setReceipt(undefined);
-    form.resetFields();
-  }, [selected, form]);
-  const navigate = (name = '', menu = '01') => {
+  }, [company, view]);
+  const choices = useRemote(
+    () =>
+      view === 'new' && centerContextValid(ctx)
+        ? C('preview', { menu: '01', action: 'sources', data: ctx })
+        : Promise.resolve({ rows: [] }),
+    [view, ctx.patient, ctx.encounter, ctx.episode],
+  );
+  const summarySource =
+    choices.data?.rows?.find((r: Row) => r.type === 'Summary') ||
+    list.data?.rows?.find((r: Row) => (r.type || r.content?.type || r.kind) === 'Summary');
+  const identity: Row = current || {
+    patient: ctx.patient,
+    patient_name: meta.data?.context?.patient_name || meta.data?.patient?.patient_name,
+    encounter_key: ctx.encounter,
+    patient_episode: ctx.episode,
+  };
+  const locked = c.writing || !!c.pending;
+  const url = (changes: Row = {}, menu = '01') => {
     const query = new URLSearchParams(location.search);
-    query.delete('record');
-    if (name) query.set('record', name);
-    c.go(`/07/${menu}?${query}`);
-  };
-  const source = () => {
-    const url = current?.source?.url || current?.source_url;
-    if (url) c.go(url.replace(/^\/rehab/, ''));
-  };
-  const refresh = () => {
-    list.reload();
-    detail.reload();
-  };
-  const canCreate = !!ctx.patient && !!ctx.encounter && ctx.encounter !== 'current' && !!ctx.episode;
-  const openEditor = (kind: string, editing = false) => {
-    form.resetFields();
-    setNewKind(kind);
-    setReceipt(undefined);
-    if (editing && current) form.setFieldsValue(current.content || {});
-    else form.setFieldsValue({ type: kind });
-    setPane(editing ? 'edit' : 'create');
-  };
-  const save = async () => {
-    const values = form.getFieldsValue();
-    const isEdit = pane === 'edit';
-    const result = await c.perform('document_save', {
-      ...(isEdit ? { name: current?.name, expected_modified: current?.modified } : {}),
-      kind: newKind,
-      patient: isEdit ? current?.patient : ctx.patient,
-      encounter: isEdit ? current?.encounter_key : ctx.encounter,
-      episode: isEdit ? current?.patient_episode : ctx.episode,
-      content: values,
+    Object.entries(changes).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === '') query.delete(key);
+      else query.set(key, String(value));
     });
-    if (result.blocked) return;
-    c.setDirty(false);
-    setPane('');
-    refresh();
-    const name = result.name || result.result?.name;
-    if (name) navigate(name);
+    return `/07/${menu}?${query}`;
   };
-  const prepareSubmit = () => {
+  const go = (changes: Row = {}, menu = '01') => c.go(url(changes, menu));
+  const navigate = (name = '', targetView = '', menu = '01') =>
+    go({ record: name, docView: menu === '01' ? targetView || (name ? 'preview' : 'list') : '' }, menu);
+  const source = () => {
+    const path = current?.source?.url || current?.source_url;
+    if (path) c.go(path.replace(/^\/rehab/, ''));
+  };
+  const sourceAvailable = !!(current?.source?.url || current?.source_url);
+  const changeContext = (value: ClinicalContext) =>
+    go({ p: value.patient, enc: value.encounter, ep: value.episode, record: '', docRow: '' });
+  const openEditor = (nextKind: string, name = '', template = '') =>
+    go({
+      record: name,
+      docView: nextKind === 'Consent' ? 'consent' : 'communication',
+      docTemplate: template,
+    });
+  const openSource = (r: Row) =>
+    navigate(
+      r.document || (r.doctype ? `${r.doctype}|${r.name}` : r.name),
+      (r.type || r.content?.type || r.kind) === 'Summary' ? 'summary' : 'preview',
+    );
+  const refresh = () => {
+    detail.reload();
+    list.reload();
+    choices.reload();
+  };
+  const saveRef = useRef<() => Promise<void>>(async () => {});
+  const seeded = useRef('');
+  useEffect(() => {
+    setSearch(filters.search);
+  }, [filters.search]);
+  useEffect(() => {
+    setSelection({ patient: ctx.patient, encounter: ctx.encounter, episode: ctx.episode });
+  }, [ctx.patient, ctx.encounter, ctx.episode]);
+  useEffect(() => {
+    if (!editing) {
+      seeded.current = '';
+      return;
+    }
+    if (selected && !current) return;
+    const key = `${view}:${selected}:${ctx.patient}:${ctx.encounter}:${ctx.episode}`;
+    if (seeded.current === key) return;
+    seeded.current = key;
     form.resetFields();
-    form.setFieldsValue({
+    form.setFieldsValue(
+      selected
+        ? current?.content || {}
+        : { type: kind, template: new URLSearchParams(location.search).get('docTemplate') || undefined },
+    );
+  }, [
+    editing,
+    selected,
+    current,
+    view,
+    ctx.patient,
+    ctx.encounter,
+    ctx.episode,
+    form,
+    kind,
+    location.search,
+  ]);
+  useEffect(() => {
+    const row = templates.data?.find((r: Row) => r.template.name === form.getFieldValue('template'));
+    if (editing && !selected && row && !form.getFieldValue('template_version'))
+      form.setFieldsValue({ template_version: String(row.template.version) });
+  }, [templates.data, form, editing, selected]);
+  useEffect(() => {
+    if (!editing) return;
+    c.registerDraft(() => saveRef.current());
+    return () => c.registerDraft(undefined);
+  }, [editing, c.registerDraft]);
+  const save = async (next: 'draft' | 'submit' = 'draft', navigating = false) => {
+    if (!centerContextValid(editorContext)) throw new Error('请先选择患者、本次就诊与康复疗程。');
+    if (selected && (current?.name !== selected || !current.permissions?.edit))
+      throw new Error('当前文书尚未加载或不允许修改，请重新核对。');
+    if (next === 'submit') await form.validateFields();
+    else if (kind === 'Communication') await form.validateFields(['communication_target']);
+    const result = await c.perform('document_save', {
+      ...(selected ? { name: selected, expected_modified: current?.modified } : {}),
+      kind,
+      ...editorContext,
+      content: Object.fromEntries(
+        Object.entries(form.getFieldsValue(true)).filter(([key]) =>
+          [
+            'type',
+            'occurred_at',
+            'participants',
+            'communication_target',
+            'activity',
+            'notice',
+            'risks',
+            'response',
+            'body',
+            'late_reason',
+            'template',
+            'template_version',
+            'read_confirmed',
+            'activity_source',
+          ].includes(key),
+        ),
+      ),
+    });
+    if (result.blocked) throw new Error('本次保存尚未确认，已保留当前填写内容。');
+    const name = result.name || result.result?.name;
+    if (!name) throw new Error('未收到保存回执，已保留当前填写内容。');
+    c.setDirty(false);
+    refresh();
+    if (navigating) return;
+    if (next === 'submit') {
+      setAutoSubmit({ name, modified: result.modified || result.result?.modified });
+      navigate(name, 'preview');
+    } else navigate(name, view);
+  };
+  saveRef.current = () => save('draft', true);
+  const prepareSubmit = useCallback(() => {
+    drawerForm.resetFields();
+    drawerForm.setFieldsValue({
       signers:
         current?.required_signers ||
         (current?.chain?.some((r: Row) => r.user)
           ? current.chain.filter((r: Row) => r.user).map((r: Row) => ({ user: r.user, role: r.role }))
           : current?.author
-            ? [{ user: current.author, role: current.kind === 'Consent' ? 'Physician' : 'Clinician' }]
+            ? [{ user: current.author, role: kind === 'Consent' ? 'Physician' : 'Clinician' }]
             : []),
       patient_required:
-        !!current?.patient_required ||
-        !!current?.content?.patient_required ||
-        current?.kind === 'Consent' ||
-        current?.content?.type === 'Consent',
+        !!current?.patient_required || !!current?.content?.patient_required || kind === 'Consent',
       confirmed: false,
     });
     setPane('submit');
-  };
+  }, [current, drawerForm, kind]);
+  useEffect(() => {
+    if (
+      autoSubmit &&
+      current &&
+      current?.name === autoSubmit.name &&
+      (!autoSubmit.modified || current.modified === autoSubmit.modified)
+    ) {
+      setAutoSubmit(undefined);
+      prepareSubmit();
+    }
+  }, [autoSubmit, current, prepareSubmit]);
   const submit = async () => {
-    const values = await form.validateFields();
+    const values = await drawerForm.validateFields();
     const result = await c.perform(selected.includes('|') ? 'document_freeze' : 'document_submit', {
       name: selected,
       expected_modified: current?.modified,
@@ -225,575 +315,436 @@ export function Documents(ctx: ClinicalContext) {
     c.setDirty(false);
     setPane('');
     refresh();
-    navigate(result.name || result.result?.name || selected, '02');
+    navigate(result.name || result.result?.name || selected, '', '02');
   };
-  const newDocument = async () => {
-    const result = await C('preview', {
-      menu: '01',
-      action: 'sources',
-      data: { patient: ctx.patient, encounter: ctx.encounter, episode: ctx.episode },
+  const sign = () => {
+    if (current?.permissions?.submit) prepareSubmit();
+    else navigate(selected, '', '02');
+  };
+  const applyFilters = async () => {
+    const values = await drawerForm.validateFields();
+    go({
+      p: selection.patient,
+      enc: selection.encounter,
+      ep: selection.episode,
+      dcType: values.type,
+      dcStatus: values.status,
+      dcStart: values.starts_on,
+      dcEnd: values.ends_on,
+      dcDate: '',
+      dcPage: 1,
+      docView: 'list',
     });
-    setChoices(result.rows || []);
-    setPane('source');
   };
+  const drawer = ['filters', 'source', 'access'].includes(view);
+  useEffect(() => {
+    if (view === 'filters') {
+      drawerForm.resetFields();
+      drawerForm.setFieldsValue({
+        type,
+        status: filters.status,
+        starts_on: filters.starts_on || filters.date,
+        ends_on: filters.ends_on || filters.date,
+      });
+    }
+    if (view === 'access') {
+      drawerForm.resetFields();
+      setReceipt(undefined);
+    }
+  }, [view, drawerForm, type, filters.status, filters.starts_on, filters.ends_on, filters.date]);
+  const titles: Row = {
+    list: '文书中心',
+    new: '新建文书',
+    consent: '知情同意告知记录',
+    communication: '沟通记录填写',
+    summary: '疗程结束评价与康复小结',
+    'summary-source': '小结来源与未完成事项',
+    versions: '文书版本与签署历史',
+    filters: '文书筛选与患者定位',
+    source: '评估来源定位',
+    access: '跨疗程授权调阅申请',
+  };
+  const title =
+    titles[view] ||
+    (kind === 'Consent'
+      ? '同意书预览与告知核对'
+      : kind === 'Summary'
+        ? titles.summary
+        : ['Assessment', 'AssessmentRevision'].includes(kind)
+          ? '康复评估报告预览'
+          : `${docType(kind)}预览`);
+  const queueColumns = [
+    { title: '患者', key: 'patient', render: (_: any, r: Row) => `${r.patient_name} ${r.patient}` },
+    {
+      title: '文书版本',
+      key: 'document',
+      render: (_: any, r: Row) =>
+        r.document_name
+          ? `${r.document_name} V${r.document_revision || r.revision || 1}`
+          : r.name?.includes('|')
+            ? `${r.source_name}（待生成）`
+            : `${r.name} V${r.revision || 1}`,
+    },
+    {
+      title: '类型 / 来源',
+      key: 'source',
+      render: (_: any, r: Row) => `${docType(r.type || r.content?.type || r.kind)} ${r.source_name || ''}`,
+    },
+    { title: '当前状态', key: 'status', render: (_: any, r: Row) => <CenterState record={r} /> },
+    {
+      title: '更新时间',
+      key: 'modified',
+      dataIndex: 'modified',
+      render: (v: string) => (v ? dayjs(v).format('MM-DD HH:mm') : '—'),
+    },
+    {
+      title: '操作',
+      key: 'action',
+      render: (_: any, r: Row) => (
+        <Button type="link" onClick={() => navigate(r.name)}>
+          预览
+        </Button>
+      ),
+    },
+  ];
   return (
-    <div className="document-workspace" data-testid="document-center">
-      {selected ? (
-        <Loading busy={detail.busy} error={detail.error} retry={detail.reload}>
-          {current && (
-            <>
-              <DocumentIdentity record={current} />
-              {!current.fresh && current.fresh !== undefined && (
-                <Notice
-                  warning
-                  title={current.message || '原业务来源已更新，请重新打开来源核对后再提交当前文书。'}
-                />
-              )}
-              <Tabs
-                activeKey={subview}
-                onChange={setSubview}
-                items={[
-                  { key: 'preview', label: '文书预览与来源' },
-                  { key: 'versions', label: '版本与修订历史' },
-                  { key: 'events', label: '操作留痕' },
-                ]}
-              />
-              {subview === 'preview' && (
-                <>
-                  <Notice title="文书正文引用唯一业务来源，已签内容只读，修改须建立新的修订版本。" />
-                  <DocumentColumns
-                    primary={<DocumentPaper record={current} />}
-                    secondary={
-                      <DocumentSources
-                        record={current}
-                        onSource={current.source?.url || current.source_url ? source : undefined}
-                      />
-                    }
-                  />
-                </>
-              )}
-              {subview === 'versions' && (
-                <DocumentColumns
-                  primary={
-                    <Card title="正文版本链">
-                      <CompactTable
-                        rows={current.versions || []}
-                        columns={[
-                          { title: '版本', dataIndex: 'revision', render: (v: any) => `V${v}` },
-                          {
-                            title: '文书',
-                            dataIndex: 'name',
-                            render: (v: string) => (
-                              <Button type="link" onClick={() => navigate(v)}>
-                                {v}
-                              </Button>
-                            ),
-                          },
-                          { title: '状态', dataIndex: 'status', render: (v: string) => <State value={v} /> },
-                          { title: '修订原因', dataIndex: 'reason' },
-                          { title: '形成时间', dataIndex: 'creation', render: stamp },
-                        ]}
-                      />
-                    </Card>
-                  }
-                  secondary={
-                    <Card title="原件与签名保留">
-                      <Typography.Paragraph>
-                        每个版本独立保存正文摘要、责任签署及归档回执。新版本不继承原文书签名。
-                      </Typography.Paragraph>
-                      <Button onClick={() => navigate(current.name, '02')}>查看签署证据与修订入口</Button>
-                    </Card>
-                  }
-                />
-              )}
-              {subview === 'events' && (
-                <Card title="操作记录">
-                  <EvidenceHistory events={current.events} />
-                </Card>
-              )}
-              <DocumentActions>
-                {current.permissions?.edit &&
-                  ['Consent', 'Communication'].includes(current.kind || current.content?.type) && (
-                    <Button onClick={() => openEditor(current.kind || current.content?.type, true)}>
-                      编辑源文书
-                    </Button>
-                  )}
-                {current.permissions?.submit && (
-                  <Button
-                    type="primary"
-                    disabled={detail.busy || current.fresh === false}
-                    onClick={prepareSubmit}
-                  >
-                    核对并提交待签
-                  </Button>
-                )}
-                <Button onClick={() => navigate(current.name, '02')}>进入签署</Button>
-                {(current.source?.url || current.source_url) && (
-                  <Button onClick={source}>编辑唯一来源</Button>
-                )}
-                <Button onClick={() => setSubview('versions')}>文书版本</Button>
-                <Button onClick={() => navigate()}>返回清单</Button>
-              </DocumentActions>
-            </>
-          )}
-        </Loading>
-      ) : (
-        <>
-          <Tabs
-            activeKey={type}
-            onChange={(value) => {
-              setType(value);
-              setPage(1);
-            }}
-            items={documentTabs}
-          />
-          <QueryBar
-            value={search}
-            onSearch={(value) => {
-              setSearch(value);
-              setPage(1);
-            }}
-          >
-            <Select
-              aria-label="文书状态筛选"
-              allowClear
-              value={filters.status || undefined}
-              placeholder="全部责任状态"
-              style={{ width: 160 }}
-              onChange={(status) => {
-                setFilters((v) => ({ ...v, status }));
-                setPage(1);
-              }}
-              options={['Draft', 'Pending Signature', 'Signed', 'Archived'].map((s) => ({
-                value: s,
-                label: (
-                  {
-                    Draft: '草稿',
-                    'Pending Signature': '待签署',
-                    Signed: '已签署',
-                    Archived: '已归档',
-                  } as Row
-                )[s],
-              }))}
+    <div className="document-center" data-testid="document-center">
+      <CenterHeader title={title} businessDate={meta.data?.date} />
+      {view !== 'list' && view !== 'filters' && <CenterIdentity record={identity} />}
+      <main className="document-center-body" data-testid={`document-center-${view}`}>
+        {view === 'list' && (
+          <>
+            <Tabs
+              activeKey={type}
+              items={documentTabs}
+              onChange={(value) => go({ dcType: value, dcPage: 1, docRow: '' })}
             />
-            <Button
-              onClick={() => {
-                form.resetFields();
-                form.setFieldsValue(filters);
-                setPane('filters');
+            <div className="document-center-query">
+              <Input
+                prefix={<SearchOutlined />}
+                aria-label="文书检索"
+                placeholder="患者姓名 / 患者号 / 业务编号"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onPressEnter={() => go({ dcSearch: search, dcPage: 1 })}
+              />
+              <Select
+                aria-label="责任团队"
+                placeholder="全部责任团队"
+                allowClear
+                value={filters.team || undefined}
+                options={meta.data?.teams || []}
+                onChange={(value) => go({ dcTeam: value, dcPage: 1 })}
+              />
+              <ClinicalDate
+                aria-label="文书日期"
+                value={filters.date}
+                onChange={(value) => go({ dcDate: value, dcStart: '', dcEnd: '', dcPage: 1 })}
+              />
+              <Button type="primary" onClick={() => go({ dcSearch: search, dcPage: 1 })}>
+                查询
+              </Button>
+              <Button
+                onClick={() => {
+                  setSearch('');
+                  go({
+                    dcSearch: '',
+                    dcTeam: '',
+                    dcDate: '',
+                    dcStatus: '',
+                    dcStart: '',
+                    dcEnd: '',
+                    dcPage: 1,
+                    docRow: '',
+                  });
+                }}
+              >
+                重置
+              </Button>
+              <Button icon={<FilterOutlined />} onClick={() => go({ docView: 'filters' })}>
+                更多条件
+              </Button>
+            </div>
+            <Loading busy={list.busy} error={list.error} retry={list.reload}>
+              <Card
+                className="document-center-queue"
+                title="授权文书清单"
+                extra={
+                  <Space size={3}>
+                    <Button size="small" onClick={() => openEditor('Communication')}>
+                      沟通记录
+                    </Button>
+                    <CenterTools reload={list.reload} settings={() => setShowColumns(true)} />
+                  </Space>
+                }
+              >
+                <CenterTable
+                  rows={list.data?.rows || []}
+                  columns={queueColumns.filter((column) => !hiddenColumns.includes(column.key))}
+                  rowSelection={{
+                    type: 'radio',
+                    selectedRowKeys: rowName ? [rowName] : [],
+                    onChange: (keys: React.Key[]) => go({ docRow: String(keys[0] || '') }),
+                  }}
+                  onRow={(r: Row) => ({
+                    onClick: (e: React.MouseEvent) => {
+                      if (!(e.target as HTMLElement).closest('button,a,input')) go({ docRow: r.name });
+                    },
+                  })}
+                  scroll={{ x: 880 }}
+                />
+                <div className="document-center-pagination">
+                  <Pagination
+                    size="small"
+                    current={page}
+                    pageSize={size}
+                    total={list.data?.total || 0}
+                    showTotal={(total) => `共 ${total} 条`}
+                    showSizeChanger
+                    pageSizeOptions={[20, 50, 100]}
+                    onChange={(nextPage, nextSize) => go({ dcPage: nextPage, dcSize: nextSize })}
+                  />
+                </div>
+                <div className="document-center-context-note">
+                  {activeRow
+                    ? `当前${activeRow.patient_name || '患者'}所选${docType(activeRow.type || activeRow.kind)}：${activeRow.display_status || t(activeRow.status)}；`
+                    : '请选择授权清单中的文书后办理。'}
+                  末期评价具备后才能办理康复小结。
+                </div>
+              </Card>
+            </Loading>
+            <CenterFooter>
+              <Button type="primary" disabled={!activeRow} onClick={() => navigate(activeRow.name)}>
+                文书预览
+              </Button>
+              <Button onClick={() => navigate('', 'new')}>新建文书</Button>
+              <Button onClick={() => openEditor('Consent')}>知情同意</Button>
+              <Button disabled={!summarySource} onClick={() => openSource(summarySource)}>
+                康复小结
+              </Button>
+              <Button disabled={!ctx.patient && !activeRow} onClick={() => go({ docView: 'access' })}>
+                授权调阅
+              </Button>
+            </CenterFooter>
+          </>
+        )}
+        {view === 'new' && (
+          <CenterNew
+            ctx={ctx}
+            identity={identity}
+            templates={templates}
+            choices={choices}
+            summarySource={summarySource}
+            changeContext={changeContext}
+            openEditor={openEditor}
+            openSource={openSource}
+          />
+        )}
+        {editing && (
+          <Loading busy={!!selected && detail.busy} error={detail.error} retry={detail.reload}>
+            <CenterEditor
+              kind={kind}
+              form={form}
+              current={current}
+              identity={identity}
+              ctx={editorContext}
+              templates={templates}
+              locked={locked || (!!selected && (detail.busy || !current?.permissions?.edit))}
+              changeContext={changeContext}
+              save={save}
+              cancel={() => navigate()}
+            />
+          </Loading>
+        )}
+        {drawer && (
+          <>
+            <Tabs
+              activeKey="current"
+              items={[
+                { key: 'current', label: '当前业务' },
+                { key: 'history', label: '办理记录', disabled: !selected },
+              ]}
+              onChange={(value) => {
+                if (value === 'history' && selected) go({ docView: 'versions' });
               }}
+            />
+            <Card
+              title={view === 'filters' ? '检索范围' : view === 'access' ? '申请范围' : '字段与唯一源记录'}
             >
-              更多条件
-            </Button>
-          </QueryBar>
-          <Loading busy={list.busy} error={list.error} retry={list.reload}>
-            <Card title="授权文书清单" extra={<Button onClick={list.reload}>刷新</Button>}>
-              <CompactTable
-                rows={list.data?.rows || []}
+              <CenterTable
+                rows={
+                  view === 'source'
+                    ? current?.source_rows || []
+                    : [
+                        { name: 'patient', item: '患者', value: identity.patient_name || ctx.patient },
+                        { name: 'episode', item: '就诊 / 疗程', value: `${ctx.encounter} · ${ctx.episode}` },
+                        { name: 'scope', item: '受限历史', value: '仅可申请调阅' },
+                      ]
+                }
                 columns={[
-                  {
-                    title: '患者',
-                    key: 'patient',
-                    render: (_: any, r: Row) => (
-                      <>
-                        <Typography.Text strong>{r.patient_name}</Typography.Text>
-                        <div className="document-muted">{r.patient}</div>
-                      </>
-                    ),
-                  },
-                  {
-                    title: '文书与版本',
-                    key: 'document',
-                    render: (_: any, r: Row) => (
-                      <>
-                        {r.title || r.name}
-                        <div className="document-muted">
-                          {r.name} · V{r.revision || 1}
-                        </div>
-                      </>
-                    ),
-                  },
-                  {
-                    title: '类型 / 来源',
-                    key: 'source',
-                    render: (_: any, r: Row) => (
-                      <>
-                        {docType(r.type || r.kind)}
-                        <div className="document-muted">{r.source_name || '文书源记录'}</div>
-                      </>
-                    ),
-                  },
-                  { title: '责任状态', dataIndex: 'status', render: (v: string) => <State value={v} /> },
-                  {
-                    title: '签署 / 归档',
-                    key: 'stage',
-                    render: (_: any, r: Row) => (
-                      <>
-                        <State value={r.signature_status || 'Not Prepared'} />
-                        <div>
-                          <State value={r.archive_status || 'Not Archived'} />
-                        </div>
-                      </>
-                    ),
-                  },
-                  { title: '更新时间', dataIndex: 'modified', render: stamp },
-                  {
-                    title: '操作',
-                    key: 'actions',
-                    render: (_: any, r: Row) => (
-                      <Button type="link" onClick={() => navigate(r.name)}>
-                        预览
-                      </Button>
-                    ),
-                  },
+                  { title: '条件', render: (_: any, r: Row) => r.item || r.section || r.title },
+                  { title: '当前值', render: (_: any, r: Row) => r.value || r.name },
                 ]}
               />
-              <PaginationBar data={list.data} page={page} onChange={setPage} />
             </Card>
+          </>
+        )}
+        {!['list', 'new', 'consent', 'communication', 'filters', 'source', 'access'].includes(view) && (
+          <Loading busy={detail.busy} error={detail.error} retry={detail.reload}>
+            {current &&
+              (view === 'versions' ? (
+                <CenterVersions current={current} navigate={navigate} reload={detail.reload} />
+              ) : view === 'summary-source' ? (
+                <CenterSummary current={current} source={source} sign={sign} reload={detail.reload} />
+              ) : (
+                <CenterPreview
+                  current={current}
+                  kind={kind}
+                  navigate={navigate}
+                  go={go}
+                  sign={sign}
+                  openEditor={openEditor}
+                />
+              ))}
           </Loading>
-          {!canCreate && (
-            <Notice title="新建文书前，请明确选择患者、本次就诊和康复疗程。全部授权文书仍可检索。" />
-          )}
-          <DocumentActions>
-            <Button type="primary" disabled={!canCreate} onClick={newDocument}>
-              新建文书
-            </Button>
-            <Button disabled={!canCreate} onClick={() => openEditor('Consent')}>
-              知情同意
-            </Button>
-            <Button disabled={!canCreate} onClick={() => openEditor('Communication')}>
-              沟通记录
-            </Button>
-            <Button
-              disabled={!canCreate}
-              onClick={() =>
-                c.go(
-                  `/03/03?p=${encodeURIComponent(ctx.patient)}&enc=${encodeURIComponent(ctx.encounter)}&ep=${encodeURIComponent(ctx.episode)}`,
-                )
-              }
-            >
-              康复小结来源
-            </Button>
-            <Button
-              disabled={!ctx.patient}
-              onClick={() => {
-                form.resetFields();
-                setReceipt(undefined);
-                setPane('access');
-              }}
-            >
-              授权调阅
-            </Button>
-          </DocumentActions>
-        </>
-      )}
-      <ClinicalDrawer
+        )}
+      </main>
+      <CenterDrawer
         title="文书筛选与患者定位"
-        open={pane === 'filters'}
-        onClose={() => setPane('')}
-        form={form}
+        open={view === 'filters'}
+        onClose={() => go({ docView: 'list' })}
+        form={drawerForm}
         footer={
-          <Button
-            type="primary"
-            onClick={async () => {
-              setFilters(await form.validateFields());
-              setPage(1);
-              setPane('');
-            }}
-          >
+          <Button type="primary" onClick={applyFilters}>
             应用筛选
           </Button>
         }
       >
-        <Form form={form} layout="vertical">
-          <div className="document-filter-grid">
-            <Form.Item name="starts_on" label="开始日期">
-              <ClinicalDate />
-            </Form.Item>
-            <Form.Item name="ends_on" label="结束日期">
-              <ClinicalDate />
+        <CenterIdentity compact record={activeRow || identity} />
+        <Form form={drawerForm} layout="vertical">
+          <div className="document-center-filter-grid">
+            <Form.Item name="type" label="文书类型">
+              <Select allowClear options={docTypes} />
             </Form.Item>
             <Form.Item name="status" label="文书状态">
-              <Select
-                allowClear
-                options={['Draft', 'Pending Signature', 'Signed', 'Archived'].map((value) => ({
-                  value,
-                  label: t(value),
-                }))}
-              />
+              <Select allowClear options={states} />
+            </Form.Item>
+            <Form.Item
+              name="starts_on"
+              label="开始日期"
+              dependencies={['ends_on']}
+              rules={[
+                {
+                  validator: async (_, value) => {
+                    const end = drawerForm.getFieldValue('ends_on');
+                    if (!!value !== !!end) throw new Error('请同时填写开始日期和结束日期。');
+                    if (value && end && dayjs(value).isAfter(dayjs(end), 'day'))
+                      throw new Error('开始日期不能晚于结束日期。');
+                  },
+                },
+              ]}
+            >
+              <ClinicalDate />
+            </Form.Item>
+            <Form.Item
+              name="ends_on"
+              label="结束日期"
+              dependencies={['starts_on']}
+              rules={[
+                {
+                  validator: async (_, value) => {
+                    const start = drawerForm.getFieldValue('starts_on');
+                    if (!!value !== !!start) throw new Error('请同时填写开始日期和结束日期。');
+                    if (value && start && dayjs(start).isAfter(dayjs(value), 'day'))
+                      throw new Error('结束日期不能早于开始日期。');
+                  },
+                },
+              ]}
+            >
+              <ClinicalDate />
             </Form.Item>
           </div>
-          <Alert showIcon type="info" title="查询会重新核验患者及文书授权范围。" />
+          <CenterContext value={selection} onChange={setSelection} />
+          <h3>检索范围</h3>
+          <CenterTable
+            rows={[
+              {
+                name: 'patient',
+                condition: '患者',
+                value: selection.patient || '全部授权患者',
+                note: '为空时检索全部授权患者',
+              },
+              {
+                name: 'episode',
+                condition: '就诊 / 疗程',
+                value: `${selection.encounter || '未选择'} · ${selection.episode || '未选择'}`,
+                note: '切换患者后重新加载',
+              },
+              { name: 'history', condition: '受限历史', value: '未开放', note: '仅可申请调阅' },
+            ]}
+            columns={[
+              { title: '条件', dataIndex: 'condition' },
+              { title: '当前值', dataIndex: 'value' },
+              { title: '说明', dataIndex: 'note' },
+            ]}
+          />
+          <CenterNotice>查询时重新核验患者范围；返回保留筛选和所选行。</CenterNotice>
         </Form>
-      </ClinicalDrawer>
-      <ClinicalDrawer
-        title="新建文书与业务来源"
-        open={pane === 'source'}
-        onClose={() => setPane('')}
+      </CenterDrawer>
+      <CenterDrawer
+        title="评估来源定位"
+        open={view === 'source'}
+        onClose={() => go({ docView: 'preview' })}
         footer={
           <>
-            <Button onClick={() => openEditor('Communication')}>创建沟通记录</Button>
-            <Button onClick={() => openEditor('Consent')}>知情同意书</Button>
+            <Button type="primary" disabled={!sourceAvailable} onClick={source}>
+              编辑源评估
+            </Button>
+            <Button onClick={() => go({ docView: 'preview' })}>返回预览</Button>
           </>
         }
       >
-        <Notice title="已有同一业务来源时打开原记录；评估、执行和康复小结由唯一来源形成。" />
-        <CompactTable
-          rows={choices}
-          columns={[
-            { title: '文书类型', dataIndex: 'type', render: docType },
-            { title: '业务记录', dataIndex: 'title' },
-            { title: '来源编号', dataIndex: 'name' },
+        <CenterIdentity compact record={identity} />
+        <CenterInfo
+          title=""
+          items={[
             {
-              title: '操作',
-              key: 'action',
-              render: (_: any, r: Row) => (
-                <Button onClick={() => navigate(r.document || `${r.doctype}|${r.name}`)}>打开来源文书</Button>
-              ),
+              label: '当前版本',
+              value: `${current?.document_name || current?.name || ''} ${current?.revision ? `V${current.revision}` : ''}`,
             },
+            { label: '编辑范围', value: '仅本人授权题项和审核内容' },
+            { label: '已签内容', value: '只读；更正须新版本修订' },
           ]}
         />
-      </ClinicalDrawer>
-      <ClinicalDrawer
-        title={newKind === 'Consent' ? '知情同意书填写与宣读' : '沟通记录填写'}
-        open={['create', 'edit'].includes(pane)}
-        onClose={() => setPane('')}
-        form={form}
-        draft={save}
-        footer={
-          <Button type="primary" disabled={c.writing || !!c.pending} onClick={save}>
-            保存草稿并预览
-          </Button>
-        }
-      >
-        <Form form={form} layout="vertical" onValuesChange={() => c.setDirty(true)}>
-          <DocumentColumns
-            primary={
-              <Card title="本次填写" size="small">
-                <Form.Item
-                  name="occurred_at"
-                  label={newKind === 'Consent' ? '实际告知时间' : '实际沟通时间'}
-                  rules={required}
-                >
-                  <ClinicalDate time />
-                </Form.Item>
-                <Form.Item
-                  name="participants"
-                  label={newKind === 'Consent' ? '告知医护与参与人员' : '实际参与人'}
-                  rules={required}
-                >
-                  <Input />
-                </Form.Item>
-                {newKind === 'Consent' ? (
-                  <>
-                    <Form.Item name="activity_source" label="本次具体医嘱来源" rules={required}>
-                      <ActivitySource {...editorContext} />
-                    </Form.Item>
-                    <TextAreaField name="activity" label="具体诊疗活动及业务编号" />
-                    <TextAreaField name="notice" label="实际告知内容" />
-                    <TextAreaField name="risks" label="风险、替代方案与注意事项" />
-                    <TextAreaField name="response" label="患者疑问与说明" />
-                  </>
-                ) : (
-                  <>
-                    <TextAreaField name="body" label="沟通事项与实际内容" />
-                    <TextAreaField name="response" label="沟通结论与后续安排" />
-                  </>
-                )}
-                <TextAreaField name="late_reason" label="补记原因与依据（补记时填写）" required={false} />
-              </Card>
-            }
-            secondary={
-              <Card title="活动与模板" size="small">
-                <Descriptions
-                  column={1}
-                  items={[
-                    { key: 'patient', label: '患者', children: current?.patient_name || ctx.patient },
-                    { key: 'visit', label: '就诊', children: current?.encounter_key || ctx.encounter },
-                    { key: 'course', label: '疗程', children: current?.patient_episode || ctx.episode },
-                  ]}
-                />
-                <Form.Item
-                  name="template"
-                  label="院内已发布文书模板"
-                  rules={newKind === 'Consent' ? required : undefined}
-                >
-                  {newKind === 'Consent' ? (
-                    <Select
-                      loading={templates.busy}
-                      options={(templates.data || []).map((r) => ({
-                        value: r.template.name,
-                        label: `${r.template.title} · V${r.template.version}`,
-                      }))}
-                      placeholder="选择本机构已发布知情同意模板"
-                      onChange={(name) => {
-                        const selected = templates.data?.find((r) => r.template.name === name);
-                        form.setFieldsValue({
-                          template_version: selected ? String(selected.template.version) : '',
-                          read_confirmed: false,
-                        });
-                      }}
-                    />
-                  ) : (
-                    <Input placeholder="填写实际使用的沟通模板（如适用）" />
-                  )}
-                </Form.Item>
-                <Form.Item
-                  name="template_version"
-                  label="模板版本"
-                  rules={newKind === 'Consent' ? required : undefined}
-                >
-                  <Input readOnly={newKind === 'Consent'} placeholder="模板对应版本" />
-                </Form.Item>
-                {templates.error && <Alert type="error" title={templates.error} />}
-                {newKind === 'Consent' && !templates.busy && !templates.data?.length && (
-                  <Notice
-                    warning
-                    title="当前机构没有可用的已发布知情同意模板，须先由模板管理完成审核发布。"
-                  />
-                )}
-                {templateValue && (
-                  <Card title="已发布模板正文" size="small">
-                    <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>
-                      {templateValue.content?.body || templateValue.content?.content}
-                    </Typography.Paragraph>
-                  </Card>
-                )}
-                {newKind === 'Consent' && (
-                  <Form.Item name="read_confirmed" valuePropName="checked">
-                    <Checkbox>本人已完成本次活动的告知宣读，并记录患者实际回应</Checkbox>
-                  </Form.Item>
-                )}
-                <Notice title="当前保存告知或沟通草稿，患者本人或合法代理签署须另行核验和办理。" />
-              </Card>
-            }
-          />
-        </Form>
-      </ClinicalDrawer>
-      <ClinicalDrawer
-        title="核对文书与责任签署"
-        open={pane === 'submit'}
-        onClose={() => setPane('')}
-        form={form}
-        footer={
-          <Button type="primary" disabled={c.writing || !!c.pending} onClick={submit}>
-            确认当前版本并提交待签
-          </Button>
-        }
-      >
-        {current && (
-          <>
-            <DocumentIdentity record={current} />
-            <Form form={form} layout="vertical" onValuesChange={() => c.setDirty(true)}>
-              <Form.List
-                name="signers"
-                rules={[
-                  {
-                    validator: async (_, value) => {
-                      if (!value?.length) throw new Error('至少指定一位医护责任签署人');
-                    },
-                  },
-                ]}
-              >
-                {(fields, { add, remove }, { errors }) => (
-                  <>
-                    <CompactTable
-                      rows={fields}
-                      rowKey="key"
-                      columns={[
-                        {
-                          title: '本人责任签署人',
-                          key: 'user',
-                          render: (_: any, field: Row) => (
-                            <Form.Item name={[field.name, 'user']} rules={required}>
-                              <StaffPicker
-                                company={current.company || ''}
-                                disabled={selected.includes('|')}
-                              />
-                            </Form.Item>
-                          ),
-                        },
-                        {
-                          title: '岗位责任',
-                          key: 'role',
-                          render: (_: any, field: Row) => (
-                            <Form.Item name={[field.name, 'role']} rules={required}>
-                              <Select
-                                disabled={selected.includes('|')}
-                                options={['Clinician', 'Physician', 'Therapist', 'Nurse', 'Reviewer'].map(
-                                  (value) => ({
-                                    value,
-                                    label: (
-                                      {
-                                        Clinician: '临床责任人',
-                                        Physician: '康复医师',
-                                        Therapist: '治疗师',
-                                        Nurse: '护士',
-                                        Reviewer: '复核医师',
-                                      } as Row
-                                    )[value],
-                                  }),
-                                )}
-                              />
-                            </Form.Item>
-                          ),
-                        },
-                        {
-                          title: '',
-                          key: 'remove',
-                          render: (_: any, field: Row) => (
-                            <Button disabled={selected.includes('|')} onClick={() => remove(field.name)}>
-                              移除
-                            </Button>
-                          ),
-                        },
-                      ]}
-                    />
-                    <Form.ErrorList errors={errors} />
-                    {!selected.includes('|') && (
-                      <Button onClick={() => add({ role: 'Clinician' })}>添加责任人</Button>
-                    )}
-                  </>
-                )}
-              </Form.List>
-              <Form.Item name="patient_required" valuePropName="checked">
-                <Checkbox disabled={current.kind === 'Consent' || selected.includes('|')}>
-                  本版本须患者本人或合法代理确认
-                </Checkbox>
-              </Form.Item>
-              <Form.Item
-                name="confirmed"
-                valuePropName="checked"
-                rules={[
-                  {
-                    validator: async (_, value) => {
-                      if (!value) throw new Error('请主动核对当前正文与责任人');
-                    },
-                  },
-                ]}
-              >
-                <Checkbox>已核对正文、患者、来源及签署责任，提交当前版本</Checkbox>
-              </Form.Item>
-            </Form>
-          </>
-        )}
-      </ClinicalDrawer>
-      <ClinicalDrawer
+        <h3>字段与唯一源记录</h3>
+        <CenterTable
+          rows={current?.source_rows || []}
+          columns={[
+            { title: '报告分区', dataIndex: 'section' },
+            { title: '源记录', dataIndex: 'name' },
+            { title: '责任人', dataIndex: 'actor_name' },
+            { title: '状态', dataIndex: 'status', render: t },
+          ]}
+        />
+        <CenterNotice>打开源表单携带当前患者与疗程，不另建一份可独立编辑的报告。</CenterNotice>
+      </CenterDrawer>
+      <CenterDrawer
         title="跨疗程授权调阅申请"
-        open={pane === 'access'}
-        onClose={() => setPane('')}
-        form={form}
+        open={view === 'access'}
+        onClose={() => go({ docView: 'list' })}
+        form={drawerForm}
         footer={
           !receipt && (
             <Button
               type="primary"
+              disabled={locked}
               onClick={async () => {
-                const values = await form.validateFields();
+                const values = await drawerForm.validateFields();
                 const result = await c.perform('document_access_request', {
                   ...values,
-                  patient: ctx.patient,
-                  encounter: ctx.encounter,
-                  episode: ctx.episode,
+                  patient: ctx.patient || activeRow?.patient,
+                  encounter: ctx.encounter || activeRow?.encounter_key,
+                  episode: ctx.episode || activeRow?.patient_episode,
                   scope: ['read'],
                 });
                 if (!result.blocked) {
@@ -807,26 +758,94 @@ export function Documents(ctx: ClinicalContext) {
           )
         }
       >
+        <CenterIdentity compact record={activeRow || identity} />
         {receipt ? (
           <Alert
             type="success"
             showIcon
             title="授权申请已受理"
-            description={`申请编号：${receipt.name || receipt.result?.name || '请查询原申请回执'}。批准前正文、附件及导出仍不可访问。`}
+            description={`申请编号：${receipt.name || receipt.result?.name}。批准前不展示历史正文与附件。`}
           />
         ) : (
-          <Form form={form} layout="vertical" onValuesChange={() => c.setDirty(true)}>
-            <Form.Item name="target" label="申请调阅的历史文书编号" rules={required}>
-              <Input />
+          <Form form={drawerForm} layout="vertical" onValuesChange={() => c.setDirty(true)}>
+            <Form.Item name="target" label="指定历史文书编号" rules={required}>
+              <Input placeholder="填写申请范围内的准确文书编号" />
             </Form.Item>
-            <TextAreaField name="purpose" label="调阅用途与必要范围" />
-            <Form.Item name="expires_at" label="申请有效期至" rules={required}>
-              <ClinicalDate time />
+            <Form.Item name="purpose" label="调阅用途" rules={required}>
+              <Input.TextArea rows={2} />
             </Form.Item>
-            <Notice title="仅申请指定文书的临时阅读权限；不自动包含打印、附件导出或其他历史疗程。" />
+            <div className="document-center-filter-grid">
+              <Form.Item name="expires_at" label="申请期限" rules={required}>
+                <ClinicalDate time />
+              </Form.Item>
+              <div>
+                申请人<p>当前登录医护本人</p>
+              </div>
+            </div>
+            <h3>申请范围</h3>
+            <CenterTable
+              rows={[
+                {
+                  name: 'patient',
+                  object: '患者',
+                  scope: identity.patient_name || ctx.patient,
+                  rights: '按当前诊疗关系核验',
+                },
+                {
+                  name: 'document',
+                  object: '指定历史文书',
+                  scope: '仅申请中填写的准确文书',
+                  rights: '待批准',
+                },
+                { name: 'type', object: '文书类型', scope: '指定文书', rights: '仅只读调阅' },
+                { name: 'output', object: '导出及附件', scope: '不在申请范围', rights: '不开放' },
+              ]}
+              columns={[
+                { title: '对象', dataIndex: 'object' },
+                { title: '限定范围', dataIndex: 'scope' },
+                { title: '权限', dataIndex: 'rights' },
+              ]}
+            />
+            <CenterNotice>批准前不展示历史正文和附件；获批后重新核验授权范围和会话。</CenterNotice>
           </Form>
         )}
-      </ClinicalDrawer>
+      </CenterDrawer>
+      <CenterDrawer
+        title="核对文书与责任签署"
+        open={pane === 'submit'}
+        onClose={() => setPane('')}
+        form={drawerForm}
+        footer={
+          <Button type="primary" disabled={locked} onClick={submit}>
+            确认当前版本并提交待签
+          </Button>
+        }
+      >
+        {current && (
+          <CenterResponsibilities
+            current={current}
+            kind={kind}
+            form={drawerForm}
+            source={selected.includes('|')}
+          />
+        )}
+      </CenterDrawer>
+      <Modal
+        title="清单显示设置"
+        open={showColumns}
+        onCancel={() => setShowColumns(false)}
+        onOk={() => setShowColumns(false)}
+      >
+        <Checkbox.Group
+          value={queueColumns
+            .filter((column) => !hiddenColumns.includes(column.key))
+            .map((column) => column.key)}
+          options={queueColumns.map((column) => ({ label: column.title, value: column.key }))}
+          onChange={(values) =>
+            setHiddenColumns(queueColumns.map((column) => column.key).filter((key) => !values.includes(key)))
+          }
+        />
+      </Modal>
     </div>
   );
 }

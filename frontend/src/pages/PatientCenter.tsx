@@ -36,6 +36,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const [mobile, setMobile] = useState(false);
   const [denied, setDenied] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
+  const [documentScope, setDocumentScope] = useState<{ key: string; options?: Row }>();
+  const updateDocumentScope = useCallback((key: string, options?: Row) => {
+    setDocumentScope({ key, options });
+  }, []);
+  const documentCenterReference = section === '07' && menu === '01';
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
   const commands = useCommands(
     section === '07'
@@ -67,7 +72,8 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         : section === '03'
           ? boot?.capabilities.clinical_modules
           : boot?.capabilities.patient_modules) || [];
-  const routes = boot ? navigation(boot) : [];
+  const allRoutes = boot ? navigation(boot) : [];
+  const routes = documentCenterReference ? allRoutes.filter((group) => group.path === '/07') : allRoutes;
   const title = (
     section === '07'
       ? documentMenus
@@ -116,7 +122,13 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           {saver.current && (
             <Button
               onClick={async () => {
-                await saver.current?.();
+                try {
+                  await saver.current?.();
+                } catch {
+                  return;
+                }
+                const afterSave = commands.getState();
+                if (requestState.current.dirty || afterSave.busy || afterSave.pending) return;
                 Modal.destroyAll();
                 perform();
               }}
@@ -190,7 +202,13 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             {saver.current && (
               <Button
                 onClick={async () => {
-                  await saver.current?.();
+                  try {
+                    await saver.current?.();
+                  } catch {
+                    return;
+                  }
+                  const afterSave = commands.getState();
+                  if (requestState.current.dirty || afterSave.busy || afterSave.pending) return;
                   Modal.destroyAll();
                   proceed();
                 }}
@@ -246,6 +264,17 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const encounter = q.get('enc') || 'current';
   const episode = q.get('ep') || '';
   const selected = { patient, encounter, episode };
+  const scopeOptions =
+    documentScope?.key === `${patient}:${encounter}:${episode}` ? documentScope.options : undefined;
+  const contextScope = scopeOptions?.context;
+  const organization = contextScope
+    ? [contextScope.company, contextScope.department].filter(Boolean).join(' / ')
+    : [
+        scopeOptions?.companies?.map((row: Row) => row.name).join('、'),
+        scopeOptions?.departments?.map((row: Row) => row.department || row.name).join('、'),
+      ]
+        .filter(Boolean)
+        .join(' / ');
   const navigateMenu = (path: string) => {
     const context = new URLSearchParams();
     if (
@@ -273,7 +302,10 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         perform: commands.perform,
       }}
     >
-      <div className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}`}>
+      <div
+        className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}${documentCenterReference ? ' rehab-document-center-reference' : ''}`}
+        data-document-sidebar={documentCenterReference ? (collapsed ? 'collapsed' : 'expanded') : undefined}
+      >
         <header className="app-header">
           <Button
             className="mobile-menu-button"
@@ -286,11 +318,29 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             <span className="brand-cross">✚</span>
             <strong>康复诊疗平台</strong>
           </div>
-          <Button type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>
-            应用导航
-          </Button>
+          {documentCenterReference ? (
+            <>
+              <Button
+                className="document-center-collapse"
+                type="text"
+                icon={<MenuOutlined />}
+                aria-label={collapsed ? '展开文书菜单' : '收起文书菜单'}
+                onClick={() => setCollapsed((value) => !value)}
+              />
+              <Typography.Text
+                className="document-center-organization"
+                title={`${contextScope ? '当前就诊机构与科室' : '可见机构与科室（未选择就诊）'}：${organization || '尚未加载'}`}
+              >
+                {organization || '机构与科室待核对'}
+              </Typography.Text>
+            </>
+          ) : (
+            <Button type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>
+              应用导航
+            </Button>
+          )}
           <div className="header-spacer" />
-          <PatientNotifications />
+          {!documentCenterReference && <PatientNotifications />}
           <Input.Search
             className="patient-global-search"
             prefix={<SearchOutlined />}
@@ -304,6 +354,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             }}
           />
           <Tag>{boot.environment}</Tag>
+          {documentCenterReference && <PatientNotifications />}
           <Space>
             <Avatar size="small">{boot.full_name.slice(0, 1)}</Avatar>
             <span>{boot.full_name}</span>
@@ -314,13 +365,55 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           logo={false}
           layout="side"
           headerRender={false}
-          siderWidth={216}
+          siderWidth={documentCenterReference ? 171 : 216}
           collapsed={collapsed}
           onCollapse={setCollapsed}
           breakpoint="lg"
           location={{ pathname: `/${section}/${menu}` }}
           menu={{ locale: false }}
           route={{ routes }}
+          collapsedButtonRender={documentCenterReference ? false : undefined}
+          menuContentRender={
+            documentCenterReference
+              ? () => (
+                  <nav className="document-center-navigation" aria-label="文书与质控功能">
+                    <Button
+                      type="text"
+                      className="document-center-app-navigation"
+                      icon={<AppstoreOutlined />}
+                      title="应用导航"
+                      onClick={() => go('/desk')}
+                    >
+                      {!collapsed && '应用导航'}
+                    </Button>
+                    {!collapsed && (
+                      <div className="document-center-navigation-heading">
+                        {routes[0]?.icon}
+                        <span>文书与质控</span>
+                      </div>
+                    )}
+                    {routes.flatMap((group) =>
+                      group.routes.map((item) => (
+                        <a
+                          key={item.path}
+                          href={`/rehab${item.path}`}
+                          className={item.path === '/07/01' ? 'is-active' : undefined}
+                          aria-current={item.path === '/07/01' ? 'page' : undefined}
+                          title={item.name}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            navigateMenu(item.path);
+                          }}
+                        >
+                          {item.icon}
+                          {!collapsed && <span>{item.name}</span>}
+                        </a>
+                      )),
+                    )}
+                  </nav>
+                )
+              : undefined
+          }
           menuItemRender={(item, dom) => (
             <a
               href={`/rehab${item.path}`}
@@ -350,6 +443,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           }}
         >
           <PageContainer
+            pageHeaderRender={documentCenterReference ? false : undefined}
             title={title}
             breadcrumb={{ items: [{ title: sectionName }, { title }] }}
             extra={
@@ -377,7 +471,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             )}
             <div key={`${menu}:${patient}:${encounter}:${episode}`}>
               {section === '07' ? (
-                <DocumentModule menu={menu} {...selected} />
+                <DocumentModule
+                  menu={menu}
+                  {...selected}
+                  onScopeChange={documentCenterReference ? updateDocumentScope : undefined}
+                />
               ) : section === '04' ? (
                 <TreatmentModule menu={menu} {...selected} />
               ) : section === '03' ? (
@@ -395,6 +493,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           </PageContainer>
         </ProLayout>
         <Drawer title="康复系统" open={mobile} onClose={() => setMobile(false)} placement="left" width={280}>
+          {documentCenterReference && (
+            <Button block icon={<AppstoreOutlined />} onClick={() => go('/desk')}>
+              应用导航
+            </Button>
+          )}
           {routes.map((group) => (
             <section key={group.path}>
               <Typography.Paragraph type="secondary">{group.name}</Typography.Paragraph>

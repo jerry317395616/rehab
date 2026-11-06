@@ -12,7 +12,7 @@ import {
   Tabs,
   Typography,
 } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClinicalDrawer, Loading } from '../patient/shared';
 import type { Row } from '../services/types';
 import {
@@ -75,6 +75,8 @@ export function Signing(ctx: ClinicalContext) {
   const c = useClinical();
   const location = useLocation();
   const selected = new URLSearchParams(location.search).get('record') || '';
+  const documentAction = new URLSearchParams(location.search).get('documentAction') || '';
+  const openedPrintEntry = useRef('');
   const [view, setView] = useState('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -156,6 +158,7 @@ export function Signing(ctx: ClinicalContext) {
   const navigate = (name = '', menu = '02') => {
     const q = new URLSearchParams(location.search);
     q.delete('record');
+    q.delete('documentAction');
     if (name) q.set('record', name);
     c.go(`/07/${menu}?${q}`);
   };
@@ -164,8 +167,22 @@ export function Signing(ctx: ClinicalContext) {
     setConfirmed(false);
     setResult(undefined);
     setPane(next);
-    if (next === 'export') form.setFieldsValue({ mode: 'export', mask: 'code_only', format: 'pdf' });
+    if (next === 'export') {
+      form.setFieldsValue({ mode: p.export ? 'export' : 'print', mask: 'code_only', format: 'pdf' });
+    }
   };
+  useEffect(() => {
+    if (documentAction !== 'print' || !selected || detail.busy || record?.name !== selected || !p.print)
+      return;
+    const entry = `${location.key}:${selected}`;
+    if (openedPrintEntry.current === entry) return;
+    openedPrintEntry.current = entry;
+    form.resetFields();
+    form.setFieldsValue({ mode: 'print', mask: 'code_only', format: 'pdf' });
+    setConfirmed(false);
+    setResult(undefined);
+    setPane('export');
+  }, [documentAction, selected, detail.busy, record?.name, p.print, location.key, form]);
   const source = () => {
     const url = record?.source?.url || record?.source_url;
     if (url) c.go(url.replace(/^\/rehab/, ''));
@@ -377,7 +394,7 @@ export function Signing(ctx: ClinicalContext) {
                 >
                   失败核查
                 </Button>
-                <Button disabled={!p.export} onClick={() => open('export')}>
+                <Button disabled={!p.export && !p.print} onClick={() => open('export')}>
                   授权查询与导出
                 </Button>
               </Space>
@@ -1076,8 +1093,8 @@ export function Signing(ctx: ClinicalContext) {
                         <Form.Item name="mode" label="输出方式" rules={required}>
                           <Select
                             options={[
-                              { value: 'export', label: '授权导出' },
-                              { value: 'print', label: '授权打印' },
+                              { value: 'export', label: '授权导出', disabled: !p.export },
+                              { value: 'print', label: '授权打印', disabled: !p.print },
                             ]}
                           />
                         </Form.Item>
