@@ -28,6 +28,7 @@ const checks=[],errors=[];
  async function capture(label){await page.screenshot({path:output+'/'+label+'.png',fullPage:true});}
  async function mobile(label){
   await page.setViewportSize({width:390,height:844});
+  await page.locator('.ant-pro-layout.screen-xs').waitFor();
   await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1);
   await page.locator('.ant-drawer:visible').waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,label+' horizontal overflow');
