@@ -118,6 +118,8 @@ def device_issue(doc, at=None):
     if not frappe.db.exists('Rehab Resource', doc.equipment):
         return None
     res = frappe.get_doc('Rehab Resource', doc.equipment)
+    if (res.company,res.department)!=(doc.company,doc.department):
+        return None
     if not stopped(res):
         return None
     work = frappe.get_all('Rehab Operations Workspace', filters=dict(kind='WorkOrder', source_name=res.name,
@@ -270,7 +272,7 @@ def eligible(doc, user):
         S.deny('接收人没有原评估表及必要字段权限。')
 
 
-def transfer_preview(name, expected, receiver=None, lock=False):
+def transfer_preview(name, expected, receiver=None, lock=False, search=''):
     doc = source('assessment', name, lock)
     S.exact_version(doc.modified, expected)
     if not can_assign(doc) or doc.status not in ACTIVE_STATES or doc.docstatus:
@@ -281,17 +283,24 @@ def transfer_preview(name, expected, receiver=None, lock=False):
     if receiver:
         eligible(doc, receiver)
         return doc
-    users = frappe.get_all('Has Role', filters=dict(role=doc.assigned_role, parenttype='User'),
-                           pluck='parent', limit_page_length=501)
-    if len(users) > 500:
-        frappe.throw('接收人范围过大，请由科室管理者维护岗位分派。')
+    search = S.text(search, '接收人搜索', 100, required=False)
+    if len(search)<2:
+        return []
+    like = '%'+search.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%'
+    users = frappe.db.sql('''select distinct u.name,u.full_name from tabUser u join `tabHas Role` r
+        on r.parent=u.name and r.parenttype='User' where r.role=%s and u.enabled=1
+        and u.user_type='System User' and u.name!=%s and (u.name like %s or u.full_name like %s)
+        order by u.full_name,u.name limit 81''',(doc.assigned_role,doc.assigned_to,like,like),as_dict=True)
+    if len(users)>80:
+        frappe.throw('匹配人员过多，请输入更具体的姓名或账号。')
     result = []
-    for user in set(users):
+    for row in users:
+        user = row.name
         def check():
             eligible(doc,user)
             return True
         if S.checked(check):
-            result.append(dict(value=user,label=username(user)))
+            result.append(dict(value=user,label=row.full_name or user))
     return sorted(result,key=lambda r:r['label'])
 
 

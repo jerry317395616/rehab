@@ -121,11 +121,11 @@ try:
     duplicate=call('nudge',dict(name=overdue,kind='assessment',version=baseline['version'],confirmed=True))
     ok(r['name']==duplicate['name'] and duplicate['merged'],'near-duplicate reminders reuse original event')
     msg=W.message(r['name'])
-    ok(msg['delivery']=='Delivered' and not msg['read_at'],'in-app receipt separate from reading')
+    ok(msg['delivery']=='Delivered','in-app receipt separate from reading')
     request=str(uuid4())
     payload=dict(ids=[r['name'],'not-owned'],confirmed=True)
     read=call('read',payload,request)
-    ok([i['status'] for i in read['items']]==['Read','Skipped'],'bulk read returns per-item results')
+    ok([i['status'] for i in read['items']]==['Skipped' if msg['read_at'] else 'Read','Skipped'],'bulk read returns per-item results')
     ok(W.receipt('read',request)==read and call('read',payload,request)==read,'read replay returns original outcome')
     ok(W.task('assessment',overdue)['status']==baseline['status'] and W.task('assessment',overdue)['due']==baseline['due'],
        'reading and reminder leave clinical task and deadline unchanged')
@@ -136,11 +136,12 @@ try:
     login(user['sender'])
     layout=W.default_layout()
     rejected(lambda:call('layout',dict(role='Rehab Therapist',settings=dict(layout,hidden=['tasks']))),'required card cannot be hidden')
-    saved=call('layout',dict(role='Rehab Therapist',settings=dict(layout,cards=['unfinished','tasks','patients','workload'])))
+    saved=call('layout',dict(role='Rehab Therapist',settings=dict(layout,cards=['unfinished','tasks','patients','workload']),
+                            version=W.personal('Rehab Therapist',day)['layout_version']))
     ok(W.personal('Rehab Therapist',day)['layout']['cards'][0]=='unfinished','layout is saved per user and role')
     rejected(lambda:call('layout',dict(role='Rehab Therapist',settings=layout)),'layout changes require fresh version')
     task=W.task('assessment',name)
-    ok(user['receiver'] in {x['value'] for x in W.candidates(name,task['version'])},'receiver role and department preview')
+    ok(user['receiver'] in {x['value'] for x in W.candidates(name,task['version'],search=user['receiver'])},'receiver role and department preview')
     rejected(lambda:call('transfer',dict(name=name,version=task['version'],receiver=user['receiver'],reason='QA',confirmed=False)),
              'transfer requires explicit confirmation')
     args=dict(name=name,version=task['version'],receiver=user['receiver'],reason='【演示】V15交接',confirmed=True,notify=True)

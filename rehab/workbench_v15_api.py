@@ -63,7 +63,10 @@ def personal(role, day, company='', department=''):
     today = [r for r in rows if r['at'][:10]==day]
     unfinished = [r for r in rows if r['status'] in T.LIVE and r['at'][:10]<day]
     assigned = {}
-    for c,d in {(r['company'],r['department']) for r in rows if r['status'] in T.LIVE}:
+    eligible_scopes={(r['company'],r['department']) for r in rows if r['status'] in T.LIVE}
+    if company and department:
+        eligible_scopes.add((company,department))
+    for c,d in eligible_scopes:
         for patient in S.checked(D.patients,c,d,day,user) or []:
             assigned[patient['patient']]=patient
     for r in rows:
@@ -100,9 +103,9 @@ def verify(kind,name,version,bedside=0,confirmed=0):
 
 
 @frappe.whitelist(methods=['GET'])
-def candidates(name,version,receiver=None):
+def candidates(name,version,receiver=None,search=''):
     S.require('01')
-    value = T.transfer_preview(name,version,receiver)
+    value = T.transfer_preview(name,version,receiver,search=search)
     return dict(eligible=True) if receiver else value
 
 

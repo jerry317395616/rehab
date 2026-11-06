@@ -37,8 +37,42 @@ def patients(company, department, day, only_actor=None):
               'assigned_therapist','requested_by','clinical_reviewer','therapy_type','start_date','end_date')
     filters = dict(company=company,clinical_department=department,status='Authorized',
                    start_date=['<=',str(day)],end_date=['>=',str(day)])
-    active = S.visible_rows('Rehab Order',filters,fields)
+    active = S.visible_rows('Rehab Order',filters,fields) if frappe.has_permission('Rehab Order','read') else []
     result = {}
+    def add(row):
+        prior=result.get(row['patient'])
+        if prior and (prior['care']=='Inpatient' and row['care']!='Inpatient' or prior['episode'] and not row['episode']):
+            return
+        result[row['patient']]=row
+
+    episode_filters=dict(company=company,status='Active')
+    # Only a responsible clinician, active team member or current assignee
+    # can make an episode appear in a personal patient list.
+    episode_ids = frappe.get_all('Rehab Patient Episode',filters=episode_filters,
+                                 pluck='name',limit_page_length=3001)
+    if len(episode_ids)>3000:
+        frappe.throw('有效疗程来源超过在线范围。')
+    for name in episode_ids:
+        value=S.checked(read_episode,name)
+        if not value:
+            continue
+        episode,person,visit=value
+        if visit.get('department')!=department or (episode.starts_on and getdate(episode.starts_on)>day) or (
+                episode.ends_on and getdate(episode.ends_on)<day) or getdate(episode.opened_at)>day:
+            continue
+        if only_actor and episode.responsible_physician!=only_actor:
+            if not episode.responsible_team or not frappe.db.exists('Rehab Therapy Team Member', {
+                'parent':episode.responsible_team,'therapist':only_actor,'valid_from':['<=',str(day)],'valid_to':['>=',str(day)]}):
+                continue
+        key=episode.encounter_key
+        if key.startswith('ip:') and frappe.db.get_value('Inpatient Record',key[3:],'status') not in ('Admitted','Discharge Scheduled'):
+            continue
+        if not key.startswith(('ip:','pe:')):
+            continue
+        add(dict(name=person.name,patient=person.name,patient_name=person.patient_name,
+            encounter=key,episode=episode.name,care='Inpatient' if key.startswith('ip:') else 'Outpatient',
+            location=T.location(episode,key),actor=episode.responsible_physician,actor_name=T.username(episode.responsible_physician),
+            label=episode.title,company=company,department=department))
     for order in active:
         if only_actor and order.assigned_therapist != only_actor and order.requested_by != only_actor and order.clinical_reviewer != only_actor:
             continue
@@ -55,9 +89,6 @@ def patients(company, department, day, only_actor=None):
         state = visible_states({order.name:doc}).get(order.name)
         if state not in ('inpatient','outpatient'):
             continue
-        current = result.get(order.patient)
-        if current and (not visit.startswith('ip:') or current['encounter'].startswith('ip:')):
-            continue
         episode = ''
         for name in frappe.get_all('Rehab Patient Episode Link',
                 filters=dict(section='orders',source_name=order.name,company=company,patient=order.patient,status='Active'),
@@ -66,10 +97,10 @@ def patients(company, department, day, only_actor=None):
             if e and e[0].encounter_key==visit and e[0].status=='Active':
                 episode=name
                 break
-        result[order.patient] = dict(name=order.patient,patient=order.patient,patient_name=order.patient_name,
+        add(dict(name=order.patient,patient=order.patient,patient_name=order.patient_name,
             encounter=visit,episode=episode,care='Inpatient' if state=='inpatient' else 'Outpatient',
             location=T.location(doc,visit),actor=order.assigned_therapist,actor_name=T.username(order.assigned_therapist),
-            label=order.therapy_type,company=company,department=department)
+            label=order.therapy_type,company=company,department=department))
     return sorted(result.values(),key=lambda row:(row['patient_name'] or '',row['name']))
 
 

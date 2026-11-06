@@ -97,7 +97,10 @@ export function Personal({ user, options }: { user:string;options:Row }) {
   const taskOpen=['detail','trace','transfer','transferCheck','bedside'].includes(view);
   const detail=useRead(()=>V('task',{kind,name:taskId}),[kind,taskId],taskOpen&&!!taskId);
   const task=detail.data;
-  const candidates=useRead(()=>V<Row[]>('candidates',{name:taskId,version:task?.version}),[taskId,task?.version],!!task&&['transfer','transferCheck'].includes(view));
+  const [receiverSearch,setReceiverSearch]=useState('');
+  const [candidateQuery,setCandidateQuery]=useState('');
+  useEffect(()=>{const timer=window.setTimeout(()=>setCandidateQuery(receiverSearch),240);return ()=>window.clearTimeout(timer);},[receiverSearch]);
+  const candidates=useRead(()=>V<Row[]>('candidates',{name:taskId,version:task?.version,search:candidateQuery}),[taskId,task?.version,candidateQuery],!!task&&candidateQuery.length>=2&&['transfer','transferCheck'].includes(view));
   const receiptId=nav.q.get('message')||'';
   const receipt=useRead(()=>V('message',{name:receiptId,sender:1}),[receiptId],view==='receipt'&&!!receiptId);
   const [verifying,setVerifying]=useState(false);
@@ -113,7 +116,7 @@ export function Personal({ user, options }: { user:string;options:Row }) {
   },[view,data.data]);
   useEffect(()=>{
     setConfirmed(false);
-    if (!['transfer','transferCheck'].includes(view)) {setReceiver('');setReason('');setNotify(true);setTransferPreview(undefined);}
+    if (!['transfer','transferCheck'].includes(view)) {setReceiver('');setReceiverSearch('');setReason('');setNotify(true);setTransferPreview(undefined);}
   },[taskId,view]);
   useEffect(()=>{
     if (!data.data || nav.q.get('defaults')) return;
@@ -288,7 +291,8 @@ export function Personal({ user, options }: { user:string;options:Row }) {
           {write}<Ribbon row={task}/>
           <ProForm submitter={false}>
             <ProFormSelect label="拟接收人" required fieldProps={{value:receiver||undefined,onChange:setReceiver,loading:candidates.busy,
-              options:candidates.data||[],showSearch:true,optionFilterProp:'label'}}/>
+              options:candidates.data||[],showSearch:true,filterOption:false,onSearch:setReceiverSearch,
+              placeholder:'输入至少两个字符查询授权接收人',notFoundContent:receiverSearch.length<2?'输入姓名或账号查询':'没有匹配的授权接收人'}}/>
             <ProFormTextArea label="转交原因" required fieldProps={{value:reason,onChange:e=>setReason(e.target.value),maxLength:1000,showCount:true}}/>
           </ProForm>
           {candidates.error&&<Alert type="error" showIcon title={candidates.error.message}/>}
