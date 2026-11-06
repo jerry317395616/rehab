@@ -219,8 +219,6 @@
   column-gap: 20px;
 }
 .admin11-therapy-project-main { min-width: 0; }
-.admin11-therapy-filter { margin-bottom: 12px; }
-.admin11-therapy-filter .ant-form { row-gap: 10px; }
 .admin11-combinations { display: flex; width: 100%; }
 @media (max-width: 720px) {
   .admin11-project-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -55,20 +55,23 @@ def settings_rows():
 
 
 @frappe.whitelist(methods=["GET"])
-def directory(catalog, search="", page=1, category="", reservation=""):
+def directory(catalog, search="", page=1, category="", reservation="", page_size=PAGE_SIZE):
     actor = access(catalog)
     search = str(search or "").strip()[:100]
     pattern = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    start = (max(1, cint(page)) - 1) * PAGE_SIZE
+    size = max(1, min(PAGE_SIZE, cint(page_size) or PAGE_SIZE))
+    start = (max(1, cint(page)) - 1) * size
     if catalog == "order":
+        where = """WHERE module_code='03' AND kind=%s AND status IN ('Active','Disabled')
+                   AND (title LIKE %s OR JSON_UNQUOTE(JSON_EXTRACT(data_json,'$.code')) LIKE %s)"""
+        filters = (ORDER, pattern, pattern)
         rows = frappe.db.sql(
-            f"""SELECT name, title, data_json, status, modified FROM `tab{RECORD}`
-                WHERE module_code='03' AND kind=%s AND status IN ('Active','Disabled')
-                  AND (title LIKE %s OR JSON_UNQUOTE(JSON_EXTRACT(data_json,'$.code')) LIKE %s)
+            f"""SELECT name, title, data_json, status, modified FROM `tab{RECORD}` {where}
                 ORDER BY title ASC, name ASC LIMIT %s OFFSET %s""",
-            (ORDER, pattern, pattern, PAGE_SIZE + 1, start), as_dict=True,
+            (*filters, size, start), as_dict=True,
         )
-        values = [template_row(row) for row in rows[:PAGE_SIZE]]
+        total = frappe.db.sql(f"SELECT COUNT(*) FROM `tab{RECORD}` {where}", filters)[0][0]
+        values = [template_row(row) for row in rows]
         actions = {action: actor["admin"] for action in ("create", "write", "delete")}
     else:
         rows = frappe.get_list(
@@ -88,12 +91,12 @@ def directory(catalog, search="", page=1, category="", reservation=""):
             label = data.get("display_label") or row.therapy_type or ""
             if term in label.casefold() or term in (row.item_code or "").casefold():
                 matches.append(therapy_row(row, data))
-        values = matches[start:start + PAGE_SIZE]
+        values = matches[start:start + size]
         actions = {action: actor["admin"] and bool(frappe.has_permission(THERAPY, action))
                    for action in ("create", "write", "delete")}
-        return dict(rows=values, total=len(matches), has_more=len(matches) > start + PAGE_SIZE,
+        return dict(rows=values, total=len(matches), has_more=len(matches) > start + size,
                     actions=actions, categories=categories)
-    return dict(rows=values, has_more=len(rows) > PAGE_SIZE, actions=actions)
+    return dict(rows=values, total=total, has_more=total > start + size, actions=actions)
 
 
 @frappe.whitelist(methods=["GET"])
