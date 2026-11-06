@@ -58,7 +58,9 @@ def manifest(root):
 
 def origin_checks(root,host,port):
     def get(path):
-        request=Request('http://127.0.0.1:'+str(port)+path,headers={'Host':host,'Accept-Encoding':'identity'})
+        headers={'Accept-Encoding':'identity'}
+        if host:headers['Host']=host
+        request=Request('http://127.0.0.1:'+str(port)+path,headers=headers)
         try:reply=build_opener(ProxyHandler({}),NoRedirect).open(request,timeout=20)
         except HTTPError as error:reply=error
         with reply:return reply.status,reply.headers,reply.read()
@@ -148,7 +150,7 @@ def main():
     assert sha(pinned)==sha(CANDIDATE/'tools/admin_v11_site.py');exact(CANDIDATE,args.commit)
     if args.qa:
         helper('snapshot',args.commit);helper('install',args.commit);helper('verify',args.commit)
-        result=origin_checks(CANDIDATE,QA_SITE,18115)
+        result=origin_checks(CANDIDATE,None,18115)
         exact(CANDIDATE,args.commit)
         (backup/'qa-verification.json').write_text(json.dumps(dict(commit=args.commit,production_touched=False,**result),indent=2))
         print('V11_ADMIN_QA_METADATA_AND_34_ROUTES_VERIFIED '+str(backup),flush=True);return
