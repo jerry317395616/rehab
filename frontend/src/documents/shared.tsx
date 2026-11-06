@@ -28,8 +28,27 @@ import type { Row } from '../services/types';
 
 export { Button, CompactTable, stamp, useClinical, useRemote };
 export type ClinicalContext = { patient: string; encounter: string; episode: string; menu?: string };
-export const C = <T = Row>(method: string, args: Row = {}) => api<T>(`document_v10_api.${method}`, args, true);
+export const C = <T = Row>(method: string, args: Row = {}) =>
+  api<T>(`document_v10_api.${method}`, args, true);
 export const labels: Record<string, string> = {
+  Complete: '必要签署已完成',
+  Signed: '已完成签署',
+  'Not Prepared': '待源记录核对',
+  'Not Archived': '未正式归档',
+  Archived: '已正式归档',
+  Unknown: '结果待核查',
+  Captured: '已保存本人确认',
+  Verified: '已验签',
+  Requested: '已申请',
+  Queued: '排队中',
+  Running: '运行中',
+  Succeeded: '已完成',
+  Failed: '失败待处理',
+  Partial: '部分完成',
+  Unassigned: '待分派',
+  Approved: '复核通过',
+  Generated: '已生成',
+  Disabled: '已停用',
   Draft: '草稿',
   Returned: '退回待补充',
   'Pending Review': '待临床审核',

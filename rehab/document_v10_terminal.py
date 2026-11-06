@@ -23,6 +23,7 @@ def strokes_value(raw):
         previous=None
         for p in stroke['points']:
             if not isinstance(p,dict) or set(p)-{'x','y','t'} or not all(isinstance(p.get(k),(float,int)) and not isinstance(p.get(k),bool) and math.isfinite(p[k]) and 0<=p[k]<=1 for k in ('x','y')):raise ValueError('签名坐标无效。')
+            if 't' in p and (not isinstance(p['t'],(int,float)) or isinstance(p['t'],bool) or not math.isfinite(p['t']) or not 0<=p['t']<=1e16):raise ValueError('签名时间数据无效。')
             if previous:distance+=math.hypot(p['x']-previous['x'],p['y']-previous['y'])
             previous=p;count+=1
     if count>10000 or distance<0.03:raise ValueError('签名区没有有效笔迹，请重新签署。')
@@ -44,12 +45,14 @@ def open_session(doc,data):
         if expiry<=now_datetime():frappe.throw('临床代理依据已过期。')
         body['proxy']=proxy;body['expires_at']=str(min(expiry,get_datetime(body['expires_at'])))
     # A later opening closes prior capabilities; an old browser cannot switch subject.
-    for old in related(doc,{'TerminalSession'}):
-        if old.status=='Open':old.status='Closed';S.save(old,'Terminal Replaced')
+    for name in frappe.get_all(S.RECORD,filters={'kind':'TerminalSession','source_doctype':S.RECORD,'source_name':doc.name,'status':'Open'},pluck='name',limit_page_length=100):
+        old=frappe.get_doc(S.RECORD,name)
+        with controlled():old.status='Closed';old.save(ignore_permissions=True)
+        S.log(old,'Terminal Replaced','当前文书重新核验后开启新会话，原能力失效。')
     secret=secrets.token_urlsafe(32);body['token_hash']=hashlib.sha256(secret.encode()).hexdigest()
     session=child(doc,'TerminalSession','本次文书独立确认终端',body,'Open')
     token=session.name+'.'+secret
-    return dict(name=doc.name,session=session.name,status='Open',expires_at=body['expires_at'],terminal_url='/rehab/document-sign#token='+quote(token),
+    return dict(name=doc.name,session=session.name,status='Open',expires_at=body['expires_at'],expires_in=max(0,int((get_datetime(body['expires_at'])-now_datetime()).total_seconds())),terminal_url='/rehab/document-sign#token='+quote(token),
         message='请在独立患者终端打开本次链接；医护登录窗口不可代签。链接十分钟内有效，仅用于本次文书。')
 
 def authorized(token,lock=False,allow_captured=True):
@@ -73,7 +76,7 @@ def terminal_view(session,doc,body):
         sections=detail(doc.name)['sections']
     name=body['patient_name'];signer=body.get('proxy',{}).get('name') if body['mode']=='proxy' else name
     return dict(name=doc.name,title=doc.title,revision=doc.revision,patient_display=(name[:1]+'*'*(max(1,len(name)-1))),signer_display=(signer[:1]+'*'*(max(1,len(signer)-1))),
-        mode=body['mode'],sections=sections if session.status=='Open' else [],expires_at=body['expires_at'],status=session.status,capture=body.get('receipt'),document_digest=doc.content_digest)
+        mode=body['mode'],sections=sections if session.status=='Open' else [],expires_at=body['expires_at'],expires_in=max(0,int((get_datetime(body['expires_at'])-now_datetime()).total_seconds())),status=session.status,capture=body.get('receipt'),document_digest=doc.content_digest)
 
 @frappe.whitelist(allow_guest=True,methods=['POST'])
 @rate_limit(limit=60,seconds=60)
@@ -88,6 +91,7 @@ def capture(token,request,strokes,confirmed=False):
     session,doc,body=authorized(token,True);request=checked(request_id,request)
     if session.status=='Captured':return body['receipt']
     if confirmed is not True:frappe.throw('请本人阅读当前文书并主动确认签署意愿。')
+    if isinstance(strokes,str) and len(strokes)>1000000:frappe.throw('签名笔迹数据过大，请清除后重新签署。')
     raw=checked(strokes_value,frappe.parse_json(strokes));operator=session.author
     with as_user(operator):
         doc=S.read(doc.name,True)

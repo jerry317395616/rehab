@@ -316,7 +316,10 @@ export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
   });
   const [writing, setWriting] = useState(false);
   const active = useRef(false);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
   const remember = (value: Row | null) => {
+    pendingRef.current = value;
     setPending(value);
     if (value) sessionStorage.setItem(storage, JSON.stringify(value));
     else sessionStorage.removeItem(storage);
@@ -350,6 +353,7 @@ export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
   };
   const recover = async () => {
     if (!pending || active.current) return;
+    active.current = true;
     setWriting(true);
     try {
       const result = await api<Row>(`${namespace}.receipt`, { request: pending.request }, true);
@@ -377,10 +381,18 @@ export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
     } catch (e) {
       message.error((e as Error).message);
     } finally {
+      active.current = false;
       setWriting(false);
     }
   };
-  return { perform, writing, pending, recover };
+  const getState = useCallback(() => ({ busy: active.current, pending: pendingRef.current }), []);
+  return {
+    perform,
+    writing,
+    pending,
+    recover,
+    getState,
+  };
 }
 
 export function ClinicalDrawer({

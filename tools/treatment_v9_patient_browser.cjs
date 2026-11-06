@@ -42,28 +42,41 @@ let step = 'browser setup';
   try {
     step = 'patient own authorization surface';
     const own = await login('patient','/rehab/my-visit',{width:430,height:932});
+    let ownOptions;
+    async function ownLoad(action, page=ownOptions?.page||1, terminalPage=ownOptions?.station_page||1) {
+      const response=own.page.waitForResponse(r=>{
+        if(!r.url().endsWith('/api/method/rehab.treatment_v9_patient.get_options'))return false;
+        const data=r.request().postDataJSON();
+        return data?.name===fixture.access && Number(data.page)===page && Number(data.terminal_page)===terminalPage;
+      });
+      const [actual]=await Promise.all([response,action()]);const result=await actual.json();
+      assert.equal(actual.status(),200,'Patient scoped options must load successfully');
+      ownOptions=result.message;await loaded(own.page);
+      await own.page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await own.page.getByText(`安排第 ${page} 页`,{exact:true}).waitFor();
+    }
     await own.page.getByText('本人发出的照护者授权',{exact:true}).waitFor();
     await own.page.getByRole('combobox').first().click();
-    await own.page.getByText(`本人 · ${fixture.patient_name} · ${fixture.company}`,{exact:true}).click();
+    await ownLoad(()=>own.page.getByText(`本人 · ${fixture.patient_name} · ${fixture.company}`,{exact:true}).click());
     await own.page.getByRole('combobox').first().press('Escape');
     await loaded(own.page);
     const taskCard=own.page.locator('.patient-mobile-record').filter({hasText:fixture.task_starts});
     for(let i=0;i<100 && !(await taskCard.count());i++) {
       const next=own.page.getByRole('button',{name:'下一页安排',exact:true});
-      assert.ok(await next.isEnabled(),'Current actual task must be reachable through scoped pagination');
-      await next.click();await loaded(own.page);
+      assert.ok(ownOptions.has_more,'Current task must be reachable: page='+ownOptions.page+' rows='+ownOptions.tasks.length+' target_in_response='+ownOptions.tasks.some(r=>r.name===fixture.other_task));
+      await ownLoad(()=>next.click(),ownOptions.page+1);
     }
     await taskCard.first().getByRole('button',{name:'选择本次预约',exact:true}).click();
     yes('patient reaches the actual current task through paginated today plans');
     let terminalChosen=false;
     for(let i=0;i<100 && !terminalChosen;i++) {
-      await own.page.getByText('选择就诊现场终端',{exact:true}).click();
+      await own.page.locator('.ant-select').filter({has:own.page.getByText('选择就诊现场终端',{exact:true})}).getByRole('combobox').click();
       terminalChosen=await findOption(own.page,fixture.station_label);
       if(!terminalChosen){
         await own.page.keyboard.press('Escape');
         const next=own.page.getByRole('button',{name:'下一页终端',exact:true});
-        assert.ok(await next.isEnabled(),'Exact live station must be reachable through scoped pagination');
-        await next.click();await loaded(own.page);
+        assert.ok(ownOptions.station_has_more,'Exact live station must be reachable through scoped pagination');
+        await ownLoad(()=>next.click(),ownOptions.page,ownOptions.station_page+1);
       }
     }
     assert.ok(terminalChosen);
@@ -71,7 +84,10 @@ let step = 'browser setup';
     const dialog=own.page.getByRole('dialog');
     await dialog.getByLabel('照护者患者服务账号',{exact:true}).fill(fixture.users.caregiver.user);
     const until=dialog.getByLabel('授权截止时间（院内时间）',{exact:true});
-    await until.fill(fixture.task_ends.slice(0,16));await until.press('Enter');await until.press('Tab');
+    await until.fill(fixture.task_ends.slice(0,16));await until.press('Enter');
+    const pickerOK=own.page.locator('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden) .ant-picker-ok button');
+    if(await pickerOK.count() && await pickerOK.isVisible())await pickerOK.click();
+    await until.press('Tab');
     await dialog.getByRole('button',{name:'核对人员及授权范围',exact:true}).click();
     await dialog.getByText('【演示】V9受托照护者',{exact:true}).waitFor();
     await dialog.getByRole('checkbox').check();

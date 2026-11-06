@@ -190,6 +190,9 @@
     background: white;
     z-index: 2;
   }
+  .v9-kiosk.v9-mobile-execution .v9-footer {
+    position: static;
+  }
 }
 
 fieldset.v9-slot {

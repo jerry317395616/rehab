@@ -19,7 +19,7 @@ def caps(doc):
         can_accept=doc.status=='Assigned' and doc.responsible==me,
         can_feedback=doc.status in ('Assigned','In Progress','Returned') and doc.responsible==me,
         can_submit=doc.status in ('In Progress','Returned') and doc.responsible==me,
-        can_review=doc.status=='Pending Review' and doc.reviewer==me and me!=doc.responsible and professional(),
+        can_review=doc.status=='Pending Review' and doc.reviewer==me and me!=doc.responsible and me!=(v.get('feedback') or {}).get('actor') and professional(),
         can_close=doc.status=='Approved' and doc.reviewer==me and professional() and me!=doc.responsible,
         can_reopen=doc.status=='Closed' and Q.writer(),can_remind=doc.status!='Closed' and Q.writer(),
         overdue=doc.status!='Closed' and bool(v.get('due_at') and get_datetime(v['due_at'])<now_datetime()))
@@ -37,15 +37,29 @@ def queue(filters,page=1):
 
 def detail(name):
     doc=S.read(name,kind='QCIssue');access(doc);v=Q.value(doc)
-    current=[]
+    current=[];comparison=[]
     for ref in v.get('source_refs',[]):
         s,gap=Q.safe_source(ref);current.append(dict(source=s,gap=gap))
-    return dict(record=S.public(doc),content=v,history=S.history(doc),current_source=current[0]['source'] if current else None,current_sources=current,capabilities=caps(doc))
+    for ref in (v.get('feedback') or {}).get('evidence',[]):
+        item,gap=Q.safe_source(ref)
+        same=bool(item and item['digest']==ref.get('digest') and item['modified']==ref.get('modified'))
+        comparison.append(dict(name=ref['name'],field_label='源记录 '+ref['name'],submitted_version=ref.get('modified','')+' / '+ref.get('digest',''),current_version=(item['modified']+' / '+item['digest']) if item else '当前来源不可核对',result='一致' if same else '证据缺失，须补充' if gap else '版本变化，须重新核对'))
+    for item in (v.get('feedback') or {}).get('attachments',[]):
+        messages=list(getattr(frappe.local,'message_log',[]) or [])
+        try:
+            current_file=file_evidence(item['name'],doc,item)
+            current_version=current_file['digest'];result='一致'
+        except (frappe.PermissionError,frappe.ValidationError,frappe.DoesNotExistError):
+            current_version='当前附件或其源版本不能核验';result='不一致，须补充'
+        finally:frappe.local.message_log=messages
+        comparison.append(dict(name=item['name'],field_label='附件 '+item.get('file_name',item['name']),submitted_version=item['digest'],current_version=current_version,result=result))
+    return dict(record=S.public(doc),content=v,history=S.history(doc),current_source=current[0]['source'] if current else None,current_sources=current,evidence_comparison=comparison,capabilities=caps(doc))
 
 def file_evidence(name,doc,expected=None):
     file=frappe.get_doc('File',S.V.ident(name));file.check_permission('read')
     if not file.is_private or not file.attached_to_doctype or not file.attached_to_name:S.deny('整改附件必须是已授权来源的私有文件。')
     original=Q.source(dict(doctype=file.attached_to_doctype,name=file.attached_to_name),doc.patient,doc.encounter_key)
+    if get_datetime(file.creation)<get_datetime(original['modified']):frappe.throw('附件形成早于当前源记录版本，不能自动视为对应新版证据；请在源记录重新生成或登记本版附件。')
     content=file.get_content();content=content.encode() if isinstance(content,str) else content
     actual=hashlib.sha256(content).hexdigest()
     if expected and (expected.get('digest')!=actual or expected.get('source_digest')!=original['digest'] or expected.get('source_modified') and expected['source_modified']!=original['modified']):frappe.throw('附件版本或所对应源版本已变化。')
@@ -73,6 +87,12 @@ def verify_feedback(doc,require_complete=False):
         for ref in refs:
             current=Q.source(ref,doc.patient,doc.encounter_key)
             if not current.get('ready'):frappe.throw('关联临床任务尚未完成，不能关闭质控问题。')
+        hit=v['hit_snapshot']
+        if hit.get('rule_type')=='document_completeness':
+            rule=S.read(hit['rule_name'],kind='QCRule')
+            for ref in hit.get('source_refs',[]):
+                current=Q.evaluate(Q.value(rule),ref,str(now_datetime()))
+                if current.get('hit') or current.get('unavailable'):frappe.throw('原缺失正文、待签或归档问题尚未解除，不能关闭。')
     return refs,files
 
 def preview(action,data):
@@ -119,7 +139,7 @@ def command(action,data,request):
         doc.status='Pending Review';doc.submitted_at=now_datetime();Q.put(doc,v,'Feedback Submitted');S.notify(doc,doc.reviewer,'质控整改待独立复核')
     elif action=='issue_review':
         if not c['can_review']:S.deny()
-        checked(confirm,data.get('confirmed'));checked(independent,'',doc.responsible,doc.reviewer,frappe.session.user,doc.status)
+        checked(confirm,data.get('confirmed'));checked(independent,(v.get('feedback') or {}).get('actor',''),doc.responsible,doc.reviewer,frappe.session.user,doc.status)
         note=checked(text,data.get('note'),'具体复核意见');decision=data.get('decision')
         if decision not in ('approve','return'):frappe.throw('复核决定无效。')
         if decision=='approve':verify_feedback(doc);doc.status='Approved'

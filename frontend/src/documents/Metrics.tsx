@@ -76,15 +76,16 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
   const [decision, setDecision] = useState('');
   const [sampleSearch, setSampleSearch] = useState('');
   const [samplePage, setSamplePage] = useState(1);
+  const [materialSearch, setMaterialSearch] = useState('');
   const materials = useRemote(async () => {
     if (!w.company) return [];
     const lists = await Promise.all(
       ['QCRule', 'QCReport'].map((kind) =>
-        C('queue', { menu: '05', filters: { kind, company: w.company }, page: 1 }),
+        C('queue', { menu: '05', filters: { kind, company: w.company, search: materialSearch }, page: 1 }),
       ),
     );
     return lists.flatMap((r) => r.rows || []);
-  }, [w.company]);
+  }, [w.company, materialSearch]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection changes invalidate the current form, preview and receipt.
   useEffect(() => {
     setPane('');
@@ -159,6 +160,15 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
           : '');
   const can = (key: string) => cap[key] === true;
   const dataRows = content.rows || [];
+  const previousRule = (w.detail.data?.versions || []).find((r: Row) => r.name === record?.previous_record);
+  const trials: Row[] = w.detail.data?.trials || [];
+  const trialEvidence =
+    trials
+      .map(
+        (r) =>
+          `${r.name} · ${qtext(r.status)} · ${r.content?.numerator ?? '—'}/${r.content?.denominator ?? '—'}`,
+      )
+      .join('；') || '尚无试算';
   const foundRows = dataRows.filter(
     (r: Row) =>
       !sampleSearch ||
@@ -181,10 +191,25 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
     { title: '完成 / 审核时间', render: (_: any, r: Row) => stamp(r.facts?.completed_at) },
     {
       title: '排除判断',
-      render: (_: any, r: Row) => (!r.included ? <TagText text={r.reason || '排除'} /> : '不排除'),
+      render: (_: any, r: Row) =>
+        r.unavailable ? (
+          <TagText text="来源不可用，未检查" />
+        ) : !r.included ? (
+          <TagText text={r.reason || '排除'} />
+        ) : (
+          '不排除'
+        ),
     },
-    { title: '纳入分母', render: (_: any, r: Row) => qtext(r.included) },
-    { title: '分子判断', render: (_: any, r: Row) => qtext(r.in_numerator ?? r.numerator ?? r.passed) },
+    { title: '纳入分母', render: (_: any, r: Row) => (r.unavailable ? '未检查，不纳入' : qtext(r.included)) },
+    {
+      title: '分子判断',
+      render: (_: any, r: Row) =>
+        r.unavailable
+          ? '未检查'
+          : !r.included
+            ? '排除，不评价'
+            : qtext(r.in_numerator ?? r.numerator ?? r.passed),
+    },
     { title: '依据', render: (_: any, r: Row) => r.reason || r.message },
     { title: '定位', render: (_: any, r: Row) => <QCSource source={r.source || r} label="查看源任务" /> },
   ];
@@ -192,7 +217,7 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
     <>
       <Button
         type="primary"
-        disabled={!w.company || ctx.options?.capabilities?.quality_edit === false}
+        disabled={!w.company || w.list.data?.capabilities?.can_create !== true}
         onClick={() => {
           begin('definition');
           setCreating(true);
@@ -223,7 +248,10 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
       <Button disabled={!record || !can('can_report')} onClick={() => begin('report')}>
         质控报表
       </Button>
-      <Button disabled={!w.company} onClick={() => begin('package')}>
+      <Button
+        disabled={!w.company || w.list.data?.capabilities?.can_package !== true}
+        onClick={() => begin('package')}
+      >
         评审归集
       </Button>
       <Button disabled={!record || !can('can_review')} onClick={() => begin('review')}>
@@ -347,6 +375,10 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
               company: w.company,
               records: [
                 ...(v.records || []),
+                ...(v.knowledge_records || []).map((name: string) => ({
+                  doctype: 'Rehab Knowledge Article',
+                  name,
+                })),
                 ...(v.quality_records || []).map((name: string) => ({
                   doctype: 'Rehab Document Workspace',
                   name,
@@ -538,8 +570,8 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
                       ['独立审核人', record.reviewer_name],
                       ['当前版本', `V${record.revision}`],
                       ['生效时间', stamp(record.effective_at)],
-                      ['最近试算', content.trial_name || content.last_trial],
-                      ['前一版本', record.previous_record],
+                      ['真实试算', trialEvidence],
+                      ['基准版本', record.previous_record],
                     ]}
                   />
                 </div>
@@ -636,7 +668,7 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
                 <Select options={['提示', '阻断', '升级'].map((value) => ({ value, label: value }))} />
               </Form.Item>
               <Form.Item name={['warning', 'threshold']} label="触发阈值" rules={required}>
-                <InputNumber min={0} />
+                <InputNumber min={0} max={100} />
               </Form.Item>
               <Form.Item name={['warning', 'recipient']} label="责任接收人" rules={required}>
                 <StaffPicker company={record?.company || w.company} />
@@ -688,23 +720,22 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
         )}
         {mode === 'submit' && (
           <div className="qc-columns">
-            <QCFacts
-              title="版本变化与试算依据"
-              items={[
-                ['原版本', record?.previous_record],
-                ['申请版本', `${content.rule_code} V${record?.revision}`],
-                ['分子', content.numerator],
-                ['分母', content.denominator],
-                ['排除规则', content.exclusions],
-                ['预警动作', content.warning?.mode],
-                [
-                  '试算批次',
-                  (w.detail.data?.trials || [])
-                    .map((r: Row) => `${r.name} · ${qtext(r.status)}`)
-                    .join('；') || '尚无试算',
-                ],
-              ]}
-            />
+            <div>
+              <RuleComparison record={record} content={content} previous={previousRule} />
+              <QCFacts
+                title="本版真实试算依据"
+                items={[
+                  ['申请版本', `${content.rule_code} V${record?.revision}`],
+                  [
+                    '试算批次',
+                    (w.detail.data?.trials || [])
+                      .map((r: Row) => `${r.name} · ${qtext(r.status)}`)
+                      .join('；') || '尚无试算',
+                  ],
+                  ['生效影响', '独立审核并到达生效时间后启用；原任务与报表继续引用原版本'],
+                ]}
+              />
+            </div>
             <Card size="small" title="本次变更与审核">
               <Form.Item name="reviewer" label="指定独立专业审核人" rules={required}>
                 <StaffPicker company={record?.company || w.company} professional />
@@ -745,18 +776,16 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
               )}
               <QCConfirm label="本人为指定专业审核人且不是申请人，已复核本版定义、预警配置和试算依据" />
             </Card>
-            <QCFacts
-              title="本版本专业核对依据"
-              items={[
-                ['分子与分母', `${content.numerator || ''} / ${content.denominator || ''}`],
-                ['排除条件', content.exclusions],
-                ['时间口径', content.time_basis],
-                ['去重口径', content.deduplication],
-                ['试算证据', content.trial_name || content.last_trial],
-                ['预警触发', `${content.warning?.mode || '—'} · ${content.warning?.threshold ?? '—'}`],
-                ['历史任务', '保留任务原规则版本'],
-              ]}
-            />
+            <div>
+              <RuleComparison record={record} content={content} previous={previousRule} />
+              <QCFacts
+                title="本版本专业核对依据"
+                items={[
+                  ['试算证据', trialEvidence],
+                  ['历史任务', '保留任务原规则版本'],
+                ]}
+              />
+            </div>
           </div>
         )}
         {(mode === 'withdraw' || mode === 'disable') && (
@@ -784,12 +813,18 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
               <Form.Item name="quality_records" label="规则与报表材料">
                 <Select
                   mode="multiple"
+                  showSearch
+                  filterOption={false}
+                  onSearch={setMaterialSearch}
                   placeholder="选择已授权的制度口径或报表快照"
                   options={materials.data?.map((r: Row) => ({
                     value: r.name,
                     label: `${r.title} · V${r.revision} · ${qtext(r.status)}`,
                   }))}
                 />
+              </Form.Item>
+              <Form.Item name="knowledge_records" label="培训、制度与系统说明材料">
+                <KnowledgeMaterials company={w.company} />
               </Form.Item>
               <Form.Item name="records" label="患者来源材料">
                 <SourcePicker
@@ -840,7 +875,10 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
                 columns={[
                   { title: '材料', render: (_: any, r: Row) => r.title || r.name || r.source?.name },
                   { title: '来源版本', render: (_: any, r: Row) => r.modified || r.source?.modified },
-                  { title: '核验结果', render: (_: any, r: Row) => <QCState value={r.status || r.result} /> },
+                  {
+                    title: '核验结果',
+                    render: (_: any, r: Row) => <QCState value={r.status || r.result || '授权核验通过'} />,
+                  },
                   { title: '缺项 / 授权说明', dataIndex: 'reason' },
                 ]}
               />
@@ -872,6 +910,10 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
             title="固定快照与统计口径"
             items={[
               ['规则版本', content.rule_name],
+              ['分子定义', content.definition?.numerator],
+              ['分母定义', content.definition?.denominator],
+              ['排除口径', content.definition?.exclusions],
+              ['时间口径', content.definition?.time_basis],
               ['统计开始', content.starts_on],
               ['统计结束', content.ends_on],
               ['取数时点', stamp(content.as_of)],
@@ -934,7 +976,7 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
             title="本版本与历史影响"
             items={[
               ['当前版本', `${content.rule_code} V${record?.revision}`],
-              ['前一版本', record?.previous_record],
+              ['基准版本', record?.previous_record],
               ['已生效时间', stamp(record?.effective_at)],
               ['当前状态', qtext(record?.status)],
               ['历史引用', '保留检查、试算及报表形成时的原规则版本'],
@@ -996,7 +1038,12 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
                 ['生成时间', stamp(record.creation)],
                 ['申请人', record.author_name],
                 ['文件状态', qtext(record.status)],
-                ['下载', content.downloaded_at ? stamp(content.downloaded_at) : '尚无已核验下载记录'],
+                [
+                  '下载',
+                  (w.detail.data?.history || []).some((h: Row) => h.action === 'Package Downloaded')
+                    ? '已有真实下载记录，详见下方办理轨迹'
+                    : '尚无已核验下载记录',
+                ],
               ]}
             />
             <Alert
@@ -1012,8 +1059,121 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
     </QCPage>
   );
 }
+function RuleComparison({ record, content, previous }: { record?: Row; content: Row; previous?: Row }) {
+  const before = previous?.content || {};
+  const fields: [string, string][] = [
+    ['title', '指标名称'],
+    ['rule_code', '指标编码'],
+    ['rule_type', '检查业务类型'],
+    ['numerator', '分子定义'],
+    ['denominator', '分母定义'],
+    ['exclusions', '排除条件'],
+    ['time_basis', '统计时间口径'],
+    ['deduplication', '去重口径'],
+    ['threshold_hours', '允许时限（小时）'],
+    ['responsible', '规则责任人'],
+    ['department', '适用科室'],
+    ['warning.mode', '预警动作'],
+    ['warning.threshold', '预警阈值'],
+    ['warning.recipient', '预警责任人'],
+    ['warning.channel', '通知渠道'],
+    ['warning.dedupe_hours', '同一事件去重间隔（小时）'],
+  ];
+  const value = (object: Row, key: string) => key.split('.').reduce((v: any, k) => v?.[k], object);
+  const rows = fields.map(([key, label]) => {
+    const oldValue = key === 'title' ? previous?.title : value(before, key);
+    const newValue = key === 'title' ? record?.title : value(content, key);
+    return {
+      key,
+      label,
+      oldValue,
+      newValue,
+      result: !record?.previous_record
+        ? '首次创建'
+        : !previous
+          ? '基准版本不可用'
+          : String(oldValue ?? '') === String(newValue ?? '')
+            ? '未变化'
+            : '已变更',
+    };
+  });
+  return (
+    <Card size="small" title="规则版本逐字段比较" className="qc-gap">
+      <Typography.Paragraph>
+        基准版本：
+        {previous
+          ? `${previous.name} · V${previous.revision}`
+          : record?.previous_record || '首次创建，无旧版'}
+        {'；'}申请版本：{record?.name} · V{record?.revision}
+      </Typography.Paragraph>
+      {record?.previous_record && !previous && (
+        <Alert type="warning" showIcon title="基准版本未能读取，不能默认口径一致；请先核对原版本。" />
+      )}
+      <CompactTable
+        rows={rows}
+        rowKey="key"
+        columns={[
+          { title: '变更项', dataIndex: 'label', width: 135 },
+          {
+            title: '基准版本旧值',
+            render: (_: any, r: Row) =>
+              previous ? qtext(r.oldValue) : record?.previous_record ? '待核对' : '首次创建',
+          },
+          { title: '当前版本新值', render: (_: any, r: Row) => qtext(r.newValue) },
+          {
+            title: '差异',
+            render: (_: any, r: Row) => (
+              <Typography.Text type={r.result === '已变更' ? 'warning' : undefined}>
+                {r.result}
+              </Typography.Text>
+            ),
+            width: 90,
+          },
+        ]}
+      />
+    </Card>
+  );
+}
 function TagText({ text }: { text: string }) {
   return <Typography.Text type="warning">{text}</Typography.Text>;
+}
+function KnowledgeMaterials({
+  company,
+  value,
+  onChange,
+}: {
+  company: string;
+  value?: string[];
+  onChange?: (v: string[]) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const options = useRemote(
+    () =>
+      company
+        ? C('preview', { menu: '05', action: 'metric_material_options', data: { company, search } })
+        : Promise.resolve(undefined),
+    [company, search],
+  );
+  return (
+    <>
+      <Select
+        mode="multiple"
+        value={value}
+        onChange={onChange}
+        onSearch={setSearch}
+        showSearch
+        filterOption={false}
+        placeholder="检索已发布并获授权的培训、制度与系统资料"
+        loading={options.busy}
+        options={options.data?.rows?.map((r: Row) => ({
+          value: r.name,
+          label: `${r.title} · ${r.category || '已发布资料'} · V${r.version || 1}`,
+          disabled: r.export_allowed === false,
+        }))}
+      />
+      {options.error && <Alert showIcon type="warning" title={options.error} />}
+    </>
+  );
 }
 function WarningFields({ company }: { company: string }) {
   return (

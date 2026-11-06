@@ -100,6 +100,15 @@
   .qc-action-bar > .ant-typography {
     display: none;
   }
+  .qc-action-bar .ant-space {
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    overflow-x: auto;
+    max-width: 100%;
+    width: 100%;
+    padding-bottom: 4px;
+  }
   .qc-stats {
     gap: 8px;
   }

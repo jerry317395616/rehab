@@ -34,6 +34,9 @@ def get_context(context):
     if frappe.conf.get('rehab_pro_frontend_disabled'):
         frappe.local.flags.redirect_location='/desk/rehab-patients'
         raise frappe.Redirect
+    if (current_path=='/rehab/07' or current_path.startswith('/rehab/07/')) and frappe.conf.get('rehab_document_frontend_disabled'):
+        frappe.local.flags.redirect_location='/desk/rehab-patients'
+        raise frappe.Redirect
     manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
     context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
     context.csrf_token=get_csrf_token()

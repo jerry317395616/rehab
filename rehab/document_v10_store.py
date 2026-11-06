@@ -1,5 +1,6 @@
 """Source-scoped document versions, private output, and actor-bound receipts."""
 import json
+from contextlib import contextmanager
 import frappe
 from frappe.utils import now_datetime,get_datetime
 from rehab import clinical_v8_store as V8
@@ -17,7 +18,6 @@ V=V8.V
 plain=V8.plain
 rule=V8.rule
 deny=V8.deny
-context=V8.context
 roles=V8.roles
 doctor=V8.doctor
 clinical=V8.clinical
@@ -26,9 +26,35 @@ can_write=V8.can_write
 staff=V8.staff
 access=V8.access
 _visible_link=V8._visible_link
+
+def read_cache():
+    cache=getattr(frappe.local,'document_v10_queue_cache',None)
+    return cache if cache and cache['actor']==frappe.session.user else None
+
+@contextmanager
+def queue_cache():
+    """A single synchronous read only list; never reused by another request/actor."""
+    previous=getattr(frappe.local,'document_v10_queue_cache',None)
+    if not read_cache():frappe.local.document_v10_queue_cache=dict(actor=frappe.session.user,records={},sources={},contexts={},episodes={})
+    try:yield
+    finally:frappe.local.document_v10_queue_cache=previous
+
+def context(patient,encounter,episode='',active=False):
+    cache=read_cache();key=(patient,encounter,episode or '',active)
+    if cache is not None and key in cache['contexts']:return cache['contexts'][key]
+    value=V8.context(patient,encounter,episode,active)
+    if cache is not None:cache['contexts'][key]=value
+    return value
 def value(doc):return object_value(doc.content_json)
 
 def read(name,lock=False,kind=None):
+    cache=read_cache() if not lock else None;key=(name,kind)
+    if cache is not None and key in cache['records']:return cache['records'][key]
+    doc=_read(name,lock,kind)
+    if cache is not None:cache['records'][key]=doc
+    return doc
+
+def _read(name,lock=False,kind=None):
     access();name=V.ident(name)
     chain=getattr(frappe.local,'document_v10_chain',set())
     if name in chain:deny('文书来源存在循环引用。')
@@ -66,6 +92,9 @@ def read(name,lock=False,kind=None):
             from rehab.document_v10_sources import read_source
             if ref['doctype']==RECORD:read(ref['name'])
             else:read_source(ref['doctype'],ref['name'])
+        if doc.kind=='QCPackage':
+            from rehab.document_v10_metrics import material
+            for ref in body.get('material_refs',[]):material(ref)
         return doc
     finally:frappe.local.document_v10_chain=chain
 
@@ -150,4 +179,6 @@ def verify_refs(refs):
         elif ref['kind']=='company':
             if not _visible_link('Company',ref['name']):deny()
         else:deny()
-def notify(doc,user,title):return V.notify_user(user,title,'/rehab/07/04?record='+doc.name,RECORD,doc.name)
+def notify(doc,user,title):
+    menu='05' if doc.kind in ('QCRule','QCTrial','QCReport','QCPackage') else '03' if doc.kind in ('QCCheck','QCHit','QCExclusion') else '04' if doc.kind=='QCIssue' else '02'
+    return V.notify_user(user,title,'/rehab/07/'+menu+'?record='+doc.name,RECORD,doc.name)

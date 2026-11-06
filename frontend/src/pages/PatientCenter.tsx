@@ -33,7 +33,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const { initialState, setInitialState } = useModel('@@initialState');
   const boot = initialState as Bootstrap;
   const { modal, message } = App.useApp();
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -61,6 +61,10 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   );
   const requestState = useRef({ dirty, busy: commands.writing, pending: commands.pending });
   requestState.current = { dirty, busy: commands.writing, pending: commands.pending };
+  const setDirty = useCallback((value: boolean) => {
+    requestState.current.dirty = value;
+    setDirtyState(value);
+  }, []);
   const allowed =
     (section === '08'
       ? boot?.capabilities.billing_modules
@@ -105,11 +109,12 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       if (url.startsWith('/desk')) window.location.assign(url);
       else history.push(url, state);
     };
-    if (commands.writing || commands.pending) {
+    const currentRequest = commands.getState();
+    if (currentRequest.busy || currentRequest.pending) {
       message.warning('请先核对当前请求的处理回执。');
       return;
     }
-    if (!dirty) {
+    if (!requestState.current.dirty) {
       perform();
       return;
     }
@@ -162,7 +167,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       window.removeEventListener('beforeunload', unload);
       window.removeEventListener('rehab-authority-changed', authority);
     };
-  }, []);
+  }, [setDirty]);
   useEffect(() => {
     if (!boot || denied || allowed.includes(menu)) return;
     if (allowed.length) history.replace(`/${section}/${allowed[0]}`);
@@ -171,7 +176,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   useEffect(() => {
     if (!dirty && !commands.writing && !commands.pending) return;
     const unblock = history.block(({ retry }) => {
-      const state = requestState.current;
+      const state = { ...requestState.current, ...commands.getState() };
       if (!state.dirty && !state.busy && !state.pending) {
         unblock();
         retry();
@@ -219,7 +224,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       });
     });
     return unblock;
-  }, [dirty, commands.writing, commands.pending, message, modal]);
+  }, [dirty, commands.writing, commands.pending, commands.getState, message, modal, setDirty]);
   if (!boot) return null;
   if (denied)
     return (
@@ -280,7 +285,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         perform: commands.perform,
       }}
     >
-      <div className="rehab-admin rehab-clinical">
+      <div className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}`}>
         <header className="app-header">
           <Button
             className="mobile-menu-button"

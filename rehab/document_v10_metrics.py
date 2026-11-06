@@ -1,5 +1,5 @@
 """Versioned quality definitions, reproducible calculations and scoped evidence packs."""
-import csv,hashlib,io,json,zipfile
+import base64,csv,hashlib,io,json,zipfile
 from urllib.parse import quote
 import frappe
 from frappe.utils import now_datetime,get_datetime
@@ -36,6 +36,23 @@ def detail(name):
     return result
 
 def material(ref):
+    if ref.get('doctype')=='Rehab Knowledge Article':
+        from rehab import knowledge_api as K,knowledge_sources as KS
+        from rehab.knowledge_rules import ARTICLE,MEDIA
+        from rehab.knowledge_media import storage_path
+        article=KS.row(K.read(ARTICLE,ref['name']),KS.CONTENT_FIELDS|KS.REVIEW_FIELDS|{'version'})
+        if article.status!='Published' or not KS.published(article):frappe.throw('材料须为当前有效、已发布的知识来源。')
+        if not frappe.has_permission(ARTICLE,'export'):S.deny('已获正文阅读权，但尚无该类材料导出权。')
+        body=KS.content(article);attachments=[]
+        for link in article.media:
+            media=KS.row(K.read(MEDIA,link.media),KS.MEDIA_BYTES|{'title','rights_basis','rights_note'})
+            if not frappe.has_permission(MEDIA,'export'):S.deny('缺少关联素材的独立导出权。')
+            if media.contains_patient_information!='No':S.deny('含患者信息或信息状态未知的知识素材不能作为普通培训材料归集。')
+            raw=storage_path(media.storage_key).read_bytes()
+            if len(raw)>10*1024*1024 or hashlib.sha256(raw).hexdigest()!=media.sha256 or media.sha256!=link.sha256:frappe.throw('素材版本、校验值或材料体积不符合本次归集范围。')
+            attachments.append(dict(name=media.name,title=media.title,sha256=media.sha256,mime_type=media.mime_type,extension=media.extension,bytes_base64=base64.b64encode(raw).decode('ascii')))
+        payload=dict(title=article.title,category=article.category,version=article.version,published_at=str(article.published_at),content=body,attachments=attachments)
+        return dict(doctype=ARTICLE,name=article.name,title=article.title,category=article.category,company=article.company,patient='',encounter_key='',digest=article.content_digest,modified=str(article.modified),payload=payload,source_refs=[])
     if ref.get('doctype')==S.RECORD:
         doc=S.read(ref['name'])
         if doc.kind in ('QCRule','QCReport','QCIssue'):
@@ -43,6 +60,20 @@ def material(ref):
             return dict(doctype=S.RECORD,name=doc.name,title=doc.title,company=doc.company,patient=doc.patient,encounter_key=doc.encounter_key,digest=doc.content_digest,modified=str(doc.modified),payload=S.public(doc),source_refs=Q.value(doc).get('source_refs',[]))
     item=Q.source(ref)
     return dict(item,payload=item,source_refs=[Q.ref_of(item)])
+
+def material_options(data):
+    Q.access(company=data.get('company',''))
+    from rehab import knowledge_api as K
+    from rehab.knowledge_rules import ARTICLE
+    fs={'company':data['company'],'status':'Published'}
+    if data.get('category'):fs['category']=data['category']
+    rows=[];term=str(data.get('search') or '').casefold()
+    for name in frappe.get_list(ARTICLE,filters=fs,pluck='name',order_by='modified desc',limit_page_length=501):
+        doc=K.read(ARTICLE,name)
+        if term and term not in (doc.title+' '+doc.category).casefold():continue
+        rows.append(dict(doctype=ARTICLE,name=doc.name,title=doc.title,category=doc.category,status=doc.status,version=doc.version,modified=str(doc.modified),export_allowed=bool(frappe.has_permission(ARTICLE,'export'))))
+    if len(rows)>500:frappe.throw('材料候选超过500项，请缩小分类或检索范围。')
+    return dict(rows=rows)
 
 def package_preview(data):
     Q.access(True,data.get('company',''))
@@ -65,6 +96,7 @@ def package_preview(data):
 
 def preview(action,data):
     Q.access()
+    if action=='metric_material_options':return material_options(data)
     if action in ('metric_package_preview','metric_package_generate'):return package_preview(data)
     if action in ('metric_trial','metric_report'):
         doc=S.read(data['name'],kind='QCRule');Q.window(data)
@@ -84,7 +116,7 @@ def calculate_job(name):
         doc=S.read(name,True);v.update(result);v['completed_at']=str(now_datetime());doc.status='Partial' if result['gaps'] else 'Succeeded'
         Q.put(doc,v,'Calculation Completed');frappe.db.commit()
     except Exception:
-        frappe.db.rollback();doc=frappe.get_doc(S.RECORD,name);v=Q.value(doc);v['error']='计算失败，原规则、时间窗及输入清单已保留。';doc.status='Failed';Q.put(doc,v,'Calculation Failed');frappe.db.commit();frappe.log_error(title='V10 quality calculation failed')
+        frappe.db.rollback();Q.fail_job(name,'计算失败或授权已变化，原规则、时间窗及输入清单已保留。');frappe.log_error(title='V10 quality calculation failed')
     finally:frappe.set_user(previous)
 
 def command(action,data,request):
@@ -120,6 +152,8 @@ def command(action,data,request):
         expected=data.get('scope_digest')
         if expected and expected!=content['scope_digest']:frappe.throw('批准材料范围或版本已变化，请重新预览。')
         content['source_refs']=[r for i in content['items'] for r in i['source_refs']]
+        content['material_refs']=[dict(doctype=i['doctype'],name=i['name']) for i in content['items']]
+        if len(Q.canonical(content).encode('utf-8'))>20*1024*1024:frappe.throw('材料包超过20MiB，请拆分归集范围。')
         content['request_id']=request;content['approved_by']=frappe.session.user
         doc=S.create('QCPackage',checked(text,data.get('title'),'评审任务名称',True,160),content,data['company'],status='Generated')
         return dict(S.public(doc),download_url='/api/method/rehab.document_v10_api.download_package?name='+quote(doc.name)),S.refs_for(doc),{}
@@ -136,6 +170,7 @@ def command(action,data,request):
             if not trial:frappe.throw('须先完成当前规则版本的有样本且无缺口试算。')
             reviewer=S.staff(data.get('reviewer'),company=doc.company,professional=True)
             if reviewer==doc.author:frappe.throw('申请人与独立专业审核人必须为不同真实人员。')
+            if not Q.scope(doc.company,v.get('department',''),reviewer):S.deny('请选择具有本机构及本次科室质控范围的独立专业审核人。')
             doc.reviewer=reviewer;doc.status='Pending Review';doc.submitted_at=now_datetime();S.save(doc,'Rule Submitted',note);S.notify(doc,reviewer,'质控规则待独立专业审核')
         elif action=='metric_review':
             checked(confirm,data.get('confirmed'));checked(independent,doc.author,'',doc.reviewer,frappe.session.user,doc.status)
@@ -166,10 +201,21 @@ def package_bytes(content):
     with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as archive:
         manifest={k:v for k,v in content.items() if k not in ('items','source_refs')}
         manifest['items']=[{k:i.get(k) for k in ('doctype','name','title','digest','modified')} for i in content['items']]
-        documents=[('manifest.json',manifest)]+[(f'evidence-{n+1:03d}.json',i['payload']) for n,i in enumerate(content['items'])]
+        documents=[('manifest.json',manifest)];binaries=[]
+        for n,item in enumerate(content['items']):
+            payload=dict(item['payload']);attachments=[]
+            for j,media in enumerate(payload.get('attachments',[])):
+                if not media.get('bytes_base64'):continue
+                filename=f'evidence-{n+1:03d}-attachment-{j+1:03d}.'+media['extension']
+                binaries.append((filename,base64.b64decode(media['bytes_base64'],validate=True)))
+                attachments.append(dict(name=media['name'],title=media['title'],sha256=media['sha256'],file=filename,mime_type=media['mime_type']))
+            if attachments:payload['attachments']=attachments
+            documents.append((f'evidence-{n+1:03d}.json',payload))
         for name,payload in documents:
             info=zipfile.ZipInfo(name,date_time=(2000,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED
             archive.writestr(info,Q.canonical(payload).encode('utf-8'))
+        for name,payload in binaries:
+            info=zipfile.ZipInfo(name,date_time=(2000,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED;archive.writestr(info,payload)
     return out.getvalue()
 
 def download_package(name):
