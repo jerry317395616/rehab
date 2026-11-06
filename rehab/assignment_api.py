@@ -74,6 +74,9 @@ def append(order, action, effective_from, expected, reason, assigned_to=None,
     # All callers must lock the clinical order first. The rule stores no clinical authorization.
     rows = history(order)
     check_token(rows, expected)
+    if action == 'Set' and assigned_to:
+        from rehab.staff_project_scope import assert_allowed
+        assert_allowed(assigned_to, order.company, order.therapy_type, lock=True)
     value = dict(doctype=RULE, rehab_order=order.name, revision=len(rows) + 1, action=action,
         effective_from=get_datetime(effective_from), assigned_to=assigned_to, team_mode=team_mode,
         therapy_team=therapy_team, source_task=source_task, actor=frappe.session.user,

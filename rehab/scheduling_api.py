@@ -329,9 +329,12 @@ def get_planning_options(rehab_order):
     order = _order(rehab_order, planning=True)
     if not _planner():
         _deny()
+    from rehab.staff_project_scope import allowed
     users = []
     for row in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, fields=["name", "full_name"], limit_page_length=5000):
-        if "Rehab Therapist" in frappe.get_roles(row.name) and _visible_link("Patient", order.patient, row.name) and _visible_link("Company", order.company, row.name):
+        if ("Rehab Therapist" in frappe.get_roles(row.name)
+                and _visible_link("Patient", order.patient, row.name) and _visible_link("Company", order.company, row.name)
+                and allowed(row.name, order.company, order.therapy_type)):
             users.append(row)
     from rehab.project_equipment import allowed_categories, resource_categories
     categories = allowed_categories(order.therapy_type)

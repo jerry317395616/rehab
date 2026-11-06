@@ -75,6 +75,9 @@ def _prepare_review(name, decision, comment=""):
         frappe.throw("退回医嘱必须填写原因。")
     if doc.order_digest != content_digest(doc):
         frappe.throw("医嘱内容与提交版本不一致，请联系管理员检查。")
+    if decision == "accept" and doc.assigned_therapist:
+        from rehab.staff_project_scope import assert_allowed
+        assert_allowed(doc.assigned_therapist, doc.company, doc.therapy_type, lock=True)
     if decision=='accept' and doc.get('content_schema') in STRUCTURED_CONTENT_SCHEMAS:
         from rehab.prescription_rules import normalize,safety_error
         try:error=safety_error(normalize(doc.prescription_json),now_datetime())

@@ -1,0 +1,14 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Staff Project Scope Item",
+ "module": "Rehab",
+ "custom": 0,
+ "istable": 1,
+ "engine": "InnoDB",
+ "field_order": ["therapy_type", "allowed"],
+ "fields": [
+  {"fieldname": "therapy_type", "label": "治疗项目", "fieldtype": "Link", "options": "Therapy Type", "reqd": 1, "in_list_view": 1, "search_index": 1},
+  {"fieldname": "allowed", "label": "允许", "fieldtype": "Check", "default": "1", "in_list_view": 1}
+ ],
+ "permissions": []
+}

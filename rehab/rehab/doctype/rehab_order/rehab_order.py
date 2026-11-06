@@ -98,6 +98,9 @@ class RehabOrder(Document):
         if self.assigned_therapist and self.assigned_therapist != "Administrator":
             if not frappe.db.get_value("User", self.assigned_therapist, "enabled") or "Rehab Therapist" not in frappe.get_roles(self.assigned_therapist):
                 frappe.throw("指定治疗师须为启用的康复治疗师账号。")
+        if self.assigned_therapist and (self.is_new() or old and old.status == "Draft" and self.status != "Cancelled"):
+            from rehab.staff_project_scope import assert_allowed
+            assert_allowed(self.assigned_therapist, self.company, self.therapy_type, lock=True)
 
     def on_trash(self):
         frappe.throw("康复医嘱保留审计记录，请使用撤销操作。")

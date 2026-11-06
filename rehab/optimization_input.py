@@ -93,6 +93,7 @@ class InputBuilder:
         companies={order.company for order in self.orders.values()}
         if len(companies)!=1:frappe.throw('同一批排程须属于同一机构。')
         self.company=next(iter(companies));departments={o.clinical_department for o in self.orders.values()}
+        self.project_scopes={}
         self.versions=[]
         for row in requests:
             order=self.orders[row['rehab_order']]
@@ -195,6 +196,7 @@ class InputBuilder:
         return rooms,equipment if row['need_equipment'] else [None]
 
     def alternatives(self,row,order):
+        from rehab.staff_project_scope import allowed
         rooms,equipment=self.resource_pool(row,order);result=[];grid=self.policy['grid'];duration=row['duration']
         teams=[self.teams[row['team']]] if row['team'] and row['team'] in self.teams else list(self.teams.values())
         if row['team'] and row['team'] not in self.teams:frappe.throw('所选治疗组不可用或没有读取权限。',frappe.PermissionError)
@@ -202,6 +204,11 @@ class InputBuilder:
         for shift in self.shifts:
             user=shift.therapist
             if user not in self.users or order.patient not in self.allowed[user] or (row['therapist'] and row['therapist']!=user):continue
+            if shift.therapy_type!=order.therapy_type or shift.department!=order.clinical_department:continue
+            key=(user,order.therapy_type)
+            if key not in self.project_scopes:
+                self.project_scopes[key]=allowed(user,order.company,order.therapy_type)
+            if not self.project_scopes[key]:continue
             if not _visible_link('Medical Department',order.clinical_department,user):continue
             if not _visible_link('Therapy Type',order.therapy_type,user):continue
             for a,b in self.bands(shift,order):

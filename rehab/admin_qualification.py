@@ -4,6 +4,8 @@ import frappe
 from frappe.utils import get_datetime
 
 def assert_current(user,company,department,therapy_type,start,end,lock=False):
+    from rehab.staff_project_scope import assert_allowed
+    assert_allowed(user,company,therapy_type,lock)
     # During an upgrade the additional registry may not exist yet; existing shift
     # and signature guards continue to apply. Never create credentials here.
     if not frappe.db.exists('DocType','Rehab Admin Record'):return
