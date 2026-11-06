@@ -62,6 +62,12 @@
 .admin11-tree {
   min-height: 420px;
 }
+.admin11-team-tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
 .admin11-list {
   min-width: 0;
 }

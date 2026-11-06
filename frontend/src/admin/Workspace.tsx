@@ -40,6 +40,7 @@ import { AdminLookupControl, AdminPanelView } from './Panels';
 import { screensA } from './peopleAccessDictionary';
 import { screensB } from './rulesInterfacesOperations';
 import StaffDirectoryTable from './StaffDirectoryTable';
+import TeamManagement, { DepartmentTree } from './TeamManagement';
 import type { AdminAction, AdminScreen, AdminView } from './types';
 import '../pages/admin.css';
 import './workspace.css';
@@ -123,7 +124,9 @@ function values(screen: AdminScreen, kind: string, data: Row) {
 }
 
 function AdminWorkspaceContent() {
-  const { menu = '01' } = useParams<{ menu: string }>();
+  const { menu: routeMenu = '01' } = useParams<{ menu: string }>();
+  const teamsPage = routeMenu === '08';
+  const menu = teamsPage ? '01' : routeMenu;
   const location = useLocation();
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const baseScreen =
@@ -221,7 +224,7 @@ function AdminWorkspaceContent() {
       typeof field === 'string' ? field : field.key,
     ),
   );
-  const stateName = catalog.find((m) => m.module === menu)?.title || '系统管理';
+  const stateName = teamsPage ? '治疗组管理' : catalog.find((m) => m.module === menu)?.title || '系统管理';
 
   useEffect(() => {
     if (boot?.user) setPending(recoveredRequest(boot.user));
@@ -293,6 +296,12 @@ function AdminWorkspaceContent() {
   const formContext = useRef({ screen, kind: screen.kind });
   formContext.current = { screen, kind: screen.kind };
   useEffect(() => {
+    if (teamsPage) {
+      setError('');
+      setReceipt(undefined);
+      setLoading(false);
+      return;
+    }
     if (!allowed || denied) return;
     const seq = ++requestSequence.current;
     const refreshVersion = refresh;
@@ -344,7 +353,7 @@ function AdminWorkspaceContent() {
     return () => {
       if (seq === requestSequence.current) requestSequence.current++;
     };
-  }, [requestPayload, objectKey, refresh, allowed, denied, form, decisionForm]);
+  }, [requestPayload, objectKey, refresh, allowed, denied, form, decisionForm, teamsPage]);
   useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
       if (live.current.dirty || live.current.writing || live.current.pending) e.preventDefault();
@@ -1095,7 +1104,7 @@ function AdminWorkspaceContent() {
         siderWidth={216}
         collapsed={collapsed}
         onCollapse={setCollapsed}
-        location={{ pathname: `/12/${menu}` }}
+        location={{ pathname: `/12/${routeMenu}` }}
         menu={{ locale: false }}
         route={{ routes: navigation(boot) }}
         menuItemRender={(item) => (
@@ -1129,33 +1138,33 @@ function AdminWorkspaceContent() {
         }}
       >
         <PageContainer
-          title={screen.title}
+          title={teamsPage ? stateName : screen.title}
           breadcrumbRender={() => (
             <Breadcrumb
               items={[
                 { title: <HomeOutlined /> },
                 { title: '系统管理' },
                 {
-                  title: (
+                  title: teamsPage ? stateName : (
                     <Button type="link" onClick={() => navigate(`12-${menu}-01`)}>
                       {stateName}
                     </Button>
                   ),
                 },
-                ...(screen.id.endsWith('-01') ? [] : [{ title: screen.title }]),
+                ...(teamsPage || screen.id.endsWith('-01') ? [] : [{ title: screen.title }]),
               ]}
             />
           )}
           content={
             <Space>
               <Badge color="#2785e6" />
-              {record?.title ||
+              {teamsPage ? '当前岗位授权范围' : record?.title ||
                 native?.practitioner_name ||
                 native?.name ||
                 filters.company ||
                 '当前岗位授权范围'}
-              {record && <Tag>{statusNames[record.status] || record.status}</Tag>}
-              {record?.runtime_status && (
+              {!teamsPage && record && <Tag>{statusNames[record.status] || record.status}</Tag>}
+              {!teamsPage && record?.runtime_status && (
                 <Tag color="blue">{statusNames[record.runtime_status] || record.runtime_status}</Tag>
               )}
             </Space>
@@ -1250,7 +1259,9 @@ function AdminWorkspaceContent() {
               </Space>
             </Card>
           )}
-          {screen.layout === 'list' || chooseObject ? (
+          {teamsPage ? (
+            <TeamManagement key={initialCompany || ''} initialCompany={initialCompany} lookupOptions={options} refresh={refresh} />
+          ) : screen.layout === 'list' || chooseObject ? (
             <>
               {!staffDirectory && <Card className="filter-card">
                 <GridRow gutter={16}>
@@ -1363,46 +1374,21 @@ function AdminWorkspaceContent() {
               <div className={screen.tree ? 'admin11-tree-layout' : ''}>
                 {screen.tree && (
                   <Card
-                    title={screen.tree === 'organization' ? '组织架构' : '字典分类'}
+                    title={screen.tree === 'organization' ? '科室' : '字典分类'}
                     className="admin11-tree"
                   >
-                    <Tree
+                    {screen.tree === 'organization' ? (
+                      <DepartmentTree
+                        selected={filters.department}
+                        onSelect={(department) => {
+                          setFilters((current) => ({ ...current, department }));
+                          setPage(1);
+                        }}
+                      />
+                    ) : <Tree
                       blockNode
                       defaultExpandAll
-                      treeData={
-                        screen.tree === 'organization'
-                          ? [
-                              {
-                                title: '医院机构',
-                                key: 'all',
-                                children: (options.companies || []).map((c: Row) => ({
-                                  title: c.label,
-                                  key: `company:${c.value}`,
-                                })),
-                              },
-                              {
-                                title: '可访问医疗科室',
-                                key: 'departments-root',
-                                selectable: false,
-                                children: (options.departments || []).map((d: Row) => ({
-                                  title: d.label,
-                                  key: `department:${d.value}`,
-                                })),
-                              },
-                              {
-                                title: '组织与人员来源',
-                                key: 'source-root',
-                                selectable: false,
-                                children: [
-                                  { title: '医务人员', key: 'source:staff' },
-                                  { title: '人事档案', key: 'source:employees' },
-                                  { title: '医疗科室', key: 'source:departments' },
-                                  { title: '治疗组', key: 'source:teams' },
-                                  { title: '班次与项目资质', key: 'source:shifts' },
-                                ],
-                              },
-                            ]
-                          : [
+                      treeData={[
                               {
                                 title: '业务主数据',
                                 key: 'all',
@@ -1413,29 +1399,14 @@ function AdminWorkspaceContent() {
                                   { title: '医疗科室', key: 'departments' },
                                 ],
                               },
-                            ]
-                      }
+                            ]}
                       onSelect={(keys) => {
                         const key = String(keys[0] || '');
-                        if (screen.tree === 'organization' && key.startsWith('source:')) {
-                          navigate(screen.id, { source: key.slice(7) });
-                          setPage(1);
-                        } else if (screen.tree === 'organization') {
-                          setFilters((f) =>
-                            key.startsWith('company:')
-                              ? { ...f, company: key.slice(8), department: undefined }
-                              : key.startsWith('department:')
-                                ? { ...f, department: key.slice(11) }
-                                : {},
-                          );
-                          setPage(1);
-                        } else {
-                          const q = new URLSearchParams(location.search);
-                          q.set('source', key === 'all' ? 'therapy_types' : key);
-                          history.replace({ pathname: location.pathname, search: `?${q}` });
-                        }
+                        const q = new URLSearchParams(location.search);
+                        q.set('source', key === 'all' ? 'therapy_types' : key);
+                        history.replace({ pathname: location.pathname, search: `?${q}` });
                       }}
-                    />
+                    />}
                   </Card>
                 )}
                 <Card title={staffDirectory ? undefined : chooseObject ? '选择本次办理对象' : view.main.title} className="admin11-list">
@@ -1840,7 +1811,7 @@ function AdminWorkspaceContent() {
               )}
             </>
           )}
-          <div className="admin11-footer" style={{ left: collapsed ? 80 : 216 }}>
+          {!teamsPage && <div className="admin11-footer" style={{ left: collapsed ? 80 : 216 }}>
             <Typography.Text type="secondary">
               {record
                 ? `当前版本 ${record.revision}`
@@ -1871,7 +1842,7 @@ function AdminWorkspaceContent() {
                 </Button>
               ))}
             </Space>
-          </div>
+          </div>}
         </PageContainer>
       </ProLayout>
       <Modal

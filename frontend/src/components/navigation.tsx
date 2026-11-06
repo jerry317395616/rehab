@@ -136,11 +136,10 @@ export function navigation(boot: Bootstrap) {
             icon: <ToolOutlined />,
             routes: admin
               .filter((m) => boot.capabilities.modules.includes(m.module))
-              .map((m) => ({
-                path: `/12/${m.module}`,
-                name: m.title,
-                icon: icons[admin.findIndex((x) => x.module === m.module)],
-              })),
+              .flatMap((m) => [
+                { path: `/12/${m.module}`, name: m.title, icon: icons[admin.findIndex((x) => x.module === m.module)] },
+                ...(m.module === '01' ? [{ path: '/12/08', name: '治疗组管理', icon: <TeamOutlined /> }] : []),
+              ]),
           },
         ]
       : []),
