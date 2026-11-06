@@ -295,7 +295,10 @@ def capacity(order):
 @planning_read
 def get_orders(date=None,search='',company='',department='',patient='',page=1,care_setting='',encounter_key='',appointment=''):
     access()
-    if not S._planner():S._deny('仅排程人员可读取待排医嘱池。')
+    from rehab.team_lead_scope import leads_group, pending_order_names
+    scoped_lead=not S._planner()
+    if scoped_lead and ('Rehab Therapist' not in frappe.get_roles() or not leads_group(frappe.session.user)):
+        S._deny('仅排程人员和当前治疗组长可读取待排医嘱池。')
     if care_setting not in ('',*CARE_SETTINGS,'Unknown'):frappe.throw('就诊类型无效。')
     if not allowed('Rehab Order',ORDER_FIELDS):S._deny('待排医嘱字段不可读取。')
     page=S._rule(S.integer,page,'页码')
@@ -306,6 +309,11 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
     if context:
         if company and company!=context['company']:S._deny('所选机构与就诊来源不一致。')
         f.update(company=context['company'],name=['in',order_names(context) or ['__no_visible_visit_orders__']])
+    if scoped_lead:
+        scoped=pending_order_names(frappe.session.user,f.get('company'),department,patient)
+        if f.get('name'):
+            scoped.intersection_update(f['name'][1])
+        f['name']=['in',sorted(scoped) or ['__no_team_orders__']]
     f.update(status=['in',['Pending Review','Awaiting Signature','Authorized']],start_date=['<=',day])
     if care_setting and care_setting!='Unknown':
         if not allowed('Rehab Order',{'care_setting'}):S._deny('未获授权读取医嘱的就诊类型。')
