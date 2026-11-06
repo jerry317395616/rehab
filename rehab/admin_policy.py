@@ -65,22 +65,28 @@ def required(data, *keys):
     missing = [key for key in keys if data.get(key) is None or (isinstance(data.get(key),str) and not data[key].strip()) or (isinstance(data.get(key),(list,dict)) and not data[key])]
     if missing: raise ValueError('请完整填写必填项：' + '、'.join(missing))
 
-def validate_payload(kind, data):
+def validate_payload(kind, data, *, draft=False):
+    def need(*keys):
+        if not draft:required(data,*keys)
     safe_payload(data)
     if kind not in KINDS: raise ValueError('不支持的管理业务类型。')
     for key in ('company','department','staff','user','reviewer','responsible','business_approver','it_approver','therapy_type','target_doctype','target_name','check_record','copy_from'):
         identifier(data.get(key),key,optional=True)
-    required(data, 'title')
+    required(data,'title')
     if not isinstance(data['title'],str) or len(data['title'])>140:raise ValueError('名称须为140字以内的文字。')
-    if kind in {'qualification', 'staff_change', 'identity'}: required(data, 'staff')
+    if kind in {'qualification', 'staff_change', 'identity'}: need('staff')
+    if kind=='organization':need('target_doctype','label')
+    if kind=='onboarding':need('email','full_name')
+    if kind=='identity':need('user','evidence_reference','expected_source_version')
+    if kind=='staff_change':need('change_type','reason')
     if kind == 'qualification':
-        required(data, 'therapy_type', 'valid_from', 'valid_to', 'evidence_reference', 'reviewer')
-        if data['valid_to'] < data['valid_from']: raise ValueError('资质截止时间不能早于开始时间。')
+        need('company','department','therapy_type', 'valid_from', 'valid_to', 'evidence_reference', 'reviewer')
+        if data.get('valid_to') and data.get('valid_from') and data['valid_to'] < data['valid_from']: raise ValueError('资质截止时间不能早于开始时间。')
     if kind in {'temporary_access', 'cover_access'}:
-        required(data, 'staff', 'purpose', 'valid_from', 'valid_to', 'company', 'scope')
-        if data['valid_to'] <= data['valid_from']: raise ValueError('授权结束时间须晚于开始时间。')
-    if kind == 'rule':
-        required(data, 'domain', 'company', 'configuration')
+        need('staff', 'purpose', 'valid_from', 'valid_to', 'company', 'scope')
+        if data.get('valid_to') and data.get('valid_from') and data['valid_to'] <= data['valid_from']: raise ValueError('授权结束时间须晚于开始时间。')
+    if kind == 'rule' and (not draft or 'configuration' in data):
+        need('domain', 'company', 'configuration')
         cfg = data['configuration']
         if not isinstance(cfg, dict): raise ValueError('规则配置须为JSON对象。')
         if cfg.get('bypass_signature') or cfg.get('bypass_qualification') or cfg.get('ignore_hard_conflicts'):
@@ -88,30 +94,43 @@ def validate_payload(kind, data):
         for key,maximum in [('max_per_day',1000),('window_days',90)]:
             if cfg.get(key) is not None and (type(cfg[key]) is not int or not 1<=cfg[key]<=maximum):raise ValueError('次数与日期窗口须在允许范围内填写正整数。')
     if kind == 'connection':
-        required(data, 'provider', 'system', 'authority')
+        need('provider', 'system', 'authority')
         if data.get('endpoint') and not str(data['endpoint']).startswith('https://'):
             raise ValueError('正式接口地址须使用HTTPS。')
-    if kind == 'dictionary': required(data, 'target_doctype', 'code', 'label', 'authority')
-    if kind == 'code_mapping': required(data, 'system', 'external_code', 'target_doctype', 'target_name', 'authority')
-    if kind in {'dictionary','code_mapping'} and data['target_doctype'] not in {'Therapy Type','Medical Department','Rehab Acupoint','Rehab Resource'}:raise ValueError('此类型不属于基础字典管理范围。')
+    if kind == 'dictionary': need('target_doctype', 'code', 'label', 'authority')
+    if kind == 'code_mapping': need('system', 'external_code', 'target_doctype', 'target_name', 'authority')
+    if kind in {'dictionary','code_mapping'} and data.get('target_doctype') and data['target_doctype'] not in {'Therapy Type','Medical Department','Rehab Acupoint','Rehab Resource','Healthcare Service Unit','Diagnosis'}:raise ValueError('此类型不属于基础字典管理范围。')
     if kind == 'role_profile':
-        required(data,'role_name','matrix','scope')
-        identifier(data['role_name'],'角色名称')
-        if not isinstance(data['matrix'],list) or len(data['matrix'])>500:raise ValueError('角色矩阵需包含1至500个业务对象。')
+        need('role_name','matrix','scope')
+        identifier(data.get('role_name'),'角色名称',optional=draft)
+        if (not draft or 'matrix' in data) and (not isinstance(data.get('matrix'),list) or len(data['matrix'])>500):raise ValueError('角色矩阵需包含1至500个业务对象。')
         seen=set()
-        for row in data['matrix']:
+        for row in data.get('matrix') or []:
             if not isinstance(row,dict) or not isinstance(row.get('doctype'),str):raise ValueError('角色矩阵业务对象无效。')
             for key in ('read','write','create','print','export','submit','cancel','delete','share','if_owner'):
                 if key in row and type(row[key]) is not bool:raise ValueError('权限各项须明确勾选，不能使用字符串代替权限结论。')
             key=(row['doctype'],row.get('if_owner',False))
             if key in seen:raise ValueError('同一业务对象和本人范围存在重复行，请合并后重新核对。')
             seen.add(key)
-    if kind == 'migration': required(data, 'source_system', 'scope', 'rollback_plan')
-    if kind == 'security_check': required(data, 'scope', 'responsible', 'scheduled_on')
-    if kind == 'security_issue': required(data, 'responsible', 'scope', 'due_on', 'evidence_reference','check_record')
-    if kind == 'release': required(data, 'app_version', 'window_start', 'window_end', 'rollback_plan', 'business_approver', 'it_approver')
-    if kind == 'restore_drill': required(data, 'isolated_target', 'backup_reference', 'scope')
+    if kind == 'migration': need('source_system', 'scope', 'rollback_plan')
+    if kind == 'security_check': need('scope', 'responsible', 'scheduled_on')
+    if kind == 'security_issue': need('responsible', 'scope', 'due_on', 'evidence_reference','check_record')
+    if kind == 'release': need('app_version', 'window_start', 'window_end', 'rollback_plan', 'business_approver', 'it_approver')
+    if kind == 'restore_drill': need('isolated_target', 'backup_reference', 'scope')
+    if kind=='export_permission':
+        need('staff','company','target_doctype','purpose','valid_from','valid_to','output_actions')
+        if data.get('output_actions') is not None and (not isinstance(data['output_actions'],list) or not data['output_actions'] or any(not isinstance(action,str) for action in data['output_actions']) or set(data['output_actions'])-{'print','export'}):raise ValueError('输出权限仅支持明确的打印或导出。')
+        if data.get('valid_from') and data.get('valid_to') and data['valid_to']<=data['valid_from']:raise ValueError('输出授权结束时间须晚于开始时间。')
+    if kind=='staff_change' and data.get('change_type') not in (None,'','停用','调岗'):raise ValueError('人员变更类型无效。')
+    if kind in {'dictionary','organization'}:
+        if data.get('operation') not in (None,'','Create','Update','Disable'):raise ValueError('主数据操作类型无效。')
+        if data.get('operation') in {'Update','Disable'}:need('target_name','expected_source_version','reason')
     return data
+
+
+def validate_draft(kind,data):
+    """Validate a partial step without pretending it is ready for approval."""
+    return validate_payload(kind,data,draft=True)
 
 def transition(status, action):
     transitions = {

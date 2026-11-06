@@ -24,6 +24,12 @@ def staff_user(staff):
 
 def activate(record,data,actor):
     kind=record.kind
+    from rehab.admin_v11_commands import activate_source_change,activate_staff_change
+    changed=activate_source_change(record,data,actor)
+    if changed is not None:return changed
+    if kind=='staff_change':
+        changed=activate_staff_change(record,data,actor)
+        if changed is not None:return changed
     if kind=='onboarding':
         if not actor['admin']:frappe.throw('仅账号管理岗位可创建工作人员账号。',frappe.PermissionError)
         required(data,'email','full_name')
@@ -33,12 +39,15 @@ def activate(record,data,actor):
         return dict(doctype='User',name=user.name,notice='账号已登记，尚未分配临床角色；登录凭据由医院身份管理流程处理。')
     if kind=='identity':
         if not actor['admin']:frappe.throw('仅账号管理岗位可纠正绑定。',frappe.PermissionError)
-        required(data,'staff','user','evidence_reference')
+        required(data,'staff','user','evidence_reference','expected_source_version')
         # Lock the selected account so competing bindings cannot both succeed.
         frappe.db.sql('select name from tabUser where name=%s for update',(data['user'],))
+        account=frappe.get_doc('User',data['user']);account.check_permission('read')
+        if not account.enabled or account.user_type!='System User' or account.name in {'Guest','Administrator'}:frappe.throw('身份绑定必须选择有效的普通院内工作人员账号。')
         conflicts=frappe.get_all('Healthcare Practitioner',filters={'user_id':data['user'],'name':['!=',data['staff']]},pluck='name',limit_page_length=2)
         if conflicts:frappe.throw('此医院账号已绑定其他医务人员，须先核实原身份，不能覆盖。')
         staff=frappe.get_doc('Healthcare Practitioner',data['staff'],for_update=True);staff.check_permission('write')
+        if str(staff.modified)!=str(data['expected_source_version']):frappe.throw('原身份来源版本已变化，请重新核对，不能覆盖。')
         if staff.user_id and staff.user_id!=data['user']:frappe.throw('原人员已有身份关联，请通过医院统一身份纠错流程保留旧映射后处理。')
         staff.user_id=data['user'];staff.save()
         return dict(doctype=staff.doctype,name=staff.name,user=data['user'])
@@ -63,6 +72,9 @@ def activate(record,data,actor):
     if kind=='organization':
         if not actor['admin']:frappe.throw('仅组织管理岗位可维护组织。',frappe.PermissionError)
         target=data.get('target_doctype');required(data,'label')
+        if data.get('target_name'):
+            from rehab.admin_v11_commands import native
+            native(target,data['target_name'],data.get('expected_source_version'),True)
         if target=='Medical Department':doc=native_doc(target,dict(department=data['label']),data.get('target_name'))
         elif target=='Rehab Therapy Team':
             required(data,'company','department','members')
@@ -104,10 +116,29 @@ def activate(record,data,actor):
         from rehab.admin_grants import activate as activate_grant
         return activate_grant(record,data,staff_user(data['staff']))
     if kind=='export_permission':
-        frappe.throw('输出须同时满足原生岗位的导出或打印权限。请先在角色矩阵中独立授予对应权限；数据授权不能代替输出授权。')
+        from rehab.admin_v11_commands import activate_output
+        return activate_output(record,data,actor)
     if kind=='dictionary':
         if data.get('authority')!='Local':frappe.throw('权威系统字段只读，请从权威来源同步，不能本地覆盖。')
         dt=data['target_doctype']
+        if dt in {'Diagnosis','Medical Department'}:
+            required(data,'code','label')
+            if frappe.db.exists(dt,data['code']):frappe.throw('原生字典编码已存在，不能覆盖原来源。')
+            doc=frappe.get_doc({'doctype':dt,('diagnosis' if dt=='Diagnosis' else 'department'):data['label']})
+            doc.insert(set_name=data['code'])
+            return dict(doctype=dt,name=doc.name,source_version=str(doc.modified),clinical_source=True)
+        if dt=='Rehab Acupoint':
+            required(data,'company','code','label','entry_kind','source_reference','source_version')
+            values=dict(company=data['company'],entry_kind=data['entry_kind'],standard_code=data['code'],entry_name=data['label'],
+                source_reference=data['source_reference'],source_version=data['source_version'],enabled=0)
+            for key in ('meridian','aliases','pinyin'):
+                if data.get(key):values[key]=data[key]
+            if data.get('location'):values['location']=data['location']
+            meta=frappe.get_meta(dt)
+            if 'location' in values and not meta.has_field('location'):frappe.throw('请先完成康复应用定位字段升级。')
+            doc=native_doc(dt,values)
+            return dict(doctype=dt,name=doc.name,source_version=str(doc.modified),pending_native_review=True,
+                notice='词条已登记为未启用，须由实际临床审核人在来源核验界面核对并批准，不能将管理草稿批准当作专业验签。')
         if dt=='Therapy Type':
             required(data,'duration')
             if int(data['duration'])<=0:frappe.throw('治疗时长须大于0。')

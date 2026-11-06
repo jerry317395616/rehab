@@ -6,7 +6,7 @@ import frappe
 from frappe.utils import cint, get_datetime, now_datetime, today
 from rehab.admin_policy import (
     RECORD, EVENT, COMMAND, TECH_ROLES, REVIEW_ROLES, OPS_ROLES, RESPONSIBLE_ROLES, CLINICAL_ROLES,
-    MODULES, KINDS, SAFE_ROLES, controlled, canonical, digest, validate_payload,
+    MODULES, KINDS, SAFE_ROLES, controlled, canonical, digest, validate_payload, validate_draft,
     transition, import_preview, simulate_rule, required,identifier,
 )
 from rehab.admin_sources import native_list, record_list, event_list, native_detail
@@ -64,7 +64,7 @@ def project(doc):
     a=authority(doc.module_code,company=doc.company)
     if doc.module_code=='06' and not a['admin'] and 'Rehab Security Reviewer' not in a['roles'] and doc.assigned_to!=a['user']:deny('当前岗位仅可处理分派给本人的整改任务。')
     if not a['admin'] and not doc.company:deny('未指定机构的系统配置仅由系统管理岗位查看。')
-    result=dict(name=doc.name,module=doc.module_code,kind=doc.kind,title=doc.title,status=doc.status,company=doc.company,department=doc.department,assigned_to=doc.assigned_to,reviewer=doc.reviewer,created_by=doc.created_by,reviewed_by=doc.reviewed_by,reviewed_at=doc.reviewed_at,version=str(doc.modified),revision=doc.revision,data=parsed(doc.data_json,{}),result=parsed(doc.result_json,{}),valid_from=doc.valid_from,valid_to=doc.valid_to)
+    result=dict(name=doc.name,module=doc.module_code,kind=doc.kind,title=doc.title,status=doc.status,company=doc.company,department=doc.department,assigned_to=doc.assigned_to,reviewer=doc.reviewer,created_by=doc.created_by,last_edited_by=doc.get('last_edited_by'),reviewed_by=doc.reviewed_by,reviewed_at=doc.reviewed_at,version=str(doc.modified),revision=doc.revision,data=parsed(doc.data_json,{}),result=parsed(doc.result_json,{}),valid_from=doc.valid_from,valid_to=doc.valid_to)
     from rehab.admin_sources import display_users
     display_users(result)
     result['lookup_labels']={}
@@ -145,7 +145,11 @@ def options(module):
         fields=['name']+([label] if label!='name' and frappe.get_meta(dt).has_field(label) else [])
         return [dict(value=x.name,label=x.get(label) or x.name) for x in frappe.get_list(dt,fields=fields,order_by='name asc',page_length=100)]
     users=rows('User','full_name');staff=rows('Healthcare Practitioner','practitioner_name')
-    return dict(companies=rows('Company'),departments=rows('Medical Department'),therapy_types=rows('Therapy Type'),staff=staff+[u for u in users if u['value'] not in {s['value'] for s in staff}],users=users,roles=sorted(SAFE_ROLES),sources=dict(his='Not Configured',ca='Not Configured',archive='Not Configured'))
+    from rehab.admin_v11_commands import grantable_doctypes
+    targets=frappe.conf.get('rehab_admin_restore_targets') or []
+    return dict(companies=rows('Company'),departments=rows('Medical Department'),therapy_types=rows('Therapy Type'),staff=staff+[u for u in users if u['value'] not in {s['value'] for s in staff}],users=users,roles=sorted(SAFE_ROLES),sources=dict(his='Not Configured',ca='Not Configured',archive='Not Configured'),
+                grantable_doctypes=grantable_doctypes() if module=='02' else [],grantable_actions=['read','write','create','print','export','if_owner'],
+                restore_targets=[dict(value=x,label=x) for x in targets if isinstance(x,str) and x!=frappe.local.site])
 
 @frappe.whitelist(methods=['GET'])
 def lookup(module,field,search=''):
@@ -231,8 +235,10 @@ def action_checks(doc,action,data,extra,a):
     if action=='revoke' and doc.kind in {'organization','onboarding','identity','staff_change','dictionary','dictionary_import'}:frappe.throw('已落实的原生主数据变更不能用撤销管理记录代替回退；请查看引用并提交新的专业变更。')
     if action=='revoke' and doc.kind=='rule' and not a['clinical']:deny('已发布专业规则须由临床专业岗位核对后停止。')
     if action in {'approve','return'}:approval(doc,a)
+    if action in {'approve','return'} and extra.get('review_decision') not in (None,action):frappe.throw('审核结论与所选操作不一致，请重新填写本次意见。')
     if action in {'return','revoke'}:required(extra,'reason')
     if action=='submit':
+        validate_payload(doc.kind,data)
         ensure_reviewer(doc,data)
         if doc.kind=='rule' and (result.get('simulation_digest')!=digest(data) or not result.get('simulation_passed')):frappe.throw('须先完成此版本全部模拟样例，并修正所有失败项后再送审。')
         if doc.kind=='dictionary_import' and (result.get('source_digest')!=digest(data) or not result.get('preview') or not any(row['valid'] for row in result['preview'])):frappe.throw('请先完成当前批次预览，至少一行通过校验后才能送审；冲突行保留且不发布。')
@@ -268,7 +274,7 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
     if module=='06' and not a['admin'] and 'Rehab Security Reviewer' not in a['roles'] and action not in {'start','feedback'}:deny('整改责任岗位只能处理本人任务并提交实施反馈。')
     if KINDS.get(kind)!=module:frappe.throw('业务类型与功能不一致。')
     if action=='save' and kind not in creatable(a):deny('当前岗位不能维护此类管理记录。')
-    if not a['admin'] and kind in {'organization','onboarding','identity','staff_change','role_profile','temporary_access','cover_access','export_permission','connection','interface_mapping','migration','release'} and action not in {'approve','return'}:deny('此管理操作须由医院相应管理岗位执行。')
+    if not a['admin'] and kind in {'organization','onboarding','identity','staff_change','role_profile','temporary_access','cover_access','export_permission','connection','interface_mapping','migration','release'} and action not in {'approve','return','record_execution','record_rollback','verify_execution','verify_restore'} and not (kind=='release' and action=='start'):deny('此管理操作须由医院相应管理岗位执行。')
     try:uuid.UUID(str(request_id))
     except (ValueError,TypeError,AttributeError):frappe.throw('操作请求号无效。')
     data=parsed(data,{});extra=parsed(extra,{})
@@ -293,10 +299,11 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         if action!='save':frappe.throw('请先保存草稿，再执行后续操作。')
         doc=frappe.new_doc(RECORD);doc.update(dict(module_code=module,kind=kind,status='Draft',revision=0,created_by=a['user'],result_json='{}'));before={}
     if action=='save':
-        try:validate_payload(kind,data)
+        data={**parsed(doc.data_json,{}),**data}
+        try:validate_draft(kind,data)
         except ValueError as error:frappe.throw(str(error))
         if not a['admin'] and not data.get('company'):frappe.throw('请先选择本次变更的所属机构。')
-        if kind=='security_issue':
+        if kind=='security_issue' and data.get('check_record'):
             check=frappe.get_doc(RECORD,data['check_record']);project(check)
             from rehab.admin_evidence import has_pdf
             if check.kind!='security_check' or check.status!='Completed' or check.company!=data.get('company') or not has_pdf(check) or not parsed(check.result_json,{}).get('feedback',{}).get('report_date'):frappe.throw('须关联同机构已完成独立核验、具有可读取正式PDF报告及日期的安全检查。')
@@ -306,10 +313,23 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         if assigned and frappe.db.exists('Healthcare Practitioner',assigned):assigned=frappe.db.get_value('Healthcare Practitioner',assigned,'user_id')
         if assigned and not frappe.db.exists('User',assigned):frappe.throw('所选工作人员未绑定有效的院内账号。')
         attachments=parsed(doc.result_json,{}).get('attachments',[])
-        doc.data_json=canonical(data);doc.title=data['title'];doc.company=data.get('company');doc.department=data.get('department');doc.assigned_to=assigned;doc.reviewer=data.get('reviewer');doc.valid_from=data.get('valid_from');doc.valid_to=data.get('valid_to');doc.result_json=canonical({'attachments':attachments}) if attachments else '{}'
+        previous=parsed(doc.result_json,{})
+        unchanged=digest(parsed(doc.data_json,{}))==digest(data)
+        retained=dict(previous) if unchanged else {key:previous[key] for key in ('attachments','review_history','execution_history','rollback_history','runs','retest_history','execution_verifications','native_rule') if key in previous}
+        if previous.get('plan_approvals'):retained['review_history']=(retained.get('review_history') or [])+[dict(at=str(now_datetime()),approvals=previous['plan_approvals'],version=str(doc.modified))]
+        doc.data_json=canonical(data);doc.title=data['title'];doc.company=data.get('company') or '';doc.department=data.get('department') or '';doc.assigned_to=assigned or '';doc.reviewer=data.get('reviewer') or '';doc.valid_from=data.get('valid_from');doc.valid_to=data.get('valid_to');doc.result_json=canonical(retained)
         doc.last_edited_by=a['user']
     else:data=parsed(doc.data_json,{})
-    if action=='preview':
+    from rehab import admin_v11_commands as V11
+    V11.validate_action(doc,action,data,extra,a)
+    handled=V11.handle(doc,action,data,extra,a)
+    if handled is None and module in {'04','05'}:
+        from rehab.admin_v11_integrations import handle as integration_handle
+        handled=integration_handle(doc,action,data,extra,a)
+    if handled is not None:
+        doc.status=handled.get('status') or doc.status
+        doc.result_json=canonical({**parsed(doc.result_json,{}),**handled.get('result',{})})
+    elif action=='preview':
         if kind!='dictionary_import' or doc.status not in {'Draft','Returned'}:frappe.throw('仅导入草稿可以预览。')
         try:rows=import_preview(data.get('rows'))
         except ValueError as error:frappe.throw(str(error))
@@ -319,7 +339,8 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         doc.result_json=canonical({**parsed(doc.result_json,{}),'preview':rows,'source_digest':digest(data)})
     elif action=='simulate':
         if kind!='rule' or doc.status not in {'Draft','Returned'}:frappe.throw('仅规则草稿可以模拟。')
-        try:rows=simulate_rule(data,data.get('test_cases'))
+        from rehab.admin_v11_integrations import simulate
+        try:rows=simulate(data,data.get('test_cases'))
         except ValueError as error:frappe.throw(str(error))
         previous=parsed(doc.result_json,{})
         runs=(previous.get('runs') or [])[-19:]+[dict(at=str(now_datetime()),rows=rows)]
@@ -336,9 +357,13 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         except ValueError as error:frappe.throw(str(error))
         if action=='activate':
             from rehab.admin_commands import activate
-            result=activate(doc,data,a)
+            if kind in {'rule','connection','interface_mapping','protocol_test','migration'}:
+                from rehab.admin_v11_integrations import activate as activate_integration
+                result=activate_integration(doc,data,a)
+            else:result=activate(doc,data,a)
             doc.result_json=canonical({**parsed(doc.result_json,{}),'activation':result})
-        if action=='revoke' and kind in {'temporary_access','cover_access'}:
+            if result.get('pending_native_review'):new_status='Pending Verification'
+        if action=='revoke' and kind in {'temporary_access','cover_access','export_permission'}:
             from rehab.admin_grants import revoke
             revoke(doc)
         if action=='revoke' and kind=='role_profile':
@@ -355,7 +380,10 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
                 result['plan_approvals']=approvals;doc.result_json=canonical(result)
                 new_status='Approved' if set(approvals)=={'business','it'} else 'Pending Review'
             doc.reviewed_by=a['user'];doc.reviewed_at=now_datetime()
-        if kind=='release' and action in {'submit','return'}:doc.result_json=canonical({**parsed(doc.result_json,{}),'plan_approvals':{}})
+        if kind=='release' and action in {'submit','return'}:
+            result=parsed(doc.result_json,{})
+            if result.get('plan_approvals'):result['review_history']=(result.get('review_history') or [])+[dict(at=str(now_datetime()),approvals=result['plan_approvals'],action=action)]
+            result['plan_approvals']={};doc.result_json=canonical(result)
         doc.status=new_status
     doc.revision=cint(doc.revision)+1;save_doc(doc)
     append_event(doc,action,request_id,before,extra.get('reason',''))

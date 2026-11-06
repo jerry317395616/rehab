@@ -3,7 +3,7 @@ import json
 from rehab.assessment_rules import digest
 
 MAX_REVIEW=100
-FIELDS=('name','company','entry_kind','standard_code','entry_name','meridian','aliases','pinyin','source_reference','source_version','modified')
+FIELDS=('name','company','entry_kind','standard_code','entry_name','meridian','location','aliases','pinyin','source_reference','source_version','modified')
 
 def selection(value):
     if isinstance(value,str):
@@ -17,4 +17,8 @@ def selection(value):
     return sorted(value)
 
 def batch_digest(rows):
-    return digest({'schema':'rehab-acupoint-review-v1','rows':rows})
+    # Existing reviewed entries and old empty-location previews retain their
+    # original representation. New professional location text is part of review.
+    normalized=[{k:v for k,v in row.items() if k!='location' or v} for row in rows]
+    schema='rehab-acupoint-review-v2' if any(row.get('location') for row in rows) else 'rehab-acupoint-review-v1'
+    return digest({'schema':schema,'rows':normalized})

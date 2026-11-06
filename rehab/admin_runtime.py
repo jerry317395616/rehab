@@ -18,15 +18,32 @@ def rules(company,department,domain,at):
     return result
 
 def assert_schedule(order,start,end,exclude=None,lock=False):
+    if order.get('therapy_type') and frappe.get_meta('Therapy Type').has_field('disabled') and frappe.db.get_value('Therapy Type',order.therapy_type,'disabled'):
+        frappe.throw('所选治疗项目已停用，不能新建排程；既有执行与历史记录持续保留。')
     active=rules(order.company,order.clinical_department,'排程',start)
     if not active:return
     if lock:frappe.db.sql('select name from tabPatient where name=%s for update',(order.patient,))
     for record,cfg in active:
-        window=cfg.get('window_days')
-        if window and getdate(start)>getdate(now_datetime())+timedelta(days=int(window)):
-            frappe.throw('所选日期超出已审核的默认排程窗口，请调整日期或先发布新的专业规则版本。')
+        # The approved entrance window is a UI default, never a clinical date cap.
         maximum=cfg.get('max_per_day')
         if maximum:
             day=getdate(start)
             count=frappe.db.sql("select count(*) from `tabRehab Treatment Task` where patient=%s and company=%s and status!='Cancelled' and starts_at>=%s and starts_at<%s and name!=%s",(order.patient,order.company,day,day+timedelta(days=1),exclude or ''))[0][0]
             if count>=int(maximum):frappe.throw('当日治疗安排已达到已审核规则的上限，请核对原安排后处理。')
+
+def schedule_defaults(company,department=None,at=None):
+    """Defaults do not replace native treatment gates or limit user date filters."""
+    active=rules(company,department,'排程',at or now_datetime())
+    active.sort(key=lambda item:(bool(item[0].department),int(item[0].revision or 0),item[0].name))
+    result={}
+    for record,cfg in active:
+        for key in ('window_days','page_size'):
+            if cfg.get(key) is not None:result[key]=int(cfg[key])
+    return result
+
+def message_channel_allowed(alert,channel,at=None):
+    # Existing native recipient, consent, deduplication and source checks still run.
+    if channel=='In App':return True
+    for record,cfg in rules(alert.company,alert.get('department'),'消息',at or now_datetime()):
+        if channel not in cfg.get('channels',['In App']):return False
+    return True

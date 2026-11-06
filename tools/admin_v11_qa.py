@@ -1,0 +1,185 @@
+"""Isolated real-Frappe V11 administration acceptance. Never run on production.
+
+Creates only synthetic marked records and private test identities in the dedicated
+site. It registers simulated QA execution evidence; it never deploys or restores.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+from io import BytesIO
+from types import SimpleNamespace
+import uuid
+from unittest.mock import patch
+
+import frappe,rehab
+from frappe.utils import add_to_date,now_datetime,today
+
+SITE='test_rehab_adminv11_20261106'
+O=Path('/home/zyd/frappe/operations/rehab-discharge-20261102')
+CANDIDATE=O/'admin-v11-candidate'
+PREFIX='QA-V11-ADMIN-20261106-'
+checks=[]
+
+def yes(name):checks.append(name);print('PASS '+name,flush=True)
+
+def reject(fn,label):
+    try:fn()
+    except (frappe.ValidationError,frappe.PermissionError,frappe.AuthenticationError):yes(label);return
+    raise AssertionError('Expected denial: '+label)
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--setup-only',action='store_true');args=parser.parse_args()
+    assert Path(rehab.__file__).resolve().is_relative_to(CANDIDATE)
+    frappe.init(SITE);frappe.connect();frappe.set_user('Administrator')
+    try:
+        assert frappe.conf.db_name==SITE and frappe.conf.pause_scheduler and frappe.conf.mute_emails
+        from frappe.installer import update_site_config
+        update_site_config('rehab_admin_restore_targets',[SITE]);frappe.conf.rehab_admin_restore_targets=[SITE]
+        from rehab import admin_api as A
+        from rehab.admin_policy import RECORD,canonical,controlled
+        from rehab.admin_install import setup
+        setup()
+        fixture_path=O/'admin-v11-fixture.json'
+        f=json.loads(fixture_path.read_text()) if fixture_path.exists() else dict(prefix=PREFIX,users={})
+        assert f['prefix']==PREFIX
+        cases={
+            'admin':('系统管理人员',['System Manager','Rehab Manager','Healthcare Administrator']),
+            'reviewer':('独立管理审核员',['System Manager','Rehab Manager']),
+            'doctor':('临床专业审核医师',['Rehab Clinical Reviewer','Rehab Physician','Rehab Manager']),
+            'security':('独立安全复核员',['Rehab Security Reviewer','Rehab Manager']),
+            'business':('业务审批人员',['Rehab Business Approver','Rehab Manager']),
+            'ops':('运维执行责任人',['Rehab Operations Engineer']),
+            'ordinary':('普通治疗师',['Rehab Therapist']),
+            'responsible':('安全整改责任人',['Rehab Security Responsible']),
+        }
+        for key,(label,roles) in cases.items():
+            email=f'qa_admin_v11_20261106_{key}@example.invalid'
+            password=f['users'].get(key,{}).get('password') or secrets.token_urlsafe(30)
+            if not frappe.db.exists('User',email):
+                assert all(frappe.db.exists('Role',role) for role in roles)
+                frappe.get_doc(dict(doctype='User',email=email,first_name='【演示】'+label,enabled=1,user_type='System User',send_welcome_email=0,roles=[dict(role=role) for role in roles])).insert(ignore_permissions=True)
+            else:assert frappe.db.get_value('User',email,'first_name')=='【演示】'+label
+            from frappe.utils.password import update_password
+            update_password(email,password,logout_all_sessions=True)
+            f['users'][key]=dict(user=email,password=password,label='【演示】'+label)
+        f['company']=frappe.db.get_value('Company',{},'name');assert f['company'],'QA needs restored hospital master data'
+        f['department']=frappe.db.get_value('Medical Department',{},'name');assert f['department']
+        os.umask(0o077);fixture_path.write_text(json.dumps(f,ensure_ascii=False));fixture_path.chmod(0o600)
+        frappe.db.commit();frappe.clear_cache()
+        if args.setup_only:print('ADMIN_V11_ISOLATED_FIXTURE_READY',flush=True);return
+        nonce=uuid.uuid4().hex[:7]
+        def user(key):frappe.set_user(f['users'][key]['user']);frappe.local.session.data.csrf_token='isolated-admin-v11-test'
+        def save(module,kind,data):
+            value=A.command(module,kind,'save',str(uuid.uuid4()),data={'title':PREFIX+kind+'-'+nonce,'company':f['company'],**data});frappe.db.commit();return value
+        def act(record,action,extra=None,**kwargs):
+            value=A.command(record['result']['module'],record['result']['kind'],action,str(uuid.uuid4()),name=record['name'],expected_version=record['version'],extra=extra or {},**kwargs);frappe.db.commit();return value
+        def approved(module,kind,data,reviewer='reviewer'):
+            user('admin');value=save(module,kind,{'reviewer':f['users'][reviewer]['user'],**data})
+            value=act(value,'submit');user(reviewer);value=act(value,'approve',{'reason':'【演示】独立核验当前版本'});return value
+        def attach(record):
+            from reportlab.pdfgen import canvas
+            from werkzeug.datastructures import FileStorage
+            from rehab.admin_evidence import upload
+            buffer=BytesIO();pdf=canvas.Canvas(buffer);pdf.drawString(45,760,'V11 ISOLATED QA - SYNTHETIC EVIDENCE - NOT CLINICAL / NOT A REAL DEPLOYMENT');pdf.save()
+            source=FileStorage(stream=BytesIO(buffer.getvalue()),filename=PREFIX+'evidence.pdf',content_type='application/pdf')
+            request=SimpleNamespace(files={'file':source})
+            with patch.object(frappe,'request',request):value=upload(record['result']['module'],record['name'],record['version'],str(uuid.uuid4()))
+            frappe.db.commit();return value
+        user('admin')
+        for module in ('01','02','03','06','07'):
+            assert isinstance(A.list_records(module)['rows'],list);yes('native management source '+module)
+        partial=save('02','role_profile',{})
+        reject(lambda:act(partial,'submit'),'partial role draft cannot be submitted')
+        partial=act(partial,'save',data={'role_name':PREFIX+'role-'+nonce})
+        assert partial['result']['data']['title'].startswith(PREFIX);yes('multi-step draft preserves previous fields')
+        org=save('01','organization',{'target_doctype':'Medical Department','label':PREFIX+'科室-'+nonce})
+        org=act(org,'apply_master');department=org['result']['result']['activation']['name']
+        assert frappe.db.exists('Medical Department',department);yes('organization confirmation actually creates native department')
+        reject(lambda:act(org,'apply_master'),'already-applied master cannot repeat a new activation')
+        source=frappe.get_doc('Medical Department',department)
+        amend=save('01','organization',{'target_doctype':'Medical Department','target_name':department,'label':PREFIX+'科室修订-'+nonce,'operation':'Update','expected_source_version':'stale','reason':'【演示】来源版本检查'})
+        reject(lambda:act(amend,'apply_master'),'stale native source cannot be overwritten')
+        amend=act(amend,'save',data={'expected_source_version':str(source.modified)})
+        amend=act(amend,'apply_master');assert frappe.db.get_value('Medical Department',department,'department')==PREFIX+'科室修订-'+nonce;yes('source-version checked master update preserves original identifier')
+        onboarding=save('01','onboarding',dict(email='qa_v11_identity_'+nonce+'@example.invalid',full_name='【演示】身份核验人员'))
+        onboarding=act(onboarding,'apply_master');account=onboarding['result']['result']['activation']['name']
+        assert frappe.db.get_value('User',account,'enabled');yes('onboarding confirmation creates a real unprivileged account')
+        practitioner=frappe.get_doc(dict(doctype='Healthcare Practitioner',first_name='【演示】V11身份-'+nonce,department=department));practitioner.insert();frappe.db.commit()
+        binding=save('01','identity',dict(staff=practitioner.name,user=account,evidence_reference='QA-IDENTITY-'+nonce,expected_source_version=str(practitioner.modified)))
+        binding=act(binding,'apply_master');assert frappe.db.get_value('Healthcare Practitioner',practitioner.name,'user_id')==account;yes('verified identity binds the actual native practitioner')
+        second=frappe.get_doc(dict(doctype='Healthcare Practitioner',first_name='【演示】V11冲突-'+nonce,department=department));second.insert();frappe.db.commit()
+        conflict=save('01','identity',dict(staff=second.name,user=account,evidence_reference='QA-CONFLICT-'+nonce,expected_source_version=str(second.modified)))
+        reject(lambda:act(conflict,'apply_master'),'one native account cannot bind two clinical identities')
+        conflict=act(conflict,'save',data={'user':'Guest'})
+        reject(lambda:act(conflict,'apply_master'),'guest account cannot become a clinical staff identity')
+        ordinary=f['users']['ordinary']['user']
+        baseline_roles=set(frappe.get_roles(ordinary))
+        grant=approved('02','export_permission',dict(staff=ordinary,target_doctype='Rehab Order',output_actions=['print'],purpose='【演示】原有权限保留',valid_from=str(add_to_date(now_datetime(),minutes=-1)),valid_to=str(add_to_date(now_datetime(),hours=1))))
+        user('admin');grant=act(grant,'activate');role=grant['result']['result']['activation']['role']
+        assert role in frappe.get_roles(ordinary) and baseline_roles<=set(frappe.get_roles(ordinary));yes('output grant adds only the source-owned role')
+        perms=frappe.get_all('Custom DocPerm',filters={'role':role},fields=['read','write','create','print','export','submit'])
+        assert len(perms)==1 and perms[0]['print'] and not any(perms[0][key] for key in ('read','write','create','export','submit'));yes('output permission does not grant reading or signing')
+        grant=act(grant,'revoke',{'reason':'【演示】撤销单一输出申请'});assert baseline_roles==set(frappe.get_roles(ordinary));yes('output revocation preserves pre-existing roles')
+        expiry=approved('02','export_permission',dict(staff=ordinary,target_doctype='Rehab Order',output_actions=['print'],purpose='【演示】同步到期',valid_from=str(add_to_date(now_datetime(),minutes=-1)),valid_to=str(add_to_date(now_datetime(),hours=1))))
+        user('admin');expiry=act(expiry,'activate');timed=frappe.get_doc(RECORD,expiry['name']);assert timed.title.startswith(PREFIX)
+        # Controlled isolated fixture clock boundary; no production data is used.
+        timed.valid_to=add_to_date(now_datetime(),minutes=-1);A.save_doc(timed);frappe.db.commit()
+        user('ordinary');from rehab.admin_grants import expire_current_session
+        expire_current_session();assert frappe.db.get_value(RECORD,timed.name,'status')=='Revoked' and baseline_roles==set(frappe.get_roles(ordinary));yes('existing session expires only its owned output grant')
+        user('admin')
+        reject(lambda:A.command('01','organization','save',str(uuid.uuid4()),data={'title':'bad','company':{'like':'%'}}),'filter injection rejected')
+        dictionary=approved('03','dictionary',dict(target_doctype='Therapy Type',code=PREFIX+'PT-'+nonce,label='【演示】V11治疗字典',authority='Local',duration=20),reviewer='doctor')
+        user('admin');dictionary=act(dictionary,'activate');therapy=dictionary['result']['result']['activation']['name']
+        assert frappe.db.exists('Therapy Type',therapy);yes('professionally reviewed dictionary creates a real source')
+        source=frappe.get_doc('Therapy Type',therapy)
+        change=save('03','dictionary',dict(target_doctype='Therapy Type',target_name=therapy,code=therapy,label='【演示】V11治疗字典',authority='Local',duration=25,operation='Update',reason='【演示】时长修订',expected_source_version=str(source.modified),reviewer=f['users']['doctor']['user'],impact_acknowledged=True))
+        change=act(change,'resource_impact');change=act(change,'submit');user('doctor');change=act(change,'approve',{'reason':'【演示】核对无未来占用'});user('admin');change=act(change,'activate')
+        assert frappe.db.get_value('Therapy Type',therapy,'default_duration')==25 and change['result']['result']['activation']['before']['default_duration']==20;yes('dictionary change preserves old source snapshot and verified impact')
+        check=approved('06','security_check',dict(scope='【演示】独立安全检查',responsible=f['users']['responsible']['user'],scheduled_on=today()),reviewer='security')
+        user('responsible');check=act(check,'start');check=attach(check)
+        check=act(check,'feedback',dict(reason='【演示】实际检查证据',evidence_reference='QA-SECURITY-'+nonce,report_date=today()))
+        user('security');check=act(check,'verify',dict(reason='【演示】正式报告独立核验',evidence_reference='QA-SECURITY-'+nonce));assert check['status']=='Completed';yes('security report must complete independent review before remediation')
+        issue=approved('06','security_issue',dict(scope='【演示】明确授权范围',responsible=f['users']['responsible']['user'],due_on=today(),evidence_reference='QA-SECURITY-'+nonce,check_record=check['name']),reviewer='security')
+        user('responsible');issue=act(issue,'start');issue=attach(issue);issue=act(issue,'feedback',dict(reason='【演示】责任人实际整改反馈',evidence_reference='QA-FEEDBACK-'+nonce))
+        tests=[dict(key=key,passed=(key!='expiry'),evidence='【演示】场景证据'+key) for key in ('access','output','expiry','revocation')]
+        reject(lambda:act(issue,'record_retest',dict(reason='self',evidence_reference='QA',checks=tests)),'remediation worker cannot self-close via independent retest')
+        user('security');issue=act(issue,'record_retest',dict(reason='【演示】到期场景未通过',evidence_reference='QA-RETEST-'+nonce,checks=tests))
+        assert issue['status']=='In Progress' and len(issue['result']['result']['retest_history'])==1;yes('failed security retest preserves evidence and returns remediation')
+        user('responsible');issue=act(issue,'feedback',dict(reason='【演示】再次实施反馈',evidence_reference='QA-FEEDBACK-2-'+nonce))
+        user('security');issue=act(issue,'record_retest',dict(reason='【演示】四项全部通过',evidence_reference='QA-RETEST-2-'+nonce,checks=[{**row,'passed':True} for row in tests]))
+        assert issue['status']=='Completed' and len(issue['result']['result']['retest_history'])==2;yes('independent security closure keeps failed and successful retests')
+        user('admin')
+        # The isolated deployment record is explicitly a test attestation, never
+        # a process invocation or production deployment claim.
+        now=now_datetime()
+        release=save('07','release',dict(app_version='qa-v11-synthetic-'+nonce,environment=SITE,responsible=f['users']['ops']['user'],window_start=str(add_to_date(now,hours=-1)),window_end=str(add_to_date(now,hours=1)),rollback_plan='【演示】不覆盖新增业务',business_approver=f['users']['business']['user'],it_approver=f['users']['reviewer']['user']))
+        release=act(release,'submit');user('business');release=act(release,'approve',{'reason':'【演示】业务审批'});assert release['status']=='Pending Review';yes('one approval does not approve release')
+        user('reviewer');release=act(release,'approve',{'reason':'【演示】技术审批'});assert release['status']=='Approved';yes('independent dual approval approves only the plan')
+        reject(lambda:act(release,'activate'),'plan approval cannot manufacture deployment')
+        user('ops');release=act(release,'start');execution_started=now_datetime();reject(lambda:act(release,'feedback',{'reason':'fake','evidence_reference':'fake'}),'generic feedback cannot fabricate release completion')
+        release=attach(release);yes('non-admin named operations worker uploads evidence on own execution')
+        actual=dict(reason='【演示】仅测试人工执行证据登记，无实际生产部署',evidence_reference='QA-PDF-'+nonce,execution_id='QA-EXEC-'+nonce,environment=SITE,started_at=str(execution_started),finished_at=str(now_datetime()),outcome='Succeeded',backup_reference='QA-BACKUP-'+nonce,backup_verified_at=str(add_to_date(now,minutes=-15)),deployed_version='qa-v11-synthetic-'+nonce)
+        reject(lambda:act(release,'record_execution',{**actual,'environment':'rehab.myyr.top'}),'execution outside approved environment rejected')
+        release=act(release,'record_execution',actual);assert release['status']=='Pending Verification';yes('actual execution evidence remains pending independent verification')
+        verification=dict(reason='【演示】隔离复核',evidence_reference='QA-PDF-'+nonce,checks=[dict(key=key,passed=True,evidence='【演示】核对'+key) for key in ('version','login','business','evidence','new_business')])
+        reject(lambda:act(release,'verify_execution',verification),'executor cannot independently verify own release')
+        user('business');release=act(release,'verify_execution',verification);assert release['status']=='Completed';yes('independent verification closes evidenced execution')
+        from rehab.admin_evidence import download
+        file=release['result']['result']['attachments'][0]['name'];download(release['name'],file);assert frappe.local.response.filecontent.startswith(b'%PDF-');yes('evidence download rechecks actual source and bytes')
+        user('ordinary');reject(lambda:download(release['name'],file),'unrelated clinical user cannot download administrative evidence')
+        user('admin');assert len(A.list_records('07',mode='events',search=release['name'])['rows'])>=6;yes('release approval, execution and verification history persists')
+        restore=approved('07','restore_drill',dict(isolated_target=SITE,backup_reference='QA-RESTORE-BACKUP-'+nonce,scope='【演示】数据库关系附件及签署证据',responsible=f['users']['ops']['user']))
+        user('ops');restore=act(restore,'start');restore_started=now_datetime();restore=attach(restore)
+        restore=act(restore,'record_execution',dict(reason='【演示】人工登记隔离恢复证据，无实际数据库恢复',evidence_reference='QA-RESTORE-'+nonce,execution_id='QA-RESTORE-EXEC-'+nonce,environment=SITE,started_at=str(restore_started),finished_at=str(now_datetime()),outcome='Succeeded',isolated_confirmed=True))
+        user('business');restore=act(restore,'verify_restore',dict(reason='【演示】分别核对四类完整性',evidence_reference='QA-RESTORE-VERIFY-'+nonce,checks=[dict(key=key,passed=True,evidence='【演示】完整性证据'+key) for key in ('database','relationships','attachments','signatures')]))
+        assert restore['status']=='Completed';yes('isolated allowed-target restore needs independent four-part completeness verification')
+        f.update(latest_run=nonce,organization=org['name'],dictionary=dictionary['name'],dictionary_change=change['name'],release=release['name'],restore=restore['name'],output_grant=grant['name'],expired_output=expiry['name'],security_check=check['name'],security_issue=issue['name'],identity=binding['name'])
+        fixture_path.write_text(json.dumps(f,ensure_ascii=False));fixture_path.chmod(0o600)
+        (O/'admin-v11-qa-results.json').write_text(json.dumps(dict(passed=len(checks),failed=0,checks=checks),ensure_ascii=False,indent=2))
+        print('ADMIN_V11_RESULT '+str(len(checks))+' passed 0 failed',flush=True)
+    finally:frappe.db.rollback();frappe.destroy()
+
+if __name__=='__main__':main()

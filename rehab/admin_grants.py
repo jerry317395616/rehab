@@ -8,7 +8,7 @@ ALLOWS={'Company','Medical Department','Patient'}
 FIELDS=('user','allow','for_value','applicable_for','apply_to_all_doctypes')
 
 def rows(user):
-    result=frappe.get_all(RECORD,filters={'kind':['in',['temporary_access','cover_access']],'assigned_to':user,'status':'Active'},fields=['name','status','valid_from','valid_to','result_json'],limit_page_length=201)
+    result=frappe.get_all(RECORD,filters={'kind':['in',['temporary_access','cover_access','export_permission']],'assigned_to':user,'status':'Active'},fields=['name','kind','status','valid_from','valid_to','result_json'],limit_page_length=201)
     if len(result)>200:frappe.throw('临时授权记录超过核对上限，请联系权限管理人员归并核验。',frappe.PermissionError)
     return result
 
@@ -61,6 +61,9 @@ def activate(record,data,user):
     return dict(user=user,grants=granted,role_assignment=False,clinical_signing_granted=False,notice='已按现有原生范围核对；仅在已有范围限制时新增所列业务范围，不收窄原有权限。临床角色、敏感字段、输出权限和本人任务接收仍独立核验。')
 
 def revoke(record):
+    if record.kind=='export_permission':
+        from rehab.admin_v11_commands import revoke_output
+        return revoke_output(record)
     user=record.assigned_to
     if not user:return
     activation=json.loads(record.result_json or '{}').get('activation') or {}
