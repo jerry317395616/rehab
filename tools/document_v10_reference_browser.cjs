@@ -181,11 +181,11 @@ async function referenceScreenshots(records) {
     if (reference === '523') {
       assert.equal(await page.getByLabel('具体活动', { exact: true }).isVisible(), false, 'Normal consent view keeps the reference verification table');
       const before = uiCommands;
-      await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+      await page.getByRole('button', { name: '预览并签署', exact: true }).click();
       await page.getByLabel('具体活动', { exact: true }).waitFor({ state: 'visible' });
       await page.locator('.ant-form-item-explain-error').first().waitFor({ state: 'visible' });
       assert(await page.locator('.ant-form-item-explain-error').count() > 0, 'Incomplete consent reveals actionable field errors');
-      assert.equal(uiCommands, before, 'Incomplete source cannot issue a save command');
+      assert.equal(uiCommands, before, 'Incomplete consent cannot issue a save-and-sign command');
       pass('consent missing source reveals editable controls and field errors without creating a record');
     }
     if (reference === '522') {
