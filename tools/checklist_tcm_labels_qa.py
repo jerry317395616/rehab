@@ -7,11 +7,9 @@ from uuid import uuid4
 import frappe
 from frappe.utils import add_days, getdate, now_datetime, nowdate
 
-from rehab import admin_project_api as projects, care_api, care_catalog, course_api, eligibility
-from rehab import scheduling_api, treatment_v9_execution, treatment_v9_records, workflow
-from rehab.course_rules import default_nodes
+from rehab import admin_project_api as projects, care_catalog
+from rehab import scheduling_api, treatment_v9_execution, workflow
 from rehab.project_tcm import visible_categories
-from rehab.state import authorization_error
 
 
 SITE = "test_rehab_adminv11_20261106"
@@ -108,13 +106,18 @@ def appointments(rows):
     day = getdate(add_days(nowdate(), 1))
     room = insert("Rehab Resource", resource_name=LABEL + "隔离排程场地", resource_type="Room",
                   company=COMPANY, department=demo.clinical_department, enabled=1)
-    if not frappe.db.exists("User", THERAPIST):
-        insert("User", email=THERAPIST, first_name=LABEL + "治疗师", user_type="System User",
-               send_welcome_email=0, roles=[{"role": "Rehab Therapist"}, {"role": "Healthcare User"}])
+    patients = [insert("Patient", first_name=f"{LABEL} 患者 {index}", status="Active",
+                       sex=frappe.db.get_value("Patient", demo.patient, "sex")).name for index in range(1, 6)]
+    therapists = (THERAPIST, THERAPIST.replace("-therapist@", "-therapist-b@"))
+    for index, therapist in enumerate(therapists, 1):
+        if not frappe.db.exists("User", therapist):
+            insert("User", email=therapist, first_name=f"{LABEL}治疗师 {index}", user_type="System User",
+                   send_welcome_email=0, roles=[{"role": "Rehab Therapist"}])
     for index, row in enumerate(rows):
-        start = datetime.combine(day, time(7)) + timedelta(minutes=index * 15)
+        start = datetime.combine(day, time(7)) + timedelta(minutes=index * 16)
         end = start + timedelta(minutes=15)
-        insert("Rehab Staff Shift", therapist=THERAPIST, company=COMPANY, department=demo.clinical_department,
+        therapist = therapists[index // 25]
+        insert("Rehab Staff Shift", therapist=therapist, company=COMPANY, department=demo.clinical_department,
                therapy_type=row["project"], starts_at=start, ends_at=end, enabled=1,
                credential_reference=LABEL + "隔离演练排班")
         prescription = dict(schema="rehab-prescription-v1", duration_min=10, duration_max=20,
@@ -123,21 +126,28 @@ def appointments(rows):
             risk=dict(disposition="Clear", assessed_at=str(now_datetime()),
                       checks=[dict(key="qa_tcm_label", label=LABEL, result="Clear", finding="")],
                       precautions=LABEL + "仅排程演示"))
-        order = insert("Rehab Order", patient=demo.patient, company=COMPANY,
+        order = insert("Rehab Order", patient=patients[index // 10], company=COMPANY,
                        clinical_department=demo.clinical_department, clinical_reviewer=REVIEWER,
                        care_setting="Outpatient", therapy_type=row["project"], start_date=day, end_date=day,
                        sessions_planned=1, frequency=LABEL + "单次", clinical_notes=LABEL,
                        prescription_json=json.dumps(prescription, ensure_ascii=False))
         workflow.submit_order(order.name)
-        task = scheduling_api.schedule(order.name, THERAPIST, str(start), str(end), room.name,
+        task = scheduling_api.schedule(order.name, therapist, str(start), str(end), room.name,
                                        risk_acknowledged=1, request_id=uuid4().hex)["task"]
         assert task["status"] == "Scheduled" and not frappe.db.get_value(order.doctype, order.name, "signature_verified")
         row["task"] = task["name"]
-    for row in rows:
-        found = treatment_v9_execution.queue(dict(date=str(day), scope="visible", view="visible", therapy_type=row["project"]), 1)
-        assert found["total"] == 1 and found["rows"][0]["name"] == row["task"]
-        assert found["rows"][0]["tcm"]["category"] == row["category"]
+    switch(THERAPIST)
+    criteria = dict(date=str(day), scope="mine", view="mine")
+    found = treatment_v9_execution.queue(criteria, 1)
+    second_page = treatment_v9_execution.queue(criteria, 2)
+    tasks = {row["name"]: row for row in found["rows"] + second_page["rows"]}
+    assert found["total"] == 25 and len(tasks) == 25
+    for row in rows[:25]:
+        assert tasks[row["task"]]["tcm"]["category"] == row["category"]
         assert any(p["value"] == row["project"] and " · " in p["label"] for p in found["projects"])
+    selected = treatment_v9_execution.queue(dict(criteria, therapy_type=rows[0]["project"]), 1)
+    assert selected["total"] == 1 and selected["rows"][0]["name"] == rows[0]["task"]
+    switch("Administrator")
     return str(day)
 
 
