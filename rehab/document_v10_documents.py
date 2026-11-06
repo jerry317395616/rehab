@@ -8,6 +8,7 @@ from rehab.document_v10_sources import read_source,source_options,effective_sour
 from rehab.assessment_rules import digest
 from rehab.patient_portal_rules import canonical
 from rehab.protocol_api import version
+from rehab.document_v10_document_rules import document_category,document_type_matches
 
 ACTIONS={'document_save','document_submit','document_freeze','document_access_request'}
 DOCUMENT_KINDS={'Communication','Consent','DocumentIndex','DocumentRevision'}
@@ -24,7 +25,7 @@ def unavailable_index(name):
     if doc.kind!='DocumentIndex':S.deny()
     S.context(doc.patient,doc.encounter_key,doc.patient_episode)
     if digest(S.value(doc))!=doc.content_digest:frappe.throw('存储正文摘要校验失败。')
-    row=S.public(doc,detail=False)
+    row=S.public(doc,detail=False);row['type']=S.value(doc).get('type')
     row.update(content={},sections=[],source={},chain=[],versions=[],events=[],fresh=False,unavailable=True,status='Unavailable',
         signature_status='Unavailable',archive_status='Unavailable',message='原始来源不可用，正文、签署与输出已停用；请联系原业务核对就诊关联。',
         permissions={k:False for k in ('edit','submit','sign','patient_capture','proxy_capture','revise','archive','export')},provider=dict(ca='Not Configured',archive='Not Configured'))
@@ -60,7 +61,7 @@ def _queue(filters,page,page_size=20):
     if filters.get('patient') and filters.get('encounter') and filters['encounter']!='current':sources=source_options(filters['patient'],filters['encounter'],filters.get('patient_episode',''))
     else:
         sources=[]
-        for dt in ('Rehab Assessment Task','Rehab Treatment Task','Rehab Clinical Workspace','Rehab Consent Case','Rehab Care Course'):
+        for dt in ('Rehab Assessment Task','Rehab Treatment Task','Rehab Clinical Workspace','Rehab Consent Case'):
             criteria={}
             for key in ('patient','company'):
                 if filters.get(key):criteria[key]=filters[key]
@@ -71,7 +72,7 @@ def _queue(filters,page,page_size=20):
             for name in names:
                 item=quiet(lambda:read_source(dt,name))
                 if item:sources.append(item)
-    rows.extend(source_row(source) for source in sources if source['doctype']!=S.RECORD and (source['doctype'],source['name']) not in indexed)
+    rows.extend(source_row(source) for source in sources if document_category(source['type']) and source['doctype']!=S.RECORD and (source['doctype'],source['name']) not in indexed)
     from rehab.document_v10_signing import progress
     for row in rows:
         if row['kind']!='Source' and not row.get('unavailable'):
@@ -79,12 +80,12 @@ def _queue(filters,page,page_size=20):
             row['source_url']='/07/01?record='+quote(row['name'])
             display_state(row)
     def matched(row):
+        if not document_type_matches(row.get('type') or row.get('content',{}).get('type') or row['kind'],filters.get('type','')):return False
         if filters.get('starts_on') or filters.get('date'):
             day=str(row.get('modified',''))[:10]
             if not (filters.get('starts_on') or filters['date'])<=day<=(filters.get('ends_on') or filters.get('date') or nowdate()):return False
         requested_status='Complete' if filters.get('status')=='Signed' else filters.get('status')
         if requested_status and requested_status not in (row['status'],row.get('signature_status'),row.get('archive_status')):return False
-        if filters.get('type') and filters['type']!=row.get('type'):return False
         if filters.get('encounter') and filters['encounter']!='current' and filters['encounter']!=row.get('encounter_key'):return False
         if filters.get('patient_episode') and filters['patient_episode']!=row.get('patient_episode'):return False
         term=str(filters.get('search','')).casefold()
@@ -96,8 +97,8 @@ def _queue(filters,page,page_size=20):
 def detail(name,episode=''):
     if '|' in name:
         dt,key=name.split('|',1);source=read_source(dt,key,episode=episode);row=source_row(source)
-        return dict(row,content={},sections=source['sections'],source=dict(doctype=dt,name=key,url=source['source_url'],digest=source['digest'],modified=source['modified']),chain=[],versions=[],events=[],fresh=True,
-            required_signers=source['required_signers'],patient_required=source['patient_required'],permissions=dict(edit=False,submit=source['ready'] and S.can_write(),sign=False,patient_capture=False,proxy_capture=False,revise=False,archive=False,export=False),provider=dict(ca='Not Configured',archive='Not Configured'))
+        return dict(row,content={},sections=source['sections'],display_sections=source.get('display_sections'),source=dict(doctype=dt,name=key,url=source['source_url'],digest=source['digest'],modified=source['modified']),chain=[],versions=[],events=[],fresh=True,
+            required_signers=source['required_signers'],patient_required=source['patient_required'],permissions=dict(edit=False,submit=bool(document_category(source['type'])) and source['ready'] and S.can_write(),sign=False,patient_capture=False,proxy_capture=False,revise=False,archive=False,export=False),provider=dict(ca='Not Configured',archive='Not Configured'))
     try:doc=S.read(name)
     except SourceUnavailableError:return unavailable_index(name)
     if doc.kind not in DOCUMENT_KINDS:S.deny('请选择正文文书。')
@@ -110,6 +111,9 @@ def detail(name,episode=''):
         try:current(doc)
         except (frappe.PermissionError,frappe.ValidationError) as exc:fresh=False;invalid=str(exc);frappe.clear_messages()
     result=S.public(doc);result.update(progress(doc));result.update(sections=source['sections'],source=source_value,fresh=fresh,events=S.history(doc))
+    if body.get('type')=='CareCourse':
+        from rehab.document_v10_quality import course_display_sections
+        result['display_sections']=course_display_sections(result['sections'])
     display_state(result)
     if not fresh:
         result['message']=invalid or '原始正文已变化，请核对原业务后生成新版本。'
@@ -120,7 +124,7 @@ def detail(name,episode=''):
     return result
 
 def preview(action,data):
-    if action=='sources':return dict(rows=source_options(data['patient'],data['encounter'],data.get('episode','')))
+    if action=='sources':return dict(rows=[dict(row,**({'document':row['name']} if row['doctype']==S.RECORD else {})) for row in source_options(data['patient'],data['encounter'],data.get('episode','')) if document_category(row['type'])])
     if action in ('document','source','validate'):return detail(data['name']) if data.get('name') else read_source(data['source']['doctype'],data['source']['name'],data.get('patient',''),data.get('encounter',''),data.get('episode',''))
     if action=='templates':
         from rehab.consent_api import template,template_result
@@ -172,6 +176,7 @@ def command(action,data,request):
         return dict(name=doc.name,status='Pending',message='申请已受理；获批并由授权管理配置指定记录与期限前，受限正文及附件仍不可调阅。'),S.refs_for(doc),{}
     if action=='document_freeze':
         source=read_source(data['source']['doctype'],data['source']['name'],episode=data.get('episode',''),ready=True)
+        if not document_category(source['type']):frappe.throw('该记录是诊疗活动或质控来源，请回到对应业务入口；不能另建独立文书索引。')
         if source['doctype']==S.RECORD:frappe.throw('本模块文书须从本人草稿提交，不能再次复制为来源索引。')
         if source['digest']!=data['expected_digest']:frappe.throw('原始文书内容已变化，请重新预览。',frappe.TimestampMismatchError)
         anchor=dict(doctype=source['doctype'],name=source['name'])

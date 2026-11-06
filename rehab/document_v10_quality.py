@@ -47,6 +47,12 @@ def source(ref, patient='', encounter=''):
     from rehab.document_v10_sources import read_source
     return read_source(ref['doctype'],ref['name'],patient=patient,encounter=encounter)
 
+def course_display_sections(sections):
+    from rehab.document_v10_document_rules import staff_display_rows
+    users={row.get('assigned_to') for section in sections for row in section.get('rows',[]) if row.get('assigned_to')}
+    names={user:frappe.db.get_value('User',user,'full_name') or '姓名未登记' for user in users}
+    return [dict(section,rows=staff_display_rows(section['rows'],names)) if 'rows' in section else dict(section) for section in sections]
+
 def course_source(name,patient='',encounter=''):
     from urllib.parse import quote
     from rehab import course_api as C,scheduling_api
@@ -57,8 +63,9 @@ def course_source(name,patient='',encounter=''):
     due=[n for n in state['nodes'] if doc.status in ('Active','Completed') and (completed>=n['session_number'] if n['stage']=='Final' else completed>=n['session_number']-1)]
     missing=[dict(node_key=n['node_key'],node_label=n['node_label'],assigned_to=n['assigned_to'],assigned_role=n['assigned_role'],stage=n['stage'],session_number=n['session_number']) for n in due if not state['node_states'][n['node_key']]['complete']]
     facts=dict(nodes=state['nodes'],progress=state['progress'],evaluations=state['evaluations'],missing_nodes=missing,status=doc.status)
+    sections=[dict(title='批准节点与执行进度',text='',rows=S.plain(state['nodes'])),dict(title='缺失必需节点',text='',rows=missing)]
     author=doc.created_by or doc.owner
-    return dict(doctype=C.COURSE,name=doc.name,type='CareCourse',author=author,author_name=frappe.db.get_value('User',author,'full_name') or '姓名未登记',title='中医疗效节点 '+doc.name,patient=doc.patient,patient_name=S.V.P.patient_doc(doc.patient).patient_name,company=doc.company,encounter_key=key,patient_episode='',status=doc.status,modified=str(doc.modified),digest=digest(S.plain(facts)),sections=[dict(title='批准节点与执行进度',text='',rows=S.plain(state['nodes'])),dict(title='缺失必需节点',text='',rows=missing)],source_url='/desk/rehab-courses?order='+quote(order.name),ready=not missing and doc.status in ('Active','Completed'),required_signers=[],patient_required=False,facts=S.plain(facts))
+    return dict(doctype=C.COURSE,name=doc.name,type='CareCourse',author=author,author_name=frappe.db.get_value('User',author,'full_name') or '姓名未登记',title='中医疗效节点 '+doc.name,patient=doc.patient,patient_name=S.V.P.patient_doc(doc.patient).patient_name,company=doc.company,encounter_key=key,patient_episode='',status=doc.status,modified=str(doc.modified),digest=digest(S.plain(facts)),sections=sections,display_sections=course_display_sections(sections),source_url='/desk/rehab-courses?order='+quote(order.name),ready=not missing and doc.status in ('Active','Completed'),required_signers=[],patient_required=False,facts=S.plain(facts))
 
 def safe_source(ref):
     messages=list(getattr(frappe.local,'message_log',[]) or [])

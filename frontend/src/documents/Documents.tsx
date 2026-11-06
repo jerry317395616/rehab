@@ -10,7 +10,7 @@ import {
   DocumentPaper,
   DocumentSources,
   docType,
-  docTypes,
+  documentTabs,
   EvidenceHistory,
 } from './DocumentParts';
 import {
@@ -345,10 +345,7 @@ export function Documents(ctx: ClinicalContext) {
               setType(value);
               setPage(1);
             }}
-            items={[
-              { key: '', label: '全部文书' },
-              ...docTypes.map((r) => ({ key: r.value, label: r.label })),
-            ]}
+            items={documentTabs}
           />
           <QueryBar
             value={search}

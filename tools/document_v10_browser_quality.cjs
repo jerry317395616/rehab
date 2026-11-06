@@ -11,6 +11,7 @@ const f=JSON.parse(fs.readFileSync(OLD+'/v9-treatment-fixture.json','utf8'));
 const prior=JSON.parse(fs.readFileSync(O+'/v10-quality-results.json','utf8'));
 assert(prior.failures.length===0 && prior.created.rule && f.prefix.startsWith('QA-V9-TREATMENT-'));
 const out=O+'/v10-ui-quality';fs.mkdirSync(out,{recursive:true,mode:0o700});
+if(fs.existsSync(out+'/results.json'))fs.copyFileSync(out+'/results.json',out+'/results-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json');
 const report={checked:[],errors:[],failures:[],screenshots:[],created:{}};
 let step='start',browser,page,context;
 // Quality scope is the actual visit; these fixtures include sources without an episode link.
@@ -19,7 +20,7 @@ const args=r=>{try{return r.request().postDataJSON()||{};}catch{return {};}};
 const pass=s=>{report.checked.push(s);console.log('PASS',s);};
 const shot=async(label,fullPage=false)=>{await page.screenshot({path:path.join(out,label+'.png'),animations:'disabled',fullPage});report.screenshots.push(label+'.png');};
 const cardShot=async(label,title)=>{await page.locator('.ant-card').filter({has:page.getByText(title,{exact:true})}).last().screenshot({path:path.join(out,label+'.png'),animations:'disabled'});report.screenshots.push(label+'.png');};
-const login=async(role)=>{assert.equal((await page.request.post(base+'/api/method/login',{form:{usr:f.users[role].user,pwd:f.users[role].password}})).status(),200);};
+const login=async(role)=>{await context.clearCookies();assert.equal((await page.request.post(base+'/api/method/login',{form:{usr:f.users[role].user,pwd:f.users[role].password}})).status(),200);const who=await page.request.get(base+'/api/method/frappe.auth.get_logged_user');assert.equal(who.status(),200);assert((await who.json()).message===f.users[role].user,'Actual authenticated browser actor matches requested fixture role');};
 const rpc=async(method,data={})=>{
  const r=await page.evaluate(async({method,data})=>{const r=await fetch('/api/method/rehab.document_v10_api.'+method,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':document.querySelector('meta[name="frappe-csrf-token"]')?.content||''},body:JSON.stringify(data)});return {status:r.status,body:await r.json()};},{method,data});
  assert.equal(r.status,200,'RPC '+method);assert(!r.body.exc,'RPC '+method);return r.body.message;
@@ -51,6 +52,10 @@ async function main(){
  page.on('pageerror',e=>report.errors.push(e.stack||e.message));page.on('response',r=>{if(r.status()>=500||r.status()===403||r.status()>=400&&r.url().includes('/assets/rehab/frontend/'))report.failures.push({status:r.status(),path:new URL(r.url()).pathname});});
  await login('receiver');
  for(const width of [1920,1440,390]){await page.setViewportSize({width,height:width===390?844:1080});for(const menu of ['03','04','05']){await go(menu);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false,'Page overflow '+menu+' '+width);await shot(menu+'-list-'+width);pass(menu+' real queue layout '+width);}}
+ if(process.env.QA_LAYOUT_ONLY==='1'){
+  if(process.env.QA_EVIDENCE_ISSUE){for(const width of [1920,390]){await page.setViewportSize({width,height:width===390?844:1080});await go('04',process.env.QA_EVIDENCE_ISSUE);await page.getByRole('button',{name:'独立复核',exact:true}).click();const card=page.locator('.ant-card').filter({has:page.getByText('源记录与提交证据对照',{exact:true})}).last();await card.getByText('当前版本',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);if(width===1920){assert.equal(await card.locator('.ant-table-content').evaluate(el=>el.scrollWidth>el.clientWidth+2),false,'All comparison columns fit desktop card');}await cardShot('04-evidence-comparison-final-'+width,'源记录与提交证据对照');pass('actual pending-review evidence comparison readable '+width);}}
+  assert.deepEqual(report.errors,[]);assert.deepEqual(report.failures,[]);pass('read-only final-build layout checks have no browser errors');return;
+ }
  await page.setViewportSize({width:1920,height:1080});
  for(const [menu,name,label] of [['03',prior.created.hit,'03-original-evidence'],['04',prior.created.issue,'04-existing-responsibility'],['05',prior.created.report,'05-fixed-report']]){await go(menu,name);await shot(label);}
  await go('04',prior.created.issue);await page.getByRole('button',{name:'闭环历史',exact:true}).click();await shot('04-closed-history');await page.getByRole('button',{name:'返回问题',exact:true}).click();

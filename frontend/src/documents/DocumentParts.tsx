@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import { fieldNames, text } from '../patient/shared';
 import type { Row } from '../services/types';
-import { Button, CompactTable, State, stamp } from './shared';
+import { Button, CompactTable, State, stamp, t } from './shared';
 import './documents.css';
 
 export const docTypes = [
@@ -12,12 +12,19 @@ export const docTypes = [
   { value: 'Consent', label: '知情同意书' },
   { value: 'Communication', label: '沟通记录' },
   { value: 'Summary', label: '康复小结' },
-  { value: 'AssessmentRevision', label: '评估修订报告' },
-  { value: 'CareCourse', label: '中医疗程记录' },
-  { value: 'Order', label: '康复医嘱' },
+];
+export const documentTabs = [
+  { key: '', label: '全部文书' },
+  { key: 'Assessment', label: '评估报告' },
+  { key: 'Execution', label: '治疗记录' },
+  { key: 'Consent', label: '知情同意' },
+  { key: 'CommunicationSummary', label: '沟通与小结' },
 ];
 export const docType = (value: string) =>
-  docTypes.find((r) => r.value === value)?.label || value || '临床文书';
+  docTypes.find((r) => r.value === value)?.label ||
+  ({ AssessmentRevision: '评估修订报告', CareCourse: '中医疗程记录', Order: '康复医嘱' } as Row)[value] ||
+  value ||
+  '临床文书';
 export function DocumentIdentity({ record }: { record: Row }) {
   return (
     <Card size="small" className="document-identity">
@@ -40,8 +47,8 @@ export function DocumentIdentity({ record }: { record: Row }) {
         </div>
         <Space wrap>
           <State value={record.status} />
-          <Tag>签署：{record.signature_status || '待核对'}</Tag>
-          <Tag>归档：{record.archive_status || '未归档'}</Tag>
+          <Tag>签署：{record.signature_status ? t(record.signature_status) : '待核对'}</Tag>
+          <Tag>归档：{t(record.archive_status || 'Not Archived')}</Tag>
         </Space>
       </Space>
     </Card>
@@ -96,6 +103,10 @@ export const documentFieldLabel = (key: string) =>
       maximum_score: '最高分',
       doctype: '业务类型',
       actor_name: '实际人员',
+      assigned_to_name: '节点执行人',
+      assigned_role: '责任岗位',
+      node_label: '节点名称',
+      node_key: '节点编号',
       actual_start: '实际开始',
       actual_end: '实际结束',
       treatment_task: '治疗任务',
@@ -123,6 +134,7 @@ export const documentSectionText = (section?: Row): string => {
 export function DocumentPaper({ record }: { record: Row }) {
   const content = record.body || record.content || {};
   const sections: Row[] =
+    record.display_sections ||
     record.sections ||
     (typeof content === 'string'
       ? [{ title: '文书内容', text: content }]
