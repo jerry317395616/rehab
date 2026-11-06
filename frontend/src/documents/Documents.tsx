@@ -727,7 +727,9 @@ export function Documents(ctx: ClinicalContext) {
           items={[
             {
               label: '当前版本',
-              value: `${current?.document_name || current?.name || ''} ${current?.revision ? `V${current.revision}` : ''}`,
+              value: current?.name?.includes('|')
+                ? `${current.source_name || '来源记录'} · 原始来源${current.source_revision ? ` V${current.source_revision}` : ''}`
+                : `${current?.document_name || current?.name || ''} ${current?.revision ? `V${current.revision}` : ''}`,
             },
             { label: '编辑范围', value: '仅本人授权题项和审核内容' },
             { label: '已签内容', value: '只读；更正须新版本修订' },
