@@ -314,6 +314,7 @@ export function Treatment(ctx: Context) {
           aria-label="筛选治疗项目"
           placeholder="筛选治疗项目"
           allowClear
+          popupMatchSelectWidth={440}
           showSearch={{ optionFilterProp: 'label' }}
           value={project}
           options={list.data?.projects || []}

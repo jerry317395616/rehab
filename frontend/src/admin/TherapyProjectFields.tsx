@@ -253,11 +253,12 @@ export default function TherapyProjectFields({
           <Select
             mode="multiple"
             allowClear
+            popupMatchSelectWidth={440}
             showSearch={{ optionFilterProp: 'label' }}
             placeholder="选择机构及中医分类"
             options={references?.tcm_categories?.map(({ value, label, company, disabled }) => ({
               value,
-              label: `${company} · ${label}${disabled ? '（停用）' : ''}`,
+              label: `${label}${disabled ? '（停用）' : ''} · ${company}`,
               disabled,
             }))}
           />
