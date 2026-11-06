@@ -94,8 +94,15 @@ def readonly_group(row):
 def signature(row):
     # add_permission mirrors the original DocPerm matrix into Custom DocPerm on
     # its first extension. Such copies preserve, rather than add, old privileges.
-    return {key:(int(row.get(key) or 0) if key in FLAGS|{'permlevel','if_owner'} else row.get(key))
-        for key in sorted(set(row)-AUDIT)}
+    # DocPerm is a child table; Custom DocPerm is a standalone document. Native
+    # copy_perms clears child-parent bookkeeping and adds empty social metadata.
+    # Compare every business permission, not those storage-only columns. Preserve
+    # nonempty unknown fields so future authorization flags still fail closed.
+    storage=AUDIT|{'parentfield','parenttype','_assign','_comments','_liked_by','_user_tags'}
+    numeric=FLAGS|{'permlevel','if_owner','is_app_disabled','docstatus'}
+    result={key:int(row.get(key) or 0) for key in sorted(numeric)}
+    result.update({key:row[key] for key in sorted(set(row)-storage-numeric) if row[key] is not None})
+    return result
 
 
 def validate_permissions(before,after):
@@ -126,11 +133,12 @@ def validate_permissions(before,after):
     return changes
 
 
-def validate_roles(before):
+def validate_roles(before,require_new=True):
     old={row['name']:row for row in before['roles']};current={row['name']:row for row in role_rows()}
     assert set(old)<=set(current) and all(current[name]==row for name,row in old.items()),'Existing hospital role metadata changed'
     assert set(current)-set(old)<=NEW_ROLES,'Unexpected role created'
     for role in NEW_ROLES:
+        if not require_new and role not in current:continue
         assert role in current and current[role].get('desk_access') and not current[role].get('disabled')
         assert not frappe.db.exists('DocPerm',{'role':role}) and not frappe.db.exists('Custom DocPerm',{'role':role}), 'Marker role must carry no generic document permissions'
     return sorted(set(current)-set(old))
@@ -172,7 +180,9 @@ def restore_permissions(before):
     for name,row in expected.items():
         if row!=actual[name]:frappe.db.sql('UPDATE `tabCustom DocPerm` SET '+assignments+' WHERE name=%s',tuple(row[column] for column in mutable)+(name,))
     assert permission_rows()==before['permission_rows'],'Exact permission baseline was not restored'
-    added=validate_roles(before)
+    # A failed transaction may already have rolled back the two new marker
+    # roles. Recovery must require exact old roles, not require absent new ones.
+    added=validate_roles(before,require_new=False)
     for role in added:
         assert not frappe.db.exists('Has Role',{'role':role}) and not frappe.db.exists('User Permission',{'allow':'Role','for_value':role}), 'New role has business references; retain current source and use frontend fallback'
         frappe.delete_doc('Role',role,ignore_permissions=True)
