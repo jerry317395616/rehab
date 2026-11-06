@@ -453,7 +453,7 @@ function Workspace() {
       (tableMode && researcher && state === '01' && action.target === '05-06-05' && !currentScope.subject) ||
       (requiresConfirmation && canConfirm && checkedByActor !== true) ||
       (plan.command === 'tcm_evaluate' && (!tcmNode || !options.roles?.includes('Rehab Physician'))) ||
-      (plan.command === 'tcm_save' && tcmSubmitted) ||
+      (['tcm_save', 'tcm_points'].includes(plan.command || '') && tcmSubmitted) ||
       (formKey === '0110' && action.target === '07-02' && report?.status !== 'Ready') ||
       Boolean(plan.record && !find(plan.record));
     return <Button key={action.label} type={index === 0 ? 'primary' : 'default'} disabled={disabled} onClick={() => void invoke(action)}>{action.label}</Button>;

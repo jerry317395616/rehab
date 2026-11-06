@@ -61,6 +61,7 @@ export function PointPicker({ task, ear, form, onChange }: {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const selected = (Form.useWatch('point_choices', { form, preserve: true }) || []) as string[];
+  const submitted = task.tcm?.record?.status === 'Submitted';
   useEffect(() => setSection(ear ? 'Ear' : 'Body'), [ear]);
   useEffect(() => {
     if (!task.task) return;
@@ -105,6 +106,7 @@ export function PointPicker({ task, ear, form, onChange }: {
         rowSelection={{
           selectedRowKeys: selected,
           preserveSelectedRowKeys: true,
+          getCheckboxProps: () => ({ disabled: submitted }),
           onChange: (keys) => { form.setFieldValue('point_choices', keys); onChange(); },
         }}
         tableAlertRender={false}
