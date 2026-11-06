@@ -6,7 +6,8 @@ export function objectRoute(pathname: string, search: string) {
   const query = new URLSearchParams(search);
   query.delete('tab');
   query.sort();
-  return `${pathname}?${query}`;
+  const routePath = pathname.replace(/^\/rehab(?=\/|$)/, '') || '/';
+  return `${routePath}?${query}`;
 }
 
 export function nativeDefaults(source: string, native: Row, datasets: Row): Row {
@@ -74,6 +75,7 @@ export function nativeDefaults(source: string, native: Row, datasets: Row): Row 
     roles: {
       copy_from: native.name,
       role_name: '',
+      role_code: '',
       operation: 'Create',
       matrix: (datasets.matrix || []).map((row: Row) => ({
         ...row,

@@ -33,7 +33,7 @@ def load_commands():
 
 class DraftValidationTests(unittest.TestCase):
     def test_free_text_cannot_publish_fake_scope_or_masking(self):
-        data=dict(title='岗位',role_name='岗位',scope='业务用途说明',scope_mode='existing_native',matrix=[dict(doctype='Rehab Order',read=True,if_owner=True)])
+        data=dict(title='岗位',role_name='岗位',role_code='QA_ROLE',scope='业务用途说明',scope_mode='existing_native',matrix=[dict(doctype='Rehab Order',read=True,if_owner=True)])
         validate_payload('role_profile',data)
         for key in ('grant_scope','team','cross_department','sensitive_fields','field_scope','output_scope','print_scope'):
             with self.subTest(key=key):
@@ -152,6 +152,17 @@ class ExecutionEvidenceTests(unittest.TestCase):
         self.doc.kind='security_issue'
         checks=[dict(key='invented-'+str(n),passed=True,evidence='not the required scenario') for n in range(4)]
         with self.assertRaises(ValueError):self.C.validate_action(self.doc,'verify',{},dict(checks=checks),self.actor)
+
+    def test_staff_change_cannot_apply_early_or_before_real_handoff_clears(self):
+        self.actor['admin']=True
+        source=SimpleNamespace(name='HP-1',modified='v1');account=SimpleNamespace(modified='u1')
+        self.doc.result_json=json.dumps(dict(staff_handoff=dict(staff='HP-1'),staff_change_impact=dict(source_name='HP-1',source_version='v1',user_version='u1')))
+        data=dict(staff='HP-1',valid_from='2026-11-06 13:00:00')
+        with self.assertRaises(ValueError):self.C.assert_staff_change_ready(self.doc,data,self.actor)
+        data['valid_from']='2026-11-06 11:00:00';self.doc.company='Company'
+        with patch.object(self.C,'staff_change_source',return_value=(source,account)):
+            for state in (dict(other_scope_pending=True,has_unsettled=True),dict(other_scope_pending=False,has_unsettled=True)):
+                with patch.object(self.C,'staff_change_impact',return_value=state),self.assertRaises(ValueError):self.C.assert_staff_change_ready(self.doc,data,self.actor)
 
 
 if __name__=='__main__':unittest.main()

@@ -31,6 +31,7 @@ import StructuredField from '../components/StructuredField';
 import { api } from '../services/api';
 import type { Field, Row } from '../services/types';
 import { common, forms, kindNames, statusNames } from '../spec/forms';
+import { InspectionPlan } from './OperationsFields';
 import { DictionaryImportRows, MappingSamples, MigrationSourceRows } from './SampleEditors';
 import ScreeningSamples from './ScreeningSamples';
 import type { AdminColumn, AdminField, AdminPanel } from './types';
@@ -115,6 +116,7 @@ const nativeNames: Row = {
 const fieldOptions: Row = {
   company: 'companies',
   department: 'departments',
+  target_department: 'departments',
   staff: 'staff',
   user: 'users',
   reviewer: 'users',
@@ -126,10 +128,12 @@ const fieldOptions: Row = {
   team: 'teams',
   target_doctype: 'grantable_doctypes',
   item_group: 'item_groups',
+  employee: 'employees',
 };
 const lookupFields = new Set([
   'company',
   'department',
+  'target_department',
   'staff',
   'user',
   'reviewer',
@@ -137,6 +141,7 @@ const lookupFields = new Set([
   'business_approver',
   'it_approver',
   'therapy_type',
+  'employee',
 ]);
 const structuredFields = new Set([
   'rows',
@@ -204,7 +209,7 @@ function status(value: any): ReactNode {
   return <Tag color={color}>{display(value)}</Tag>;
 }
 
-function LookupControl({
+export function AdminLookupControl({
   field,
   module,
   options,
@@ -212,6 +217,8 @@ function LookupControl({
   disabled,
   value,
   onChange,
+  id,
+  lookupField,
 }: {
   field: Field;
   module: string;
@@ -220,6 +227,8 @@ function LookupControl({
   disabled: boolean;
   value?: string;
   onChange?: (value?: string) => void;
+  id?: string;
+  lookupField?: string;
 }) {
   const [results, setResults] = useState<Row[] | undefined>();
   const [loading, setLoading] = useState(false);
@@ -228,7 +237,7 @@ function LookupControl({
   let items: Row[] =
     field.options?.map((item) => ({ value: item, label: nativeNames[item] || item })) ||
     results ||
-    options[fieldOptions[field.key] || field.key] ||
+    options[lookupField || fieldOptions[field.key] || field.key] ||
     [];
   items = items.map((item) =>
     typeof item === 'string' ? { value: item, label: nativeNames[item] || item } : item,
@@ -244,7 +253,7 @@ function LookupControl({
     try {
       const rows = await api<Row[]>('lookup', {
         module,
-        field: fieldOptions[field.key] || field.key,
+        field: lookupField || fieldOptions[field.key] || field.key,
         search: term,
       });
       if (sequence.current === id) setResults(rows);
@@ -257,6 +266,7 @@ function LookupControl({
   const remote = !field.options && lookupFields.has(field.key);
   return (
     <Select
+      id={id}
       value={value}
       onChange={onChange}
       disabled={disabled}
@@ -964,8 +974,10 @@ export function AdminPanelView(props: AdminPanelProps) {
   const { message } = App.useApp();
   const [uploading, setUploading] = useState(false);
   const targetDoctype = Form.useWatch('target_doctype', props.form) || data.target_doctype;
+  const staffChangeType = Form.useWatch('change_type', props.form) || data.change_type;
   const resolved = (panel.fields || [])
     .map((field) => resolveField(field, kind))
+    .filter((field) => field.key !== 'target_department' || staffChangeType === '调岗')
     .filter(
       (field) =>
         !['item_code', 'item_group'].includes(field.key) ||
@@ -982,7 +994,9 @@ export function AdminPanelView(props: AdminPanelProps) {
   const fieldValue = (field: Field, source = data) => {
     const rawValue = valueAt(source, field.key);
     const selected = record?.lookup_labels?.[field.key];
-    return selected?.value === rawValue ? selected.label : valueAt(source, `${field.key}_name`) || rawValue;
+    return selected && selected.value === rawValue
+      ? selected.label
+      : valueAt(source, `${field.key}_name`) || rawValue;
   };
   function control(field: Field, readOnly: boolean): ReactNode {
     if (field.key === 'rows' && kind === 'dictionary_import')
@@ -1023,6 +1037,7 @@ export function AdminPanelView(props: AdminPanelProps) {
           options={options}
         />
       );
+    if (field.key === 'checks' && kind === 'inspection') return <InspectionPlan disabled={readOnly} />;
     if (field.key === 'configuration')
       return <ConfigurationControl disabled={readOnly} domain={domain || ''} options={options} />;
     if (field.type === 'json')
@@ -1042,8 +1057,11 @@ export function AdminPanelView(props: AdminPanelProps) {
       return <DateControl disabled={readOnly} withTime={field.type === 'datetime'} />;
     if (field.type === 'select' || fieldOptions[field.key])
       return (
-        <LookupControl
+        <AdminLookupControl
           field={field}
+          lookupField={
+            ['identity', 'staff_change'].includes(kind) && field.key === 'staff' ? 'practitioners' : undefined
+          }
           module={module}
           options={
             ['identity', 'staff_change'].includes(kind) && field.key === 'staff'
@@ -1124,6 +1142,7 @@ export function AdminPanelView(props: AdminPanelProps) {
     );
   }
   function table() {
+    const boundedFields = panel.dataset === 'field_scope';
     const columns: AdminColumn[] = panel.columns ||
       raw?.columns || [
         { key: 'name', title: '编号' },
@@ -1137,7 +1156,8 @@ export function AdminPanelView(props: AdminPanelProps) {
         pagination={false}
         loading={loading}
         dataSource={rows}
-        scroll={{ x: 'max-content' }}
+        scroll={boundedFields ? { y: 360 } : { x: 'max-content' }}
+        tableLayout={boundedFields ? 'fixed' : undefined}
         locale={{
           emptyText: (
             <Empty
@@ -1149,7 +1169,7 @@ export function AdminPanelView(props: AdminPanelProps) {
         columns={columns.map((column, index) => ({
           title: column.title,
           dataIndex: column.key,
-          width: column.width,
+          width: boundedFields ? (index === 0 ? '42%' : '29%') : column.width,
           render: (value: any, row: Row) =>
             index === 0 && onSelectRow && (row.name || row.id) ? (
               <Button

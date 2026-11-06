@@ -103,7 +103,7 @@ def main():
         reject(lambda:act(partial,'submit'),'partial role draft cannot be submitted')
         partial=act(partial,'save',data={'role_name':PREFIX+'role-'+nonce})
         assert partial['result']['data']['title'].startswith(PREFIX);yes('multi-step draft preserves previous fields')
-        org=save('01','organization',{'target_doctype':'Medical Department','label':PREFIX+'科室-'+nonce})
+        org=save('01','organization',{'target_doctype':'Medical Department','label':PREFIX+'科室-'+nonce,'code':PREFIX+'ORG-'+nonce})
         org=act(org,'apply_master');department=org['result']['result']['activation']['name']
         assert frappe.db.exists('Medical Department',department);yes('organization confirmation actually creates native department')
         reject(lambda:act(org,'apply_master'),'already-applied master cannot repeat a new activation')
@@ -113,9 +113,30 @@ def main():
         amend=act(amend,'save',data={'expected_source_version':str(source.modified)})
         reject(lambda:act(amend,'apply_master'),'native identity rename cannot silently rewrite historical references')
         assert frappe.db.get_value('Medical Department',department,'department')==department;yes('failed rename preserves native identity and label')
-        onboarding=save('01','onboarding',dict(email='qa_v11_identity_'+nonce+'@example.invalid',full_name='【演示】身份核验人员'))
-        onboarding=act(onboarding,'apply_master');account=onboarding['result']['result']['activation']['name']
-        assert frappe.db.get_value('User',account,'enabled');yes('onboarding confirmation creates a real unprivileged account')
+        recode=save('01','organization',dict(target_doctype='Medical Department',target_name=department,label=department,code=PREFIX+'OTHER-'+nonce,operation='Update',expected_source_version=str(source.modified),reason='【演示】不允许静默换码'))
+        reject(lambda:act(recode,'apply_master'),'organization update cannot silently change the retained local identifier')
+        onboarding=save('01','onboarding',dict(email='qa_v11_onboard_'+nonce+'@example.invalid',full_name='【演示】身份核验人员',employee_number=PREFIX+'EMP-'+nonce,department=department))
+        onboarding=act(onboarding,'apply_master');onboarded=onboarding['result']['result']['activation'];account=onboarded['name']
+        assert frappe.db.get_value('User',account,'enabled') and frappe.db.get_value('Healthcare Practitioner',onboarded['practitioner'],'user_id')==account;yes('onboarding creates an unprivileged account and one native practitioner in one transaction')
+        duplicate_staff=save('01','onboarding',dict(email='qa_v11_duplicate_'+nonce+'@example.invalid',full_name='【演示】重复工号',employee_number=PREFIX+'EMP-'+nonce,department=department))
+        reject(lambda:act(duplicate_staff,'apply_master'),'same institutional employee number cannot create a second account')
+        failed_email='qa_v11_failure_'+nonce+'@example.invalid'
+        failed=save('01','onboarding',dict(email=failed_email,full_name='【演示】回滚验证',employee_number=PREFIX+'FAIL-'+nonce,department=department))
+        from rehab import admin_commands as commands
+        native_create=commands.native_doc
+        def fail_practitioner(doctype,values,name=None):
+            if doctype=='Healthcare Practitioner':frappe.throw('【演示】模拟实际原生医务档案写入失败')
+            return native_create(doctype,values,name)
+        with patch.object(commands,'native_doc',fail_practitioner):reject(lambda:act(failed,'apply_master'),'native practitioner failure rolls back the whole onboarding transaction')
+        assert not frappe.db.exists('User',failed_email);yes('failed onboarding leaves no partial login account')
+        employee=frappe.db.get_value('Employee',{'company':f['company'],'status':'Active'},'name')
+        if employee and not frappe.has_permission('Employee','read',doc=employee):
+            hr_email='qa_v11_hr_forbidden_'+nonce+'@example.invalid'
+            hr=save('01','onboarding',dict(email=hr_email,full_name='【演示】人事授权校验',employee_number=PREFIX+'HR-'+nonce,department=department,employee=employee))
+            reject(lambda:act(hr,'apply_master'),'technical onboarding cannot link an unreadable native HR employee')
+            assert not frappe.db.exists('User',hr_email);yes('unauthorized HR binding leaves the login directory unchanged')
+        account='qa_v11_identity_'+nonce+'@example.invalid'
+        frappe.get_doc(dict(doctype='User',email=account,first_name='【演示】独立身份绑定',enabled=1,user_type='System User',send_welcome_email=0,roles=[dict(role='Rehab Staff Account')])).insert();frappe.db.commit()
         practitioner=frappe.get_doc(dict(doctype='Healthcare Practitioner',first_name='【演示】V11身份-'+nonce,department=department));practitioner.insert();frappe.db.commit()
         binding=save('01','identity',dict(staff=practitioner.name,user=account,evidence_reference='QA-IDENTITY-'+nonce,expected_source_version=str(practitioner.modified)))
         binding=act(binding,'apply_master');assert frappe.db.get_value('Healthcare Practitioner',practitioner.name,'user_id')==account;yes('verified identity binds the actual native practitioner')
@@ -125,13 +146,23 @@ def main():
         reject(lambda:act(conflict,'apply_master'),'one native account cannot bind two clinical identities')
         conflict=act(conflict,'save',data={'user':'Guest'})
         reject(lambda:act(conflict,'apply_master'),'guest account cannot become a clinical staff identity')
+        source=frappe.get_doc('Healthcare Practitioner',practitioner.name)
+        lifecycle=save('01','staff_change',dict(staff=source.name,change_type='停用',responsible=f['users']['admin']['user'],valid_from=str(add_to_date(now_datetime(),minutes=-1)),expected_source_version=str(source.modified),reason='【演示】行政交接核对，不能冒充治疗接收',reviewer=f['users']['reviewer']['user']))
+        lifecycle=act(lifecycle,'staff_change_prepare');todo=lifecycle['result']['result']['handoff_tasks'][0]['name']
+        assert frappe.db.exists('ToDo',todo) and frappe.db.get_value('ToDo',todo,'status')=='Open' and frappe.db.get_value('User',account,'enabled');yes('staff preparation creates a real open administrative task without disabling the account')
+        lifecycle=act(lifecycle,'staff_change_prepare');assert lifecycle['result']['result']['handoff_tasks'][0]['name']==todo;yes('repeated staff preparation reuses the source-owned administrative task')
+        assert not lifecycle['result']['result']['staff_handoff']['clinical_transfer_created'];yes('administrative preparation does not impersonate clinical task acceptance')
+        lifecycle=act(lifecycle,'submit');user('reviewer');lifecycle=act(lifecycle,'approve',dict(reason='【演示】独立确认来源及已清职责'));user('admin');lifecycle=act(lifecycle,'activate')
+        assert not frappe.db.get_value('User',account,'enabled') and frappe.db.get_value('Healthcare Practitioner',source.name,'user_id')==account and lifecycle['result']['result']['staff_handoff']['actual_applied'];yes('reviewed lifecycle change disables only the cleared account and preserves historical identity')
         ordinary=f['users']['ordinary']['user']
         baseline_roles=set(frappe.get_roles(ordinary))
-        profile=approved('02','role_profile',dict(role_name=PREFIX+'OWNER-'+nonce,matrix=[dict(doctype='Rehab Order',read=True,if_owner=True)],scope='【演示】仅业务说明，实际沿用原生范围',scope_mode='existing_native'))
+        profile=approved('02','role_profile',dict(role_name=PREFIX+'OWNER-'+nonce,role_code='QA-OWNER-'+nonce,matrix=[dict(doctype='Rehab Order',read=True,if_owner=True)],scope='【演示】仅业务说明，实际沿用原生范围',scope_mode='existing_native'))
         user('admin');profile=act(profile,'activate');profile=act(profile,'assign',dict(user=ordinary,reason='【演示】原生本人记录权限'))
         role_name=profile['result']['result']['activation']['name'];permission=frappe.get_all('Custom DocPerm',filters={'role':role_name},fields=['read','if_owner','submit','cancel','delete','share'])
         assert len(permission)==1 and permission[0]['read'] and permission[0]['if_owner'] and not any(permission[0][key] for key in ('submit','cancel','delete','share')) and baseline_roles<=set(frappe.get_roles(ordinary));yes('native role publishes owner-scoped actions and preserves existing legal roles')
-        role_bad=save('02','role_profile',dict(role_name=PREFIX+'FAKE-SCOPE-'+nonce,matrix=[dict(doctype='Rehab Order',read=True)],scope='说明',sensitive_fields='【演示】未实现的脱敏范围',reviewer=f['users']['reviewer']['user']))
+        same_code=save('02','role_profile',dict(role_name=PREFIX+'DUPLICATE-'+nonce,role_code='qa-owner-'+nonce,matrix=[dict(doctype='Rehab Order',read=True)],scope='【演示】相同编码不同名称',reviewer=f['users']['reviewer']['user']))
+        reject(lambda:act(same_code,'submit'),'same normalized role code cannot be submitted by another role record')
+        role_bad=save('02','role_profile',dict(role_name=PREFIX+'FAKE-SCOPE-'+nonce,role_code='QA-FAKE-'+nonce,matrix=[dict(doctype='Rehab Order',read=True)],scope='说明',sensitive_fields='【演示】未实现的脱敏范围',reviewer=f['users']['reviewer']['user']))
         reject(lambda:act(role_bad,'submit'),'custom masking text cannot be approved as an effective native restriction')
         profile=act(profile,'revoke',{'reason':'【演示】停用自定义角色，保留其他岗位'})
         assert frappe.db.get_value('Role',role_name,'disabled') and baseline_roles<=set(frappe.get_roles(ordinary));yes('role revocation disables its source without removing other roles')

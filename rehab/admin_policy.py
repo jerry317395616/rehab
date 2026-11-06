@@ -19,7 +19,7 @@ KINDS = {
     'role_profile': '02', 'temporary_access': '02', 'cover_access': '02', 'export_permission': '02',
     'dictionary': '03', 'code_mapping': '03', 'dictionary_import': '03',
     'rule': '04', 'connection': '05', 'interface_mapping': '05', 'protocol_test': '05', 'migration': '05',
-    'security_check': '06', 'security_issue': '06', 'export_request': '06',
+    'security_check': '06', 'security_issue': '06', 'export_request': '06', 'remote_session': '06',
     'incident': '07', 'inspection': '07', 'backup_policy': '07', 'restore_drill': '07', 'release': '07', 'knowledge': '07', 'handover': '07',
 }
 STATUSES = ('Draft', 'Pending Review', 'Approved', 'Returned', 'Active', 'In Progress', 'Pending Verification', 'Completed', 'Revoked')
@@ -77,13 +77,13 @@ def validate_payload(kind, data, *, draft=False):
         if not draft:required(data,*keys)
     safe_payload(data)
     if kind not in KINDS: raise ValueError('不支持的管理业务类型。')
-    for key in ('company','department','staff','user','reviewer','responsible','business_approver','it_approver','therapy_type','target_doctype','target_name','check_record','copy_from','item_code','item_group'):
+    for key in ('company','department','staff','user','reviewer','responsible','business_approver','it_approver','therapy_type','target_doctype','target_name','check_record','copy_from','item_code','item_group','role_code','target_department','employee','employee_number'):
         identifier(data.get(key),key,optional=True)
     required(data,'title')
     if not isinstance(data['title'],str) or len(data['title'])>140:raise ValueError('名称须为140字以内的文字。')
     if kind in {'qualification', 'staff_change', 'identity'}: need('staff')
     if kind=='organization':need('target_doctype','label')
-    if kind=='onboarding':need('email','full_name')
+    if kind=='onboarding':need('email','full_name','employee_number','company','department')
     if kind=='identity':need('user','evidence_reference','expected_source_version')
     if kind=='staff_change':need('change_type','reason')
     if kind == 'qualification':
@@ -111,7 +111,10 @@ def validate_payload(kind, data, *, draft=False):
     if kind == 'code_mapping': need('system', 'external_code', 'target_doctype', 'target_name', 'authority')
     if kind in {'dictionary','code_mapping'} and data.get('target_doctype') and data['target_doctype'] not in {'Therapy Type','Medical Department','Rehab Acupoint','Rehab Resource','Healthcare Service Unit','Diagnosis'}:raise ValueError('此类型不属于基础字典管理范围。')
     if kind == 'role_profile':
-        need('role_name','matrix','scope')
+        need('role_name','role_code','matrix','scope')
+        if data.get('role_code'):
+            data['role_code']=data['role_code'].strip().upper()
+            if not re.fullmatch(r'[A-Z0-9_.:-]{2,64}',data['role_code']):raise ValueError('角色编码须为2至64位字母、数字或 . _ : -，编码提交后保留历史。')
         if not draft:validate_role_boundaries(data)
         identifier(data.get('role_name'),'角色名称',optional=draft)
         if (not draft or 'matrix' in data) and (not isinstance(data.get('matrix'),list) or len(data['matrix'])>500):raise ValueError('角色矩阵需包含1至500个业务对象。')
@@ -128,6 +131,14 @@ def validate_payload(kind, data, *, draft=False):
     if kind == 'security_issue': need('responsible', 'scope', 'due_on', 'evidence_reference','check_record')
     if kind == 'release': need('app_version', 'window_start', 'window_end', 'rollback_plan', 'business_approver', 'it_approver')
     if kind == 'restore_drill': need('isolated_target', 'backup_reference', 'scope')
+    if kind == 'remote_session':
+        need('company','provider','responsible','purpose','scope','access_mode','valid_from','valid_to','related_incident')
+        if data.get('access_mode') not in (None,'','ReadOnly','Repair'):raise ValueError('远程会话须分别选择只读诊断或配置修复授权。')
+        if data.get('valid_from') and data.get('valid_to'):
+            from datetime import datetime
+            try:start=datetime.fromisoformat(str(data['valid_from']));end=datetime.fromisoformat(str(data['valid_to']))
+            except (TypeError,ValueError):raise ValueError('远程会话批准窗口无效。')
+            if start.tzinfo or end.tzinfo or end<=start:raise ValueError('远程会话批准结束时间须晚于开始时间，使用站点本地时间。')
     if kind=='export_permission':
         need('staff','company','target_doctype','purpose','valid_from','valid_to','output_actions')
         if data.get('output_actions') is not None and (not isinstance(data['output_actions'],list) or not data['output_actions'] or any(not isinstance(action,str) for action in data['output_actions']) or set(data['output_actions'])-{'print','export'}):raise ValueError('输出权限仅支持明确的打印或导出。')

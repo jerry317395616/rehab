@@ -36,7 +36,7 @@ import catalog from '../spec/catalog.json';
 import { common, forms, statusNames } from '../spec/forms';
 import { AdminActionFields, serializeActionExtra } from './ActionForm';
 import { nativeDefaults, objectRoute, outputScreen } from './context';
-import { AdminPanelView } from './Panels';
+import { AdminLookupControl, AdminPanelView } from './Panels';
 import { screensA } from './peopleAccessDictionary';
 import { screensB } from './rulesInterfacesOperations';
 import type { AdminAction, AdminScreen, AdminView } from './types';
@@ -78,6 +78,7 @@ const details: Record<string, string> = {
   security_check: '12-06-05',
   security_issue: '12-06-07',
   export_request: '12-06-03',
+  remote_session: '12-06-04',
   incident: '12-07-02',
   inspection: '12-07-05',
   backup_policy: '12-07-06',
@@ -95,6 +96,7 @@ const reviewTargets: Record<string, string> = {
   rule: '12-04-09',
   release: '12-07-13',
 };
+const isManagedKind = (kind: string) => !!forms[kind] || kind === 'remote_session';
 const fieldDefs = (screen: AdminScreen, kind: string): Field[] => {
   const map = new Map([...common, ...(forms[kind] || [])].map((f) => [f.key, f]));
   for (const view of screen.views)
@@ -119,7 +121,7 @@ function values(screen: AdminScreen, kind: string, data: Row) {
   return out;
 }
 
-export default function AdminWorkspace() {
+function AdminWorkspaceContent() {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
@@ -159,6 +161,7 @@ export default function AdminWorkspace() {
   const [actionDialog, setActionDialog] = useState<AdminAction>();
   const [selected, setSelected] = useState<Row>();
   const [auditOutput, setAuditOutput] = useState<Row>();
+  const leaveDialogOpen = useRef(false);
   const requestSequence = useRef(0),
     loadedContext = useRef(''),
     loadedObject = useRef(''),
@@ -190,7 +193,7 @@ export default function AdminWorkspace() {
   const chooseObject =
     !hasContext &&
     ((['review', 'detail', 'timeline', 'steps'].includes(screen.layout) && screen.id !== '12-03-06') ||
-      (screen.actions.some((a) => a.requires === 'record') && !forms[screen.kind]));
+      (screen.actions.some((a) => a.requires === 'record') && !isManagedKind(screen.kind)));
   const source =
     query.get('source') ||
     listTab?.source ||
@@ -248,7 +251,7 @@ export default function AdminWorkspace() {
           : chooseObject
             ? 'records'
             : listTab?.mode || screen.mode || 'records',
-      kinds: listTab?.kinds || screen.kinds || (forms[screen.kind] ? [screen.kind] : []),
+      kinds: listTab?.kinds || screen.kinds || (isManagedKind(screen.kind) ? [screen.kind] : []),
       status: filters.status || listTab?.status || screen.status,
       ...filters,
       page,
@@ -354,26 +357,37 @@ export default function AdminWorkspace() {
   useEffect(() => {
     let active = true;
     let unblock = () => {};
+    let stopRestore = () => {};
     const install = () => {
       unblock = history.block(({ retry, location: next }) => {
         navigationGuard.current(() => {
           unblock();
+          stopRestore();
+          stopRestore = history.listen(() => {
+            stopRestore();
+            if (active) install();
+          });
           retry();
-          if (active) install();
         }, next);
       });
     };
     install();
     return () => {
       active = false;
+      stopRestore();
       unblock();
     };
   }, []);
   function confirmLeave(proceed: () => void) {
+    if (leaveDialogOpen.current) return;
+    leaveDialogOpen.current = true;
     const dialog = modal.confirm({
       title: '当前有未保存内容',
       content: '保存本阶段草稿后继续，或明确放弃当前修改。',
       cancelText: '继续填写',
+      afterClose: () => {
+        leaveDialogOpen.current = false;
+      },
       footer: (_, { CancelBtn }) => (
         <Space>
           <CancelBtn />
@@ -489,7 +503,7 @@ export default function AdminWorkspace() {
     }
   }
   async function save(updateRoute = true) {
-    if (review || !forms[kind]) return record;
+    if (review || !isManagedKind(kind)) return record;
     if (!form.getFieldValue('company') && !record?.company && !filters.company) {
       message.warning('请先选择本次办理的实际院区 / 机构。');
       return undefined;
@@ -634,7 +648,7 @@ export default function AdminWorkspace() {
     setSelected({ ...row, _dataset: dataset });
   }
   function openRow(row: Row) {
-    const isRecord = (!row._source || row._source === 'Rehab Admin Record') && !!forms[row.kind];
+    const isRecord = (!row._source || row._source === 'Rehab Admin Record') && isManagedKind(row.kind);
     let target = screen.id;
     if (screen.layout === 'list')
       target = isRecord
@@ -674,7 +688,7 @@ export default function AdminWorkspace() {
     if (action.action === 'acupoint_preview') return record?.status !== 'Pending Verification';
     if (action.action === 'acupoint_approve')
       return record?.status !== 'Pending Verification' || !record?.result?.acupoint_review?.digest;
-    if (action.requires && !record && !native && !selected && !forms[kind]) return true;
+    if (action.requires && !record && !native && !selected && !isManagedKind(kind)) return true;
     if (action.action === 'approve')
       return (
         !record || !capabilities.approve || decision !== 'approve' || !String(reviewComment || '').trim()
@@ -682,7 +696,16 @@ export default function AdminWorkspace() {
     if (action.action === 'return')
       return !record || !capabilities.return_ || decision !== 'return' || !String(reviewComment || '').trim();
     if (action.action === 'activate') return !capabilities.activate;
-    if (action.action === 'verify') return !capabilities.verify;
+    if (action.action === 'verify')
+      return (
+        !capabilities.verify ||
+        (!!screen.reviewChoices?.length && (decision !== 'approve' || !String(reviewComment || '').trim()))
+      );
+    if (action.action === 'start') return !capabilities.start;
+    if (['feedback', 'save_feedback', 'record_remote_session'].includes(action.action))
+      return !capabilities.feedback;
+    if (action.action === 'verify_remote_session')
+      return !capabilities.verify || record?.reviewer !== boot?.user;
     return false;
   }
   async function act(action: AdminAction) {
@@ -711,6 +734,15 @@ export default function AdminWorkspace() {
       return;
     }
     if (action.action === 'navigate') {
+      if (menu === '06' && action.to === '12-02-09') {
+        const event = native || selected;
+        if (!event || !source) {
+          setError('请先选择需要核对的原审计事件。');
+          return;
+        }
+        navigate('12-06-08', { native: event.name, source, tab: 'snapshot' });
+        return;
+      }
       const target = screens.find((s) => s.id === action.to);
       const same = target && target.layout !== 'list' && target.kind === kind;
       const preserveNative =
@@ -831,7 +863,10 @@ export default function AdminWorkspace() {
       return;
     }
     decisionForm.resetFields();
-    decisionForm.setFieldsValue({ reviewer: record?.reviewer || form.getFieldValue('reviewer') });
+    decisionForm.setFieldsValue({
+      reviewer: record?.reviewer || form.getFieldValue('reviewer'),
+      ...(action.action === 'verify' && screen.reviewChoices?.length ? { reason: reviewComment } : {}),
+    });
     setActionDialog(action);
   }
   async function completeAction() {
@@ -854,15 +889,15 @@ export default function AdminWorkspace() {
       });
       setDirty(true);
       doc = await save(!actionDialog.to);
-    } else if (actionDialog.action === 'apply_master') {
+    } else if (['apply_master', 'staff_change_prepare'].includes(actionDialog.action)) {
       form.setFieldValue('reason', extra.reason);
       doc = await save(!actionDialog.to);
     } else if (!review && (dirty || !doc)) doc = await save(!actionDialog.to);
     if (!doc) return;
     const action =
-      actionDialog.action === 'execute'
+      actionDialog.action === 'execute' && ['release', 'restore_drill'].includes(kind)
         ? 'record_execution'
-        : actionDialog.action === 'rollback'
+        : actionDialog.action === 'rollback' && kind === 'release'
           ? 'record_rollback'
           : actionDialog.action;
     if (action === 'approve') {
@@ -874,6 +909,10 @@ export default function AdminWorkspace() {
     const result = await run(action, doc, {}, extra);
     if (result) {
       setActionDialog(undefined);
+      if (action === 'inspection_issue' && result.result?.related_incident) {
+        navigate('12-07-04', { record: result.result.related_incident });
+        return;
+      }
       if (actionDialog.to)
         navigate(actionDialog.to, actionDialog.to.endsWith('-01') ? {} : { record: result.name });
     }
@@ -1448,7 +1487,7 @@ export default function AdminWorkspace() {
                 <Form form={form} layout="vertical" onValuesChange={onValuesChange} preserve>
                   {editing &&
                     !review &&
-                    forms[kind] &&
+                    isManagedKind(kind) &&
                     (!visibleFields.includes('company') || !visibleFields.includes('department')) && (
                       <Card size="small" className="admin11-scope-card">
                         <GridRow gutter={16}>
@@ -1459,11 +1498,12 @@ export default function AdminWorkspace() {
                                 label="办理院区 / 机构"
                                 rules={[{ required: true, message: '请选择本次办理机构' }]}
                               >
-                                <Select
-                                  showSearch
-                                  optionFilterProp="label"
-                                  options={options.companies || []}
-                                  placeholder="选择实际医院机构"
+                                <AdminLookupControl
+                                  field={{ key: 'company', label: '办理院区 / 机构', type: 'select' }}
+                                  module={menu}
+                                  options={options}
+                                  record={record}
+                                  disabled={loading || writing}
                                 />
                               </Form.Item>
                             </Col>
@@ -1757,5 +1797,13 @@ export default function AdminWorkspace() {
         </Form>
       </Modal>
     </div>
+  );
+}
+
+export default function AdminWorkspace() {
+  return (
+    <App component={false}>
+      <AdminWorkspaceContent />
+    </App>
   );
 }

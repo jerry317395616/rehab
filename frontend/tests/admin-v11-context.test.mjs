@@ -24,6 +24,7 @@ const { serializeActionExtra, actionChecklists } = load('ActionForm.tsx');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 test('同对象视图切换保留草稿，换对象、来源或办理模式必须重新核对', () => {
+  assert.equal(objectRoute('/rehab/12/01', '?view=12-01-04&native=A&source=staff&tab=identity'), objectRoute('/12/01', '?tab=materials&source=staff&native=A&view=12-01-04'));
   assert.equal(objectRoute('/12/01', '?view=12-01-04&native=A&source=staff&tab=identity'), objectRoute('/12/01', '?tab=materials&source=staff&native=A&view=12-01-04'));
   for (const search of ['?view=12-01-04&native=B&source=staff', '?view=12-01-04&native=A&source=employees', '?view=12-01-04&native=A&source=staff&workflow=other']) {
     assert.notEqual(objectRoute('/12/01', '?view=12-01-04&native=A&source=staff'), objectRoute('/12/01', search));

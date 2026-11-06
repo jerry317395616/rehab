@@ -48,6 +48,28 @@ def therapy_values(data):
     if frappe.db.exists('Item',data['item_code']):frappe.throw('原生服务项编码已存在，请选择其既有治疗项目维护，不能重复创建服务项。')
     return dict(therapy_type=data['label'],default_duration=data['duration'],item_code=data['item_code'],item_name=data['label'],item_group=group.name,is_billable=0)
 
+def reserve_role_code(record,data):
+    """A shared primary key serializes distinct submissions for the same code."""
+    from rehab.admin_policy import COMMAND,canonical,controlled
+    required(data,'role_code');code=data['role_code'].strip().upper();identifier(code,'角色编码')
+    key=digest(['admin-v11-role-code',code])
+    previous=frappe.get_all(COMMAND,filters={'record':record.name,'request_id':['like','role-code:%']},fields=['name','receipt_json'],limit_page_length=2)
+    if previous and (len(previous)!=1 or previous[0].name!=key):frappe.throw('已提交的角色编码须保留历史，不能在原申请中换码；请新建角色申请。')
+    existing=frappe.db.get_value(COMMAND,key,'record')
+    if existing:
+        if existing!=record.name:frappe.throw('角色编码已由另一申请占用，请核对原角色，不能重复使用。')
+        return code
+    old=frappe.db.sql("""select name from `tabRehab Admin Record` where kind='role_profile'
+        and name!=%s and status not in ('Draft','Returned')
+        and upper(json_unquote(json_extract(data_json,'$.role_code')))=%s limit 1""",(record.name,code))
+    if old:frappe.throw('角色编码已有已提交的历史版本，不能重复使用。')
+    with controlled():
+        claim=frappe.get_doc(dict(doctype=COMMAND,name=key,actor=frappe.session.user,request_id='role-code:'+key[:32],request_digest=digest([record.name,code]),record=record.name,receipt_json=canonical(dict(record=record.name,role_code=code))))
+        claim.__islocal=1
+        try:claim.insert(ignore_permissions=True,set_name=key)
+        except frappe.DuplicateEntryError:frappe.throw('角色编码已由另一并发申请占用，请刷新核对。')
+    return code
+
 def create_nonbillable_therapy(values):
     # Healthcare's after_insert unconditionally adds a zero-price Item Price.
     # Remove only that new transaction-owned placeholder, before committing.
@@ -70,15 +92,8 @@ def activate(record,data,actor):
         changed=activate_staff_change(record,data,actor)
         if changed is not None:return changed
     if kind=='onboarding':
-        if not actor['admin']:frappe.throw('仅账号管理岗位可创建工作人员账号。',frappe.PermissionError)
-        required(data,'email','full_name')
-        if frappe.db.exists('User',data['email']):frappe.throw('此账号已存在，请核对原人员绑定，不得重复创建。')
-        parts=data['full_name'].split(' ',1)
-        # Frappe downgrades users with no desk role to Website User. This role
-        # has no DocPerms; it enables staff identity only, never clinical access.
-        if not frappe.db.exists('Role','Rehab Staff Account'):frappe.throw('请先完成康复系统人员身份角色安装。')
-        user=native_doc('User',dict(email=data['email'],first_name=parts[0],last_name=parts[1] if len(parts)>1 else '',enabled=1,user_type='System User',send_welcome_email=0,roles=[dict(role='Rehab Staff Account')]))
-        return dict(doctype='User',name=user.name,notice='账号已登记，尚未分配临床角色；登录凭据由医院身份管理流程处理。')
+        from rehab.admin_v11_people import onboard
+        return onboard(record,data,actor)
     if kind=='identity':
         if not actor['admin']:frappe.throw('仅账号管理岗位可纠正绑定。',frappe.PermissionError)
         required(data,'staff','user','evidence_reference','expected_source_version')
@@ -104,12 +119,16 @@ def activate(record,data,actor):
         return dict(credential_registered=True,staff=user,therapy_type=data['therapy_type'],reviewed_by=record.reviewed_by,notice='专业资质已登记。排程与执行须同时满足该资质有效期和原生班次；资质登记不代替排班。')
     if kind=='staff_change':
         if not actor['admin']:frappe.throw('仅人员管理岗位可执行停用。',frappe.PermissionError)
+        from rehab.admin_v11_commands import assert_staff_change_ready
+        assert_staff_change_ready(record,data,actor)
         user=staff_user(data['staff'])
         if user==actor['user'] or user=='Administrator':frappe.throw('不能通过此流程停用当前操作者或系统管理员。')
         if data.get('change_type')!='停用':frappe.throw('调岗涉及原生人事与任务交接，请先完成受控交接；不能直接改写历史岗位。')
         if frappe.db.exists('Rehab Treatment Task',{'assigned_to':user,'status':['in',['Scheduled','Accepted']],'ends_at':['>=',now_datetime()]}) or frappe.db.exists('Rehab Treatment Execution',{'actor':user,'status':'Running'}):frappe.throw('仍有未来或正在进行的治疗任务，请先完成改派、接收与当前治疗交接后再停用账号。')
         doc=native_doc('User',dict(enabled=0),user)
         frappe.clear_cache(user=user)
+        from rehab.admin_v11_commands import staff_change_applied
+        staff_change_applied(record,actor)
         return dict(doctype='User',name=doc.name,notice='账号已停用，历史执行与签名保留原人员。')
     if kind=='organization':
         if not actor['admin']:frappe.throw('仅组织管理岗位可维护组织。',frappe.PermissionError)
@@ -126,7 +145,8 @@ def activate(record,data,actor):
         if not actor['admin']:frappe.throw('仅权限管理岗位可发布角色。',frappe.PermissionError)
         from rehab.admin_policy import validate_role_boundaries
         validate_role_boundaries(data)
-        required(data,'role_name','matrix')
+        required(data,'role_name','role_code','matrix')
+        role_code=reserve_role_code(record,data)
         role_name='Rehab Custom - '+data['role_name']
         if len(role_name)>140 or frappe.db.exists('Role',role_name):frappe.throw('角色名称过长或已存在；已有角色须保留历史并发布新版本。')
         rows=data['matrix']
@@ -155,7 +175,7 @@ def activate(record,data,actor):
                 p.save(ignore_permissions=True)
         frappe.clear_cache()
         permissions=frappe.get_all('Custom DocPerm',filters={'role':role.name},fields=['parent','if_owner','read','write','create','print','export','submit','cancel','delete','share'],order_by='parent asc, if_owner asc',limit_page_length=501)
-        return dict(doctype='Role',name=role.name,permissions_digest=digest(permissions),scope_mode='existing_native',custom_scope_applied=False,custom_masking_applied=False,notice='仅发布实际原生操作矩阵，未自动分配人员。患者范围及敏感字段沿用原生数据权限、字段权限级和康复业务守卫；业务范围文字仅为说明，未应用自定义范围或脱敏。')
+        return dict(doctype='Role',name=role.name,role_code=role_code,permissions_digest=digest(permissions),scope_mode='existing_native',custom_scope_applied=False,custom_masking_applied=False,notice='仅发布实际原生操作矩阵，未自动分配人员。患者范围及敏感字段沿用原生数据权限、字段权限级和康复业务守卫；业务范围文字仅为说明，未应用自定义范围或脱敏。')
     if kind in {'temporary_access','cover_access'}:
         from rehab.admin_grants import activate as activate_grant
         return activate_grant(record,data,staff_user(data['staff']))

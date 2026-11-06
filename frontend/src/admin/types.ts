@@ -54,6 +54,11 @@ export type AdminAction = {
     | 'apply_master'
     | 'acupoint_preview'
     | 'acupoint_approve'
+    | 'staff_change_prepare'
+    | 'record_remote_session'
+    | 'verify_remote_session'
+    | 'inspection_issue'
+    | 'save_feedback'
     | 'record_retest';
   to?: string;
   primary?: boolean;

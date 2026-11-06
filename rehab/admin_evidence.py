@@ -1,10 +1,25 @@
 """Private PDF evidence for administration, checked against the parent on every read."""
 import hashlib
+import io
 import json
 import uuid
 import frappe
 from rehab.admin_policy import RECORD,COMMAND,canonical,digest,controlled,_writing,identifier
 from rehab.screening_api import atomic
+
+def readable_pdf(content):
+    """A file signature alone is not evidence that a report can be opened."""
+    if not isinstance(content,bytes) or len(content)>16*1024*1024 or not content.startswith(b'%PDF-'):
+        return False
+    try:
+        from pypdf import PdfReader
+        reader=PdfReader(io.BytesIO(content),strict=True)
+        if reader.is_encrypted or not 1<=len(reader.pages)<=1000:return False
+        for page in reader.pages:
+            if len(page.mediabox)!=4:return False
+        return True
+    except Exception:
+        return False
 
 @frappe.whitelist(methods=['POST'])
 @atomic
@@ -24,6 +39,7 @@ def upload(module,name,expected_version,request_id):
     if not uploaded:frappe.throw('请先选择PDF文件。')
     content=uploaded.read(16*1024*1024+1);filename=str(uploaded.filename or '').replace('\\','/').split('/')[-1][:180]
     if len(content)>16*1024*1024 or not filename.lower().endswith('.pdf') or not content.startswith(b'%PDF-'):frappe.throw('请提交16MB以内的正式PDF证据文件。')
+    if not readable_pdf(content):frappe.throw('PDF无法完整读取、已加密或超过1000页，请核对原报告后重新上传；文件扩展名不能代替报告有效性。')
     frappe.db.sql('select name from tabUser where name=%s for update',(actor['user'],))
     key=digest([actor['user'],request_id]);fingerprint=digest([name,expected_version,filename,hashlib.sha256(content).hexdigest()])
     if frappe.db.exists(COMMAND,key):
@@ -54,6 +70,9 @@ def download(name,file):
     content=attached.get_content()
     reference=next(a for a in attachments if a['name']==file)
     if hashlib.sha256(content).hexdigest()!=reference.get('sha256'):frappe.throw('附件完整性校验未通过，已阻止下载。')
+    from rehab.admin_v11_audit import record_output
+    record_output('Admin Evidence Downloaded','Downloaded',name,doc.company,'调阅当前获准管理记录的证据附件',dict(source='admin_record',module=doc.module_code,file_reference=file,content_hash=reference['sha256'],scope='当前记录的单份管理证据附件'))
+    frappe.db.commit()
     frappe.local.response.filename=attached.file_name
     frappe.local.response.filecontent=content
     frappe.local.response.type='download'
@@ -65,7 +84,9 @@ def has_pdf(doc):
         if row.get('data_digest')!=digest(json.loads(doc.data_json or '{}')):continue
         if not frappe.db.exists('File',row['name']):continue
         file=frappe.get_doc('File',row['name'])
-        if file.attached_to_doctype==RECORD and file.attached_to_name==doc.name and file.is_private and hashlib.sha256(file.get_content()).hexdigest()==row.get('sha256'):return True
+        if file.attached_to_doctype==RECORD and file.attached_to_name==doc.name and file.is_private:
+            content=file.get_content()
+            if hashlib.sha256(content).hexdigest()==row.get('sha256') and readable_pdf(content):return True
     return False
 
 class AdminFileMixin:

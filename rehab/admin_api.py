@@ -150,18 +150,18 @@ def options(module):
     users=rows('User','full_name');staff=rows('Healthcare Practitioner','practitioner_name')
     from rehab.admin_v11_commands import grantable_doctypes
     targets=frappe.conf.get('rehab_admin_restore_targets') or []
-    return dict(companies=rows('Company'),departments=rows('Medical Department'),therapy_types=rows('Therapy Type'),practitioners=staff,item_groups=rows('Item Group'),staff=staff+[u for u in users if u['value'] not in {s['value'] for s in staff}],users=users,roles=sorted(SAFE_ROLES),sources=dict(his='Not Configured',ca='Not Configured',archive='Not Configured'),
+    return dict(companies=rows('Company'),departments=rows('Medical Department'),therapy_types=rows('Therapy Type'),practitioners=staff,employees=rows('Employee','employee_name'),item_groups=rows('Item Group'),staff=staff+[u for u in users if u['value'] not in {s['value'] for s in staff}],users=users,roles=sorted(SAFE_ROLES),sources=dict(his='Not Configured',ca='Not Configured',archive='Not Configured'),
                 grantable_doctypes=grantable_doctypes() if module=='02' else [],output_doctypes=grantable_doctypes('output') if module=='02' else [],grantable_actions=['read','write','create','print','export','if_owner'],
                 restore_targets=[dict(value=x,label=x) for x in targets if isinstance(x,str) and x!=frappe.local.site])
 
 @frappe.whitelist(methods=['GET'])
 def lookup(module,field,search=''):
     authority(section(module))
-    sources={'companies':('Company','name'),'departments':('Medical Department','name'),'therapy_types':('Therapy Type','name'),'staff':('User','full_name'),'users':('User','full_name')}
+    sources={'companies':('Company','name'),'departments':('Medical Department','name'),'therapy_types':('Therapy Type','name'),'staff':('User','full_name'),'users':('User','full_name'),'employees':('Employee','employee_name'),'practitioners':('Healthcare Practitioner','practitioner_name')}
     if field not in sources:deny('不支持的关联查询。')
     dt,label=sources[field];search=str(search or '').strip()[:80]
     if not frappe.has_permission(dt,'read'):return []
-    filters={'enabled':1,'user_type':'System User'} if dt=='User' else {}
+    filters={'enabled':1,'user_type':'System User'} if dt=='User' else ({'status':'Active'} if dt=='Employee' else {})
     or_filters=[['name','like','%'+search+'%'],[label,'like','%'+search+'%']] if search else None
     rows=frappe.get_list(dt,filters=filters,or_filters=or_filters,fields=['name']+([label] if label!='name' else []),order_by='name asc',page_length=30)
     return [dict(value=r.name,label=r.get(label) or r.name) for r in rows]
@@ -323,7 +323,7 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
         attachments=parsed(doc.result_json,{}).get('attachments',[])
         previous=parsed(doc.result_json,{})
         unchanged=digest(parsed(doc.data_json,{}))==digest(data)
-        retained=dict(previous) if unchanged else {key:previous[key] for key in ('attachments','review_history','execution_history','rollback_history','runs','retest_history','execution_verifications','native_rule') if key in previous}
+        retained=dict(previous) if unchanged else {key:previous[key] for key in ('attachments','review_history','execution_history','rollback_history','runs','retest_history','execution_verifications','native_rule','staff_handoff','handoff_tasks','staff_change_impact') if key in previous}
         if previous.get('plan_approvals'):retained['review_history']=(retained.get('review_history') or [])+[dict(at=str(now_datetime()),approvals=previous['plan_approvals'],version=str(doc.modified))]
         doc.data_json=canonical(data);doc.title=data['title'];doc.company=data.get('company') or '';doc.department=data.get('department') or '';doc.assigned_to=assigned or '';doc.reviewer=data.get('reviewer') or '';doc.valid_from=data.get('valid_from');doc.valid_to=data.get('valid_to');doc.result_json=canonical(retained)
         doc.last_edited_by=a['user']
@@ -352,7 +352,7 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
             if source.get('item_code') in items:row['errors'].append('批内原生服务项编码重复')
             if source.get('item_code'):items.add(source['item_code'])
             from rehab.admin_commands import therapy_values
-            try:therapy_values(source)
+            try:therapy_values({**source,'item_group':source.get('item_group') or data.get('item_group')})
             except (ValueError,frappe.ValidationError,frappe.PermissionError,frappe.DoesNotExistError):
                 row['errors'].append('请核对必填服务项新编码、可读项目分组及5至720分钟时长；不得使用已有服务项编码')
             row['valid']=not row['errors']
@@ -422,6 +422,9 @@ def receipt(request_id):
     if doc.actor!=frappe.session.user:deny()
     if doc.record:project(frappe.get_doc(RECORD,doc.record))
     result=parsed(doc.receipt_json)
+    if result.get('audit_output'):
+        from rehab.admin_v11_audit import output_receipt
+        return output_receipt(request_id)
     context=result.get('original_context')
     if context:
         authority('05')

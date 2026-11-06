@@ -168,6 +168,7 @@ def copy_version(module,name,expected_version,request_id):
     data=A.parsed(doc.data_json,{})
     data['title']=str(data.get('title') or doc.title)[:125]+' · 新版本'
     data['source_record']=doc.name;data['source_version']=str(doc.modified)
+    if doc.kind=='role_profile':data.pop('role_code',None)
     # Never carry signatures, prior approvals or output grants into a new version.
     return A.command(module,doc.kind,'save',request_id,data=data)
 

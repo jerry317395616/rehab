@@ -8,7 +8,7 @@ import uuid
 import frappe
 from frappe.utils import cint,get_datetime,now_datetime,add_to_date
 from rehab import admin_api as A
-from rehab.admin_policy import EVENT,RECORD,canonical,digest,controlled
+from rehab.admin_policy import EVENT,RECORD,COMMAND,canonical,digest,controlled
 from rehab.admin_sources import company_scope
 
 SAFE_FIELDS=('name','module','kind','source_name','action','actor_name','event_time','status','revision','company','department','request_id')
@@ -30,14 +30,17 @@ def snapshot(event):
     return before,after
 
 
+def resolved_company(event,before,after):
+    company=after.get('company') or before.get('company')
+    if event.record:company=frappe.db.get_value(RECORD,event.record,'company') or company
+    return company
+
+
 def visible_event(name):
     actor=access();A.identifier(name)
     event=frappe.get_doc(EVENT,name)
     before,after=snapshot(event)
-    company=after.get('company') or before.get('company')
-    if event.record:
-        # Scope comes from the actual immutable source relationship, not the request.
-        company=frappe.db.get_value(RECORD,event.record,'company') or company
+    company=resolved_company(event,before,after)
     if company:access(company)
     elif not actor['admin']:A.deny('无明确机构的全局审计仅由系统管理岗位核对。')
     return event,before,after
@@ -49,7 +52,7 @@ def projection(event,before,after):
         module=event.module_code,kind=event.kind,source_name=event.record or after.get('source_name'),
         action=event.action,operation=event.action,subject=event.action,actor_name=user_name,user_name=user_name,
         event_time=str(event.creation),creation=str(event.creation),status=after.get('status') or 'Recorded',
-        revision=after.get('revision'),company=after.get('company') or before.get('company'),
+        revision=after.get('revision'),company=resolved_company(event,before,after),
         department=after.get('department'),request_id=event.request_id,
         output_type=after.get('output_type'),scope=after.get('scope'),purpose=after.get('purpose'),
         expires_at=after.get('expires_at'),_source=EVENT,_source_key='audit_outputs' if event.kind=='audit_output' else 'admin_events')
@@ -65,7 +68,7 @@ def read(source,name):
 def listing(source,search='',page=1,page_size=20,company=None,department=None,status=None,actor=None,starts_on=None,ends_on=None):
     authority=access(company)
     scope,params=company_scope(company,authority['admin'],alias='r')
-    scope=scope.replace('r.company',"coalesce(nullif(r.company,''),JSON_UNQUOTE(JSON_EXTRACT(e.after_json,'$.company')))")
+    scope=scope.replace('r.company',"coalesce(nullif(r.company,''),nullif(nullif(JSON_UNQUOTE(JSON_EXTRACT(e.after_json,'$.company')),'null'),''),nullif(nullif(JSON_UNQUOTE(JSON_EXTRACT(e.before_json,'$.company')),'null'),''))")
     columns=['name','subject','user_name','source_name','status','creation']
     clauses=[scope];values=list(params)
     if source=='audit_outputs':clauses.append("e.kind='audit_output'")
@@ -92,12 +95,17 @@ def datasets(source,name):
         event,before,after=visible_event(name)
         changes=[dict(field=key,before=before.get(key),after=after.get(key)) for key in DIFF_FIELDS if before.get(key)!=after.get(key)]
         authority=after.get('authorization_snapshot') or {}
+        snapshot_rows=[]
+        if authority:
+            snapshot_rows.append(dict(name='实际岗位',scope='、'.join(authority.get('roles') or []),result='事件发生时记录'))
+            for item in authority.get('user_permissions') or []:
+                snapshot_rows.append(dict(name=item.get('allow'),scope=item.get('for_value'),result=(item.get('applicable_for') or '原生适用范围')+' · 当时已登记'))
+            if authority.get('permissions_truncated'):snapshot_rows.append(dict(name='快照范围',scope='前500项',result='超出条目未随本事件复制，请结合原授权审计核对'))
         rows=[dict(name='原始事件',reference=event.name,purpose=event.action)]
         if event.record:rows.append(dict(name='关联管理对象',reference=event.record,purpose='按当时版本保留前后变化'))
         if event.request_id:rows.append(dict(name='原操作请求',reference=event.request_id,purpose='幂等及回执追溯'))
         return dict(audit_changes=changes,sources=rows,
-            authorization_snapshot=[dict(name='实际岗位',scope='、'.join(authority.get('roles') or []),result='事件发生时记录')]
-            if authority else [],
+            authorization_snapshot=snapshot_rows,
             events=[dict(name=event.name,action=event.action,actor_name=frappe.db.get_value('User',event.actor,'full_name'),creation=str(event.creation),request_id=event.request_id)])
     return dict(audit_changes=[],authorization_snapshot=[],sources=[dict(name='原生认证事件',reference=name,purpose='原日志未保存字段差异或授权快照，不补造历史')])
 
@@ -112,6 +120,22 @@ def record_output(action,status,source_name=None,company=None,purpose=None,more=
 def safe_cell(value):
     text=str(value if value is not None else '')
     return "'"+text if text.lstrip().startswith(('=','+','-','@')) else text
+
+
+def indexed_output(request_id,fingerprint):
+    key=digest([frappe.session.user,request_id])
+    if not frappe.db.exists(COMMAND,key):return None
+    doc=frappe.get_doc(COMMAND,key);receipt=A.parsed(doc.receipt_json,{})
+    if doc.request_digest!=fingerprint or not receipt.get('audit_output'):
+        frappe.throw('同一请求编号不能用于不同操作或输出内容。')
+    return output_receipt(request_id)['receipt']
+
+
+def index_output(event,request_id,fingerprint,expiry):
+    receipt=dict(name=event.name,request_id=request_id,download_ready=True,expires_at=expiry,audit_output=True)
+    A.save_doc(frappe.get_doc(dict(doctype=COMMAND,name=digest([frappe.session.user,request_id]),
+        actor=frappe.session.user,request_id=request_id,request_digest=fingerprint,receipt_json=canonical(receipt))))
+    return receipt
 
 
 def output_receipt(request_id):
@@ -138,14 +162,17 @@ def export_evidence(source,name,expected_version,purpose,request_id):
     try:uuid.UUID(str(request_id))
     except (ValueError,TypeError,AttributeError):frappe.throw('请求编号无效。')
     if source=='activity_logs':
-        from rehab.admin_sources import native_detail
+        from rehab.admin_sources import native_detail,display_users
         native=native_detail('Activity Log',name)
+        display_users(native)
         current={k:native.get(k) for k in ('name','modified','creation','operation','status')}
         current.update(source_name=name,actor_name=native.get('user_name'),event_time=native.get('creation'),action=native.get('operation'))
     else:current=read(source,name)
     if not expected_version or str(current['modified'])!=str(expected_version):frappe.throw('审计来源版本不一致，请重新核对。')
-    fingerprint=digest([source,name,expected_version,purpose])
+    fingerprint=digest(dict(action='audit.export_evidence',source=source,name=name,version=expected_version,purpose=purpose))
     frappe.db.sql('select name from tabUser where name=%s for update',(actor['user'],))
+    indexed=indexed_output(request_id,fingerprint)
+    if indexed:return indexed
     prior=frappe.db.get_value(EVENT,{'actor':actor['user'],'kind':'audit_output','request_id':request_id},'name')
     if prior:
         event=frappe.get_doc(EVENT,prior);saved=A.parsed(event.after_json,{})
@@ -158,7 +185,7 @@ def export_evidence(source,name,expected_version,purpose,request_id):
     event=record_output('Audit Evidence Generated','Ready',name,current.get('company'),purpose,dict(
         source=source,source_version=expected_version,scope='选定单一事件元数据',fields=list(SAFE_FIELDS),mask='不输出患者正文、明文凭据及原始报文',
         expires_at=expiry,request_digest=fingerprint,content_base64=base64.b64encode(content).decode(),content_hash=hashlib.sha256(content).hexdigest()),request_id)
-    return dict(name=event.name,request_id=request_id,download_ready=True,expires_at=expiry,audit_output=True)
+    return index_output(event,request_id,fingerprint,expiry)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -184,8 +211,10 @@ def export_record(module,name,expected_version,purpose,request_id):
         scope='选定规则版本模拟结论，不含原始样例输入'
     else:frappe.throw('此管理记录尚无受控结果导出格式，请使用原专业输出入口。')
     if len(rows)>500:frappe.throw('结果超过单次受控输出范围。')
-    fingerprint=digest([module,name,expected_version,purpose])
+    fingerprint=digest(dict(action='audit.export_record',module=module,name=name,version=expected_version,purpose=purpose))
     frappe.db.sql('select name from tabUser where name=%s for update',(actor['user'],))
+    indexed=indexed_output(request_id,fingerprint)
+    if indexed:return indexed
     prior=frappe.db.get_value(EVENT,{'actor':actor['user'],'kind':'audit_output','request_id':request_id},'name')
     if prior:
         saved=A.parsed(frappe.get_doc(EVENT,prior).after_json,{})
@@ -197,7 +226,7 @@ def export_record(module,name,expected_version,purpose,request_id):
     event=record_output('Audit Evidence Generated','Ready',name,doc.company,purpose,dict(
         source='admin_record',module=module,source_version=expected_version,scope=scope,fields=list(columns),
         expires_at=expiry,request_digest=fingerprint,content_base64=base64.b64encode(content).decode(),content_hash=hashlib.sha256(content).hexdigest()),request_id)
-    return dict(name=event.name,request_id=request_id,download_ready=True,expires_at=expiry,audit_output=True)
+    return index_output(event,request_id,fingerprint,expiry)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -227,10 +256,19 @@ def download(name):
 def record_denied_response(response,request):
     """Persist only refusal metadata after a denied transaction, never request content."""
     if response.status_code!=403 or frappe.session.user=='Guest':return
-    method=request.path.rsplit('/method/',1)[-1]
-    if not method.startswith('rehab.') or not any(word in method for word in ('admin_','export','download')):return
+    method=(getattr(frappe.local,'form_dict',None) or {}).get('cmd') or request.path.rsplit('/method/',1)[-1]
+    if not method.startswith('rehab.'):return
     if not frappe.db.exists('DocType',EVENT):return
     # A denied operation must not commit earlier partial mutations with its audit.
     frappe.db.rollback()
-    record_output('Permission Denied','Denied',purpose='记录拒绝结果，不保存请求载荷或未授权对象',more=dict(method=method[:140],scope='拒绝事件元数据'))
+    user=frappe.session.user
+    permissions=frappe.get_all('User Permission',filters={'user':user},fields=['allow','for_value','applicable_for'],order_by='name',limit_page_length=501)
+    roles=frappe.get_all('Has Role',filters={'parent':user,'parenttype':'User'},pluck='role')
+    if roles:roles=list(set(roles)-set(frappe.get_all('Role',filters={'name':['in',roles],'disabled':1},pluck='name')))
+    after=dict(status='Denied',method=method[:140],scope='拒绝事件元数据',purpose='记录拒绝结果，不保存请求载荷或未授权对象',
+        authorization_snapshot=dict(actor=user,roles=sorted(roles),user_permissions=permissions[:500],permissions_truncated=len(permissions)>500))
+    output=any(word in method for word in ('export','download','print'))
+    with controlled():
+        frappe.get_doc(dict(doctype=EVENT,module_code='06',kind='audit_output' if output else 'access_denial',action='Permission Denied',
+            actor=user,request_id=str(uuid.uuid4()),before_json='{}',after_json=canonical(after))).insert(ignore_permissions=True)
     frappe.db.commit()

@@ -16,6 +16,7 @@ import {
 import dayjs from 'dayjs';
 import { useEffect } from 'react';
 import type { Row } from '../services/types';
+import { InspectionFeedback, SecurityFeedback } from './OperationsFields';
 
 type Props = { action: string; kind: string; record?: Row; form: any; options: Row };
 
@@ -51,6 +52,8 @@ const actualEvidenceActions = new Set([
   'verify_restore',
   'run_migration',
   'verify_migration',
+  'record_remote_session',
+  'verify_remote_session',
 ]);
 const normalizedAction = (action: string) =>
   action === 'execute' ? 'record_execution' : action === 'rollback' ? 'record_rollback' : action;
@@ -85,6 +88,11 @@ export function serializeActionExtra(action: string, values: Row): Row {
         key: row.key,
         passed: row.passed,
         evidence: String(row.evidence || '').trim(),
+      }));
+    } else if (key === 'inspection_checks' && Array.isArray(value)) {
+      result[key] = value.map((row) => ({
+        ...row,
+        ...(row.occurred_at ? { occurred_at: dayjs(row.occurred_at).format('YYYY-MM-DD HH:mm:ss') } : {}),
       }));
     } else if (key === 'permission_cases' && Array.isArray(value)) {
       result[key] = value.map((row) => ({
@@ -294,6 +302,25 @@ export function AdminActionFields({ action: requested, kind, record, form, optio
       form.setFieldsValue({ expected_digest: previewDigest, confirmed: undefined });
     }
   }, [action, previewDigest, form]);
+  useEffect(() => {
+    if (!recordName || !['feedback', 'save_feedback'].includes(action)) return;
+    const draft = record?.result?.feedback_draft || {};
+    form.setFieldsValue(Object.fromEntries(Object.entries(draft).filter(([key]) => !['actor', 'at', 'data_digest'].includes(key))));
+    if (kind === 'inspection') {
+      const saved: Row[] = draft.inspection_checks || [];
+      form.setFieldValue(
+        'inspection_checks',
+        (record?.data?.checks || []).map((item: Row) => {
+          const row = saved.find((entry) => entry.key === item.key) || {};
+          return {
+            ...row,
+            key: item.key,
+            ...(row.occurred_at ? { occurred_at: dayjs(row.occurred_at) } : {}),
+          };
+        }),
+      );
+    }
+  }, [action, kind, recordName, record?.result?.feedback_draft, record?.data?.checks, form]);
   const startRules = actualDate('实际开始时间');
   const finishRules = [
     ...actualDate('实际结束时间'),
@@ -535,6 +562,78 @@ export function AdminActionFields({ action: requested, kind, record, form, optio
         <Form.Item name="report_date" label="正式报告日期" rules={actualDate('正式报告日期')}>
           <DatePicker format="YYYY-MM-DD" style={{ width: '100%' }} />
         </Form.Item>
+      )}
+      {['feedback', 'save_feedback'].includes(action) && kind === 'inspection' && (
+        <InspectionFeedback
+          record={record}
+          form={form}
+          options={options}
+          draft={action === 'save_feedback'}
+        />
+      )}
+      {['feedback', 'save_feedback'].includes(action) && kind === 'security_issue' && (
+        <SecurityFeedback record={record} form={form} draft={action === 'save_feedback'} />
+      )}
+      {action === 'inspection_issue' && (
+        <Form.Item name="check_key" label="已记录异常的检查项" rules={required('异常检查项')}>
+          <Select
+            options={(record?.result?.inspection_report?.checks || [])
+              .filter((item: Row) => item.state === 'Fail' || (item.state === 'Pass' && item.existing_issue))
+              .map((item: Row) => ({
+                value: item.key,
+                label:
+                  item.name ||
+                  (source.checks || []).find((row: Row) => row.key === item.key)?.name ||
+                  item.key,
+              }))}
+          />
+        </Form.Item>
+      )}
+      {action === 'record_remote_session' && (
+        <>
+          <Alert
+            type="info"
+            showIcon
+            message="登记已发生的院内远程会话及录像关联；系统不会据此自动确认外部平台录像已经核验。"
+          />
+          <Form.Item name="session_id" label="实际远程会话编号" rules={required('实际远程会话编号')}>
+            <Input maxLength={140} />
+          </Form.Item>
+          <GridRow gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item name="started_at" label="实际会话开始" rules={startRules}>
+                <DatePicker showTime format="YYYY-MM-DD HH:mm:ss" style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="finished_at"
+                label="实际会话结束"
+                dependencies={['started_at']}
+                rules={finishRules}
+              >
+                <DatePicker showTime format="YYYY-MM-DD HH:mm:ss" style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </GridRow>
+          <Form.Item name="recording_reference" label="录像关联编号" rules={required('录像关联编号')}>
+            <Input maxLength={300} />
+          </Form.Item>
+          <Form.Item
+            name="recording_url"
+            label="院内录像位置（可选）"
+            rules={[{ type: 'url', message: '请填写完整的有效链接。' }]}
+          >
+            <Input maxLength={1000} />
+          </Form.Item>
+        </>
+      )}
+      {action === 'verify_remote_session' && (
+        <Alert
+          type="info"
+          showIcon
+          message="本次仅独立核验会话登记、批准范围、实际时段及所提交材料。外部录像真实性须以院内实际核对证据为依据。"
+        />
       )}
       <Form.Item
         name="reason"

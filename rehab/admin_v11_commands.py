@@ -5,11 +5,12 @@ No command runs shell code, a deployment, a database restore, or a vendor reques
 """
 import json
 import re
+import html
 import frappe
 from frappe.utils import get_datetime, now_datetime
 from rehab.admin_policy import canonical,digest,required,identifier,TECH_ROLES,OPS_ROLES,REVIEW_ROLES,COMMAND,controlled
 
-SPECIAL_ACTIONS={'apply_master','simulate_permissions','resource_impact','acupoint_preview','acupoint_approve','record_retest','record_execution','record_rollback','verify_execution','verify_restore'}
+SPECIAL_ACTIONS={'apply_master','staff_change_prepare','simulate_permissions','resource_impact','acupoint_preview','acupoint_approve','record_retest','record_execution','record_rollback','verify_execution','verify_restore'}
 
 
 def denied(message):frappe.throw(message,frappe.PermissionError)
@@ -25,6 +26,85 @@ def native(doctype,name,version=None,write=False):
     return doc
 
 def plain(value):return json.loads(frappe.as_json(value))
+
+def staff_change_source(data,lock=False):
+    required(data,'staff')
+    dt='Healthcare Practitioner' if frappe.db.exists('Healthcare Practitioner',data['staff']) else 'User'
+    doc=frappe.get_doc(dt,data['staff'],for_update=lock);doc.check_permission('write' if lock else 'read')
+    user=doc.user_id if dt=='Healthcare Practitioner' else doc.name
+    if not user:frappe.throw('人员尚未绑定已核实的院内账号。')
+    account=frappe.get_doc('User',user,for_update=lock);account.check_permission('read')
+    if account.user_type!='System User' or account.name in {'Administrator','Guest'}:frappe.throw('请选择实际院内工作人员，不能变更系统保留账号。')
+    if data.get('expected_source_version') and str(doc.modified)!=str(data['expected_source_version']):frappe.throw('人员来源版本已变化，请重新加载后核对交接。')
+    return doc,account
+
+def staff_change_impact(data,company):
+    """Technical metadata only; foreign-institution duties produce a bare blocker."""
+    source,account=staff_change_source(data)
+    task_rows=frappe.db.sql("""select name,company,department,status,starts_at,ends_at,modified
+        from `tabRehab Treatment Task` where assigned_to=%s and status in ('Scheduled','Accepted')
+        and ends_at>=%s order by starts_at,name limit 501""",(account.name,now_datetime()),as_dict=True)
+    running=frappe.db.sql("""select name,company,treatment_task,status,actual_start,modified
+        from `tabRehab Treatment Execution` where actor=%s and status='Running'
+        order by name limit 501""",(account.name,),as_dict=True)
+    transfers=frappe.db.sql("""select r.name,r.company,r.source_task,r.effective_from,r.modified
+        from `tabRehab Transfer Request` r left join `tabRehab Transfer Decision` d on d.transfer_request=r.name
+        where d.name is null and (r.from_therapist=%s or r.receiver=%s) order by r.name limit 501""",(account.name,account.name),as_dict=True)
+    if any(len(rows)>500 for rows in (task_rows,running,transfers)):frappe.throw('未结职责超过本次完整核对上限，请由院内协调人先分批处理。')
+    return plain(dict(source_doctype=source.doctype,source_name=source.name,source_version=str(source.modified),user=account.name,user_version=str(account.modified),account_enabled=bool(account.enabled),
+        future_tasks=[row for row in task_rows if row.company==company],running_executions=[row for row in running if row.company==company],pending_transfers=[row for row in transfers if row.company==company],
+        other_scope_pending=any(row.company!=company for rows in (task_rows,running,transfers) for row in rows),
+        has_unsettled=bool(task_rows or running or transfers),checked_at=str(now_datetime())))
+
+def prepare_staff_change(doc,data,actor):
+    if doc.kind!='staff_change' or doc.status not in {'Draft','Returned'} or not actor['admin']:denied('仅人员管理岗位可准备尚未生效的人员交接。')
+    required(data,'staff','change_type','responsible','valid_from','reason','company')
+    if data['change_type'] not in {'停用','调岗'}:frappe.throw('请选择调岗或停用。')
+    if data['change_type']=='调岗':required(data,'target_department');native('Medical Department',data['target_department'])
+    source,account=staff_change_source(data,True)
+    if account.name==actor['user']:frappe.throw('不能通过此流程变更当前操作者本人。')
+    coordinator=frappe.get_doc('User',data['responsible']);coordinator.check_permission('read')
+    if not coordinator.enabled or coordinator.user_type!='System User' or not TECH_ROLES&set(frappe.get_roles(coordinator.name)):frappe.throw('行政交接协调人须为有效系统管理人员；实际治疗接收人另由临床转派流程指定。')
+    if not frappe.has_permission('Company','read',doc=doc.company,user=coordinator.name):denied('协调人不在此机构授权范围内。')
+    snapshot=staff_change_impact(data,doc.company);current=result(doc)
+    previous=current.get('staff_handoff') or {}
+    if previous and (previous.get('staff')!=data['staff'] or previous.get('coordinator')!=coordinator.name or previous.get('source_name')!=source.name):frappe.throw('已生成交接待办的人员和协调人不能在原申请中更换，请保留历史并新建申请。')
+    key=digest(['admin-v11-staff-handoff',doc.name]);existing=frappe.db.get_value(COMMAND,key,'receipt_json')
+    if existing:
+        saved=json.loads(existing);todo=frappe.get_doc('ToDo',saved['todo'])
+        if saved.get('staff')!=data['staff'] or saved.get('source_name')!=source.name or saved.get('coordinator')!=coordinator.name:frappe.throw('已生成的行政交接待办属于原人员及协调人，不能复用于其他变更对象。')
+        if todo.allocated_to!=coordinator.name:frappe.throw('行政待办责任已变更，请先核对原任务。')
+        if todo.status!='Open':frappe.throw('原行政交接待办已结束；新增职责变化请新建申请，不能覆盖原处理结论。')
+    else:
+        title='人员'+data['change_type']+'行政交接核对'
+        description=html.escape(title+'：'+(account.full_name or source.name))+'<br>仅协调未结职责，未代表治疗师接收，也未改派临床任务。<br><a href="/rehab/12/01?view=12-01-07&amp;record='+html.escape(doc.name,quote=True)+'">打开本次人员变更及来源核对</a>'
+        todo=frappe.get_doc(dict(doctype='ToDo',allocated_to=coordinator.name,assigned_by=actor['user'],status='Open',priority='High',date=get_datetime(data['valid_from']).date(),description=description))
+        todo.insert()  # Native, individually assigned work item; never a receipt on behalf of the recipient.
+        with controlled():
+            claim=frappe.get_doc(dict(doctype=COMMAND,name=key,actor=actor['user'],request_id='staff-handoff:'+key[:32],request_digest=digest([doc.name,data['staff'],coordinator.name]),record=doc.name,receipt_json=canonical(dict(record=doc.name,todo=todo.name,staff=data['staff'],coordinator=coordinator.name,source_name=source.name))))
+            claim.__islocal=1;claim.insert(ignore_permissions=True,set_name=key)
+    snapshot['digest']=digest({key:value for key,value in snapshot.items() if key not in {'checked_at'}})
+    data['expected_source_version']=str(source.modified);doc.data_json=canonical(data)
+    current['staff_handoff']=dict(staff=data['staff'],coordinator=coordinator.name,source_name=source.name,todo=todo.name,prepared_by=actor['user'],prepared_at=str(now_datetime()),planned_at=data['valid_from'],actual_applied=False,clinical_transfer_created=False)
+    current['staff_change_impact']=snapshot
+    current['handoff_tasks']=[dict(name=todo.name,doctype='ToDo',status=todo.status,responsible=coordinator.name,responsible_name=coordinator.full_name,source=source.name,source_version=str(source.modified),route='/app/todo/'+todo.name,kind='行政交接协调',clinical_acceptance=False)]
+    return dict(status=doc.status,result=current)
+
+def assert_staff_change_ready(record,data,actor):
+    if not actor['admin']:denied('仅人员管理岗位可落实已审批人员变更。')
+    current=result(record);prepared=current.get('staff_handoff') or {};previous=current.get('staff_change_impact') or {}
+    if not prepared or not previous:frappe.throw('请先生成真实行政交接待办并核对来源、未结职责及计划生效时间。')
+    if data.get('valid_from') and get_datetime(data['valid_from'])>now_datetime():frappe.throw('尚未到计划生效时间；账号和原组织仍保持原状态。')
+    source,account=staff_change_source(data,True)
+    if prepared.get('staff')!=data['staff'] or previous.get('source_name')!=source.name or previous.get('source_version')!=str(source.modified) or previous.get('user_version')!=str(account.modified):frappe.throw('交接核对后人员或账号来源已变化，请重新核对并审批，不能覆盖。')
+    fresh=staff_change_impact(data,record.company)
+    if fresh['other_scope_pending']:frappe.throw('仍存在其他机构未结职责，请由院内有权协调人员核验后再变更。')
+    if fresh['has_unsettled']:frappe.throw('仍有未来任务、正在执行治疗或未决转派，请先在原临床流程完成改派、本人接收或结束处理。')
+    return fresh
+
+def staff_change_applied(record,actor):
+    current=result(record);current['staff_handoff']={**(current.get('staff_handoff') or {}),'actual_applied':True,'actual_applied_at':str(now_datetime()),'applied_by':actor['user']}
+    record.result_json=canonical(current)
 
 def resource_impact(data):
     required(data,'target_doctype','target_name')
@@ -55,6 +135,15 @@ def activate_source_change(record,data,actor):
     if dt not in allowed:frappe.throw('此主数据沿用对应专业来源维护入口。')
     if kind=='dictionary' and data.get('authority')!='Local':frappe.throw('外部权威字段必须由原系统同步，不能本地改写。')
     doc=native(dt,data['target_name'],data['expected_source_version'],True)
+    if data.get('code'):
+        originals=frappe.db.sql("""select json_unquote(json_extract(data_json,'$.code')) as code
+            from `tabRehab Admin Record` where company=%s and kind in ('organization','dictionary') and name!=%s
+            and json_unquote(json_extract(result_json,'$.activation.doctype'))=%s
+            and json_unquote(json_extract(result_json,'$.activation.name'))=%s
+            and (json_extract(data_json,'$.operation') is null or json_unquote(json_extract(data_json,'$.operation'))='Create')
+            order by creation asc limit 2""",(record.company,record.name,dt,doc.name),as_dict=True)
+        original_code=next((row.code for row in originals if row.code not in (None,'','null')),None) or doc.name
+        if data['code']!=original_code:frappe.throw('原生来源的已登记本地编码不能在修改或停用时换码；请保留原映射并另行建立新版本。')
     name_field=(doc.meta.autoname or '').removeprefix('field:') if (doc.meta.autoname or '').startswith('field:') else None
     if operation=='Update' and name_field and name_field in {'department','diagnosis','therapy_type'} and data.get('label') and data['label']!=doc.get(name_field):
         frappe.throw('此原生名称同时是历史标识，不能原地改名；请新建来源并保留原标识与引用。')
@@ -90,6 +179,7 @@ def activate_source_change(record,data,actor):
 def activate_staff_change(record,data,actor):
     if data.get('change_type')!='调岗':return None
     if not actor['admin']:denied('仅人员管理岗位可以落实已审批调岗。')
+    assert_staff_change_ready(record,data,actor)
     required(data,'staff','target_department','expected_source_version','reason')
     doc=native('Healthcare Practitioner',data['staff'],data['expected_source_version'],True)
     target=native('Medical Department',data['target_department'])
@@ -99,6 +189,7 @@ def activate_staff_change(record,data,actor):
     before=dict(department=doc.department,user_id=doc.user_id)
     doc.department=target.name;doc.save()
     frappe.clear_cache(user=doc.user_id)
+    staff_change_applied(record,actor)
     return dict(doctype=doc.doctype,name=doc.name,before=before,after=dict(department=doc.department,user_id=doc.user_id),history_preserved=True,roles_changed=False,notice='已落实医疗人员科室变更，原岗位、资质及执行历史保持；新岗位资质需独立核验。')
 
 def simulate_permissions(data):
@@ -196,6 +287,9 @@ def claim_execution(doc,entry,action):
         claim.__islocal=1;claim.insert(ignore_permissions=True,set_name=key)
 
 def validate_action(doc,action,data,extra,actor):
+    if doc.kind=='role_profile' and action=='submit':
+        from rehab.admin_commands import reserve_role_code
+        reserve_role_code(doc,data)
     if doc.kind in {'release','restore_drill'} and action in {'feedback','verify'}:
         frappe.throw('发布和恢复须通过实际执行登记及独立验证入口，普通实施反馈不能代替部署或恢复。')
     if doc.kind=='security_issue' and action=='verify':
@@ -209,6 +303,7 @@ def validate_action(doc,action,data,extra,actor):
 def handle(doc,action,data,extra,actor):
     if action not in SPECIAL_ACTIONS:return None
     current=result(doc)
+    if action=='staff_change_prepare':return prepare_staff_change(doc,data,actor)
     if action=='apply_master':
         if doc.kind not in {'organization','onboarding','identity'} or doc.status not in {'Draft','Returned'} or not actor['admin']:denied('仅技术岗位可在此入口确认本次组织、账号或身份变更。')
         from rehab.admin_policy import validate_payload
@@ -346,7 +441,7 @@ def datasets(doc,actor):
             if not dt.startswith('Rehab ') or dt.startswith('Rehab Admin ') or not frappe.db.exists('DocType',dt) or not frappe.has_permission(dt,'read'):continue
             for field in frappe.get_meta(dt).fields:
                 if field.fieldtype in {'Section Break','Column Break','Tab Break','HTML','Button','Heading'}:continue
-                value['field_scope'].append(dict(field=dt+'.'+field.fieldname,display=field.label or field.fieldname,scope=('原生隐藏；' if field.hidden else '')+'字段权限级 '+str(field.permlevel or 0)+('；此角色不授予非0级字段权限' if field.permlevel else '；仍按岗位、本人范围和来源数据权限核验')))
+                value['field_scope'].append(dict(field=frappe._(field.label or field.fieldname),field_key=dt+'.'+field.fieldname,display='原生隐藏' if field.hidden else '按岗位读取',scope='权限级'+str(field.permlevel or 0)+('；需额外字段权限' if field.permlevel else '；叠加当前患者权限')))
                 if len(value['field_scope'])>=1000:break
             if len(value['field_scope'])>=1000:break
     value['tasks']=[dict(task=row.get('task'),responsible=data.get('staff'),scope=data.get('scope')) for row in data.get('tasks') or [] if isinstance(row,dict)]
@@ -368,7 +463,20 @@ def datasets(doc,actor):
     value['receipts']=[dict(at=row.get('finished_at') or row.get('at'),actor_name=frappe.db.get_value('User',row.get('actor'),'full_name') or '历史人员',stage=stage,evidence_reference=row.get('evidence_reference'),status=row.get('outcome') or ('Passed' if row.get('passed') else 'Failed'),next_action='独立核验' if stage!='独立核验' else doc.status) for stage,row in [('实际执行登记',current.get('execution')),('实际回退登记',current.get('rollback_execution')),('独立核验',current.get('execution_verification'))] if row]
     execution=current.get('execution') or {}
     value['backup_inventory']=[dict(backup_reference=execution['backup_reference'],created_at=execution.get('backup_verified_at'),status='实际责任人登记，需独立核验')] if execution.get('backup_reference') else []
-    if data.get('staff') and doc.module_code=='01':
+    if doc.kind=='staff_change':
+        impact=current.get('staff_change_impact') or {}
+        rows=[dict(**row,type='待执行任务') for row in impact.get('future_tasks') or []]+[dict(**row,type='正在执行') for row in impact.get('running_executions') or []]+[dict(**row,type='待处理转派') for row in impact.get('pending_transfers') or []]
+        value['impact']=rows
+        value['staff_change_impact']=[dict(item=row['name'],before=row['type'],after='须通过原临床流程处理，行政待办不代替本人接收') for row in rows]
+        value['staff_change_handoff']=[];value['handoff_tasks']=[]
+        for row in current.get('handoff_tasks') or []:
+            task=frappe.db.get_value('ToDo',row['name'],['name','status','allocated_to','modified'],as_dict=True)
+            if not task:continue
+            name=frappe.db.get_value('User',task.allocated_to,'full_name') or '历史人员'
+            value['handoff_tasks'].append({**row,'status':task.status,'responsible':task.allocated_to,'responsible_name':name,'modified':str(task.modified)})
+            value['staff_change_handoff'].append(dict(object=task.name,route='/app/todo/'+task.name,result='行政交接协调：'+task.status+' · '+name))
+        value['staff_plan']=[dict(planned_at=data.get('valid_from'),actual_applied=bool(current.get('activation')),source=impact.get('source_name'),source_version=impact.get('source_version'),other_scope_pending=impact.get('other_scope_pending',False))]
+    elif data.get('staff') and doc.module_code=='01':
         from rehab.admin_api import impact as staff_impact
         value['impact']=staff_impact(data['staff'],doc.company)['tasks']
         value['qualifications']=[dict(therapy_type=data.get('therapy_type'),scope=data.get('scope') or data.get('evidence_reference'),status=doc.status)] if doc.kind=='qualification' else []
