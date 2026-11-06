@@ -14,7 +14,7 @@ def caps(doc):
     return dict(can_edit=edit,can_revise=doc.kind=='QCRule' and Q.writer() and doc.status in ('Effective','Scheduled','Disabled','Superseded'),can_trial=edit,can_submit=edit,can_review=doc.kind=='QCRule' and doc.status=='Pending Review' and doc.reviewer==me and doc.author!=me and Q.professional(),can_withdraw=doc.kind=='QCRule' and doc.author==me and doc.status=='Pending Review',can_disable=doc.kind=='QCRule' and doc.status in ('Effective','Scheduled') and Q.professional() and doc.reviewer==me,can_report=doc.kind=='QCRule' and doc.status=='Effective' and Q.writer(),can_package=Q.writer(),can_download=doc.kind=='QCPackage' and doc.author==me and doc.status=='Generated')
 
 def queue(filters,page=1):
-    Q.access(company=filters.get('company',''),department=filters.get('department',''))
+    Q.list_access(filters)
     kind=filters.get('kind') or 'QCRule'
     if kind not in ('QCRule','QCTrial','QCReport','QCPackage'):frappe.throw('指标清单类型无效。')
     result=S.records([kind],filters,page)
@@ -34,6 +34,17 @@ def detail(name):
     if doc.kind=='QCPackage':result['download_url']='/api/method/rehab.document_v10_api.download_package?name='+quote(doc.name)
     if doc.kind=='QCReport' and doc.status in ('Succeeded','Partial'):result['download_url']='/api/method/rehab.document_v10_api.download_report?name='+quote(doc.name)
     return result
+
+def clinical_export_rights(ref):
+    """Every clinical item keeps its native export gate, even inside a review ZIP."""
+    from rehab.document_v10_signing import export_allowed,native_output_rights
+    item=Q.source(ref)
+    if ref['doctype']==S.RECORD:
+        if not export_allowed(S.read(ref['name'])):S.deny('临床来源的调阅权限不包含独立导出权。')
+    else:native_output_rights(ref['doctype'],ref['name'],'export')
+    from rehab.case_note_api import output_permission
+    output_permission('Patient',item['patient'],'export')
+    return item
 
 def material(ref):
     if ref.get('doctype')=='Rehab Knowledge Article':
@@ -57,12 +68,13 @@ def material(ref):
         doc=S.read(ref['name'])
         if doc.kind in ('QCRule','QCReport','QCIssue'):
             Q.access(company=doc.company,department=Q.value(doc).get('department',''))
+            for source_ref in Q.value(doc).get('source_refs',[]):clinical_export_rights(source_ref)
             return dict(doctype=S.RECORD,name=doc.name,title=doc.title,company=doc.company,patient=doc.patient,encounter_key=doc.encounter_key,digest=doc.content_digest,modified=str(doc.modified),payload=S.public(doc),source_refs=Q.value(doc).get('source_refs',[]))
-    item=Q.source(ref)
+    item=clinical_export_rights(ref)
     return dict(item,payload=item,source_refs=[Q.ref_of(item)])
 
 def material_options(data):
-    Q.access(company=data.get('company',''))
+    Q.access(company=data.get('company',''),department=data.get('department',''))
     from rehab import knowledge_api as K
     from rehab.knowledge_rules import ARTICLE
     fs={'company':data['company'],'status':'Published'}
@@ -171,12 +183,16 @@ def command(action,data,request):
             reviewer=S.staff(data.get('reviewer'),company=doc.company,professional=True)
             if reviewer==doc.author:frappe.throw('申请人与独立专业审核人必须为不同真实人员。')
             if not Q.scope(doc.company,v.get('department',''),reviewer):S.deny('请选择具有本机构及本次科室质控范围的独立专业审核人。')
+            from rehab.patient_portal_api import as_user
+            with as_user(reviewer):S.read(trial['name'],kind='QCTrial')
             doc.reviewer=reviewer;doc.status='Pending Review';doc.submitted_at=now_datetime();S.save(doc,'Rule Submitted',note);S.notify(doc,reviewer,'质控规则待独立专业审核')
         elif action=='metric_review':
             checked(confirm,data.get('confirmed'));checked(independent,doc.author,'',doc.reviewer,frappe.session.user,doc.status)
             if not Q.professional():S.deny()
             decision=data.get('decision');note=checked(text,data.get('note'),'专业审核意见')
             if decision=='approve':
+                readable_trials=S.records(['QCTrial'],{'source_name':doc.name,'source_doctype':S.RECORD,'status':'Succeeded'},1,limit=2000)['rows']
+                if not any(r['content']['rule_digest']==doc.content_digest and r['content'].get('denominator',0)>0 for r in readable_trials):S.deny('当前规则的试算样本已不可调阅，请恢复样本授权或退回补充后重新核验。')
                 at=get_datetime(data.get('effective_at'))
                 if at<now_datetime():frappe.throw('生效时间不得早于本次批准时间。')
                 doc.effective_at=at;doc.status='Scheduled'
@@ -238,7 +254,7 @@ def download_report(name):
     if doc.status not in ('Succeeded','Partial'):frappe.throw('报表尚未生成。')
     content=Q.value(doc)
     for row in content.get('rows',[]):
-        if not row.get('unavailable'):Q.source(row['source_ref'])
+        if not row.get('unavailable'):clinical_export_rights(row['source_ref'])
     out=io.StringIO(newline='');writer=csv.writer(out)
     writer.writerow(['规则版本','统计起始','统计截止','数据时点','源类型','源编号','是否纳入分母','是否计入分子','判断依据'])
     def safe(x):

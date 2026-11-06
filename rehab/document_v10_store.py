@@ -157,6 +157,7 @@ def records(kinds,filters=None,page=1,limit=20):
     for name in names:
         doc=V.quietly(lambda:read(name))
         if not doc:continue
+        if filters.get('department') and value(doc).get('department')!=filters['department']:continue
         row=public(doc)
         if term and term not in ' '.join(str(row.get(k) or '') for k in ('name','title','patient_name','patient')).casefold():continue
         rows.append(row)

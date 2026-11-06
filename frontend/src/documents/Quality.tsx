@@ -43,14 +43,20 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
   const [ruleSearch, setRuleSearch] = useState('');
   const rules = useRemote(
     () =>
-      w.company
+      w.company && pane === 'run'
         ? C('queue', {
             menu: '05',
-            filters: { kind: 'QCRule', company: w.company, status: 'Effective', search: ruleSearch },
+            filters: {
+              kind: 'QCRule',
+              company: w.company,
+              department: ctx.options?.context?.department || undefined,
+              status: 'Effective',
+              search: ruleSearch,
+            },
             page: 1,
           })
         : Promise.resolve(undefined),
-    [w.company, ruleSearch],
+    [w.company, ctx.options?.context?.department, ruleSearch, pane],
   );
   const originalHit = useRemote(
     () =>
@@ -335,7 +341,14 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
                 />
               </div>
               {sourceGap && <Alert type="warning" showIcon title={sourceGap} className="qc-gap" />}
-              {hitContent.facts && <HitFacts facts={hitContent.facts} />}
+              {hitContent.facts && (
+                <HitFacts
+                  facts={hitContent.facts}
+                  names={
+                    (record?.kind === 'QCExclusion' ? originalHit.data : w.detail.data)?.staff_names || {}
+                  }
+                />
+              )}
               {content.gaps?.length > 0 && (
                 <Alert
                   type="warning"
@@ -618,7 +631,7 @@ export function Quality(ctx: ClinicalContext & { options?: Row }) {
     </QCPage>
   );
 }
-function HitFacts({ facts }: { facts: Row }) {
+function HitFacts({ facts, names }: { facts: Row; names: Row }) {
   const labels: Record<string, string> = {
     due_at: '原业务截止',
     completed_at: '原完成时间',
@@ -681,7 +694,8 @@ function HitFacts({ facts }: { facts: Row }) {
               },
               {
                 title: '责任岗位 / 人员',
-                render: (_: any, r: Row) => `${qtext(r.assigned_role)} · ${r.assigned_to || '—'}`,
+                render: (_: any, r: Row) =>
+                  `${qtext(r.assigned_role)} · ${names[r.assigned_to] || '姓名待核对'}`,
               },
               { title: '原评价记录', render: (_: any, r: Row) => r.evaluation?.name || '尚无已提交评价' },
               {

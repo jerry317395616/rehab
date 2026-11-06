@@ -78,14 +78,23 @@ export function Metrics(ctx: ClinicalContext & { options?: Row }) {
   const [samplePage, setSamplePage] = useState(1);
   const [materialSearch, setMaterialSearch] = useState('');
   const materials = useRemote(async () => {
-    if (!w.company) return [];
+    if (!w.company || pane !== 'package') return [];
     const lists = await Promise.all(
       ['QCRule', 'QCReport'].map((kind) =>
-        C('queue', { menu: '05', filters: { kind, company: w.company, search: materialSearch }, page: 1 }),
+        C('queue', {
+          menu: '05',
+          filters: {
+            kind,
+            company: w.company,
+            department: ctx.options?.context?.department || undefined,
+            search: materialSearch,
+          },
+          page: 1,
+        }),
       ),
     );
     return lists.flatMap((r) => r.rows || []);
-  }, [w.company, materialSearch]);
+  }, [w.company, ctx.options?.context?.department, materialSearch, pane]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection changes invalidate the current form, preview and receipt.
   useEffect(() => {
     setPane('');
