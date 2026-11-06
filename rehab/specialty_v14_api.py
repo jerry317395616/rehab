@@ -36,9 +36,35 @@ def options(menu):
     user, roles = store.staff()
     config_kinds = store.CONFIG_KINDS
     configs = store.rows(dict(kind=['in', sorted(config_kinds)], menu_code=menu, status='Published'), detail=True)
-    return dict(date=nowdate(), now=str(now_datetime()), timezone=get_system_timezone(), provider=provider.status(),
-                companies=store.patient.options_for('Company', []), configuration=configs, roles=sorted(roles),
-                can_configure=user == 'Administrator' or 'Rehab Manager' in roles)
+    manager = user == 'Administrator' or 'Rehab Manager' in roles
+    result = dict(date=nowdate(), now=str(now_datetime()), timezone=get_system_timezone(), provider=provider.status(),
+                  companies=store.patient.options_for('Company', []), configuration=configs, roles=sorted(roles),
+                  can_configure=manager)
+    if manager:
+        result['drafts'] = store.rows(dict(kind=['in', sorted(config_kinds)], menu_code=menu, status='Draft'), detail=True)
+    if menu == '01':
+        from rehab.care_workbench_api import get_options
+        result['categories'] = get_options()['categories']
+    return result
+
+
+@frappe.whitelist(methods=['POST'])
+def points(task, kind='Body', search=''):
+    from rehab.care_workbench_api import search_points
+    original, order, _, _ = clinical.source(dict(task=task), '01')
+    from rehab.prescription_rules import normalize
+    from rehab.protocol_permissions import fields_allowed
+    if not fields_allowed('Rehab Order', {'prescription_json'}):
+        store.denied()
+    scope = normalize(order.prescription_json).get('specialty', {}).get('points', []) if order.prescription_json else []
+    source = {item['point'] for item in scope}
+    selected = []
+    for number in range(1, 101):
+        result = search_points(original.name, search=search, entry_kind=kind, page=number)
+        selected.extend(row for row in result['entries'] if row['name'] in source)
+        if not result.get('has_more'):
+            break
+    return store.patient.serial(dict(entries=selected, sides=scope))
 
 
 def day_tasks(menu, filters):
@@ -190,6 +216,9 @@ def history(name):
 
 def receipt_value(row):
     doc = store.read(row.record)
+    if doc.kind == 'SignatureLink':
+        from rehab.document_v10_store import read
+        read(store.value(doc)['document'])
     return dict(json.loads(row.receipt_json), request_id=row.request_id, found=True, operation=row.name,
                 current_status=doc.status)
 
@@ -219,6 +248,8 @@ def command(action, request, data):
         return receipt_value(row)
     result = ACTIONS[action](values, request)
     item = store.public(store.read(result.name), detail=False)
+    if result.kind == 'SignatureLink':
+        item['document'] = store.value(result)['document']
     saved = dict(result=item, name=result.name, status=result.status, message='本次办理已保存。')
     receipt_row = store.append(OPERATION, request_id=request, action=action, request_digest=fingerprint,
                                record=result.name, receipt_json=store.canonical(saved))

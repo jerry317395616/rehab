@@ -60,7 +60,7 @@ export function Inputs({ fields, values, options, disabled }: {
 }) {
   const keys = new Set<string>();
   return <div className="sp-fields">{fields.map((field) => {
-    const name = fieldKey(field.label);
+    const name = field.key || fieldKey(field.label);
     if (field.type !== 'readonly' && keys.has(name)) return null;
     if (field.type === 'readonly') {
       return <div key={field.label} className="sp-readonly"><span>{field.label}</span><div>{label(values[name] ?? values[field.label])}</div></div>;

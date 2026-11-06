@@ -5,7 +5,7 @@ import frappe
 from rehab import document_v10_store as S
 from rehab.assessment_rules import digest
 
-TYPES={'Rehab Assessment Task','Rehab Treatment Task','Rehab Treatment Execution','Rehab Clinical Record','Rehab Order','Rehab Clinical Workspace','Rehab Consent Case','Rehab Care Course',S.RECORD}
+TYPES={'Rehab Assessment Task','Rehab Treatment Task','Rehab Treatment Execution','Rehab Clinical Record','Rehab Order','Rehab Clinical Workspace','Rehab Consent Case','Rehab Care Course','Rehab Specialty Record',S.RECORD}
 
 class SourceUnavailableError(frappe.PermissionError):
     """A source has no explicit visit, or no longer exists; never guess its scope."""
@@ -125,6 +125,24 @@ def _read_source(doctype,name,patient='',encounter='',episode='',ready=False):
             signers=[dict(user=u,role='Clinician') for u in dict.fromkeys([doc.author,doc.reviewer]) if u]
             patient_required=original['patient_required'];ep=ep or original['patient_episode']
         url=('/03/03' if doc.kind=='Summary' else '/03/02')+'?record='+quote(name)
+    elif doctype=='Rehab Specialty Record':
+        from rehab import specialty_v14_store as specialty
+        doc=specialty.read(name,'ClinicalReport');body=specialty.value(doc)
+        if not doc.patient or doc.project_key:S.deny('科研报告不进入临床签署链。')
+        key=doc.encounter_key;ep=doc.episode or '';author=doc.owner_actor;title=doc.title
+        kind='Assessment' if body.get('report_type') in ('CGA','TonguePressure') else 'Execution'
+        available=doc.status=='Ready'
+        sections=[section('专业结论',body.get('conclusion')),section('患者反应',body.get('reaction')),
+                  section('干预建议',body.get('recommendations'))]
+        if body.get('partial'):sections.insert(0,section('部分结果','未完成维度和原因见下方明细。'))
+        for field,label in (('dimensions','维度及实际来源'),('statistics','原始采集统计'),('inputs','原始片段摘要'),('rounds','实际训练轮次')):
+            if body.get(field):sections.append(section(label,rows=body[field]))
+        review=body.get('professional_review',{})
+        if review:
+            sections.append(section('专业复核',review.get('note')))
+            signers=[dict(user=user,role='Clinician') for user in dict.fromkeys([author,review['actor']])]
+        state={'02':'09','03':'08','04':'06','05':'10'}[doc.menu_code]
+        url=f'/05/{doc.menu_code}?view={state}&record='+quote(name)
     elif doctype=='Rehab Consent Case':
         from rehab.consent_api import staff_case
         doc,body,fresh,_=staff_case(name);original=read_source(doc.source_doctype,doc.source_name)

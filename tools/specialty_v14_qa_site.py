@@ -67,8 +67,25 @@ def install():
     print('V14_QA_METADATA_READY')
 
 
+def serve():
+    site_config = json.loads((BENCH / 'sites' / NEW / 'site_config.json').read_text())
+    assert site_config['db_name'] == NEW and site_config['pause_scheduler'] and site_config['mute_emails']
+    reference = OPS.parent / 'rehab-v10-20261106' / 'v10_qa_wsgi.py'
+    wrapper = reference.read_text().replace(OLD, NEW).replace(str(reference.parent / 'candidate'), str(OPS / 'candidate')).replace('18096','18099')
+    assert NEW in wrapper and str(OPS / 'candidate') in wrapper
+    (OPS / 'v14_qa_wsgi.py').write_text(wrapper)
+    unit = Path('/run/systemd/system/rehab-v14-qa-web.service')
+    unit.write_text(
+        '[Unit]\nDescription=Rehab V14 isolated QA\n[Service]\nUser=zyd\n'
+        f'WorkingDirectory={BENCH / "sites"}\nEnvironment=PYTHONPATH={OPS / "candidate"}:{OPS}\n'
+        f'ExecStart={BENCH / "env/bin/gunicorn"} --bind 127.0.0.1:18099 --workers 2 --timeout 180 v14_qa_wsgi:application\n')
+    subprocess.run(['systemctl', 'daemon-reload'], check=True)
+    subprocess.run(['systemctl', 'restart', 'rehab-v14-qa-web.service'], check=True)
+    subprocess.run(['systemctl', 'is-active', 'rehab-v14-qa-web.service'], check=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('action', choices=['clone', 'install'])
+    parser.add_argument('action', choices=['clone', 'install', 'serve'])
     args = parser.parse_args()
-    {'clone': clone, 'install': install}[args.action]()
+    {'clone': clone, 'install': install, 'serve': serve}[args.action]()

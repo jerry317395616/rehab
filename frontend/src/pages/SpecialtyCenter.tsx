@@ -12,6 +12,8 @@ import type { Bootstrap, Row } from '../services/types';
 import { actionPlan, fieldKey, label, taskView, views } from '../specialty/contract';
 import { Badge, DataGrid, Footer, Inputs, Panel, RecordTimeline, Report, ScopeNotice, Waveform } from '../specialty/Parts';
 import { additional, choices, optionsFor, sectionRows } from '../specialty/runtime';
+import { configChoices, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards,
+  WorkflowDialog, type DialogSpec } from '../specialty/Editors';
 import './specialty.css';
 
 const rpc = (method: string, data: Row) => api<Row>(`specialty_v14_api.${method}`, data, true);
@@ -54,6 +56,7 @@ function Workspace() {
   const [search, setSearch] = useState(params.get('q') || '');
   const [selected, setSelected] = useState(params.get('selected') || '');
   const [dirty, setDirty] = useState(false);
+  const [dialog, setDialog] = useState<DialogSpec>();
   const [form] = Form.useForm<Row>();
   const { modal, message } = App.useApp();
   const commands = useCommands('specialty_v14_api', 'rehab-v14-pending', boot?.user || '');
@@ -152,6 +155,7 @@ function Workspace() {
   const project = find('Project') || (queued?.kind === 'Project' ? queued : undefined);
   const subject = find('Subject') || (queued?.kind === 'Subject' ? queued : undefined);
   const session = find('ResearchSession') || find('ClinicalSession') || find('VRSession');
+  const report = find('ClinicalReport');
   const currentScope = {
     task: taskId || queued?.name, doctype: task.doctype || queued?.doctype || params.get('dt'),
     episode: person.episode || params.get('ep') || '',
@@ -183,8 +187,24 @@ function Workspace() {
     if (target === '10-03') { window.location.assign('/desk/rehab-equipment'); return; }
     if (target === '11-01') { window.location.assign('/desk/patient-assessment-template'); return; }
     if (target === '11-02') { setConfig(true); return; }
+    if (target === '07-02' && report) {
+      if (report.status !== 'Ready') { message.warning('请先完成本次报告专业复核。'); return; }
+      ask('核对并进入签署', 'signature_prepare', report, { confirmed: { title: '签署对象确认', type: 'check' } }, undefined,
+        (saved) => history.push(`/07/02?record=${encodeURIComponent(saved.result.document)}`));
+      return;
+    }
     if (!/^\d{2}-\d{2}$/.test(target)) return;
     history.push(`/${target.replace('-', '/')}?${query}`);
+  }
+
+  function ask(title: string, command: string, bound: Row | undefined, fields: DialogSpec['fields'],
+    translate?: (values: Row) => Row | Promise<Row>, onSaved?: (saved: Row) => void) {
+    setDialog({ title, fields, submit: async (values) => {
+      const payload = translate ? await translate(values) : values;
+      const saved = await commands.perform(command, { ...currentScope, name: bound?.name, modified: bound?.modified, ...payload });
+      if (onSaved) onSaved(saved);
+      refresh((n) => n + 1);
+    } });
   }
 
   async function invoke(action: { label: string; target: string }) {
@@ -205,10 +225,15 @@ function Workspace() {
       const values = await form.validateFields();
       const base: Row = { ...currentScope, ...values, name: bound?.name, modified: bound?.modified };
       if (plan.command === 'project_save') {
+        const members: Row = {};
+        for (const entry of list(values.project_members)) {
+          if (entry.user && entry.role) (members[entry.user] ||= []).push(entry.role);
+        }
         base.values = { title: values.title, code: values.code, purpose: values.purpose, protocol: values.protocol,
-          approval_ref: values.approval_ref, retention: values.retention, members: values.members || project?.content?.members };
+          approval_ref: values.approval_ref, retention: values.retention, members };
         base.name = project?.name;
         base.modified = project?.modified;
+        base.proof = values.proof ? await fileBytes(values.proof) : undefined;
       }
       if (plan.command === 'activity_save') base.activity = {
         method: values.method, result: values.result, cue: values.cue, assistance: values.assistance, next: values.next,
@@ -221,8 +246,25 @@ function Workspace() {
         base.finalize = action.label !== '保存草稿';
       }
       if (plan.command === 'tcm_preflight') base.record_modified = find('TCMPreflight')?.modified;
-      if (plan.command === 'tcm_points') base.record_modified = find('TCMPoints')?.modified;
-      if (plan.command === 'tcm_observe') base.record_modified = find('TCMObservation')?.modified;
+      if (plan.command === 'tcm_points') {
+        base.record_modified = find('TCMPoints')?.modified;
+        base.points = (values.point_choices || []).map((choice: string) => {
+          const [point, side] = JSON.parse(choice);
+          return { point, side };
+        });
+      }
+      if (plan.command === 'tcm_observe') {
+        base.record_modified = find('TCMObservation')?.modified;
+        base.observation = { occurred_at: values.observed_at, node: values['观察节点'], reaction: values.reaction,
+          handling: values['处理记录'], assessment: values.assessment };
+      }
+      if (plan.command === 'tcm_evaluate') {
+        base.record_modified = find('TCMEvaluation')?.modified;
+        base.evaluation_modified = find('TCMEvaluation')?.content?.evaluation?.evaluation?.modified;
+        base.conclusion = values['医师评价'];
+        base.finalize = action.label !== '暂存';
+        if (base.finalize) base.confirmed = true;
+      }
       if (plan.command === 'activity_save') base.record_modified = find('SpecialtyActivity')?.modified;
       if (plan.command === 'vr_stop') base.result = 'Interrupted';
       if (plan.command === 'research_analyze') base.quality = find('QualityReview')?.name;
@@ -260,7 +302,7 @@ function Workspace() {
   const formOptions = optionsFor(options, task, details);
   const existingFields = new Set(page.fields.map((field) => fieldKey(field.label)));
   const fields = [...page.fields, ...Object.entries(additional[formKey] || {})
-    .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: fieldKey(name) === key ? name : key, type }))];
+    .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: name, key, type }))];
   const modelRows = tableMode ? list(data.rows) : [
     ...list(details.dimensions), ...list(details.segments), ...list(details.children),
     ...(taskId ? list(task.records) : []), ...(!tableMode && record.name ? [record] : []),
@@ -283,6 +325,50 @@ function Workspace() {
   const notice = options.provider === 'Not Configured' && (['02','03','05','06'].includes(menu) && session)
     ? '设备适配器未配置。当前页面显示已保存的实际证据和办理状态。'
     : '当前视图按本次选中对象和原始记录版本办理。';
+  const confirmField = { title: '本人核对', type: 'check' };
+  const moreActions = !tableMode && <Space wrap className="sp-context-actions">
+    {formKey === '0504' && !session && <Button onClick={() => {
+      void form.validateFields().then(async (values) => {
+        const saved = await commands.perform('vr_prepare', { ...currentScope, ...values });
+        setDirty(false);
+        patch({ record: saved.name });
+      }).catch((reason) => message.error(reason.message));
+    }}>保存场景与设备准备</Button>}
+    {session?.content?.last_request && ['Unknown', 'Accepted'].includes(session.content.last_request.status) &&
+      <Button onClick={() => ask('查询本次设备请求', 'device_receipt', session, {})}>查原设备回执</Button>}
+    {session && session.kind !== 'VRSession' && <Button onClick={() => ask('导入原始采集文件', 'signal_import', session,
+      { file: { title: '会话绑定的设备数据文件', type: 'file' }, confirmed: confirmField },
+      async (values) => ({ confirmed: values.confirmed, report: JSON.parse(await values.file.text()) }))}>导入原始文件</Button>}
+    {formKey === '0506' && session && <Button onClick={() => ask('实际训练轮次', 'vr_round', session,
+      { round: { title: '实际轮次', type: 'number' }, result: { title: '实际反馈', type: 'select', items: [
+        { label: '正确', value: 'Correct' }, { label: '错误', value: 'Incorrect' }, { label: '无法完成', value: 'Unable' }] },
+      reaction_ms: { title: '反应时间（毫秒）', type: 'number', required: false }, note: { title: '观察', required: false } })}>记录轮次</Button>}
+    {formKey === '0509' && session?.status === 'Running' && <Button onClick={() => ask('训练结束核对', 'vr_stop', session,
+      { note: { title: '现场结束事实', type: 'textarea' }, confirmed: confirmField }, (values) => ({ ...values, result: 'Completed' }))}>核对设备结束回执</Button>}
+    {formKey === '0406' && record.kind === 'CGA' && <Button onClick={() => ask('医师确认综合报告', 'cga_report', record,
+      { conclusion: { title: '专业结论', type: 'textarea' }, recommendations: { title: '干预意见', type: 'textarea' },
+        confirmed: confirmField })}>确认报告</Button>}
+    {report?.status === 'Draft' && <Button onClick={() => ask('报告专业复核', 'clinical_report_review', report,
+      { review: { title: '复核意见', type: 'textarea' }, confirmed: confirmField })}>专业复核</Button>}
+    {formKey === '0602' && project && <Button onClick={() => {
+      const decision = project.status === 'Draft' ? 'submit' : project.status === 'Submitted' ? 'publish' : 'revise';
+      ask('项目版本办理', 'project_transition', project, { confirmed: confirmField,
+        reason: { title: '办理依据', required: decision !== 'submit' } }, (values) => ({ ...values, decision }));
+    }}>{project.status === 'Draft' ? '提交项目审核' : project.status === 'Submitted' ? '审核并启用' : '建立修订草稿'}</Button>}
+    {formKey === '0603' && subject && <Button onClick={() => ask('留存科研同意原证据', 'consent_save', undefined, {
+      code: { title: '同意书版本编号' }, proof_type: { title: '证据类型', type: 'select', items: [
+        { label: '签署文件', value: 'Signed' }, { label: '已核验电子同意', value: 'VerifiedElectronic' }] },
+      expires_at: { title: '有效期限', type: 'date' }, proof: { title: '原签署文件', type: 'file' },
+      uses: { title: '用途', type: 'multiple', items: [{ label: '采集', value: 'capture' }, { label: '分析', value: 'analysis' },
+        { label: '导出', value: 'export' }, { label: '联动控制', value: 'control' }] },
+    }, async (values) => ({ ...values, proof: await fileBytes(values.proof) }), (saved) => patch({ record: saved.name }))}>登记同意证据</Button>}
+    {['ControlRequest','ExportRequest'].includes(record.kind) && ['PendingReview','PendingTechnical'].includes(record.status) &&
+      <Button onClick={() => ask('独立审批及核验', 'research_review', record,
+        { reason: { title: '审核依据' }, confirmed: confirmField },
+        (values) => ({ ...values, stage: record.status === 'PendingReview' ? 'approve' : 'verify' }))}>办理审批</Button>}
+    {record.kind === 'ControlRequest' && record.status === 'Approved' &&
+      <Button onClick={() => ask('确认本次获准联动', 'research_control', record, { confirmed: confirmField })}>现场确认联动</Button>}
+  </Space>;
 
   return <div className={`specialty-v14 ${collapsed ? 'sp-collapsed' : ''}`} data-testid="specialty-workspace">
     <header className="sp-header">
@@ -329,7 +415,7 @@ function Workspace() {
           {tableMode ? <>
             {page.tabs.length > 0 && <Tabs items={page.tabs.map((tab, i) => ({ key: String(i), label: tab }))}
               activeKey={params.get('tab') || '0'} onChange={(key) => {
-                const category = menu === '01' ? options.configuration?.find((item: Row) => item.title === page.tabs[Number(key)])?.name : '';
+                const category = menu === '01' ? options.categories?.find((item: Row) => item.label.includes(page.tabs[Number(key)] || ''))?.name : '';
                 const domains: Row = { '02': ['', 'PT', 'Hand', 'OT'], '03': ['', 'Speech', 'TonguePressure', 'Swallowing'] };
                 patch({ tab: key, category, domain: domains[menu]?.[Number(key)] || '', page: 1 }, state);
               }} />}
@@ -346,6 +432,8 @@ function Workspace() {
               <Button icon={<FilterOutlined />} onClick={() => setAdvanced(true)}>更多条件</Button>
             </div>
             <Panel title={page.panel} extra={<Space><Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => refresh((n) => n + 1)} />
+              {researcher && state === '04' && project && <Button onClick={() => ask('登记编码受试者', 'subject_enroll', undefined,
+                { code: { title: '受试者编码' }, confirmed: confirmField })}>登记受试者</Button>}
               <Button type="text" aria-label="专科设置" icon={<SettingOutlined />} onClick={() => setConfig(true)} /></Space>}>
               <DataGrid columns={columns} rows={grid} selected={selected} select={setSelected}
                 open={(row) => showView(taskView(menu, row), row)} pagination={{ current: Number(params.get('page') || 1),
@@ -356,6 +444,7 @@ function Workspace() {
             </Panel>
           </> : <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
             <ScopeNotice text={notice} />
+            {moreActions}
             {seq === 1 && views[`05-${menu}-${state}:2`] && <Button className="sp-more" onClick={() => leave(() => patch({ seq: 2 }))}>核对详情</Button>}
             {seq === 2 && <Button className="sp-more" onClick={() => leave(() => patch({ seq: '' }))}>返回主界面</Button>}
             {page.mode === 'drawer' ? <>
@@ -381,14 +470,18 @@ function Workspace() {
                 options={details.segments.map((part: Row) => ({ value: part.sequence, label: part.external_key }))}
                 onChange={(sequence) => void rpc('wave', { name: id, sequence }).then(setWave).catch((reason) => message.error(reason.message))} /></div>}
               <Panel title={page.panel}><DataGrid columns={columns} rows={grid} /></Panel>
-            </> : <div className="sp-form-grid">
+            </> : page.mode === 'points' ? <PointPicker task={task} ear={params.get('ear') === '1'} form={form} /> : <>
+              {page.mode === 'vrconfig' && <SceneCards options={options} form={form} />}
+              <div className="sp-form-grid">
               <Panel title={page.mode === 'points' ? '字典分类' : '本次填写'}>
                 <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />
+                {menu === '01' && ['04','05','06'].includes(state) && <NativeTCMFields task={task} />}
+                <InlineRequirements state={formKey} options={options} form={form} project={project} />
               </Panel>
               <Panel title={page.panel}>
                 {page.mode === 'timeline' ? <RecordTimeline events={modelRows} /> : <DataGrid columns={columns} rows={grid} />}
               </Panel>
-            </div>}
+            </div></>}
           </Form>}
         </Spin>
       </section>
@@ -407,9 +500,18 @@ function Workspace() {
     </Drawer>
     <Drawer open={config} title="专科与设备配置" onClose={() => setConfig(false)}>
       <Space direction="vertical" style={{ width: '100%' }}>
+        {options.can_configure && configChoices(menu).length > 0 && <Button type="primary" onClick={() => ask('建立专科配置草稿',
+          'config_save', undefined, { kind: { title: '配置类别', type: 'select', items: configChoices(menu) },
+            company: { title: '机构', type: 'select', items: choices(options.companies) },
+            title: { title: '配置名称' }, structured: { title: '已审核来源与适用配置（JSON）', type: 'textarea' } },
+          (values) => ({ ...values, values: JSON.parse(values.structured) }))}>新建配置</Button>}
+        {list(options.drafts).map((row) => <Panel title={row.title} key={row.name}><Badge value={row.status} />
+          <Button onClick={() => ask('审核发布配置', 'config_review', row,
+            { reason: { title: '独立审核依据' }, confirmed: confirmField })}>审核发布</Button></Panel>)}
         {list(options.configuration).map((row) => <Panel title={row.title} key={row.name}><Badge value={row.status} />{label(row.content?.version)}</Panel>)}
         {options.provider && <div>设备适配器　<Badge value={options.provider} /></div>}
       </Space>
     </Drawer>
+    <WorkflowDialog spec={dialog} close={() => setDialog(undefined)} />
   </div>;
 }

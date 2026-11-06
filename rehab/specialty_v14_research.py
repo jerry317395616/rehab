@@ -69,9 +69,20 @@ def save_project(data, request):
         if current.company != company or store.value(current)['code'] != details['code']:
             store.denied('项目机构和编码不能修改。')
         current.title = details['title']
-        return store.change(current, data.get('modified'), details, 'ProjectDraftSaved', statuses={'Draft'})
-    return store.create('Project', '06', details['title'], details, company=company,
-                        binding=['project', company, details['code']])
+        original = store.value(current)
+        if original['approval_ref'] == details['approval_ref'] and original.get('proof_key'):
+            details.update(proof_key=original['proof_key'], proof_sha256=original['proof_sha256'])
+        project = store.change(current, data.get('modified'), details, 'ProjectDraftSaved', statuses={'Draft'})
+    else:
+        project = store.create('Project', '06', details['title'], details, company=company,
+                               binding=['project', company, details['code']])
+    if data.get('proof'):
+        checksum = evidence(data['proof'])
+        proof = store.create('ProjectProof', '06', '项目批准证据',
+                             dict(pdf=data['proof'], sha256=checksum), status='Retained', **scope(project))
+        details.update(proof_key=proof.name, proof_sha256=checksum)
+        store.persist(project, details, 'ProjectApprovalEvidenceAttached')
+    return project
 
 
 def project_transition(data, request):
@@ -90,8 +101,10 @@ def project_transition(data, request):
     if decision in ('publish', 'return', 'revise', 'suspend'):
         content['decision'] = dict(actor=frappe.session.user, time=str(now_datetime()), reason=note(data.get('reason')))
     if decision == 'publish':
+        if not content.get('proof_key'):
+            frappe.throw('启用前须留存本版本实际批准文件。')
         content['protocol_digest'] = store.digest([content['protocol'], content['approval_ref'],
-                                                   content['purpose'], content['retention']])
+                                                   content['purpose'], content['retention'], content['proof_sha256']])
     return store.change(project, data.get('modified'), content, 'Project'+decision.title(),
                         statuses={before}, status=after)
 
@@ -322,11 +335,33 @@ def review_delivery(data, request):
                         status={'approve': 'PendingTechnical', 'verify': 'Approved', 'reject': 'Rejected'}[stage])
 
 
+def perform_control(data, request):
+    from rehab.specialty_v14_device import adapter_request, availability, capability
+    grant = store.read(data.get('name'), 'ControlRequest', True)
+    project = store.project_access(grant.project_key, 'operate', True)
+    value = store.value(grant)
+    consent = active_consent(project, grant.subject_key, 'control')
+    if (grant.status != 'Approved' or grant.owner_actor != frappe.session.user or
+        consent.name != value['consent_key'] or not store.live_until(value['expires_at'])):
+        store.denied('该会话没有当前有效的控制授权。')
+    row = store.read(grant.parent_key, 'ResearchSession', True)
+    if row.status != 'Capturing':
+        frappe.throw('仅本次正在采集的会话可办理获准联动。')
+    config = capability(store.value(row)['device'], project.company, '06', lock=True)
+    if config.content_digest != value['device_digest']:
+        frappe.throw('设备协议已变化，须重新授权。')
+    confirm(data)
+    availability(config, lock=True)
+    adapter_request(row, 'research_control', request,
+                    dict(control_grant=grant.name, control_mode=value['operation']))
+    return grant
+
+
 ACTIONS = {
     'project_save': save_project, 'project_transition': project_transition, 'subject_enroll': enroll,
     'consent_save': save_consent, 'consent_activate': activate_consent, 'consent_withdraw': withdraw,
     'research_prepare': prepare, 'research_annotate': annotate, 'research_quality': quality,
     'control_request': lambda data, request: request_delivery(data, request, 'ControlRequest'),
     'export_request': lambda data, request: request_delivery(data, request, 'ExportRequest'),
-    'research_review': review_delivery,
+    'research_review': review_delivery, 'research_control': perform_control,
 }

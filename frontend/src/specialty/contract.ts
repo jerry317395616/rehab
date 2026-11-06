@@ -7,7 +7,7 @@ export type SpecialtyView = {
   panel: string;
   columns: string[];
   tabs: string[];
-  fields: { label: string; type: string }[];
+  fields: { label: string; type: string; key?: string }[];
   actions: { label: string; target: string }[];
   reference: string;
 };
@@ -79,6 +79,8 @@ const plan: Record<string, ActionPlan> = {
   '0106|保存并进入执行核对': { command: 'tcm_save' },
   '0107|提交核对': { command: 'tcm_observe' },
   '0108|提交事件': { command: 'clinical_interrupt' },
+  '0109|暂存': { command: 'tcm_evaluate' },
+  '0109|完整填写后提交': { command: 'tcm_evaluate' },
   '0202|开始数据采集': { command: 'clinical_capture_prepare', special: 'capture' },
   '0203|结束采集': { command: 'capture_stop', record: 'ClinicalSession' },
   '0204|保存并进入执行': { command: 'activity_save' },

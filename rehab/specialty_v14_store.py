@@ -18,7 +18,7 @@ CLINICAL_MENUS = ('01', '02', '03', '04', '05')
 CONFIG_KINDS = {'ClinicalConfiguration', 'DeviceConfiguration', 'CGABundle', 'VRScene', 'VRScreeningRule'}
 RESEARCH_KINDS = {'Project', 'Subject', 'Consent', 'ResearchSession', 'Annotation', 'QualityReview',
                   'Analysis', 'ControlRequest', 'ExportRequest'}
-INTERNAL_KINDS = {'IdentityMapping', 'PatientTicket', 'ProviderMessage', 'ConsentProof'}
+INTERNAL_KINDS = {'IdentityMapping', 'PatientTicket', 'ProviderMessage', 'ConsentProof', 'ProjectProof'}
 INDEPENDENT_ROLES = {
     'reviewer': 'Rehab Research Reviewer', 'technician': 'Rehab Research Technician',
     'custodian': 'Rehab Research Custodian',
@@ -144,7 +144,10 @@ def clinical_source(doctype, name, episode='', active=False):
 
 def read(name, kind=None, lock=False):
     doc = raw(name, kind, lock)
-    access(doc.menu_code)
+    if doc.kind in CONFIG_KINDS and doc.status != 'Published':
+        config_manager()
+    else:
+        access(doc.menu_code)
     if doc.kind in INTERNAL_KINDS:
         denied()
     if doc.kind == 'Project':
@@ -177,8 +180,6 @@ def read(name, kind=None, lock=False):
             source, _, context = clinical_source('Rehab Assessment Task', row['task'], doc.episode or '')
             if (source.patient, context['encounter_key']) != (doc.patient, doc.encounter_key):
                 denied()
-    if doc.kind in CONFIG_KINDS and doc.status != 'Published':
-        config_manager()
     return doc
 
 

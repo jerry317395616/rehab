@@ -159,7 +159,7 @@ def append_segment(doc, item):
             frappe.throw('采样点数量无效。')
         lengths.add(len(points))
         for point in points:
-            number(point, '采样值')
+            number(point, '采样值', -1e100, 1e100)
     if len(lengths) != 1:
         frappe.throw('同片段各通道的采样点数必须一致。')
     data = dict(channels=channels, sample_rate=rate, captured_at=captured, unit=unit,
@@ -199,7 +199,7 @@ def import_segments(data, request):
     if doc.status not in {'Prepared', 'Capturing', 'Stopped', 'Interrupted'} or doc.kind == 'VRSession':
         frappe.throw('当前会话不能接收采集文件。')
     confirm(data)
-    batch = obj(data.get('report'), {'binding', 'segments'}, {'binding', 'segments'})
+    batch = obj(data.get('report'), {'binding', 'segments', 'ended_at'}, {'binding', 'segments'})
     cfg = capability(store.value(doc)['device'], doc.company, doc.menu_code)
     expected = dict(session=doc.name, resource=store.value(cfg)['resource'], subject=doc.subject_key or '',
                     task=doc.source_name or '', patient=doc.patient or '', encounter=doc.encounter_key or '')
@@ -220,7 +220,17 @@ def import_segments(data, request):
     content = store.value(doc)
     content['last_import_digest'] = digest(batch)
     content['last_import_at'] = str(now_datetime())
-    return store.persist(doc, content, 'OriginalSegmentsImported')
+    status = doc.status
+    if batch.get('ended_at'):
+        if doc.status != 'Prepared' or content.get('last_request', {}).get('status') in {'Accepted', 'Unknown'}:
+            frappe.throw('有在线采集请求的会话须查询原设备结束回执。')
+        ended = when(batch['ended_at'], '原文件采集结束时间', milliseconds=True)
+        original = original_segments(doc.name, limit=500)
+        if not original or not max(get_datetime(part['capture_time']) for part in original) <= get_datetime(ended) <= now_datetime():
+            frappe.throw('原文件结束时间与实际片段不一致。')
+        content.update(capture_ended_at=ended, completion_source='OriginalFile')
+        status = 'Stopped'
+    return store.persist(doc, content, 'OriginalSegmentsImported', status)
 
 
 ACTIONS = {'capture_start': begin, 'capture_stop': stop, 'device_receipt': query_adapter,

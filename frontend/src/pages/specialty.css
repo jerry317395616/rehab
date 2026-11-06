@@ -157,6 +157,15 @@
 .sp-drawer-identity { margin-bottom: 16px; padding: 13px; background: #edf5ff; border: 1px solid #d5e5fb; border-radius: 5px; }
 .specialty-overlay .ant-drawer-footer { text-align: right; }
 .sp-nav-group { padding-bottom: 12px; border-bottom: 1px solid #edf1f6; }
+.sp-context-actions { margin-bottom: 12px; }
+.sp-field-group { margin-top: 14px; }
+.sp-points { display: grid; grid-template-columns: 245px minmax(0, 1fr); gap: 17px; }
+.sp-points .ant-tree { margin-top: 15px; }
+.sp-scenes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 15px; }
+.sp-scenes > button { border: 1px solid #dce5ef; background: white; border-radius: 7px; text-align: left; display: flex; align-items: center; gap: 13px; color: inherit; padding: 14px; cursor: pointer; }
+.sp-scenes > button[aria-pressed=true] { border: 2px solid #3984df; padding: 13px; background: #f7fbff; }
+.sp-scenes h3 { margin: 7px 0 5px; }
+.sp-scene-mark { min-width: 52px; min-height: 60px; display: grid; place-items: center; background: #edf4ff; color: #347bce; border-radius: 7px; font-size: 25px; }
 @media(max-width: 1040px) {
   .specialty-v14 { --sp-sider: 65px; }
   .sp-sidebar span:not(.anticon) { display: none; }
@@ -171,7 +180,7 @@
   .sp-main .sp-body,.sp-title,.sp-identity { padding-left: 12px; padding-right: 12px; }
   .sp-title h1 { font-size: 19px; }
   .sp-identity { flex-wrap: wrap; gap: 7px; }
-  .sp-form-grid,.sp-chart-grid,.sp-report-grid { grid-template-columns: minmax(0, 1fr); }
+  .sp-form-grid,.sp-chart-grid,.sp-report-grid,.sp-points,.sp-scenes { grid-template-columns: minmax(0, 1fr); }
   .sp-filter > .ant-input-affix-wrapper { width: 100%; }
   .sp-filter > .ant-select,.sp-filter > .ant-picker { width: calc(50% - 6px); }
   .sp-footer { padding: 7px 10px; display: block; }

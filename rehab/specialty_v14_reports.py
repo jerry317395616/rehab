@@ -85,6 +85,22 @@ def review_report(data, request):
                         statuses={'Draft'}, status='Ready')
 
 
+def signature_prepare(data, request):
+    from rehab.document_v10_api import command
+    from rehab.document_v10_sources import read_source
+    doc = store.read(data.get('name'), 'ClinicalReport', True)
+    version(doc, data.get('modified'))
+    confirm(data)
+    source = read_source(doc.doctype, doc.name, episode=doc.episode or '', ready=True)
+    result = command('document_freeze', request, dict(
+        source=dict(doctype=doc.doctype, name=doc.name), episode=doc.episode or '',
+        expected_digest=source['digest']))
+    return store.create('SignatureLink', doc.menu_code, '报告签署关联', dict(document=result['result']['name']),
+                        status='Recorded', parent_key=doc.name,
+                        **{key: doc.get(key) for key in ('company', 'department', 'patient', 'encounter_key',
+                                                       'episode', 'source_doctype', 'source_name')})
+
+
 def compatible(current, prior):
     keys = ('report_type', 'method', 'protocol', 'device_digest', 'scene_digest', 'position', 'bundle_version')
     reasons = [key for key in keys if current.get(key) != prior.get(key)]
@@ -158,4 +174,5 @@ def download(name):
                                  filecontent=pack.getvalue(), content_type='application/zip')
 
 
-ACTIONS = {'clinical_report': clinical_report, 'clinical_report_review': review_report, 'research_analyze': analyze}
+ACTIONS = {'clinical_report': clinical_report, 'clinical_report_review': review_report,
+           'signature_prepare': signature_prepare, 'research_analyze': analyze}
