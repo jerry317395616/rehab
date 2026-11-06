@@ -10,7 +10,7 @@ def get_context(context):
     context.no_cache=1
     request=getattr(frappe.local,'request',None)
     current_path=request.path.rstrip('/') if request else ''
-    if current_path=='/rehab/document-sign':
+    if current_path in ('/rehab/document-sign', '/rehab/vr-prepare'):
         manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
         context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
         context.csrf_token=get_csrf_token()
@@ -40,13 +40,16 @@ def get_context(context):
     if (current_path=='/rehab/08' or current_path.startswith('/rehab/08/')) and frappe.conf.get('rehab_billing_frontend_disabled'):
         frappe.local.flags.redirect_location='/desk/rehab-patients'
         raise frappe.Redirect
+    if (current_path=='/rehab/05' or current_path.startswith('/rehab/05/')) and frappe.conf.get('rehab_specialty_frontend_disabled'):
+        frappe.local.flags.redirect_location='/desk/rehab-patients'
+        raise frappe.Redirect
     manifest=Path(__file__).resolve().parents[1]/'public/frontend/manifest.json'
     context.frontend=json.loads(manifest.read_text(encoding='utf-8'))
     context.csrf_token=get_csrf_token()
 
 def no_cache_response(response,request=None):
     request=getattr(frappe.local,'request',None)
-    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_') or request.path.startswith('/api/method/rehab.document_v10_') or request.path.startswith('/api/method/rehab.billing_v11_')):
+    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_') or request.path.startswith('/api/method/rehab.document_v10_') or request.path.startswith('/api/method/rehab.billing_v11_') or request.path.startswith('/api/method/rehab.specialty_v14_')):
         response.headers['Cache-Control']='no-store, private'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'

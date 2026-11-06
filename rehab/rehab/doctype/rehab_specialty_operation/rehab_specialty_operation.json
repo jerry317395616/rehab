@@ -1,0 +1,62 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Specialty Operation",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "permissions": [],
+ "field_order": [
+  "actor",
+  "request_id",
+  "action",
+  "request_digest",
+  "record",
+  "receipt_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "actor",
+   "label": "Actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "request_id",
+   "label": "Request Id",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "Action",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "Request Digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "record",
+   "label": "Record",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Specialty Record",
+   "search_index": 1
+  },
+  {
+   "fieldname": "receipt_json",
+   "label": "Receipt Json",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

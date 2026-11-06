@@ -1,5 +1,6 @@
 import {
   AccountBookOutlined,
+  AppstoreOutlined,
   ApartmentOutlined,
   ApiOutlined,
   AuditOutlined,
@@ -50,6 +51,14 @@ export const documentMenus = [
   { code: '03', name: '质控工作台', icon: <AuditOutlined /> },
   { code: '04', name: '问题整改', icon: <ToolOutlined /> },
   { code: '05', name: '指标与规则', icon: <FileSearchOutlined /> },
+];
+export const specialtyMenus = [
+  { code: '01', name: '中医工作站', icon: <MedicineBoxOutlined /> },
+  { code: '02', name: '运动与作业治疗', icon: <HeartOutlined /> },
+  { code: '03', name: '言语与吞咽康复', icon: <TeamOutlined /> },
+  { code: '04', name: '老年综合评估', icon: <FileSearchOutlined /> },
+  { code: '05', name: 'VR认知训练', icon: <AppstoreOutlined /> },
+  { code: '06', name: '脑机接口与科研', icon: <BranchesOutlined /> },
 ];
 export const billingMenus = [
   { code: '01', name: '计费工作台', icon: <DollarOutlined /> },
@@ -103,6 +112,13 @@ export function navigation(boot: Bootstrap) {
               .map((m) => ({ path: `/04/${m.code}`, name: m.name, icon: m.icon })),
           },
         ]
+      : []),
+    ...(boot.capabilities.specialty_modules?.length
+      ? [{
+          path: '/05', name: '专科与科研', icon: <MedicineBoxOutlined />,
+          routes: specialtyMenus.filter((item) => boot.capabilities.specialty_modules?.includes(item.code))
+            .map((item) => ({ path: `/05/${item.code}`, name: item.name, icon: item.icon })),
+        }]
       : []),
     ...(boot.capabilities.document_modules?.length
       ? [

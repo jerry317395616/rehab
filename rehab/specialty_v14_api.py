@@ -1,0 +1,247 @@
+"""Staff entry points for V14. Each write is actor-bound and recoverable."""
+import base64
+import json
+
+import frappe
+from frappe.utils import nowdate, now_datetime, get_system_timezone
+
+from rehab import specialty_v14_cga as cga, specialty_v14_clinical as clinical
+from rehab import specialty_v14_configuration as configuration, specialty_v14_device as device
+from rehab import specialty_v14_provider as provider, specialty_v14_reports as reports
+from rehab import specialty_v14_research as research, specialty_v14_store as store, specialty_v14_vr as vr
+from rehab.patient_v7_policy import request_id
+from rehab.patient_portal_rules import page as page_number
+from rehab.protocol_api import actor_lock, checked
+from rehab.screening_api import atomic
+from rehab.specialty_v14_inputs import choose, note, obj
+from rehab.specialty_v14_models import EVENT, OPERATION
+
+ACTIONS = {**configuration.ACTIONS, **clinical.ACTIONS, **device.ACTIONS, **research.ACTIONS,
+           **reports.ACTIONS, **cga.ACTIONS, **vr.ACTIONS}
+
+
+@frappe.whitelist(allow_guest=True, methods=['GET'])
+def bootstrap():
+    from rehab.billing_v11_api import bootstrap as previous
+    value = previous()
+    menus = store.menus()
+    value['capabilities']['specialty_modules'] = menus
+    value['capabilities']['read'] = value['capabilities']['read'] or bool(menus)
+    return value
+
+
+@frappe.whitelist(methods=['POST'])
+def options(menu):
+    store.access(menu)
+    user, roles = store.staff()
+    config_kinds = store.CONFIG_KINDS
+    configs = store.rows(dict(kind=['in', sorted(config_kinds)], menu_code=menu, status='Published'), detail=True)
+    return dict(date=nowdate(), now=str(now_datetime()), timezone=get_system_timezone(), provider=provider.status(),
+                companies=store.patient.options_for('Company', []), configuration=configs, roles=sorted(roles),
+                can_configure=user == 'Administrator' or 'Rehab Manager' in roles)
+
+
+def day_tasks(menu, filters):
+    if menu == '01':
+        from rehab.care_workbench_api import get_queue
+        rows = []
+        for page in range(1, 102):
+            result = get_queue(date=filters.get('date'), scope=filters.get('scope') or 'visible',
+                               search=filters.get('search') or '', company=filters.get('company') or '',
+                               department=filters.get('department') or '', category=filters.get('category') or '', page=page)
+            rows.extend(result['tasks'])
+            if not result['has_more']:
+                return [dict(row, doctype=clinical.TREATMENT) for row in rows]
+        frappe.throw('请缩小中医任务查询范围。')
+    from rehab.treatment_v9_execution import all_tasks
+    configs = configuration.current(menu, filters.get('company'))
+    mapping = {(item['company'], item['content']['therapy_type']): item for item in configs}
+    rows, _ = all_tasks(dict(date=filters.get('date'), scope=filters.get('scope') or 'visible',
+                             patient=filters.get('patient')))
+    result = []
+    for task in rows:
+        item = mapping.get((task['company'], task['therapy_type']))
+        if not item:
+            continue
+        result.append(dict(task, domain=item['content']['domain'], template=item['title'],
+                           version=item['content']['version'], doctype=clinical.TREATMENT))
+    if menu == '03':
+        by_template = {(item['company'], item['content']['assessment_template']): item for item in configs
+                       if item['content'].get('assessment_template')}
+        if by_template:
+            selected = {'assessment_template': ['in', sorted({key[1] for key in by_template})]}
+            if filters.get('patient'):
+                selected['patient'] = filters['patient']
+            assessment_rows = frappe.get_list('Rehab Assessment Task', filters=selected,
+                                             fields=['name', 'patient', 'patient_name', 'company', 'assessment_template',
+                                                     'assigned_to', 'due_date', 'status'], limit_page_length=1001)
+            if len(assessment_rows) > 1000:
+                frappe.throw('请限定患者范围后查询舌压评估。')
+            result.extend(dict(row, doctype=clinical.ASSESSMENT, domain='TonguePressure',
+                               template=by_template[(row['company'], row['assessment_template'])]['title'])
+                          for row in assessment_rows if (row['company'], row['assessment_template']) in by_template)
+    return result
+
+
+@frappe.whitelist(methods=['POST'])
+def queue(menu, filters=None, page=1, page_size=20):
+    store.access(menu)
+    filters = obj(filters or {}, {'date', 'scope', 'search', 'company', 'department', 'patient', 'category',
+                                  'status', 'domain', 'project', 'kind'})
+    page = checked(page_number, page)
+    if str(page_size) not in {'20', '50', '100'}:
+        frappe.throw('请选择有效的每页数量。')
+    limit = int(page_size)
+    if menu == '06':
+        kind = choose(filters.get('kind') or 'Project', store.RESEARCH_KINDS, '科研列表')
+        scope = {'kind': kind}
+        if kind != 'Project':
+            project = store.project_access(filters.get('project'))
+            scope['project_key'] = project.name
+        rows = store.rows(scope, detail=True)
+    elif menu == '04':
+        criteria = {'kind': ['in', ['CGA', 'CGAReassessment']], 'menu_code': '04'}
+        if filters.get('patient'):
+            criteria['patient'] = store.patient.ident(filters['patient'])
+        rows = store.rows(criteria, detail=True)
+    else:
+        rows = day_tasks(menu, filters)
+    term = note(filters.get('search'), '检索词', required=False, limit=100).casefold()
+    for key in ('status', 'domain', 'company', 'department', 'patient'):
+        if filters.get(key):
+            rows = [row for row in rows if row.get(key) == filters[key]]
+    if term:
+        rows = [row for row in rows if term in ' '.join(str(row.get(key) or '') for key in
+                ('name', 'title', 'patient_name', 'patient', 'category_name', 'therapy_type', 'template',
+                 'source_name')).casefold()]
+    return store.patient.serial(dict(rows=rows[(page-1)*limit:page*limit], total=len(rows), page=page))
+
+
+@frappe.whitelist(methods=['POST'])
+def task_detail(menu, task, doctype=clinical.TREATMENT, episode=''):
+    original, order, scope, config = clinical.source(dict(task=task, doctype=doctype, episode=episode), menu)
+    native = {}
+    if doctype == clinical.TREATMENT:
+        from rehab.treatment_v9_execution import detail
+        native = detail(original.name, episode)
+        if not episode and native.get('episode'):
+            _, _, scope, config = clinical.source(dict(task=task, doctype=doctype, episode=native['episode']), menu)
+    records = store.rows(dict(source_name=original.name, source_doctype=doctype, menu_code=menu), detail=True)
+    result = dict(task=original.name, doctype=doctype, scope=scope, configuration=config, native=native, records=records,
+                  patient_name=store.patient.P.patient_doc(original.patient).patient_name)
+    if order:
+        from rehab.protocol_permissions import fields_allowed
+        from rehab.prescription_rules import normalize
+        if order.prescription_json and fields_allowed('Rehab Order', {'prescription_json', 'order_digest'}):
+            result['prescription'] = checked(normalize, order.prescription_json)
+        result['order'] = dict(name=order.name, status=order.status, digest=order.order_digest)
+    if menu == '01':
+        from rehab.care_workbench_api import get_workspace
+        result['tcm'] = get_workspace(task)
+    return store.patient.serial(result)
+
+
+@frappe.whitelist(methods=['POST'])
+def detail(name):
+    doc = store.read(name)
+    criteria = {'parent_key': doc.name, 'kind': ['not in', sorted(store.INTERNAL_KINDS)]}
+    result = dict(record=store.public(doc), children=store.rows(criteria, detail=True))
+    if doc.kind == 'CGA':
+        result['dimensions'] = []
+        for key, title in configuration.CGA_DOMAINS.items():
+            row = store.patient.quietly(lambda: cga.dimension_result(doc, key, {}))
+            result['dimensions'].append(row or dict(title=title, state='Restricted'))
+    if doc.kind in device.SESSION_KINDS and doc.kind != 'VRSession':
+        result['segments'] = device.original_segments(doc.name, limit=500)
+    if doc.kind == 'VRSession':
+        tickets = store.candidates(dict(kind='PatientTicket', parent_key=doc.name, status=['in', ['Prepared', 'Understood', 'Exited']]))
+        result['preparation'] = store.raw(tickets[0]).status if tickets else 'Not Issued'
+    return result
+
+
+@frappe.whitelist(methods=['POST'])
+def wave(name, sequence):
+    doc = store.read(name)
+    if doc.kind not in {'ClinicalSession', 'ResearchSession'}:
+        store.denied()
+    if doc.kind == 'ResearchSession':
+        project = store.project_access(doc.project_key)
+        consent = store.raw(store.value(doc)['consent_key'], 'Consent')
+        if (consent.status != 'Active' or not store.live_until(store.value(consent)['expires_at'])) and (
+            store.value(project)['retention'] != 'ApprovedHistoricalRead' or doc.status not in device.FINAL_STATES
+        ):
+            store.denied('当前同意状态不允许读取历史原始信号。')
+    try:
+        index = int(sequence)
+    except (ValueError, TypeError):
+        frappe.throw('请选择实际片段。')
+    parts = device.original_segments(doc.name, include_samples=True, after=index-1, limit=1, allow_more=True)
+    return parts[0] if parts and parts[0]['sequence'] == index else None
+
+
+@frappe.whitelist(methods=['POST'])
+def history(name):
+    doc = store.read(name)
+    rows = frappe.get_all(EVENT, filters={'record': doc.name},
+                          fields=['name', 'actor', 'action', 'creation', 'after_digest'],
+                          order_by='creation desc', limit_page_length=200)
+    return store.patient.serial(rows)
+
+
+def receipt_value(row):
+    doc = store.read(row.record)
+    return dict(json.loads(row.receipt_json), request_id=row.request_id, found=True, operation=row.name,
+                current_status=doc.status)
+
+
+@frappe.whitelist(methods=['POST'])
+def receipt(request):
+    store.staff()
+    request = checked(request_id, request)
+    name = frappe.db.get_value(OPERATION, {'actor': frappe.session.user, 'request_id': request}, 'name')
+    return receipt_value(frappe.get_doc(OPERATION, name)) if name else dict(found=False, request_id=request)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def command(action, request, data):
+    store.staff()
+    choose(action, ACTIONS, '专科办理操作')
+    request = checked(request_id, request)
+    values = obj(data)
+    actor_lock()
+    fingerprint = store.digest([action, values])
+    previous = frappe.db.get_value(OPERATION, {'actor': frappe.session.user, 'request_id': request}, 'name')
+    if previous:
+        row = frappe.get_doc(OPERATION, previous)
+        if row.request_digest != fingerprint:
+            frappe.throw('同一原请求不能提交不同内容。')
+        return receipt_value(row)
+    result = ACTIONS[action](values, request)
+    item = store.public(store.read(result.name), detail=False)
+    saved = dict(result=item, name=result.name, status=result.status, message='本次办理已保存。')
+    receipt_row = store.append(OPERATION, request_id=request, action=action, request_digest=fingerprint,
+                               record=result.name, receipt_json=store.canonical(saved))
+    return receipt_value(receipt_row)
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def download(name):
+    actor_lock()
+    return reports.download(name)
+
+
+@frappe.whitelist(methods=['POST'])
+def consent_proof(name):
+    doc = store.read(name, 'Consent')
+    if not store.patient.quietly(lambda: store.project_access(doc.project_key, 'reviewer')):
+        store.project_access(doc.project_key, 'custodian')
+    value = store.value(doc)
+    proof = store.raw(value['proof_key'], 'ConsentProof')
+    if (proof.project_key, proof.subject_key) != (doc.project_key, doc.subject_key):
+        store.denied()
+    data = store.value(proof)
+    if data['sha256'] != value['proof_sha256']:
+        frappe.throw('原证据摘要不一致。')
+    return dict(pdf=data['pdf'], sha256=data['sha256'])

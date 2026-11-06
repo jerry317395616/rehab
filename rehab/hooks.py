@@ -379,3 +379,8 @@ scheduler_events['cron']['* * * * *'].append('rehab.billing_v11_provider.recover
 on_session_creation = ['rehab.session_init.mark_new_session']
 before_request.append('rehab.session_init.initialize_csrf')
 after_request.append('rehab.session_init.initialize_csrf')
+
+for _specialty_type in ('Rehab Specialty Record', 'Rehab Specialty Event', 'Rehab Specialty Operation', 'Rehab Specialty Segment'):
+    permission_query_conditions[_specialty_type] = 'rehab.specialty_v14_models.no_query'
+    has_permission[_specialty_type] = 'rehab.specialty_v14_models.permission'
+doc_events['DocShare']['validate'] = ['rehab.permissions.validate_share', 'rehab.specialty_v14_models.deny_sharing']

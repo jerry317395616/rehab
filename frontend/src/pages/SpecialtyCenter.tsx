@@ -1,0 +1,415 @@
+import { AppstoreOutlined, BellOutlined, FilterOutlined, LockOutlined, MenuFoldOutlined,
+  ReloadOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
+import { history, useLocation, useModel, useParams } from '@umijs/max';
+import { Alert, App, Avatar, Button, DatePicker, Drawer, Form, Input, Modal, Result, Select,
+  Space, Spin, Tabs, Tag } from 'antd';
+import dayjs from 'dayjs';
+import { useEffect, useRef, useState } from 'react';
+import { navigation, specialtyMenus } from '../components/navigation';
+import { useCommands } from '../patient/shared';
+import { api } from '../services/api';
+import type { Bootstrap, Row } from '../services/types';
+import { actionPlan, fieldKey, label, taskView, views } from '../specialty/contract';
+import { Badge, DataGrid, Footer, Inputs, Panel, RecordTimeline, Report, ScopeNotice, Waveform } from '../specialty/Parts';
+import { additional, choices, optionsFor, sectionRows } from '../specialty/runtime';
+import './specialty.css';
+
+const rpc = (method: string, data: Row) => api<Row>(`specialty_v14_api.${method}`, data, true);
+const emptyList = { rows: [], total: 0 };
+const list = (value: unknown): Row[] => Array.isArray(value) ? value : [];
+
+export default function SpecialtyCenter() {
+  return <App><Workspace /></App>;
+}
+
+function Workspace() {
+  const { menu = '01' } = useParams<{menu: string}>();
+  const { initialState } = useModel('@@initialState');
+  const boot = initialState as Bootstrap | undefined;
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const state = params.get('view') || '01';
+  const seq = params.get('seq') === '2' ? 2 : 1;
+  const page = views[`05-${menu}-${state}:${seq}`];
+  const title = specialtyMenus.find((item) => item.code === menu)?.name || '专科与科研';
+  const allowed = boot?.capabilities.specialty_modules?.includes(menu);
+  const researcher = menu === '06';
+  const tableMode = page?.mode === 'list';
+  const queryKey = location.search;
+  const [options, setOptions] = useState<Row>({});
+  const [data, setData] = useState<Row>(emptyList);
+  const [details, setDetails] = useState<Row>({});
+  const [task, setTask] = useState<Row>({});
+  const [linked, setLinked] = useState<Row>({});
+  const [wave, setWave] = useState<Row>();
+  const [events, setEvents] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [reload, refresh] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
+  const [navigator, setNavigator] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [config, setConfig] = useState(false);
+  const [activeTab, setTab] = useState('current');
+  const [search, setSearch] = useState(params.get('q') || '');
+  const [selected, setSelected] = useState(params.get('selected') || '');
+  const [dirty, setDirty] = useState(false);
+  const [form] = Form.useForm<Row>();
+  const { modal, message } = App.useApp();
+  const commands = useCommands('specialty_v14_api', 'rehab-v14-pending', boot?.user || '');
+  const id = params.get('record') || '';
+  const taskId = params.get('task') || '';
+  const record = details.record || {};
+  const queued = list(data.rows).find((item) => item.name === selected);
+  const selectedRow = tableMode ? queued : record;
+  const person = task.scope || record;
+  const columns = page?.columns || [];
+  const formKey = menu + state;
+  const lastRoute = useRef('');
+
+  const patch = (changes: Row, next = state, replace = false) => {
+    const target = new URLSearchParams(location.search);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null || value === undefined || value === '') target.delete(key);
+      else target.set(key, String(value));
+    }
+    target.set('view', next);
+    const url = `/05/${menu}?${target.toString()}`;
+    if (replace) history.replace(url); else history.push(url);
+  };
+
+  function leave(fn: () => void, clean = false) {
+    const busy = commands.getState();
+    if (busy.busy || busy.pending) {
+      message.warning('请先核对正在办理的原请求。');
+      return;
+    }
+    if (dirty && !clean) {
+      modal.confirm({ title: '本页还有未保存内容', content: '确认放弃后离开当前页面。',
+        okText: '放弃并离开', cancelText: '继续填写', onOk: () => { setDirty(false); fn(); } });
+    } else fn();
+  }
+
+  useEffect(() => {
+    const onUnload = (event: BeforeUnloadEvent) => {
+      if (dirty || commands.getState().pending || commands.getState().busy) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, [dirty, commands.getState]);
+
+  useEffect(() => {
+    if (!allowed || !page || page.mode === 'vrpatient') return;
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    const filters = { date: params.get('day') || undefined, search: params.get('q') || undefined,
+      company: params.get('company') || undefined, status: params.get('status') || undefined,
+      scope: params.get('scope') || undefined,
+      domain: params.get('domain') || undefined, category: params.get('category') || undefined,
+      project: params.get('project') || id || undefined, kind: state === '04' && researcher ? 'Subject' : undefined };
+    const items = tableMode ? rpc('queue', { menu, filters, page: params.get('page') || 1, page_size: params.get('size') || 20 })
+      : Promise.resolve(emptyList);
+    const actual = taskId && !researcher && menu !== '04'
+      ? rpc('task_detail', { menu, task: taskId, doctype: params.get('dt') || 'Rehab Treatment Task', episode: params.get('ep') || '' })
+      : Promise.resolve({});
+    const selected = id ? rpc('detail', { name: id }) : Promise.resolve({});
+    Promise.all([rpc('options', { menu }), items, actual, selected])
+      .then(async ([available, rows, context, opened]) => {
+        const openedRecord = (opened as Row).record;
+        const projectName = openedRecord?.project_key || (openedRecord?.kind === 'Project' ? openedRecord.name : params.get('project'));
+        const subjectName = openedRecord?.subject_key || (openedRecord?.kind === 'Subject' ? openedRecord.name : params.get('subject'));
+        const parentName = openedRecord?.parent_key;
+        const targets = researcher ? [...new Set([projectName, subjectName, parentName].filter(Boolean))] : [];
+        const contexts = await Promise.all(targets.map((name) => rpc('detail', { name })));
+        if (cancelled) return;
+        setLinked(Object.fromEntries(contexts.map((item) => [item.record.kind, item])));
+        setOptions(available);
+        setData(rows);
+        setTask(context);
+        setDetails(opened);
+        setWave(undefined);
+        setEvents([]);
+        const previous = params.get('selected');
+        if (tableMode) setSelected(list(rows.rows).some((item) => item.name === previous) ? previous || '' : list(rows.rows)[0]?.name || '');
+        const route = menu + ':' + queryKey;
+        if (route !== lastRoute.current) {
+          lastRoute.current = route;
+          form.resetFields();
+          form.setFieldsValue(openedRecord?.content || {});
+          setDirty(false);
+          setTab('current');
+        }
+      })
+      .catch((reason: Error) => { if (!cancelled) setError(reason.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [menu, queryKey, allowed, reload, form, page, state, tableMode, researcher, id, taskId]);
+
+  const sourceRecords = [record, ...list(task.records), ...list(details.children),
+    ...Object.values(linked).flatMap((item: Row) => [item.record, ...list(item.children)])].filter((item) => item?.name);
+  const find = (kind: string) => sourceRecords.find((item) => item.kind === kind);
+  const project = find('Project') || (queued?.kind === 'Project' ? queued : undefined);
+  const subject = find('Subject') || (queued?.kind === 'Subject' ? queued : undefined);
+  const session = find('ResearchSession') || find('ClinicalSession') || find('VRSession');
+  const currentScope = {
+    task: taskId || queued?.name, doctype: task.doctype || queued?.doctype || params.get('dt'),
+    episode: person.episode || params.get('ep') || '',
+    patient: person.patient || params.get('p'), encounter: person.encounter_key || params.get('enc'),
+    project: project?.name || params.get('project'), subject: subject?.name || params.get('subject'), menu,
+  };
+  const showView = (next: string, row?: Row) => {
+    const item = row || selectedRow;
+    const nextTarget: Row = { seq: '', selected: selected || params.get('selected') };
+    if (tableMode && item) {
+      if (!researcher && menu !== '04') Object.assign(nextTarget, { task: item.name, dt: item.doctype, record: '' });
+      else Object.assign(nextTarget, { record: item.name, project: item.kind === 'Project' ? item.name : currentScope.project,
+        subject: item.kind === 'Subject' ? item.name : currentScope.subject });
+    }
+    if (next === '01') Object.assign(nextTarget, { task: '', record: '', project: '', subject: '', dt: '' });
+    patch(nextTarget, next);
+  };
+
+  function follow(target: string, item?: Row) {
+    if (target.startsWith(`05-${menu}-`)) { showView(target.slice(-2), item); return; }
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries({ p: currentScope.patient, enc: currentScope.encounter, ep: currentScope.episode }))
+      if (value) query.set(key, value);
+    if (target === '04-03' || target === '04-06' || target === '03-01') {
+      const native = currentScope.task || details.dimensions?.find((row: Row) => row.task)?.task;
+      if (native) query.set('record', native);
+    }
+    if (target === '03-04' && task.order?.name) query.set('record', task.order.name);
+    if (target === '10-03') { window.location.assign('/desk/rehab-equipment'); return; }
+    if (target === '11-01') { window.location.assign('/desk/patient-assessment-template'); return; }
+    if (target === '11-02') { setConfig(true); return; }
+    if (!/^\d{2}-\d{2}$/.test(target)) return;
+    history.push(`/${target.replace('-', '/')}?${query}`);
+  }
+
+  async function invoke(action: { label: string; target: string }) {
+    const plan = actionPlan(menu, state, action.label);
+    const bound = plan.record ? find(plan.record) : record;
+    if (!plan.command && !plan.special) { leave(() => follow(action.target)); return; }
+    if (plan.special === 'reload') { refresh((n) => n + 1); return; }
+    if (plan.special === 'ear') { patch({ ear: params.get('ear') ? '' : '1' }); return; }
+    if (plan.special === 'terminal') {
+      if (!bound?.name) { message.warning('请先保存本次场景与设备准备。'); return; }
+      try {
+        const ticket = await api<Row>('specialty_v14_vr.issue_terminal', { name: bound.name, modified: bound.modified }, true);
+        modal.info({ title: '患者准备指引', content: <Button href={ticket.url} target="_blank" rel="noopener noreferrer">打开患者指引</Button> });
+      } catch (reason) { message.error((reason as Error).message); }
+      return;
+    }
+    try {
+      const values = await form.validateFields();
+      const base: Row = { ...currentScope, ...values, name: bound?.name, modified: bound?.modified };
+      if (plan.command === 'project_save') {
+        base.values = { title: values.title, code: values.code, purpose: values.purpose, protocol: values.protocol,
+          approval_ref: values.approval_ref, retention: values.retention, members: values.members || project?.content?.members };
+        base.name = project?.name;
+        base.modified = project?.modified;
+      }
+      if (plan.command === 'activity_save') base.activity = {
+        method: values.method, result: values.result, cue: values.cue, assistance: values.assistance, next: values.next,
+      };
+      if (plan.command === 'tcm_save') {
+        base.answers = values.answers || task.tcm?.answers || {};
+        base.outcome = values.outcome || values['过程与患者反馈'] || values['用药与过程'] || values['局部观察'];
+        base.native_modified = task.tcm?.record?.modified;
+        base.record_modified = find('TCMRecordLink')?.modified;
+        base.finalize = action.label !== '保存草稿';
+      }
+      if (plan.command === 'tcm_preflight') base.record_modified = find('TCMPreflight')?.modified;
+      if (plan.command === 'tcm_points') base.record_modified = find('TCMPoints')?.modified;
+      if (plan.command === 'tcm_observe') base.record_modified = find('TCMObservation')?.modified;
+      if (plan.command === 'activity_save') base.record_modified = find('SpecialtyActivity')?.modified;
+      if (plan.command === 'vr_stop') base.result = 'Interrupted';
+      if (plan.command === 'research_analyze') base.quality = find('QualityReview')?.name;
+      let saved = plan.special === 'capture' && session?.status === 'Prepared'
+        ? { name: session.name, status: session.status }
+        : await commands.perform(plan.command!, base);
+      if (plan.special === 'capture') {
+        const full = await rpc('detail', { name: saved.name });
+        saved = await commands.perform('capture_start', { name: saved.name, modified: full.record.modified, confirmed: values.confirmed === true });
+      }
+      if (['capture_stop', 'vr_stop'].includes(plan.command || '') && !['Stopped', 'Interrupted'].includes(saved.status)) {
+        refresh((n) => n + 1);
+        return;
+      }
+      setDirty(false);
+      if (plan.special === 'capture' && saved.status !== 'Capturing') {
+        patch({ record: saved.name }, state);
+        message.info('请核对设备适配状态和本次采集回执。');
+        return;
+      }
+      if (plan.command === 'vr_start' && saved.status !== 'Running') { refresh((n) => n + 1); return; }
+      if (action.target.startsWith(`05-${menu}-`) && saved.name && !action.target.endsWith('-01')) {
+        patch({ record: saved.name, project: currentScope.project, subject: currentScope.subject, seq: '' }, action.target.slice(-2));
+      } else if (action.target.startsWith(`05-${menu}-`)) showView(action.target.slice(-2));
+      else follow(action.target);
+      refresh((n) => n + 1);
+    } catch (reason) {
+      if (reason instanceof Error) message.error(reason.message);
+    }
+  }
+
+  if (!boot || !allowed) return <Result status="403" title="当前账号没有此专科入口" />;
+  if (!page) return <Result status="404" title="此专科界面不存在" extra={<Button onClick={() => showView('01')}>返回任务清单</Button>} />;
+  if (page.mode === 'vrpatient') return <Result title="患者准备终端" extra={<Button onClick={() => showView('04')}>返回场景准备</Button>} />;
+  const formOptions = optionsFor(options, task, details);
+  const existingFields = new Set(page.fields.map((field) => fieldKey(field.label)));
+  const fields = [...page.fields, ...Object.entries(additional[formKey] || {})
+    .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: fieldKey(name) === key ? name : key, type }))];
+  const modelRows = tableMode ? list(data.rows) : [
+    ...list(details.dimensions), ...list(details.segments), ...list(details.children),
+    ...(taskId ? list(task.records) : []), ...(!tableMode && record.name ? [record] : []),
+  ];
+  const grid = sectionRows(page, { rows: modelRows });
+  const value = { ...record.content, ...record, ...task.configuration?.content };
+  const facts = { ...value, '当前版本': value.version || value.protocol, '处方版本': task.order?.digest,
+    '当前时钟': value.synchronized_at, '采集会话': session?.name, '采集状态': label(session?.status),
+    '最后数据': details.segments?.at(-1)?.capture_time, '本次就诊': currentScope.encounter };
+  const actions = page.actions.map((action, index) => {
+    const plan = actionPlan(menu, state, action.label);
+    const matchingTask = !tableMode || researcher || menu === '04' || !action.target.startsWith('05-') ||
+      action.target.slice(-2) === taskView(menu, queued || {}) || ['09', '10', '08'].includes(action.target.slice(-2));
+    const disabled = loading || commands.writing || Boolean(commands.pending) || !matchingTask ||
+      (tableMode && !queued && !(researcher && action.target === '05-06-02') && !(menu === '04' && action.target === '05-04-02')) ||
+      Boolean(plan.record && !find(plan.record));
+    return <Button key={action.label} type={index === 0 ? 'primary' : 'default'} disabled={disabled} onClick={() => void invoke(action)}>{action.label}</Button>;
+  });
+  const reportIdentity = [task.patient_name || record.patient_name, person.patient, person.episode].filter(Boolean).join(' · ');
+  const notice = options.provider === 'Not Configured' && (['02','03','05','06'].includes(menu) && session)
+    ? '设备适配器未配置。当前页面显示已保存的实际证据和办理状态。'
+    : '当前视图按本次选中对象和原始记录版本办理。';
+
+  return <div className={`specialty-v14 ${collapsed ? 'sp-collapsed' : ''}`} data-testid="specialty-workspace">
+    <header className="sp-header">
+      <button type="button" className="sp-logo" onClick={() => leave(() => setNavigator(true))}><span>✚</span>康复诊疗平台</button>
+      <Button type="text" aria-label="收起或展开菜单" icon={<MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />
+      <Select variant="borderless" placeholder="当前授权机构" options={choices(options.companies)} value={params.get('company') || undefined}
+        onChange={(company) => leave(() => patch({ company, page: 1 }))} allowClear className="sp-organization" />
+      <div className="sp-header-spacer" />
+      <Input className="sp-header-search" prefix={<SearchOutlined />} placeholder={researcher ? '项目 / 研究编码' : '患者 / 任务'} value={search}
+        onChange={(event) => setSearch(event.target.value)} onPressEnter={() => leave(() => patch({ q: search, page: 1 }, '01'))} />
+      <Tag>{boot.environment}</Tag><Button type="text" aria-label="应用通知" icon={<BellOutlined />} onClick={() => setNavigator(true)} />
+      <Avatar size={30}>{boot.full_name?.slice(0, 1)}</Avatar><span className="sp-actor">{boot.full_name}</span>
+    </header>
+    <aside className="sp-sidebar">
+      <button type="button" onClick={() => leave(() => setNavigator(true))}><AppstoreOutlined /><span>应用导航</span></button>
+      <div className="sp-side-title"><LockOutlined /><span>专科与科研</span></div>
+      {specialtyMenus.filter((entry) => boot.capabilities.specialty_modules?.includes(entry.code)).map((entry) =>
+        <button type="button" key={entry.code} title={entry.name} aria-current={menu === entry.code ? 'page' : undefined}
+          onClick={() => leave(() => history.push(`/05/${entry.code}`))}>{entry.icon}<span>{entry.name}</span></button>)}
+      <div className="sp-online">● <span>院内服务已连接</span></div>
+    </aside>
+    <main className="sp-main">
+      <div className="sp-title"><div>专科与科研 / {title} / {page.title}</div>
+        <div><h1>{page.title}</h1><span>{options.date || boot.date} · 业务日期</span></div></div>
+      {!tableMode && researcher && project && <div className="sp-identity sp-research">
+        <b>{project.content?.code || project.title}</b><Tag color="blue">研究编码</Tag>
+        <div><small>受试者</small><strong>{label(subject?.content?.code)}</strong></div>
+        <div><small>会话</small><strong>{label(session?.name)}</strong></div>
+        <div><small>方案 / 同意</small><strong>{label(project.content?.protocol)}　{label(find('Consent')?.title)}</strong></div>
+        <span className="sp-grow" /><small><LockOutlined /> 独立身份映射</small>
+      </div>}
+      {!tableMode && !researcher && person.patient && <div className="sp-identity">
+        <Avatar shape="square" size={40}>{(task.patient_name || record.patient_name)?.slice(0, 1)}</Avatar>
+        <div><strong className="sp-person">{task.patient_name || record.patient_name}</strong>　{person.patient}<small>{person.encounter_key}　{person.episode}</small></div>
+        <div><small>业务对象编号</small><strong>{taskId || record.name}</strong></div>
+        <div><small>当前版本</small><strong>{label(value.version || value.protocol || value.bundle_version)}</strong></div>
+        <span className="sp-grow" /><Badge value={record.status || task.native?.task?.status} />
+        <Button type="link" onClick={() => leave(() => history.push(`/02/02?p=${encodeURIComponent(person.patient)}&enc=${encodeURIComponent(person.encounter_key || '')}`))}>患者档案 ›</Button>
+      </div>}
+      <section className="sp-body" aria-label={page.title}>
+        {error && <Alert type="error" showIcon message={error} action={<Button onClick={() => refresh((n) => n + 1)}>重试</Button>} />}
+        {commands.pending && <Alert type="warning" showIcon message="有待核对的原请求" action={<Button onClick={() => void commands.recover()}>查询回执</Button>} />}
+        <Spin spinning={loading}>
+          {tableMode ? <>
+            {page.tabs.length > 0 && <Tabs items={page.tabs.map((tab, i) => ({ key: String(i), label: tab }))}
+              activeKey={params.get('tab') || '0'} onChange={(key) => {
+                const category = menu === '01' ? options.configuration?.find((item: Row) => item.title === page.tabs[Number(key)])?.name : '';
+                const domains: Row = { '02': ['', 'PT', 'Hand', 'OT'], '03': ['', 'Speech', 'TonguePressure', 'Swallowing'] };
+                patch({ tab: key, category, domain: domains[menu]?.[Number(key)] || '', page: 1 }, state);
+              }} />}
+            <div className="sp-filter">
+              <Input prefix={<SearchOutlined />} placeholder={researcher ? '项目名称 / 研究编码' : '患者姓名 / 患者号 / 任务编号'} value={search}
+                onChange={(event) => setSearch(event.target.value)} onPressEnter={() => patch({ q: search, page: 1 })} />
+              <Select placeholder="全部任务状态" allowClear options={[...new Set<string>(list(data.rows).map((item) => item.status).filter(Boolean))]
+                .map((status) => ({ label: label(status), value: status }))} value={params.get('status') || undefined}
+                onChange={(status) => patch({ status, page: 1 })} />
+              {!researcher && <DatePicker value={params.get('day') ? dayjs(params.get('day')) : options.date ? dayjs(options.date) : null}
+                onChange={(day) => patch({ day: day?.format('YYYY-MM-DD'), page: 1 })} />}
+              <Button type="primary" onClick={() => patch({ q: search, page: 1 })}>查 询</Button>
+              <Button onClick={() => { setSearch(''); patch({ q: '', day: '', status: '', category: '', domain: '', tab: '', page: 1 }); }}>重 置</Button>
+              <Button icon={<FilterOutlined />} onClick={() => setAdvanced(true)}>更多条件</Button>
+            </div>
+            <Panel title={page.panel} extra={<Space><Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => refresh((n) => n + 1)} />
+              <Button type="text" aria-label="专科设置" icon={<SettingOutlined />} onClick={() => setConfig(true)} /></Space>}>
+              <DataGrid columns={columns} rows={grid} selected={selected} select={setSelected}
+                open={(row) => showView(taskView(menu, row), row)} pagination={{ current: Number(params.get('page') || 1),
+                  pageSize: Number(params.get('size') || 20), total: data.total, showSizeChanger: true,
+                  pageSizeOptions: [20, 50, 100], showTotal: (total: number) => `共 ${total} 条`,
+                  onChange: (page: number, size: number) => patch({ page, size }) }} />
+              <div className="sp-caption">{notice}</div>
+            </Panel>
+          </> : <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
+            <ScopeNotice text={notice} />
+            {seq === 1 && views[`05-${menu}-${state}:2`] && <Button className="sp-more" onClick={() => leave(() => patch({ seq: 2 }))}>核对详情</Button>}
+            {seq === 2 && <Button className="sp-more" onClick={() => leave(() => patch({ seq: '' }))}>返回主界面</Button>}
+            {page.mode === 'drawer' ? <>
+              <Tabs activeKey={activeTab} onChange={(key) => { setTab(key); if (key === 'events' && id) void rpc('history', { name: id }).then((rows) => setEvents(list(rows))); }}
+                items={[{ key: 'current', label: '当前业务' }, { key: 'events', label: '办理记录' }]} />
+              <Panel title={page.panel}>{activeTab === 'events' ? <RecordTimeline events={events} /> : <DataGrid columns={columns} rows={grid} />}</Panel>
+              <Drawer open title={page.title} size={820} classNames={{ root: 'specialty-overlay' }}
+                onClose={() => leave(() => history.back())} footer={<Space>{actions}</Space>}>
+                  <div className="sp-drawer-identity">{label(person.patient || project?.content?.code)}　{label(taskId || record.name)}</div>
+                  <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />
+                  <h3>{page.panel}</h3><DataGrid columns={columns} rows={grid} />
+              </Drawer>
+            </> : page.mode === 'report' ? <div className="sp-report-grid">
+              <Report title={record.title || page.title} identity={reportIdentity}>
+                <DataGrid columns={columns} rows={grid} />
+                {value.conclusion && <p>{value.conclusion}</p>}
+                {value.recommendations && <p>{value.recommendations}</p>}
+              </Report><Panel title="报告来源与关联核对"><Inputs fields={fields} values={facts} options={formOptions} /></Panel>
+            </div> : ['wave','monitor','dashboard'].includes(page.mode) ? <>
+              <div className="sp-chart-grid"><Waveform part={wave} title={page.mode === 'monitor' ? '已接收原始片段' : '原始信号与片段'} history={state === '08'} />
+                <Panel title="会话关联与数据校验"><Inputs fields={fields} values={facts} options={formOptions} /></Panel></div>
+              {details.segments?.length > 0 && <div className="sp-playback"><Select placeholder="定位原始片段"
+                options={details.segments.map((part: Row) => ({ value: part.sequence, label: part.external_key }))}
+                onChange={(sequence) => void rpc('wave', { name: id, sequence }).then(setWave).catch((reason) => message.error(reason.message))} /></div>}
+              <Panel title={page.panel}><DataGrid columns={columns} rows={grid} /></Panel>
+            </> : <div className="sp-form-grid">
+              <Panel title={page.mode === 'points' ? '字典分类' : '本次填写'}>
+                <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />
+              </Panel>
+              <Panel title={page.panel}>
+                {page.mode === 'timeline' ? <RecordTimeline events={modelRows} /> : <DataGrid columns={columns} rows={grid} />}
+              </Panel>
+            </div>}
+          </Form>}
+        </Spin>
+      </section>
+      {page.mode !== 'drawer' && <Footer>{actions}</Footer>}
+    </main>
+    <Drawer open={navigator} title="应用导航" onClose={() => setNavigator(false)}>
+      {navigation(boot).map((group) => <div key={group.path} className="sp-nav-group"><h3>{group.name}</h3>
+        {group.routes.map((item) => <Button key={item.path} type="link" icon={item.icon}
+          onClick={() => leave(() => history.push(item.path))}>{item.name}</Button>)}</div>)}
+    </Drawer>
+    <Drawer open={advanced} title="更多条件" onClose={() => setAdvanced(false)} footer={<Button type="primary" onClick={() => setAdvanced(false)}>应用筛选</Button>}>
+      <Form layout="vertical"><Form.Item label="机构"><Select options={choices(options.companies)} allowClear
+        value={params.get('company') || undefined} onChange={(company) => patch({ company, page: 1 })} /></Form.Item>
+        <Form.Item label="任务范围"><Select value={params.get('scope') || 'visible'} options={[{ label: '全部授权任务', value: 'visible' }, { label: '本人任务', value: 'mine' }]}
+          onChange={(scope) => patch({ scope, page: 1 })} /></Form.Item></Form>
+    </Drawer>
+    <Drawer open={config} title="专科与设备配置" onClose={() => setConfig(false)}>
+      <Space direction="vertical" style={{ width: '100%' }}>
+        {list(options.configuration).map((row) => <Panel title={row.title} key={row.name}><Badge value={row.status} />{label(row.content?.version)}</Panel>)}
+        {options.provider && <div>设备适配器　<Badge value={options.provider} /></div>}
+      </Space>
+    </Drawer>
+  </div>;
+}

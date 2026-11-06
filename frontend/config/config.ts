@@ -10,6 +10,8 @@ export default defineConfig({
     { path: '/02/:menu', component: '@/pages/PatientCenter' },
     { path: '/03/:menu', component: '@/pages/ClinicalCenter' },
     { path: '/04/:menu', component: '@/pages/TreatmentCenter' },
+    { path: '/05/:menu', component: '@/pages/SpecialtyCenter' },
+    { path: '/vr-prepare', component: '@/pages/VRPreparation' },
     { path: '/08/:menu', component: '@/pages/BillingCenter' },
     { path: '/07/:menu', component: '@/pages/DocumentCenter' },
     { path: '/document-sign', component: '@/documents/Terminal' },

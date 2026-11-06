@@ -17,13 +17,13 @@ function csrf() {
 async function recheckSession(status: number, method: string) {
   if (method.endsWith('bootstrap') || ![400, 403].includes(status)) return;
   if (
-    ['/rehab/document-sign', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
+    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
       window.location.pathname.replace(/\/$/, ''),
     )
   )
     return;
   try {
-    const probe = await fetch('/api/method/rehab.billing_v11_api.bootstrap', {
+    const probe = await fetch('/api/method/rehab.specialty_v14_api.bootstrap', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });
