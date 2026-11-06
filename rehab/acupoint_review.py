@@ -24,6 +24,7 @@ def entries(names,lock=False):
         if lock:frappe.db.sql('select name from `tabRehab Acupoint` where name=%s for update nowait',(name,))
         if not _visible_link(DT,name):frappe.throw('不能读取全部所选词条。',frappe.PermissionError)
         doc=frappe.get_doc(DT,name,for_update=lock);doc.check_permission('read');require_company(doc.company)
+        if doc.archived_at:frappe.throw('已删除词条不能核验启用。')
         if doc.enabled:frappe.throw('所选词条中已有启用项，请重新选择待核验词条。')
         if not (doc.source_reference or '').strip() or not (doc.source_version or '').strip():frappe.throw('所选词条缺少来源、使用授权依据或版本。')
         parent=None
@@ -57,7 +58,7 @@ def pending(company,search='',page_number=1):
         search=search.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')
         alternatives=[[DT,key,'like','%'+search+'%'] for key in ('standard_code','entry_name','aliases','pinyin')]
         if not fields_allowed(DT,{'aliases','pinyin'}):frappe.throw('缺少字典检索字段权限。',frappe.PermissionError)
-    raw=frappe.get_list(DT,filters={'company':company,'enabled':0},or_filters=alternatives,fields=['name','entry_kind','standard_code','entry_name'],
+    raw=frappe.get_list(DT,filters={'company':company,'enabled':0,'archived_at':['is','not set']},or_filters=alternatives,fields=['name','entry_kind','standard_code','entry_name'],
         order_by='entry_kind asc,standard_code asc,name asc',limit_start=(p-1)*30,limit_page_length=31)
     rows=[r for r in raw[:30] if _visible_link(DT,r.name)]
     return dict(entries=rows,page=p,has_more=len(raw)>30)

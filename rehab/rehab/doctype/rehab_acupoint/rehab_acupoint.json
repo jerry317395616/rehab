@@ -18,6 +18,9 @@
   "entry_key",
   "meridian",
   "location",
+  "meridian_course",
+  "related_zangfu",
+  "clinical_effects",
   "aliases",
   "pinyin",
   "source_reference",
@@ -25,7 +28,10 @@
   "reviewed_by",
   "reviewed_at",
   "review_note",
-  "enabled"
+  "enabled",
+  "archived_at",
+  "archived_by",
+  "archive_note"
  ],
  "fields": [
   {
@@ -79,6 +85,24 @@
    "description": "依医院采用的专业来源维护，随词条逐项临床核验；不能由技术身份直接启用。"
   },
   {
+   "fieldname": "meridian_course",
+   "label": "循行描述",
+   "fieldtype": "Small Text",
+   "depends_on": "eval:doc.entry_kind=='Meridian'"
+  },
+  {
+   "fieldname": "related_zangfu",
+   "label": "所属脏腑",
+   "fieldtype": "Data",
+   "depends_on": "eval:doc.entry_kind=='Meridian'"
+  },
+  {
+   "fieldname": "clinical_effects",
+   "label": "主治功效",
+   "fieldtype": "Small Text",
+   "depends_on": "eval:doc.entry_kind!='Meridian'"
+  },
+  {
    "fieldname": "aliases",
    "label": "别名",
    "fieldtype": "Small Text"
@@ -124,6 +148,25 @@
    "label": "核验后启用",
    "fieldtype": "Check",
    "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archived_at",
+   "label": "删除时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archived_by",
+   "label": "删除人员",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "archive_note",
+   "label": "删除原因",
+   "fieldtype": "Small Text",
    "read_only": 1
   }
  ],

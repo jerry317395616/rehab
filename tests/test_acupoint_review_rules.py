@@ -12,5 +12,11 @@ class ReviewSelection(unittest.TestCase):
         row={'name':'x','source_reference':'actual source','modified':'one'}
         for change in ({'source_reference':'changed'}, {'modified':'two'}, {'name':'different'}):
             self.assertNotEqual(batch_digest([row]),batch_digest([row|change]))
+    def test_detailed_review_preserves_legacy_digest_and_binds_new_fields(self):
+        row={'name':'point','location':'legacy location'}
+        details=('meridian_course','related_zangfu','clinical_effects')
+        self.assertEqual(batch_digest([row]),batch_digest([row|dict.fromkeys(details,'')]))
+        for field in details:
+            self.assertNotEqual(batch_digest([row]),batch_digest([row|{field:'clinical text'}]))
 
 if __name__=='__main__':unittest.main()

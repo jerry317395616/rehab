@@ -39,7 +39,8 @@ class CategoryDocument(RetainedDocument):
 
 class AcupointDocument(RetainedDocument):
     def validate(self):
-        if not is_manager() and operation()!="dictionary_review":
+        action=operation()
+        if not is_manager() and action!="dictionary_review":
             frappe.throw("仅康复管理者可维护字典，临床审核请使用核验操作。",frappe.PermissionError)
         check_company(self)
         self.standard_code=(self.standard_code or "").strip().upper()
@@ -47,13 +48,21 @@ class AcupointDocument(RetainedDocument):
         expected=digest([self.company,self.entry_kind,self.standard_code])
         old=self.get_doc_before_save()
         if old and old.entry_key!=expected:frappe.throw("词条机构、类型和编码不能改写，请新建词条。")
+        archive_fields=("archived_at","archived_by","archive_note")
+        if old and old.archived_at:
+            frappe.throw("已删除词条保留供追溯，不能再修改。",frappe.PermissionError)
+        if action=="dictionary_archive":
+            if not old or old.enabled or self.enabled or not self.archived_at or self.archived_by!=frappe.session.user or not self.archive_note:
+                frappe.throw("仅未启用词条可办理删除。")
+        elif any((self.get(key) or None)!=((old.get(key) or None) if old else None) for key in archive_fields):
+            frappe.throw("请使用穴位字典的删除操作。",frappe.PermissionError)
         if self.entry_kind not in ("Meridian","Body","Ear"):frappe.throw("字典词条类型无效。")
         if self.meridian:
-            parent=frappe.get_doc("Rehab Acupoint",self.meridian)
+            parent=frappe.get_doc("Rehab Acupoint",self.meridian,for_update=True)
             parent.check_permission("read")
-            if parent.entry_kind!="Meridian" or parent.company!=self.company or self.entry_kind=="Meridian":
+            if parent.entry_kind!="Meridian" or parent.company!=self.company or self.entry_kind=="Meridian" or parent.archived_at:
                 frappe.throw("所属经络须为同机构的经络词条。")
-        if operation()!="dictionary_review":
+        if action!="dictionary_review":
             if old and old.enabled:frappe.throw("已核验词条不可改写，请先停用，再修改并重新核验。")
             if self.enabled or self.reviewed_by or self.reviewed_at:frappe.throw("词条启用状态只能通过临床核验操作设置。")
             if old and self.review_note!=old.review_note:frappe.throw("核验说明不能直接改写。")

@@ -1,2 +1,5 @@
 # Built assets and their integrity manifest must be identical on Windows/Linux.
 /rehab/public/frontend/** -text -diff
+# The published SHA-256 values cover the original LF bytes.
+/rehab/data/acupoint-reference-*.csv text eol=lf
+/rehab/data/ear-reference-*.csv text eol=lf

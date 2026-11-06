@@ -25,7 +25,7 @@ MENUS = {
     "09": ("运营分析", "工作量与绩效", "报表中心", "学科运营"),
     "10": ("设备台账", "设备运维", "设备接入"),
     "12": ("组织与人员", "角色与权限", "基础字典", "流程与排程规则", "接口与数据", "安全与审计", "运行维护",
-           "治疗组管理", "医嘱项目管理", "治疗项目管理", "专项字段模板"),
+           "治疗组管理", "医嘱项目管理", "治疗项目管理", "专项字段模板", "穴位字典"),
 }
 GROUPS = {"01": "工作台", "02": "患者中心", "03": "诊疗与评估", "04": "治疗管理", "05": "专科与科研",
           "07": "文书与质控", "08": "费用与医保", "09": "科室运营", "10": "设备管理", "12": "系统管理"}
@@ -85,7 +85,8 @@ def configuration(role):
 
 
 def apply_visibility(boot):
-    from rehab.care_template_api import can_access
+    from rehab.acupoint_dictionary_api import can_access as can_access_dictionary
+    from rehab.care_template_api import can_access as can_access_templates
     caps = boot["capabilities"]
     caps["role_management"] = can_manage()
     caps["team_management"] = "01" in caps.get("modules", [])
@@ -93,7 +94,8 @@ def apply_visibility(boot):
         boot["user"] == "Administrator" or bool(TECH_ROLES.intersection(boot["roles"]))
     )
     caps["therapy_item_management"] = caps["order_item_management"]
-    caps["clinical_template_management"] = can_access()
+    caps["clinical_template_management"] = can_access_templates()
+    caps["acupoint_dictionary_management"] = can_access_dictionary()
     if boot["user"] == "Administrator":
         return boot
     roles = sorted(live_roles() - SYSTEM_ROLES)
@@ -113,6 +115,7 @@ def apply_visibility(boot):
     caps["order_item_management"] = caps["order_item_management"] and "/12/09" in visible
     caps["therapy_item_management"] = caps["therapy_item_management"] and "/12/10" in visible
     caps["clinical_template_management"] = caps["clinical_template_management"] and "/12/11" in visible
+    caps["acupoint_dictionary_management"] = caps["acupoint_dictionary_management"] and "/12/12" in visible
     for group, capability in CAPABILITIES.items():
         caps[capability] = [code for code in caps.get(capability, []) if f"/{group}/{code}" in visible]
     return boot

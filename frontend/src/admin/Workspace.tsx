@@ -40,6 +40,7 @@ import { AdminLookupControl, AdminPanelView } from './Panels';
 import { screensA } from './peopleAccessDictionary';
 import ProjectManagement, { type Catalog } from './ProjectManagement';
 import ClinicalTemplates from './ClinicalTemplates';
+import AcupointDictionary from './AcupointDictionary';
 import { screensB } from './rulesInterfacesOperations';
 import RoleManagement from './RoleManagement';
 import StaffDirectoryTable from './StaffDirectoryTable';
@@ -130,10 +131,11 @@ function AdminWorkspaceContent() {
   const { menu: routeMenu = '01' } = useParams<{ menu: string }>();
   const teamsPage = routeMenu === '08';
   const templatesPage = routeMenu === '11';
+  const dictionaryPage = routeMenu === '12';
   const projectCatalog: Catalog | undefined =
     routeMenu === '09' ? 'order' : routeMenu === '10' ? 'therapy' : undefined;
-  const standalonePage = teamsPage || templatesPage || !!projectCatalog;
-  const menu = teamsPage ? '01' : projectCatalog || templatesPage ? '03' : routeMenu;
+  const standalonePage = teamsPage || templatesPage || dictionaryPage || !!projectCatalog;
+  const menu = teamsPage ? '01' : projectCatalog || templatesPage || dictionaryPage ? '03' : routeMenu;
   const location = useLocation();
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const baseScreen =
@@ -208,7 +210,7 @@ function AdminWorkspaceContent() {
         ['12-04-08', '12-03-06'].includes(screen.id));
   const decision = Form.useWatch('review_decision', form),
     reviewComment = Form.useWatch('review_comment', form);
-  const allowed = templatesPage ? boot?.capabilities.clinical_template_management : teamsPage
+  const allowed = dictionaryPage ? boot?.capabilities.acupoint_dictionary_management : templatesPage ? boot?.capabilities.clinical_template_management : teamsPage
     ? (boot?.capabilities.team_management ?? boot?.capabilities.modules.includes('01'))
     : projectCatalog === 'order'
       ? boot?.capabilities.order_item_management
@@ -242,7 +244,7 @@ function AdminWorkspaceContent() {
       typeof field === 'string' ? field : field.key,
     ),
   );
-  const stateName = templatesPage ? '专项字段模板' : teamsPage
+  const stateName = dictionaryPage ? '穴位字典' : templatesPage ? '专项字段模板' : teamsPage
     ? '治疗组管理'
     : projectCatalog === 'order'
       ? '医嘱项目管理'
@@ -1300,7 +1302,9 @@ function AdminWorkspaceContent() {
               </Space>
             </Card>
           )}
-          {templatesPage ? (
+          {dictionaryPage ? (
+            <AcupointDictionary refresh={refresh} />
+          ) : templatesPage ? (
             <ClinicalTemplates key={query.get('therapy_type') || ''} initialProject={query.get('therapy_type') || undefined} refresh={refresh} />
           ) : projectCatalog ? (
             <ProjectManagement

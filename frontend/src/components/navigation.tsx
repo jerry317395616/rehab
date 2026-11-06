@@ -129,6 +129,8 @@ export function navigation(boot: Bootstrap) {
     adminChildren.push({ path: '/12/10', name: '治疗项目管理', icon: <MedicineBoxOutlined />, code: '10' });
   if (boot.capabilities.clinical_template_management)
     adminChildren.push({ path: '/12/11', name: '专项字段模板', icon: <FileSearchOutlined />, code: '11' });
+  if (boot.capabilities.acupoint_dictionary_management)
+    adminChildren.push({ path: '/12/12', name: '穴位字典', icon: <BookOutlined />, code: '12' });
   const deskGroup = (path: string, name: string, icon: ReactNode, entries: typeof patientServiceLinks) => {
     const routes = entries
       .filter((entry) => boot.capabilities.desk_pages?.includes(entry.page))

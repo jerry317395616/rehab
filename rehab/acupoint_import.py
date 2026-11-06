@@ -89,7 +89,7 @@ def validate_existing(company, rows):
                 frappe.throw("所属经络编码不存在于本批次或同机构字典中。")
             parent = frappe.get_doc("Rehab Acupoint", name)
             parent.check_permission("read")
-            if parent.company != company or parent.entry_kind != "Meridian":
+            if parent.company != company or parent.entry_kind != "Meridian" or parent.archived_at:
                 frappe.throw("所属经络无效。")
             existing_parents[code] = name
     return existing_parents

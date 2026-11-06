@@ -175,8 +175,9 @@ def review_dictionary(name,expected_modified,enabled,review_note):
     if not can_review("TCM"):frappe.throw("字典核验须由院内临床审核人员执行。",frappe.PermissionError)
     if enabled not in (0,1,"0","1",False,True):frappe.throw("字典启用状态无效。")
     doc=frappe.get_doc("Rehab Acupoint",name,for_update=True);doc.check_permission("read");require_company(doc.company)
+    if doc.archived_at:frappe.throw("已删除词条不能核验启用。")
     check_version(doc,expected_modified);note=rule(validate_note,review_note,"字典核验说明",required=True,maximum=2000)
-    if enabled in (1,"1",True) and not (doc.source_reference or "").strip():frappe.throw("字典启用前须填写来源、授权依据与版本。")
+    if enabled in (1,"1",True) and not ((doc.source_reference or "").strip() and (doc.source_version or "").strip()):frappe.throw("字典启用前须填写来源、授权依据与版本。")
     with care_operation("dictionary_review"):
         doc.enabled=int(enabled)
         doc.reviewed_by=frappe.session.user if doc.enabled else None

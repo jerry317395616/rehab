@@ -4,7 +4,7 @@ frappe.listview_settings["Rehab Acupoint"] = {
       list.page.add_inner_button("批量核验所选词条", async () => {
         const names=list.get_checked_items(true);
         if (!names.length || names.length>100) { frappe.msgprint("请先在列表选择 1 至 100 条待核验词条。"); return; }
-        await frappe.require('/assets/rehab/js/acupoint_review_ui.js?v=0.74.0');
+        await frappe.require('/assets/rehab/js/acupoint_review_ui.js?v=0.74.1');
         await window.RehabAcupointReview.open(names,()=>{list.clear_checked_items();list.refresh();});
       });
     }
