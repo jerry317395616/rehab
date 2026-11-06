@@ -167,7 +167,7 @@ export default function AcupointDictionary({ refresh }: { refresh: number }) {
       />
       {editing !== undefined && (
         <DrawerForm<Values>
-          key={editing?.name || kind}
+          key={`entry-${editing?.name || 'new'}`}
           name="acupoint-editor"
           open
           title={editing ? `${editing.entry_name} · ${statuses[entryStatus(editing)]}` : `新增${label}`}
