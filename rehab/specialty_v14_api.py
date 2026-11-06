@@ -52,7 +52,7 @@ def options(menu):
 
 @frappe.whitelist(methods=['POST'])
 def points(task, kind='Body', search=''):
-    from rehab.care_workbench_api import search_points
+    from rehab.care_workbench_api import dictionary_points
     original, order, _, _ = clinical.source(dict(task=task), '01')
     from rehab.prescription_rules import normalize
     from rehab.protocol_permissions import fields_allowed
@@ -61,12 +61,25 @@ def points(task, kind='Body', search=''):
     scope = normalize(order.prescription_json).get('specialty', {}).get('points', []) if order.prescription_json else []
     source = {item['point'] for item in scope}
     selected = []
-    for number in range(1, 101):
-        result = search_points(original.name, search=search, entry_kind=kind, page=number)
-        selected.extend(row for row in result['entries'] if row['name'] in source)
+    for number in range(1, 5):
+        result = dictionary_points(original, search, kind, number, names=source)
+        selected.extend(result['entries'])
         if not result.get('has_more'):
             break
     return store.patient.serial(dict(entries=selected, sides=scope))
+
+
+@frappe.whitelist(methods=['POST'])
+def tcm_history_record(task, name, scope='episode'):
+    from rehab.care_workbench_api import get_history_record
+    store.access('01')
+    result = get_history_record(task, name, scope)
+    link = store.by_binding('TCMRecordLink', '01', result['record']['treatment_task'])
+    if link and link.status == 'Recorded':
+        detail = store.patient.quietly(lambda: store.value(store.read(link.name)), {})
+        if detail.get('native_record') == name:
+            result['point_sides'] = [row for row in detail.get('points', []) if row['point'] in result['points']]
+    return store.patient.serial(result)
 
 
 def day_tasks(menu, filters):

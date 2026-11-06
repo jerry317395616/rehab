@@ -108,6 +108,8 @@ def tcm_points(data, request):
     verified = store.by_binding('TCMPreflight', '01', task.name)
     if not verified or store.value(verified)['order_digest'] != order.order_digest:
         frappe.throw('请先核对本次原处方。')
+    if frappe.db.exists('Rehab Clinical Record', {'treatment_task': task.name, 'kind': 'TCM', 'docstatus': 1}):
+        frappe.throw('本次专项记录已经提交，选穴结果已归档。')
     choices = checked_points(task, order, data.get('points'))
     return record_for('TCMPoints', '01', task, scope, dict(points=choices, order_digest=order.order_digest),
                       data, '穴位及侧别')
@@ -115,6 +117,9 @@ def tcm_points(data, request):
 
 def tcm_record(data, request):
     from rehab import care_workbench_api as care
+    from rehab.care_catalog import rule
+    from rehab.care_rules import point_writeback
+    from rehab.execution_api import require_run
     task, order, scope, _ = source(data, '01', True, True)
     workspace = care.get_workspace(task.name)
     current_record = workspace.get('record')
@@ -123,29 +128,41 @@ def tcm_record(data, request):
         current_record = workspace['record']
     elif data.get('native_modified') != str(current_record['modified']):
         frappe.throw('原中医记录已变化，请重新核对。')
-    answers = obj(data.get('answers'))
+    fields = workspace['schema']['fields']
+    has_points = any(field['type'] == 'Acupoints' for field in fields)
+    finalize = data.get('finalize') is True
+    chosen = []
     selected = store.by_binding('TCMPoints', '01', task.name)
-    for field in workspace['schema']['fields']:
-        if field['type'] != 'Acupoints' or not answers.get(field['key']):
-            continue
-        if not selected or store.value(selected)['order_digest'] != order.order_digest:
+    if has_points and selected:
+        selection = store.value(selected)
+        if selection['order_digest'] != order.order_digest:
             frappe.throw('请先核对穴位和处方版本。')
-        chosen = checked_points(task, order, [{k: row[k] for k in ('point', 'side')} for row in store.value(selected)['points']])
-        if set(answers[field['key']]) != {row['point'] for row in chosen}:
-            frappe.throw('实际穴位与本次已核对的穴位不一致。')
+        chosen = checked_points(task, order, [{k: row[k] for k in ('point', 'side')} for row in selection['points']])
+        if chosen != selection['points']:
+            frappe.throw('穴位字典核验版本已变化，请重新选穴并核对。')
+    answers = rule(point_writeback, fields, obj(data.get('answers')), chosen, finalize)
+    adverse = data.get('adverse_event')
+    if adverse not in (None, '', 'No', 'Yes') or finalize and adverse not in ('No', 'Yes'):
+        frappe.throw('请明确本次是否发生不良事件。')
+    run = require_run(task, ended=finalize)
     method = care.save_record
-    if data.get('finalize') is True:
+    if finalize:
         confirm(data)
-        if any(field['type'] == 'Acupoints' for field in workspace['schema']['fields']) and not store.by_binding('TCMObservation', '01', task.name):
+        if has_points and not store.by_binding('TCMObservation', '01', task.name):
             frappe.throw('请先填写本次实际观察。')
         method = care.submit_record
     result = method(current_record['name'], str(current_record['modified']), answers,
                     outcome=note(data.get('outcome'), '实际过程', required=False),
-                    adverse_event=0, actual_start=data.get('actual_start'), actual_end=data.get('actual_end'))
+                    adverse_event=adverse, adverse_notes=note(data.get('adverse_notes'), '不良事件经过与处置',
+                                                            required=finalize and adverse == 'Yes', limit=4000),
+                    actual_start=run.actual_start if run else data.get('actual_start'),
+                    actual_end=run.actual_end if run else data.get('actual_end'))
     return record_for('TCMRecordLink', '01', task, scope,
                       dict(native_record=result['record']['name'], order_digest=order.order_digest,
-                           native_status=result['record']['status']),
-                      data, '中医专项记录', 'Recorded' if data.get('finalize') else 'Draft')
+                           native_status=result['record']['status'],
+                           points=[{key: row[key] for key in ('point', 'side')} for row in chosen
+                                   if row['point'] in result['points']]),
+                      data, '中医专项记录', 'Recorded' if finalize else 'Draft')
 
 
 def vital_context(scope):

@@ -1,5 +1,5 @@
 import unittest
-from rehab.care_rules import build_schema, normalize_answers, parse_object, finite_number, csv_cell, care_operation, operation
+from rehab.care_rules import build_schema, normalize_answers, parse_object, finite_number, csv_cell, care_operation, operation, point_writeback
 
 
 class ClinicalFormRulesTests(unittest.TestCase):
@@ -52,6 +52,21 @@ class ClinicalFormRulesTests(unittest.TestCase):
         self.assertEqual(normalize_answers(self.schema(),{"f004":["point-a","point-b"]})['f004'],['point-a','point-b'])
         for points in (['same','same'],[{}],[''],['x'*141],'point-a'):
             with self.subTest(points=points),self.assertRaises(ValueError):normalize_answers(self.schema(),{'f004':points})
+
+    def test_confirmed_sides_write_one_point_into_single_field(self):
+        chosen = [{'point': 'a', 'side': 'Left'}, {'point': 'a', 'side': 'Right'}, {'point': 'b', 'side': 'Midline'}]
+        fields = self.schema()['fields']
+        self.assertEqual(point_writeback(fields, {}, chosen, True), {'f004': ['a', 'b']})
+        self.assertEqual(point_writeback(fields, {'f004': []}, chosen, False), {'f004': []})
+
+    def test_multiple_fields_allow_split_selection_but_require_complete_submission(self):
+        fields = self.schema()['fields'] + [{'type': 'Acupoints', 'key': 'f006'}]
+        chosen = [{'point': 'a'}, {'point': 'b'}]
+        self.assertEqual(point_writeback(fields, {'f004': ['a'], 'f006': ['b']}, chosen, True)['f006'], ['b'])
+        with self.assertRaisesRegex(ValueError, '全部写入'):
+            point_writeback(fields, {'f004': ['a']}, chosen, True)
+        with self.assertRaisesRegex(ValueError, '已核对'):
+            point_writeback(fields, {'f004': ['outside']}, chosen, False)
 
     def test_duplicate_or_unbounded_template_definitions_are_rejected(self):
         row={"field_key":"f001","field_label":"项目","value_type":"Text"}

@@ -216,10 +216,14 @@ def get_clock():
 @frappe.whitelist()
 def search_points(treatment_task,search='',entry_kind='Body',page=1):
     access();task=S._read(treatment_task);source_order(task)
+    return dictionary_points(task,search,entry_kind,page)
+
+
+def dictionary_points(task,search,entry_kind,page,names=None):
     fields={'company','entry_name','standard_code','entry_kind','meridian','source_reference','source_version','reviewed_by','reviewed_at','enabled','pinyin','aliases'}
     if not W.allowed('Rehab Acupoint',fields):S._deny('穴位字典来源字段不可完整读取。')
     if entry_kind not in ('Body','Ear'):frappe.throw('请选择体穴或耳穴。')
-    data=catalog.search_dictionary(task.company,search,entry_kind,page=page)
+    data=catalog.dictionary_entries(task.company,search,entry_kind,page=page,names=names)
     for point in data['entries']:
         source=readable_document('Rehab Acupoint',point.name)
         if not source or not source.reviewed_by or not source.reviewed_at:S._deny('字典词条尚未完成来源核验。')
@@ -249,7 +253,7 @@ def get_history(treatment_task,scope='episode',page=1):
     page=S._rule(S.integer,page,'页码')
     if not 1<=page<=10000:frappe.throw('历史页码无效。')
     rows,label=history_rows(treatment_task,scope)
-    return dict(records=rows[(page-1)*10:page*10],has_more=page*10<len(rows),page=page,scope_label=label)
+    return dict(records=rows[(page-1)*10:page*10],total=len(rows),has_more=page*10<len(rows),page=page,scope_label=label)
 
 
 @frappe.whitelist()

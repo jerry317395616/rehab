@@ -189,12 +189,19 @@ def review_dictionary(name,expected_modified,enabled,review_note):
 
 @frappe.whitelist()
 def search_dictionary(company,search="",entry_kind=None,meridian=None,page=1):
+    return dictionary_entries(company,search,entry_kind,meridian,page)
+
+
+def dictionary_entries(company,search="",entry_kind=None,meridian=None,page=1,names=None):
     require_access();require_company(company)
     from rehab.assessment_rules import integer
     page=rule(integer,page,"页码")
     if page<1:frappe.throw("页码无效。")
     search=rule(validate_note,search or "","检索词",maximum=100)
     filters={"company":company,"enabled":1}
+    if names is not None:
+        if not names:return {"entries":[],"has_more":False,"page":page}
+        filters['name']=['in',sorted(names)]
     if entry_kind:
         if entry_kind not in ("Meridian","Body","Ear"):frappe.throw("无效的词条类型。")
         filters['entry_kind']=entry_kind

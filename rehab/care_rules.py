@@ -111,6 +111,25 @@ def normalize_answers(schema, answers, complete=False):
     return result
 
 
+def point_writeback(fields, answers, chosen, finalize):
+    keys = [field["key"] for field in fields if field["type"] == "Acupoints"]
+    allowed = list(dict.fromkeys(row["point"] for row in chosen))
+    answers = dict(answers)
+    if len(keys) == 1 and keys[0] not in answers and allowed:
+        answers[keys[0]] = allowed
+    used = set()
+    for key in keys:
+        points = answers.get(key)
+        if points in (None, []):
+            continue
+        if not isinstance(points, list) or any(not isinstance(point, str) or point not in allowed for point in points):
+            raise ValueError("实际穴位须来自本次已核对的选点结果。")
+        used.update(points)
+    if finalize and keys and set(allowed) != used:
+        raise ValueError("请将本次已核对的穴位全部写入对应治疗记录字段。")
+    return answers
+
+
 def parse_object(value, label="记录内容"):
     if isinstance(value, str):
         try:
