@@ -1,11 +1,12 @@
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Tag, Tree } from 'antd';
+import { ProTable } from '@ant-design/pro-components';
+import { Alert, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Tag, Tree, Typography } from 'antd';
 import type { FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import type { Row } from '../services/types';
-import { Badge, DataGrid, Panel } from './Parts';
+import { Badge, Panel } from './Parts';
 import { choices } from './runtime';
 
 export const isoDate = (value: any) => value?.format('YYYY-MM-DD HH:mm:ss.SSS');
@@ -44,29 +45,40 @@ export async function downloadResearch(name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function PointPicker({ task, ear, form }: { task: Row; ear: boolean; form: FormInstance<Row> }) {
+export function confirmedPoints(task: Row): Row[] {
+  const selection = task.records?.find((item: Row) => item.kind === 'TCMPoints')?.content;
+  return selection?.order_digest && selection.order_digest === task.order?.digest ? selection.points || [] : [];
+}
+
+const pointSide: Record<string, string> = { Left: '左侧', Right: '右侧', Midline: '中线' };
+
+export function PointPicker({ task, ear, form, onChange }: {
+  task: Row; ear: boolean; form: FormInstance<Row>; onChange: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [section, setSection] = useState(ear ? 'Ear' : 'Body');
   const [dictionary, setDictionary] = useState<Row>({});
   const [error, setError] = useState('');
-  const selected = (Form.useWatch('point_choices', form) || []) as string[];
+  const [loading, setLoading] = useState(true);
+  const selected = (Form.useWatch('point_choices', { form, preserve: true }) || []) as string[];
   useEffect(() => setSection(ear ? 'Ear' : 'Body'), [ear]);
   useEffect(() => {
     if (!task.task) return;
     let stopped = false;
+    setLoading(true);
     const timer = window.setTimeout(() => {
       void api<Row>('specialty_v14_api.points', { task: task.task, kind: section, search: query }, true)
         .then((data) => { if (!stopped) { setDictionary(data); setError(''); } })
-        .catch((error) => { if (!stopped) setError(error.message); });
+        .catch((error) => { if (!stopped) { setDictionary({}); setError(error.message); } })
+        .finally(() => { if (!stopped) setLoading(false); });
     }, 200);
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [task.task, section, query]);
-  const sides: Row = { Left: '左侧', Right: '右侧', Midline: '中线' };
   const rows = (dictionary.entries || []).flatMap((point: Row) => (dictionary.sides || [])
     .filter((item: Row) => item.point === point.name).map((item: Row) => {
       const key = JSON.stringify([point.name, item.side]);
-      return { name: key, cells: [point.standard_code, point.entry_name, point.source_version,
-        sides[item.side], selected.includes(key) ? '已选择' : '未选择'] };
+      return { name: key, code: point.standard_code, title: point.entry_name, version: point.source_version,
+        side: pointSide[item.side] };
     }));
   return <div className="sp-points">
     <Panel title="字典分类"><Input prefix={<SearchOutlined />} placeholder="穴位名称 / 编码" value={query}
@@ -77,19 +89,44 @@ export function PointPicker({ task, ear, form }: { task: Row; ear: boolean; form
       <div className="sp-caption">仅显示本次已签处方所含穴位与侧别。</div></Panel>
     <Panel title="当前处方允许的穴位与侧别" extra={<Tag color="blue">处方范围内</Tag>}>
       {error && <Alert message={error} type="error" />}
-      <DataGrid columns={['编码', '穴位名称', '归属字典', '可选侧别', '本次选择']} rows={rows} />
-      <Form.Item name="point_choices" label="本次选穴" initialValue={[]}>
-        <Checkbox.Group options={rows.map((row: Row) => ({ value: row.name, label: row.cells.slice(0, 4).join(' · ') }))} />
-      </Form.Item>
-      <div className="sp-caption">已选择 {selected.length} 项。</div>
+      <ProTable
+        rowKey="name"
+        search={false}
+        options={false}
+        loading={loading}
+        pagination={{ defaultPageSize: 20, hideOnSinglePage: true }}
+        dataSource={loading ? [] : rows}
+        columns={[
+          { title: '编码', dataIndex: 'code' },
+          { title: '穴位名称', dataIndex: 'title' },
+          { title: '来源版本', dataIndex: 'version' },
+          { title: '侧别', dataIndex: 'side' },
+        ]}
+        rowSelection={{
+          selectedRowKeys: selected,
+          preserveSelectedRowKeys: true,
+          onChange: (keys) => { form.setFieldValue('point_choices', keys); onChange(); },
+        }}
+        tableAlertRender={false}
+      />
+      <Typography.Text type="secondary">已选择 {selected.length} 项</Typography.Text>
     </Panel>
   </div>;
 }
 
-export function NativeTCMFields({ task }: { task: Row }) {
+export function NativeTCMFields({ task, form, onChange }: {
+  task: Row; form: FormInstance<Row>; onChange: () => void;
+}) {
   const native = task.tcm;
   if (!native?.schema) return null;
-  const choices = task.records?.find((item: Row) => item.kind === 'TCMPoints')?.content?.points || [];
+  const pointFields = native.schema.fields.filter((field: Row) => field.type === 'Acupoints');
+  const checked = confirmedPoints(task);
+  const choices = [...new Map<string, Row>(checked.map((row) => [row.point, row.source]))].map(([value, source]) => {
+    const entries = checked.filter((row) => row.point === value);
+    const { standard_code, entry_name } = source;
+    return { value, label: `${standard_code} · ${entry_name} · ${entries.map((row) => pointSide[row.side]).join('／')}` };
+  });
+  const submitted = native.record?.status === 'Submitted';
   return <div className="sp-fields sp-field-group">
     {native.tcm?.category_name && <Tag color="processing">{native.tcm.category_name}</Tag>}
     {native.schema.fields.map((field: Row) => {
@@ -97,16 +134,21 @@ export function NativeTCMFields({ task }: { task: Row }) {
     const title = field.label || field.key;
     let input;
     if (field.type === 'Acupoints') {
-      input = <Select mode="multiple" options={choices.map((row: Row) => ({ value: row.point, label: row.source.entry_name }))} />;
+      input = <Select mode="multiple" options={choices} disabled={submitted} showSearch={{ optionFilterProp: 'label' }} />;
     } else if (field.type === 'Check') {
-      input = <Select options={[{ value: 1, label: '是' }, { value: 0, label: '否' }]} />;
-    } else if (['Number','Float','Integer','Int'].includes(field.type)) input = <InputNumber style={{ width: '100%' }} />;
+      input = <Select disabled={submitted} options={[{ value: 1, label: '是' }, { value: 0, label: '否' }]} />;
+    } else if (['Number','Float','Integer','Int'].includes(field.type)) input = <InputNumber disabled={submitted} style={{ width: '100%' }} />;
     else if (['Select','Choice'].includes(field.type)) {
       const options = Array.isArray(field.options) ? field.options : String(field.options || '').split('\n').filter(Boolean);
-      input = <Select options={values(options)} />;
-    } else if (['LongText','Textarea','Text Area'].includes(field.type)) input = <Input.TextArea rows={3} />;
-    else input = <Input />;
+      input = <Select disabled={submitted} options={values(options)} />;
+    } else if (['LongText','Textarea','Text Area'].includes(field.type)) input = <Input.TextArea disabled={submitted} rows={3} />;
+    else input = <Input disabled={submitted} />;
+    const canFill = field.type === 'Acupoints' && pointFields.length === 1 && choices.length > 0 && !submitted;
     return <Form.Item key={field.key} label={title} name={name}
+      extra={canFill ? <Button type="link" onClick={() => {
+        form.setFieldsValue({ answers: { [field.key]: choices.map((option) => option.value) } });
+        onChange();
+      }}>带入已核对穴位</Button> : undefined}
       initialValue={native.answers?.[field.key]}>{input}</Form.Item>;
   })}</div>;
 }

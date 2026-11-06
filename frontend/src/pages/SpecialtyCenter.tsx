@@ -13,8 +13,9 @@ import type { Bootstrap, Row } from '../services/types';
 import { actionPlan, fieldKey, label, taskView, views } from '../specialty/contract';
 import { Badge, DataGrid, Footer, Inputs, Panel, Playback, RecordTimeline, Report, ScopeNotice, Trend, Waveform } from '../specialty/Parts';
 import { additional, choices, optionsFor, sectionRows } from '../specialty/runtime';
-import { configChoices, downloadResearch, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards, TcmEvaluationFields,
+import { configChoices, confirmedPoints, downloadResearch, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards, TcmEvaluationFields,
   WorkflowDialog, type DialogSpec } from '../specialty/Editors';
+import PointHistory from '../specialty/PointHistory';
 import './specialty.css';
 
 const rpc = (method: string, data: Row) => api<Row>(`specialty_v14_api.${method}`, data, true);
@@ -77,6 +78,10 @@ function Workspace() {
   const person = task.scope || record;
   const columns = page?.columns || [];
   const formKey = menu + state;
+  const tcmRecordForm = menu === '01' && ['04', '05', '06'].includes(state);
+  const tcmOutcome = state === '04' ? '用药与过程' : state === '05' ? '过程与患者反馈' : '局部观察';
+  const execution = tcmRecordForm ? task.native?.run?.execution : undefined;
+  const tcmSubmitted = task.tcm?.record?.status === 'Submitted';
   const lastRoute = useRef('');
 
   const patch = (changes: Row, next = state, replace = false) => {
@@ -156,8 +161,21 @@ function Workspace() {
           lastRoute.current = route;
           form.resetFields();
           const openedContext = context as Row;
-          const points = list(openedContext.records).find((item) => item.kind === 'TCMPoints')?.content?.points || [];
-          form.setFieldsValue({ ...openedRecord?.content, answers: openedContext.tcm?.answers,
+          const points = confirmedPoints(openedContext);
+          const native = openedContext.tcm;
+          const answers = { ...native?.answers };
+          const pointFields = list(native?.schema?.fields).filter((field) => field.type === 'Acupoints');
+          const [onlyPointField] = pointFields;
+          if (!native?.record && onlyPointField && pointFields.length === 1 && points.length)
+            answers[onlyPointField.key] = [...new Set(points.map((item) => item.point))];
+          form.setFieldsValue({ ...openedRecord?.content, answers,
+            ...(tcmRecordForm ? {
+              adverse_event: native?.record?.adverse_event,
+              adverse_notes: native?.record?.adverse_notes,
+              actual_start: native?.record?.actual_start,
+              actual_end: native?.record?.actual_end,
+              [tcmOutcome]: native?.record?.outcome,
+            } : {}),
             point_choices: points.map((item: Row) => JSON.stringify([item.point, item.side])) });
           if (state === '09' && openedRecord?.kind === 'TCMEvaluation') {
             const draft = openedRecord.content.evaluation;
@@ -302,7 +320,7 @@ function Workspace() {
       };
       if (plan.command === 'tcm_save') {
         base.answers = values.answers || task.tcm?.answers || {};
-        base.outcome = values.outcome || values['过程与患者反馈'] || values['用药与过程'] || values['局部观察'];
+        base.outcome = values[tcmOutcome];
         base.native_modified = task.tcm?.record?.modified;
         base.record_modified = find('TCMRecordLink')?.modified;
         base.finalize = action.label !== '保存草稿';
@@ -318,7 +336,7 @@ function Workspace() {
       if (plan.command === 'tcm_preflight') base.record_modified = find('TCMPreflight')?.modified;
       if (plan.command === 'tcm_points') {
         base.record_modified = find('TCMPoints')?.modified;
-        base.points = (values.point_choices || []).map((choice: string) => {
+        base.points = (form.getFieldValue('point_choices') || []).map((choice: string) => {
           const [point, side] = JSON.parse(choice);
           return { point, side };
         });
@@ -378,6 +396,7 @@ function Workspace() {
   if (page.mode === 'vrpatient') return <Result title="患者准备终端" extra={<Button onClick={() => showView('04')}>返回场景准备</Button>} />;
   const formOptions = {
     ...optionsFor(options, task, details),
+    adverse_event: [{ value: 'No', label: '未发生' }, { value: 'Yes', label: '发生' }],
     '观察节点': ['治疗中', '治疗后'].map((name) => ({ value: name, label: name })),
     pain_state: [{ value: 'Observed', label: '已评估' }, { value: 'Pending', label: '未评估' },
       { value: 'Unable', label: '无法评估' }],
@@ -387,9 +406,14 @@ function Workspace() {
   const existingFields = new Set(page.fields.map((field) => fieldKey(field.label)));
   const prototypeFields = page.fields.filter((field) => formKey !== '0602' || field.label !== '研究期限')
     .map((field) => formKey === '0602' && field.label === '项目负责人' ? { ...field, type: 'readonly' }
+      : execution && ['actual_start', 'actual_end'].includes(fieldKey(field.label)) ? { ...field, type: 'readonly' }
       : formKey === '0107' && field.label === '体征引用' ? { ...field, type: 'select' } : field);
   const fields = [...prototypeFields, ...Object.entries(additional[formKey] || {})
-    .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: name, key, type }))];
+    .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: name, key, type })),
+    ...(tcmRecordForm ? [
+      { label: '是否发生不良事件', key: 'adverse_event', type: 'select' },
+      { label: '不良事件经过与处置', key: 'adverse_notes', type: 'textarea' },
+    ] : [])];
   const reportRows = list(record.content?.dimensions || record.content?.statistics || record.content?.rounds || record.content?.output);
   const rounds = list(details.children).filter((item) => item.kind === 'VRRound').map((item) => item.content)
     .sort((first, second) => first.round - second.round);
@@ -410,7 +434,8 @@ function Workspace() {
       cells: [point.node_label, point.assessment?.name || point.evaluation,
         point.assessment?.template_digest || '原节点记录', label('Submitted')] })) : [];
   const value = { ...record.content, ...record, ...task.configuration?.content };
-  const facts = { ...value, '当前版本': value.version || value.protocol, '处方版本': task.order?.digest,
+  const facts = { ...value, actual_start: execution?.actual_start, actual_end: execution?.actual_end,
+    '当前版本': value.version || value.protocol, '处方版本': task.order?.digest,
     '当前时钟': value.synchronized_at, '采集会话': session?.name, '采集状态': label(session?.status),
     '最后数据': details.segments?.at(-1)?.capture_time, '本次就诊': currentScope.encounter,
     '项目负责人': project?.responsible || boot.full_name };
@@ -428,6 +453,7 @@ function Workspace() {
       (tableMode && researcher && state === '01' && action.target === '05-06-05' && !currentScope.subject) ||
       (requiresConfirmation && canConfirm && checkedByActor !== true) ||
       (plan.command === 'tcm_evaluate' && (!tcmNode || !options.roles?.includes('Rehab Physician'))) ||
+      (plan.command === 'tcm_save' && tcmSubmitted) ||
       (formKey === '0110' && action.target === '07-02' && report?.status !== 'Ready') ||
       Boolean(plan.record && !find(plan.record));
     return <Button key={action.label} type={index === 0 ? 'primary' : 'default'} disabled={disabled} onClick={() => void invoke(action)}>{action.label}</Button>;
@@ -438,6 +464,7 @@ function Workspace() {
     : '当前视图按本次选中对象和原始记录版本办理。';
   const confirmField = { title: '本人核对', type: 'check' };
   const moreActions = !tableMode && <Space wrap className="sp-context-actions">
+    {task.task && (tcmRecordForm || formKey === '0110') && <PointHistory key={task.task} task={task.task} />}
     {researcher && !session && ['08', '10', '12'].includes(state) && project &&
       <Select aria-label="选择原采集会话" placeholder="选择原采集会话" options={sourceSessions.map((item) => ({
         value: item.name, label: `${item.name} · ${label(item.status)}`,
@@ -686,7 +713,7 @@ function Workspace() {
                 onChange={readWave} /></div>}
               <Panel title={page.panel}><DataGrid columns={columns} rows={grid} /></Panel>
               {['wave', 'monitor'].includes(page.mode) && <div className="sp-caption">{notice}</div>}
-            </> : page.mode === 'points' ? <PointPicker task={task} ear={params.get('ear') === '1'} form={form} /> : <>
+            </> : page.mode === 'points' ? <PointPicker task={task} ear={params.get('ear') === '1'} form={form} onChange={() => setDirty(true)} /> : <>
               {page.mode === 'vrconfig' && <SceneCards options={options} form={form} />}
               <div className="sp-form-grid">
               <Panel title={page.mode === 'points' ? '字典分类' : '本次填写'}>
@@ -696,8 +723,8 @@ function Workspace() {
                     patch({ p: context.patient, enc: context.encounter, ep: context.episode, record: '' }))} />
                 </div>}
                 {formKey === '0109' ? <TcmEvaluationFields task={task} form={form} />
-                  : <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />}
-                {menu === '01' && ['04','05','06'].includes(state) && <NativeTCMFields task={task} />}
+                  : <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing || tcmRecordForm && tcmSubmitted} />}
+                {tcmRecordForm && <NativeTCMFields task={task} form={form} onChange={() => setDirty(true)} />}
                 <InlineRequirements state={formKey} options={options} form={form} project={project} />
               </Panel>
               <Panel title={page.panel}>
