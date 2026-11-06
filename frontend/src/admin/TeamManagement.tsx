@@ -368,6 +368,7 @@ export default function TeamManagement({
           {teams.length > 0 ? (
             <Tree
               blockNode
+              height={480}
               selectedKeys={active ? [active] : []}
               onSelect={(keys) => keys[0] && setSelected(String(keys[0]))}
               treeData={teams.map((team) => ({
