@@ -39,6 +39,7 @@ import { nativeDefaults, objectRoute, outputScreen } from './context';
 import { AdminLookupControl, AdminPanelView } from './Panels';
 import { screensA } from './peopleAccessDictionary';
 import { screensB } from './rulesInterfacesOperations';
+import RoleManagement from './RoleManagement';
 import StaffDirectoryTable from './StaffDirectoryTable';
 import TeamManagement, { DepartmentTree } from './TeamManagement';
 import type { AdminAction, AdminScreen, AdminView } from './types';
@@ -130,7 +131,7 @@ function AdminWorkspaceContent() {
   const location = useLocation();
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const baseScreen =
-    screens.find((s) => s.id === (query.get('view') || `12-${menu}-01`)) ||
+    screens.find((s) => s.id.startsWith(`12-${menu}-`) && s.id === query.get('view')) ||
     screens.find((s) => s.id === `12-${menu}-01`) ||
     fallbackScreen;
   const { initialState: boot, setInitialState } = useModel('@@initialState');
@@ -178,6 +179,11 @@ function AdminWorkspaceContent() {
   const view: AdminView =
     screen.views.find((v) => v.key === query.get('tab')) || screen.views[0] || fallbackView;
   const listTab = screen.listTabs?.find((t) => t.key === query.get('list')) || screen.listTabs?.[0];
+  const showRoleTab = !!boot?.capabilities.role_management && screen.id === '12-02-01';
+  const roleMaintenance = showRoleTab && (
+    query.get('list') === 'maintenance' ||
+    !['list', 'view', 'record', 'native', 'source'].some((key) => query.has(key))
+  );
   const objectKey = `${menu}:${query.get('record') || ''}:${query.get('native') || ''}:${query.get('source') || listTab?.source || screen.source || ''}:${query.get('workflow') || ''}:${listTab?.key || ''}:${!query.get('record') && !query.get('native') ? screen.id : ''}`;
   const currentContext = context.objectKey === objectKey ? context : { datasets: {} };
   const record = currentContext.record;
@@ -196,7 +202,9 @@ function AdminWorkspaceContent() {
         ['12-04-08', '12-03-06'].includes(screen.id));
   const decision = Form.useWatch('review_decision', form),
     reviewComment = Form.useWatch('review_comment', form);
-  const allowed = boot?.capabilities.modules.includes(menu);
+  const allowed = teamsPage
+    ? (boot?.capabilities.team_management ?? boot?.capabilities.modules.includes('01'))
+    : boot?.capabilities.modules.includes(menu);
   const canReadAudit =
     boot?.user === 'Administrator' ||
     boot?.roles.some((role) =>
@@ -296,7 +304,10 @@ function AdminWorkspaceContent() {
   const formContext = useRef({ screen, kind: screen.kind });
   formContext.current = { screen, kind: screen.kind };
   useEffect(() => {
-    if (teamsPage) {
+    if (teamsPage || roleMaintenance) {
+      requestSequence.current++;
+      loadedContext.current = '';
+      loadedObject.current = '';
       setError('');
       setReceipt(undefined);
       setLoading(false);
@@ -353,7 +364,7 @@ function AdminWorkspaceContent() {
     return () => {
       if (seq === requestSequence.current) requestSequence.current++;
     };
-  }, [requestPayload, objectKey, refresh, allowed, denied, form, decisionForm, teamsPage]);
+  }, [requestPayload, objectKey, refresh, allowed, denied, form, decisionForm, teamsPage, roleMaintenance]);
   useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
       if (live.current.dirty || live.current.writing || live.current.pending) e.preventDefault();
@@ -1260,10 +1271,15 @@ function AdminWorkspaceContent() {
             </Card>
           )}
           {teamsPage ? (
-            <TeamManagement key={initialCompany || ''} initialCompany={initialCompany} lookupOptions={options} refresh={refresh} />
+            <TeamManagement
+              key={initialCompany || ''}
+              initialCompany={initialCompany}
+              refresh={refresh}
+              canOpenOrganization={boot.capabilities.modules.includes('01')}
+            />
           ) : screen.layout === 'list' || chooseObject ? (
             <>
-              {!staffDirectory && <Card className="filter-card">
+              {!staffDirectory && !roleMaintenance && <Card className="filter-card">
                 <GridRow gutter={16}>
                   <Col flex="auto">
                     <Form.Item label={screen.filterLabels?.[0] || '名称 / 编号'}>
@@ -1409,11 +1425,14 @@ function AdminWorkspaceContent() {
                     />}
                   </Card>
                 )}
-                <Card title={staffDirectory ? undefined : chooseObject ? '选择本次办理对象' : view.main.title} className="admin11-list">
+                <Card title={staffDirectory || roleMaintenance ? undefined : chooseObject ? '选择本次办理对象' : view.main.title} className="admin11-list">
                   {screen.listTabs && (
                     <Tabs
-                      activeKey={listTab?.key}
-                      items={screen.listTabs.map((t) => ({ key: t.key, label: t.title }))}
+                      activeKey={roleMaintenance ? 'maintenance' : listTab?.key}
+                      items={[
+                        ...(showRoleTab ? [{ key: 'maintenance', label: '角色维护' }] : []),
+                        ...screen.listTabs.map((t) => ({ key: t.key, label: t.title })),
+                      ]}
                       onChange={(key) => {
                         const q = new URLSearchParams(location.search);
                         q.set('list', key);
@@ -1426,8 +1445,10 @@ function AdminWorkspaceContent() {
                       }}
                     />
                   )}
-                  {currentContext.notice && <Alert type="info" title={currentContext.notice} />}
-                  {staffDirectory ? (
+                  {!roleMaintenance && currentContext.notice && <Alert type="info" title={currentContext.notice} />}
+                  {roleMaintenance ? (
+                    <RoleManagement />
+                  ) : staffDirectory ? (
                     <StaffDirectoryTable
                       rows={currentContext.listing?.rows || []}
                       columns={view.main.columns || []}
@@ -1478,7 +1499,7 @@ function AdminWorkspaceContent() {
                       onSelectRow={selectRow}
                     />
                   )}
-                  {!staffDirectory && <div className="admin11-list-controls">
+                  {!staffDirectory && !roleMaintenance && <div className="admin11-list-controls">
                     <span>
                       {currentContext.listing?.total || 0} 条 · 第 {page} 页
                     </span>
@@ -1811,7 +1832,7 @@ function AdminWorkspaceContent() {
               )}
             </>
           )}
-          {!teamsPage && <div className="admin11-footer" style={{ left: collapsed ? 80 : 216 }}>
+          {!teamsPage && !roleMaintenance && <div className="admin11-footer" style={{ left: collapsed ? 80 : 216 }}>
             <Typography.Text type="secondary">
               {record
                 ? `当前版本 ${record.revision}`

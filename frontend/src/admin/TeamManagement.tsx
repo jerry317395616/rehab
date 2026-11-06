@@ -73,7 +73,17 @@ const rosterColumns: ProColumns<Row>[] = [
   },
 ];
 
-function TeamTables({ name, company, refresh }: { name: string; company?: string; refresh: number }) {
+function TeamTables({
+  name,
+  company,
+  refresh,
+  canOpenOrganization,
+}: {
+  name: string;
+  company?: string;
+  refresh: number;
+  canOpenOrganization: boolean;
+}) {
   const details = useRemote(
     () => api<TeamDetail>('admin_team_api.detail', { name, company }),
     [name, company, refresh],
@@ -84,26 +94,30 @@ function TeamTables({ name, company, refresh }: { name: string; company?: string
     {
       title: '资质项目',
       dataIndex: 'therapy_type',
-      render: (_, row) => (
-        <Button
-          type="link"
-          className="admin-row-link"
-          onClick={() => {
-            const query = new URLSearchParams({
-              view: '12-01-05',
-              record: row.name,
-              company: team?.company || '',
-            });
-            history.push(`/12/01?${query}`);
-          }}
-        >
-          {row.therapy_type || '查看资质'}
-        </Button>
-      ),
+      render: (_, row) =>
+        row.source !== '人员资质档案' || !canOpenOrganization ? (
+          row.therapy_type
+        ) : (
+          <Button
+            type="link"
+            className="admin-row-link"
+            onClick={() => {
+              const query = new URLSearchParams({
+                view: '12-01-05',
+                record: row.name,
+                company: team?.company || '',
+              });
+              history.push(`/12/01?${query}`);
+            }}
+          >
+            {row.therapy_type || '查看资质'}
+          </Button>
+        ),
     },
+    { title: '来源', dataIndex: 'source' },
     { title: '资质依据', dataIndex: 'evidence_reference' },
-    dateColumn('valid_from', '有效期起'),
-    dateColumn('valid_to', '有效期止'),
+    { title: '依据起始时间', dataIndex: 'valid_from' },
+    { title: '依据截止时间', dataIndex: 'valid_to' },
     {
       title: '资质状态',
       dataIndex: 'status',
@@ -125,7 +139,7 @@ function TeamTables({ name, company, refresh }: { name: string; company?: string
             <span>
               {team.company} / {team.department}
             </span>
-            {team.can_edit && (
+            {team.can_edit && canOpenOrganization && (
               <Button
                 onClick={() => {
                   const query = new URLSearchParams({
@@ -175,20 +189,21 @@ function TeamTables({ name, company, refresh }: { name: string; company?: string
 
 export default function TeamManagement({
   initialCompany,
-  lookupOptions,
   refresh,
+  canOpenOrganization,
 }: {
   initialCompany?: string;
-  lookupOptions: Row;
   refresh: number;
+  canOpenOrganization: boolean;
 }) {
   const [company, setCompany] = useState(initialCompany);
   const [selected, setSelected] = useState<string>();
   const directory = useRemote(
-    () => api<TeamNode[]>('admin_team_api.directory', { company }),
+    async () => ({ company, rows: await api<TeamNode[]>('admin_team_api.directory', { company }) }),
     [company, refresh],
   );
-  const teams = directory.data || [];
+  const companies = useRemote(() => api<Row[]>('lookup', { module: '01', field: 'companies' }), []);
+  const teams = directory.data?.company === company ? directory.data?.rows || [] : [];
   const active = teams.some((team) => team.name === selected) ? selected : teams[0]?.name;
   return (
     <div className="admin11-tree-layout" data-testid="admin-team-management">
@@ -196,7 +211,7 @@ export default function TeamManagement({
         <AdminLookupControl
           field={{ key: 'company', label: '院区 / 机构', type: 'select' }}
           module="01"
-          options={lookupOptions}
+          options={{ companies: companies.data || [] }}
           disabled={false}
           value={company}
           onChange={(next) => {
@@ -231,7 +246,13 @@ export default function TeamManagement({
         </Spin>
       </Card>
       {active ? (
-        <TeamTables key={active} name={active} company={company} refresh={refresh} />
+        <TeamTables
+          key={active}
+          name={active}
+          company={company}
+          refresh={refresh}
+          canOpenOrganization={canOpenOrganization}
+        />
       ) : (
         <Card>
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请选择治疗组查看人员与资质" />

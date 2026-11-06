@@ -11,6 +11,8 @@ export type Bootstrap = {
     write: boolean;
     approve: boolean;
     modules: string[];
+    team_management?: boolean;
+    role_management?: boolean;
     create_kinds: string[];
     patient_modules?: string[];
     clinical_modules?: string[];

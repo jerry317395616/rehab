@@ -67,6 +67,16 @@ const icons = [
   <ToolOutlined key="ToolOutlined" />,
 ];
 export function navigation(boot: Bootstrap) {
+  const teamManagement = boot.capabilities.team_management ?? boot.capabilities.modules.includes('01');
+  const teamRoute = { path: '/12/08', name: '治疗组管理', icon: <TeamOutlined /> };
+  const adminRoutes = admin
+    .map((m, index) => ({ path: `/12/${m.module}`, name: m.title, icon: icons[index], code: m.module }))
+    .filter((m) => boot.capabilities.modules.includes(m.code));
+  const adminChildren = teamManagement
+    ? adminRoutes[0]?.code === '01'
+      ? [adminRoutes[0], teamRoute, ...adminRoutes.slice(1)]
+      : [teamRoute, ...adminRoutes]
+    : adminRoutes;
   return [
     ...(boot.capabilities.patient_modules?.length
       ? [
@@ -128,18 +138,13 @@ export function navigation(boot: Bootstrap) {
           },
         ]
       : []),
-    ...(boot.capabilities.modules.length
+    ...(adminChildren.length
       ? [
           {
             path: '/12',
             name: '系统管理',
             icon: <ToolOutlined />,
-            routes: admin
-              .filter((m) => boot.capabilities.modules.includes(m.module))
-              .flatMap((m) => [
-                { path: `/12/${m.module}`, name: m.title, icon: icons[admin.findIndex((x) => x.module === m.module)] },
-                ...(m.module === '01' ? [{ path: '/12/08', name: '治疗组管理', icon: <TeamOutlined /> }] : []),
-              ]),
+            routes: adminChildren,
           },
         ]
       : []),

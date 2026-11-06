@@ -1,6 +1,7 @@
 """Authorized department and therapy-team directories for system administration."""
 
 import json
+from collections import defaultdict
 
 import frappe
 from frappe.utils import get_datetime, getdate, now_datetime
@@ -67,11 +68,15 @@ def detail(name, company=None):
 
     today = getdate()
     members = []
+    membership = defaultdict(list)
+    person_names = {}
     for member in team.members:
         practitioner = by_user.get(member.therapist)
         person = people.get(member.therapist) or member.public_alias
         if practitioner and practitioner.get("practitioner_name"):
             person = practitioner.practitioner_name
+        person_names[member.therapist] = person
+        membership[member.therapist].append((member.valid_from, member.valid_to))
         membership_status = "当前成员"
         if member.valid_from and getdate(member.valid_from) > today:
             membership_status = "尚未生效"
@@ -84,6 +89,7 @@ def detail(name, company=None):
         ))
 
     qualifications = []
+    now = now_datetime()
     subjects = accounts | set(practitioners)
     if subjects:
         subject_params = ", ".join(["%s"] * len(subjects))
@@ -101,7 +107,6 @@ def detail(name, company=None):
             (team.company, team.department, *sorted(subjects), *sorted(subjects)),
             as_dict=True,
         )
-        now = now_datetime()
         for row in candidates:
             data = json.loads(row.data_json or "{}")
             staff = data.get("staff") or row.assigned_to
@@ -120,8 +125,38 @@ def detail(name, company=None):
                 person=(practitioner.get("practitioner_name") if practitioner else None) or people.get(account),
                 therapy_type=data.get("therapy_type"),
                 evidence_reference=data.get("evidence_reference"),
-                valid_from=row.valid_from, valid_to=row.valid_to, status=status,
+                valid_from=row.valid_from, valid_to=row.valid_to, status=status, source="人员资质档案",
             ))
+    if accounts and frappe.has_permission("Rehab Staff Shift", "read"):
+        shifts = frappe.get_list(
+            "Rehab Staff Shift",
+            filters={"company": team.company, "department": team.department,
+                     "therapist": ["in", sorted(accounts)], "verified_by": ["is", "set"],
+                     "credential_reference": ["is", "set"]},
+            fields=["name", "therapist", "therapy_type", "credential_reference", "starts_at", "ends_at", "enabled"],
+            order_by="starts_at desc, name asc", page_length=0,
+        )
+        latest = {}
+        for shift in shifts:
+            if not shift.starts_at or not shift.ends_at:
+                continue
+            start, end = getdate(shift.starts_at), getdate(shift.ends_at)
+            if not any(
+                (not valid_from or getdate(valid_from) <= start) and (not valid_to or getdate(valid_to) >= end)
+                for valid_from, valid_to in membership[shift.therapist]
+            ):
+                continue
+            key = shift.therapist, shift.therapy_type, shift.credential_reference
+            status = ("停用" if not shift.enabled else "Expired" if get_datetime(shift.ends_at) < now
+                      else "Scheduled" if get_datetime(shift.starts_at) > now else "Active")
+            priority = {"Active": 3, "Scheduled": 2, "Expired": 1, "停用": 0}[status]
+            if key not in latest or priority > latest[key][0]:
+                latest[key] = (priority, dict(
+                    name=shift.name, person=person_names[shift.therapist], therapy_type=shift.therapy_type,
+                    evidence_reference=shift.credential_reference, valid_from=shift.starts_at,
+                    valid_to=shift.ends_at, status=status, source="班次资质核验",
+                ))
+        qualifications.extend(value for _, value in latest.values())
     return dict(
         team=dict(name=team.name, title=team.team_name, company=team.company, department=team.department,
                   enabled=team.enabled, can_edit=bool(authority["admin"] and team.has_permission("write"))),
