@@ -43,7 +43,10 @@ def main():
 
     def git(*cmd): return run(['git', '-C', A, *cmd], True)
     def helper(action): return run([B/'env/bin/python', O/'treatment_v9_site.py', action, '--backup', backup], True, B/'sites')
-    def maintenance(value): run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'set-maintenance-mode', value], True)
+    def maintenance(value):
+        run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'set-maintenance-mode', value], True)
+        current=json.loads((B/'sites/rehab.myyr.top/site_config.json').read_text())
+        assert current['db_name']=='rehab_20261022' and bool(current.get('maintenance_mode'))==(value=='on')
 
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, request, file, code, message, headers, target): return None
@@ -124,9 +127,19 @@ def main():
         with log.open('a', encoding='utf-8') as f: traceback.print_exc(file=f)
         print('V9_TREATMENT_RELEASE_FAILED ' + str(error), flush=True)
         try:
-            if git('rev-parse', 'HEAD') == args.commit:
-                if not on: maintenance('on'); on = True
-                if not stopped: run(['systemctl', 'stop', *SERVICES]); stopped = True
+            # Re-establish isolation even when the failed command partially
+            # changed maintenance/service state before returning an error.
+            on=True
+            try: maintenance('on')
+            finally:
+                stopped=True;run(['systemctl','stop',*SERVICES])
+            head=git('rev-parse','HEAD')
+            assert head in {OLD,args.commit},'Unexpected source head during recovery'
+            if (backup/'treatment-before.json').exists():
+                helper('restore-permissions')
+            else:
+                assert head==OLD,'Missing permission baseline after source activation'
+            if head == args.commit:
                 assert not git('status', '--porcelain')
                 activity=json.loads(helper('activity'))
                 if activity['new_business']:
@@ -138,11 +151,20 @@ def main():
                     git('reset', '--hard', OLD)
                     run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'clear-cache'], True)
                     helper('sync-scheduler')
-            if stopped: run(['systemctl', 'start', *SERVICES])
+            if stopped: run(['systemctl', 'start', *SERVICES]); stopped=False
             assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
-            if on: maintenance('off')
+            if on: maintenance('off');on=False
             print('V9_TREATMENT_ROLLED_BACK_WITH_ALL_BUSINESS_HISTORY_RETAINED', flush=True)
         except Exception as recovery:
+            with log.open('a',encoding='utf-8') as f:traceback.print_exc(file=f)
+            # Never reopen an unverified permission/source state. Retry both
+            # isolation operations independently if recovery itself failed.
+            try:maintenance('on')
+            except Exception:
+                with log.open('a',encoding='utf-8') as f:traceback.print_exc(file=f)
+            try:run(['systemctl','stop',*SERVICES])
+            except Exception:
+                with log.open('a',encoding='utf-8') as f:traceback.print_exc(file=f)
             print('V9_TREATMENT_MANUAL_RECOVERY_REQUIRED ' + str(recovery), flush=True)
         sys.exit(1)
 
