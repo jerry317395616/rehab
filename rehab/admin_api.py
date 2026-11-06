@@ -86,6 +86,8 @@ def project(doc):
     if doc.kind in {'release','restore_drill'}:blocker='须由隔离恢复或发布工具提供真实执行记录；计划审批不代表已经执行。'
     if doc.kind=='export_permission':blocker='输出须同时满足原生岗位的独立导出或打印权限；数据授权不能替代输出授权。'
     if doc.kind=='dictionary' and result['data'].get('target_doctype')=='Rehab Acupoint':blocker='经络穴位沿用已部署的专业来源核验流程，通用字典表单不能代替来源审核。'
+    from rehab.admin_demo_scope import demo_company
+    if demo_company(doc.company):blocker='【演示】可在本机构登记、审核和执行本地核验；不作用于正式临床、权限、外部系统和生产运维。'
     result['activation_blocker']=blocker
     if doc.kind=='rule':
         from rehab.admin_v11_integrations import rule_runtime_state
@@ -326,6 +328,8 @@ def command(module,kind,action,request_id,name=None,expected_version=None,data=N
     else:
         if action!='save':frappe.throw('请先保存草稿，再执行后续操作。')
         doc=frappe.new_doc(RECORD);doc.update(dict(module_code=module,kind=kind,status='Draft',revision=0,created_by=a['user'],result_json='{}'));before={}
+    from rehab.admin_demo_scope import assert_local_action
+    assert_local_action(doc.company if name else data.get('company'),kind,action,data if action=='save' else parsed(doc.data_json,{}))
     if action=='save':
         data={**parsed(doc.data_json,{}),**data}
         try:validate_draft(kind,data)
