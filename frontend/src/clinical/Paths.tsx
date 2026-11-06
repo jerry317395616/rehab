@@ -94,7 +94,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
       institution
         ? C('queue', {
             menu: '03',
-            filters: { kind: 'PathTemplate', company: institution, status: 'Published' },
+            filters: { kind: 'PathTemplate', company: institution, status: 'Published', selectable: true },
           })
         : Promise.resolve(undefined),
     [institution],

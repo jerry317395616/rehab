@@ -57,10 +57,12 @@ def detail(name):
 
 
 def admission(data):
+    from rehab.project_availability import unavailable
     visit=S.context(data['patient'],data['encounter'],data['episode'],True);template=S.read(data['template'],kind='PathTemplate')
     value=json.loads(template.content_json);checks=data.get('checks',[]);problems=[]
     if not setting(visit.company)['path_enabled']:problems.append('本机构尚未启用临床路径。')
     if template.status!='Published' or template.company!=visit.company:problems.append('模板未发布、已停用或不适用于本机构。')
+    if unavailable(item.get('therapy_type') for item in value.get('items',[])):problems.append('模板含已停用的治疗项目。')
     if value.get('starts_on') and getdate(value['starts_on'])>getdate():problems.append('模板尚未到启用日期。')
     if value.get('ends_on') and getdate(value['ends_on'])<getdate():problems.append('模板已超过适用日期。')
     if len(checks)!=len(value.get('admission_conditions',[])):problems.append('须逐项核对全部准入与排除条件。')

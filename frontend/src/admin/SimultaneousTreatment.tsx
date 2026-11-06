@@ -1,5 +1,18 @@
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Input, Modal, Select, Space, Spin, Table, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Checkbox,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Spin,
+  Table,
+  Tag,
+  Typography,
+} from 'antd';
 import { useState } from 'react';
 import { useRemote } from '../patient/shared';
 import { api } from '../services/api';
@@ -95,12 +108,18 @@ function CombinationEditor({
               title: '是否启用',
               width: 100,
               render: (_, row) => (
-                <Checkbox
-                  aria-label="启用组合"
-                  checked={row.enabled}
-                  disabled={readOnly}
-                  onChange={(event) => update(row.index, { enabled: event.target.checked })}
-                />
+                <Space>
+                  <Checkbox
+                    aria-label="启用组合"
+                    checked={row.enabled}
+                    disabled={readOnly}
+                    onChange={(event) => update(row.index, { enabled: event.target.checked })}
+                  />
+                  {row.enabled &&
+                    row.projects.some((name) =>
+                      choices.some((choice) => choice.value === name && choice.disabled),
+                    ) && <Tag color="warning">含停用项目</Tag>}
+                </Space>
               ),
             },
             {
@@ -162,13 +181,15 @@ function CombinationEditor({
                         ...(row.value && !choices.some((choice) => choice.value === row.value)
                           ? [{ value: row.value, label: row.value }]
                           : []),
-                        ...choices.map((item) => ({
-                          value: item.value,
-                          label: `${item.category} / ${item.label}`,
-                          disabled:
-                            (active.enabled && !!item.disabled) ||
-                            rows.some((other) => other.index !== row.index && other.value === item.value),
-                        })),
+                        ...choices
+                          .filter((item) => !item.disabled || item.value === row.value)
+                          .map((item) => ({
+                            value: item.value,
+                            label: `${item.category} / ${item.label}${item.disabled ? '（已停用）' : ''}`,
+                            disabled:
+                              !!item.disabled ||
+                              rows.some((other) => other.index !== row.index && other.value === item.value),
+                          })),
                       ]}
                       onChange={(value) =>
                         update(selected, {

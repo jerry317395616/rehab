@@ -10,6 +10,7 @@ from rehab.assessment_rules import validate_note
 from rehab.care_rules import care_operation, parse_object, TYPES
 from rehab.permissions import is_manager
 from rehab.project_tcm import configured, visible_categories
+from rehab.project_availability import FIELD as AVAILABILITY_FIELD, enabled as project_enabled, require_active
 from rehab.scheduling_writes import controlled_write
 from rehab.screening_api import atomic
 
@@ -50,8 +51,11 @@ def read(name, lock=False):
 def options():
     require_access()
     companies = frappe.get_list("Company", fields=["name as value", "name as label"], limit_page_length=0)
-    projects = frappe.get_list("Therapy Type", fields=["name as value", "therapy_type as label", "disabled"],
+    projects = frappe.get_list("Therapy Type", fields=["name as value", "therapy_type as label", "disabled", AVAILABILITY_FIELD],
                                order_by="therapy_type,name", limit_page_length=0)
+    for row in projects:
+        row.disabled = not project_enabled(row)
+        row.pop(AVAILABILITY_FIELD, None)
     categories = visible_categories()
     return dict(companies=companies, projects=projects,
                 categories=[dict(value=row.name, label=row.category_name, company=row.company, disabled=not row.enabled)
@@ -127,8 +131,7 @@ def save(values, name=None, expected_modified=None):
         if doc.status != "Draft" or (doc.company, doc.therapy_type) != (company, project):
             frappe.throw("只能编辑原机构与项目下的草稿。")
     else:
-        if frappe.db.get_value("Therapy Type", project, "disabled"):
-            frappe.throw("已停用项目不能新建模板。")
+        require_active([project], lock=True)
         doc = frappe.get_doc(dict(doctype=TEMPLATE, kind="TCM", company=company, therapy_type=project))
     binding = configured([project], lock=True).get(project, {}).get(company)
     if binding and binding != category:

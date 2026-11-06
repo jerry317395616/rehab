@@ -131,6 +131,7 @@
 
 	frappe.ui.form.on("Rehab Order", {
 		setup(frm) {
+			frm.set_query("therapy_type", () => ({filters:{disabled:0,rehab_catalog_disabled:0}}));
 			frm.set_query("inpatient_record", () => ({filters:{patient:frm.doc.patient,company:frm.doc.company,status:["in",["Admitted","Discharge Scheduled"]]}}));
 			frm.set_query("patient_encounter", () => ({filters:{patient:frm.doc.patient,company:frm.doc.company,docstatus:['!=',2]}}));
 		},

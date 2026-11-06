@@ -8,7 +8,7 @@ import frappe
 from frappe.utils import cint
 
 from rehab import admin_api as admin
-from rehab import project_tcm
+from rehab import project_availability as availability, project_tcm
 from rehab.project_equipment import category_options, category_reference, settings_name
 from rehab.admin_policy import RECORD, canonical, controlled, identifier
 
@@ -40,7 +40,8 @@ def therapy_row(row, settings=None):
     return dict(
         name=row.name, label=settings.get("display_label") or row.therapy_type,
         code=row.item_code, duration=cint(row.default_duration),
-        description=row.description, enabled=not row.disabled, billable=bool(row.is_billable),
+        description=row.description, enabled=availability.enabled(row), native_disabled=bool(row.disabled),
+        billable=bool(row.is_billable),
         item_group=row.item_group, version=str(row.modified), native_rate=row.rate,
         settings=settings,
     )
@@ -59,7 +60,7 @@ def expose_tcm(row, categories):
 
 
 THERAPY_FIELDS = ["name", "therapy_type", "item_code", "default_duration", "description",
-                  "disabled", "is_billable", "item_group", "modified", "rate"]
+                  "disabled", availability.FIELD, "is_billable", "item_group", "modified", "rate"]
 
 
 def settings_rows():
@@ -69,7 +70,7 @@ def settings_rows():
 
 
 @frappe.whitelist(methods=["GET"])
-def directory(catalog, search="", page=1, category="", reservation="", page_size=PAGE_SIZE):
+def directory(catalog, search="", page=1, category="", reservation="", page_size=PAGE_SIZE, status=""):
     actor = access(catalog)
     search = str(search or "").strip()[:100]
     pattern = "%" + search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -97,6 +98,8 @@ def directory(catalog, search="", page=1, category="", reservation="", page_size
         matches = []
         for row in rows:
             data = configs.get(row.name, {})
+            if status and ("enabled" if availability.enabled(row) else "disabled") != status:
+                continue
             if category and (data.get("category") or "未分类") != category:
                 continue
             if reservation and ("yes" if data.get("reservation_required") is True else
@@ -121,7 +124,7 @@ def options(catalog):
     access(catalog)
     if catalog == "order":
         rows = frappe.get_list(THERAPY, fields=["name as value", "therapy_type as label"],
-                               filters={"disabled": 0}, order_by="therapy_type asc", page_length=0)
+                               filters=availability.active_filters(), order_by="therapy_type asc", page_length=0)
         configs = settings_rows()
         for row in rows:
             row.label = configs.get(row.value, {}).get("display_label") or row.label
@@ -140,11 +143,13 @@ def therapy_options():
         filters={"resource_type": "Equipment", "enabled": 1}, order_by="resource_name asc", page_length=0,
     ) if frappe.has_permission("Rehab Resource", "read") else []
     projects = frappe.get_list(THERAPY, fields=["name as value", "therapy_type as label", "default_duration as duration",
-                                              "disabled"], order_by="therapy_type asc", page_length=0
+                                              "disabled", availability.FIELD], order_by="therapy_type asc", page_length=0
                                ) if frappe.has_permission(THERAPY, "read") else []
     configs = settings_rows()
     for row in projects:
         config = configs.get(row.value, {})
+        row.disabled = not availability.enabled(row)
+        row.pop(availability.FIELD, None)
         row["category"] = config.get("category") or "未分类"
         row.label = config.get("display_label") or row.label
     return dict(departments=depts, devices=devices, orders=enabled_templates({row.value for row in projects if not row.disabled}),
@@ -197,7 +202,7 @@ def template(name):
 def save_template(value, label, enabled, name, expected_version):
     therapy = frappe.get_doc(THERAPY, identifier(value.get("therapy_type"), "治疗项目"), for_update=True)
     therapy.check_permission("read")
-    if enabled and therapy.disabled:
+    if enabled and not availability.enabled(therapy):
         frappe.throw("启用的医嘱项目必须关联启用中的治疗项目。")
     if name:
         doc = template(name)
@@ -324,15 +329,10 @@ def save_therapy(value, label, enabled, name, expected_version):
         config = settings_doc(doc.name, lock=True)
         existing = admin.parsed(config.data_json, {}) if config else {}
         before = therapy_row(doc, existing)
-        if doc.is_billable and (bool(doc.disabled) == enabled or (doc.description or "") != description):
-            frappe.throw("计费项目的状态及收费说明请通过已有字典审核流程维护。")
-        if not enabled and not doc.disabled:
-            if template_references(doc.name, statuses=("Active",)):
-                frappe.throw("请先停用关联的医嘱项目。")
-            groups = combinations_doc()
-            if groups and any(group["enabled"] and doc.name in group["projects"]
-                              for group in admin.parsed(groups.data_json, {}).get("groups", [])):
-                frappe.throw("请先停用关联的同时执行组合。")
+        if doc.is_billable and (doc.description or "") != description:
+            frappe.throw("计费项目的收费说明请通过已有字典审核流程维护。")
+        if availability.enabled(doc) != enabled:
+            frappe.throw("请使用项目清单中的停用或恢复操作。")
     else:
         group = frappe.get_doc("Item Group", identifier(value.get("item_group"), "ERP 项目组"))
         group.check_permission("read")
@@ -355,11 +355,38 @@ def save_therapy(value, label, enabled, name, expected_version):
     settings["display_label"] = label
     doc.default_duration = duration
     if not doc.is_billable:
-        doc.update(dict(disabled=int(not enabled), description=description))
+        doc.description = description
     doc.save()
+    if not name and not enabled:
+        doc.db_set(availability.FIELD, 1)
     save_config(doc.name, settings_name(doc.name), SETTINGS, settings, config or settings_doc(doc.name, lock=True))
     after = therapy_row(doc, settings)
     audit_therapy("修改治疗项目" if name else "新增治疗项目", before, after)
+    return expose_tcm(after, project_tcm.visible_categories(set(settings.get("tcm_categories", {}).values())))
+
+
+@frappe.whitelist(methods=["POST"])
+@admin.atomic
+@admin.validated
+def set_therapy_availability(name, enabled, expected_version, reason):
+    access("therapy", write=True)
+    if type(enabled) is not bool:
+        frappe.throw("请选择明确的启用状态。")
+    reason = label_value(reason, "办理原因", 500)
+    doc = frappe.get_doc(THERAPY, identifier(name), for_update=True)
+    doc.check_permission("write")
+    check_version(doc, expected_version)
+    config = settings_doc(doc.name, lock=True)
+    settings = admin.parsed(config.data_json, {}) if config else {}
+    before = therapy_row(doc, settings)
+    if enabled and doc.disabled:
+        if doc.is_billable:
+            frappe.throw("原生计费项目已停用，请先通过收费主数据流程核对。")
+        doc.disabled = 0
+        doc.save()
+    doc.db_set(availability.FIELD, int(not enabled))
+    after = therapy_row(doc, settings)
+    audit_therapy("恢复治疗项目" if enabled else "停用治疗项目", before, dict(after, reason=reason))
     return expose_tcm(after, project_tcm.visible_categories(set(settings.get("tcm_categories", {}).values())))
 
 
@@ -447,7 +474,9 @@ def combinations_doc(lock=False):
 def combinations():
     actor = access("therapy")
     doc = combinations_doc()
-    return dict(groups=admin.parsed(doc.data_json, {}).get("groups", []) if doc else [],
+    groups = admin.parsed(doc.data_json, {}).get("groups", []) if doc else []
+    blocked = availability.unavailable(name for group in groups for name in group["projects"])
+    return dict(groups=[dict(group, available=group["enabled"] and not blocked.intersection(group["projects"])) for group in groups],
                 version=str(doc.modified) if doc else None, can_edit=actor["admin"])
 
 
@@ -461,7 +490,7 @@ def save_combinations(groups, expected_version=None):
         frappe.throw("同时执行组合最多允许 50 组。")
     cleaned = []
     names = set()
-    projects = {}
+    projects = set()
     for group in groups:
         if not isinstance(group, dict) or type(group.get("enabled")) is not bool:
             frappe.throw("同时执行组合格式无效。")
@@ -475,19 +504,25 @@ def save_combinations(groups, expected_version=None):
         selected = [identifier(name, "组合治疗项目") for name in selected]
         if len(selected) != len(set(selected)):
             frappe.throw("组合内治疗项目不能重复。")
-        for name in selected:
-            projects[name] = projects.get(name, False) or group["enabled"]
+        projects.update(selected)
         cleaned.append(dict(label=label, enabled=group["enabled"], projects=selected))
-    for name, enabled in sorted(projects.items()):
+    blocked = set()
+    for name in sorted(projects):
         project = frappe.get_doc(THERAPY, name, for_update=True)
         project.check_permission("read")
-        if enabled and project.disabled:
-            frappe.throw("启用的组合须使用启用中的治疗项目。")
+        if not availability.enabled(project):
+            blocked.add(name)
     doc = combinations_doc(lock=True)
     if doc:
         check_version(doc, expected_version)
     elif expected_version:
         frappe.throw("组合配置已更新，请重新加载。")
+    previous = {group["label"]: group for group in admin.parsed(doc.data_json, {}).get("groups", [])} if doc else {}
+    for group in cleaned:
+        old = previous.get(group["label"], {})
+        inactive = blocked.intersection(group["projects"])
+        if inactive - set(old.get("projects", [])) or inactive and group["enabled"] and not old.get("enabled"):
+            frappe.throw("新增项目或恢复组合须使用启用中的治疗项目。")
     before = admin.project(doc) if doc else {}
     doc = save_config("同时执行组合", COMBINATION_NAME, COMBINATIONS, {"groups": cleaned}, doc)
     admin.append_event(doc, "维护同时执行组合", str(uuid4()), before)

@@ -104,7 +104,12 @@ def template_info(name):
                 total_max=sum(r['maximum_score'] for r in snapshot['parameters']))
 
 
-def validate_links(value, check_rule=True):
+def treatment_projects(value):
+    return {row['therapy_type'] for row in value['items'] if row['kind']=='Treatment'}
+
+
+def validate_links(value, check_rule=True, lock=False):
+    from rehab.project_availability import require_active
     if value['rule'] and check_rule:
         info = template_info(value['rule']['template'])
         if info['template_digest'] != value['rule']['template_digest']:
@@ -115,8 +120,9 @@ def validate_links(value, check_rule=True):
         if row['kind'] == 'Assessment':
             if template_info(row['template'])['template_digest'] != row['template_digest']:
                 frappe.throw('方案评估项目的量表版本已变化，须重新审核方案。')
-        elif not _visible_link('Therapy Type', row['therapy_type']) or frappe.db.get_value('Therapy Type', row['therapy_type'], 'disabled'):
-            deny('您不能使用所选或已停用的治疗项目。')
+        elif not _visible_link('Therapy Type', row['therapy_type']):
+            deny('您不能使用所选治疗项目。')
+    require_active(treatment_projects(value), lock=lock)
 
 
 def assign_content(doc, content):
@@ -134,6 +140,7 @@ def active(doc):
 
 
 def result(doc):
+    from rehab.project_availability import unavailable
     content = json.loads(doc.content_json)
     dispatch_enabled = any(content['assessment_dispatch' if r['kind'] == 'Assessment' else 'treatment_dispatch'] for r in content['items'])
     return dict(protocol={key: doc.get(key) for key in FIELDS}, content=content,
@@ -142,12 +149,14 @@ def result(doc):
                 can_review=doc.status == 'In Review' and reviewer() and doc.reviewer == frappe.session.user and
                            frappe.session.user not in (doc.created_by, doc.last_edited_by),
                 can_remove=doc.status in ('Draft', 'Published') and (can_write(doc) or doc.reviewed_by == frappe.session.user),
-                can_apply=active(doc) and can_apply() and dispatch_enabled and (doc.kind != 'Recommendation' or content['recommend_enabled']),
+                can_apply=active(doc) and can_apply() and dispatch_enabled and (doc.kind != 'Recommendation' or content['recommend_enabled'])
+                          and not unavailable(treatment_projects(content)),
                 review_overdue=str(doc.review_due_on) < today())
 
 
 @frappe.whitelist()
 def get_options(company=None):
+    from rehab.project_availability import active_filters
     access()
     if company and not _visible_link('Company', company):
         deny()
@@ -166,7 +175,7 @@ def get_options(company=None):
             if reviewer(row.name) and _visible_link('Company', company, row.name):
                 reviewers.append(row)
     return dict(companies=frappe.get_list('Company', fields=['name'], limit_page_length=500), templates=templates,unavailable_templates=unavailable_templates,
-                therapies=frappe.get_list('Therapy Type', filters={'disabled': 0}, fields=['name'], limit_page_length=500),
+                therapies=frappe.get_list('Therapy Type', filters=active_filters(), fields=['name'], limit_page_length=500),
                 reviewers=reviewers, can_create=can_write(), can_apply=can_apply())
 
 
@@ -320,16 +329,18 @@ def source_result(name, patient=None, company=None, lock=False):
 
 @frappe.whitelist()
 def get_recommendations(source_assessment, category, impairment):
+    from rehab.project_availability import unavailable
     access(); source = source_result(source_assessment)
     category = checked(text, category, '类型', 100); impairment = checked(text, impairment, '功能障碍', 100)
     rows = frappe.get_list(PROTOCOL, filters={'kind': 'Recommendation', 'company': source['company'], 'category': category,
         'impairment': impairment, 'status': 'Published', 'review_due_on': ['>=', today()]}, fields=['name', 'content_json'], limit_page_length=501)
     if len(rows) > 500:
         frappe.throw('匹配范围超过 500 个方案，请先整理规则。')
+    values = [(row, checked(normalize, row.content_json)) for row in rows]
+    blocked = unavailable(project for _, value in values for project in treatment_projects(value))
     found = []
-    for row in rows:
-        value = checked(normalize, row.content_json)
-        if matches(value, source, category, impairment):
+    for row, value in values:
+        if not blocked.intersection(treatment_projects(value)) and matches(value, source, category, impairment):
             found.append(dict(name=row.name, title=value['title'], default=value['recommend_default'], description=value['description']))
     found.sort(key=lambda r: (not r['default'], r['title'], r['name']))
     return dict(source=source, recommendations=found, default_protocol=next((r['name'] for r in found if r['default']), None))
@@ -362,7 +373,7 @@ def prepare_use(doc, payload, lock=False):
     if payload['care_setting'] not in ('Outpatient', 'Inpatient', 'Bedside') or not _visible_link('Medical Department', payload['department']):
         deny('就诊场景或科室无效。')
     reason = checked(text, payload['reason'], '本次适用依据', 2000)
-    value = checked(normalize, doc.content_json); validate_links(value, check_rule=False)
+    value = checked(normalize, doc.content_json); validate_links(value, check_rule=False, lock=lock)
     selected = checked(selection, value, payload['selected'])
     for kind, dt, fields in (('Treatment', 'Rehab Order', ORDER_FIELDS), ('Assessment', 'Rehab Assessment Task', ASSIGNMENT_FIELDS)):
         if any(item['kind'] == kind for item in selected):
@@ -505,6 +516,8 @@ def get_use_options(name, patient=None, source_assessment=None):
     doc = read(PROTOCOL, name)
     if not active(doc) or not can_apply():
         deny()
+    from rehab.project_availability import require_active
+    require_active(treatment_projects(json.loads(doc.content_json)))
     source = source_result(source_assessment, company=doc.company) if source_assessment else None
     if source:
         if patient and patient != source['patient']:

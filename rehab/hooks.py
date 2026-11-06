@@ -47,6 +47,7 @@ doctype_js.update({'Rehab Followup '+name:'public/js/followup_forms.js' for name
 doctype_js.update({name: 'public/js/alert_forms.js' for name in ('Rehab Alert Rule', 'Rehab Alert', 'Rehab Alert Event')})
 doctype_js.update({name: 'public/js/knowledge_forms.js' for name in ('Rehab Knowledge Article','Rehab Knowledge Media','Rehab Knowledge Event')})
 doctype_js.update({name: 'public/js/protocol_forms.js' for name in ('Rehab Protocol', 'Rehab Protocol Use', 'Rehab Protocol Event')})
+doctype_js.update({name: "public/js/project_availability.js" for name in ("Therapy Plan", "Therapy Plan Template")})
 doctype_js.update({name: 'public/js/screening_forms.js' for name in ('Rehab Screening Rule', 'Rehab Screening Case', 'Rehab Screening Event', 'Rehab Screening Batch')})
 doctype_js.update({name:'public/js/analysis_forms.js' for name in ('Rehab Screening Census','Rehab Quality Report','Rehab Quality Event','Rehab Quality Source Check')})
 doctype_js.update({name:'public/js/quality_case_forms.js' for name in ('Rehab Quality Case','Rehab Quality Case Event')})
@@ -287,7 +288,10 @@ has_permission['Rehab Alert Provider Receipt']='rehab.insurance_sources.no_gener
 for _limit_type in ('Rehab Scheduling Limit','Rehab Scheduling Limit Event'):
     permission_query_conditions[_limit_type]='rehab.insurance_sources.no_generic_query'
     has_permission[_limit_type]='rehab.insurance_sources.no_generic_permission'
-doc_events['Therapy Type']={'before_rename':'rehab.cross_order_policies.protect_type','on_trash':'rehab.cross_order_policies.protect_type'}
+doc_events['Therapy Type']={'before_rename':'rehab.cross_order_policies.protect_type','on_trash':'rehab.cross_order_policies.protect_type',
+                            'validate':'rehab.project_availability.protect_flag'}
+for name in ("Therapy Plan", "Therapy Plan Template"):
+    doc_events.setdefault(name, {})["validate"] = "rehab.project_availability.validate_native_package"
 doc_events['Patient Assessment Template']={'before_validate':'rehab.assessment_profile_sources.native_guard','before_rename':'rehab.assessment_profile_sources.prevent_template_rename'}
 doctype_js.update({name:'public/js/quality_scale_forms.js' for name in ('Rehab Quality Scale Map','Rehab Quality Scale Event')})
 

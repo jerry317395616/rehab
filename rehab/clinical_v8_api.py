@@ -169,11 +169,18 @@ def records(kinds,filters,page=1):
     names=frappe.get_all(S.RECORD,filters=criteria,pluck='name',order_by='modified desc,name',limit_page_length=2001)
     if len(names)>2000:frappe.throw('请限定患者、机构或状态后查询。')
     values=[]
+    templates={}
     for name in names:
         doc=S.V.quietly(lambda:S.read(name))
         if doc is None:continue
         row=S.public(doc,detail=doc.kind=='Goal')
         if doc.kind=='MDTAction':row['due_at']=json.loads(doc.content_json).get('due_at')
         if search and search.casefold() not in ' '.join(str(row.get(k) or '') for k in ('name','title','patient','patient_name')).casefold():continue
+        if filters.get('selectable') and doc.kind in ('PlanTemplate','PathTemplate'):
+            templates[name]={item['therapy_type'] for item in json.loads(doc.content_json).get('items',[]) if item.get('therapy_type')}
         values.append(row)
+    if templates:
+        from rehab.project_availability import unavailable
+        blocked=unavailable(project for projects in templates.values() for project in projects)
+        values=[row for row in values if not blocked.intersection(templates.get(row['name'],()))]
     return dict(rows=values[(page-1)*20:page*20],page=page,total=len(values),has_more=page*20<len(values))

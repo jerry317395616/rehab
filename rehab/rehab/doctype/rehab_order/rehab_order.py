@@ -85,8 +85,11 @@ class RehabOrder(Document):
                               ("Therapy Type", self.therapy_type), ("Medical Department", self.clinical_department)):
             if name and not frappe.has_permission(doctype, "read", doc=frappe.get_doc(doctype, name)):
                 frappe.throw("您无权使用医嘱关联的患者、机构或项目。", frappe.PermissionError)
-        if self.therapy_type and frappe.db.get_value("Therapy Type", self.therapy_type, "disabled"):
-            frappe.throw("不能使用已停用的治疗项目。")
+        if self.therapy_type and (self.is_new() or old and old.status == "Draft" and (
+            self.therapy_type != old.therapy_type or self.status not in ("Draft", "Cancelled")
+        )):
+            from rehab.project_availability import require_active
+            require_active([self.therapy_type], lock=True)
         if self.clinical_reviewer:
             if not frappe.db.get_value("User", self.clinical_reviewer, "enabled"):
                 frappe.throw("指定临床医生账号未启用。")

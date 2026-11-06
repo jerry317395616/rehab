@@ -5,6 +5,7 @@ from frappe.utils import getdate,get_datetime,now_datetime,nowdate
 from rehab import clinical_v8_store as S
 from rehab.clinical_v8_rules import rows,text,interval
 from rehab.protocol_api import version
+from rehab.project_availability import require_active
 
 
 def queue(filters,page):
@@ -71,7 +72,6 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
         if set(row)-{'therapy_type','frequency','sessions','starts_on','ends_on','responsible_role','team','resource','review_on','reuse_order','purpose'}:frappe.throw('治疗项目配置字段无效。')
         if row.get('therapy_type'):
             if not S._visible_link('Therapy Type',row['therapy_type']):S.deny()
-            if frappe.db.get_value('Therapy Type',row['therapy_type'],'disabled'):frappe.throw('所选治疗项目已停用。')
         elif complete:frappe.throw('请逐项选择治疗项目。')
         if complete:
             for key,label in [('frequency','频次'),('resource','资源与资质要求'),('purpose','临床目的')]:S.rule(text,row.get(key,''),label,True,2000)
@@ -86,6 +86,7 @@ def normalize_plan(value,patient='',encounter='',episode='',complete=False):
             order=S.evidence(dict(doctype='Rehab Order',name=row['reuse_order']),patient,encounter,complete=False)
             actual=frappe.get_doc('Rehab Order',order['name'])
             if actual.therapy_type!=row['therapy_type'] or actual.status not in ('Pending Review','Awaiting Signature','Authorized'):frappe.throw('复用医嘱须项目一致且为本次未关闭版本。')
+    require_active([row.get('therapy_type') for row in items])
     if value.get('starts_on') and value.get('ends_on'):
         start,end=getdate(value['starts_on']),getdate(value['ends_on'])
         if start>end:frappe.throw('方案开始日期不得晚于结束日期。')
@@ -118,7 +119,7 @@ def preview(action,data):
             notice='调整仅生成新版本与待处理清单，已执行记录、原医嘱及原排程不被重写。',token=digest([doc.name,str(doc.modified),data.get('content'),tasks]))
     if action=='templates':
         from rehab.clinical_v8_api import records
-        return records(['PlanTemplate','PathTemplate'],dict(company=data.get('company',''),status='Published'),1)
+        return records(['PlanTemplate','PathTemplate'],dict(company=data.get('company',''),status='Published',selectable=True),1)
     if action=='facts':return facts(data['patient'],data['encounter'],data.get('episode',''))
     if action=='validate':
         return dict(content=normalize_plan(data['content'],data.get('patient',''),data.get('encounter',''),data.get('episode',''),True))

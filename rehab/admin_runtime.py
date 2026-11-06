@@ -27,8 +27,11 @@ def rules(company,department,domain,at):
     return result
 
 def assert_schedule(order,start,end,exclude=None,lock=False):
-    if order.get('therapy_type') and frappe.get_meta('Therapy Type').has_field('disabled') and frappe.db.get_value('Therapy Type',order.therapy_type,'disabled'):
-        frappe.throw('所选治疗项目已停用，不能新建排程；既有执行与历史记录持续保留。')
+    if order.get('therapy_type') and not exclude:
+        from rehab.project_availability import require_active
+        require_active([order.therapy_type], lock=lock)
+    elif order.get('therapy_type') and frappe.db.get_value('Therapy Type',order.therapy_type,'disabled'):
+        frappe.throw('所选原生治疗项目已停用，不能调整排程。')
     active=rules(order.company,order.clinical_department,'排程',start)
     if not active:return
     if lock:frappe.db.sql('select name from tabPatient where name=%s for update',(order.patient,))

@@ -93,7 +93,7 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
       ctx.options?.context?.company
         ? C('queue', {
             menu: '03',
-            filters: { kind: 'PlanTemplate', company: ctx.options.context.company, status: 'Published' },
+            filters: { kind: 'PlanTemplate', company: ctx.options.context.company, status: 'Published', selectable: true },
           })
         : Promise.resolve(undefined),
     [ctx.options?.context?.company],

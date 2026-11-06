@@ -12,6 +12,7 @@ from rehab.protocol_api import version
 from rehab.clinical_v8_rules import rows,stamp
 from rehab.patient_portal_rules import canonical
 from rehab.clinical_v8_assessment import assignment_plan
+from rehab.project_availability import active_filters, require_active
 
 FIELDS=['patient','patient_name','company','therapy_type','clinical_department','care_setting','inpatient_record','patient_encounter','status','requested_by','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','clinical_notes','frequency','order_term','prescription_json','order_digest','content_schema','signature_verified','signature_provider','signature_reference','review_comment','reviewed_by','reviewed_at']
 
@@ -102,7 +103,7 @@ def validate_item(item,patient,encounter,company,complete):
         if value['clinical_reviewer']!='Administrator' and 'Rehab Clinical Reviewer' not in S.V.live_roles(value['clinical_reviewer']):S.deny('指定临床主管须具有实际临床签收角色。')
     if value.get('therapy_type'):
         if not S._visible_link('Therapy Type',value['therapy_type']):S.deny()
-        if frappe.db.get_value('Therapy Type',value['therapy_type'],'disabled'):frappe.throw('不能使用已停用项目。')
+        require_active([value['therapy_type']])
     if value.get('assigned_therapist'):
         S.staff(value['assigned_therapist'],patient,encounter,company)
         if 'Rehab Therapist' not in S.V.live_roles(value['assigned_therapist']):S.deny('指定人员须为有效康复治疗师。')
@@ -161,7 +162,7 @@ def preview(action,data):
         return dict(order=value,affected=affected,in_progress=S.plain(executions),token=digest([value['name'],value['modified'],data['effective_at'],affected,S.plain(executions)]),notice='执行中任务须先完成安全交接；停止不会改写已完成执行或费用。')
     if action=='catalog':
         from rehab.admin_project_api import enabled_templates,settings_rows
-        projects=S.V.options_for('Therapy Type',['therapy_type','disabled'],{'disabled':0})
+        projects=S.V.options_for('Therapy Type',['therapy_type','disabled'],active_filters())
         settings=settings_rows()
         for row in projects:
             row['therapy_type']=settings.get(row['name'],{}).get('display_label') or row['therapy_type']

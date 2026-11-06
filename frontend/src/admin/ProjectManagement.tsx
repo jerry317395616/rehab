@@ -38,6 +38,7 @@ type Project = ProjectValues & {
   name: string;
   version: string;
   billable?: boolean;
+  native_disabled?: boolean;
   tcm_labels?: { name: string; label: string; company: string; enabled: boolean }[];
 };
 type CatalogPage = {
@@ -205,7 +206,7 @@ function ProjectEditor({
           <Input.TextArea rows={3} maxLength={500} disabled={!!project?.billable} />
         </Form.Item>
         <Form.Item name="enabled" label="启用状态" valuePropName="checked">
-          <Switch disabled={!!project?.billable} />
+          <Switch disabled={!isOrder && !!project} />
         </Form.Item>
       </div>
       {!isOrder && (
@@ -236,6 +237,7 @@ export default function ProjectManagement({
   const [category, setCategory] = useState<string>();
   const [typeSearch, setTypeSearch] = useState('');
   const [editor, setEditor] = useState<{ project?: Project; readOnly?: boolean }>();
+  const [availability, setAvailability] = useState<Project>();
   const [selected, setSelected] = useState<Project[]>([]);
   const [actions, setActions] = useState<CatalogPage['actions']>();
   const [combinationsOpen, setCombinationsOpen] = useState(false);
@@ -329,6 +331,11 @@ export default function ProjectManagement({
               编辑
             </Button>
           )}
+          {!isOrder && actions?.write && !(row.native_disabled && row.billable) && (
+            <Button type="link" danger={row.enabled} onClick={() => setAvailability(row)}>
+              {row.enabled ? '停用' : '恢复使用'}
+            </Button>
+          )}
           {!isOrder && row.billable && canViewChargeMapping && (
             <Button
               type="link"
@@ -408,11 +415,18 @@ export default function ProjectManagement({
                   hideInTable: true,
                   valueEnum: { yes: '是', no: '否', unset: '待配置' },
                 },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  hideInTable: true,
+                  valueType: 'select' as const,
+                  valueEnum: { enabled: '启用', disabled: '停用' },
+                },
               ]
             : []),
           ...columns.map((column) => ({ ...column, hideInSearch: true })),
         ]}
-        request={async ({ current, pageSize, search, category, reservation }) => {
+        request={async ({ current, pageSize, search, category, reservation, status }) => {
           setSelected([]);
           const result = await api<CatalogPage>('admin_project_api.directory', {
             catalog,
@@ -421,6 +435,7 @@ export default function ProjectManagement({
             search,
             category,
             reservation,
+            status,
           });
           setActions(result.actions);
           return { data: result.rows, total: result.total, success: true };
@@ -505,6 +520,52 @@ export default function ProjectManagement({
         />
       )}
       {combinationsOpen && <SimultaneousTreatment onClose={() => setCombinationsOpen(false)} />}
+      {availability && (
+        <ModalForm<{ reason: string }>
+          open
+          width={520}
+          title={`${availability.enabled ? '停用' : '恢复'}治疗项目 · ${availability.label}`}
+          onOpenChange={(open) => {
+            if (!open) setAvailability(undefined);
+          }}
+          submitter={{
+            searchConfig: { submitText: availability.enabled ? '确认停用' : '确认恢复' },
+            submitButtonProps: { danger: availability.enabled },
+          }}
+          onFinish={async ({ reason }) => {
+            try {
+              await api(
+                'admin_project_api.set_therapy_availability',
+                {
+                  name: availability.name,
+                  expected_version: availability.version,
+                  enabled: !availability.enabled,
+                  reason,
+                },
+                true,
+              );
+              message.success(availability.enabled ? '治疗项目已停用' : '治疗项目已恢复');
+              setAvailability(undefined);
+              refreshRows();
+              return true;
+            } catch (error) {
+              message.error((error as Error).message);
+              return false;
+            }
+          }}
+        >
+          {availability.enabled && (
+            <Alert type="info" showIcon title="新医嘱、套餐与组套将不再提供该项目，历史记录继续保留。" />
+          )}
+          <Form.Item
+            name="reason"
+            label="办理原因"
+            rules={[{ required: true, whitespace: true, message: '请填写原因' }]}
+          >
+            <Input.TextArea maxLength={500} rows={3} />
+          </Form.Item>
+        </ModalForm>
+      )}
     </>
   );
   if (isOrder) return listing;

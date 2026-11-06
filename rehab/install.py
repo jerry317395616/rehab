@@ -53,6 +53,8 @@ def setup():
     from rehab.specialty_v14_install import install as specialty_workspace_setup
     specialty_workspace_setup()
     ensure_order_links()
+    from rehab.project_availability import install as ensure_project_availability
+    ensure_project_availability()
     from rehab.execution_install import ensure_precision
     ensure_precision()
     from rehab.interruption_install import ensure_indexes
