@@ -1,4 +1,7 @@
+import { useModel } from '@umijs/max';
+import { Alert } from 'antd';
 import { useRemote } from '../patient/shared';
+import type { Bootstrap } from '../services/types';
 import { Checkin } from './Checkin';
 import { Handover } from './Handover';
 import { Nursing } from './Nursing';
@@ -9,6 +12,8 @@ import { Treatment } from './Treatment';
 import '../clinical/clinical.css';
 
 export function TreatmentModule(props: ClinicalContext & { menu: string }) {
+  const { initialState } = useModel('@@initialState');
+  const boot = initialState as Bootstrap;
   const options = useRemote(
     () =>
       C('options', {
@@ -18,10 +23,11 @@ export function TreatmentModule(props: ClinicalContext & { menu: string }) {
       }),
     [props.patient, props.encounter, props.episode],
   );
-  const ctx = { ...props, options: options.data };
+  const ctx = { ...props, options: options.data || { date: boot?.date, timezone: boot?.timezone } };
   return (
     <>
       <ContextSelector {...props} />
+      {options.error && <Alert type="error" showIcon title={options.error} />}
       {props.menu === '01' && <Schedule {...ctx} />}
       {props.menu === '02' && <Checkin {...ctx} />}
       {props.menu === '03' && <Treatment {...ctx} />}

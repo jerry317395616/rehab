@@ -118,10 +118,13 @@ export function TaskFacts({ task = {}, order = {}, extra = [] }: { task?: Row; o
           key: 'order',
           label: '医嘱及版本',
           children: (
-            <Space>
-              {order.name || task.rehab_order || '—'}
-              <State value={order.status} />
-            </Space>
+            <>
+              <Space wrap>
+                {order.name || task.rehab_order || '—'}
+                <State value={order.status} />
+              </Space>
+              {order.modified && <div>版本更新 {stamp(order.modified)}</div>}
+            </>
           ),
         },
         { key: 'project', label: '治疗项目', children: task.therapy_type || order.therapy_type || '—' },

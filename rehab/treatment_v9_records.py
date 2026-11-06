@@ -172,6 +172,8 @@ def detail(name):
         with source_scope(frappe.session.user,task.patient,task.company,order.name,[task.name]):return detail(name)
     value=W.get_task(name);task=S.scheduling._read(name)
     order,key,run,actual,records=facts(task)
+    value['task']['assigned_to_name']=value['responsible_name']
+    value['order']=S.order_header(order)
     timeline=[]
     def event(title,at,actor='',reference=''):
         if at:timeline.append(dict(title=title,event_time=str(at),actor_name=W.staff_name(actor) if actor else '',name=reference))
@@ -329,8 +331,11 @@ def prepare_output(doc,body,format='pdf'):
         payload=get_pdf(body,options={'disable-javascript':None})
         if not payload.startswith(b'%PDF-'):frappe.throw('输出未生成有效PDF。')
     else:payload=body.encode('utf-8')
-    from frappe.utils.file_manager import save_file
-    with S.controlled():file=save_file('rehab-treatment-'+doc.name+'.'+format,payload,S.RECORD,doc.name,is_private=1)
+    # Supply original bytes to the current File ingestion API. The legacy
+    # save_file helper writes then re-reads text, which can remove CSV's BOM.
+    with S.controlled():
+        file=frappe.get_doc(dict(doctype='File',file_name='rehab-treatment-'+doc.name+'.'+format,
+            content=payload,is_private=1,attached_to_doctype=S.RECORD,attached_to_name=doc.name)).insert(ignore_permissions=True)
     value=json.loads(doc.content_json);value.update(file=file.name,file_url=file.file_url,file_digest=digest(base64.b64encode(payload).decode()),format=format)
     S.edit(doc,str(doc.modified),value,'Output Generated');doc.status='Prepared';S.save(doc,'Output Prepared')
     return dict(name=doc.name,status=doc.status,download_url='/api/method/rehab.treatment_v9_records.download?name='+quote(doc.name),

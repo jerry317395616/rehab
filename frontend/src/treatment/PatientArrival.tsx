@@ -29,6 +29,8 @@ function PatientVisitScreen() {
   const access = delegated ? selection.slice(9) : selection;
   const [task, setTask] = useState('');
   const [station, setStation] = useState('');
+  const [taskPage, setTaskPage] = useState(1);
+  const [terminalPage, setTerminalPage] = useState(1);
   const [pass, setPass] = useState<Row>();
   const [confirmed, setConfirmed] = useState(false);
   const [expires, setExpires] = useState(0);
@@ -49,9 +51,14 @@ function PatientVisitScreen() {
   const details = useRemote(
     () =>
       access
-        ? call('get_options', { name: access, delegated: delegated ? 1 : 0 })
+        ? call('get_options', {
+            name: access,
+            delegated: delegated ? 1 : 0,
+            page: taskPage,
+            terminal_page: terminalPage,
+          })
         : Promise.resolve(undefined),
-    [access, delegated],
+    [access, delegated, taskPage, terminalPage],
   );
   const checkins = useRemote(
     () =>
@@ -73,6 +80,8 @@ function PatientVisitScreen() {
     clearCode();
     setTask('');
     setStation('');
+    setTaskPage(1);
+    setTerminalPage(1);
     setGrantOpen(false);
   }, [selection, clearCode]);
   useEffect(
@@ -215,7 +224,7 @@ function PatientVisitScreen() {
       .map((r: Row) => ({ value: r.name, label: `本人 · ${r.patient_name} · ${r.company}` })),
     ...(portal.data?.delegations || []).map((r: Row) => ({
       value: `delegate:${r.name}`,
-      label: `代办人 ${r.caregiver_name} · 授权患者 ${r.patient_name} · ${r.company}`,
+      label: `代办人 ${r.caregiver_name} · 授权患者 ${r.patient_name} · ${r.starts_at || ''} · ${r.therapy_type || ''} · ${r.company}`,
     })),
   ];
   return (
@@ -251,11 +260,16 @@ function PatientVisitScreen() {
                 />
               )}
               <CompactTable
-                rows={details.data?.tasks || []}
+                rows={(details.data?.tasks || []).map((r: Row) => ({ ...r, title: '本次治疗预约' }))}
                 columns={[
                   { title: '时间', dataIndex: 'starts_at' },
                   { title: '项目', dataIndex: 'therapy_type' },
                   { title: '地点', dataIndex: 'location' },
+                  {
+                    title: '行政签到',
+                    render: (_: any, r: Row) => <StateTag value={r.arrival?.status || 'Not Arrived'} />,
+                  },
+                  { title: '排队号', render: (_: any, r: Row) => r.arrival?.queue_number || '—' },
                   {
                     title: '操作',
                     render: (_: any, r: Row) => (
@@ -272,6 +286,38 @@ function PatientVisitScreen() {
                   },
                 ]}
               />
+              {!!details.data?.unavailable_task_count && (
+                <Alert
+                  showIcon
+                  type="warning"
+                  message="部分安排的当前来源权限已变化，暂不可核对，请联系医院。"
+                />
+              )}
+              {!delegated && (
+                <div className="v9-footer">
+                  <Button
+                    disabled={busy || unknown || details.busy || taskPage <= 1}
+                    onClick={() => {
+                      clearCode();
+                      setTask('');
+                      setTaskPage((p) => p - 1);
+                    }}
+                  >
+                    上一页安排
+                  </Button>
+                  <span>安排第 {taskPage} 页</span>
+                  <Button
+                    disabled={busy || unknown || details.busy || !details.data?.has_more}
+                    onClick={() => {
+                      clearCode();
+                      setTask('');
+                      setTaskPage((p) => p + 1);
+                    }}
+                  >
+                    下一页安排
+                  </Button>
+                </div>
+              )}
               <Select
                 style={{ width: '100%', marginTop: 16 }}
                 placeholder="选择本次预约"
@@ -300,6 +346,31 @@ function PatientVisitScreen() {
                   label: `${r.title} · ${r.location}`,
                 }))}
               />
+              {!delegated && (
+                <div className="v9-footer">
+                  <Button
+                    disabled={busy || unknown || details.busy || terminalPage <= 1}
+                    onClick={() => {
+                      clearCode();
+                      setStation('');
+                      setTerminalPage((p) => p - 1);
+                    }}
+                  >
+                    上一页终端
+                  </Button>
+                  <span>终端第 {terminalPage} 页</span>
+                  <Button
+                    disabled={busy || unknown || details.busy || !details.data?.station_has_more}
+                    onClick={() => {
+                      clearCode();
+                      setStation('');
+                      setTerminalPage((p) => p + 1);
+                    }}
+                  >
+                    下一页终端
+                  </Button>
+                </div>
+              )}
               <p>
                 {typeof details.data?.policy === 'string' ? details.data.policy : details.data?.policy?.text}
               </p>

@@ -65,6 +65,7 @@ def detail(name):
                    order={k:order.get(k) for k in ('name','status','therapy_type','frequency')},visit={'key':I.execution.workstation.visit_identity(task,order)['key']})
     if value is None:S.deny()
     task=value['task'];task['assigned_to_name']=W.staff_name(task.get('assigned_to'))
+    value['order']=S.order_header(S.V.quietly(lambda:S.scheduling._order(task['rehab_order'])))
     normal=S.V.quietly(lambda:S.scheduling._read(name))
     can_transfer=bool(normal and normal.status in S.scheduling.ACTIVE and not run and T.can_initiate(normal))
     draft=S.records(['InterruptDraft'],{'source_name':name,'author':frappe.session.user,'status':'Draft'},limit=1)['rows']

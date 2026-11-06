@@ -6,6 +6,9 @@ appointments, CA signatures or clinical execution gates. No solver mocking.
 """
 import json
 import os
+import subprocess
+import sys
+import time
 import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -43,6 +46,37 @@ def denied(fn):
         frappe.clear_messages()
         return True
     raise AssertionError('Expected a controlled rejection')
+
+
+if len(sys.argv) == 4 and sys.argv[1] == '--race-worker':
+    # Separate Frappe processes/connections, two actual planner identities.
+    try:
+        assert frappe.conf.db_name == 'test_rehab_outday_20261101' and frappe.conf.pause_scheduler and frappe.conf.mute_emails
+        path = Path(sys.argv[2]).resolve()
+        assert path.parent == O and path.name.startswith('v9-schedule-race-')
+        payload = json.loads(path.read_text())
+        assert payload['prefix'].startswith('QA-V9-SCHEDULE-SUCCESS-')
+        index = int(sys.argv[3])
+        assert index in (0,1)
+        from rehab import treatment_v9_api as RaceAPI
+        switch(payload['actors'][index])
+        while time.time() < payload['go']:
+            time.sleep(0.05)
+        try:
+            result = RaceAPI.command('schedule_save',payload['requests'][index],payload['data'])
+            frappe.db.commit()
+            response = dict(successful=result['successful'],failed=result['failed'],name=result['name'])
+        except frappe.ValidationError as error:
+            # Native NOWAIT/deadlock protection can reject the concurrent request
+            # before a receipt is persisted. Record this distinct result honestly.
+            if not any(s in str(error) for s in ('排程资源正在由其他请求更新','当前记录正被其他操作处理')):
+                raise
+            frappe.db.rollback()
+            response = dict(successful=0,failed=0,contention_rejected=True)
+        print(json.dumps(response),flush=True)
+    finally:
+        frappe.destroy()
+    raise SystemExit(0)
 
 
 try:
@@ -239,10 +273,19 @@ try:
         r['result']['preview_token'] and r['result']['targets'] and r['result']['source_task']==r['row']['name'] for r in preview['rows']))
     missing = cmd('schedule_adjust',dict(rows=changes,risk_acknowledged=1,acknowledged=1,targets_confirmed=1,reason='【演示】拒绝遗漏影响令牌'))
     check('missing impact token cannot mutate any task', missing['successful']==0 and all(str(N._read(r['name']).modified)==r['expected_modified'] for r in changes))
+    stale = cmd('schedule_adjust',dict(rows=[dict(r,preview_token='0'*64) for r in changes],risk_acknowledged=1,
+                acknowledged=1,targets_confirmed=1,reason='【演示】拒绝与实际来源不符的影响摘要'))
+    check('incorrect impact token cannot mutate any task',stale['successful']==0 and all(str(N._read(r['name']).modified)==r['expected_modified'] for r in changes))
     changes = [dict(r['row'],preview_token=r['result']['preview_token']) for r in preview['rows']]
-    rescheduled = cmd('schedule_adjust',dict(rows=changes,risk_acknowledged=1,acknowledged=1,targets_confirmed=1,
-        reason='【演示】本人核对两项真实影响后批量改约',notice_text='【演示】新预约须重新核对，仅院内通知留痕'))
+    change_body = dict(rows=changes,risk_acknowledged=1,acknowledged=1,targets_confirmed=1,
+        reason='【演示】本人核对两项真实影响后批量改约',notice_text='【演示】新预约须重新核对，仅院内通知留痕')
+    change_request = str(uuid4())
+    rescheduled = cmd('schedule_adjust',change_body,change_request)
     check('batch adjustment saves both actual changes', rescheduled['successful']==2 and rescheduled['failed']==0)
+    notice_counts = {r['result']['change']:frappe.db.count(Changes.NOTICE,{'schedule_change':r['result']['change']}) for r in rescheduled['rows']}
+    replay = cmd('schedule_adjust',change_body,change_request)
+    check('same adjustment request retains original changes and deduplicates notices',replay['name']==rescheduled['name'] and all(
+        frappe.db.count(Changes.NOTICE,{'schedule_change':name})==count for name,count in notice_counts.items()))
     for actual, expected in zip(rescheduled['rows'], changes):
         saved = Changes.get_state(actual['result']['change'])
         check('change keeps old/new versions and actual local notification rows '+str(actual['index']),
@@ -273,6 +316,33 @@ try:
     for ep, own_order in zip(episodes,orders):
         rows=A.queue('05',dict(filters,episode=ep,patient_episode=ep),1)
         check('nursing queue keeps actual episode scope '+ep, len(rows['rows'])==1 and rows['rows'][0]['rehab_order']==own_order)
+    # One bounded real collision: different planners, same patient/person/room slot.
+    race_row = free(5)
+    race_file = O/('v9-schedule-race-'+suffix+'.json')
+    race_data = dict(prefix=made['prefix'],actors=[doctor,'Administrator'],requests=[str(uuid4()),str(uuid4())],
+                     go=time.time()+5,data=dict(rows=[race_row],risk_acknowledged=1,reason='【演示】两名排程者同时竞争同一资源'))
+    race_file.write_text(json.dumps(race_data,ensure_ascii=False));race_file.chmod(0o600)
+    before = task_names(orders[0])
+    frappe.db.commit()
+    processes = [subprocess.Popen([sys.executable,__file__,'--race-worker',str(race_file),str(index)],
+                 stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for index in (0,1)]
+    results = []
+    completed = [(process,*process.communicate(timeout=45)) for process in processes]
+    for process,stdout,stderr in completed:
+        assert process.returncode==0, 'Concurrent QA process failed: '+stderr[-1800:]
+        results.append(json.loads(stdout.strip().splitlines()[-1]))
+    frappe.db.rollback()  # Begin a fresh database snapshot for both committed receipts.
+    check('two actual planners racing one resource produce exactly one native booking',
+          sum(r['successful'] for r in results)==1 and all(r['successful']==1 or r['failed']==1 or r.get('contention_rejected') for r in results)
+          and len(task_names(orders[0])-before)==1)
+    for index,result in enumerate(results):
+        if result.get('contention_rejected'):
+            switch(race_data['actors'][index])
+            retry = cmd('schedule_save',race_data['data'],race_data['requests'][index])
+            check('explicit same-request retry after native contention reports actual occupied slot',retry['successful']==0 and retry['failed']==1 and len(task_names(orders[0])-before)==1)
+            result['retry_batch'] = retry['name']
+    switch(doctor)
+    made['concurrent_results'] = results
     check('unsigned planned order is still blocked from actual treatment authorization', denied(lambda:eligibility.assert_authorized_order(orders[0])))
     check('scheduling created no execution or signature facts', not frappe.db.exists('Rehab Treatment Execution',{'treatment_task':['in',list(task_names(orders[0])|task_names(orders[1]))]}) and all(frappe.db.get_value('Rehab Order',o,'status')=='Awaiting Signature' for o in orders))
     check('original browser and nursing fixture tasks were not modified', all(str(frappe.db.get_value(N.TASK,name,'modified'))==version for name,version in baseline.items()))

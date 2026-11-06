@@ -46,6 +46,8 @@ def queue(filters,page):
 
 def detail(name,episode=''):
     value=W.get_task(name,episode=episode);task=S.scheduling._read(name)
+    value['order']=S.order_header(S.scheduling._order(task.rehab_order))
+    value['task']['assigned_to_name']=value['responsible_name']
     value['run']=E.get_execution(name)
     episode=value.get('episode')
     value['onsite']=O.get_state(name,episode) if episode else dict(can_verify=False,clinical_ready=False,reason='请明确选择本次任务关联的康复疗程。',history=[])
