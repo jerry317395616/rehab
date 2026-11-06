@@ -1,0 +1,141 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Team Dispatch Item",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "rehab_order",
+  "open_order",
+  "company",
+  "department",
+  "patient",
+  "origin_team",
+  "status",
+  "returned_to",
+  "returned_at",
+  "assigned_to",
+  "assigned_team",
+  "assignment_rule",
+  "action_by",
+  "reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "rehab_order",
+   "label": "康复医嘱",
+   "fieldtype": "Link",
+   "options": "Rehab Order",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "open_order",
+   "label": "未办结来源",
+   "fieldtype": "Link",
+   "options": "Rehab Order",
+   "unique": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "所属科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "origin_team",
+   "label": "原治疗组",
+   "fieldtype": "Link",
+   "options": "Rehab Therapy Team",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "办理状态",
+   "fieldtype": "Select",
+   "options": "Pending\nReturned\nDispatched\nWithdrawn",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "returned_to",
+   "label": "回收组长",
+   "fieldtype": "Link",
+   "options": "User",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "returned_at",
+   "label": "回收时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "分派治疗师",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assigned_team",
+   "label": "接收治疗组",
+   "fieldtype": "Link",
+   "options": "Rehab Therapy Team",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assignment_rule",
+   "label": "派工规则",
+   "fieldtype": "Link",
+   "options": "Rehab Assignment Rule",
+   "read_only": 1
+  },
+  {
+   "fieldname": "action_by",
+   "label": "办理人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "办理说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

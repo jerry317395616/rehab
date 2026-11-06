@@ -86,6 +86,8 @@ class InputBuilder:
         self.requests=requests;self.policy=policy;self.anchor=get_datetime(policy['starts_on'])
         self.end=get_datetime(policy['ends_on'])+timedelta(days=1);self.now=now_datetime();self.clock=time.monotonic()
         self.orders={r['rehab_order']:_order(r['rehab_order'],planning=True) for r in requests}
+        from rehab.team_dispatch import assert_no_pending
+        for order in self.orders.values():assert_no_pending(order)
         from rehab.assignment_api import history
         self.assignments = {name: history(order) for name, order in self.orders.items()}
         from rehab.prescription_policy import Ledger

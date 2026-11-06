@@ -64,7 +64,9 @@ def context(order):
     return dict(token=token(rows), history=rows, current=selected(rows, now_datetime()))
 
 
-def assert_assignment(order, assigned_to, therapy_team, starts_at):
+def assert_assignment(order, assigned_to, therapy_team, starts_at, lock=False):
+    from rehab.team_dispatch import assert_no_pending
+    assert_no_pending(order, lock)
     if not matches(history(order), assigned_to, therapy_team, starts_at):
         frappe.throw('该时段已有永久派工规则，请沿用指定治疗师及治疗组，或先调整、解除永久派工。')
 
@@ -75,6 +77,9 @@ def append(order, action, effective_from, expected, reason, assigned_to=None,
     rows = history(order)
     check_token(rows, expected)
     if action == 'Set' and assigned_to:
+        if source_task:
+            from rehab.team_dispatch import assert_no_pending
+            assert_no_pending(order, lock=True)
         from rehab.staff_project_scope import assert_allowed
         assert_allowed(assigned_to, order.company, order.therapy_type, lock=True)
     value = dict(doctype=RULE, rehab_order=order.name, revision=len(rows) + 1, action=action,

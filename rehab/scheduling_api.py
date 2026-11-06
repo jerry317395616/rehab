@@ -212,7 +212,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     start, end = _rule(interval, starts_at, ends_at)
     if not exclude:
         from rehab.assignment_api import assert_assignment
-        assert_assignment(order, assignee, therapy_team, start)
+        assert_assignment(order, assignee, therapy_team, start, lock)
     if start < now_datetime().replace(second=0, microsecond=0):
         frappe.throw("不能安排过去的治疗时段。")
     if getdate(start) < getdate(order.start_date) or (order.end_date and getdate(end) > getdate(order.end_date)):

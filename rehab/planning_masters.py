@@ -119,6 +119,10 @@ class PlanningMaster(Document):
                         or INTERN in frappe.get_roles(lead) or lead_scope and lead_scope.mentor):
                     frappe.throw('组长须为当前在组且有本组科室权限的正式治疗师。')
         if old:
+            if self.doctype=='Rehab Therapy Team' and old.enabled and not self.enabled:
+                from rehab.team_dispatch import retirement_pending
+                frappe.db.sql("select name from `tabRehab Therapy Team` where name=%s for update nowait",(self.name,))
+                retirement_pending(self,lock=True)
             field='therapy_team' if self.doctype=='Rehab Therapy Team' else 'area'
             tasks=frappe.db.sql(f"select assigned_to,starts_at,ends_at from `tabRehab Treatment Task` where {field}=%s and status in ('Scheduled','Accepted') order by name for update nowait",(self.name,),as_dict=True)
             if tasks and not self.enabled:frappe.throw('仍有未关闭治疗任务使用此配置，请先调整任务再停用。')
@@ -131,6 +135,12 @@ class PlanningMaster(Document):
                 from rehab.team_mentoring import assigned_teacher
                 if assigned_teacher(old,task.assigned_to,first,last) and not assigned_teacher(self,task.assigned_to,first,last):
                     frappe.throw('成员调整会使已有未关闭任务失去组内带教，请先更换老师或处理对应任务。')
+
+    def on_update(self):
+        old=self.get_doc_before_save()
+        if self.doctype=='Rehab Therapy Team' and old and old.enabled and not self.enabled:
+            from rehab.team_dispatch import return_pending
+            self.flags.dispatch_returned=return_pending(self)
 
     def on_trash(self,*args,**kwargs):deny('治疗组和区域须保留追溯，请停用，不能删除或重命名。')
     before_rename=on_trash

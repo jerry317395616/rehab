@@ -322,6 +322,8 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
     if len(candidates)>500:frappe.throw('候选医嘱超过500张，请缩小患者、机构或科室范围。')
     rows=[]
     source_orders={row.name:read_order(row.name) for row in candidates}
+    from rehab.team_dispatch import open_statuses
+    pending_dispatch=open_statuses(source_orders)
     from rehab.discharge_status import visible_states
     states=visible_states(source_orders)
     for row in candidates:
@@ -334,6 +336,7 @@ def get_orders(date=None,search='',company='',department='',patient='',page=1,ca
         row['capacity']=capacity(row)
         if row['capacity']['remaining']==0:continue
         row['execution']=order_execution(source_orders[row.name])
+        row['dispatch_status']=pending_dispatch.get(row.name)
         if row.admission_state=='unknown':row['execution']=dict(state='blocked',label='住院状态待核对',reason='医嘱就诊关联待核对。',order_ready=False)
         rows.append(row)
     return dict(orders=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),scope_note='当前日期有效且有剩余计划次数的候选医嘱，不代表患者当天已有预约；未核验的剩余次数明确标记。')
