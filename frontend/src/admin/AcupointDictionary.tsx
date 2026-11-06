@@ -273,14 +273,14 @@ export default function AcupointDictionary({ refresh }: { refresh: number }) {
                       label="所属经络"
                       placeholder="按经络名称或编码搜索，经外奇穴可留空"
                       params={{ company, current: editing?.meridian }}
-                      request={async ({ company: selected }, keyword) => {
+                      request={async ({ company: selected, keyWords }) => {
                         if (!selected) return [];
                         const choices = await api<Choice[]>(`${service}.meridians`, {
                           company: selected,
-                          search: keyword,
+                          search: keyWords,
                         });
                         if (
-                          !keyword &&
+                          !keyWords &&
                           editing?.meridian &&
                           !choices.some((choice) => choice.value === editing.meridian)
                         )

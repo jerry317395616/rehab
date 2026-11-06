@@ -111,7 +111,7 @@ export default function StaffProjectScope({ refresh }: { refresh: number }) {
       hideInTable: true,
       valueType: 'select',
       params: { company },
-      request: (_, keyword) => choices(company, 'staff', keyword),
+      request: ({ company, keyWords }) => choices(company, 'staff', keyWords),
       fieldProps: { ...selectSearch, 'aria-label': '筛选治疗师' },
     },
     {
@@ -120,7 +120,7 @@ export default function StaffProjectScope({ refresh }: { refresh: number }) {
       hideInTable: true,
       valueType: 'select',
       params: { company },
-      request: (_, keyword) => choices(company, 'project', keyword),
+      request: ({ company, keyWords }) => choices(company, 'project', keyWords),
       fieldProps: { ...selectSearch, 'aria-label': '筛选治疗项目' },
     },
     { title: '治疗师', dataIndex: 'person', search: false },
@@ -167,7 +167,7 @@ export default function StaffProjectScope({ refresh }: { refresh: number }) {
         rowKey="name"
         columns={columns}
         params={{ refresh }}
-        search={{ labelWidth: 'auto' }}
+        search={{ labelWidth: 'auto', defaultCollapsed: false }}
         form={{
           onValuesChange: (changed) => {
             if ('company' in changed) {
@@ -248,7 +248,7 @@ export default function StaffProjectScope({ refresh }: { refresh: number }) {
                   label="治疗师"
                   rules={required}
                   params={{ company }}
-                  request={(_, keyword) => choices(company, 'staff', keyword)}
+                  request={({ company, keyWords }) => choices(company, 'staff', keyWords)}
                   fieldProps={{ ...selectSearch, 'aria-label': '选择治疗师' }}
                 />
                 {target === 'add' && (
@@ -257,7 +257,7 @@ export default function StaffProjectScope({ refresh }: { refresh: number }) {
                     label="治疗项目"
                     rules={required}
                     params={{ company }}
-                    request={(_, keyword) => choices(company, 'project', keyword, true)}
+                    request={({ company, keyWords }) => choices(company, 'project', keyWords, true)}
                     fieldProps={{ ...selectSearch, 'aria-label': '选择治疗项目' }}
                   />
                 )}
@@ -356,8 +356,8 @@ export default function StaffProjectScope({ refresh }: { refresh: number }) {
             name="mentor"
             label="带教老师"
             tooltip="实习人员的可执行项目同时受带教老师项目范围限制。"
-            request={async (_, keyword) => {
-              const rows = await choices(profile.company, 'staff', keyword);
+            request={async ({ keyWords }) => {
+              const rows = await choices(profile.company, 'staff', keyWords);
               const existing = profile.mentor_choice;
               if (existing && !rows.some((row) => row.value === existing.value)) rows.unshift(existing);
               return rows.filter((row) => row.value !== profile.therapist);
@@ -368,8 +368,8 @@ export default function StaffProjectScope({ refresh }: { refresh: number }) {
             name="projects"
             label="指定项目"
             mode="multiple"
-            request={async (_, keyword) => {
-              const rows = await choices(profile.company, 'project', keyword, true);
+            request={async ({ keyWords }) => {
+              const rows = await choices(profile.company, 'project', keyWords, true);
               return [...new Map([...rows, ...profile.projects].map((row) => [row.value, row])).values()];
             }}
             fieldProps={{ ...selectSearch, 'aria-label': '指定项目', maxTagCount: 4 }}
