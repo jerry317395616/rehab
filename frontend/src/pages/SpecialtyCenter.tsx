@@ -173,6 +173,18 @@ function Workspace() {
       else Object.assign(nextTarget, { record: item.name, project: item.kind === 'Project' ? item.name : currentScope.project,
         subject: item.kind === 'Subject' ? item.name : currentScope.subject });
     }
+    if (researcher) {
+      const target = ({
+        '02': 'Project', '03': 'Consent', '04': 'Project', '05': 'Subject', '06': 'ResearchSession',
+        '07': 'ResearchSession', '08': 'ResearchSession', '09': 'ResearchSession', '10': 'ResearchSession',
+        '11': 'Analysis', '12': 'ResearchSession', '13': 'Consent', '14': 'ResearchSession',
+        '15': 'ControlRequest', '16': 'ExportRequest',
+      } as Row)[next];
+      const resolved = row?.kind === target ? row : find(target);
+      const scopedSubject = row?.kind === 'Subject' ? row.name : currentScope.subject;
+      Object.assign(nextTarget, { project: row?.kind === 'Project' ? row.name : currentScope.project,
+        subject: scopedSubject, record: resolved?.name || (next === '03' || next === '05' ? scopedSubject : '') });
+    } else if (!tableMode && row?.name) nextTarget.record = row.name;
     if (next === '01') Object.assign(nextTarget, { task: '', record: '', project: '', subject: '', dt: '' });
     patch(nextTarget, next);
   };
@@ -222,6 +234,14 @@ function Workspace() {
         const ticket = await api<Row>('specialty_v14_vr.issue_terminal', { name: bound.name, modified: bound.modified }, true);
         modal.info({ title: '患者准备指引', content: <Button href={ticket.url} target="_blank" rel="noopener noreferrer">打开患者指引</Button> });
       } catch (reason) { message.error((reason as Error).message); }
+      return;
+    }
+    if (formKey === '0304' && action.label === '标注片段') {
+      ask('原始片段质量标注', 'clinical_quality', session, {
+        segment: { title: '原始片段', type: 'select', items: list(details.segments).map((item) => ({ value: item.external_key, label: item.external_key })) },
+        disposition: { title: '专业判断', type: 'select', items: [{ label: '纳入分析', value: 'Included' }, { label: '排除', value: 'Excluded' }] },
+        reason: { title: '人工标注依据', type: 'textarea' }, confirmed: { title: '核对片段来源', type: 'check' },
+      });
       return;
     }
     try {
@@ -314,7 +334,9 @@ function Workspace() {
   const existingFields = new Set(page.fields.map((field) => fieldKey(field.label)));
   const fields = [...page.fields, ...Object.entries(additional[formKey] || {})
     .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: name, key, type }))];
+  const reportRows = list(record.content?.dimensions || record.content?.statistics || record.content?.rounds || record.content?.output);
   const modelRows = tableMode ? list(data.rows) : [
+    ...reportRows,
     ...list(details.dimensions), ...list(details.segments), ...list(details.children),
     ...(taskId ? list(task.records) : []), ...(!tableMode && record.name ? [record] : []),
   ];
@@ -329,6 +351,7 @@ function Workspace() {
       action.target.slice(-2) === taskView(menu, queued || {}) || ['09', '10', '08'].includes(action.target.slice(-2));
     const disabled = loading || commands.writing || Boolean(commands.pending) || !matchingTask ||
       (tableMode && !queued && !(researcher && action.target === '05-06-02') && !(menu === '04' && action.target === '05-04-02')) ||
+      (tableMode && researcher && state === '01' && action.target === '05-06-05' && !currentScope.subject) ||
       Boolean(plan.record && !find(plan.record));
     return <Button key={action.label} type={index === 0 ? 'primary' : 'default'} disabled={disabled} onClick={() => void invoke(action)}>{action.label}</Button>;
   });
@@ -347,6 +370,8 @@ function Workspace() {
     }}>保存场景与设备准备</Button>}
     {session?.content?.last_request && ['Unknown', 'Accepted'].includes(session.content.last_request.status) &&
       <Button onClick={() => ask('查询本次设备请求', 'device_receipt', session, {})}>查原设备回执</Button>}
+    {session?.status === 'Capturing' && options.provider === 'Configured' &&
+      <Button onClick={() => void commands.perform('signal_sync', { name: session.name }).then(() => refresh((n) => n + 1)).catch(() => {})}>读取设备最新片段</Button>}
     {session && session.kind !== 'VRSession' && <Button onClick={() => ask('导入原始采集文件', 'signal_import', session,
       { file: { title: '会话绑定的设备数据文件', type: 'file' }, confirmed: confirmField },
       async (values) => ({ confirmed: values.confirmed, report: JSON.parse(await values.file.text()) }))}>导入原始文件</Button>}
@@ -365,6 +390,13 @@ function Workspace() {
         { label: '存在禁忌', value: 'Contraindicated' }, { label: '已复核无本项阻断', value: 'Clear' }] },
       note: { title: '风险与处置依据', type: 'textarea' }, confirmed: confirmField,
     })}>更新风险标签</Button>}
+    {formKey === '0408' && list(details.children).filter((item) => item.kind === 'CGAIntervention' &&
+      item.responsible === boot.user && ['Assigned', 'Received'].includes(item.status)).map((item) =>
+      <Button key={item.name} onClick={() => ask(item.title, 'cga_feedback', item, {
+        feedback: { title: '实际反馈', type: 'textarea', required: item.status === 'Received' },
+        confirmed: confirmField,
+      }, (values) => ({ ...values, decision: item.status === 'Assigned' ? 'receive' : 'complete' }))}>
+        {item.status === 'Assigned' ? '接收' : '反馈'}{item.title}</Button>)}
     {report?.status === 'Draft' && <Button onClick={() => ask('报告专业复核', 'clinical_report_review', report,
       { review: { title: '复核意见', type: 'textarea' }, confirmed: confirmField })}>专业复核</Button>}
     {formKey === '0602' && project && <Button onClick={() => {
@@ -452,7 +484,7 @@ function Workspace() {
                 onChange={(day) => patch({ day: day?.format('YYYY-MM-DD'), page: 1 })} />}
               <Button type="primary" onClick={() => patch({ q: search, page: 1 })}>查 询</Button>
               <Button onClick={() => { setSearch(''); patch({ q: '', day: '', status: '', category: '', domain: '', tab: '', page: 1 }); }}>重 置</Button>
-              <Button icon={<FilterOutlined />} onClick={() => setAdvanced(true)}>更多条件</Button>
+              <Button aria-label="更多条件" icon={<FilterOutlined />} onClick={() => setAdvanced(true)}>更多条件</Button>
             </div>
             <Panel title={page.panel} extra={<Space><Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => refresh((n) => n + 1)} />
               {researcher && state === '04' && project && <Button onClick={() => ask('登记编码受试者', 'subject_enroll', undefined,

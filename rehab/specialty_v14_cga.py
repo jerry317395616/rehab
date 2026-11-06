@@ -176,9 +176,32 @@ def reassess(data, request):
     if existing:
         return store.read(existing.name)
     content = store.value(original)
-    return store.create('CGAReassessment', '04', '老年复评计划',
-                        dict(due=due, scope=kind, bundle=content['bundle'], instruction=note(data.get('note'))),
+    config = store.read(content['bundle'], 'CGABundle', True)
+    if config.status != 'Published':
+        frappe.throw('原组合版本已停用，请在选择组合页面核对当前适用版本。')
+    visit = store.clinical.context(original.patient, original.encounter_key, original.episode, active=True)
+    selected = ['cognition'] if kind == 'Cognition' else list(CGA_DOMAINS)
+    templates = store.value(config)['dimensions']
+    assignments = [dict(template=templates[key], assignee=content['dimensions'][key]['assignee'],
+                        role=DIMENSION_ROLES[key]) for key in selected]
+    instruction = note(data.get('note'), '复评计划说明')
+    actual = assessment.assign_assessments(original.patient, visit.company,
+        'Inpatient' if visit.doctype == 'Inpatient Record' else 'Outpatient',
+        visit.medical_department, 'Interim', str(getdate(due)), assignments, remarks=instruction, request_id=request,
+        inpatient_record=visit.name if visit.doctype == 'Inpatient Record' else None,
+        patient_encounter=visit.name if visit.doctype == 'Patient Encounter' else None)
+    from rehab.patient_episode_api import add_source
+    for key, task in zip(selected, actual['tasks'], strict=True):
+        add_source(original.episode, 'assessments', task['name'], store.digest([request, key]),
+                   evidence='本次老年评估复评计划关联', confirmed=True)
+    plan = store.create('CGAReassessment', '04', '老年复评计划',
+                        dict(due=due, scope=kind, bundle=content['bundle'], instruction=instruction,
+                             tasks={key: item['name'] for key, item in zip(selected, actual['tasks'], strict=True)}),
                         status='Scheduled', parent_key=original.name, binding=binding, **scope(original))
+    for item, task in zip(assignments, actual['tasks'], strict=True):
+        store.patient.notify_user(item['assignee'], '收到老年综合评估复评任务',
+                                  f"/rehab/03/01?task={task['name']}", plan.doctype, plan.name)
+    return plan
 
 
 def publish_risk(data, request):

@@ -233,5 +233,39 @@ def import_segments(data, request):
     return store.persist(doc, content, 'OriginalSegmentsImported', status)
 
 
+def sync_data(data, request):
+    doc = get_session(data, 'capture')
+    if doc.kind == 'VRSession' or doc.status != 'Capturing':
+        frappe.throw('当前没有正在进行的只读采集。')
+    value = store.value(doc)
+    config = capability(value['device'], doc.company, doc.menu_code)
+    if config.content_digest != value['device_digest']:
+        frappe.throw('设备版本已变化，请核对原采集会话。')
+    previous = frappe.db.get_value(SEGMENT, {'record': doc.name}, 'sequence', order_by='sequence desc') or 0
+    binding = dict(session=doc.name, device=config.name, protocol=value['protocol'],
+                   subject=doc.subject_key or None, source=doc.source_name or None)
+    result = provider.pull(binding, previous)
+    for part in result['segments']:
+        append_segment(doc, part)
+    for event in result['events']:
+        obj(event, {'id', 'type', 'occurred_at'}, {'id', 'type', 'occurred_at'})
+        identity = code(event['id'], '设备事件编号')
+        payload = dict(origin='Device', event=code(event['type'], '设备事件类型'),
+                       time=when(event['occurred_at'], '设备原始时刻', milliseconds=True))
+        prior = store.by_binding('device-event', doc.name, identity, lock=True)
+        if prior:
+            if store.value(prior) != payload:
+                frappe.throw('不能覆盖已保存的原始设备事件。')
+            continue
+        store.create('DeviceEvent', doc.menu_code, '原始设备事件', payload, status='Recorded',
+                     parent_key=doc.name, binding=['device-event', doc.name, identity],
+                     **{key: doc.get(key) for key in ('project_key', 'subject_key', 'patient', 'company',
+                                                     'department', 'encounter_key', 'episode', 'source_doctype', 'source_name')})
+    value['link'] = result['link']
+    if result['segments']:
+        value['last_data_at'] = max(part['captured_at'] for part in result['segments'])
+    return store.persist(doc, value, 'DeviceReadOnlyDataReceived')
+
+
 ACTIONS = {'capture_start': begin, 'capture_stop': stop, 'device_receipt': query_adapter,
-           'signal_import': import_segments}
+           'signal_import': import_segments, 'signal_sync': sync_data}

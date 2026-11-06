@@ -4,6 +4,8 @@ An adapter implements submit(operation, request_key, binding) and query with
 the same arguments. request_key is idempotent across retries. submit must
 return the provider's actual receipt or Accepted with a provider reference.
 Unknown transport outcomes are reconciled with query before any retry.
+The read-only pull(binding, after_sequence, limit) interface returns the
+adapter's actual device events and raw fragments with the binding digest.
 """
 import frappe
 
@@ -48,3 +50,23 @@ def result(operation, request_key, binding, query=False):
     if 'error_code' in reply:
         note(reply['error_code'], '设备故障编号', limit=100)
     return reply
+
+
+def pull(binding, after_sequence):
+    service = adapter()
+    if service is None or not callable(getattr(service, 'pull', None)):
+        frappe.throw('尚未配置此设备的只读数据适配接口。')
+    try:
+        packet = service.pull(binding, after_sequence, 20)
+    except (TimeoutError, ConnectionError):
+        return dict(link='Disconnected', segments=[], events=[])
+    packet = obj(packet, {'binding_digest', 'link', 'segments', 'events'},
+                 {'binding_digest', 'link', 'segments', 'events'})
+    if packet['binding_digest'] != digest(binding):
+        frappe.throw('设备数据绑定摘要不一致。')
+    choose(packet['link'], {'Connected', 'Disconnected'}, '设备连接状态')
+    if not isinstance(packet['segments'], list) or len(packet['segments']) > 20:
+        frappe.throw('设备单次返回片段数超限。')
+    if not isinstance(packet['events'], list) or len(packet['events']) > 50:
+        frappe.throw('设备单次返回事件数超限。')
+    return packet

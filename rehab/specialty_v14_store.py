@@ -43,6 +43,8 @@ def menus(visible=True):
     if visible and frappe.conf.get('rehab_specialty_frontend_disabled'):
         return []
     result = list(CLINICAL_MENUS) if patient.quietly(lambda: (patient.guard(), True)[1], False) else []
+    if 'Rehab Nutritionist' in roles and '04' not in result:
+        result.append('04')
     if user == 'Administrator' or roles.intersection(RESEARCH_ROLES):
         result.append('06')
     return result

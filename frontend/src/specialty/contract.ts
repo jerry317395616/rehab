@@ -18,6 +18,7 @@ export function taskView(menu: string, row: Row) {
   if (menu === '01') return Object.entries(tcm).find(([name]) => row.category_name?.includes(name))?.[1] || '13';
   if (menu === '02') return ({ PT: '02', Hand: '04', OT: '05' } as Row)[row.domain] || '02';
   if (menu === '03') return ({ Speech: '02', TonguePressure: '03', Swallowing: '05' } as Row)[row.domain] || '02';
+  if (menu === '06' && row.kind === 'Subject') return '03';
   return ({ '04': '03', '05': '02', '06': '02' } as Row)[menu];
 }
 
@@ -34,6 +35,8 @@ const labels: Record<string, string> = {
   PT: '运动训练', Hand: '手功能', OT: 'OT活动', Speech: '言语活动', TonguePressure: '舌压评估',
   Swallowing: '吞咽训练', VR: 'VR认知训练', CGA: '老年综合评估',
 };
+
+export const hasStatusLabel = (value: unknown) => typeof value === 'string' && Object.hasOwn(labels, value);
 
 export const label = (value: unknown) => {
   if (value === null || value === undefined || value === '') return '—';

@@ -4,7 +4,7 @@ import { Alert, Button, Checkbox, DatePicker, Empty, Form, Input, InputNumber, S
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import type { Row } from '../services/types';
-import { fieldKey, label, type SpecialtyView } from './contract';
+import { fieldKey, hasStatusLabel, label, type SpecialtyView } from './contract';
 
 export function Badge({ value }: { value: unknown }) {
   const color = ['Published', 'Passed', 'Authorized', 'Completed', 'Approved', 'Active'].includes(String(value))
@@ -37,7 +37,7 @@ export function DataGrid({ columns, rows, selected, select, open, pagination }: 
       title, key: title,
       render: (_, row) => title === '操作' && open
         ? <Button type="link" size="small" onClick={() => open(row)}>查看</Button>
-        : /状态|完整性|校验|结果/.test(title) && row.cells?.[index]
+        : /状态|完整性|校验|结果/.test(title) && hasStatusLabel(row.cells?.[index])
           ? <Badge value={row.cells[index]} />
           : label(row.cells?.[index]),
     }))}

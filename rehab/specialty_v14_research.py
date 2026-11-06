@@ -246,6 +246,9 @@ def prepare(data, request):
     project = store.project_access(data.get('project'), 'operate', True)
     person = subject(project, data.get('subject'), True)
     consent = active_consent(project, person.name, 'capture')
+    if store.candidates({'kind': 'ResearchSession', 'project_key': project.name, 'subject_key': person.name,
+                         'status': ['in', ['Prepared', 'Capturing']]}, max_rows=10):
+        frappe.throw('该受试者有未结束的采集会话，请继续办理原会话。')
     device = capability(data.get('device'), project.company, '06')
     confirm(data)
     drift = number(data.get('clock_offset_ms'), '时钟偏差')
@@ -320,7 +323,7 @@ def request_delivery(data, request, kind):
             frappe.throw('请选择明确的导出文件范围。')
         value['recipient'] = note(data.get('recipient'), '接收范围', limit=200)
         value['fields'] = sorted(set(requested))
-        value['manifest'] = store.candidates({'parent_key': row.name, 'kind': ['in', ['Analysis', 'QualityReview', 'Annotation']]})
+        value['manifest'] = store.candidates({'parent_key': row.name, 'kind': ['in', ['Analysis', 'QualityReview', 'Annotation', 'DeviceEvent']]})
         from rehab.specialty_v14_device import original_segments
         value['segment_digests'] = [part['payload_digest'] for part in original_segments(row.name, limit=500)]
     return store.create(kind, '06', '设备控制授权申请' if use == 'control' else '科研导出申请',

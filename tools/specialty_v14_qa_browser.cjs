@@ -42,10 +42,12 @@ async function main() {
       const geometry = await page.evaluate(() => ({
         x: document.querySelector('.sp-title').getBoundingClientRect().x,
         y: document.querySelector('.sp-title').getBoundingClientRect().y,
+        sider: document.querySelector('.sp-sidebar').getBoundingClientRect().right,
+        footerTop: document.querySelector('.sp-footer').getBoundingClientRect().top,
         footer: document.querySelector('.sp-footer').getBoundingClientRect().bottom,
         overflow: document.documentElement.scrollWidth > innerWidth + 1,
       }));
-      assert.deepEqual(geometry, { x: 190, y: 56, footer: 900, overflow: false });
+      assert.deepEqual(geometry, { x: 190, y: 56, sider: 190, footerTop: 834, footer: 900, overflow: false });
       const filename = '05-' + menu + '-01.png';
       const png = await page.screenshot({ path: path.join(output, filename), animations: 'disabled' });
       assert.equal(png.readUInt32BE(16), 2880);

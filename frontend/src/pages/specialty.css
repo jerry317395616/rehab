@@ -1,4 +1,6 @@
 body:has(.specialty-v14) { margin: 0; }
+.specialty-v14,.specialty-v14 *,.specialty-v14 *::before,.specialty-v14 *::after,
+.specialty-overlay,.specialty-overlay * { box-sizing: border-box; }
 .specialty-v14 {
   --sp-sider: 190px;
   --sp-header: 56px;
@@ -97,6 +99,7 @@ body:has(.specialty-v14) { margin: 0; }
 .sp-body { padding: 16px 22px 23px; }
 .sp-body .ant-tabs-nav { margin-bottom: 16px; }
 .sp-body .ant-tabs-tab { padding: 4px 0 12px; }
+.sp-body .ant-tabs-tab:not(.ant-tabs-tab-active) { color: var(--sp-muted); }
 .sp-body .ant-tabs-tab-active { font-weight: 700; }
 .sp-body .ant-alert { margin-bottom: 12px; }
 .sp-filter {
@@ -117,6 +120,7 @@ body:has(.specialty-v14) { margin: 0; }
 .sp-panel .ant-pro-card-title { font-size: 16px; font-weight: 700; }
 .sp-panel .ant-pro-card-header { padding: 14px 17px 8px; }
 .sp-panel .ant-pro-card-body { padding: 11px 17px 15px; }
+.sp-form-group { display: grid; gap: 14px; min-width: 0; }
 .specialty-v14 .ant-table-thead .ant-table-cell,.specialty-overlay .ant-table-thead .ant-table-cell { background: #f0f4f8; color: #18344f; }
 .specialty-v14 .ant-table-cell,.specialty-overlay .ant-table-cell { padding: 10px 9px; overflow-wrap: anywhere; }
 .specialty-v14 .sp-selected > td { background: #e4f2ff !important; }

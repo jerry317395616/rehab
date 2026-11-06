@@ -175,6 +175,10 @@ def task_detail(menu, task, doctype=clinical.TREATMENT, episode=''):
 def detail(name):
     doc = store.read(name)
     criteria = {'parent_key': doc.name, 'kind': ['not in', sorted(store.INTERNAL_KINDS)]}
+    if doc.kind == 'Project':
+        criteria = {'project_key': doc.name, 'kind': 'Subject'}
+    elif doc.kind == 'Subject':
+        criteria = {'project_key': doc.project_key, 'subject_key': doc.name, 'kind': ['in', ['Consent', 'ResearchSession']]}
     result = dict(record=store.public(doc), children=store.rows(criteria, detail=True))
     if doc.kind == 'CGA':
         result['dimensions'] = []

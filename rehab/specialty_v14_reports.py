@@ -61,10 +61,15 @@ def clinical_report(data, request):
         content.update(scene_digest=values['scene_digest'], position=values['position'],
                        rounds=[item['content'] for item in rounds], mcid='未配置适用的临床重要变化阈值')
     else:
-        parts, usable = usable_segments(row, data.get('excluded', []))
+        annotations = store.rows({'kind': 'ClinicalSegmentQuality', 'parent_key': row.name}, detail=True)
+        latest = {}
+        for annotation in annotations:
+            latest.setdefault(annotation['content']['segment'], annotation)
+        excluded = [key for key, item in latest.items() if item['content']['disposition'] == 'Excluded']
+        parts, usable = usable_segments(row, excluded)
         content.update(inputs=[dict(key=part['external_key'], digest=part['payload_digest']) for part in parts],
-                       excluded=data.get('excluded', []), statistics=signal_statistics(usable),
-                       exclusion_reason=note(data.get('exclusion_reason'), '排除依据', required=bool(data.get('excluded'))))
+                       excluded=excluded, statistics=signal_statistics(usable),
+                       exclusions=[latest[key]['content'] for key in excluded])
     previous = store.rows(dict(kind='ClinicalReport', parent_key=row.name))
     return store.create('ClinicalReport', row.menu_code, '专科结果报告', content,
                         status='Draft', parent_key=row.name, previous_key=previous[0]['name'] if previous else None,
@@ -83,6 +88,23 @@ def review_report(data, request):
                                          note=note(data.get('review'), '专业复核意见'))
     return store.change(doc, data.get('modified'), values, 'ClinicalReportReviewed',
                         statuses={'Draft'}, status='Ready')
+
+
+def clinical_quality(data, request):
+    row = device.get_session(data)
+    if row.kind != 'ClinicalSession':
+        store.denied()
+    confirm(data)
+    name = store.patient.ident(data.get('segment'), '原始片段')
+    parts = device.original_segments(row.name, limit=500)
+    if name not in {part['external_key'] for part in parts}:
+        store.denied('原始片段与本次会话不一致。')
+    value = dict(segment=name, disposition=choose(data.get('disposition'), {'Included', 'Excluded'}, '片段质量结论'),
+                 reason=note(data.get('reason'), '专业判断与排除依据'))
+    return store.create('ClinicalSegmentQuality', row.menu_code, '原始片段质量标注', value,
+                        status='Recorded', parent_key=row.name,
+                        **{key: row.get(key) for key in ('company', 'department', 'patient', 'encounter_key',
+                                                       'episode', 'source_doctype', 'source_name')})
 
 
 def signature_prepare(data, request):
@@ -165,7 +187,7 @@ def download(name):
                 item = store.read(key)
                 if item.parent_key != row.name:
                     store.denied()
-                if item.kind == kind:
+                if item.kind == kind or (label == 'events' and item.kind == 'DeviceEvent'):
                     values.append(store.value(item))
             archive.writestr(label+'.json', json.dumps(values, ensure_ascii=False))
     store.append(EVENT, record=doc.name, action='ResearchExportDownloaded', before_digest=doc.content_digest,
@@ -175,4 +197,4 @@ def download(name):
 
 
 ACTIONS = {'clinical_report': clinical_report, 'clinical_report_review': review_report,
-           'signature_prepare': signature_prepare, 'research_analyze': analyze}
+           'clinical_quality': clinical_quality, 'signature_prepare': signature_prepare, 'research_analyze': analyze}

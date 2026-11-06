@@ -1,4 +1,5 @@
 body:has(.vr-preparation) { margin: 0; }
+.vr-preparation,.vr-preparation * { box-sizing: border-box; }
 .vr-preparation { min-height: 100vh; background: #f2f6fb; color: #203f5c; padding-bottom: 112px; }
 .vr-preparation header { height: 76px; padding: 0 4%; display: flex; justify-content: space-between; align-items: center; background: white; border-bottom: 1px solid #dfe8f2; }
 .vr-preparation header strong { font-size: 22px; }
