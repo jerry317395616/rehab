@@ -3,6 +3,7 @@ import {
   Checkbox,
   Descriptions,
   Form,
+  Input,
   InputNumber,
   Select,
   Space,
@@ -402,6 +403,20 @@ export function Records(ctx: Props) {
             ]}
           />
           <QueryBar value={p.filters.search} onSearch={(search) => p.change({ search })}>
+            <Input.Search
+              aria-label="执行人姓名"
+              placeholder="执行人姓名"
+              allowClear
+              style={{ width: 160 }}
+              onSearch={(actor_search) => p.change({ actor_search })}
+            />
+            <Input.Search
+              aria-label="治疗项目检索"
+              placeholder="治疗项目"
+              allowClear
+              style={{ width: 180 }}
+              onSearch={(therapy_search) => p.change({ therapy_search })}
+            />
             <ClinicalDate
               aria-label="实际日期起"
               value={p.filters.starts_on}
@@ -451,7 +466,7 @@ export function Records(ctx: Props) {
               }
               extra={
                 <Typography.Text type="secondary">
-                  {p.list.data?.basis || '按当前授权范围和所选日期查询'}
+                  {p.list.data?.time_basis || '按当前授权范围和所选日期查询'}
                 </Typography.Text>
               }
             >

@@ -97,6 +97,8 @@ def ledger(filters):
         from rehab.patient_episode_api import selected_sources
         episode_orders=selected_sources(filters['patient_episode'],filters['patient'],filters['encounter'])['sources']['orders']
     term=S.rule(text,filters.get('search',''),'检索词',False,100).casefold()
+    actor_term=S.rule(text,filters.get('actor_search',''),'执行人',False,80).casefold()
+    therapy_term=S.rule(text,filters.get('therapy_search',''),'治疗项目',False,100).casefold()
     for name in sorted(names):
         task=optional(lambda:S.scheduling._read(name))
         if not task:continue
@@ -106,6 +108,8 @@ def ledger(filters):
         if filters.get('encounter') and key!=filters['encounter'] or episode_orders is not None and task.rehab_order not in episode_orders:continue
         if filters.get('company') and task.company!=filters['company']:continue
         if filters.get('therapy_type') and task.therapy_type!=filters['therapy_type']:continue
+        if therapy_term and therapy_term not in task.therapy_type.casefold():continue
+        if actor_term and actor_term not in str((actual or {}).get('actor_name') or W.staff_name(task.assigned_to)).casefold():continue
         if filters.get('status') and (actual or {}).get('status',task.status)!=filters['status']:continue
         if actual:
             date=(actual.get('actual_start') if basis=='actual' else actual.get('recorded_at')) or ''
@@ -117,7 +121,7 @@ def ledger(filters):
             reason=(interrupted or {}).get('handoff',{}).get('reason') if (interrupted or {}).get('handoff') else ''
         row=dict(name=task.name,task=task.name,execution=(actual or {}).get('name'),patient=task.patient,patient_name=task.patient_name,
                  encounter=key,encounter_key=key,episode=run.episode if run else '',therapy_type=task.therapy_type,company=task.company,
-                 status=(actual or {}).get('status') or task.status,reason=reason or '原因缺失待补齐',task_status=task.status,
+                 status=(actual or {}).get('status') or task.status,reason=reason or ('原因缺失待补齐' if task.status=='Not Completed' or run and run.status=='Interrupted' else ''),task_status=task.status,
                  **{k:(actual or {}).get(k) for k in ('actual_start','actual_end','recorded_at','amount','unit','actor_name','result','reaction')})
         if term and term not in ' '.join(str(row.get(k) or '') for k in ('patient','patient_name','name','execution')).casefold():continue
         row['source_stamp']=digest([str(task.modified),str(run.modified) if run else '',records])
@@ -127,9 +131,28 @@ def ledger(filters):
 def queue(filters,page):
     view=filters.get('view','all')
     if view=='revisions':
-        result=S.records(['RecordAmendment','LateEntry'],filters,page)
-        for row in result['rows']:row['record']=row['name'];row['name']=row['source_name'];row['task']=row['source_name']
-        return result
+        rows=S.records(['RecordAmendment','LateEntry'],filters,limit=2000)['rows']
+        start=str(getdate(filters.get('starts_on') or filters.get('date') or nowdate()));end=str(getdate(filters.get('ends_on') or start))
+        if end<start or (getdate(end)-getdate(start)).days>365:frappe.throw('请选择不超过366天的台账日期范围。')
+        basis=filters.get('time_basis','actual')
+        if basis not in ('actual','recorded'):frappe.throw('统计时间口径无效。')
+        term=S.rule(text,filters.get('search',''),'检索词',False,100).casefold()
+        actor_term=S.rule(text,filters.get('actor_search',''),'执行人',False,80).casefold()
+        therapy_term=S.rule(text,filters.get('therapy_search',''),'治疗项目',False,100).casefold()
+        selected=[]
+        for row in rows:
+            original,_,_=source_record(S.read(row['name']));content=row['content']
+            actual=content.get('actual_start') or content.get('occurred_at')
+            at=actual if basis=='actual' else row['creation']
+            if not at or not start<=str(at)[:10]<=end:continue
+            if actor_term and actor_term not in row.get('author_name','').casefold():continue
+            if therapy_term and therapy_term not in original.therapy_type.casefold():continue
+            if filters.get('therapy_type') and original.therapy_type!=filters['therapy_type']:continue
+            if term and term not in ' '.join(str(row.get(k) or '') for k in ('patient','patient_name','name','source_name')).casefold():continue
+            row.update(record=row['name'],name=row['source_name'],task=row['source_name'],therapy_type=original.therapy_type,
+                actual_start=actual,actual_end=content.get('actual_end'),recorded_at=row['creation'],actor_name=row['author_name'],amount=content.get('amount'),unit=content.get('unit'))
+            selected.append(row)
+        return dict(rows=selected[(page-1)*20:page*20],total=len(selected),page=page,has_more=page*20<len(selected),time_basis='补记按实际发生日期或录入日期分别查询，原执行不重复计数。')
     if view not in ('all','ledger','history','incomplete'):frappe.throw('执行台账视图无效。')
     rows=ledger(filters)
     incomplete=[r for r in rows if r['status']=='Interrupted' or r['task_status']=='Not Completed']

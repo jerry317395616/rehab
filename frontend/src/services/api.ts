@@ -15,7 +15,12 @@ function csrf() {
 
 async function recheckSession(status: number, method: string) {
   if (method.endsWith('bootstrap') || ![400, 403].includes(status)) return;
-  if (['/rehab/checkin-terminal','/rehab/my-visit','/rehab/waiting-display'].includes(window.location.pathname.replace(/\/$/, ''))) return;
+  if (
+    ['/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
+      window.location.pathname.replace(/\/$/, ''),
+    )
+  )
+    return;
   try {
     const probe = await fetch('/api/method/rehab.treatment_v9_api.bootstrap', {
       credentials: 'same-origin',

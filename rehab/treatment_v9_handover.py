@@ -67,7 +67,7 @@ def detail(name):
     task=value['task'];task['assigned_to_name']=W.staff_name(task.get('assigned_to'))
     normal=S.V.quietly(lambda:S.scheduling._read(name))
     can_transfer=bool(normal and normal.status in S.scheduling.ACTIVE and not run and T.can_initiate(normal))
-    draft=S.records(['InterruptDraft'],{'source_name':name,'author':frappe.session.user},limit=1)['rows']
+    draft=S.records(['InterruptDraft'],{'source_name':name,'author':frappe.session.user,'status':'Draft'},limit=1)['rows']
     result=dict(value)
     result.update(transfers=transfers,interruption=interrupted,can_transfer=can_transfer,
                 can_cancel=bool(normal and S.scheduling._planner() and normal.status in S.scheduling.ACTIVE and not I.execution.by_task(normal)),
@@ -106,10 +106,25 @@ def command(action,data,request):
         else:doc=S.create('InterruptDraft','中断现场草稿',value,task.company,task.patient,run.encounter_key,run.episode,'Rehab Treatment Task',task.name)
         return S.public(doc),S.refs_for(doc),{}
     if action.startswith('interrupt_'):
+        draft=None
+        if action=='interrupt_submit' and (data.get('draft_name') or data.get('draft_modified')):
+            if not data.get('draft_name') or not data.get('draft_modified'):frappe.throw('请提供本人中断草稿及对应版本。')
+            draft=S.read(data['draft_name'],True,'InterruptDraft')
+            if draft.source_doctype!='Rehab Treatment Task' or draft.source_name!=data['name'] or draft.author!=frappe.session.user:S.deny('中断草稿不属于本次任务和原执行人。')
+            S.version(draft,data['draft_modified'])
+            if draft.status!='Draft':frappe.throw('中断草稿已提交，不能作为新的中断申请重复使用。')
         fn={'interrupt_submit':I.register,'interrupt_receive':I.receive,'interrupt_review':I.review,
             'interrupt_save_handling':I.save_handling,'interrupt_makeup':I.create_makeup}[action]
         result=invoke(fn,data,request)
-        return dict(result,name=data['name']),[dict(kind='interruption',name=data['name'])],{}
+        refs=[dict(kind='interruption',name=data['name'])]
+        if draft:
+            # Retain the saved draft exactly. The native handoff is the submitted
+            # fact; finishing both in this transaction cannot consume a failed save.
+            from frappe.utils import now_datetime
+            draft.status='Completed';draft.submitted_at=now_datetime()
+            S.save(draft,'Interrupt Submitted','原始中断事实：'+data['name'])
+            refs.extend(S.refs_for(draft))
+        return dict(result,name=data['name']),refs,{}
     if action=='appointment_cancel':
         result=invoke(C.confirm,dict(data,action='Cancel',preview_token=data.get('preview_token') or data.get('token')),request)
         return dict(result,name=result['task']),[dict(kind='task',name=result['task'])],{}

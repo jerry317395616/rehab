@@ -31,10 +31,22 @@ def _preference():
 def queue(filters, page):
     B.access()
     view = filters.get('view', 'therapist')
+    episode=filters.get('patient_episode') or filters.get('episode') or ''
+    episode_orders=None
+    if episode:
+        patient=filters.get('patient');encounter=filters.get('encounter_key') or filters.get('encounter')
+        if not patient or not encounter or encounter=='current':frappe.throw('按疗程排程须明确患者与本次就诊。')
+        from rehab.patient_episode_api import selected_sources
+        episode_orders=set(selected_sources(episode,patient,encounter)['sources']['orders'])
     if view == 'orders':
-        result = B.get_orders(**{k: v for k, v in filters.items() if k in ('date', 'search', 'company', 'department', 'patient', 'care_setting', 'encounter_key', 'appointment')}, page=page)
-        result['rows'] = [row for row in result.get('orders', result.get('rows', []))
-                          if row.get('status') in ('Awaiting Signature', 'Authorized')]
+        args={k:v for k,v in filters.items() if k in ('date','search','company','department','patient','care_setting','encounter_key','appointment')}
+        rows=[]
+        for source_page in range(1,27):
+            result=B.get_orders(**args,page=source_page)
+            rows.extend(row for row in result['orders'] if row.get('status') in ('Awaiting Signature','Authorized') and (episode_orders is None or row['name'] in episode_orders))
+            if not result['has_more']:break
+        else:frappe.throw('待排来源过多，请缩小患者或机构范围。')
+        result.update(orders=rows[(page-1)*20:page*20],rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows))
         return result
     group = {'therapist': 'assigned_to', 'patient': 'patient', 'group': 'therapy_team', 'groups': 'therapy_team',
              'resource': 'equipment', 'resources': 'equipment', 'outpatient': 'assigned_to', 'events': 'assigned_to'}.get(view)
@@ -46,6 +58,14 @@ def queue(filters, page):
     if view == 'outpatient':
         args['care_setting'] = 'Outpatient'
     board = B.get_board(**args)
+    if episode_orders is not None:
+        from collections import Counter
+        board['tasks']=[r for r in board['tasks'] if r['rehab_order'] in episode_orders]
+        for row in board['rows']:row['tasks']=[r for r in row['tasks'] if r['rehab_order'] in episode_orders]
+        board['rows']=[row for row in board['rows'] if row['tasks']]
+        board['counts']=dict(Counter(r['status'] for r in board['tasks']))
+        board['total']=board['displayed']=len(board['tasks'])
+        board['empty_slot_note']='当前仅展示所选疗程；空白格不代表可预约，保存时仍核验全部临床和资源占用。'
     from rehab.treatment_workstation_api import staff_name
     for row in board['tasks']:
         row['assigned_to_name'] = staff_name(row.assigned_to)
@@ -63,7 +83,7 @@ def queue(filters, page):
         result['reception'] = get_list(mode='outpatient', values={'date': board['date'],
             **{k:v for k,v in filters.items() if k in ('company','department')}}, page=1)
     if filters.get('patient'):
-        result.update(_patient_context(filters['patient'], board['date'], filters.get('encounter_key') or 'current'))
+        result.update(_patient_context(filters['patient'], board['date'], filters.get('encounter_key') or 'current',episode))
     return result
 
 
@@ -83,7 +103,7 @@ def detail(name):
     return value
 
 
-def _patient_context(patient, day, encounter):
+def _patient_context(patient, day, encounter, episode=''):
     from rehab.protocol_permissions import fields_allowed
     from rehab.native_calendar import appointment_period
     from rehab.patient_risk_api import get_risk
@@ -106,7 +126,7 @@ def _patient_context(patient, day, encounter):
             if period:
                 timeline['rows'].append(dict(name=row.name,source='Patient Appointment',starts_at=str(period[0]),
                     ends_at=str(period[1]),status=row.status,label='临床预约 / 检查占用，具体内容按原预约核对'))
-    risk = get_risk(patient,encounter=encounter)
+    risk = get_risk(patient,encounter=encounter,episode=episode or None)
     for row in risk.get('orders',[]):
         row['source']='Rehab Order'
         source=N._order(row['name'])

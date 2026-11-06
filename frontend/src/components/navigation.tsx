@@ -4,16 +4,16 @@ import {
   AuditOutlined,
   BookOutlined,
   BranchesOutlined,
+  CalendarOutlined,
+  CheckCircleOutlined,
+  FileSearchOutlined,
   HeartOutlined,
   IdcardOutlined,
+  MedicineBoxOutlined,
   SafetyCertificateOutlined,
   SwapOutlined,
   TeamOutlined,
   ToolOutlined,
-  CalendarOutlined,
-  CheckCircleOutlined,
-  MedicineBoxOutlined,
-  FileSearchOutlined,
 } from '@ant-design/icons';
 import type { Bootstrap } from '../services/types';
 import admin from '../spec/catalog.json';
@@ -77,9 +77,16 @@ export function navigation(boot: Bootstrap) {
         ]
       : []),
     ...(boot.capabilities.treatment_modules?.length
-      ? [{ path: '/04', name: '治疗管理', icon: <MedicineBoxOutlined />,
-           routes: treatmentMenus.filter(m => boot.capabilities.treatment_modules?.includes(m.code))
-             .map(m => ({path: `/04/${m.code}`, name: m.name, icon: m.icon})) }]
+      ? [
+          {
+            path: '/04',
+            name: '治疗管理',
+            icon: <MedicineBoxOutlined />,
+            routes: treatmentMenus
+              .filter((m) => boot.capabilities.treatment_modules?.includes(m.code))
+              .map((m) => ({ path: `/04/${m.code}`, name: m.name, icon: m.icon })),
+          },
+        ]
       : []),
     ...(boot.capabilities.modules.length
       ? [

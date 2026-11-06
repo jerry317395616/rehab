@@ -28,9 +28,33 @@ import type { Row } from '../services/types';
 
 export { Button, CompactTable, stamp, useClinical, useRemote };
 export type ClinicalContext = { patient: string; encounter: string; episode: string; menu?: string };
-export const C = <T = Row>(method: string, args: Row = {}) => api<T>(`treatment_v9_api.${method}`, args, true);
+export const C = <T = Row>(method: string, args: Row = {}) =>
+  api<T>(`treatment_v9_api.${method}`, args, true);
 export const labels: Record<string, string> = {
- Verified:'已核对', Mismatch:'核对不一致', Running:'治疗进行中', Ended:'已登记实际结束', Interrupted:'已中断', NeedsHandoff:'待登记交接', PendingReview:'待专业复核', Reviewed:'已复核', MakeupScheduled:'已安排补做', Accepted:'已接收', Submitted:'已提交', 'Not Completed':'未完成', Waiting:'候诊中', Called:'已叫号', Present:'已到场', Missed:'已过号', Rechecked:'护士已复看', Ready:'候选已就绪', Partial:'部分成功', Failed:'办理失败', 'Not Arrived':'未到达', Stale:'原安排已变化', Unable:'无法本人确认', Requested:'待本人确认',
+  Verified: '已核对',
+  Mismatch: '核对不一致',
+  Running: '治疗进行中',
+  Ended: '已登记实际结束',
+  Interrupted: '已中断',
+  NeedsHandoff: '待登记交接',
+  PendingReview: '待专业复核',
+  Reviewed: '已复核',
+  MakeupScheduled: '已安排补做',
+  Accepted: '已接收',
+  Submitted: '已提交',
+  'Not Completed': '未完成',
+  Waiting: '候诊中',
+  Called: '已叫号',
+  Present: '已到场',
+  Missed: '已过号',
+  Rechecked: '护士已复看',
+  Ready: '候选已就绪',
+  Partial: '部分成功',
+  Failed: '办理失败',
+  'Not Arrived': '未到达',
+  Stale: '原安排已变化',
+  Unable: '无法本人确认',
+  Requested: '待本人确认',
   Draft: '草稿',
   Returned: '退回待补充',
   'Pending Review': '待临床审核',

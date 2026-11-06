@@ -4,7 +4,6 @@ import { history, useLocation, useModel, useParams } from '@umijs/max';
 import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClinicalModule } from '../clinical';
-import { TreatmentModule } from '../treatment';
 import { clinicalMenus, navigation, patientMenus, treatmentMenus } from '../components/navigation';
 import { Courses } from '../patient/Courses';
 import { PatientNotifications } from '../patient/Notifications';
@@ -15,6 +14,7 @@ import { Screening } from '../patient/Screening';
 import { SafeButton as Button, Clinical, useCommands } from '../patient/shared';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
+import { TreatmentModule } from '../treatment';
 import './admin.css';
 import '../patient/patient.css';
 
@@ -32,14 +32,24 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
   const commands = useCommands(
     section === '04' ? 'treatment_v9_api' : section === '03' ? 'clinical_v8_api' : 'patient_v7_api',
-    section === '04' ? 'rehab-v9-pending-request' : section === '03' ? 'rehab-v8-pending-request' : 'rehab-v7-pending-request',
+    section === '04'
+      ? 'rehab-v9-pending-request'
+      : section === '03'
+        ? 'rehab-v8-pending-request'
+        : 'rehab-v7-pending-request',
   );
   const requestState = useRef({ dirty, busy: commands.writing, pending: commands.pending });
   requestState.current = { dirty, busy: commands.writing, pending: commands.pending };
   const allowed =
-    (section === '04' ? boot?.capabilities.treatment_modules : section === '03' ? boot?.capabilities.clinical_modules : boot?.capabilities.patient_modules) || [];
+    (section === '04'
+      ? boot?.capabilities.treatment_modules
+      : section === '03'
+        ? boot?.capabilities.clinical_modules
+        : boot?.capabilities.patient_modules) || [];
   const routes = boot ? navigation(boot) : [];
-  const title = (section === '04' ? treatmentMenus : section === '03' ? clinicalMenus : patientMenus).find((m) => m.code === menu)?.name;
+  const title = (section === '04' ? treatmentMenus : section === '03' ? clinicalMenus : patientMenus).find(
+    (m) => m.code === menu,
+  )?.name;
   const sectionName = section === '04' ? '治疗管理' : section === '03' ? '诊疗与评估' : '患者中心';
   const registerDraft = useCallback((value?: () => Promise<void>) => {
     saver.current = value;

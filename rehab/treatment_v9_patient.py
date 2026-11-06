@@ -2,11 +2,11 @@
 import base64,io,json,secrets
 from datetime import timedelta
 import frappe
-from frappe.utils import now_datetime,get_datetime
+from frappe.utils import now_datetime,get_datetime,nowdate
 from frappe.rate_limiter import rate_limit
 from rehab.screening_api import atomic
-from rehab.protocol_api import actor_lock,checked,request_key,version
-from rehab.patient_portal_api import own,live,as_user,deny
+from rehab.protocol_api import checked,request_key,version
+from rehab.patient_portal_api import own,live,as_user,deny,patient_lock
 from rehab.patient_portal_permissions import portal_account
 from rehab.patient_portal_rules import text,canonical,digest,consent
 from rehab.patient_service_sources import patient_source,task_view,task_source,may_issue
@@ -78,7 +78,7 @@ def get_portal():
     account()
     from rehab.patient_portal_api import get_portal as original
     result=original();result['delegations']=[];result['issued_delegations']=[]
-    names=frappe.get_all(DOCTYPE,filters={'kind':'Grant','status':'Active'},or_filters={'caregiver':frappe.session.user,'patient_user':frappe.session.user},pluck='name',limit_page_length=101)
+    names=frappe.get_all(DOCTYPE,filters={'kind':'Grant','status':'Active','expires_at':['>=',nowdate()+' 00:00:00']},or_filters={'caregiver':frappe.session.user,'patient_user':frappe.session.user},pluck='name',limit_page_length=101)
     if len(names)>100:frappe.throw('当日代办授权过多，请联系医院核对。')
     for name in names:
         doc=frappe.get_doc(DOCTYPE,name);messages=list(getattr(frappe.local,'message_log',[]) or [])
@@ -119,7 +119,7 @@ def preview_delegation(name,treatment_task,station,caregiver,expires_at):
 @frappe.whitelist(methods=['POST'])
 @atomic
 def create_delegation(name,treatment_task,station,caregiver,expires_at,preview_digest,request_id,confirmed=False):
-    account();actor_lock();checked(consent,confirmed);grant,_=own(name,True,True)
+    account();patient_lock();checked(consent,confirmed);grant,_=own(name,True,True)
     payload=digest([name,treatment_task,station,caregiver,expires_at,preview_digest]);key=request_key('arrival-delegate',request_id)
     old=_prior(key,payload)
     if old:
@@ -138,7 +138,7 @@ def create_delegation(name,treatment_task,station,caregiver,expires_at,preview_d
 @frappe.whitelist(methods=['POST'])
 @atomic
 def revoke_delegation(name,expected_modified,reason):
-    account();actor_lock();doc=frappe.get_doc(DOCTYPE,checked(text,name,'代办授权'),for_update=True)
+    account();patient_lock();doc=frappe.get_doc(DOCTYPE,checked(text,name,'代办授权'),for_update=True)
     if doc.kind!='Grant' or doc.patient_user!=frappe.session.user:deny()
     # Revocation remains available after source changes; it only narrows access.
     version(doc,expected_modified)
@@ -161,7 +161,7 @@ def _pass_result(doc):
 @rate_limit(limit=20,seconds=60,user_based=True,ip_based=False)
 @atomic
 def create_pass(name,request_id,confirmed=False):
-    account();actor_lock();checked(consent,confirmed)
+    account();patient_lock();checked(consent,confirmed)
     parent=frappe.get_doc(DOCTYPE,checked(text,name,'代办授权'),for_update=True)
     grant,_,source,station=_live(parent,'caregiver',True)
     key=request_key('delegated-pass',request_id);payload=digest([name,parent.content_digest]);old=_prior(key,payload)
@@ -213,14 +213,15 @@ def kiosk_confirm(value,preview_digest,request_id,confirmed=False):
     doc,parent,_,person,source,station=_kiosk_scope(value,True)
     if preview_digest!=digest([doc.name,parent.content_digest,source,K.station_snapshot(station)]):deny('代办范围或预约已变化，请重新核对。')
     from rehab.treatment_v9_checkin import task_context,state,_create,_save_value,_ready
-    processor=frappe.session.user
+    processor=frappe.session.user;created=False
     with as_user(station.created_by):
         task,order,encounter=task_context(parent.treatment_task,True);_ready(task,order);arrival=state(task)
         if arrival['status'] in ('Cancelled','Stale'):frappe.throw('原到达或预约需要导诊人员核对，不能自动恢复。')
         if arrival['status']=='Not Arrived':
             ledger=_create(task,encounter,dict(actual_at=str(now_datetime()),method='Patient delegated caregiver',reason='患者本人明确授权的单任务行政到达'))
+            created=True
             content=json.loads(ledger.content_json);content.update(processed_by=processor,caregiver=parent.caregiver,patient_consent=parent.name,delegation_pass=doc.name,patient_consented_at=json.loads(parent.content_json)['patient_confirmed_at'])
             _save_value(ledger,content,'Delegated Arrival','真实终端操作者 '+processor+'；患者本人授权 '+parent.name)
     if doc.status=='Issued':
         doc.status='Redeemed';doc.receipt_json=canonical(dict(processed_by=processor,request=request_id,at=str(now_datetime())));_save(doc)
-    return _receipt(doc,parent,person,station)
+    return dict(_receipt(doc,parent,person,station),reused=not created)
