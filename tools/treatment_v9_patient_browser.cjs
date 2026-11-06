@@ -57,7 +57,7 @@ let step = 'browser setup';
     yes('patient reaches the actual current task through paginated today plans');
     let terminalChosen=false;
     for(let i=0;i<100 && !terminalChosen;i++) {
-      await own.page.getByText('选择就诊现场终端',{exact:true}).click();
+      await own.page.locator('.ant-select').filter({has:own.page.getByText('选择就诊现场终端',{exact:true})}).getByRole('combobox').click();
       terminalChosen=await findOption(own.page,fixture.station_label);
       if(!terminalChosen){
         await own.page.keyboard.press('Escape');
@@ -71,7 +71,10 @@ let step = 'browser setup';
     const dialog=own.page.getByRole('dialog');
     await dialog.getByLabel('照护者患者服务账号',{exact:true}).fill(fixture.users.caregiver.user);
     const until=dialog.getByLabel('授权截止时间（院内时间）',{exact:true});
-    await until.fill(fixture.task_ends.slice(0,16));await until.press('Enter');await until.press('Tab');
+    await until.fill(fixture.task_ends.slice(0,16));await until.press('Enter');
+    const pickerOK=own.page.locator('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden) .ant-picker-ok button');
+    if(await pickerOK.count() && await pickerOK.isVisible())await pickerOK.click();
+    await until.press('Tab');
     await dialog.getByRole('button',{name:'核对人员及授权范围',exact:true}).click();
     await dialog.getByText('【演示】V9受托照护者',{exact:true}).waitFor();
     await dialog.getByRole('checkbox').check();
