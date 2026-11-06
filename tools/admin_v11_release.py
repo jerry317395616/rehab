@@ -32,7 +32,8 @@ TIMERS=tuple(name+'.timer' for name in DISPATCH)
 USER=['/usr/sbin/runuser','-u','zyd','--','env','PATH=/home/zyd/.local/opt/node24/bin:/home/zyd/.local/bin:/usr/bin:/bin']
 ROUTES=['/rehab']+['/rehab/02/0'+str(i) for i in range(1,6)]+['/rehab/12/0'+str(i) for i in range(1,8)]+['/rehab/03/0'+str(i) for i in range(1,7)]+['/rehab/04/0'+str(i) for i in range(1,7)]+['/rehab/'+p for p in ('checkin-terminal','waiting-display','my-visit')]
 ROUTES+=['/rehab/07/0'+str(i) for i in range(1,6)]
-assert len(ROUTES)==33
+ROUTES+=['/rehab/08/0'+str(i) for i in range(1,5)]
+assert len(ROUTES)==37
 
 
 def sha(path):
@@ -85,6 +86,7 @@ def origin_checks(root,host,port):
     for path in ('/api/method/rehab.admin_api.bootstrap','/api/method/rehab.patient_v7_api.bootstrap',
                  '/api/method/rehab.clinical_v8_api.bootstrap','/api/method/rehab.treatment_v9_api.bootstrap',
                  '/api/method/rehab.document_v10_api.bootstrap',
+                 '/api/method/rehab.billing_v11_api.bootstrap',
                  '/api/method/rehab.admin_v11_api.workspace?module=05&view=12-05-01'):
         status,headers,content=get(path)
         expected=403 if 'admin_v11_api.workspace' in path else 401
@@ -100,7 +102,7 @@ def origin_checks(root,host,port):
         assert status==200 and hashlib.sha256(content).hexdigest()==checksum,'Runtime asset hash mismatch: '+name
     status,headers,content=get('/assets/rehab/js/admin_login_help.js?v=20261106')
     assert status==200 and hashlib.sha256(content).hexdigest()==sha(root/'rehab/public/js/admin_login_help.js')
-    return dict(protected_routes=len(ROUTES),total_rehab_routes=34,public_signing_shell=True,public_login_help=True,guest_guards=6,asset_hashes=True)
+    return dict(protected_routes=len(ROUTES),total_rehab_routes=38,public_signing_shell=True,public_login_help=True,guest_guards=7,asset_hashes=True)
 
 
 def main():
@@ -182,7 +184,7 @@ def main():
         result=origin_checks(CANDIDATE,None,18115)
         exact(CANDIDATE,args.commit)
         (backup/'qa-verification.json').write_text(json.dumps(dict(commit=args.commit,production_touched=False,**result),indent=2))
-        print('V11_ADMIN_QA_METADATA_AND_34_ROUTES_VERIFIED '+str(backup),flush=True);return
+        print('V11_ADMIN_QA_METADATA_AND_38_ROUTES_VERIFIED '+str(backup),flush=True);return
 
     lock=os.open(O/'rehab-production-release.lock',os.O_WRONLY|os.O_CREAT,0o600)
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

@@ -37,14 +37,21 @@ def review_user(user=None):
 
 
 def require_staff():
-    if not staff():deny()
+    if not staff() and not insurance_reader():deny()
+
+
+def insurance_reader(user=None):
+    # Read-only entry for explicitly assigned professional roles. Every caller
+    # must still check source rows, company/patient scope and field permissions.
+    from rehab.billing_v11_policy import can
+    return can('insurance',user=user) or can('insurance_review',user=user)
 
 
 def own_fields(dt,fields,user=None):
     user=user or frappe.session.user
     if user=='Administrator':return True
     levels=set(frappe.get_meta('Rehab Order').get_permlevel_access(permission_type='read',user=user));meta=frappe.get_meta(dt)
-    return bool(staff(user) and all(k in ('name','creation','modified','doctype') or (meta.get_field(k) and meta.get_field(k).permlevel in levels) for k in fields))
+    return bool((staff(user) or insurance_reader(user)) and all(k in ('name','creation','modified','doctype') or (meta.get_field(k) and meta.get_field(k).permlevel in levels) for k in fields))
 
 
 def native(dt,name,user=None):

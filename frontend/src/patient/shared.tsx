@@ -305,7 +305,7 @@ type ClinicalContext = {
 export const Clinical = createContext<ClinicalContext>({} as ClinicalContext);
 export const useClinical = () => useContext(Clinical);
 const STORAGE = 'rehab-v7-pending-request';
-export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
+export function useCommands(namespace = 'patient_v7_api', storage = STORAGE, actor = '') {
   const { message } = App.useApp();
   const [pending, setPending] = useState<Row | null>(() => {
     try {
@@ -316,24 +316,28 @@ export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
   });
   const [writing, setWriting] = useState(false);
   const active = useRef(false);
+  // Business content stays in this tab's memory, never in browser storage.
+  const original = useRef<{ request: string; action: string; data: Row; actor: string } | null>(null);
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const remember = (value: Row | null) => {
     pendingRef.current = value;
     setPending(value);
     if (value) sessionStorage.setItem(storage, JSON.stringify(value));
-    else sessionStorage.removeItem(storage);
+    else {
+      sessionStorage.removeItem(storage);
+      original.current = null;
+    }
   };
-  const perform = async (action: string, data: Row) => {
-    if (active.current || pending) throw new Error('请先核对正在办理的原请求回执。');
+  const submit = async (metadata: Row, data: Row) => {
+    if (active.current) throw new Error('原请求正在处理中，请稍候。');
     active.current = true;
     setWriting(true);
-    const metadata = { request: crypto.randomUUID(), action, time: new Date().toISOString() };
     remember(metadata);
     try {
       const result = await api<Row>(
         `${namespace}.command`,
-        { action, request: metadata.request, data },
+        { action: metadata.action, request: metadata.request, data },
         true,
       );
       if (result.request_id !== metadata.request || !result.found)
@@ -343,7 +347,10 @@ export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
       else message.success(result.message || '本次办理已完成');
       return result;
     } catch (e) {
-      if (e instanceof ApiError && e.status > 0 && e.status < 500) remember(null);
+      if (namespace === 'billing_v11_api' && e instanceof ApiError && e.status === 409 && e.errorType === 'BillingRetryError')
+        remember({ ...metadata, retryable: true });
+      else if (e instanceof ApiError && e.status > 0 && e.status < 500) remember(null);
+      else if (metadata.retryable) remember({ ...metadata, retryable: false });
       message.open({ key: 'clinical-action-error', type: 'error', content: (e as Error).message });
       throw e;
     } finally {
@@ -351,6 +358,24 @@ export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
       setWriting(false);
     }
   };
+  const perform = async (action: string, data: Row) => {
+    if (active.current || pendingRef.current) throw new Error('请先核对正在办理的原请求回执。');
+    const metadata = { request: crypto.randomUUID(), action, time: new Date().toISOString() };
+    if (namespace === 'billing_v11_api')
+      original.current = { request: metadata.request, action, data: JSON.parse(JSON.stringify(data)), actor };
+    return submit(metadata, original.current?.data || data);
+  };
+  const showReceipt = (result: Row) => Modal.info({
+    title: '原请求回执已确认',
+    content: (
+      <>
+        <Typography.Paragraph>{result.message}</Typography.Paragraph>
+        <Typography.Paragraph>业务编号：{result.name || result.operation}</Typography.Paragraph>
+        {result.download_url && <Button href={result.download_url}>下载已生成台账</Button>}
+        <Typography.Paragraph>请重新载入当前业务查看最新状态。</Typography.Paragraph>
+      </>
+    ),
+  });
   const recover = async () => {
     if (!pending || active.current) return;
     active.current = true;
@@ -359,18 +384,24 @@ export function useCommands(namespace = 'patient_v7_api', storage = STORAGE) {
       const result = await api<Row>(`${namespace}.receipt`, { request: pending.request }, true);
       if (result.found) {
         remember(null);
-        Modal.info({
-          title: '原请求回执已确认',
-          content: (
-            <>
-              <Typography.Paragraph>{result.message}</Typography.Paragraph>
-              <Typography.Paragraph>业务编号：{result.name || result.operation}</Typography.Paragraph>
-              {result.download_url && <Button href={result.download_url}>下载已生成台账</Button>}
-              <Typography.Paragraph>请重新载入当前业务查看最新状态。</Typography.Paragraph>
-            </>
-          ),
+        showReceipt(result);
+      } else if (namespace === 'billing_v11_api' && pending.retryable && original.current?.request === pending.request && original.current?.actor === actor)
+        Modal.confirm({
+          title: '并发办理已回滚，未找到完成回执',
+          content: '将沿用刚才的请求号和已核对内容重试，服务器会再次核验来源，并复用其他人员已建立的原业务。',
+          okText: '按原内容重试',
+          cancelText: '继续保留',
+          onOk: async () => {
+            const saved = original.current;
+            if (!saved || saved.request !== pending.request || saved.actor !== actor)
+              throw new Error('原请求内容已不可用，请返回原业务重新核对。');
+            const current = await api<Row>(`${namespace}.bootstrap`);
+            if (current.user !== saved.actor) throw new Error('登录人员已变化，请重新载入并核对原业务。');
+            const receipt = await submit(pending, saved.data);
+            showReceipt(receipt);
+          },
         });
-      } else
+      else
         Modal.confirm({
           title: '服务器尚未找到该请求的完成回执',
           content: '原提交已结束且无已提交回执。可保留当前输入，返回后重新核对再办理。',

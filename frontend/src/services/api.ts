@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public errorType = '',
   ) {
     super(message);
   }
@@ -22,7 +23,7 @@ async function recheckSession(status: number, method: string) {
   )
     return;
   try {
-    const probe = await fetch('/api/method/rehab.document_v10_api.bootstrap', {
+    const probe = await fetch('/api/method/rehab.billing_v11_api.bootstrap', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });
@@ -78,7 +79,7 @@ export async function api<T>(method: string, args: Row = {}, write = false): Pro
     } catch {
       /* server details stay on the server */
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, body.exc_type || '');
   }
   return body.message as T;
 }

@@ -11,12 +11,13 @@ try:
     assert frappe.conf.db_name==SITE and frappe.conf.pause_scheduler and frappe.conf.mute_emails
     def permissions():return hashlib.sha256(frappe.as_json(frappe.get_all('Custom DocPerm',fields=['*'],order_by='name')).encode()).hexdigest()
     before=permissions()
-    for slug in ('rehab_document_workspace','rehab_document_workspace_event','rehab_document_workspace_operation'):
+    for slug in ('rehab_document_workspace','rehab_document_workspace_event','rehab_document_workspace_operation',
+                 'rehab_billing_workspace','rehab_billing_workspace_event','rehab_billing_workspace_operation'):
         frappe.reload_doc('rehab','doctype',slug,force=True)
     from rehab.document_v10_install import install
     install()
     assert before==permissions()
     frappe.db.commit();frappe.clear_cache()
-    print('V11_QA_V10_SCHEMA_READY_PERMISSIONS_UNCHANGED')
+    print('V11_QA_DOCUMENT_AND_BILLING_SCHEMA_READY_PERMISSIONS_UNCHANGED')
 finally:
     frappe.db.rollback();frappe.destroy()
