@@ -176,6 +176,10 @@ def detail(name):
             reviews=[r for r in history if r.get('content',{}).get('check')==d.name])
     d=S.read(name); authorize_record(d)
     result=S.public(d); result['events']=S.history(d)
+    if d.kind in ('ExceptionReview','ExceptionRecheck','InsuranceDisposition'):
+        original,_,_=read_check(S.value(d)['check'])
+        patient=S.policy.native('Patient',original.patient,{'patient_name'})
+        result.update(patient=patient.name,patient_name=patient.patient_name)
     if d.kind=='InsuranceRule':
         trials=S.records(['InsuranceTrial','InsuranceDisposition','InsuranceRetirement'], {'company':d.company},1,1000)['rows']
         result['related']=[r for r in trials if r['content'].get('rule')==d.name]

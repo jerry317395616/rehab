@@ -624,7 +624,7 @@ export default function Insurance({ company, refresh }: { company: string; refre
           <Facts
             items={[
               { label: '当前业务号', value: d.name },
-              { label: '患者', value: d.patient_name },
+              { label: '患者', value: d.patient_name || d.patient },
               {
                 label: '来源与版本',
                 value: definition.source_reference || value.policy_content?.source_reference,

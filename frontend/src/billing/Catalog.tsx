@@ -74,7 +74,7 @@ function MappingImpacts({ rows = [] }: { rows?: Row[] }) {
   return (
     <Card size="small" title="受影响映射与历史边界">
       <CompactTable
-        rows={rows}
+        rows={Array.isArray(rows) ? rows : []}
         columns={[
           { title: '项目', dataIndex: 'therapy_type' },
           { title: '原目录版本', dataIndex: 'previous_catalog' },
@@ -139,6 +139,10 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
   const record = detail.data?.record?.name === selected ? detail.data.record : undefined;
   const body = record?.content || {};
   const row = body.row || {};
+  const syncRows = Array.isArray(body.rows) ? body.rows : [];
+  const sourceRow = catalogSnapshot.data?.row || {};
+  const trialQuote = trial?.quote || {};
+  const trialCatalogue = trial?.catalog || {};
   const canManage = queue.data?.can_manage;
   const reviewReady = !ui.writing && !ui.pending && !!String(reviewReason || '').trim() && !!reviewConfirmed;
   const approveReady =
@@ -246,18 +250,18 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
             title: 'HIS编码',
             render: (_: any, r: Row) => (
               <Button type="link" onClick={() => setSelected(r.name)}>
-                {r.content.row.code}
+                {r.content?.row?.code || '目录资料待核对'}
               </Button>
             ),
           },
-          { title: '收费名称', render: (_: any, r: Row) => r.content.row.label },
-          { title: '单位', render: (_: any, r: Row) => r.content.row.uom },
+          { title: '收费名称', render: (_: any, r: Row) => r.content?.row?.label },
+          { title: '单位', render: (_: any, r: Row) => r.content?.row?.uom },
           {
             title: '目录单价',
-            render: (_: any, r: Row) => `${money(r.content.row.rate)} ${r.content.row.currency}`,
+            render: (_: any, r: Row) => `${money(r.content?.row?.rate)} ${r.content?.row?.currency || ''}`,
           },
-          { title: '来源版本', render: (_: any, r: Row) => r.content.row.source_version },
-          { title: '生效时间', render: (_: any, r: Row) => r.content.row.effective_from },
+          { title: '来源版本', render: (_: any, r: Row) => r.content?.row?.source_version },
+          { title: '生效时间', render: (_: any, r: Row) => r.content?.row?.effective_from },
           {
             title: '状态',
             render: (_: any, r: Row) => <State value={r.effective_status} />,
@@ -274,12 +278,17 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
                 </Button>
               ),
             },
-            { title: '来源系统', render: (_: any, r: Row) => r.content.source.source_system },
-            { title: '接收时间', render: (_: any, r: Row) => r.content.source.received_at },
+            {
+              title: '来源系统',
+              render: (_: any, r: Row) => r.content?.source?.source_system || '来源待核对',
+            },
+            { title: '接收时间', render: (_: any, r: Row) => r.content?.source?.received_at || r.creation },
             {
               title: '成功 / 异常 / 去重',
               render: (_: any, r: Row) =>
-                `${r.content.counts.Completed || 0} / ${r.content.counts.Failed || 0} / ${r.content.counts.Duplicate || 0}`,
+                r.content?.counts
+                  ? `${r.content.counts.Completed || 0} / ${r.content.counts.Failed || 0} / ${r.content.counts.Duplicate || 0}`
+                  : '待核对',
             },
             {
               title: '状态',
@@ -292,19 +301,22 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
               title: '康复项目',
               render: (_: any, r: Row) => (
                 <Button type="link" onClick={() => setSelected(r.name)}>
-                  {r.content.therapy_type}
+                  {r.content?.therapy_type || '映射资料待核对'}
                 </Button>
               ),
             },
-            { title: 'HIS收费项目', render: (_: any, r: Row) => `${r.content.code} · ${r.content.label}` },
+            {
+              title: 'HIS收费项目',
+              render: (_: any, r: Row) => `${r.content?.code || '待核对'} · ${r.content?.label || ''}`,
+            },
             {
               title: '实际量 / 计费单位',
               render: (_: any, r: Row) =>
-                `${r.content.units_per_charge} ${r.content.source_unit} → 1 ${r.content.billing_unit}`,
+                `${r.content?.units_per_charge || '待核对'} ${r.content?.source_unit || ''} → 1 ${r.content?.billing_unit || '待核对'}`,
             },
             { title: '科室范围', dataIndex: 'department', render: (v: string) => v || '全机构' },
             { title: '版本', dataIndex: 'revision' },
-            { title: '生效时间', render: (_: any, r: Row) => r.content.valid_from },
+            { title: '生效时间', render: (_: any, r: Row) => r.content?.valid_from },
             {
               title: '状态',
               dataIndex: 'status',
@@ -565,7 +577,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
                       }
                     />
                     <CompactTable
-                      rows={body.rows || []}
+                      rows={syncRows}
                       rowKey="index"
                       columns={[
                         { title: '行号', dataIndex: 'index' },
@@ -722,14 +734,14 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           <Card size="small" title="来源目录与本次映射核对">
             <Facts
               items={[
-                { label: 'HIS编码', value: catalogSnapshot.data.row.code },
-                { label: '目录版本', value: catalogSnapshot.data.row.source_version },
+                { label: 'HIS编码', value: sourceRow.code },
+                { label: '目录版本', value: sourceRow.source_version },
                 {
                   label: '目录单价',
-                  value: `${money(catalogSnapshot.data.row.rate)} ${catalogSnapshot.data.row.currency}`,
+                  value: `${money(sourceRow.rate)} ${sourceRow.currency || ''}`,
                 },
-                { label: '目录单位', value: catalogSnapshot.data.row.uom },
-                { label: '来源回执', value: catalogSnapshot.data.record.content.source.source_receipt },
+                { label: '目录单位', value: sourceRow.uom },
+                { label: '来源回执', value: catalogSnapshot.data.record?.content?.source?.source_receipt },
                 { label: '历史费用影响', value: '仅新生效范围参与核对，历史费用不重算' },
               ]}
             />
@@ -774,11 +786,17 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           <Card size="small" title="实际量与收费量对应">
             <Facts
               items={[
-                { label: '实际量', value: `${trial.quote.actual_quantity} ${trial.quote.actual_unit}` },
-                { label: '计费量', value: `${trial.quote.quantity} ${trial.quote.unit}` },
-                { label: '目录单价', value: `${money(trial.quote.price)} ${trial.quote.currency}` },
-                { label: '试算金额', value: `${money(trial.quote.amount)} ${trial.quote.currency}` },
-                { label: '目录来源', value: `${trial.catalog.code} · ${trial.catalog.source_version}` },
+                {
+                  label: '实际量',
+                  value: `${trialQuote.actual_quantity || '待核对'} ${trialQuote.actual_unit || ''}`,
+                },
+                { label: '计费量', value: `${trialQuote.quantity || '待核对'} ${trialQuote.unit || ''}` },
+                { label: '目录单价', value: `${money(trialQuote.price)} ${trialQuote.currency || ''}` },
+                { label: '试算金额', value: `${money(trialQuote.amount)} ${trialQuote.currency || ''}` },
+                {
+                  label: '目录来源',
+                  value: `${trialCatalogue.code || '待核对'} · ${trialCatalogue.source_version || '待核对'}`,
+                },
                 { label: '正式费用', value: '未生成，仍需真实执行和费用前置核验' },
               ]}
             />
@@ -870,7 +888,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           ]}
         />
         <CompactTable
-          rows={body.rows || []}
+          rows={syncRows}
           rowKey="index"
           columns={[
             { title: '来源编码', render: (_: any, r: Row) => r.row?.code || r.code },
@@ -920,7 +938,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           ]}
         />
         <CompactTable
-          rows={body.rows || []}
+          rows={syncRows}
           rowKey="index"
           columns={[
             { title: '行号', dataIndex: 'index' },
@@ -940,17 +958,20 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           rows={detail.data?.versions || []}
           columns={[
             { title: '版本', dataIndex: 'revision' },
-            { title: '来源目录', render: (_: any, r: Row) => r.content.catalog_version },
+            { title: '来源目录', render: (_: any, r: Row) => r.content?.catalog_version },
             {
               title: '计量关系',
               render: (_: any, r: Row) =>
-                `${r.content.units_per_charge} ${r.content.source_unit} → 1 ${r.content.billing_unit}`,
+                `${r.content?.units_per_charge || '待核对'} ${r.content?.source_unit || ''} → 1 ${r.content?.billing_unit || '待核对'}`,
             },
-            { title: '生效时间', render: (_: any, r: Row) => r.content.valid_from },
-            { title: '结束时间', render: (_: any, r: Row) => r.content.valid_to || '持续有效至下一版本' },
+            { title: '生效时间', render: (_: any, r: Row) => r.content?.valid_from },
+            { title: '结束时间', render: (_: any, r: Row) => r.content?.valid_to || '持续有效至下一版本' },
             { title: '适用科室', dataIndex: 'department', render: (v: string) => v || '全机构' },
             { title: '收费审核人', dataIndex: 'reviewer_name' },
-            { title: '专业审核人', render: (_: any, r: Row) => r.content.clinical_review?.actor_name || '—' },
+            {
+              title: '专业审核人',
+              render: (_: any, r: Row) => r.content?.clinical_review?.actor_name || '—',
+            },
             {
               title: '状态',
               dataIndex: 'status',

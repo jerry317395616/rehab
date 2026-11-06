@@ -21,6 +21,7 @@ import {
   ReviewFields,
   required,
   StaffPicker,
+  stamp,
   State,
   Summary,
   t,
@@ -586,11 +587,11 @@ function Detail({
               <Card title="本次业务">
                 <Facts
                   items={[
-                    { label: '业务日', value: v.starts_on },
-                    { label: '截止日期', value: v.ends_on },
+                    { label: isRefund ? '申请日期' : '业务日', value: isRefund ? stamp(row.creation) : v.starts_on },
+                    ...(isRefund ? [] : [{ label: '截止日期', value: v.ends_on }]),
                     { label: '原费用', value: v.fee },
                     { label: '原执行', value: v.execution },
-                    { label: 'HIS 账单', value: v.statement?.version || v.statement },
+                    { label: isRefund ? '原 HIS 入账回执' : 'HIS 账单', value: isRefund ? v.original_receipt : v.statement?.version || v.statement },
                     { label: '数量', value: v.quantity },
                     { label: '金额（元）', value: money(v.amount) },
                     { label: '申请人', value: row.author_name },
@@ -608,6 +609,7 @@ function Detail({
                           { label: '已退', value: q.data?.refund_balance?.refunded },
                           { label: '在途', value: q.data?.refund_balance?.pending },
                           { label: '可退', value: q.data?.refund_balance?.remaining },
+                          { label: '原收费请求', value: v.original_request },
                           { label: '冲正凭据', value: v.result?.provider_receipt },
                         ]
                       : [

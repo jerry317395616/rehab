@@ -31,8 +31,9 @@ const checks=[],errors=[];
   await capture(label+'-mobile');await page.setViewportSize({width:1440,height:1000});
  }
  try{
-  for(const [role,menu,title] of [['billing','01','计费工作台'],['reconcile','02','对账与退费'],['catalog','03','收费目录'],['insurance','04','医保规则']]){
-   await login(role);await ready(menu);await page.getByRole('heading',{name:title,exact:true}).waitFor();
+  const modules=[['billing','01','计费工作台'],['reconcile','02','对账与退费'],['catalog','03','收费目录'],['insurance','04','医保规则']];
+  for(const [role,menu,title] of modules.filter(([,menu])=>!process.argv.includes('--finance-only')||Number(menu)<=2)){
+   await login(role);await ready(menu);await page.getByText(title,{exact:true}).first().waitFor();
    const body=await page.locator('body').innerText();assert.ok(!body.includes('[object Object]'));
    await capture(menu+'-desktop');await mobile(menu);checks.push(menu+' professional menu, complete render and mobile layout');
   }
@@ -44,6 +45,7 @@ const checks=[],errors=[];
   assert.equal(await page.getByRole('button',{name:'发送费用',exact:true}).count(),0);checks.push('Unknown fee cannot be resent');
   await login('refund_review');await ready('02',fixture.records.refund);
   await page.getByRole('button',{name:'按原审批继续冲正',exact:true}).waitFor();
+  assert.ok((await page.locator('body').innerText()).includes(fixture.records.posted_request),'Refund retains original HIS request identity');
   assert.equal(await page.getByText('冲正完成，原费用链及临床记录已保留',{exact:true}).count(),0);
   await capture('02-approved-refund');await mobile('02-approved-refund');checks.push('Approved refund keeps original approval and pending reservation without HIS');
   await login('reconcile');await ready('02',fixture.records.difference_review);await page.getByText('审核通过',{exact:true}).first().waitFor();

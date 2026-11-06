@@ -26,9 +26,9 @@ const fixture=JSON.parse(fs.readFileSync(root+'/v11-finance-ui-fixture.json','ut
   const metadata=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('rehab-v11-pending-request')));
   assert.equal(metadata.retryable,true);assert.equal(metadata.request,sent[0].request);assert.equal(metadata.data,undefined);
   await page.getByRole('button',{name:'查询原请求',exact:true}).click();
-  await page.getByText('并发办理已回滚，未找到完成回执',{exact:true}).waitFor();assert.equal(sent.length,1,'No automatic retry');
+  await page.locator('.ant-modal-confirm-title').filter({hasText:'并发办理已回滚，未找到完成回执'}).waitFor();assert.equal(sent.length,1,'No automatic retry');
   await page.getByRole('button',{name:'按原内容重试',exact:true}).click();
-  await page.getByText('原请求回执已确认',{exact:true}).waitFor();
+  await page.locator('.ant-modal-confirm-title').filter({hasText:'原请求回执已确认'}).waitFor();
   assert.equal(sent.length,2);assert.deepEqual(sent[1],sent[0]);
   assert.equal(await page.evaluate(()=>sessionStorage.getItem('rehab-v11-pending-request')),null);
   assert.ok((await page.getByRole('dialog').last().innerText()).includes(fixture.records.unknown));assert.deepEqual(errors,[]);
