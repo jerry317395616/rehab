@@ -62,6 +62,8 @@ export function DispatchQueue({
     {
       title: '操作',
       valueType: 'option',
+      fixed: 'right',
+      width: 168,
       render: (_, row) => (
         <Space>
           {row.can_handle && (
