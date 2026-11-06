@@ -133,6 +133,8 @@ export function navigation(boot: Bootstrap) {
     adminChildren.push({ path: '/12/12', name: '穴位字典', icon: <BookOutlined />, code: '12' });
   if (boot.capabilities.staff_project_management)
     adminChildren.push({ path: '/12/13', name: '人员项目对照', icon: <TeamOutlined />, code: '13' });
+  if (boot.capabilities.medical_template_management)
+    adminChildren.push({ path: '/12/14', name: '病历模板管理', icon: <FileSearchOutlined />, code: '14' });
   const deskGroup = (path: string, name: string, icon: ReactNode, entries: typeof patientServiceLinks) => {
     const routes = entries
       .filter((entry) => boot.capabilities.desk_pages?.includes(entry.page))

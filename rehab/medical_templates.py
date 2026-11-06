@@ -108,7 +108,8 @@ def read(name, lock=False):
     own = doc.authored_by == frappe.session.user
     if doc.scope == "Personal" and not own:
         deny()
-    if doc.scope == "Department" and doc.status in ("Draft", "Rejected", "Discarded") and not own:
+    reviewed = doc.status == "Rejected" and doc.reviewed_by == frappe.session.user and reviewer()
+    if doc.scope == "Department" and doc.status in ("Draft", "Rejected", "Discarded") and not (own or reviewed):
         deny()
     if doc.status == "In Review" and not (own or reviewer()):
         deny()
@@ -175,11 +176,11 @@ def visible_filters(company=None, scope=None, status=None, search=None, category
     actor = frappe.db.escape(user).replace("%", "%%")
     company_scope = _query_for("Company", user).replace("%", "%%")
     department_scope = _query_for("Medical Department", user).replace("%", "%%")
-    states = "('Published','Superseded','Withdrawn','In Review')" if reviewer() else "('Published','Superseded','Withdrawn')"
+    reviewed = f"OR status='In Review' OR (status='Rejected' AND reviewed_by={actor})" if reviewer() else ""
     clauses = [f"company IN ({company_scope})",
         f"""((scope='Personal' AND authored_by={actor}) OR
           (scope='Department' AND department IN ({department_scope})
-          AND (authored_by={actor} OR status IN {states})))"""]
+          AND (authored_by={actor} OR status IN ('Published','Superseded','Withdrawn') {reviewed})))"""]
     params = []
     if company:
         check_org(company)
@@ -224,7 +225,7 @@ def detail(name):
     own = doc.authored_by == frappe.session.user
     out = {key: doc.get(key) for key in (*HEADERS, "body", "copied_from", "previous_template")}
     out.update(
-        history=[row for row in family(doc) if own or row.status in ("Published", "Superseded", "Withdrawn")
+        history=[row for row in family(doc) if own or row.name == doc.name or row.status in ("Published", "Superseded", "Withdrawn")
                  or row.status == "In Review" and reviewer()],
         can_edit=own and doc.status in ("Draft", "Rejected"),
         can_review=not own and reviewer() and doc.status == "In Review",
