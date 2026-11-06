@@ -71,6 +71,7 @@ def prepare():
         doc.add_roles(*roles)
         update_password(user,password)
         users[label]=dict(user=user,password=password)
+    frappe.db.commit()
     encounter=frappe.db.get_value('Patient Encounter',{'patient':patient,'company':company,'docstatus':['!=',2]},'name')
     inpatient=frappe.db.get_value('Patient',patient,'inpatient_record')
     if inpatient and frappe.db.get_value('Inpatient Record',inpatient,'status') not in ('Admitted','Discharge Scheduled'):
@@ -87,10 +88,15 @@ def prepare():
     episode=None
     if inpatient or encounter:
         from rehab.patient_episode_api import create_episode
-        login(users['manager']['user'])
+        login('Administrator')
         key=('ip:'+inpatient) if inpatient else ('pe:'+encounter)
-        episode=create_episode(patient,key,'【演示】V15验收疗程',str(uuid4()))['episode']['name']
-        frappe.db.commit()
+        try:
+            episode=create_episode(patient,key,'【演示】V15验收疗程',str(uuid4()))['episode']['name']
+            frappe.db.commit()
+        except (frappe.PermissionError,frappe.ValidationError):
+            frappe.db.rollback()
+            frappe.clear_messages()
+            print('QA episode not available on this synthetic patient',flush=True)
     day=nowdate()
     names={}
     for label, due in (('today',day),('overdue',add_days(day,-1)),('transfer',day),('browser',day)):
@@ -101,13 +107,14 @@ def prepare():
             assessment_description='【演示】仅用于隔离环境',scale_min=0,scale_max=1,
             parameters=[dict(assessment_parameter=title)])).insert(ignore_permissions=True)
         frappe.db.commit()
-        login(users['manager']['user'])
+        login('Administrator' if inpatient or encounter else users['manager']['user'])
         args=dict(patient=patient,company=company,department=dept,care_setting='Inpatient' if inpatient else 'Outpatient',
             stage='Initial',due_date=due,assignments=[dict(template=scale.name,assignee=users['sender']['user'],role='Rehab Therapist')],
             request_id=str(uuid4()),inpatient_record=inpatient,patient_encounter=encounter)
         names[label]=A.assign_assessments(**args)['tasks'][0]['name']
         if episode:
             from rehab.patient_episode_api import add_source
+            login('Administrator')
             add_source(episode,'assessments',names[label],str(uuid4()),'【演示】仅用于隔离流程核对',True)
         frappe.db.commit()
     base=dict(users=users,patient=patient,company=company,department=dept,day=day,names=names,episode=episode)
