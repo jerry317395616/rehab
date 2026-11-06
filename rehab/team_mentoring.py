@@ -44,16 +44,23 @@ def validate_relationships(team, today):
             frappe.throw("组内带教老师须为本组有效的正式治疗师，组内角色须为带教老师。")
 
 
-def for_booking(team, user, therapy_type, start, end, lock=False):
+def booking_mentor(team, user, therapy_type, start, end, lock=False):
     if not is_intern(user, profile(team.company, user, lock)):
-        return None
+        return None, None
     teacher = assigned_teacher(team, user, getdate(start), getdate(end))
     if not teacher or not eligible_teacher(team, teacher):
-        frappe.throw("实习治疗师在本组缺少覆盖该时段的有效带教关系，请在治疗组管理中指定带教老师。")
+        return None, "实习治疗师在本组缺少覆盖该时段的有效带教关系，请在治疗组管理中指定带教老师。"
     if not local_rule(profile(team.company, teacher), therapy_type) or not mentor_has_project(
         teacher, team.company, therapy_type, lock, department=team.department
     ):
-        frappe.throw("所选带教老师缺少本次治疗项目的有效执行资格。")
+        return None, "所选带教老师缺少本次治疗项目的有效执行资格。"
+    return teacher, None
+
+
+def for_booking(team, user, therapy_type, start, end, lock=False):
+    teacher, error = booking_mentor(team, user, therapy_type, start, end, lock)
+    if error:
+        frappe.throw(error)
     return teacher
 
 

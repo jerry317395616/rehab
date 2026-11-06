@@ -94,6 +94,7 @@ class InputBuilder:
         if len(companies)!=1:frappe.throw('同一批排程须属于同一机构。')
         self.company=next(iter(companies));departments={o.clinical_department for o in self.orders.values()}
         self.project_scopes={}
+        self.mentoring={}
         self.versions=[]
         for row in requests:
             order=self.orders[row['rehab_order']]
@@ -197,6 +198,7 @@ class InputBuilder:
 
     def alternatives(self,row,order):
         from rehab.staff_project_scope import allowed
+        from rehab.team_mentoring import booking_mentor
         rooms,equipment=self.resource_pool(row,order);result=[];grid=self.policy['grid'];duration=row['duration']
         teams=[self.teams[row['team']]] if row['team'] and row['team'] in self.teams else list(self.teams.values())
         if row['team'] and row['team'] not in self.teams:frappe.throw('所选治疗组不可用或没有读取权限。',frappe.PermissionError)
@@ -216,6 +218,12 @@ class InputBuilder:
                 if b-a<timedelta(minutes=duration):continue
                 for team in teams:
                     if team and (team.department!=order.clinical_department or not member_at(self.members[team.name],user,a.date())):continue
+                    if team:
+                        mentor_key=(team.name,user,order.therapy_type,a.date(),b.date())
+                        if mentor_key not in self.mentoring:
+                            _,error=booking_mentor(team,user,order.therapy_type,a,b)
+                            self.mentoring[mentor_key]=not error
+                        if not self.mentoring[mentor_key]:continue
                     for room in rooms:
                         for device in equipment:
                             self.tick()
