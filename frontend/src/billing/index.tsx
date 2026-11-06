@@ -45,6 +45,7 @@ export function BillingModule({
             }}
           />
           <Space>
+            <Connection connected={options.data?.connected} message={options.data?.connection_message} />
             <Button
               icon={<ReloadOutlined />}
               disabled={ui.dirty || ui.writing || !!ui.pending}
@@ -57,7 +58,6 @@ export function BillingModule({
             </Button>
           </Space>
         </div>
-        <Connection connected={options.data?.connected} message={options.data?.connection_message} />
         {company && (
           <div key={`${company}:${menu}`}>
             {menu === '01' && <Billing company={company} refresh={refresh} />}{' '}

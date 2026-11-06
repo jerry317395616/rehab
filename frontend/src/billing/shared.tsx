@@ -1,5 +1,4 @@
 import {
-  Alert,
   Card,
   Checkbox,
   Descriptions,
@@ -42,6 +41,22 @@ export {
 export const useBilling = useClinical;
 export const C = <T = Row>(method: string, args: Row = {}) => api<T>(`billing_v11_api.${method}`, args, true);
 const labels: Record<string, string> = {
+  Ended: '已完成',
+  Interrupted: '已中断',
+  Active: '有效',
+  Confirmed: '已确认',
+  Signed: '已签署',
+  Unsigned: '待签署',
+  Unchecked: '签署待核验',
+  'Awaiting Signature': '待签署',
+  'Not Duplicate': '非重复，存在独立执行',
+  'Receipt Conflict': '回执冲突',
+  Count: '笔数差异',
+  Quantity: '数量差异',
+  Amount: '金额差异',
+  Status: '状态差异',
+  Execution: '执行关联差异',
+  'Possible Duplicate': '疑似重复',
   'Pending Receipt': '已登记待回执',
   'Not Posted': '明确未入账',
   'Not Configured': '未接通',
@@ -123,7 +138,12 @@ export const money = (v: any) => {
 export const content = (row?: Row): Row => row?.content || {};
 export const feeContent = (row?: Row): Row => {
   const raw = content(row);
-  return { ...raw.source, ...raw.mapping, ...raw, mapping: raw.mapping?.mapping || raw.mapping };
+  return {
+    ...raw.source,
+    ...raw.mapping,
+    ...raw,
+    mapping: typeof raw.mapping === 'string' ? raw.mapping : raw.mapping?.mapping || raw.mapping?.name || '',
+  };
 };
 export function ActionBar({ children }: { children: ReactNode }) {
   return (
@@ -298,11 +318,8 @@ export function useDraftGuard(_form: any, save?: () => Promise<void>) {
 }
 export function Connection({ connected, message }: { connected?: boolean; message?: string }) {
   return connected === false ? (
-    <Alert
-      type="warning"
-      showIcon
-      title="HIS 接口待接入"
-      description={message || '目录、入账和冲正结果以实际源系统回执为准。'}
-    />
+    <Tag color="warning" title={message || '目录、入账和冲正结果以实际源系统回执为准。'}>
+      HIS 接口待接入
+    </Tag>
   ) : null;
 }

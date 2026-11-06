@@ -1,4 +1,9 @@
+import { App } from 'antd';
 import { HospitalWorkspace } from './PatientCenter';
 export default function BillingCenter() {
-  return <HospitalWorkspace section="08" />;
+  return (
+    <App>
+      <HospitalWorkspace section="08" />
+    </App>
+  );
 }

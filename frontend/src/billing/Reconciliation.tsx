@@ -3,6 +3,7 @@ import { useLocation } from '@umijs/max';
 import { Alert, Card, Checkbox, Form, Input, InputNumber, Pagination, Select, Tabs, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import EvidenceUpload from './EvidenceUpload';
+import { SourceEvidence } from './SourceEvidence';
 import type { Row } from './shared';
 import {
   ActionBar,
@@ -30,6 +31,7 @@ import {
 export function Reconciliation({ company, refresh }: { company: string; refresh: number }) {
   const ui = useBilling();
   const location = useLocation();
+  const scope = useRemote(() => C('options', { company }), [company]);
   const [view, setView] = useState('batches');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -142,8 +144,14 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
         </Card>
       </Loading>
       <ActionBar>
-        <Button onClick={() => setDialog('refund')}>新建退费申请</Button>
-        <Button type="primary" onClick={() => setDialog('start')}>
+        <Button disabled={!scope.data?.capabilities?.billing} onClick={() => setDialog('refund')}>
+          新建退费申请
+        </Button>
+        <Button
+          type="primary"
+          disabled={!scope.data?.capabilities?.reconcile}
+          onClick={() => setDialog('start')}
+        >
           新建对账批次
         </Button>
       </ActionBar>
@@ -254,7 +262,10 @@ function Start({
             layout="vertical"
             onValuesChange={(changed) => {
               ui.setDirty(true);
-              if (!Object.hasOwn(changed, 'confirmed')) setPreview(undefined);
+              if (!Object.hasOwn(changed, 'confirmed')) {
+                setPreview(undefined);
+                form.setFieldValue('confirmed', false);
+              }
             }}
           >
             <Form.Item name="starts_on" label="起始业务日" rules={required}>
@@ -318,6 +329,8 @@ function Refund({
   const confirmedField = Form.useWatch('confirmed', form);
   const selectedFee = Form.useWatch('fee', form);
   const quantity = Form.useWatch('quantity', form);
+  const [savedDraft, setSavedDraft] = useState<Row>();
+  const activeDraft = savedDraft || record;
   const fees = useRemote(
     () =>
       open
@@ -343,15 +356,20 @@ function Refund({
         ? C('preview', {
             menu: '02',
             action: 'refund.check',
-            data: { fee: selectedFee, quantity: String(quantity), name: record?.name },
+            data: { fee: selectedFee, quantity: String(quantity), name: activeDraft?.name },
           })
         : Promise.resolve({} as Row),
-    [open, selectedFee, quantity, record?.name],
+    [open, selectedFee, quantity, activeDraft?.name],
   );
   useEffect(() => {
     if (open) {
       form.resetFields();
-      form.setFieldsValue({ ...content(record), fee: fee || content(record).fee || undefined });
+      setSavedDraft(undefined);
+      form.setFieldsValue({
+        ...content(record),
+        reviewer: record?.reviewer,
+        fee: fee || content(record).fee || undefined,
+      });
     }
   }, [open, record, fee, form]);
   const save = async (submit = false) => {
@@ -361,9 +379,10 @@ function Refund({
       fee: selectedFee,
       quantity: String(v.quantity),
       difference: difference || content(record).difference,
-      name: record?.name,
-      expected_modified: record?.modified,
+      name: activeDraft?.name,
+      expected_modified: activeDraft?.modified,
     });
+    setSavedDraft(r.record || r);
     if (submit) {
       const doc = r.record || r;
       r = await ui.perform('refund.submit', {
@@ -410,10 +429,17 @@ function Refund({
       <Alert type="info" showIcon title="退费只影响费用，不删除原治疗、签署和归档证据" />
       <div className="billing-grid">
         <Card title="本次申请">
-          <Form form={form} layout="vertical" onValuesChange={() => ui.setDirty(true)}>
+          <Form
+            form={form}
+            layout="vertical"
+            onValuesChange={(changed) => {
+              ui.setDirty(true);
+              if (!Object.hasOwn(changed, 'confirmed')) form.setFieldValue('confirmed', false);
+            }}
+          >
             <Form.Item name="fee" label="原已入账费用" rules={required}>
               <Select
-                disabled={!!record || !!fee}
+                disabled={!!activeDraft || !!fee}
                 showSearch
                 filterOption={false}
                 onSearch={setFeeSearch}
@@ -475,10 +501,13 @@ function Detail({
   const ui = useBilling();
   const [revision, setRevision] = useState(0);
   const [dialog, setDialog] = useState('');
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [sourceReference, setSourceReference] = useState<Row>();
   const [tab, setTab] = useState('info');
   const [form] = Form.useForm();
   const confirmedField = Form.useWatch('confirmed', form);
   const q = useRemote(() => C('detail', { menu: '02', name: selected.name }), [selected.name, revision]);
+  const reasonField = Form.useWatch('reason', form);
   const row = q.data?.record || selected;
   const raw = content(row);
   const v = { ...raw.original, ...raw };
@@ -488,6 +517,7 @@ function Detail({
   const isReport = row.kind === 'ReconciliationReport';
   const isBatch = row.kind === 'Reconciliation';
   const disabled = ui.writing || !!ui.pending || q.busy;
+  const permissions = q.data?.permissions || {};
   const evidence = useRemote(
     () =>
       dialog === 'conclude'
@@ -497,7 +527,11 @@ function Detail({
   );
   const open = (d: string) => {
     form.resetFields();
-    form.setFieldsValue({ decision: 'approve', conclusion: 'Resolved' });
+    form.setFieldsValue({
+      decision: 'approve',
+      conclusion: 'Resolved',
+      ...(d === 'refund_review' && row.status === 'Approved' ? { reason: v.review_note } : {}),
+    });
     setDialog(d);
   };
   const run = async (action: string, fields: Row = {}) => {
@@ -507,10 +541,6 @@ function Detail({
     setRevision((x) => x + 1);
     return r;
   };
-  const source = () =>
-    ui.go(
-      `/04/06?${new URLSearchParams({ p: row.patient || '', enc: row.encounter_key || '', record: v.execution || '' })}`,
-    );
   return (
     <>
       <div className="billing-title">
@@ -672,13 +702,14 @@ function Detail({
                         ) : (
                           <Button
                             type="link"
-                            onClick={() =>
-                              ui.go(
+                            onClick={() => {
+                              setSourceReference(
                                 r.doctype === 'Rehab Treatment Task'
-                                  ? `/04/06?record=${encodeURIComponent(r.name)}`
-                                  : `/08/01?record=${encodeURIComponent(r.name)}`,
-                              )
-                            }
+                                  ? { task: r.name }
+                                  : { business: r.name },
+                              );
+                              setSourceOpen(true);
+                            }}
                           >
                             查看原记录
                           </Button>
@@ -691,56 +722,102 @@ function Detail({
           </>
         )}
         <ActionBar>
-          {(isRefund || isDifference) && <Button onClick={source}>查看原执行</Button>}
+          {isRefund && row.status === 'Reversed' && v.difference && (
+            <Button onClick={() => onChange({ name: v.difference, kind: 'Difference' })}>复核关闭差异</Button>
+          )}
+          {(isRefund || isDifference) && <Button onClick={() => setSourceOpen(true)}>查看原执行</Button>}
           {isDifference && (
             <Button onClick={() => ui.go(`/08/01?record=${encodeURIComponent(v.fee)}`)}>查询原流水</Button>
           )}
           {isDifference && row.status !== 'Closed' && (
             <>
-              <Button onClick={() => open('assign')}>指定责任人</Button>
-              <Button onClick={() => open('refund')}>转退费申请</Button>
-              <Button type="primary" onClick={() => open('conclude')}>
+              <Button disabled={disabled || !permissions.billing} onClick={() => open('assign')}>
+                指定责任人
+              </Button>
+              <Button disabled={disabled || !permissions.billing} onClick={() => open('refund')}>
+                转退费申请
+              </Button>
+              <Button
+                disabled={disabled || !permissions.billing}
+                type="primary"
+                onClick={() => open('conclude')}
+              >
                 核查结论与证据
               </Button>
             </>
           )}
           {isDifferenceReview && ['PendingReview', 'Pending Review'].includes(row.status) && (
-            <Button type="primary" onClick={() => open('difference_review')}>
+            <Button
+              type="primary"
+              disabled={disabled || !permissions.can_review}
+              onClick={() => open('difference_review')}
+            >
               独立复核
             </Button>
           )}
           {isRefund && ['Draft', 'Returned'].includes(row.status) && (
-            <Button type="primary" onClick={() => open('refund')}>
+            <Button type="primary" disabled={disabled || !permissions.billing} onClick={() => open('refund')}>
               补充退费申请
             </Button>
           )}
           {isRefund && ['PendingReview', 'Pending Review'].includes(row.status) && (
-            <Button type="primary" onClick={() => open('refund_review')}>
+            <Button
+              type="primary"
+              disabled={disabled || !permissions.can_review}
+              onClick={() => open('refund_review')}
+            >
               审核及影响确认
             </Button>
           )}
+          {isRefund && row.status === 'Approved' && !v.request_name && (
+            <Button disabled={disabled || !permissions.can_review} onClick={() => open('refund_review')}>
+              按原审批继续冲正
+            </Button>
+          )}
           {isRefund &&
-            ['Sent', 'Unknown', 'Approved', 'Reversing', 'Pending Receipt'].includes(row.status) && (
+            !!v.request_name &&
+            ['Sent', 'Unknown', 'Approved', 'Reversing', 'Pending Receipt', 'Pending'].includes(
+              row.status,
+            ) && (
               <Button type="primary" disabled={disabled} onClick={() => run('refund.query')}>
                 查询冲正结果
               </Button>
             )}
           {isBatch && row.status !== 'Closed' && (
-            <Button type="primary" onClick={() => open('close')}>
+            <Button
+              type="primary"
+              disabled={disabled || !permissions.reconcile}
+              onClick={() => open('close')}
+            >
               复核关闭与报告
             </Button>
           )}
           {isReport && row.status === 'Completed' && (
-            <Button onClick={() => open('export')}>导出授权报告</Button>
+            <Button
+              title={!permissions.export ? '需要报告内原患者的导出授权' : undefined}
+              disabled={disabled || !permissions.export}
+              onClick={() => open('export')}
+            >
+              导出授权报告
+            </Button>
           )}
         </ActionBar>
       </Loading>
+      <SourceEvidence
+        open={sourceOpen}
+        onClose={() => {
+          setSourceOpen(false);
+          setSourceReference(undefined);
+        }}
+        {...(sourceReference || { fee: v.fee })}
+      />
       <Refund
         company={company}
         open={dialog === 'refund'}
         onClose={() => setDialog('')}
         onResult={(r) => {
           setDialog('');
+          setRevision((value) => value + 1);
           onChange(r);
         }}
         fee={v.fee || ''}
@@ -764,7 +841,7 @@ function Detail({
         footer={
           <Button
             type="primary"
-            disabled={disabled || (dialog !== 'assign' && !confirmedField)}
+            disabled={disabled || !reasonField?.trim() || (dialog !== 'assign' && !confirmedField)}
             onClick={async () => {
               const fields = await form.validateFields();
               const actions: Row = {
@@ -798,8 +875,34 @@ function Detail({
         }
       >
         <Identity row={row} />
-        <Form form={form} layout="vertical" onValuesChange={() => ui.setDirty(true)}>
-          {dialog.endsWith('_review') ? (
+        <Form
+          form={form}
+          layout="vertical"
+          onValuesChange={(changed) => {
+            ui.setDirty(true);
+            if (!Object.hasOwn(changed, 'confirmed')) form.setFieldValue('confirmed', false);
+          }}
+        >
+          {dialog === 'refund_review' && row.status === 'Approved' ? (
+            <>
+              <Facts
+                items={[
+                  { label: '已批准依据', value: v.review_note },
+                  { label: '原费用', value: v.fee },
+                  { label: '原退费数量', value: v.quantity },
+                ]}
+              />
+              <Form.Item name="decision" hidden>
+                <Input />
+              </Form.Item>
+              <Form.Item name="reason" hidden>
+                <Input />
+              </Form.Item>
+              <Form.Item name="confirmed" valuePropName="checked">
+                <Checkbox>已重新核对当前原费用与可退余额，沿原审批提交冲正</Checkbox>
+              </Form.Item>
+            </>
+          ) : dialog.endsWith('_review') ? (
             <ReviewFields form={form} approveLabel={isRefund ? '批准并提交冲正' : '同意核查结论'} />
           ) : (
             <>

@@ -3,6 +3,7 @@ import { useLocation } from '@umijs/max';
 import { Alert, Card, Checkbox, Form, Input, Pagination, Select, Tabs, Typography } from 'antd';
 import type { Key } from 'react';
 import { useEffect, useState } from 'react';
+import { SourceEvidence } from './SourceEvidence';
 import type { Row } from './shared';
 import {
   ActionBar,
@@ -268,7 +269,7 @@ export function Billing({ company, refresh }: { company: string; refresh: number
           处理失败费用
         </Button>
         <Button
-          disabled={q.busy || ui.writing || !!ui.pending}
+          disabled={!scopes.data?.capabilities?.billing || q.busy || ui.writing || !!ui.pending}
           onClick={async () => {
             const v = await C('preview', {
               menu: '01',
@@ -301,24 +302,28 @@ function Fee({
   const [mapping, setMapping] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [dialog, setDialog] = useState('');
+  const [sourceOpen, setSourceOpen] = useState(false);
   const [form] = Form.useForm();
   const confirmedField = Form.useWatch('confirmed', form);
+  const reasonField = Form.useWatch('reason', form);
   const [revision, setRevision] = useState(0);
-  const d = useRemote(
-    () => C('detail', { menu: '01', name: selected.name }),
-    [selected.name, revision],
-  );
+  const d = useRemote(() => C('detail', { menu: '01', name: selected.name }), [selected.name, revision]);
   const record = d.data?.record || selected;
   const candidate = record.kind === 'Execution';
   const proposedMapping = content(record).proposal?.mapping?.mapping || '';
   const check = useRemote(
     () =>
-      !record.kind ? Promise.resolve({} as Row) : C('preview', {
-        menu: '01',
-        action: 'billing.check',
-        data: { ...(candidate ? { task: selected.name } : { name: selected.name }), mapping:mapping || proposedMapping },
-      }),
-    [selected.name, record.kind,candidate, mapping, proposedMapping,revision],
+      !record.kind
+        ? Promise.resolve({} as Row)
+        : C('preview', {
+            menu: '01',
+            action: 'billing.check',
+            data: {
+              ...(candidate ? { task: selected.name } : { name: selected.name }),
+              mapping: mapping || proposedMapping,
+            },
+          }),
+    [selected.name, record.kind, candidate, mapping, proposedMapping, revision],
   );
   const v = { ...feeContent(d.data?.fee), ...feeContent(record) };
   const ck = check.data || {};
@@ -339,10 +344,9 @@ function Fee({
     form.setFieldsValue({ decision: 'approve' });
     setDialog(name);
   };
-  const sourceURL = (menu: string) =>
-    `/${menu}?${new URLSearchParams({ p: record.patient || checked.patient || '', enc: record.encounter_key || checked.encounter_key || '', ep:record.patient_episode || '', task: v.task || checked.task || record.source_name || selected.name })}`;
   const correction = record.kind === 'FeeCorrection';
   const batch = record.kind === 'BillingBatch';
+  const permissions = d.data?.permissions || {};
   const currentChecks = Array.isArray(checked.checks)
     ? checked.checks
     : (checked.blockers || []).map((message: string) => ({
@@ -435,6 +439,7 @@ function Fee({
                   { label: '医嘱及版本', value: v.order_version || checked.order_version || v.order },
                   { label: '项目', value: v.project_name || v.therapy_type || checked.therapy_type },
                   { label: '实际量', value: checked.quantity || v.quantity },
+                  { label: '计费数量', value: checked.billing_quantity || v.quantity },
                   { label: '单位', value: checked.unit || v.unit },
                   {
                     label: '收费单价（元）',
@@ -487,7 +492,7 @@ function Fee({
           </div>
         )}
         <ActionBar>
-          {!batch && <Button onClick={() => ui.go(sourceURL('04/06'))}>查看原执行</Button>}
+          {!batch && <Button onClick={() => setSourceOpen(true)}>查看原执行</Button>}
           {['Sent', 'Unknown', 'Pending Receipt', 'Pending'].includes(record.status) && (
             <Button
               type="primary"
@@ -497,14 +502,26 @@ function Fee({
               查询 HIS 结果
             </Button>
           )}
-          {['Unknown','Pending Receipt','Pending'].includes(record.status) && <Button disabled={disabled} onClick={()=>open('manual')}>发起人工核查</Button>}
+          {['Unknown', 'Pending Receipt', 'Pending'].includes(record.status) && (
+            <Button disabled={disabled || !permissions.billing} onClick={() => open('manual')}>
+              发起人工核查
+            </Button>
+          )}
           {['Failed', 'Not Posted'].includes(record.status) && (
-            <Button type="primary" disabled={disabled} onClick={() => open('correct')}>
+            <Button
+              type="primary"
+              disabled={disabled || !permissions.billing}
+              onClick={() => open('correct')}
+            >
               提交修正复核
             </Button>
           )}
           {correction && ['PendingReview', 'Pending Review'].includes(record.status) && (
-            <Button type="primary" disabled={disabled} onClick={() => open('review')}>
+            <Button
+              type="primary"
+              disabled={disabled || !permissions.can_review}
+              onClick={() => open('review')}
+            >
               补偿复核
             </Button>
           )}
@@ -530,11 +547,11 @@ function Fee({
                 {candidate ? '确认生成费用' : '发送费用'}{' '}
               </Button>
             )}
-          {!sendAllowed && !batch && !correction && (
+          {!sendAllowed && !batch && !correction && record.status !== 'Posted' && (
             <>
-              <Button onClick={() => ui.go(sourceURL('07/02'))}>查看签署任务</Button>
+              <Button onClick={() => setSourceOpen(true)}>查看签署任务</Button>
               {!candidate && (
-                <Button disabled={disabled} onClick={() => open('remind')}>
+                <Button disabled={disabled || !permissions.billing} onClick={() => open('remind')}>
                   提醒责任人
                 </Button>
               )}
@@ -542,15 +559,32 @@ function Fee({
           )}
         </ActionBar>
       </Loading>
+      <SourceEvidence
+        open={sourceOpen}
+        onClose={() => setSourceOpen(false)}
+        task={v.task || checked.task || (candidate ? selected.name : undefined)}
+      />
       <ClinicalDrawer
-        title={dialog === 'correct' ? '费用修正申请' : dialog === 'review' ? '费用补偿复核' : dialog==='manual'?'原费用人工核查':'提醒责任人'}
+        title={
+          dialog === 'correct'
+            ? '费用修正申请'
+            : dialog === 'review'
+              ? '费用补偿复核'
+              : dialog === 'manual'
+                ? '原费用人工核查'
+                : '提醒责任人'
+        }
         open={!!dialog}
         onClose={() => setDialog('')}
         form={form}
         footer={
           <Button
             type="primary"
-            disabled={disabled || (['review','correct','manual'].includes(dialog) && !confirmedField)}
+            disabled={
+              disabled ||
+              !reasonField?.trim() ||
+              (['review', 'correct', 'manual'].includes(dialog) && !confirmedField)
+            }
             onClick={async () => {
               const fields = await form.validateFields();
               const r = await run(
@@ -558,7 +592,9 @@ function Fee({
                   ? 'billing.correct'
                   : dialog === 'review'
                     ? 'billing.correction_review'
-                    : dialog==='manual'?'difference.manual':'billing.remind',
+                    : dialog === 'manual'
+                      ? 'difference.manual'
+                      : 'billing.remind',
                 {
                   name: record.name,
                   expected_modified: record.modified,
@@ -569,7 +605,7 @@ function Fee({
                 },
               );
               setDialog('');
-              if (dialog==='manual' && r.name) ui.go(`/08/02?record=${encodeURIComponent(r.name)}`);
+              if (dialog === 'manual' && r.name) ui.go(`/08/02?record=${encodeURIComponent(r.name)}`);
               if (r.name && dialog === 'correct') onChange(r.record || { ...r, kind: 'FeeCorrection' });
             }}
           >
@@ -578,7 +614,14 @@ function Fee({
         }
       >
         <Identity row={record} />
-        <Form form={form} layout="vertical" onValuesChange={() => ui.setDirty(true)}>
+        <Form
+          form={form}
+          layout="vertical"
+          onValuesChange={(changed) => {
+            ui.setDirty(true);
+            if (!Object.hasOwn(changed, 'confirmed')) form.setFieldValue('confirmed', false);
+          }}
+        >
           {dialog === 'review' ? (
             <ReviewFields form={form} approveLabel="同意补偿" />
           ) : (
@@ -586,10 +629,16 @@ function Fee({
               <Form.Item name="reason" label="原因与依据" rules={required}>
                 <Input.TextArea rows={4} />
               </Form.Item>
-              {dialog==='manual' && <>
-                <Form.Item name="responsible" label="核查责任人" rules={required}><StaffPicker company={company} capability="billing"/></Form.Item>
-                <Form.Item name="confirmed" valuePropName="checked"><Checkbox>已核对原请求，结果未知期间保留原治疗及费用，不再次发送</Checkbox></Form.Item>
-              </>}
+              {dialog === 'manual' && (
+                <>
+                  <Form.Item name="responsible" label="核查责任人" rules={required}>
+                    <StaffPicker company={company} capability="billing" />
+                  </Form.Item>
+                  <Form.Item name="confirmed" valuePropName="checked">
+                    <Checkbox>已核对原请求，结果未知期间保留原治疗及费用，不再次发送</Checkbox>
+                  </Form.Item>
+                </>
+              )}
               {dialog === 'correct' && (
                 <>
                   <Form.Item name="mapping" label="已生效收费映射" rules={required}>

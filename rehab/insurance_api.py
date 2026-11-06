@@ -20,7 +20,8 @@ CREDENTIAL_HEADER={'name','company','practitioner','qualification_code','status'
 
 
 def credential_reader():
-    return review_user() or 'Rehab Auditor' in frappe.get_roles()
+    from rehab.insurance_sources import insurance_reader
+    return review_user() or 'Rehab Auditor' in frappe.get_roles() or insurance_reader()
 
 
 @frappe.whitelist(methods=['POST'])

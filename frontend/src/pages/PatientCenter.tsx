@@ -302,7 +302,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             应用导航
           </Button>
           <div className="header-spacer" />
-          <PatientNotifications />
+          <PatientNotifications
+            namespace={section === '08' ? 'billing_v11_notifications' : 'patient_v7_api'}
+          />
           <Input.Search
             className="patient-global-search"
             prefix={<SearchOutlined />}

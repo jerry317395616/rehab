@@ -7,7 +7,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.patient_portal_rules import digest
 from rehab.assessment_api import _visible_link
 from rehab.insurance_sources import native,own_fields,deny
-from rehab.insurance_current import current_sources,read_doc,read_all,remember,remember_selection
+from rehab.insurance_current import current_sources,read_doc,read_all,source_visible,remember,remember_selection
 from rehab.insurance_case_sources import resolve_case
 from rehab.insurance_case_rules import normalize_case
 from rehab.funding_rules import TYPES,CONTROLS,ORDER_FIELDS,order_snapshot,compatible,in_period,selected
@@ -28,7 +28,7 @@ def price_authority(user=None):
 
 def order(name,user=None):
     user=user or frappe.session.user
-    if not fields_allowed('Rehab Order',set(ORDER_FIELDS)|{'status','patient_encounter'},user) or not _visible_link('Rehab Order',name,user):deny('缺少实际医嘱及其支付归属字段权限。')
+    if not fields_allowed('Rehab Order',set(ORDER_FIELDS)|{'status','patient_encounter'},user) or not source_visible('Rehab Order',name,user):deny('缺少实际医嘱及其支付归属字段权限。')
     d=read_doc('Rehab Order',name)
     if d.status in ('Cancelled','Rejected'):frappe.throw('已关闭医嘱不能建立新的支付关联。')
     native('Company',d.company,user)
