@@ -113,9 +113,11 @@ def create(kind,title,value,company='',patient='',encounter='',episode='',source
     if prior:
         revision=int(frappe.db.sql('select coalesce(max(revision),0) from `tabRehab Treatment Workspace` where root_record=%s',(prior.root_record,))[0][0])+1
     with controlled():
-        doc=frappe.get_doc(dict(doctype=RECORD,name=name,kind=kind,title=rule(text,title,'名称',True,160),company=company or None,
-            patient=patient or None,encounter_key=encounter or None,patient_episode=episode or None,
-            source_doctype=source_doctype or None,source_name=source_name or None,root_record=prior.root_record if prior else name,
+        # Explicitly blank links prevent a user's default Patient from being
+        # injected into cross-patient output or personal preference records.
+        doc=frappe.get_doc(dict(doctype=RECORD,name=name,kind=kind,title=rule(text,title,'名称',True,160),company=company or '',
+            patient=patient or '',encounter_key=encounter or '',patient_episode=episode or '',
+            source_doctype=source_doctype or '',source_name=source_name or '',root_record=prior.root_record if prior else name,
             previous_record=prior.name if prior else None,revision=revision,status=status,author=frappe.session.user,
             responsible=responsible or None,reviewer=reviewer or None,content_json=canonical(value),content_digest=digest(value))).insert(ignore_permissions=True,set_name=name)
     read(doc.name);log(doc,'Created')
