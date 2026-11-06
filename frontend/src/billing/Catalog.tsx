@@ -1,3 +1,4 @@
+import { useLocation } from '@umijs/max';
 import {
   Alert,
   Card,
@@ -7,6 +8,7 @@ import {
   Input,
   InputNumber,
   Pagination,
+  Popconfirm,
   Select,
   Space,
   Tabs,
@@ -41,19 +43,37 @@ function SourceSelect({
   company,
   kind,
   value,
+  therapyType,
+  billableOnly,
   onChange,
   ...props
 }: {
   company: string;
   kind: string;
   value?: string;
-  onChange?: (v: string) => void;
+  therapyType?: string;
+  billableOnly?: boolean;
+  onChange?: (v: string | undefined) => void;
   [key: string]: any;
 }) {
   const [search, setSearch] = useState('');
   const remote = useRemote(
-    () => C<Row[]>('preview', { menu: '03', action: 'catalog.options', data: { company, kind, search } }),
-    [company, kind, search],
+    () =>
+      kind === 'catalog' && !therapyType
+        ? Promise.resolve([])
+        : C<Row[]>('preview', {
+            menu: '03',
+            action: 'catalog.options',
+            data: {
+              company,
+              kind,
+              search,
+              selected: value,
+              therapy_type: therapyType,
+              billable_only: billableOnly,
+            },
+          }),
+    [company, kind, search, value, therapyType, billableOnly],
   );
   return (
     <Select
@@ -65,7 +85,7 @@ function SourceSelect({
       value={value}
       onChange={onChange}
       options={remote.data || []}
-      placeholder={remote.error || '检索真实来源记录'}
+      placeholder={remote.error || props.placeholder || '检索真实来源记录'}
     />
   );
 }
@@ -90,7 +110,10 @@ function MappingImpacts({ rows = [] }: { rows?: Row[] }) {
 
 export function Catalog({ company, refresh }: { company: string; refresh: number }) {
   const ui = useBilling();
-  const [tab, setTab] = useState('catalog');
+  const location = useLocation();
+  const initialTherapy = new URLSearchParams(location.search).get('therapy_type') || undefined;
+  const [tab, setTab] = useState(initialTherapy ? 'rehab' : 'catalog');
+  const [therapyType, setTherapyType] = useState(initialTherapy);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [effectiveOn, setEffectiveOn] = useState('');
@@ -111,6 +134,8 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
   const reviewReason = Form.useWatch('reason', reviewForm);
   const reviewConfirmed = Form.useWatch('confirmed', reviewForm);
   const selectedCatalogue = Form.useWatch('catalog_record', form);
+  const selectedTherapy = Form.useWatch('therapy_type', form);
+  const previousMapping = Form.useWatch('previous', form);
   const catalogSnapshot = useRemote(
     () =>
       selectedCatalogue && ['edit', 'edit-trial'].includes(mode)
@@ -122,10 +147,18 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
     () =>
       C<Row>('queue', {
         menu: '03',
-        filters: { company, tab, search, status, effective_on: effectiveOn, version_scope: versionScope },
+        filters: {
+          company,
+          tab,
+          search,
+          status,
+          therapy_type: therapyType,
+          effective_on: effectiveOn,
+          version_scope: versionScope,
+        },
         page,
       }),
-    [company, tab, search, status, effectiveOn, versionScope, page, refresh, revision],
+    [company, tab, search, status, therapyType, effectiveOn, versionScope, page, refresh, revision],
   );
   const detail = useRemote(
     () => (selected ? C<Row>('detail', { menu: '03', name: selected }) : Promise.resolve(undefined)),
@@ -176,6 +209,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
     form.resetFields();
     form.setFieldsValue({
       category: category || (tab === 'tcm' ? 'TCM' : 'Rehab'),
+      therapy_type: therapyType,
       units_per_charge: '1',
       valid_from: nextEffective(),
       ...(value?.content || {}),
@@ -192,6 +226,8 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
     });
     if (result) {
       setEditing(result);
+      setTab(result.content?.category === 'TCM' ? 'tcm' : 'rehab');
+      if (therapyType) setTherapyType(result.content?.therapy_type);
       form.setFieldsValue(result.content || values);
     }
     return result;
@@ -373,6 +409,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
         activeKey={tab}
         onChange={(v) => {
           setTab(v);
+          setStatus('');
           setPage(1);
           setSelected('');
         }}
@@ -393,6 +430,22 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
       )}
       <Card size="small">
         <Space wrap>
+          {['rehab', 'tcm'].includes(tab) && (
+            <SourceSelect
+              aria-label="按治疗项目筛选"
+              placeholder="按治疗项目筛选"
+              style={{ width: 240 }}
+              allowClear
+              company={company}
+              kind="therapy"
+              value={therapyType}
+              onChange={(value) => {
+                setTherapyType(value);
+                setPage(1);
+                setSelected('');
+              }}
+            />
+          )}
           <Input.Search
             placeholder="收费项目 / HIS编码 / 版本"
             allowClear
@@ -412,22 +465,26 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
             }}
             options={[
               { value: '', label: '全部状态' },
-              ...['Draft', 'Pending Review', 'Returned', 'Published', 'Prepared', 'Completed', 'Partial'].map(
-                (value) => ({
-                  value,
-                  label: (
-                    {
-                      Draft: '草稿',
-                      'Pending Review': '待审核',
-                      Returned: '退回',
-                      Published: '已发布',
-                      Prepared: '待导入',
-                      Completed: '同步完成',
-                      Partial: '部分成功',
-                    } as Row
-                  )[value],
-                }),
-              ),
+              ...(tab === 'sync'
+                ? ['Prepared', 'Completed', 'Partial']
+                : tab === 'catalog'
+                  ? ['Published']
+                  : ['Draft', 'Pending Review', 'Returned', 'Published', 'Cancelled']
+              ).map((value) => ({
+                value,
+                label: (
+                  {
+                    Draft: '草稿',
+                    'Pending Review': '待审核',
+                    Returned: '退回',
+                    Published: '已发布',
+                    Cancelled: '已作废',
+                    Prepared: '待导入',
+                    Completed: '同步完成',
+                    Partial: '部分成功',
+                  } as Row
+                )[value],
+              })),
             ]}
           />
           <Button onClick={() => reload()}>刷新</Button>
@@ -519,6 +576,26 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
                           提交审核
                         </Button>
                       )}
+                      {record.can_edit && (
+                        <Popconfirm
+                          title="作废这条未发布映射？"
+                          description="该草稿将退出默认列表，作废记录可供查询。"
+                          okText="确认作废"
+                          cancelText="返回"
+                          okButtonProps={{ danger: true }}
+                          disabled={ui.writing || !!ui.pending}
+                          onConfirm={async () => {
+                            await act('catalog.mapping_discard', {
+                              name: record.name,
+                              expected_modified: String(record.modified || ''),
+                            });
+                          }}
+                        >
+                          <Button danger disabled={ui.writing || !!ui.pending}>
+                            作废草稿
+                          </Button>
+                        </Popconfirm>
+                      )}
                       {record.can_review && (
                         <Button
                           type="primary"
@@ -541,7 +618,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
                           专业审核
                         </Button>
                       )}
-                      <Button onClick={openTrial}>预览计费量</Button>
+                      {record.status !== 'Cancelled' && <Button onClick={openTrial}>预览计费量</Button>}
                       {record.status === 'Published' && canManage && (
                         <Button onClick={() => openEdit(record, true)}>创建下一版本</Button>
                       )}
@@ -632,6 +709,8 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           disabled={!canManage}
           onClick={() => {
             setTab('rehab');
+            setStatus('');
+            setPage(1);
             openEdit(undefined, false, 'Rehab');
           }}
         >
@@ -641,14 +720,9 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           disabled={!canManage}
           onClick={() => {
             setTab('tcm');
-            form.resetFields();
-            form.setFieldsValue({
-              category: 'TCM',
-              units_per_charge: '1',
-              valid_from: nextEffective(),
-            });
-            setEditing(undefined);
-            setMode('edit');
+            setStatus('');
+            setPage(1);
+            openEdit(undefined, false, 'TCM');
           }}
         >
           新建中医映射
@@ -684,7 +758,15 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           title="来源目录单价只读；本页维护实际量与收费单位的对应关系"
           description="同一范围不能发布冲突映射；已入账费用始终保留原版本。"
         />
-        <Form form={form} layout="vertical" onValuesChange={changed} preserve>
+        <Form
+          form={form}
+          layout="vertical"
+          onValuesChange={(values) => {
+            if ('therapy_type' in values) form.setFieldValue('catalog_record', undefined);
+            changed();
+          }}
+          preserve
+        >
           <Form.Item name="previous" hidden>
             <Input />
           </Form.Item>
@@ -698,13 +780,28 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
               />
             </Form.Item>
             <Form.Item name="therapy_type" label="原生康复项目" rules={required}>
-              <SourceSelect company={company} kind="therapy" />
+              <SourceSelect
+                company={company}
+                kind="therapy"
+                billableOnly
+                disabled={!!editing || !!previousMapping}
+              />
             </Form.Item>
             <Form.Item name="catalog_record" label="HIS收费目录版本" rules={required}>
-              <SourceSelect company={company} kind="catalog" />
+              <SourceSelect
+                company={company}
+                kind="catalog"
+                therapyType={selectedTherapy}
+                disabled={!selectedTherapy}
+              />
             </Form.Item>
             <Form.Item name="department" label="适用科室（空为全机构）">
-              <SourceSelect company={company} kind="department" allowClear disabled={!!editing} />
+              <SourceSelect
+                company={company}
+                kind="department"
+                allowClear
+                disabled={!!editing || !!previousMapping}
+              />
             </Form.Item>
             <Form.Item name="source_unit" label="实际记录量单位" rules={required}>
               <SourceSelect company={company} kind="unit" />

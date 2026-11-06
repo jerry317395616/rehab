@@ -8,6 +8,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Card, Form, Input, InputNumber, Select, Space, Switch, Tag, Tree } from 'antd';
 import { useRef, useState } from 'react';
+import { navigationHref } from '../components/navigation';
 import { useRemote } from '../patient/shared';
 import { api } from '../services/api';
 import SimultaneousTreatment from './SimultaneousTreatment';
@@ -214,7 +215,15 @@ function ProjectEditor({
   );
 }
 
-export default function ProjectManagement({ catalog, refresh }: { catalog: Catalog; refresh: number }) {
+export default function ProjectManagement({
+  catalog,
+  refresh,
+  canViewChargeMapping,
+}: {
+  catalog: Catalog;
+  refresh: number;
+  canViewChargeMapping: boolean;
+}) {
   const table = useRef<ActionType>(undefined);
   const filterForm = useRef<ProFormInstance>(undefined);
   const [category, setCategory] = useState<string>();
@@ -295,6 +304,14 @@ export default function ProjectManagement({ catalog, refresh }: { catalog: Catal
           {actions?.write && (
             <Button type="link" icon={<EditOutlined />} onClick={() => setEditor({ project: row })}>
               编辑
+            </Button>
+          )}
+          {!isOrder && row.billable && canViewChargeMapping && (
+            <Button
+              type="link"
+              href={navigationHref(`/08/03?${new URLSearchParams({ therapy_type: row.name })}`)}
+            >
+              收费项目对照
             </Button>
           )}
           {actions?.delete && !row.billable && (

@@ -8,7 +8,7 @@ from rehab.assessment_rules import digest
 from rehab.protocol_api import version
 
 ACTIONS={'catalog.import_preview','catalog.import_confirm','catalog.mapping_save','catalog.mapping_submit',
-         'catalog.mapping_review','catalog.mapping_clinical_review'}
+         'catalog.mapping_review','catalog.mapping_clinical_review','catalog.mapping_discard'}
 
 
 def checked(fn,*args):
@@ -166,7 +166,10 @@ def queue(filters,page):
     if not company:return dict(rows=[],total=0,page=page,has_more=False,connected=bool(provider()))
     tab=filters.get('tab','catalog')
     kinds=['CatalogItem'] if tab=='catalog' else ['CatalogSync'] if tab=='sync' else ['Mapping']
-    docs=internal_docs(company,kinds) if tab=='catalog' else all_docs(company,kinds)
+    therapy_type=checked(R.text,filters['therapy_type'],'康复项目') if kinds==['Mapping'] and filters.get('therapy_type') else ''
+    if therapy_type:
+        S.policy.native('Therapy Type',therapy_type)
+    docs=internal_docs(company,kinds)
     rows=[];term=str(filters.get('search') or '').casefold();latest={}
     if tab=='catalog':
         at=checked(R.time,filters.get('effective_on') or str(now_datetime()));latest={}
@@ -176,16 +179,19 @@ def queue(filters,page):
             previous=latest.get(row['code'])
             if not previous or (R.time(row['effective_from']),str(doc.creation))>(R.time(S.value(previous)['row']['effective_from']),str(previous.creation)):latest[row['code']]=doc
         if filters.get('version_scope','current')=='current':docs=list(latest.values())
-        docs=[doc for item in docs if (doc:=S.V.quietly(lambda:S.read(item.name)))]
     for doc in reversed(docs):
         body=S.value(doc)
         if tab in ('rehab','tcm') and body.get('category')!=('TCM' if tab=='tcm' else 'Rehab'):continue
+        if therapy_type and body.get('therapy_type')!=therapy_type:continue
         if filters.get('status') and doc.status!=filters['status']:continue
+        if not filters.get('status') and doc.status=='Cancelled':continue
+        if term and term not in (doc.title+' '+json.dumps(body,ensure_ascii=False)).casefold():continue
+        doc=S.V.quietly(lambda:S.read(doc.name))
+        if not doc:continue
         row=public(doc)
         if doc.kind=='CatalogItem':
             original=body['row'];at=checked(R.time,filters.get('effective_on') or str(now_datetime()))
             row['effective_status']='Scheduled' if R.time(original['effective_from'])>at else 'Superseded' if latest.get(original['code']) and latest[original['code']].name!=doc.name else 'Suspended' if original['disabled'] or original['effective_to'] and R.time(original['effective_to'])<=at else 'Effective'
-        if term and term not in (doc.title+' '+json.dumps(body,ensure_ascii=False)).casefold():continue
         rows.append(row)
     return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),connected=bool(provider()),server_now=str(now_datetime()),
         can_manage=S.policy.can('catalog',company),can_review=S.policy.can('catalog_review',company))
@@ -196,7 +202,8 @@ def detail(name):
     if doc.kind not in ('Mapping','CatalogItem','CatalogSync'):frappe.throw('收费目录记录类别无效。')
     result=dict(record=public(doc),events=S.history(doc))
     labels={'Created':'创建记录','Saved':'保存修改','MappingSubmitted':'提交独立审核','MappingReturned':'退回修改',
-        'MappingClinicalApproved':'中医专业审核通过','MappingPublished':'收费审核通过并发布','CatalogImported':'完成目录增量导入'}
+        'MappingClinicalApproved':'中医专业审核通过','MappingPublished':'收费审核通过并发布',
+        'MappingDiscarded':'作废未发布映射','CatalogImported':'完成目录增量导入'}
     for event in result['events']:event['action_label']=labels.get(event.get('action'),event.get('action_label') or event.get('action'))
     if doc.kind=='Mapping':
         cat,row=catalog(S.value(doc)['catalog_record']);result['catalog']=S.public(cat)
@@ -220,18 +227,31 @@ def references(doc):
     return dict(rows=rows,limited=False)
 
 
-def options(company,kind,search=''):
-    S.policy.require('read',company)
+def options(company,kind,search='',selected='',therapy_type='',billable_only=False):
+    S.policy.read_kind('Mapping',company)
     if kind=='catalog':
-        return [dict(**{k:v for k,v in S.value(d)['row'].items() if k!='label'},value=d.name,label=f"{S.value(d)['row']['code']} · {S.value(d)['row']['label']} · {S.value(d)['row']['source_version']}") for d in all_docs(company,['CatalogItem']) if search.casefold() in d.title.casefold()]
+        item=S.policy.native('Therapy Type',therapy_type,{'item'}).item if therapy_type else None
+        rows=[]
+        for doc in all_docs(company,['CatalogItem']):
+            row=S.value(doc)['row']
+            if therapy_type and row['native_item']!=item:continue
+            if doc.name==selected or search.casefold() in doc.title.casefold():
+                rows.append(dict(**{k:v for k,v in row.items() if k!='label'},value=doc.name,
+                    label=f"{row['code']} · {row['label']} · {row['source_version']}"))
+        return rows
     dt={'therapy':'Therapy Type','unit':'UOM','department':'Medical Department'}.get(kind)
     if not dt:frappe.throw('目录来源类型无效。')
-    rows=frappe.get_list(dt,fields=['name'],filters={'name':['like','%'+search+'%']},order_by='name',limit_page_length=51)
-    return [dict(value=r.name,label=r.name) for r in rows[:50] if S.V.quietly(lambda:S.policy.native(dt,r.name))]
+    criteria={'disabled':0,'is_billable':1} if kind=='therapy' and billable_only else {}
+    rows=frappe.get_list(dt,fields=['name'],filters={**criteria,'name':['like','%'+search+'%']},order_by='name',limit_page_length=50)
+    if selected and not any(r.name==selected for r in rows):
+        rows.extend(frappe.get_list(dt,fields=['name'],filters={**criteria,'name':selected},limit_page_length=1))
+    return [dict(value=r.name,label=r.name) for r in rows if S.V.quietly(lambda:S.policy.native(dt,r.name))]
 
 
 def preview(action,data):
-    if action=='catalog.options':return options(data['company'],data['kind'],data.get('search',''))
+    if action=='catalog.options':
+        return options(data['company'],data['kind'],data.get('search',''),data.get('selected',''),
+            data.get('therapy_type',''),data.get('billable_only') is True)
     if action=='catalog.snapshot':
         doc,row=catalog(data['name'])
         return dict(record=S.public(doc),row=row)
@@ -283,11 +303,16 @@ def command(action,data,request):
             doc=S.read(data['name'],True,'Mapping')
             if doc.author!=frappe.session.user or doc.status not in ('Draft','Returned'):S.deny('只能编辑本人草稿或退回版本。')
             if body['department']!=(doc.department or ''):frappe.throw('请创建新范围的映射，不能改绑原科室。')
+            if body['therapy_type']!=S.value(doc)['therapy_type']:frappe.throw('请为其他康复项目新建映射。')
             S.edit(doc,data.get('expected_modified'),body)
         else:
             prior=S.read(data['previous'],True,'Mapping') if data.get('previous') else None
             if prior and (S.value(prior)['therapy_type'],prior.department or '')!=(body['therapy_type'],body['department']):frappe.throw('下一版本不能改变原项目或科室范围。')
             doc=S.create('Mapping',body['therapy_type']+' 收费映射',body,company,previous=prior.name if prior else None,department=body['department'])
+    elif action=='catalog.mapping_discard':
+        doc=S.read(data['name'],True,'Mapping');scope('catalog',company,doc.department or '');version(doc,data.get('expected_modified'))
+        if doc.author!=frappe.session.user or doc.status not in ('Draft','Returned'):S.deny('只能作废本人未发布的草稿或退回版本。')
+        S.update(doc,S.value(doc),'Cancelled','MappingDiscarded')
     elif action=='catalog.mapping_submit':
         doc=S.read(data['name'],True,'Mapping');scope('catalog',company,doc.department or '');version(doc,data.get('expected_modified'))
         if doc.status not in ('Draft','Returned') or doc.author!=frappe.session.user:frappe.throw('请由原作者提交可编辑版本。')

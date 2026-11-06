@@ -1299,7 +1299,12 @@ function AdminWorkspaceContent() {
             </Card>
           )}
           {projectCatalog ? (
-            <ProjectManagement key={projectCatalog} catalog={projectCatalog} refresh={refresh} />
+            <ProjectManagement
+              key={projectCatalog}
+              catalog={projectCatalog}
+              refresh={refresh}
+              canViewChargeMapping={!!boot?.capabilities.billing_modules?.includes('03')}
+            />
           ) : teamsPage ? (
             <TeamManagement
               key={initialCompany || ''}
