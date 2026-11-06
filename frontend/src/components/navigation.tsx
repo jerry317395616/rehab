@@ -3,9 +3,11 @@ import {
   ApartmentOutlined,
   ApiOutlined,
   AuditOutlined,
+  BellOutlined,
   BookOutlined,
   BranchesOutlined,
   CalendarOutlined,
+  DashboardOutlined,
   CheckCircleOutlined,
   DollarOutlined,
   FileSearchOutlined,
@@ -20,6 +22,12 @@ import {
 } from '@ant-design/icons';
 import type { Bootstrap } from '../services/types';
 import admin from '../spec/catalog.json';
+
+export const workbenchMenus = [
+  { code: '01', name: '我的工作台', icon: <CalendarOutlined /> },
+  { code: '02', name: '科室工作台', icon: <DashboardOutlined /> },
+  { code: '03', name: '消息中心', icon: <BellOutlined /> },
+];
 
 export const patientMenus = [
   { code: '01', name: '患者列表', icon: <TeamOutlined /> },
@@ -57,6 +65,17 @@ export const billingMenus = [
   { code: '03', name: '收费目录', icon: <BookOutlined /> },
   { code: '04', name: '医保规则', icon: <SafetyCertificateOutlined /> },
 ];
+export const operationsMenus = [
+  { code: '01', name: '运营分析', icon: <AuditOutlined /> },
+  { code: '02', name: '工作量与绩效', icon: <TeamOutlined /> },
+  { code: '03', name: '报表中心', icon: <FileSearchOutlined /> },
+  { code: '04', name: '学科运营', icon: <ApartmentOutlined /> },
+];
+export const equipmentMenus = [
+  { code: '01', name: '设备台账', icon: <BookOutlined /> },
+  { code: '02', name: '设备运维', icon: <ToolOutlined /> },
+  { code: '03', name: '设备接入', icon: <ApiOutlined /> },
+];
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
   <SafetyCertificateOutlined key="SafetyCertificateOutlined" />,
@@ -68,6 +87,11 @@ const icons = [
 ];
 export function navigation(boot: Bootstrap) {
   return [
+    ...(boot.capabilities.workbench_modules?.length ? [{
+      path: '/01', name: '工作台', icon: <DashboardOutlined />,
+      routes: workbenchMenus.filter(m => boot.capabilities.workbench_modules?.includes(m.code))
+        .map(m => ({path: '/01/' + m.code, name: m.name, icon: m.icon})),
+    }] : []),
     ...(boot.capabilities.patient_modules?.length
       ? [
           {
@@ -128,6 +152,16 @@ export function navigation(boot: Bootstrap) {
           },
         ]
       : []),
+    ...[
+      { prefix: '09', name: '科室运营', icon: <AuditOutlined />, menus: operationsMenus, allowed: boot.capabilities.operations_modules },
+      { prefix: '10', name: '设备管理', icon: <ToolOutlined />, menus: equipmentMenus, allowed: boot.capabilities.equipment_modules },
+    ].filter(group => group.allowed?.length).map(group => ({
+      path: '/' + group.prefix,
+      name: group.name,
+      icon: group.icon,
+      routes: group.menus.filter(menu => group.allowed?.includes(menu.code))
+        .map(menu => ({ path: '/' + group.prefix + '/' + menu.code, name: menu.name, icon: menu.icon })),
+    })),
     ...(boot.capabilities.modules.length
       ? [
           {

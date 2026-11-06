@@ -19,10 +19,11 @@
    "type": "Link",
    "label": "我的工作台",
    "link_type": "Page",
-   "link_to": "rehab-workbench",
+   "link_to": "rehab-menu-guide",
    "icon": "layout-dashboard",
    "child": 1,
-   "is_default_module": 1
+   "is_default_module": 1,
+   "route": "v3-01-01"
   },
   {
    "type": "Link",

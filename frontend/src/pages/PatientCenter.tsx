@@ -10,7 +10,7 @@ import {
 } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
+import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BillingModule } from '../billing';
 import { ClinicalModule } from '../clinical';
@@ -18,9 +18,12 @@ import {
   billingMenus,
   clinicalMenus,
   documentMenus,
+  equipmentMenus,
   navigation,
+  operationsMenus,
   patientMenus,
   treatmentMenus,
+  workbenchMenus,
 } from '../components/navigation';
 import { DocumentModule } from '../documents';
 import { Courses } from '../patient/Courses';
@@ -33,6 +36,9 @@ import { SafeButton as Button, Clinical, useCommands } from '../patient/shared';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 import { TreatmentModule } from '../treatment';
+import { OperationsModule } from '../operations';
+import { OperationsHeading } from '../operations/shared';
+import { Workbench } from '../workbench';
 import './admin.css';
 import '../patient/patient.css';
 
@@ -44,10 +50,10 @@ const documentCenterIcons = {
   '/07/05': <SettingOutlined />,
 } as const;
 
-export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' | '07' | '08' } = {}) {
+export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | '03' | '04' | '07' | '08' | '09' | '10' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
-  const { initialState, setInitialState } = useModel('@@initialState');
+  const { initialState, setInitialState, loading: bootLoading, error: bootError } = useModel('@@initialState');
   const boot = initialState as Bootstrap;
   const { modal, message } = App.useApp();
   const [dirty, setDirtyState] = useState(false);
@@ -61,6 +67,10 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   }, []);
   const documentCenterReference = section === '07' && menu === '01';
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
+  const operations = section === '09' || section === '10';
+  const workbench = section === '01';
+  const compact = operations || workbench;
+  const [operationsHeading,setOperationsHeading] = useState('');
   const commands = useCommands(
     section === '08'
       ? 'billing_v11_api'
@@ -89,7 +99,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
     setDirtyState(value);
   }, []);
   const allowed =
-    (section === '08'
+    (workbench ? boot?.capabilities.workbench_modules : section === '09'
+      ? boot?.capabilities.operations_modules
+      : section === '10'
+        ? boot?.capabilities.equipment_modules
+        : section === '08'
       ? boot?.capabilities.billing_modules
       : section === '07'
         ? boot?.capabilities.document_modules
@@ -99,9 +113,13 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             ? boot?.capabilities.clinical_modules
             : boot?.capabilities.patient_modules) || [];
   const allRoutes = boot ? navigation(boot) : [];
-  const routes = documentCenterReference ? allRoutes.filter((group) => group.path === '/07') : allRoutes;
+  const routes = documentCenterReference || compact ? allRoutes.filter(group => group.path === '/'+section) : allRoutes;
   const title = (
-    section === '08'
+    workbench ? workbenchMenus : section === '09'
+      ? operationsMenus
+      : section === '10'
+        ? equipmentMenus
+        : section === '08'
       ? billingMenus
       : section === '07'
         ? documentMenus
@@ -112,7 +130,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             : patientMenus
   ).find((m) => m.code === menu)?.name;
   const sectionName =
-    section === '08'
+    workbench ? '工作台' : section === '09'
+      ? '科室运营'
+      : section === '10'
+        ? '设备管理'
+        : section === '08'
       ? '费用与医保'
       : section === '07'
         ? '文书与质控'
@@ -199,10 +221,24 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
     };
   }, [setDirty]);
   useEffect(() => {
-    if (!boot || denied || allowed.includes(menu)) return;
+    if (!boot || denied || allowed.includes(menu) || workbench) return;
     if (allowed.length) history.replace(`/${section}/${allowed[0]}`);
     else if (boot.capabilities.modules.length) history.replace(`/12/${boot.capabilities.modules[0]}`);
-  }, [menu, allowed, denied, boot, section]);
+  }, [menu, allowed, denied, boot, section, workbench]);
+  useEffect(() => {
+    if (!workbench) return;
+    const refresh = (event:Event) => {
+      const next=(event as CustomEvent<Bootstrap>).detail;
+      if (!next?.capabilities || next.user !== boot?.user || !next.capabilities.workbench_modules?.includes(menu)) {
+        setDenied(true);
+        setDirty(false);
+        saver.current=undefined;
+      }
+      if (next?.capabilities) void setInitialState(next);
+    };
+    window.addEventListener('rehab-workbench-authority',refresh);
+    return ()=>window.removeEventListener('rehab-workbench-authority',refresh);
+  },[boot?.user,menu,setDirty,setInitialState,workbench]);
   useEffect(() => {
     if (!dirty && !commands.writing && !commands.pending) return;
     const unblock = history.block(({ retry }) => {
@@ -261,7 +297,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
     });
     return unblock;
   }, [dirty, commands.writing, commands.pending, commands.getState, message, modal, setDirty]);
-  if (!boot) return null;
+  if (!boot) return bootError && !bootLoading ?
+    <Result status="error" title="无法读取工作区授权" extra={<Button onClick={() => window.location.reload()}>重新加载</Button>} /> :
+    <div style={{padding:24}}><Skeleton active paragraph={{rows:5}}/></div>;
   if (denied)
     return (
       <Result
@@ -271,7 +309,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         extra={
           <Button
             onClick={async () => {
-              const current = await api<Bootstrap>('billing_v11_api.bootstrap');
+              const current = await api<Bootstrap>('workbench_v15_api.bootstrap');
               await setInitialState(current);
               setDenied(false);
             }}
@@ -333,8 +371,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       }}
     >
       <div
-        className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}${documentCenterReference ? ' rehab-document-center-reference' : ''}`}
+        className={`rehab-admin rehab-clinical${section === '07' ? ' rehab-documents' : ''}${documentCenterReference ? ' rehab-document-center-reference' : ''}${compact ? ' rehab-v13' : ''}${workbench ? ' rehab-v15' : ''}`}
         data-document-sidebar={documentCenterReference ? (collapsed ? 'collapsed' : 'expanded') : undefined}
+        data-v13-sidebar={compact ? (collapsed ? 'collapsed' : 'expanded') : undefined}
       >
         <header className="app-header">
           <Button
@@ -370,7 +409,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
             </Button>
           )}
           <div className="header-spacer" />
-          {!documentCenterReference && (
+          {!compact && !documentCenterReference && (
             <PatientNotifications
               namespace={section === '08' ? 'billing_v11_notifications' : 'patient_v7_api'}
             />
@@ -399,8 +438,8 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           logo={false}
           layout="side"
           headerRender={false}
-          menuHeaderRender={documentCenterReference ? false : undefined}
-          siderWidth={documentCenterReference ? 171 : 216}
+          menuHeaderRender={documentCenterReference || compact ? false : undefined}
+          siderWidth={documentCenterReference || compact ? 171 : 216}
           collapsed={collapsed}
           onCollapse={setCollapsed}
           breakpoint="lg"
@@ -478,8 +517,8 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           }}
         >
           <PageContainer
-            pageHeaderRender={documentCenterReference ? false : undefined}
-            title={title}
+            pageHeaderRender={documentCenterReference || workbench ? false : undefined}
+            title={operations ? <Typography.Title level={3} className="v13-shell-title">{operationsHeading || title}</Typography.Title> : title}
             breadcrumb={{ items: [{ title: sectionName }, { title }] }}
             extra={
               <Space>
@@ -505,7 +544,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
               />
             )}
             <div key={`${menu}:${patient}:${encounter}:${episode}`}>
-              {section === '08' ? (
+              {workbench ? <Workbench menu={menu} boot={boot} /> : operations ? (
+                <OperationsHeading.Provider value={setOperationsHeading}>
+                  <OperationsModule section={`${section}/${menu}`} />
+                </OperationsHeading.Provider>
+              ) : section === '08' ? (
                 <BillingModule menu={menu} {...selected} />
               ) : section === '07' ? (
                 <DocumentModule

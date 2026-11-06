@@ -1,0 +1,73 @@
+{
+  "doctype": "DocType",
+  "name": "Rehab Workbench Entry",
+  "module": "Rehab",
+  "engine": "InnoDB",
+  "autoname": "prompt",
+  "allow_rename": 0,
+  "field_order": [
+    "kind",
+    "principal",
+    "company",
+    "department",
+    "source",
+    "state",
+    "payload"
+  ],
+  "fields": [
+    {
+      "fieldname": "kind",
+      "label": "Record type",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "search_index": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "principal",
+      "label": "Owner or recipient",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User",
+      "search_index": 1
+    },
+    {
+      "fieldname": "company",
+      "label": "Company",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Company",
+      "search_index": 1
+    },
+    {
+      "fieldname": "department",
+      "label": "Department",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Medical Department",
+      "search_index": 1
+    },
+    {
+      "fieldname": "source",
+      "label": "Native source",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "state",
+      "label": "Record state",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "payload",
+      "label": "Private evidence",
+      "fieldtype": "Long Text",
+      "read_only": 1,
+      "reqd": 1
+    }
+  ],
+  "permissions": []
+}

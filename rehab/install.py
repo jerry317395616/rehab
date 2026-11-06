@@ -48,6 +48,8 @@ def setup():
     document_workspace_setup()
     from rehab.billing_v11_install import install as billing_workspace_setup
     billing_workspace_setup()
+    from rehab.operations_v13_install import install as operations_workspace_setup
+    operations_workspace_setup()
     ensure_order_links()
     from rehab.execution_install import ensure_precision
     ensure_precision()
@@ -142,7 +144,8 @@ def ensure_roles():
     from rehab.patient_portal_rules import ROLE
     if not frappe.db.exists('Role',ROLE):frappe.get_doc(dict(doctype='Role',role_name=ROLE,desk_access=0)).insert(ignore_permissions=True)
     elif frappe.db.get_value('Role',ROLE,'desk_access'):frappe.throw('康复患者门户角色不得拥有Desk访问权。')
-    for role in (*REHAB_ROLES, DISPLAY_ROLE):
+    from rehab.workbench_v15_store import OPS, ASSIGN
+    for role in (*REHAB_ROLES, DISPLAY_ROLE, OPS, ASSIGN, "Rehab Workbench Summary"):
         if not frappe.db.exists("Role", role):
             frappe.get_doc(
                 {"doctype": "Role", "role_name": role, "desk_access": 1}
