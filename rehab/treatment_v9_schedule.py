@@ -298,7 +298,13 @@ def command(action, data, request):
             messages = list(getattr(frappe.local, 'message_log', []) or [])
             try:
                 if changes:
-                    from rehab.schedule_change_api import confirm
+                    from rehab.schedule_change_api import confirm, preview as change_preview
+                    # Native confirm owns transaction retry when called alone.
+                    # Check its locked impact here first so an ordinary stale row
+                    # remains a row-level failure inside this outer batch.
+                    current_impact = change_preview(**_change(row))
+                    if row.get('preview_token') != current_impact['preview_token']:
+                        frappe.throw('原预约、签到凭据、通知对象或影响范围已变化，请重新核对。', frappe.TimestampMismatchError)
                     item = confirm(**_change(row), preview_token=row.get('preview_token'), reason=reason,
                                    request_id=digest([request, index])[:64], acknowledged=data.get('acknowledged', 0),
                                    targets_confirmed=data.get('targets_confirmed', 0), notice_text=data.get('notice_text', ''))
@@ -318,7 +324,13 @@ def command(action, data, request):
                 results.append(dict(index=index, ok=True, task=task_name, result=item,
                                     notification='Queued locally' if changes else 'Not sent'))
             except (frappe.ValidationError, frappe.PermissionError) as error:
-                frappe.db.rollback(save_point=marker)
+                try:
+                    frappe.db.rollback(save_point=marker)
+                except Exception:
+                    # A native contention guard can roll back the entire request.
+                    # In that case no earlier row may be reported as saved.
+                    frappe.db.rollback()
+                    raise error
                 results.append(dict(index=index, ok=False, reason=str(error)))
             finally:
                 frappe.local.message_log = messages
