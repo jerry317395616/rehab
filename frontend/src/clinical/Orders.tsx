@@ -880,6 +880,27 @@ function OrderRow({
       ) : (
         <>
           <div className="clinical-form-grid">
+            {!!catalog?.order_items?.length && (
+              <Form.Item label="从医嘱项目带入">
+                <Select
+                  showSearch
+                  optionFilterProp="label"
+                  value={undefined}
+                  placeholder="选择医嘱项目并核对默认值"
+                  options={catalog.order_items.map((row: Row) => ({
+                    value: row.name,
+                    label: `${row.label} · ${row.code}`,
+                  }))}
+                  onChange={(name) => {
+                    const selected = catalog.order_items.find((row: Row) => row.name === name);
+                    if (!selected) return;
+                    form.setFieldValue(['items', path, 'therapy_type'], selected.therapy_type);
+                    if (selected.order_term) form.setFieldValue(['items', path, 'order_term'], selected.order_term);
+                    if (selected.sessions) form.setFieldValue(['items', path, 'sessions'], selected.sessions);
+                  }}
+                />
+              </Form.Item>
+            )}
             <Form.Item name={n('therapy_type')} label="有效治疗目录项目" rules={required}>
               <Select
                 showSearch

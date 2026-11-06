@@ -38,6 +38,7 @@ import { AdminActionFields, serializeActionExtra } from './ActionForm';
 import { nativeDefaults, objectRoute, outputScreen } from './context';
 import { AdminLookupControl, AdminPanelView } from './Panels';
 import { screensA } from './peopleAccessDictionary';
+import ProjectManagement, { type Catalog } from './ProjectManagement';
 import { screensB } from './rulesInterfacesOperations';
 import RoleManagement from './RoleManagement';
 import StaffDirectoryTable from './StaffDirectoryTable';
@@ -127,7 +128,10 @@ function values(screen: AdminScreen, kind: string, data: Row) {
 function AdminWorkspaceContent() {
   const { menu: routeMenu = '01' } = useParams<{ menu: string }>();
   const teamsPage = routeMenu === '08';
-  const menu = teamsPage ? '01' : routeMenu;
+  const projectCatalog: Catalog | undefined =
+    routeMenu === '09' ? 'order' : routeMenu === '10' ? 'therapy' : undefined;
+  const standalonePage = teamsPage || !!projectCatalog;
+  const menu = teamsPage ? '01' : projectCatalog ? '03' : routeMenu;
   const location = useLocation();
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const baseScreen =
@@ -180,10 +184,10 @@ function AdminWorkspaceContent() {
     screen.views.find((v) => v.key === query.get('tab')) || screen.views[0] || fallbackView;
   const listTab = screen.listTabs?.find((t) => t.key === query.get('list')) || screen.listTabs?.[0];
   const showRoleTab = !!boot?.capabilities.role_management && screen.id === '12-02-01';
-  const roleMaintenance = showRoleTab && (
-    query.get('list') === 'maintenance' ||
-    !['list', 'view', 'record', 'native', 'source'].some((key) => query.has(key))
-  );
+  const roleMaintenance =
+    showRoleTab &&
+    (query.get('list') === 'maintenance' ||
+      !['list', 'view', 'record', 'native', 'source'].some((key) => query.has(key)));
   const objectKey = `${menu}:${query.get('record') || ''}:${query.get('native') || ''}:${query.get('source') || listTab?.source || screen.source || ''}:${query.get('workflow') || ''}:${listTab?.key || ''}:${!query.get('record') && !query.get('native') ? screen.id : ''}`;
   const currentContext = context.objectKey === objectKey ? context : { datasets: {} };
   const record = currentContext.record;
@@ -204,7 +208,11 @@ function AdminWorkspaceContent() {
     reviewComment = Form.useWatch('review_comment', form);
   const allowed = teamsPage
     ? (boot?.capabilities.team_management ?? boot?.capabilities.modules.includes('01'))
-    : boot?.capabilities.modules.includes(menu);
+    : projectCatalog === 'order'
+      ? boot?.capabilities.order_item_management
+      : projectCatalog === 'therapy'
+        ? boot?.capabilities.therapy_item_management
+        : boot?.capabilities.modules.includes(menu);
   const canReadAudit =
     boot?.user === 'Administrator' ||
     boot?.roles.some((role) =>
@@ -232,7 +240,13 @@ function AdminWorkspaceContent() {
       typeof field === 'string' ? field : field.key,
     ),
   );
-  const stateName = teamsPage ? '治疗组管理' : catalog.find((m) => m.module === menu)?.title || '系统管理';
+  const stateName = teamsPage
+    ? '治疗组管理'
+    : projectCatalog === 'order'
+      ? '医嘱项目管理'
+      : projectCatalog === 'therapy'
+        ? '治疗项目管理'
+        : catalog.find((m) => m.module === menu)?.title || '系统管理';
 
   useEffect(() => {
     if (boot?.user) setPending(recoveredRequest(boot.user));
@@ -304,7 +318,7 @@ function AdminWorkspaceContent() {
   const formContext = useRef({ screen, kind: screen.kind });
   formContext.current = { screen, kind: screen.kind };
   useEffect(() => {
-    if (teamsPage || roleMaintenance) {
+    if (standalonePage || roleMaintenance) {
       requestSequence.current++;
       loadedContext.current = '';
       loadedObject.current = '';
@@ -364,7 +378,17 @@ function AdminWorkspaceContent() {
     return () => {
       if (seq === requestSequence.current) requestSequence.current++;
     };
-  }, [requestPayload, objectKey, refresh, allowed, denied, form, decisionForm, teamsPage, roleMaintenance]);
+  }, [
+    requestPayload,
+    objectKey,
+    refresh,
+    allowed,
+    denied,
+    form,
+    decisionForm,
+    standalonePage,
+    roleMaintenance,
+  ]);
   useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
       if (live.current.dirty || live.current.writing || live.current.pending) e.preventDefault();
@@ -1089,7 +1113,7 @@ function AdminWorkspaceContent() {
       <Result
         status="403"
         title="当前岗位未获此管理功能授权"
-        extra={<Button href="/desk">返回医院桌面</Button>}
+        extra={<Button href="/rehab">返回康复系统</Button>}
       />
     );
   return (
@@ -1149,33 +1173,37 @@ function AdminWorkspaceContent() {
         }}
       >
         <PageContainer
-          title={teamsPage ? stateName : screen.title}
+          title={standalonePage ? stateName : screen.title}
           breadcrumbRender={() => (
             <Breadcrumb
               items={[
                 { title: <HomeOutlined /> },
                 { title: '系统管理' },
                 {
-                  title: teamsPage ? stateName : (
+                  title: standalonePage ? (
+                    stateName
+                  ) : (
                     <Button type="link" onClick={() => navigate(`12-${menu}-01`)}>
                       {stateName}
                     </Button>
                   ),
                 },
-                ...(teamsPage || screen.id.endsWith('-01') ? [] : [{ title: screen.title }]),
+                ...(standalonePage || screen.id.endsWith('-01') ? [] : [{ title: screen.title }]),
               ]}
             />
           )}
           content={
             <Space>
               <Badge color="#2785e6" />
-              {teamsPage ? '当前岗位授权范围' : record?.title ||
-                native?.practitioner_name ||
-                native?.name ||
-                filters.company ||
-                '当前岗位授权范围'}
-              {!teamsPage && record && <Tag>{statusNames[record.status] || record.status}</Tag>}
-              {!teamsPage && record?.runtime_status && (
+              {standalonePage
+                ? '当前岗位授权范围'
+                : record?.title ||
+                  native?.practitioner_name ||
+                  native?.name ||
+                  filters.company ||
+                  '当前岗位授权范围'}
+              {!standalonePage && record && <Tag>{statusNames[record.status] || record.status}</Tag>}
+              {!standalonePage && record?.runtime_status && (
                 <Tag color="blue">{statusNames[record.runtime_status] || record.runtime_status}</Tag>
               )}
             </Space>
@@ -1270,7 +1298,9 @@ function AdminWorkspaceContent() {
               </Space>
             </Card>
           )}
-          {teamsPage ? (
+          {projectCatalog ? (
+            <ProjectManagement key={projectCatalog} catalog={projectCatalog} refresh={refresh} />
+          ) : teamsPage ? (
             <TeamManagement
               key={initialCompany || ''}
               initialCompany={initialCompany}
@@ -1279,120 +1309,119 @@ function AdminWorkspaceContent() {
             />
           ) : screen.layout === 'list' || chooseObject ? (
             <>
-              {!staffDirectory && !roleMaintenance && <Card className="filter-card">
-                <GridRow gutter={16}>
-                  <Col flex="auto">
-                    <Form.Item label={screen.filterLabels?.[0] || '名称 / 编号'}>
-                      <Input
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        onPressEnter={() => {
-                          setFilters((f) => ({ ...f, search }));
-                          setPage(1);
-                        }}
-                        placeholder="输入名称或编号"
-                        allowClear
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col flex="220px">
-                    <Form.Item label="院区 / 机构">
-                      <AdminLookupControl
-                        id="admin-list-company"
-                        field={{ key: 'company', label: '院区 / 机构', type: 'select' }}
-                        module={menu}
-                        options={options}
-                        disabled={loading || writing}
-                        value={filters.company}
-                        onChange={(company) => {
-                          setFilters((f) => ({ ...f, company, department: undefined }));
-                          setPage(1);
-                        }}
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col flex="180px">
-                    <Form.Item label={screen.filterLabels?.[1] || '状态'}>
-                      <Select
-                        allowClear
-                        value={filters.status}
-                        options={Object.entries(statusNames).map(([value, label]) => ({ value, label }))}
-                        onChange={(status) => {
-                          setFilters((f) => ({ ...f, status }));
-                          setPage(1);
-                        }}
-                      />
-                    </Form.Item>
-                  </Col>
-                  {menu === '06' && (
-                    <>
-                      <Col flex="220px">
-                        <Form.Item label="实际操作者">
-                          <Select
-                            allowClear
-                            showSearch
-                            optionFilterProp="label"
-                            options={options.users || []}
-                            value={filters.actor}
-                            onChange={(actor) => {
-                              setFilters((f) => ({ ...f, actor }));
-                              setPage(1);
-                            }}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col flex="390px">
-                        <Form.Item label="事件发生时间">
-                          <DatePicker.RangePicker
-                            showTime
-                            value={
-                              filters.starts_on && filters.ends_on
-                                ? [dayjs(filters.starts_on), dayjs(filters.ends_on)]
-                                : null
-                            }
-                            onChange={(range) => {
-                              setFilters((f) => ({
-                                ...f,
-                                starts_on: range?.[0]?.format('YYYY-MM-DD HH:mm:ss'),
-                                ends_on: range?.[1]?.format('YYYY-MM-DD HH:mm:ss'),
-                              }));
-                              setPage(1);
-                            }}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </>
-                  )}
-                  <Col>
-                    <Space>
-                      <Button
-                        type="primary"
-                        onClick={() => {
-                          setFilters((f) => ({ ...f, search }));
-                          setPage(1);
-                        }}
-                      >
-                        查询
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          setSearch('');
-                          setFilters({});
-                          setPage(1);
-                        }}
-                      >
-                        重置
-                      </Button>
-                    </Space>
-                  </Col>
-                </GridRow>
-              </Card>}
+              {!staffDirectory && !roleMaintenance && (
+                <Card className="filter-card">
+                  <GridRow gutter={16}>
+                    <Col flex="auto">
+                      <Form.Item label={screen.filterLabels?.[0] || '名称 / 编号'}>
+                        <Input
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                          onPressEnter={() => {
+                            setFilters((f) => ({ ...f, search }));
+                            setPage(1);
+                          }}
+                          placeholder="输入名称或编号"
+                          allowClear
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col flex="220px">
+                      <Form.Item label="院区 / 机构">
+                        <AdminLookupControl
+                          id="admin-list-company"
+                          field={{ key: 'company', label: '院区 / 机构', type: 'select' }}
+                          module={menu}
+                          options={options}
+                          disabled={loading || writing}
+                          value={filters.company}
+                          onChange={(company) => {
+                            setFilters((f) => ({ ...f, company, department: undefined }));
+                            setPage(1);
+                          }}
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col flex="180px">
+                      <Form.Item label={screen.filterLabels?.[1] || '状态'}>
+                        <Select
+                          allowClear
+                          value={filters.status}
+                          options={Object.entries(statusNames).map(([value, label]) => ({ value, label }))}
+                          onChange={(status) => {
+                            setFilters((f) => ({ ...f, status }));
+                            setPage(1);
+                          }}
+                        />
+                      </Form.Item>
+                    </Col>
+                    {menu === '06' && (
+                      <>
+                        <Col flex="220px">
+                          <Form.Item label="实际操作者">
+                            <Select
+                              allowClear
+                              showSearch
+                              optionFilterProp="label"
+                              options={options.users || []}
+                              value={filters.actor}
+                              onChange={(actor) => {
+                                setFilters((f) => ({ ...f, actor }));
+                                setPage(1);
+                              }}
+                            />
+                          </Form.Item>
+                        </Col>
+                        <Col flex="390px">
+                          <Form.Item label="事件发生时间">
+                            <DatePicker.RangePicker
+                              showTime
+                              value={
+                                filters.starts_on && filters.ends_on
+                                  ? [dayjs(filters.starts_on), dayjs(filters.ends_on)]
+                                  : null
+                              }
+                              onChange={(range) => {
+                                setFilters((f) => ({
+                                  ...f,
+                                  starts_on: range?.[0]?.format('YYYY-MM-DD HH:mm:ss'),
+                                  ends_on: range?.[1]?.format('YYYY-MM-DD HH:mm:ss'),
+                                }));
+                                setPage(1);
+                              }}
+                            />
+                          </Form.Item>
+                        </Col>
+                      </>
+                    )}
+                    <Col>
+                      <Space>
+                        <Button
+                          type="primary"
+                          onClick={() => {
+                            setFilters((f) => ({ ...f, search }));
+                            setPage(1);
+                          }}
+                        >
+                          查询
+                        </Button>
+                        <Button
+                          onClick={() => {
+                            setSearch('');
+                            setFilters({});
+                            setPage(1);
+                          }}
+                        >
+                          重置
+                        </Button>
+                      </Space>
+                    </Col>
+                  </GridRow>
+                </Card>
+              )}
               <div className={screen.tree ? 'admin11-tree-layout' : ''}>
                 {screen.tree && (
-                  <Card
-                    title={screen.tree === 'organization' ? '科室' : '字典分类'}
-                    className="admin11-tree"
-                  >
+                  <Card title={screen.tree === 'organization' ? '科室' : '字典分类'} className="admin11-tree">
                     {screen.tree === 'organization' ? (
                       <DepartmentTree
                         selected={filters.department}
@@ -1401,31 +1430,42 @@ function AdminWorkspaceContent() {
                           setPage(1);
                         }}
                       />
-                    ) : <Tree
-                      blockNode
-                      defaultExpandAll
-                      treeData={[
-                              {
-                                title: '业务主数据',
-                                key: 'all',
-                                children: [
-                                  { title: '治疗项目', key: 'therapy_types' },
-                                  { title: '经络与穴位', key: 'acupoints' },
-                                  { title: '设备与场地', key: 'resources' },
-                                  { title: '医疗科室', key: 'departments' },
-                                ],
-                              },
-                            ]}
-                      onSelect={(keys) => {
-                        const key = String(keys[0] || '');
-                        const q = new URLSearchParams(location.search);
-                        q.set('source', key === 'all' ? 'therapy_types' : key);
-                        history.replace({ pathname: location.pathname, search: `?${q}` });
-                      }}
-                    />}
+                    ) : (
+                      <Tree
+                        blockNode
+                        defaultExpandAll
+                        treeData={[
+                          {
+                            title: '业务主数据',
+                            key: 'all',
+                            children: [
+                              { title: '治疗项目', key: 'therapy_types' },
+                              { title: '经络与穴位', key: 'acupoints' },
+                              { title: '设备与场地', key: 'resources' },
+                              { title: '医疗科室', key: 'departments' },
+                            ],
+                          },
+                        ]}
+                        onSelect={(keys) => {
+                          const key = String(keys[0] || '');
+                          const q = new URLSearchParams(location.search);
+                          q.set('source', key === 'all' ? 'therapy_types' : key);
+                          history.replace({ pathname: location.pathname, search: `?${q}` });
+                        }}
+                      />
+                    )}
                   </Card>
                 )}
-                <Card title={staffDirectory || roleMaintenance ? undefined : chooseObject ? '选择本次办理对象' : view.main.title} className="admin11-list">
+                <Card
+                  title={
+                    staffDirectory || roleMaintenance
+                      ? undefined
+                      : chooseObject
+                        ? '选择本次办理对象'
+                        : view.main.title
+                  }
+                  className="admin11-list"
+                >
                   {screen.listTabs && (
                     <Tabs
                       activeKey={roleMaintenance ? 'maintenance' : listTab?.key}
@@ -1445,9 +1485,11 @@ function AdminWorkspaceContent() {
                       }}
                     />
                   )}
-                  {!roleMaintenance && currentContext.notice && <Alert type="info" title={currentContext.notice} />}
+                  {!roleMaintenance && currentContext.notice && (
+                    <Alert type="info" title={currentContext.notice} />
+                  )}
                   {roleMaintenance ? (
-                    <RoleManagement />
+                    <RoleManagement refresh={refresh} />
                   ) : staffDirectory ? (
                     <StaffDirectoryTable
                       rows={currentContext.listing?.rows || []}
@@ -1499,29 +1541,31 @@ function AdminWorkspaceContent() {
                       onSelectRow={selectRow}
                     />
                   )}
-                  {!staffDirectory && !roleMaintenance && <div className="admin11-list-controls">
-                    <span>
-                      {currentContext.listing?.total || 0} 条 · 第 {page} 页
-                    </span>
-                    <Space>
-                      <Button disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
-                        上一页
-                      </Button>
-                      <Button
-                        disabled={page * 20 >= (currentContext.listing?.total || 0) || loading}
-                        onClick={() => setPage((p) => p + 1)}
-                      >
-                        下一页
-                      </Button>
-                      <Button
-                        type="primary"
-                        disabled={!selected || loading}
-                        onClick={() => selected && openRow(selected)}
-                      >
-                        打开所选记录
-                      </Button>
-                    </Space>
-                  </div>}
+                  {!staffDirectory && !roleMaintenance && (
+                    <div className="admin11-list-controls">
+                      <span>
+                        {currentContext.listing?.total || 0} 条 · 第 {page} 页
+                      </span>
+                      <Space>
+                        <Button disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
+                          上一页
+                        </Button>
+                        <Button
+                          disabled={page * 20 >= (currentContext.listing?.total || 0) || loading}
+                          onClick={() => setPage((p) => p + 1)}
+                        >
+                          下一页
+                        </Button>
+                        <Button
+                          type="primary"
+                          disabled={!selected || loading}
+                          onClick={() => selected && openRow(selected)}
+                        >
+                          打开所选记录
+                        </Button>
+                      </Space>
+                    </div>
+                  )}
                 </Card>
               </div>
             </>
@@ -1832,38 +1876,40 @@ function AdminWorkspaceContent() {
               )}
             </>
           )}
-          {!teamsPage && !roleMaintenance && <div className="admin11-footer" style={{ left: collapsed ? 80 : 216 }}>
-            <Typography.Text type="secondary">
-              {record
-                ? `当前版本 ${record.revision}`
-                : native
-                  ? `当前来源 ${native.name}`
-                  : '请选择当前业务对象'}
-              {dirty ? ' · 有未保存内容' : ''}
-            </Typography.Text>
-            <Space wrap>
-              {screen.actions.map((action) => (
-                <Button
-                  key={`${action.action}-${action.label}`}
-                  type={action.primary ? 'primary' : 'default'}
-                  danger={action.danger}
-                  title={
-                    record?.kind === 'remote_session' &&
-                    action.action === 'navigate' &&
-                    action.to === '12-06-02' &&
-                    !canReadAudit
-                      ? '此入口需要获准的安全审计岗位权限'
-                      : undefined
-                  }
-                  disabled={actionDisabled(action)}
-                  loading={writing}
-                  onClick={() => act(action).catch((e) => setError(e.message || '请核对必填内容。'))}
-                >
-                  {action.label}
-                </Button>
-              ))}
-            </Space>
-          </div>}
+          {!standalonePage && !roleMaintenance && (
+            <div className="admin11-footer" style={{ left: collapsed ? 80 : 216 }}>
+              <Typography.Text type="secondary">
+                {record
+                  ? `当前版本 ${record.revision}`
+                  : native
+                    ? `当前来源 ${native.name}`
+                    : '请选择当前业务对象'}
+                {dirty ? ' · 有未保存内容' : ''}
+              </Typography.Text>
+              <Space wrap>
+                {screen.actions.map((action) => (
+                  <Button
+                    key={`${action.action}-${action.label}`}
+                    type={action.primary ? 'primary' : 'default'}
+                    danger={action.danger}
+                    title={
+                      record?.kind === 'remote_session' &&
+                      action.action === 'navigate' &&
+                      action.to === '12-06-02' &&
+                      !canReadAudit
+                        ? '此入口需要获准的安全审计岗位权限'
+                        : undefined
+                    }
+                    disabled={actionDisabled(action)}
+                    loading={writing}
+                    onClick={() => act(action).catch((e) => setError(e.message || '请核对必填内容。'))}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </Space>
+            </div>
+          )}
         </PageContainer>
       </ProLayout>
       <Modal

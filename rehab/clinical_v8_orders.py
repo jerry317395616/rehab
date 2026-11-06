@@ -160,7 +160,9 @@ def preview(action,data):
             if names:executions.append(dict(task=row['name'],executions=names))
         return dict(order=value,affected=affected,in_progress=S.plain(executions),token=digest([value['name'],value['modified'],data['effective_at'],affected,S.plain(executions)]),notice='执行中任务须先完成安全交接；停止不会改写已完成执行或费用。')
     if action=='catalog':
-        return dict(projects=S.V.options_for('Therapy Type',['therapy_type','disabled'],{'disabled':0}),teams=S.V.options()['teams'])
+        from rehab.admin_project_api import enabled_templates
+        projects=S.V.options_for('Therapy Type',['therapy_type','disabled'],{'disabled':0})
+        return dict(projects=projects,order_items=enabled_templates({row['name'] for row in projects}),teams=S.V.options()['teams'])
     frappe.throw('医嘱预览操作无效。')
 
 

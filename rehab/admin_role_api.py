@@ -7,7 +7,7 @@ import frappe
 from frappe.utils import cint
 
 from rehab import admin_api as admin
-from rehab.admin_policy import COMMAND, RECORD, canonical, digest, identifier
+from rehab.admin_policy import COMMAND, RECORD, TECH_ROLES, canonical, digest, identifier
 from rehab.patient_v7_api import live_roles
 from rehab.protocol_api import actor_lock
 
@@ -20,7 +20,8 @@ MENUS = {
     "04": ("治疗排程", "签到候诊", "治疗工作站", "交接与异常", "护理工作站", "执行记录"),
     "07": ("文书中心", "签署与归档", "质控工作台", "问题整改", "指标与规则"),
     "08": ("计费工作台", "对账与退费", "收费目录", "医保规则"),
-    "12": ("组织与人员", "角色与权限", "基础字典", "流程与排程规则", "接口与数据", "安全与审计", "运行维护", "治疗组管理"),
+    "12": ("组织与人员", "角色与权限", "基础字典", "流程与排程规则", "接口与数据", "安全与审计", "运行维护",
+           "治疗组管理", "医嘱项目管理", "治疗项目管理"),
 }
 GROUPS = {"02": "患者中心", "03": "诊疗与评估", "04": "治疗管理", "07": "文书与质控", "08": "费用与医保", "12": "系统管理"}
 MENU_PATHS = {f"/{group}/{idx:02}" for group, titles in MENUS.items() for idx in range(1, len(titles) + 1)}
@@ -64,6 +65,10 @@ def apply_visibility(boot):
     caps = boot["capabilities"]
     caps["role_management"] = can_manage()
     caps["team_management"] = "01" in caps.get("modules", [])
+    caps["order_item_management"] = "03" in caps.get("modules", []) and (
+        boot["user"] == "Administrator" or bool(TECH_ROLES.intersection(boot["roles"]))
+    )
+    caps["therapy_item_management"] = caps["order_item_management"]
     if boot["user"] == "Administrator":
         return boot
     roles = sorted(live_roles() - SYSTEM_ROLES)
@@ -79,6 +84,8 @@ def apply_visibility(boot):
         return boot
     visible = {path for policy in policies for path in policy.get("menus", []) if path in MENU_PATHS}
     caps["team_management"] = caps["team_management"] and "/12/08" in visible
+    caps["order_item_management"] = caps["order_item_management"] and "/12/09" in visible
+    caps["therapy_item_management"] = caps["therapy_item_management"] and "/12/10" in visible
     for group, capability in CAPABILITIES.items():
         caps[capability] = [code for code in caps.get(capability, []) if f"/{group}/{code}" in visible]
     return boot

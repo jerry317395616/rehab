@@ -68,7 +68,7 @@ const icons = [
 ];
 export function navigation(boot: Bootstrap) {
   const teamManagement = boot.capabilities.team_management ?? boot.capabilities.modules.includes('01');
-  const teamRoute = { path: '/12/08', name: '治疗组管理', icon: <TeamOutlined /> };
+  const teamRoute = { path: '/12/08', name: '治疗组管理', icon: <TeamOutlined />, code: '08' };
   const adminRoutes = admin
     .map((m, index) => ({ path: `/12/${m.module}`, name: m.title, icon: icons[index], code: m.module }))
     .filter((m) => boot.capabilities.modules.includes(m.code));
@@ -77,6 +77,10 @@ export function navigation(boot: Bootstrap) {
       ? [adminRoutes[0], teamRoute, ...adminRoutes.slice(1)]
       : [teamRoute, ...adminRoutes]
     : adminRoutes;
+  if (boot.capabilities.order_item_management)
+    adminChildren.push({ path: '/12/09', name: '医嘱项目管理', icon: <FileSearchOutlined />, code: '09' });
+  if (boot.capabilities.therapy_item_management)
+    adminChildren.push({ path: '/12/10', name: '治疗项目管理', icon: <MedicineBoxOutlined />, code: '10' });
   return [
     ...(boot.capabilities.patient_modules?.length
       ? [

@@ -286,7 +286,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
       <Result
         status={title ? '403' : '404'}
         title={title ? `当前岗位未获${sectionName}授权` : '功能不存在'}
-        extra={<Button href="/desk">返回医院桌面</Button>}
+        extra={<Button href="/rehab">返回康复系统</Button>}
       />
     );
   const q = new URLSearchParams(location.search);

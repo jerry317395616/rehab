@@ -201,7 +201,7 @@ function BatchAssignment({
   );
 }
 
-export default function RoleManagement() {
+export default function RoleManagement({ refresh }: { refresh: number }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<{ role?: Role }>();
@@ -209,7 +209,7 @@ export default function RoleManagement() {
   const { message, modal } = App.useApp();
   const roles = useRemote(
     () => roleAPI<{ rows: Role[]; total: number }>('list_roles', { search, page }),
-    [search, page],
+    [search, page, refresh],
   );
   const columns: ProColumns<Role>[] = [
     { title: '角色名称', dataIndex: 'label' },

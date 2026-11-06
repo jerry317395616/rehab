@@ -213,3 +213,18 @@
     gap: 8px;
   }
 }
+.admin11-project-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 20px;
+}
+.admin11-therapy-project-main { min-width: 0; }
+.admin11-therapy-filter { margin-bottom: 12px; }
+.admin11-therapy-filter .ant-form { row-gap: 10px; }
+.admin11-combinations { display: flex; width: 100%; }
+@media (max-width: 720px) {
+  .admin11-project-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .admin11-project-fields { grid-template-columns: minmax(0, 1fr); }
+}

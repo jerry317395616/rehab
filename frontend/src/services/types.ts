@@ -13,6 +13,8 @@ export type Bootstrap = {
     modules: string[];
     team_management?: boolean;
     role_management?: boolean;
+    order_item_management?: boolean;
+    therapy_item_management?: boolean;
     create_kinds: string[];
     patient_modules?: string[];
     clinical_modules?: string[];
