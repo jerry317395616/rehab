@@ -1,5 +1,5 @@
 import { Alert, App, Button, Empty, Input, Progress, Select, Space, Tabs, Tag } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Row } from '../services/types';
 import { Cards,Facts,Frame,Grid,Load,Panel,State,V,WriteFeedback,clock,opt,patient,searchMatch,shortDate,useNav,useRead,useWrite,val,visit } from './shared';
 
@@ -34,6 +34,33 @@ function Trend({data,field,title}:{data:Row[];field:'treatment'|'assessment';tit
   </Panel>;
 }
 
+function ResourceTimeline({rows,open}:{rows:Row[];open:(r:Row)=>void}) {
+  if(!rows.length)return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无排程"/>;
+  const minutes=(value:string)=>Number(value.slice(11,13))*60+Number(value.slice(14,16));
+  const start=Math.min(8,Math.floor(Math.min(...rows.map(r=>minutes(r.at)))/60));
+  const end=Math.max(13,Math.min(24,Math.ceil(Math.max(...rows.map(r=>minutes(r.due)))/60)));
+  const hours=Array.from({length:Math.max(end-start+1,2)},(_,i)=>start+i);
+  const span=Math.max(60,(end-start)*60);
+  const staff=Array.from(new Map(rows.map(r=>[r.actor||'',r.actor_name||'待分配'])).entries());
+  return <div className="v15-resource-scroll"><div className="v15-resource-timeline" style={{minWidth:Math.max(hours.length*90,650)}}>
+    <div className="v15-resource-row"><span>责任人</span><div className="v15-resource-hours">
+      {hours.map(h=><span key={h} style={{left:(h-start)*60/span*100+'%'}}>{String(h).padStart(2,'0')}:00</span>)}
+    </div></div>
+    {staff.map(([actor,label])=><div key={actor} className="v15-resource-row"><strong>{label}</strong>
+      <div className="v15-resource-lane" style={{backgroundSize:100/(hours.length-1)+'% 100%'}}>
+        {rows.filter(r=>(r.actor||'')===actor).map(r=>{
+          const left=(minutes(r.at)-start*60)/span*100;
+          const width=(minutes(r.due)-minutes(r.at))/span*100;
+          return <button key={r.name} className={r.issue?'is-impact':''} style={{left:left+'%',width:Math.max(width,4)+'%'}}
+            title={clock(r.at)+'–'+clock(r.due)+' '+r.label+' '+r.location+(r.issue?' 待改约':'')} onClick={()=>open(r)}>
+            <b>{r.label}</b><small>{clock(r.at)}–{clock(r.due)} {r.issue?'待改约':''}</small>
+          </button>;
+        })}
+      </div>
+    </div>)}
+  </div></div>;
+}
+
 export function Department({user,options}:{user:string;options:Row}) {
   const nav=useNav('02');
   const {message}=App.useApp();
@@ -42,8 +69,14 @@ export function Department({user,options}:{user:string;options:Row}) {
   const dept=nav.q.get('department')||options.departments?.[0]||'';
   const day=nav.q.get('day')||now;
   const at=nav.q.get('cutoff')||'';
+  const snapshot=nav.q.get('snapshot')||'';
   const canQuery=!!(company&&dept);
-  const data=useRead(()=>V('department',{company,department:dept,day,cutoff:at}),[company,dept,day],canQuery);
+  const force=useRef(false);
+  const data=useRead(()=>{
+    const fresh=force.current;
+    force.current=false;
+    return V('department',{company,department:dept,day,cutoff:fresh?'':at,snapshot:fresh?'':snapshot});
+  },[company,dept,day],canQuery);
   const s=data.data;
   const t=s?.totals||{};
   const [report,setReport]=useState<Row>();
@@ -56,13 +89,14 @@ export function Department({user,options}:{user:string;options:Row}) {
   const tab=nav.q.get('tab')||'all';
   useEffect(()=>setKeyword(search),[search]);
   useEffect(()=>{
-    if(s?.cutoff&&s.cutoff!==at)nav.set({cutoff:s.cutoff},true);
+    if(s?.cutoff&&(s.cutoff!==at||s.snapshot!==snapshot))nav.set({cutoff:s.cutoff,snapshot:s.snapshot},true);
   },[s?.cutoff]);
   useEffect(()=>setReport(undefined),[company,dept,day,s?.cutoff]);
   const refresh=()=>{
     // A new read is explicitly anchored to the current server clock.
-    nav.set({cutoff:''},true);
-    window.setTimeout(data.reload,0);
+    force.current=true;
+    nav.set({cutoff:'',snapshot:''},true);
+    data.reload();
   };
   const writer=useWrite(user,refresh);
   const done=(r:Row)=>{setReport(r);message.success('报表已生成，请下载。');};
@@ -83,9 +117,9 @@ export function Department({user,options}:{user:string;options:Row}) {
   const openTask=(r:Row)=>r.issue?openSchedule(r):nav.target(r);
   const top=<div className="v15-toolbar">
     {['tasks','patients'].includes(view)&&<Input.Search allowClear aria-label="筛选明细" placeholder="患者姓名 / 患者号 / 业务编号" value={keyword} onChange={e=>setKeyword(e.target.value)} onSearch={v=>nav.set({search:v,item:''})}/>}
-    <Select aria-label="院区" value={company||undefined} options={opt(options.companies)} placeholder="请选择院区" onChange={v=>nav.set({company:v,cutoff:'',item:'',person:''})}/>
-    <Select aria-label="科室" value={dept||undefined} options={opt(options.departments)} placeholder="请选择科室" onChange={v=>nav.set({department:v,cutoff:'',item:'',person:''})}/>
-    <Input aria-label="统计日期" type="date" max={now} value={day} onChange={e=>e.target.value&&nav.set({day:e.target.value,cutoff:'',item:'',person:''})}/>
+    <Select aria-label="院区" value={company||undefined} options={opt(options.companies)} placeholder="请选择院区" onChange={v=>nav.set({company:v,cutoff:'',snapshot:'',item:'',person:''})}/>
+    <Select aria-label="科室" value={dept||undefined} options={opt(options.departments)} placeholder="请选择科室" onChange={v=>nav.set({department:v,cutoff:'',snapshot:'',item:'',person:''})}/>
+    <Input aria-label="统计日期" type="date" max={now} value={day} onChange={e=>e.target.value&&nav.set({day:e.target.value,cutoff:'',snapshot:'',item:'',person:''})}/>
     {view==='tasks'&&<Select allowClear aria-label="责任人" value={person||undefined} placeholder="全部责任人" options={persons} onChange={v=>nav.set({person:v,item:''})}/>}
     <Button onClick={refresh}>刷新</Button>
     {s?.cutoff&&<small>数据截至 {shortDate(s.cutoff)}　刷新于 {s.refreshed.slice(11,19)}　{options.timezone}</small>}
@@ -156,10 +190,9 @@ export function Department({user,options}:{user:string;options:Row}) {
         </>}
         {detail&&view==='resources'&&<>
           <Alert type={s.issues?.length?'warning':'info'} showIcon title={s.issues?.length?'设备停机后不新增预约，未开始任务须核验替代人员、设备和场地。':'当前时间范围暂无已识别的停机预约。'}/>
-          <Panel title="人员与资源排程"><div className="v15-resource-list">
-            {(s.treatments||[]).slice().sort((a:Row,b:Row)=>a.at.localeCompare(b.at)).slice(0,25).map((r:Row)=>
-              <Button key={r.name} type={r.issue?'default':'text'} onClick={()=>openSchedule(r)}>{clock(r.at)}–{clock(r.due)}　{r.actor_name}　{r.label}　{r.location}{r.issue?' · 待改约':''}</Button>)}
-            {!s.treatments?.length&&<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无排程"/>}</div></Panel>
+          <Panel title="人员与资源排程" extra={<Space><Tag color="blue">已安排</Tag><Tag color="gold">待改约</Tag></Space>}>
+            <ResourceTimeline rows={s.treatments||[]} open={openSchedule}/>
+          </Panel>
           <div className="v15-split"><Panel title="停机影响预约"><Grid rows={s.issues} chosen={selected?.name} choose={rowSelect} columns={[
             ['时间段','at',r=>clock(r.at)+'–'+clock(r.due)],['原任务','name'],['患者','patient',patient],['责任人','actor_name'],
             ['处理','open',r=><Button type="link" onClick={()=>openSchedule(r)}>处理排程</Button>],
@@ -196,7 +229,7 @@ export function Department({user,options}:{user:string;options:Row}) {
             ['治疗完成','有效结束流水去重，费用冲正不改写临床事实'],['评估完成','原评估业务提交'],['历史对比','未完结当日不与完整历史日直接比较'],
           ]}/></Panel></>}
         {s.can_export&&<Space wrap><Button loading={writer.busy} disabled={!!writer.pending}
-          onClick={()=>writer.perform('report',{company,department:dept,day,cutoff:s.cutoff},done)}>生成汇总报表</Button>
+          onClick={()=>writer.perform('report',{company,department:dept,day,cutoff:s.cutoff,snapshot:s.snapshot},done)}>生成汇总报表</Button>
           {report&&<Button href={'/api/method/rehab.workbench_v15_api.download?name='+encodeURIComponent(report.name)}>下载已生成报表</Button>}</Space>}
       </>}
     </Load>}

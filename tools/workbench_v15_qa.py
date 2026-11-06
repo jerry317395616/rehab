@@ -77,6 +77,20 @@ def prepare():
         inpatient=None
     if inpatient:
         encounter=None
+    if not inpatient and not encounter:
+        active=frappe.db.sql('''select i.name,p.name as patient from `tabInpatient Record` i join tabPatient p
+            on p.name=i.patient and p.inpatient_record=i.name where i.company=%s
+            and i.status in ('Admitted','Discharge Scheduled') and i.docstatus!=2
+            and p.patient_name like %s order by i.name limit 1''',(company,'【演示】%'),as_dict=True)
+        if active:
+            inpatient,patient=active[0].name,active[0].patient
+    episode=None
+    if inpatient or encounter:
+        from rehab.patient_episode_api import create_episode
+        login(users['manager']['user'])
+        key=('ip:'+inpatient) if inpatient else ('pe:'+encounter)
+        episode=create_episode(patient,key,'【演示】V15验收疗程',str(uuid4()))['episode']['name']
+        frappe.db.commit()
     day=nowdate()
     names={}
     for label, due in (('today',day),('overdue',add_days(day,-1)),('transfer',day),('browser',day)):
@@ -92,8 +106,11 @@ def prepare():
             stage='Initial',due_date=due,assignments=[dict(template=scale.name,assignee=users['sender']['user'],role='Rehab Therapist')],
             request_id=str(uuid4()),inpatient_record=inpatient,patient_encounter=encounter)
         names[label]=A.assign_assessments(**args)['tasks'][0]['name']
+        if episode:
+            from rehab.patient_episode_api import add_source
+            add_source(episode,'assessments',names[label],str(uuid4()),'【演示】仅用于隔离流程核对',True)
         frappe.db.commit()
-    base=dict(users=users,patient=patient,company=company,department=dept,day=day,names=names)
+    base=dict(users=users,patient=patient,company=company,department=dept,day=day,names=names,episode=episode)
     os.umask(0o077)
     (ROOT/'credentials.json').write_text(json.dumps(base,ensure_ascii=False))
     return base
@@ -116,6 +133,9 @@ try:
     detail=W.task('assessment',today)
     ok(W.verify('assessment',today,detail['version'])['route']=='/03/01','verification returns original assessment')
     rejected(lambda:W.verify('assessment',today,detail['version'],1,0),'bedside requires a separate identity confirmation')
+    if detail['episode']:
+        ok(W.verify('assessment',today,detail['version'],1,1)['episode']==detail['episode'],
+           'bedside confirmation preserves the actual encounter and episode')
     baseline=W.task('assessment',overdue)
     r=call('nudge',dict(name=overdue,kind='assessment',version=baseline['version'],confirmed=True))
     duplicate=call('nudge',dict(name=overdue,kind='assessment',version=baseline['version'],confirmed=True))
@@ -168,7 +188,8 @@ try:
        'assessment work attribution reconciles to original completed count')
     ok(sum(r['treatment'] for r in v['workload'])==(v['totals']['treatment_finished'] or 0),
        'treatment work attribution reconciles to execution count')
-    report=call('report',dict(company=company,department=dept,day=day,cutoff=v['cutoff']))
+    rejected(lambda:W.department(company,dept,day,v['cutoff'],'stale'),'stale snapshot cannot silently replace confirmed data')
+    report=call('report',dict(company=company,department=dept,day=day,cutoff=v['cutoff'],snapshot=v['snapshot']))
     W.download(report['name'])
     ok(frappe.response.type=='download' and v['cutoff'] in frappe.response.filecontent.decode('utf-8-sig'),
        'authorized download carries explicit cutoff')

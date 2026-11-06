@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "version": "v11-administration-billing-20261106",
+  "version": "v15-workbench-20261106",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.620e8f17.js",
-    "/assets/rehab/frontend/umi.5cd8df80.js"
+    "/assets/rehab/frontend/preload_helper.b232caaf.js",
+    "/assets/rehab/frontend/umi.de07cdd5.js"
   ],
   "styles": [],
   "files": {
@@ -26,8 +26,8 @@
     "admin__Workspace.43528c56.chunk.css": "cc76f95823fe4263f6717415152aa5aec3cb98c883696ea7716a64739fc2fc26",
     "documents__Terminal.2fa5864d.async.js": "69efcde764f321d67ec8bde0b7bdb577bb2144325a867d8205c7d496732024a5",
     "documents__Terminal.8aa405fd.chunk.css": "0cc5ef1726d9730a7ceabd4b1bc71ae9d11bef84104e03e3a8e3e9e9b3c039ef",
-    "index.html": "1812cadde55dc28cd07caded24ad3d7d299e4412a606042fd63b02766ddc5be9",
-    "preload_helper.620e8f17.js": "cd1acdc8246a3ed38d8657aab945b340472c0b009e827335c8c04529012f1aed",
+    "index.html": "e740ac26c52eb52336495605e0b07125caafc3928b93cb86c5f31d04c6b884e4",
+    "preload_helper.b232caaf.js": "37c1fcbfaaf016c69d16441d99a17e1665a7ae00a038a95c15fd07004f28b3a4",
     "p__BillingCenter.414e67d1.async.js": "8490e9c63c74b2de36cbffa94afc801566b12f8fb279030c45bac3065030e552",
     "p__CheckinTerminal.8db80aee.async.js": "bd3841b7afa239cd88b896667c5871ebf889ea94e9fef4f58e6ceb0e5af1753e",
     "p__CheckinTerminal.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
@@ -39,13 +39,13 @@
     "p__MyVisit.f941d6ba.async.js": "492b17d315505ae692abedcafa59fa2ee571319e86b2a904eb79f67640f955b3",
     "p__NotFound.974ab344.async.js": "e7729d898e89fb12f62a6a3ae52e8bf49943ac029d9d754d7f94e5b50962be5d",
     "p__OperationsCenter.51876fa8.async.js": "70a167d5788dc775baa080e377887ad1d400d2ad91d0a4170805569640a96545",
-    "p__PatientCenter.0299b763.async.js": "701b9383e01fe43ebe5f7101ece7491432f39b20a381c25f235647df96abfa6e",
-    "p__PatientCenter.e27eb8c2.chunk.css": "91e018105db9b8e47a38eb39e4fcc9392637e2cbd6a2f37c889a9945ecc54202",
+    "p__PatientCenter.3aeb675a.chunk.css": "c85886df62518cc71b443a378db38370fea4c04b1ef3d1153fd49134f367d7fe",
+    "p__PatientCenter.ebbf5e8e.async.js": "2adce7bca5362de62ad5dc8c688144430363323ad54f7b456b64c254a151f329",
     "p__TreatmentCenter.d2759b13.async.js": "c1b261d17928dc67faec8746672643408ace88e2e3ec2c03e029db631107bedd",
     "p__WaitingDisplay.3a993b4d.async.js": "4cbb67bbeeaeb5ce6c017fc0994730b897d8019fa80e14e01eff428050fc4d7f",
     "p__WaitingDisplay.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
     "p__WorkbenchCenter.2524be43.async.js": "675f499083d51da9e6fac7210990a3a70946a69d5214a808306d9fe0e9ea0216",
     "p__WorkspaceLanding.fbf2b231.async.js": "04524bc7fdd0d8e2a2d4cfdd14a6499381c30ecc230982e3d1b76579d69469cd",
-    "umi.5cd8df80.js": "09dc1b431cb35c50ec23db7efb3faa313c38be376d2ded2a9609e89fb4d95c6c"
+    "umi.de07cdd5.js": "8610e810aad15c314938d1f0dbe8a9b8363fe0cf6319dc7beca47cc9010f249f"
   }
 }

@@ -163,8 +163,12 @@ def serialize(doc, verbose=False):
             if frappe.session.user not in (r.principal, S.body(r)['from'], S.body(r)['sender']) and not A._can_assign():
                 continue
             result['history'].append(dict(at=str(r.creation), label='提交转交申请', actor=username(S.body(r)['sender'])))
-            if r.state != 'Pending':
+            if r.state == 'Accepted':
                 result['history'].append(dict(at=str(r.modified), label='接收任务', actor=username(r.principal)))
+            elif r.state == 'Superseded':
+                result['history'].append(dict(at=str(r.modified), label='旧版本转交已失效', actor=username(r.principal)))
+        if assess and doc.submitted_at:
+            result['history'].append(dict(at=str(doc.submitted_at),label='原评估已提交',actor=username(doc.get('submitted_by'))))
     return result
 
 
@@ -258,7 +262,8 @@ def treatment_handoffs(company, department):
 
 
 def pending(doc):
-    return S.rows('assessment_transfer', {'source':doc.name,'state':'Pending'}, limit=1)
+    return [r for r in S.rows('assessment_transfer', {'source':doc.name,'state':'Pending'}, limit=100)
+            if S.body(r)['version']==str(doc.modified)]
 
 
 def eligible(doc, user):

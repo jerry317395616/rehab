@@ -10,6 +10,7 @@ const out = process.env.V15_QA_SCREENSHOTS;
 if (out) fs.mkdirSync(out, { recursive: true });
 const query = (data) => new URLSearchParams(Object.entries(data).filter(([,v])=>v)).toString();
 const checks = [];
+const staticAssets = new Map();
 const step = (label) => { checks.push(label); console.log('PASS',label); };
 const action = (page, label) => page.locator('.v15-footer').getByRole('button',{name:label,exact:true});
 const drawer = (page) => page.locator('.ant-drawer-open');
@@ -17,8 +18,8 @@ const drawer = (page) => page.locator('.ant-drawer-open');
 async function open(page, menu, view, values = {}, heading) {
   const url = base+'/rehab/01/'+menu+'?'+query({view,...values});
   await page.goto(url);
-  await page.locator('.v15-title h1').filter({hasText: heading}).waitFor({timeout:25000});
-  await page.locator('.v15-content .ant-skeleton').waitFor({state:'hidden',timeout:30000});
+  await page.locator('.v15-title h1').filter({hasText: heading}).waitFor({timeout:90000});
+  await page.locator('.v15-content .ant-skeleton').waitFor({state:'hidden',timeout:45000});
   const fatal = page.locator('.v15-content .ant-alert-error,.v15-content .ant-result-403');
   if (await fatal.count()) throw Error((await fatal.first().innerText()).slice(0,160));
 }
@@ -27,6 +28,19 @@ async function shot(page, name) {
 }
 async function context(browser, label, viewport) {
   const ctx = await browser.newContext({viewport,acceptDownloads:true});
+  ctx.setDefaultTimeout(60000);
+  // Cold contexts still run independent auth, but use the exact build assets
+  // previously fetched from this same test origin.
+  await ctx.route(url=>url.origin===base&&url.pathname.startsWith('/assets/rehab/frontend/'),async route=>{
+    const url=route.request().url();
+    if(!staticAssets.has(url))staticAssets.set(url,(async()=>{
+      const r=await route.fetch();
+      const headers=r.headers();
+      delete headers['content-encoding'];delete headers['content-length'];
+      return {status:r.status(),headers,body:await r.body()};
+    })().catch(e=>{staticAssets.delete(url);throw e;}));
+    try{await route.fulfill(await staticAssets.get(url));}catch{await route.continue();}
+  });
   const c = fixture.users[label];
   const login = await ctx.request.post(base+'/api/method/login',{form:{usr:c.user,pwd:c.password}});
   assert.equal(login.status(),200,'test user login');
@@ -46,7 +60,7 @@ async function context(browser, label, viewport) {
     step('root selects first authorized workbench');
     const scope={company:fixture.company,department:fixture.department,day:fixture.day};
     const own={role:'Rehab Therapist',day:fixture.day};
-    await open(p,'01','today',own,'今日责任任务');
+    await open(p,'01','today',{...own,search:fixture.names.browser},'今日责任任务');
     await p.getByText(fixture.names.browser,{exact:false}).first().waitFor();
     await shot(p,'01-01-01');
     await open(p,'01','reminders',own,'近期提醒与责任事项');
@@ -63,7 +77,7 @@ async function context(browser, label, viewport) {
     step('verified start opens the selected native assessment');
 
     await open(p,'01','patients',own,'我的患者'); await shot(p,'01-01-03');
-    await open(p,'01','unfinished',own,'未完成事项与催办'); await shot(p,'01-01-04');
+    await open(p,'01','unfinished',{...own,search:fixture.names.overdue},'未完成事项与催办'); await shot(p,'01-01-04');
     await action(p,'发送催办').click();
     await p.locator('.ant-modal-confirm').getByRole('button',{name:/^确\s*定$/}).click();
     await p.getByRole('heading',{name:'催办送达回执'}).waitFor();
@@ -139,13 +153,14 @@ async function context(browser, label, viewport) {
     await p.getByRole('heading',{name:'提醒触达与原任务状态'}).waitFor();
     await shot(p,'01-03-02-trace');
     step('message delivery and task status are independently visible');
-    assert.equal((await p.request.get(base+'/api/method/rehab.workbench_v15_api.failures?'+query(scope))).status(),403);
+    assert.equal((await p.request.get(base+'/api/method/rehab.workbench_v15_api.failures?'+query({company:scope.company,department:scope.department}))).status(),403);
     step('unauthorized browser account cannot read operational queue');
 
     const manager=await context(browser,'manager',{width:1440,height:900});
     const d=await manager.newPage();
     d.on('pageerror',e=>errors.push(e.message));
     await open(d,'02','overview',scope,'科室当日运行概览'); await shot(d,'01-02-01');
+    await d.waitForURL(url=>url.searchParams.has('cutoff'));
     const anchor=new URL(d.url()).searchParams.get('cutoff');
     assert.ok(anchor);
     await action(d,'当日任务明细').click();

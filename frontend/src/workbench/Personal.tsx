@@ -41,12 +41,13 @@ export function AssessmentHandoff({ name,user, standalone=false }: {name:string;
     {r && <>
       <Ribbon row={task}/>
       <Alert showIcon type={r.changed&&r.state==='Pending'?'warning':'info'}
-        title={r.state==='Pending' ? (r.changed?'原任务版本已变化，请核对原任务。':'转交申请等待接收，原责任人继续负责。') : '交接结果已登记，临床任务按原进度办理。'}/>
+        title={r.state==='Pending' ? (r.changed?'原任务版本已变化，请核对原任务。':'转交申请等待接收，原责任人继续负责。') :
+          r.state==='Accepted'?'交接结果已登记，临床任务按原进度办理。':'原版本已失效，请核对最新任务及责任人。'}/>
       <div className="v15-split">
         <Panel title="转交办理轨迹"><Timeline items={[
           {children:<>{shortDate(task.created)}　原责任任务建立</>},
           {children:<>{shortDate(r.at)}　{r.sender}提交转交申请</>},
-          {color:r.state==='Accepted'?'green':'gold',children:r.state==='Accepted'?'接收人确认，责任已更新':'等待本人接收'},
+          {color:r.state==='Accepted'?'green':'gold',children:r.state==='Accepted'?'接收人确认，责任已更新':r.state==='Pending'?'等待本人接收':'原版本失效，保留原交接记录'},
         ]}/></Panel>
         <Panel title="当前对象与办理条件"><Facts values={[
           ['原业务编号',task.name],['当前责任人',task.actor_name],['原责任人',r.from_name],['接收人',r.receiver],

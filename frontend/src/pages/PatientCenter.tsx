@@ -10,7 +10,7 @@ import {
 } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
+import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BillingModule } from '../billing';
 import { ClinicalModule } from '../clinical';
@@ -53,7 +53,7 @@ const documentCenterIcons = {
 export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | '03' | '04' | '07' | '08' | '09' | '10' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
-  const { initialState, setInitialState } = useModel('@@initialState');
+  const { initialState, setInitialState, loading: bootLoading, error: bootError } = useModel('@@initialState');
   const boot = initialState as Bootstrap;
   const { modal, message } = App.useApp();
   const [dirty, setDirtyState] = useState(false);
@@ -221,10 +221,24 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
     };
   }, [setDirty]);
   useEffect(() => {
-    if (!boot || denied || allowed.includes(menu)) return;
+    if (!boot || denied || allowed.includes(menu) || workbench) return;
     if (allowed.length) history.replace(`/${section}/${allowed[0]}`);
     else if (boot.capabilities.modules.length) history.replace(`/12/${boot.capabilities.modules[0]}`);
-  }, [menu, allowed, denied, boot, section]);
+  }, [menu, allowed, denied, boot, section, workbench]);
+  useEffect(() => {
+    if (!workbench) return;
+    const refresh = (event:Event) => {
+      const next=(event as CustomEvent<Bootstrap>).detail;
+      if (!next?.capabilities || next.user !== boot?.user || !next.capabilities.workbench_modules?.includes(menu)) {
+        setDenied(true);
+        setDirty(false);
+        saver.current=undefined;
+      }
+      if (next?.capabilities) void setInitialState(next);
+    };
+    window.addEventListener('rehab-workbench-authority',refresh);
+    return ()=>window.removeEventListener('rehab-workbench-authority',refresh);
+  },[boot?.user,menu,setDirty,setInitialState,workbench]);
   useEffect(() => {
     if (!dirty && !commands.writing && !commands.pending) return;
     const unblock = history.block(({ retry }) => {
@@ -283,7 +297,9 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
     });
     return unblock;
   }, [dirty, commands.writing, commands.pending, commands.getState, message, modal, setDirty]);
-  if (!boot) return null;
+  if (!boot) return bootError && !bootLoading ?
+    <Result status="error" title="无法读取工作区授权" extra={<Button onClick={() => window.location.reload()}>重新加载</Button>} /> :
+    <div style={{padding:24}}><Skeleton active paragraph={{rows:5}}/></div>;
   if (denied)
     return (
       <Result

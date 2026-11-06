@@ -14,7 +14,7 @@ export const labels: Record<string, string> = {
   Read: '已读', Unread: '未读', Delivered: '已送达', Failed: '明确失败', Unknown: '结果待核实',
   Queued: '待发', Sending: '发送中', Suppressed: '已阻断', 'Waiting Configuration': '等待渠道配置',
   'Provider Accepted': '待送达回执', Rejected: '已拒绝', Skipped: '已跳过', Ready: '已生成',
-  Inpatient: '住院', Outpatient: '门诊', Verified: '已核验', Mismatch: '核验不符',
+  Inpatient: '住院', Outpatient: '门诊', Verified: '已核验', Mismatch: '核验不符', Superseded:'原版本已失效',
 };
 export const LIVE = ['Assigned','In Progress','Scheduled','Accepted','Verified','Mismatch'];
 export const shortDate = (v?: string) => v?.slice(0,16) || '—';

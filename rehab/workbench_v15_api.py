@@ -116,9 +116,12 @@ def transfer_detail(name):
 
 
 @frappe.whitelist(methods=['GET'])
-def department(company,department,day,cutoff=None):
+def department(company,department,day,cutoff=None,snapshot=None):
     S.require('02')
-    return D.overview(company,department,day,cutoff)
+    result = D.overview(company,department,day,cutoff)
+    if snapshot:
+        S.exact_version(result['snapshot'],snapshot)
+    return result
 
 
 @frappe.whitelist(methods=['GET'])
@@ -184,6 +187,10 @@ def write_transfer(data):
     task = T.transfer_preview(data.get('name'),data.get('version'),receiver,True)
     actor = frappe.session.user
     name = S.key('assessment-transfer',task.name,str(task.modified),receiver)
+    for old in S.rows('assessment_transfer',{'source':task.name,'state':'Pending'},limit=100):
+        if S.body(old)['version']!=str(task.modified):
+            S.save('assessment_transfer',old.name,principal=old.principal,company=old.company,
+                   department=old.department,source=old.source,state='Superseded',data=S.body(old))
     row = S.save('assessment_transfer',name,principal=receiver,company=task.company,department=task.department,
                  source=task.name,state='Pending',data=dict(sender=actor,reason=reason,patient=task.patient,
                  version=str(task.modified),due=str(task.due_date),**{'from':task.assigned_to}))
@@ -223,6 +230,7 @@ def apply(action,data,request_id):
         v=D.overview(data.get('company'),data.get('department'),data.get('day'),data.get('cutoff'))
         if not v['can_export']:
             S.deny()
+        S.exact_version(v['snapshot'],data.get('snapshot'))
         name=S.key('report',frappe.session.user,request_id)
         S.save('report',name,principal=frappe.session.user,company=v['company'],department=v['department'],
                state='Ready',data={k:v[k] for k in ('day','cutoff','refreshed','snapshot','unavailable','totals')})

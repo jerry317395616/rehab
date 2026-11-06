@@ -176,8 +176,15 @@ def overview(company, department, day, cutoff=None):
     can_export = bool(S.roles() & {'Rehab Manager','Rehab Report Operator'} and frappe.session.user!='Administrator')
     finished_due = ({r.name for r in submitted} if eval_rows is not None else set()) & {r['name'] for r in assessments or []}
     finished_slots = {r['task'] for r in runs or []} & {r['name'] for r in treatments or []}
+    for row in [*(assessments or []),*(treatments or [])]:
+        row['overdue'] = row['status'] in T.LIVE and get_datetime(row['due'])<at
+    fingerprint = S.key(company,department,str(at), S.json_text([
+        active,assessments,treatments,handed,trend,missing,
+        [(r['name'],r['modified']) for r in runs or []],
+        [(r.name,str(r.modified)) for r in submitted],
+    ]))
     return dict(company=company,department=department,day=str(day),cutoff=str(at),refreshed=str(now),
-        timezone=get_system_timezone(),snapshot=S.key(company,department,str(at)),unavailable=missing,
+        timezone=get_system_timezone(),snapshot=fingerprint,unavailable=missing,
         can_detail=not summary_only,can_export=can_export,partial=day==now.date(),
         patients=[] if summary_only else active, assessments=[] if summary_only else assessments,
         treatments=[] if summary_only else treatments, issues=[] if summary_only else issues,

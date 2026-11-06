@@ -1,6 +1,6 @@
 .rehab-v15 { --v15-border:#e8eef5; --v15-muted:#587086; }
 .rehab-v15 .ant-pro-page-container-children-container { padding:0!important; }
-.rehab-v15 .ant-pro-layout-content { min-height:calc(100vh - 51px); }
+.rehab-v15 .ant-pro-layout-content { min-height:calc(100vh - 51px); padding:0!important; }
 .v15-frame { min-height:calc(100dvh - 51px); display:flex; flex-direction:column; background:#f1f4f9; }
 .v15-title { background:white; border-bottom:1px solid var(--v15-border,#e8eef5); padding:13px 20px 10px; }
 .v15-title > .ant-typography { font-size:12px; }
@@ -48,7 +48,17 @@
 .v15-distribution { display:flex; align-items:center; gap:22px; flex-wrap:wrap; }
 .v15-donut { display:grid; place-items:center; width:85px; height:85px; border-radius:50%; }
 .v15-donut span { display:grid; place-items:center; width:70px; height:70px; background:white; border-radius:50%; font-size:19px; font-weight:bold; }
-.v15-resource-list { display:flex; flex-wrap:wrap; gap:5px; }
+.v15-resource-scroll { overflow:auto; max-height:480px; }
+.v15-resource-timeline { padding-right:45px; }
+.v15-resource-row { display:grid; grid-template-columns:118px minmax(0,1fr); border-bottom:1px solid #e8eef5; min-height:36px; align-items:stretch; }
+.v15-resource-row > span, .v15-resource-row > strong { padding:9px 6px; font-size:12px; overflow-wrap:anywhere; }
+.v15-resource-hours, .v15-resource-lane { position:relative; }
+.v15-resource-hours > span { position:absolute; top:9px; white-space:nowrap; font-size:11px; color:#587086; }
+.v15-resource-lane { min-height:53px; background-image:linear-gradient(90deg,#e8eef5 1px,transparent 1px); }
+.v15-resource-lane button { position:absolute; top:4px; bottom:4px; background:#e8f3ff; border:0; border-left:3px solid #1668dc; border-radius:3px;
+  min-width:28px; padding:2px 4px; overflow:hidden; text-align:left; cursor:pointer; font-size:11px; color:#173a58; }
+.v15-resource-lane button.is-impact { background:#fff5df; border-left-color:#d9951d; }
+.v15-resource-lane button b, .v15-resource-lane button small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .v15-bars { display:flex; align-items:flex-end; justify-content:space-around; min-height:155px; padding:0 4px; }
 .v15-bars button { padding:6px; background:transparent; border:0; display:grid; justify-items:center; gap:5px; color:#223f59; cursor:pointer; }
 .v15-bars i { width:28px; background:#377ac1; border-radius:3px 3px 0 0; }
@@ -69,6 +79,8 @@
   .v15-footer { padding-inline:12px; }
 }
 @media(max-width:620px) {
+  .rehab-v15:has(.v15-mobile) .patient-global-search, .rehab-v15:has(.v15-mobile) .app-header > .ant-tag,
+  .rehab-v15:has(.v15-mobile) .app-header > .ant-btn:not(.mobile-menu-button) { display:none; }
   .v15-cards { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row; }
   .v15-title,.v15-content { padding-inline:10px; }
   .v15-title h1 { font-size:19px; }
