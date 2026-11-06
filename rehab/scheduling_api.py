@@ -224,7 +224,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         choose(native_appointment,order,assignee,start,end,resources['Room'],lock)
     from rehab.planning_masters import check_area,check_team
     check_area(resources['Room'],order,lock)
-    check_team(therapy_team,assignee,order,start,end,lock)
+    check_team(therapy_team,assignee,order,start,end,lock,validate_mentor=True)
     device=resources['Equipment']
     from rehab.project_equipment import assert_match
     assert_match(order.therapy_type, device, lock)

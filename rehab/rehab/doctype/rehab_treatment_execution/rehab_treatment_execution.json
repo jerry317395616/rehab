@@ -15,6 +15,8 @@
   "episode",
   "encounter_key",
   "actor",
+  "mentor",
+  "mentor_name",
   "schema_version",
   "status",
   "identity_check",
@@ -95,6 +97,19 @@
    "read_only": 1,
    "reqd": 1,
    "options": "User"
+  },
+  {
+   "fieldname": "mentor",
+   "label": "当次带教老师",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mentor_name",
+   "label": "当次带教姓名",
+   "fieldtype": "Data",
+   "read_only": 1
   },
   {
    "fieldname": "schema_version",

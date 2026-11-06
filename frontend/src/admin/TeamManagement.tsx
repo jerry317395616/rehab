@@ -71,6 +71,11 @@ const rosterColumns: ProColumns<Row>[] = [
     dataIndex: 'member_role',
     render: (_, row) => (row.is_lead ? <Tag color="processing">组长</Tag> : teamRoles[row.member_role]),
   },
+  {
+    title: '组内带教老师',
+    dataIndex: 'mentor_name',
+    render: (_, row) => row.mentor_name || (row.is_intern && row.status !== '已结束' ? '待指定' : '—'),
+  },
   { title: '组内代号', dataIndex: 'public_alias' },
   dateColumn('valid_from', '成员生效日'),
   dateColumn('valid_to', '成员截止日'),
@@ -245,6 +250,9 @@ function TeamTables({
         <TeamMemberForm
           team={team}
           member={editingMember || undefined}
+          mentors={(members || [])
+            .filter((row) => row.status !== '已结束' && row.member_role === 'Mentor' && !row.is_intern)
+            .map((row) => ({ value: row.therapist, label: row.person }))}
           close={() => setEditingMember(undefined)}
           saved={() => {
             setEditingMember(undefined);

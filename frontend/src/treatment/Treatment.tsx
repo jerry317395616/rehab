@@ -416,6 +416,9 @@ export function Treatment(ctx: Context) {
                         ),
                       },
                       { key: 'owner', label: '责任治疗师', children: d.responsible_name },
+                      ...(run?.mentor_name
+                        ? [{ key: 'mentor', label: '当次带教老师', children: run.mentor_name }]
+                        : []),
                       { key: 'plan', label: '计划时段', children: `${task.starts_at} — ${task.ends_at}` },
                       { key: 'start', label: '实际开始', children: run?.actual_start || '尚未开始' },
                       { key: 'end', label: '实际结束', children: run?.actual_end || '尚未登记' },
@@ -477,9 +480,19 @@ export function Treatment(ctx: Context) {
                   ))}
                   {run?.clinical_notice && <Alert type="warning" message={run.clinical_notice} />}
                   {(d.specialty_records || []).map((item: Row) => (
-                    <p key={item.name}><Button type="link" onClick={() => c.go(
-                      `/05/${item.menu}?view=${({ '01': '11', '02': '09', '03': '08', '05': '10' } as Row)[item.menu] || '01'}&record=${encodeURIComponent(item.name)}`,
-                    )}>{item.title}</Button>{item.result}</p>
+                    <p key={item.name}>
+                      <Button
+                        type="link"
+                        onClick={() =>
+                          c.go(
+                            `/05/${item.menu}?view=${({ '01': '11', '02': '09', '03': '08', '05': '10' } as Row)[item.menu] || '01'}&record=${encodeURIComponent(item.name)}`,
+                          )
+                        }
+                      >
+                        {item.title}
+                      </Button>
+                      {item.result}
+                    </p>
                   ))}
                 </Card>
               </div>

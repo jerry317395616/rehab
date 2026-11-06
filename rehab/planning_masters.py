@@ -36,7 +36,7 @@ def current(doctype,name,lock=False):
     return doc
 
 
-def check_team(name,therapist,order,start,end,lock=False):
+def check_team(name,therapist,order,start,end,lock=False,validate_mentor=False):
     if not name:return None
     doc=current('Rehab Therapy Team',name,lock)
     if not doc.enabled or doc.company!=order.company or doc.department!=order.clinical_department:
@@ -46,6 +46,9 @@ def check_team(name,therapist,order,start,end,lock=False):
     value=member_at(members,therapist,getdate(start))
     if not value or not member_at(members,therapist,getdate(end)):
         frappe.throw('指定治疗师在此治疗日期不属于所选治疗组。')
+    if validate_mentor:
+        from rehab.team_mentoring import for_booking
+        for_booking(doc,therapist,order.therapy_type,start,end,lock)
     return {'name':doc.name,'label':doc.team_name,'public_alias':value['public_alias']}
 
 
@@ -60,7 +63,7 @@ def check_area(resource,order,lock=False):
 def booking_labels(order,therapist,room,team,start,end,lock=True):
     place=frappe.get_doc('Rehab Resource',room)
     area=check_area(place,order,lock)
-    group=check_team(team,therapist,order,start,end,lock)
+    group=check_team(team,therapist,order,start,end,lock,validate_mentor=True)
     return {'area':area.name if area else None,'area_label':area.area_name if area else None,
         'therapy_team':group['name'] if group else None,'team_label':group['label'] if group else None,
         'team_member_alias':group['public_alias'] if group else None}
@@ -106,6 +109,8 @@ class PlanningMaster(Document):
                 if not staff or not staff.enabled or staff.user_type!='System User' or 'Rehab Therapist' not in frappe.get_roles(row['therapist']):
                     frappe.throw('组内成员须为已启用、具有康复治疗师角色的系统账号。')
                 if not _visible_link('Company',self.company,row['therapist']):deny('组内成员没有所选机构权限。')
+            from rehab.team_mentoring import validate_relationships
+            validate_relationships(self,day)
             lead=self.get('team_lead')
             if lead:
                 from rehab.staff_project_scope import INTERN, profile
@@ -118,8 +123,14 @@ class PlanningMaster(Document):
             tasks=frappe.db.sql(f"select assigned_to,starts_at,ends_at from `tabRehab Treatment Task` where {field}=%s and status in ('Scheduled','Accepted') order by name for update nowait",(self.name,),as_dict=True)
             if tasks and not self.enabled:frappe.throw('仍有未关闭治疗任务使用此配置，请先调整任务再停用。')
             for task in tasks:
-                if self.doctype=='Rehab Therapy Team' and not all(member_at(members,task.assigned_to,getdate(at)) for at in (task.starts_at,task.ends_at)):
+                if self.doctype != 'Rehab Therapy Team':
+                    continue
+                first,last=getdate(task.starts_at),getdate(task.ends_at)
+                if not all(member_at(members,task.assigned_to,at) for at in (first,last)):
                     frappe.throw('成员调整会使已有未关闭任务脱离治疗组，请先转派或处理对应任务。')
+                from rehab.team_mentoring import assigned_teacher
+                if assigned_teacher(old,task.assigned_to,first,last) and not assigned_teacher(self,task.assigned_to,first,last):
+                    frappe.throw('成员调整会使已有未关闭任务失去组内带教，请先更换老师或处理对应任务。')
 
     def on_trash(self,*args,**kwargs):deny('治疗组和区域须保留追溯，请停用，不能删除或重命名。')
     before_rename=on_trash

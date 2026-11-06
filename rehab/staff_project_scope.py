@@ -70,14 +70,15 @@ def local_rule(scope, therapy_type):
     return scope.scope_mode != "Restricted"
 
 
-def mentor_has_project(mentor, company, therapy_type, lock=False):
+def mentor_has_project(mentor, company, therapy_type, lock=False, department=None):
     now = now_datetime()
     suffix = " FOR UPDATE" if lock else ""
     shifts = frappe.db.sql(
         """SELECT department,starts_at,ends_at FROM `tabRehab Staff Shift`
            WHERE company=%s AND therapist=%s AND therapy_type=%s AND enabled=1
              AND ends_at>=%s AND COALESCE(credential_reference,'')!='' AND COALESCE(verified_by,'')!=''
-           ORDER BY starts_at,name LIMIT 501""" + suffix, (company, mentor, therapy_type, now), as_dict=True,
+             AND (%s IS NULL OR department=%s)
+           ORDER BY starts_at,name LIMIT 501""" + suffix, (company, mentor, therapy_type, now, department, department), as_dict=True,
     )
     qualifications = frappe.db.sql(
         """SELECT status,valid_from,valid_to,data_json FROM `tabRehab Admin Record`
@@ -87,7 +88,10 @@ def mentor_has_project(mentor, company, therapy_type, lock=False):
     )
     by_department = {}
     for row in qualifications:
-        by_department.setdefault(json.loads(row.data_json).get("department"), []).append(row)
+        source_department = json.loads(row.data_json).get("department")
+        if department and source_department != department:
+            continue
+        by_department.setdefault(source_department, []).append(row)
         if row.status == "Active" and row.valid_from and row.valid_to and get_datetime(row.valid_from) <= now <= get_datetime(row.valid_to):
             return True
     for shift in shifts:

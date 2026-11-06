@@ -174,9 +174,12 @@ def activate_source_change(record,data,actor):
             if key in {'duration','capacity'} and (type(data[key]) is not int or not 1<=data[key]<=1000):frappe.throw('容量及治疗时长须为有效正整数。')
             value=data[key]
             if dt=='Rehab Therapy Team' and target=='members' and isinstance(value,list):
-                roles={(row.therapist,str(row.valid_from)):row.get('member_role') for row in doc.members}
-                value=[dict(row,member_role=row.get('member_role') or roles.get((row.get('therapist'),str(row.get('valid_from')))) or 'Member')
-                       if isinstance(row,dict) else row for row in value]
+                prior={(row.therapist,str(row.valid_from)):row for row in doc.members}
+                for row in value:
+                    if not isinstance(row,dict):continue
+                    member=prior.get((row.get('therapist'),str(row.get('valid_from'))))
+                    row['member_role']=row.get('member_role') or (member.get('member_role') if member else None) or 'Member'
+                    if member:row['mentor']=member.get('mentor')
             doc.set(target,value)
     doc.save()  # Native resource/capacity, reference and scheduling guards still run.
     return dict(doctype=dt,name=doc.name,operation=operation,before=before,after=plain(doc.as_dict()),impact=impact,history_preserved=True)

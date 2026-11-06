@@ -18,6 +18,8 @@ from rehab.permissions import is_manager
 from rehab.planning_masters import TEAM_MEMBER_ROLES, current
 from rehab.planning_rules import day
 from rehab.scheduling_writes import atomic_task_action, controlled_write
+from rehab.staff_project_scope import profile
+from rehab.team_mentoring import is_intern
 
 TEAM = "Rehab Therapy Team"
 
@@ -135,6 +137,8 @@ def change_member(name, expected, action, values=None, member=None):
                 admin.deny("该治疗师没有本组科室权限。")
             row = team.append("members", dict(therapist=therapist, valid_from=start))
         row.update(dict(public_alias=alias, member_role=role, valid_to=until))
+        if "mentor" in values:
+            row.mentor = rule(identifier, values["mentor"], "带教老师") if values["mentor"] else None
     team.save()
     return dict(name=team.name, version=str(team.modified))
 
@@ -189,7 +193,8 @@ def detail(name, company=None):
             name=member.name, person=person, therapist=member.therapist, practitioner=practitioner.name if practitioner else None,
             member_role=member.member_role or "Member", is_lead=member.therapist==team.team_lead and membership_status=="当前成员",
             public_alias=member.public_alias, valid_from=member.valid_from,
-            valid_to=member.valid_to, status=membership_status,
+            valid_to=member.valid_to, status=membership_status, mentor=member.mentor, mentor_name=people.get(member.mentor),
+            is_intern=is_intern(member.therapist, profile(team.company, member.therapist)),
         ))
 
     qualifications = []

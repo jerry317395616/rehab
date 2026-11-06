@@ -13,6 +13,7 @@
   "therapist",
   "public_alias",
   "member_role",
+  "mentor",
   "valid_from",
   "valid_to"
  ],
@@ -39,6 +40,12 @@
    "options": "Member\nCoordinator\nMentor",
    "default": "Member",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "mentor",
+   "label": "组内带教老师",
+   "fieldtype": "Link",
+   "options": "User"
   },
   {
    "fieldname": "valid_from",

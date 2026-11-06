@@ -9,7 +9,7 @@ from rehab.protocol_api import request_key
 from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 
-FIELDS=('name','treatment_task','patient','company','rehab_order','episode','encounter_key','actor','status',
+FIELDS=('name','treatment_task','patient','company','rehab_order','episode','encounter_key','actor','mentor','mentor_name','status',
  'actual_location','actual_start','recorded_at','actual_end','ended_recorded_at','end_time_source','end_entry_reason','amount','unit','result','reaction','clinical_notice','modified')
 
 def by_task(task,lock=False):
@@ -127,10 +127,12 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     if not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",
         (task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at)):
         frappe.throw('当前至排定结束缺少覆盖本机构、科室及项目的已核验资质班次。')
+    from rehab.team_mentoring import execution_snapshot
+    mentor = execution_snapshot(task, now)
     doc=frappe.get_doc(dict(doctype=RUN,treatment_task=task.name,patient=task.patient,company=task.company,rehab_order=task.rehab_order,
         episode=parent.name,encounter_key=snapshot['encounter'],actor=frappe.session.user,schema_version=SCHEMA,status='Running',
         identity_check=identity.name,risk_check=risk_check_doc.name,context_digest=digest(snapshot),snapshot_json=canonical(dict(context=snapshot,risk=risk)),
-        actual_location=location,actual_start=now,recorded_at=now,request_key=key,request_digest=payload))
+        actual_location=location,actual_start=now,recorded_at=now,request_key=key,request_digest=payload,**mentor))
     with operation('start'):doc.insert(ignore_permissions=True)
     return dict(execution=public(doc),recovered=False,billing_created=False)
 

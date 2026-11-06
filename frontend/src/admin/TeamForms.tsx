@@ -122,11 +122,13 @@ export function TeamForm({
 export function TeamMemberForm({
   team,
   member,
+  mentors,
   close,
   saved,
 }: {
   team: Row;
   member?: Row;
+  mentors: Choice[];
   close: () => void;
   saved: () => void;
 }) {
@@ -151,7 +153,8 @@ export function TeamMemberForm({
               expected: team.version,
               action: member ? 'edit' : 'add',
               member: member?.name,
-              values,
+              values:
+                member?.is_intern || member?.mentor ? { ...values, mentor: values.mentor || '' } : values,
             },
             true,
           );
@@ -183,6 +186,18 @@ export function TeamMemberForm({
         options={Object.entries(teamRoles).map(([value, label]) => ({ value, label }))}
         fieldProps={{ 'aria-label': '组内角色' }}
       />
+      {(member?.is_intern || member?.mentor) && (
+        <ProFormSelect
+          name="mentor"
+          label="组内带教老师"
+          options={mentors}
+          fieldProps={{
+            allowClear: true,
+            showSearch: { optionFilterProp: 'label' },
+            'aria-label': '组内带教老师',
+          }}
+        />
+      )}
       <ProFormDatePicker name="valid_from" label="成员生效日" rules={required} disabled={!!member} />
       <ProFormDatePicker name="valid_to" label="成员截止日" />
     </ModalForm>
