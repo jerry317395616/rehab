@@ -225,6 +225,7 @@ def detail(name):
     own = doc.authored_by == frappe.session.user
     out = {key: doc.get(key) for key in (*HEADERS, "body", "copied_from", "previous_template")}
     out.update(
+        reviewed_by_name=frappe.db.get_value("User", doc.reviewed_by, "full_name") if doc.reviewed_by else None,
         history=[row for row in family(doc) if own or row.name == doc.name or row.status in ("Published", "Superseded", "Withdrawn")
                  or row.status == "In Review" and reviewer()],
         can_edit=own and doc.status in ("Draft", "Rejected"),

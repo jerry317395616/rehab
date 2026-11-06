@@ -253,7 +253,6 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
           drawerProps={{ destroyOnHidden: true }}
           clearOnDestroy
           initialValues={initial}
-          disabled={readOnly}
           onOpenChange={(open) => {
             if (!open) {
               setEditor(undefined);
@@ -291,7 +290,13 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
                   {verbs[action]}
                 </Button>
               )),
-              ...(readOnly ? [] : defaults),
+              ...(readOnly
+                ? [
+                    <Button key="close" onClick={() => setEditor(undefined)}>
+                      关闭
+                    </Button>,
+                  ]
+                : defaults),
             ],
           }}
           onFinish={async (values) => {
@@ -313,12 +318,18 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
           }}
         >
           {row?.review_note && (
-            <Alert showIcon type="info" title={row.review_note} description={row.reviewed_at} />
+            <Alert
+              showIcon
+              type="info"
+              title={row.review_note}
+              description={[row.reviewed_by_name, row.reviewed_at].filter(Boolean).join(' · ')}
+            />
           )}
           <ProFormText
             name="template_title"
             label="模板名称"
             rules={required}
+            disabled={readOnly}
             fieldProps={{ maxLength: 140 }}
           />
           <ProFormSelect
@@ -345,6 +356,7 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
                   name="category"
                   label="文档分类"
                   rules={required}
+                  disabled={readOnly}
                   options={categories
                     .filter(
                       (item) => item.company === company && (item.enabled || item.name === row?.category),
@@ -358,6 +370,7 @@ export function MedicalTemplates({ refresh }: { refresh: number }) {
             name="body"
             label="模板正文"
             rules={required}
+            disabled={readOnly}
             fieldProps={{ rows: 6, maxLength: 8000 }}
             extra={Object.entries(data?.placeholders || {})
               .map(([key, description]) => `${description} {{${key}}}`)
