@@ -374,10 +374,16 @@ export function Documents(ctx: ClinicalContext) {
           ? '康复评估报告预览'
           : `${docType(kind)}预览`);
   const queueColumns = [
-    { title: '患者', key: 'patient', render: (_: any, r: Row) => `${r.patient_name} ${r.patient}` },
+    {
+      title: '患者',
+      key: 'patient',
+      width: '19%',
+      render: (_: any, r: Row) => `${r.patient_name} ${r.patient}`,
+    },
     {
       title: '文书版本',
       key: 'document',
+      width: '22%',
       render: (_: any, r: Row) =>
         r.document_name
           ? `${r.document_name} V${r.document_revision || r.revision || 1}`
@@ -388,18 +394,26 @@ export function Documents(ctx: ClinicalContext) {
     {
       title: '类型 / 来源',
       key: 'source',
+      width: '23%',
       render: (_: any, r: Row) => `${docType(r.type || r.content?.type || r.kind)} ${r.source_name || ''}`,
     },
-    { title: '当前状态', key: 'status', render: (_: any, r: Row) => <CenterState record={r} /> },
+    {
+      title: '当前状态',
+      key: 'status',
+      width: '16%',
+      render: (_: any, r: Row) => <CenterState record={r} />,
+    },
     {
       title: '更新时间',
       key: 'modified',
+      width: '13%',
       dataIndex: 'modified',
       render: (v: string) => (v ? dayjs(v).format('MM-DD HH:mm') : '—'),
     },
     {
       title: '操作',
       key: 'action',
+      width: '7%',
       render: (_: any, r: Row) => (
         <Button type="link" onClick={() => navigate(r.name)}>
           预览
@@ -488,7 +502,12 @@ export function Documents(ctx: ClinicalContext) {
                   }}
                   onRow={(r: Row) => ({
                     onClick: (e: React.MouseEvent) => {
-                      if (!(e.target as HTMLElement).closest('button,a,input')) go({ docRow: r.name });
+                      if (
+                        !(e.target as HTMLElement).closest(
+                          'button,a,input,.ant-table-selection-column,.ant-radio-wrapper,[role="radio"]',
+                        )
+                      )
+                        go({ docRow: r.name });
                     },
                   })}
                   scroll={{ x: 880 }}
@@ -693,15 +712,13 @@ export function Documents(ctx: ClinicalContext) {
       </CenterDrawer>
       <CenterDrawer
         title="评估来源定位"
+        cancelLabel="返回预览"
         open={view === 'source'}
         onClose={() => go({ docView: 'preview' })}
         footer={
-          <>
-            <Button type="primary" disabled={!sourceAvailable} onClick={source}>
-              编辑源评估
-            </Button>
-            <Button onClick={() => go({ docView: 'preview' })}>返回预览</Button>
-          </>
+          <Button type="primary" disabled={!sourceAvailable} onClick={source}>
+            编辑源评估
+          </Button>
         }
       >
         <CenterIdentity compact record={identity} />

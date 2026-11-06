@@ -23,7 +23,7 @@
   font-size: 23px;
   margin: 5px 0 0;
   line-height: 30px;
-  font-weight: 650;
+  font-weight: 700;
 }
 .document-center-header > div > span {
   font-size: 12px;
@@ -113,7 +113,7 @@
   padding: 4px 16px 16px;
 }
 .document-center .ant-card-head-title {
-  font-weight: 650;
+  font-weight: 700;
 }
 .document-center .ant-table-wrapper .ant-table {
   color: #28435e;
@@ -122,7 +122,7 @@
 .document-center .ant-table-wrapper .ant-table-thead > tr > th {
   background: #f2f5f9;
   color: #1c3752;
-  font-weight: 650;
+  font-weight: 700;
   border-bottom: none;
   padding: 12px 8px;
 }
@@ -235,6 +235,7 @@
   color: #8fa0b6;
 }
 .document-center .document-paper h2 {
+  font-weight: 700;
   font-size: 21px;
   margin: 17px 0 12px;
   padding-bottom: 12px;
@@ -249,12 +250,27 @@
   margin: 0 0 14px;
 }
 .document-center .document-paper h4 {
+  font-weight: 700;
   font-size: 14px;
   margin-bottom: 4px;
 }
 .document-center .document-paper p {
   font-size: inherit;
   line-height: 1.85;
+}
+.document-center-section-value {
+  white-space: pre-wrap;
+  line-height: 1.85;
+  font-size: inherit;
+}
+.document-center-timeline .ant-btn-link {
+  color: #17334f;
+  font-weight: 700;
+  padding: 0;
+  height: auto;
+}
+.document-center-timeline .ant-btn-link:hover {
+  color: #1677ff;
 }
 .document-center .document-paper footer {
   margin-top: 20px;
@@ -372,6 +388,36 @@
 .document-center-timeline {
   padding: 5px 0 0;
 }
+.document-center-body[data-testid="document-center-versions"] .document-center-columns {
+  grid-template-columns: minmax(0, 1.31fr) minmax(0, 1fr);
+}
+.document-center .document-center-patient strong,
+.document-center .document-center-id-field strong,
+.document-center-drawer .document-center-drawer-identity strong,
+.document-center-drawer h3 {
+  font-weight: 700;
+}
+.document-center-structured-values {
+  margin: 0;
+}
+.document-center-structured-values > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 34%) minmax(0, 1fr);
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid #edf1f6;
+}
+.document-center-structured-values dt {
+  color: #70859c;
+}
+.document-center-structured-values dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.document-center-info-plain {
+  padding: 0;
+}
 .document-center-timeline .ant-timeline-item-content {
   display: grid;
   grid-template-columns: 90px 1fr auto;
@@ -388,6 +434,9 @@
 @media (max-width: 900px) {
   .document-center-columns,
   .document-center-columns-preview {
+    grid-template-columns: 1fr;
+  }
+  .document-center-body[data-testid="document-center-versions"] .document-center-columns {
     grid-template-columns: 1fr;
   }
   .document-center-identity {

@@ -3,9 +3,10 @@ import type { FormInstance } from 'antd';
 import { Alert, Breadcrumb, Card, Drawer, Empty, Modal, Select, Space, Table, Tag } from 'antd';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { PatientPicker, call as patientCall, text } from '../patient/shared';
+import { PatientPicker, call as patientCall } from '../patient/shared';
 import type { Row } from '../services/types';
-import { docType, documentFieldLabel } from './DocumentParts';
+import { CenterValue, centerFieldLabel, centerVisibleField } from './DocumentCenterValue';
+import { docType } from './DocumentParts';
 import { Button, type ClinicalContext, State, stamp, t, useClinical, useRemote } from './shared';
 import './document-center.css';
 
@@ -195,13 +196,21 @@ export function CenterPaper({ record, onPrint }: { record: Row; onPrint?: () => 
             sections.map((section) => (
               <section key={section.key || section.title} data-section-title={section.title}>
                 <h4>{section.title || section.label}</h4>
-                <p>{section.text || section.content || section.value}</p>
+                {(section.text || section.content || section.value) && (
+                  <div className="document-center-section-value">
+                    <CenterValue value={section.text || section.content || section.value} />
+                  </div>
+                )}
                 {section.rows?.length > 0 && (
                   <CenterTable
                     rows={section.rows}
                     columns={Array.from(new Set<string>(section.rows.flatMap((row: Row) => Object.keys(row))))
-                      .filter((key) => !/digest|token|json|password/.test(key))
-                      .map((key) => ({ title: documentFieldLabel(key), dataIndex: key, render: text }))}
+                      .filter(centerVisibleField)
+                      .map((key) => ({
+                        title: centerFieldLabel(key),
+                        dataIndex: key,
+                        render: (value: unknown) => <CenterValue value={value} field={key} />,
+                      }))}
                   />
                 )}
               </section>
@@ -296,6 +305,7 @@ export function CenterDrawer({
   footer,
   form,
   draft,
+  cancelLabel = '取消',
 }: {
   title: string;
   open: boolean;
@@ -304,6 +314,7 @@ export function CenterDrawer({
   footer?: ReactNode;
   form?: FormInstance;
   draft?: () => Promise<void>;
+  cancelLabel?: string;
 }) {
   const c = useClinical();
   useEffect(() => {
@@ -364,7 +375,7 @@ export function CenterDrawer({
         <Space>
           {footer}
           <Button disabled={c.writing || !!c.pending} onClick={close}>
-            取消
+            {cancelLabel}
           </Button>
         </Space>
       }
@@ -382,8 +393,8 @@ export function CenterInfo({
   items?: { label: string; value: ReactNode }[];
   children?: ReactNode;
 }) {
-  return (
-    <Card title={title}>
+  const content = (
+    <>
       <div className="document-center-info">
         {items?.map((item) => (
           <div key={item.label}>
@@ -393,7 +404,12 @@ export function CenterInfo({
         ))}
       </div>
       {children}
-    </Card>
+    </>
+  );
+  return title ? (
+    <Card title={title}>{content}</Card>
+  ) : (
+    <div className="document-center-info-plain">{content}</div>
   );
 }
 export function CenterSourceRows({ record, onOpen }: { record: Row; onOpen?: () => void }) {

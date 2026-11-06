@@ -84,15 +84,16 @@ export function CenterNew({
   const c = useClinical();
   const [kind, setKind] = useState('Communication');
   const [template, setTemplate] = useState<string>();
+  const taskSelection = (menu: string) =>
+    c.go(
+      `${menu}?p=${encodeURIComponent(ctx.patient)}&enc=${encodeURIComponent(ctx.encounter)}&ep=${encodeURIComponent(ctx.episode)}`,
+    );
   const open = (nextKind: string) => {
     if (nextKind === 'Consent' || nextKind === 'Communication')
       openEditor(nextKind, '', nextKind === 'Consent' ? template : '');
-    else {
-      const source = choices.data?.rows?.find(
-        (r: Row) => r.type === nextKind || (nextKind === 'Assessment' && r.type === 'AssessmentRevision'),
-      );
-      if (source) openSource(source);
-    }
+    else if (nextKind === 'Assessment') taskSelection('/03/01');
+    else if (nextKind === 'Execution') taskSelection('/04/03');
+    else if (nextKind === 'Summary' && summarySource) openSource(summarySource);
   };
   return (
     <>
@@ -162,11 +163,18 @@ export function CenterNew({
                   source: templates.data?.length ? `${templates.data.length} 个已发布模板` : '暂无可用模板',
                   creation: '关联具体活动',
                 },
-                ...(choices.data?.rows || []).map((r: Row) => ({
-                  ...r,
-                  source: r.title || r.name,
-                  creation: r.type === 'Summary' ? '打开当前疗程小结' : '打开唯一源表单',
-                })),
+                {
+                  name: 'assessment',
+                  type: 'Assessment',
+                  source: '原评估任务',
+                  creation: '打开授权任务选择',
+                },
+                {
+                  name: 'summary',
+                  type: 'Summary',
+                  source: '当前疗程小结',
+                  creation: summarySource ? '打开唯一源小结' : '末期条件未满足',
+                },
               ]}
               columns={[
                 { title: '文书类型', render: (_: any, r: Row) => docType(r.type) },
@@ -174,8 +182,12 @@ export function CenterNew({
                 {
                   title: '创建方式',
                   render: (_: any, r: Row) =>
-                    r.doctype ? (
-                      <Button type="link" onClick={() => openSource(r)}>
+                    ['Assessment', 'Summary'].includes(r.type) ? (
+                      <Button
+                        type="link"
+                        disabled={!valid(ctx) || (r.type === 'Summary' && !summarySource)}
+                        onClick={() => open(r.type)}
+                      >
                         {r.creation}
                       </Button>
                     ) : (
@@ -190,11 +202,7 @@ export function CenterNew({
       <CenterFooter>
         <Button
           type="primary"
-          disabled={
-            !valid(ctx) ||
-            (!['Consent', 'Communication'].includes(kind) &&
-              !choices.data?.rows?.some((r: Row) => r.type === kind))
-          }
+          disabled={!valid(ctx) || (kind === 'Summary' && !summarySource)}
           onClick={() => open(kind)}
         >
           {kind === 'Communication' ? '创建沟通记录' : kind === 'Consent' ? '创建知情同意书' : '打开唯一来源'}

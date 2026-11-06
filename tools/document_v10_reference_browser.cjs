@@ -16,12 +16,15 @@ const outputFixture = JSON.parse(fs.readFileSync(path.join(O, 'v10-output-reques
 const consentFixture = JSON.parse(fs.readFileSync(path.join(O, 'v10-consent-extended-fixture.json'), 'utf8'));
 assert(fixture.prefix.startsWith('QA-V9-TREATMENT-'));
 assert(outputFixture.summary && outputFixture.consent_index);
-const out = path.join(O, 'v10-reference-after');
+const readonly = process.env.QA_REFERENCE_READONLY === '1';
+const prepareDraft = process.env.QA_PREPARE_REFERENCE_DRAFT === '1';
+assert(!(readonly && prepareDraft), 'Draft preparation and read-only capture are separate runs');
+const out = path.join(O, prepareDraft ? 'v10-reference-preparation' : readonly ? 'v10-reference-final' : 'v10-reference-after');
 fs.mkdirSync(out, { recursive: true, mode: 0o700 });
 if (fs.existsSync(path.join(out, 'results.json'))) {
   fs.copyFileSync(path.join(out, 'results.json'), path.join(out, 'results-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json'));
 }
-const report = { started_at: new Date().toISOString(), checked: [], errors: [], failures: [], screenshots: [], created: {}, sources: {}, geometry: {}, visual_review: 'pending human/model image inspection' };
+const report = { started_at: new Date().toISOString(), mode: prepareDraft ? 'prepare-draft' : readonly ? 'readonly' : 'full', checked: [], errors: [], failures: [], screenshots: [], created: {}, sources: {}, geometry: {}, visual_review: 'pending human/model image inspection' };
 let browser, context, page, step = 'start', uiCommands = 0;
 const baseScope = { p: fixture.patient, enc: fixture.encounter, ep: fixture.episode };
 const pass = (label) => { report.checked.push(label); console.log('PASS', label); };
@@ -67,6 +70,8 @@ async function go(view, record = '', scope = baseScope, filters = {}) {
 }
 async function snapshot(label, reference) {
   await settle();
+  if (await page.locator('.ant-select-dropdown:visible').count()) await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('.ant-select-dropdown:not(.ant-select-dropdown-hidden), .ant-message-notice'), null, { timeout: 15000 });
   await page.evaluate(() => window.scrollTo(0, 0));
   const filename = label + '.png';
   const image = await page.screenshot({ path: path.join(out, filename), animations: 'disabled', fullPage: false });
@@ -76,7 +81,7 @@ async function snapshot(label, reference) {
   report.screenshots.push({ file: filename, reference: reference || null, css_viewport: viewport, device_scale_factor: 2 });
   report.geometry[label] = await page.evaluate(() => {
     const rect = (selector) => { const node = document.querySelector(selector); if (!node) return null; const b = node.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
-    return { header: rect('.app-header'), sider: rect('.ant-layout-sider'), title: rect('.document-center-header'), identity: rect('.document-center-identity'), columns: rect('.document-center-columns'), footer: rect('.document-center-footer'), drawer: rect('.document-center-drawer .ant-drawer-content-wrapper'), whole_page_overflow: document.documentElement.scrollWidth > innerWidth + 2 };
+    return { header: rect('.app-header'), sider: rect('.ant-layout-sider'), navigation: rect('.document-center-navigation'), title: rect('.document-center-header'), identity: rect('.document-center-identity'), columns: rect('.document-center-columns'), footer: rect('.document-center-footer'), drawer: rect('.document-center-drawer .ant-drawer-content-wrapper'), whole_page_overflow: document.documentElement.scrollWidth > innerWidth + 2 };
   });
 }
 async function command(action, click) {
@@ -106,24 +111,42 @@ async function sourceDetail(name) {
   assert(!value.unavailable && value.fresh !== false, 'Reference source is currently readable and fresh');
   return value;
 }
+async function communicationDraft() {
+  const drafts = await rpc('queue', { menu: '01', filters: { patient: fixture.patient, encounter: fixture.encounter, type: 'CommunicationSummary', current_status: 'Draft' }, page: 1, page_size: 100 });
+  for (const row of drafts.rows) {
+    if (row.type !== 'Communication' || row.unavailable) continue;
+    const detail = await sourceDetail(row.name);
+    if (detail.permissions?.edit && detail.content?.communication_target && detail.content?.body && detail.content?.participants && detail.content?.occurred_at && detail.content?.response) return detail;
+  }
+  return null;
+}
 async function discovery() {
   const summary = await sourceDetail(outputFixture.summary);
   const consentPreview = await sourceDetail(outputFixture.consent_index);
   const versions = await sourceDetail(consentFixture.index_revision || consentFixture.index);
   const queue = await rpc('queue', { menu: '01', filters: { patient: fixture.patient, encounter: fixture.encounter, type: 'Assessment' }, page: 1, page_size: 100 });
-  const assessmentRow = queue.rows.find((row) => row.name === consentFixture.index_revision) || queue.rows.find((row) => row.type === 'Assessment' && !row.unavailable) || queue.rows[0];
+  const assessmentRow = queue.rows.find((row) => row.name.startsWith('Rehab Assessment Task|') && !row.unavailable) || queue.rows.find((row) => row.type === 'Assessment' && !row.unavailable);
   assert(assessmentRow, 'Existing authorized assessment source is available');
   const assessment = await sourceDetail(assessmentRow.name);
-  report.sources = Object.fromEntries(Object.entries({ assessment, consentPreview, summary, versions }).map(([key, row]) => [key, { name: row.name, kind: row.kind || row.type, patient: row.patient, encounter: row.encounter_key, episode: row.patient_episode, revision: row.revision, fresh: row.fresh }]));
+  assert.equal(assessment.type || assessment.content?.type, 'Assessment', 'Assessment reference has the actual document type');
+  const visible = await rpc('queue', { menu: '01', filters: { patient: fixture.patient, encounter: fixture.encounter, patient_episode: fixture.episode }, page: 1, page_size: 20 });
+  const selected = visible.rows.find((row) => !row.unavailable);
+  assert(selected, 'Reference list has an actually visible selectable row');
+  const records = { assessment, consentPreview, summary, versions, selected };
+  if (readonly) {
+    records.communication = await communicationDraft();
+    assert(records.communication, 'Existing complete actual communication draft is available for normal form reference');
+  }
+  report.sources = Object.fromEntries(Object.entries(records).map(([key, row]) => [key, { name: row.name, kind: row.kind || row.type, patient: row.patient, encounter: row.encounter_key, episode: row.patient_episode, revision: row.revision, fresh: row.fresh }]));
   assert(summary.summary?.source_name && summary.summary.checks?.length, 'Summary exposes real native evidence instead of invented values');
   pass('reference records resolve through actual authorized sources and immutable versions');
-  return { assessment, consentPreview, summary, versions };
+  return records;
 }
 async function referenceScreenshots(records) {
-  const { assessment, consentPreview, summary, versions } = records;
+  const { assessment, consentPreview, summary, versions, selected } = records;
   const views = [
-    ['518', '07-01-01-view1', 'list', '', baseScope, { docRow: assessment.name }],
-    ['519', '07-01-01-view2', 'filters', '', baseScope, { docRow: assessment.name }],
+    ['518', '07-01-01-view1', 'list', '', baseScope, { docRow: selected.name }],
+    ['519', '07-01-01-view2', 'filters', '', baseScope, { docRow: selected.name }],
     ['520', '07-01-02-view1', 'preview', assessment.name, scoped(assessment)],
     ['521', '07-01-02-view2', 'source', assessment.name, scoped(assessment)],
     ['522', '07-01-03-view1', 'new', '', baseScope],
@@ -141,6 +164,11 @@ async function referenceScreenshots(records) {
     assert.equal(report.geometry[label].whole_page_overflow, false, view + ' desktop page fits');
     assert.equal(report.geometry[label].header.height, 51, 'Reference header geometry');
     assert.equal(report.geometry[label].sider.width, 171, 'Reference side navigation geometry');
+    assert.equal(report.geometry[label].sider.y, 51, 'Sidebar starts immediately below the reference header');
+    assert.equal(report.geometry[label].title.x, 171, 'Title is flush with the main workspace edge');
+    assert.equal(report.geometry[label].title.y, 51, 'Shared page padding does not inset the reference title');
+    assert.equal(report.geometry[label].navigation.y, 51, 'No empty ProLayout logo above navigation');
+    if (view === 'list') assert.equal(await page.locator('.ant-table-row-selected').count(), 1, 'Reference list visibly selects a real current row');
     assert.equal(await page.locator('.rehab-document-center-reference .ant-page-header').count(), 0, 'Shared title is not duplicated');
     assert.equal(await page.locator('.rehab-document-center-reference .clinical-context-selector').count(), 0, 'Old global context card is absent');
     pass('image' + reference + ' actual ' + view + ' at 1440x810 DPR2');
@@ -150,7 +178,7 @@ async function shellInteraction() {
   await go('list');
   const links = await page.locator('.document-center-navigation a').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href')));
   assert.deepEqual(links, ['01', '02', '03', '04', '05'].map((menu) => '/rehab/07/' + menu));
-  assert.equal(await page.locator('.document-center-navigation').getByRole('button', { name: '应用导航', exact: true }).count(), 1);
+  assert.equal(await page.locator('.document-center-navigation').getByRole('button', { name: /应用导航$/ }).count(), 1);
   await page.getByRole('button', { name: '收起文书菜单', exact: true }).click();
   await page.waitForFunction(() => Math.round(document.querySelector('.ant-layout-sider').getBoundingClientRect().width) === 64);
   assert.equal(Math.round((await page.locator('.document-center-footer').boundingBox()).x), 64);
@@ -209,6 +237,8 @@ async function communicationFlow() {
   assert.equal(await page.getByLabel('沟通内容', { exact: true }).inputValue(), body);
   await page.reload({ waitUntil: 'networkidle' });
   await page.getByTestId('document-center-communication').waitFor();
+  await settle();
+  await page.waitForFunction((expected) => Array.from(document.querySelectorAll('textarea')).some((element) => element.value === expected), body);
   assert((await page.getByLabel('沟通对象', { exact: true }).evaluate((element) => element.closest('.ant-select').textContent)).includes(target));
   assert.equal(await page.getByLabel('沟通内容', { exact: true }).inputValue(), body);
   await snapshot('communication-draft-persisted');
@@ -258,7 +288,7 @@ async function printEntry(records) {
   assert(printable, 'Existing authorized reference document has actual print permission');
   await go('preview', printable.name, scoped(printable));
   const before = uiCommands;
-  await page.getByRole('button', { name: '打印预览', exact: true }).click();
+  await page.getByRole('button', { name: /打印预览$/ }).click();
   await page.waitForURL((url) => url.pathname.endsWith('/07/02') && url.searchParams.get('documentAction') === 'print');
   const drawer = page.locator('.ant-drawer:visible');
   await drawer.getByText('授权查询与文书导出', { exact: true }).waitFor();
@@ -292,6 +322,44 @@ async function mobileAndShared(records, name) {
   await snapshot('mobile-signing-original-shell-390');
   pass('390 list, preview, form, footer and original signing shell remain usable');
 }
+async function prepareReferenceDraft() {
+  const existing = await communicationDraft();
+  if (existing) {
+    report.sources.communication = { name: existing.name, reused: true };
+    await go('communication', existing.name, scoped(existing));
+    await page.waitForFunction((expected) => Array.from(document.querySelectorAll('textarea')).some((node) => node.value === expected), existing.content.body);
+    await snapshot('real-communication-reference-draft');
+    assert.equal(uiCommands, 0);
+    pass('existing actual complete communication Draft reused without mutations');
+    return;
+  }
+  const options = await rpc('options', { patient: fixture.patient, encounter: fixture.encounter, episode: fixture.episode });
+  assert(options.context?.patient === fixture.patient && options.context?.company);
+  await go('communication');
+  const body = '【演示】V10原型正常态 ' + Date.now().toString(36) + '：仅记录隔离软件验收的沟通表单保存操作，不代表临床诊疗事实。';
+  await date('实际沟通时间', String(options.now).slice(0, 16));
+  await select('沟通对象', '患者本人');
+  await page.getByLabel('实际参与人', { exact: true }).fill('【演示】隔离QA医护与测试患者');
+  await page.getByLabel('沟通内容', { exact: true }).fill(body);
+  await page.getByLabel('反馈与后续', { exact: true }).fill('【演示】后续仅核对界面，不产生诊疗安排。');
+  const saved = await command('document_save', () => page.getByRole('button', { name: '保存草稿', exact: true }).click());
+  const name = saved.name || saved.result?.name;
+  assert(name); report.created.communication = name;
+  await page.waitForURL((url) => url.searchParams.get('record') === name && url.searchParams.get('docView') === 'communication');
+  const detail = await sourceDetail(name);
+  assert.equal(detail.content.body, body);
+  assert.equal(detail.content.communication_target, '患者本人');
+  assert.equal(detail.workflow_status || detail.status, 'Draft');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByTestId('document-center-communication').waitFor();
+  await settle();
+  await page.waitForFunction((expected) => Array.from(document.querySelectorAll('textarea')).some((node) => node.value === expected), body);
+  assert.equal(await page.getByLabel('沟通内容', { exact: true }).inputValue(), body);
+  assert.equal(new URL(page.url()).searchParams.get('record'), name);
+  assert.equal(uiCommands, 1, 'Only the explicit UI draft save was issued');
+  await snapshot('real-communication-reference-draft');
+  pass('separate actual UI reference draft persists and remains Draft after reload');
+}
 async function main() {
   browser = await chromium.launch({ headless: true, executablePath: '/home/zyd/.cache/ms-playwright/chromium-1228/chrome-linux/chrome', args: ['--no-sandbox'] });
   context = await browser.newContext({ viewport: { width: 1440, height: 810 }, deviceScaleFactor: 2, locale: 'zh-CN' });
@@ -302,13 +370,29 @@ async function main() {
   await login();
   await go('list');
   report.loaded_assets = await page.evaluate(() => performance.getEntriesByType('resource').map((entry) => new URL(entry.name).pathname).filter((pathname) => pathname.startsWith('/assets/rehab/frontend/')));
+  if (prepareDraft) {
+    await prepareReferenceDraft();
+    assert.deepEqual(report.errors, []); assert.deepEqual(report.failures, []);
+    return;
+  }
   const records = await discovery();
   await referenceScreenshots(records);
   await shellInteraction();
-  const name = await communicationFlow();
+  let name;
+  if (readonly) {
+    const prior = JSON.parse(fs.readFileSync(path.join(O, 'v10-reference-after/results.json'), 'utf8'));
+    name = prior.created.communication;
+    assert(name && prior.checked.length === 24, 'Original successful real workflow evidence is retained');
+    await go('communication', records.communication.name, scoped(records.communication));
+    await page.waitForFunction((body) => Array.from(document.querySelectorAll('textarea')).some((node) => node.value === body), records.communication.content.body);
+    assert.equal(await page.locator('.ant-form-item-explain-error').count(), 0);
+    await snapshot('07-01-05-view1-image525-current', 'image525.png');
+    pass('image525 existing complete persisted communication draft at 1440x810 DPR2');
+  } else name = await communicationFlow();
   assert.equal(report.screenshots.filter((item) => item.reference).length, 12, 'All 12 reference canvases captured');
   await printEntry(records);
   await mobileAndShared(records, name);
+  if (readonly) assert.equal(uiCommands, 0, 'Final reference pass performs no business mutations');
   assert.deepEqual(report.errors, []); assert.deepEqual(report.failures, []);
   pass('real reference workflow has no browser exceptions or API/asset failures');
 }

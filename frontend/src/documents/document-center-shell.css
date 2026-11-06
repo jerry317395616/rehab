@@ -3,6 +3,10 @@
   --document-center-header: 51px;
   --document-center-sidebar: 171px;
 }
+.rehab-admin.rehab-document-center-reference,
+.document-center-drawer {
+  font-synthesis: weight;
+}
 .rehab-document-center-reference[data-document-sidebar="collapsed"] {
   --document-center-sidebar: 64px;
 }
@@ -38,7 +42,7 @@
   flex: 0 0 202px;
   margin-right: 0;
 }
-.rehab-document-center-reference .patient-global-search .ant-input-search-button {
+.rehab-document-center-reference .patient-global-search .ant-btn {
   display: none;
 }
 .rehab-document-center-reference .app-header > .ant-tag {
@@ -51,18 +55,22 @@
 .rehab-document-center-reference .ant-pro-layout {
   min-height: calc(100vh - var(--document-center-header));
 }
-.rehab-document-center-reference .ant-pro-layout .ant-layout-sider {
+.rehab-admin.rehab-document-center-reference .ant-pro-layout .ant-layout-sider {
   top: var(--document-center-header) !important;
   height: calc(100vh - var(--document-center-header)) !important;
+}
+.rehab-admin.rehab-document-center-reference .ant-pro-sider .ant-layout-sider-children {
+  padding-inline: 0;
+  margin: 0;
 }
 .rehab-document-center-reference .ant-pro-sider-menu {
   padding: 0;
 }
-.rehab-document-center-reference .ant-pro-layout-content {
+.rehab-admin.rehab-document-center-reference .ant-pro-layout-content {
   padding: 0 !important;
   min-width: 0;
 }
-.rehab-document-center-reference .ant-pro-page-container-children-container {
+.rehab-admin.rehab-document-center-reference .ant-pro-page-container-children-container {
   margin: 0;
   padding: 0 !important;
 }
@@ -137,6 +145,8 @@
   padding: 18px 22px;
 }
 .document-center-drawer .ant-drawer-footer {
+  display: flex;
+  justify-content: flex-end;
   min-height: 54px;
   padding: 12px 22px;
 }

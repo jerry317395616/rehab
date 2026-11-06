@@ -1,4 +1,13 @@
-import { AppstoreOutlined, ArrowLeftOutlined, MenuOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  AppstoreOutlined,
+  ArrowLeftOutlined,
+  BranchesOutlined,
+  FileTextOutlined,
+  MenuOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  SolutionOutlined,
+} from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
 import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
@@ -24,6 +33,14 @@ import type { Bootstrap, Row } from '../services/types';
 import { TreatmentModule } from '../treatment';
 import './admin.css';
 import '../patient/patient.css';
+
+const documentCenterIcons = {
+  '/07/01': <FileTextOutlined />,
+  '/07/02': <SolutionOutlined />,
+  '/07/03': <AppstoreOutlined />,
+  '/07/04': <BranchesOutlined />,
+  '/07/05': <SettingOutlined />,
+} as const;
 
 export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' | '07' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
@@ -365,6 +382,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           logo={false}
           layout="side"
           headerRender={false}
+          menuHeaderRender={documentCenterReference ? false : undefined}
           siderWidth={documentCenterReference ? 171 : 216}
           collapsed={collapsed}
           onCollapse={setCollapsed}
@@ -388,7 +406,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
                     </Button>
                     {!collapsed && (
                       <div className="document-center-navigation-heading">
-                        {routes[0]?.icon}
+                        <SolutionOutlined />
                         <span>文书与质控</span>
                       </div>
                     )}
@@ -405,7 +423,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
                             navigateMenu(item.path);
                           }}
                         >
-                          {item.icon}
+                          {documentCenterIcons[item.path as keyof typeof documentCenterIcons]}
                           {!collapsed && <span>{item.name}</span>}
                         </a>
                       )),
@@ -505,7 +523,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
                 {group.routes.map((item) => (
                   <Button
                     block
-                    icon={item.icon}
+                    icon={
+                      documentCenterReference
+                        ? documentCenterIcons[item.path as keyof typeof documentCenterIcons]
+                        : item.icon
+                    }
                     type={item.path === `/${section}/${menu}` ? 'primary' : 'text'}
                     key={item.path}
                     onClick={() => navigateMenu(item.path)}

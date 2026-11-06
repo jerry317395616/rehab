@@ -1,4 +1,5 @@
 import { Card, Checkbox, Input, Timeline } from 'antd';
+import dayjs from 'dayjs';
 import { useState } from 'react';
 import type { Row } from '../services/types';
 import {
@@ -248,7 +249,9 @@ export function CenterVersions({
                 key: r.name,
                 children: (
                   <>
-                    <time>{stamp(r.creation || r.modified)}</time>
+                    <time>
+                      {r.creation || r.modified ? dayjs(r.creation || r.modified).format('MM-DD HH:mm') : '—'}
+                    </time>
                     <div>
                       <Button type="link" onClick={() => navigate(r.name)}>
                         V{r.revision} {t(r.status)}
