@@ -183,6 +183,7 @@ async function referenceScreenshots(records) {
       const before = uiCommands;
       await page.getByRole('button', { name: '保存草稿', exact: true }).click();
       await page.getByLabel('具体活动', { exact: true }).waitFor({ state: 'visible' });
+      await page.locator('.ant-form-item-explain-error').first().waitFor({ state: 'visible' });
       assert(await page.locator('.ant-form-item-explain-error').count() > 0, 'Incomplete consent reveals actionable field errors');
       assert.equal(uiCommands, before, 'Incomplete source cannot issue a save command');
       pass('consent missing source reveals editable controls and field errors without creating a record');
