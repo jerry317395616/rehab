@@ -1,0 +1,62 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Medical Template Category",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "category_title",
+  "company",
+  "parent_category",
+  "enabled",
+  "category_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "category_title",
+   "label": "分类名称",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "parent_category",
+   "label": "一级分类",
+   "fieldtype": "Link",
+   "options": "Rehab Medical Template Category",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "category_key",
+   "label": "分类键",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

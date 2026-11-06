@@ -1,0 +1,148 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Medical Template",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "field_order": [
+  "template_title",
+  "company",
+  "category",
+  "scope",
+  "department",
+  "authored_by",
+  "status",
+  "family_key",
+  "revision",
+  "previous_template",
+  "copied_from",
+  "body",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note"
+ ],
+ "fields": [
+  {
+   "fieldname": "template_title",
+   "label": "模板名称",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "category",
+   "label": "文档分类",
+   "fieldtype": "Link",
+   "options": "Rehab Medical Template Category",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "scope",
+   "label": "适用范围",
+   "fieldtype": "Select",
+   "options": "Personal\nDepartment",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "所属科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "authored_by",
+   "label": "模板维护人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "options": "Draft\nIn Review\nRejected\nPublished\nSuperseded\nWithdrawn\nDiscarded",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "family_key",
+   "label": "模板系列",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "版本",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "previous_template",
+   "label": "前一版本",
+   "fieldtype": "Link",
+   "options": "Rehab Medical Template",
+   "read_only": 1
+  },
+  {
+   "fieldname": "copied_from",
+   "label": "复制来源",
+   "fieldtype": "Link",
+   "options": "Rehab Medical Template",
+   "read_only": 1
+  },
+  {
+   "fieldname": "body",
+   "label": "模板正文",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_by",
+   "label": "审核人",
+   "fieldtype": "Link",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "label": "审核时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "审核意见",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

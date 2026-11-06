@@ -45,6 +45,8 @@ def validate_share(doc, method=None):
         frappe.throw('知情同意及签署记录仅按当前临床来源和本人参与范围读取，不支持额外分享。',frappe.PermissionError)
     if doc.get('share_doctype') in ('Rehab Assignment Rule', 'Rehab Team Dispatch Item'):
         frappe.throw('永久派工历史只按原医嘱当前权限访问，不支持额外分享。', frappe.PermissionError)
+    if doc.get('share_doctype') in ('Rehab Medical Template', 'Rehab Medical Template Category'):
+        frappe.throw('病历模板按个人与科室范围访问，不支持额外共享。', frappe.PermissionError)
     if (doc.get('share_doctype') or '').startswith('Rehab Live '):
         frappe.throw('直播资料通过课程审核及当前观看名单访问，不支持额外共享。',frappe.PermissionError)
     if (doc.get('share_doctype') or '').startswith('Rehab Discipline '):

@@ -1,0 +1,356 @@
+"""Scoped and versioned text templates for patient documents."""
+
+import re
+from contextvars import ContextVar
+
+import frappe
+from frappe.model.document import Document
+from frappe.utils import cint, now_datetime, nowdate
+
+from rehab.admin_policy import identifier
+from rehab.assessment_api import _query_for, _visible_link
+from rehab.assessment_rules import digest, validate_note
+from rehab.care_catalog import check_version, rule
+from rehab.care_rules import parse_object
+from rehab.permissions import is_manager
+from rehab.scheduling_writes import atomic_task_action, controlled_write
+
+TEMPLATE = "Rehab Medical Template"
+CATEGORY = "Rehab Medical Template Category"
+SCOPES = ("Personal", "Department")
+STATES = ("Draft", "In Review", "Rejected", "Published", "Superseded", "Withdrawn", "Discarded")
+AUTHORS = {"Rehab Physician", "Rehab Therapist", "Rehab Nurse", "Rehab Clinical Reviewer"}
+PLACEHOLDERS = {
+    "patient_name": "患者姓名", "patient": "患者编号", "encounter": "就诊编号",
+    "episode": "疗程编号", "date": "文书生成日期",
+}
+TOKEN = re.compile(r"\{\{([a-z_]+)\}\}")
+HEADERS = ("name", "template_title", "company", "category", "scope", "department", "status",
+           "authored_by", "revision", "modified", "reviewed_by", "reviewed_at", "review_note")
+_writing = ContextVar("rehab_medical_template_write", default=None)
+
+
+def deny():
+    frappe.throw("当前岗位或机构科室范围不允许此模板操作。", frappe.PermissionError)
+
+
+def can_access():
+    return bool(is_manager() or AUTHORS.intersection(frappe.get_roles()))
+
+
+def access():
+    if frappe.session.user == "Guest" or not can_access():
+        deny()
+
+
+def reviewer():
+    return is_manager() or "Rehab Clinical Reviewer" in frappe.get_roles()
+
+
+class Protected(Document):
+    def validate(self):
+        if _writing.get() != self.doctype or self.docstatus:
+            deny()
+
+    def on_trash(self, *args, **kwargs):
+        frappe.throw("模板和分类须保留历史，请使用作废或停用。", frappe.PermissionError)
+
+    before_rename = on_trash
+    before_discard = on_trash
+
+
+class MedicalTemplate(Protected):
+    pass
+
+
+class MedicalTemplateCategory(Protected):
+    pass
+
+
+def persist(doc):
+    token = _writing.set(doc.doctype)
+    try:
+        return doc.save(ignore_permissions=True)
+    finally:
+        _writing.reset(token)
+
+
+def text(value, label, maximum, required=True):
+    return rule(validate_note, value or "", label, required=required, maximum=maximum)
+
+
+def verify_body(value):
+    body = text(value, "模板正文", 8000)
+    if set(TOKEN.findall(body)) - set(PLACEHOLDERS) or re.search(r"\{\{|\}\}", TOKEN.sub("", body)):
+        frappe.throw("模板存在未知或不完整的占位符，请使用界面列出的字段。")
+    return body
+
+
+def check_org(company, department=None):
+    if not _visible_link("Company", company) or department and not _visible_link("Medical Department", department):
+        deny()
+
+
+def category(name, company, active=False, lock=False):
+    doc = frappe.get_doc(CATEGORY, rule(identifier, name, "文档分类"), for_update=lock)
+    if doc.company != company:
+        deny()
+    if active and (not doc.enabled or doc.parent_category and
+                   not frappe.db.get_value(CATEGORY, doc.parent_category, "enabled", for_update=lock)):
+        frappe.throw("请选择仍然启用的文档分类。")
+    return doc
+
+
+def read(name, lock=False):
+    access()
+    doc = frappe.get_doc(TEMPLATE, rule(identifier, name, "病历模板"), for_update=lock)
+    check_org(doc.company, doc.department)
+    own = doc.authored_by == frappe.session.user
+    if doc.scope == "Personal" and not own:
+        deny()
+    if doc.scope == "Department" and doc.status in ("Draft", "Rejected", "Discarded") and not own:
+        deny()
+    if doc.status == "In Review" and not (own or reviewer()):
+        deny()
+    return doc
+
+
+def category_rows(company=None):
+    companies = frappe.get_list("Company", pluck="name", limit_page_length=0)
+    if not companies:
+        return []
+    if company:
+        check_org(company)
+    return frappe.get_all(CATEGORY, filters={"company": company or ["in", companies]},
+        fields=["name", "category_title", "parent_category", "company", "enabled", "modified"],
+        order_by="category_title asc,name asc", limit_page_length=0)
+
+
+@frappe.whitelist(methods=["GET"])
+def options(company=None):
+    access()
+    return dict(companies=frappe.get_list("Company", fields=["name as label", "name as value"], limit_page_length=0),
+        departments=frappe.get_list("Medical Department", fields=["name as label", "name as value"], limit_page_length=0),
+        categories=category_rows(company), placeholders=PLACEHOLDERS, can_manage_categories=is_manager())
+
+
+@frappe.whitelist(methods=["POST"])
+@atomic_task_action
+@controlled_write
+def save_category(values, name=None, expected=None):
+    access()
+    if not is_manager():
+        deny()
+    values = rule(parse_object, values, "文档分类")
+    company = rule(identifier, values.get("company"), "机构")
+    check_org(company)
+    title = text(values.get("category_title"), "分类名称", 140)
+    parent_name = values.get("parent_category") or None
+    enabled = cint(values.get("enabled", 1))
+    if str(values.get("enabled", 1)) not in ("0", "1") or parent_name and parent_name == name:
+        frappe.throw("分类状态或上级分类无效。")
+    frappe.db.sql("SELECT name FROM tabCompany WHERE name=%s FOR UPDATE NOWAIT", (company,))
+    parent = category(parent_name, company, active=bool(enabled), lock=True) if parent_name else None
+    if parent and parent.parent_category:
+        frappe.throw("文档分类最多两级。")
+    if name:
+        doc = category(name, company, lock=True)
+        check_version(doc, expected)
+        if (doc.parent_category or None) != parent_name:
+            frappe.throw("已有分类保留原层级，请新建分类用于新的模板。")
+        if not enabled and frappe.db.exists(CATEGORY, {"parent_category": doc.name, "enabled": 1}):
+            frappe.throw("请先停用仍启用的二级分类。")
+    else:
+        doc = frappe.get_doc(dict(doctype=CATEGORY, company=company, parent_category=parent_name))
+    key = digest([company, parent_name, title.casefold()])
+    if frappe.db.exists(CATEGORY, {"category_key": key, "name": ["!=", doc.name or ""]}):
+        frappe.throw("同一层级已有同名分类。")
+    doc.update(dict(category_title=title, category_key=key, enabled=enabled))
+    persist(doc)
+    return dict(name=doc.name, modified=str(doc.modified))
+
+
+def visible_filters(company=None, scope=None, status=None, search=None, category_name=None):
+    user = frappe.session.user
+    actor = frappe.db.escape(user).replace("%", "%%")
+    company_scope = _query_for("Company", user).replace("%", "%%")
+    department_scope = _query_for("Medical Department", user).replace("%", "%%")
+    states = "('Published','Superseded','Withdrawn','In Review')" if reviewer() else "('Published','Superseded','Withdrawn')"
+    clauses = [f"company IN ({company_scope})",
+        f"""((scope='Personal' AND authored_by={actor}) OR
+          (scope='Department' AND department IN ({department_scope})
+          AND (authored_by={actor} OR status IN {states})))"""]
+    params = []
+    if company:
+        check_org(company)
+    for column, value, allowed in (("company", company, None), ("scope", scope, SCOPES), ("status", status, STATES)):
+        if value:
+            if allowed and value not in allowed:
+                frappe.throw("病历模板筛选值无效。")
+            clauses.append(f"{column}=%s")
+            params.append(value)
+    if not status:
+        clauses.append("status!='Discarded'")
+    if category_name:
+        row = frappe.get_doc(CATEGORY, rule(identifier, category_name, "文档分类"))
+        check_org(row.company)
+        clauses.append(f"(category=%s OR category IN (SELECT name FROM `tab{CATEGORY}` WHERE parent_category=%s))")
+        params.extend([row.name, row.name])
+    if search:
+        clauses.append("template_title LIKE %s")
+        params.append("%" + text(search, "模板名称", 100).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+    return " AND ".join(clauses), params
+
+
+@frappe.whitelist(methods=["GET"])
+def directory(company=None, category_name=None, scope=None, status=None, search=None, page=1, page_size=20):
+    access()
+    where, params = visible_filters(company, scope, status, search, category_name)
+    size = max(1, min(cint(page_size) or 20, 100))
+    rows = frappe.db.sql(f"SELECT {','.join(HEADERS)} FROM `tab{TEMPLATE}` WHERE {where} "
+        "ORDER BY modified DESC,name DESC LIMIT %s OFFSET %s", (*params, size, (max(1, cint(page))-1)*size), as_dict=True)
+    total = frappe.db.sql(f"SELECT COUNT(*) FROM `tab{TEMPLATE}` WHERE {where}", tuple(params))[0][0]
+    return dict(rows=rows, total=total)
+
+
+def family(doc, lock=False):
+    return frappe.db.sql(f"SELECT name,revision,status FROM `tab{TEMPLATE}` WHERE family_key=%s ORDER BY revision"
+        + (" FOR UPDATE NOWAIT" if lock else ""), (doc.family_key,), as_dict=True)
+
+
+@frappe.whitelist(methods=["GET"])
+def detail(name):
+    doc = read(name)
+    own = doc.authored_by == frappe.session.user
+    out = {key: doc.get(key) for key in (*HEADERS, "body", "copied_from", "previous_template")}
+    out.update(
+        history=[row for row in family(doc) if own or row.status in ("Published", "Superseded", "Withdrawn")
+                 or row.status == "In Review" and reviewer()],
+        can_edit=own and doc.status in ("Draft", "Rejected"),
+        can_review=not own and reviewer() and doc.status == "In Review",
+        can_withdraw=doc.status == "Published" and (own or doc.scope == "Department" and reviewer()),
+        can_revise=own and doc.status in ("Published", "Superseded", "Withdrawn"),
+    )
+    return out
+
+
+@frappe.whitelist(methods=["POST"])
+@atomic_task_action
+@controlled_write
+def save(values, name=None, expected=None, copied_from=None):
+    access()
+    values = rule(parse_object, values, "病历模板")
+    company = rule(identifier, values.get("company"), "机构")
+    scope = values.get("scope")
+    if scope not in SCOPES:
+        frappe.throw("模板适用范围无效。")
+    department = rule(identifier, values.get("department"), "科室") if scope == "Department" else None
+    check_org(company, department)
+    target_category = category(values.get("category"), company, active=True, lock=True)
+    if name:
+        doc = read(name, lock=True)
+        check_version(doc, expected)
+        if doc.authored_by != frappe.session.user or doc.status not in ("Draft", "Rejected"):
+            deny()
+        if (doc.company, doc.scope, doc.department or None) != (company, scope, department):
+            frappe.throw("原机构和适用范围保留，请复制为独立模板以变更范围。")
+    else:
+        original = read(copied_from) if copied_from else None
+        if original and original.company != company:
+            deny()
+        doc = frappe.get_doc(dict(doctype=TEMPLATE, company=company, scope=scope, department=department,
+            authored_by=frappe.session.user, family_key=frappe.generate_hash(length=24), revision=1,
+            copied_from=original.name if original else None))
+    doc.update(dict(template_title=text(values.get("template_title"), "模板名称", 140),
+                    category=target_category.name, body=verify_body(values.get("body")), status="Draft"))
+    persist(doc)
+    return detail(doc.name)
+
+
+@frappe.whitelist(methods=["POST"])
+@atomic_task_action
+@controlled_write
+def transition(name, expected, action, note=None):
+    doc = read(name)
+    rows = family(doc, lock=True)
+    doc = read(name, lock=True)
+    check_version(doc, expected)
+    own = doc.authored_by == frappe.session.user
+    if action == "revise" and own and doc.status in ("Published", "Superseded", "Withdrawn"):
+        if rows[-1].status in ("Draft", "In Review", "Rejected"):
+            frappe.throw("本系列已有未办结版本，请先处理该版本。")
+        newer = frappe.get_doc(dict(doctype=TEMPLATE, **{key: doc.get(key) for key in
+            ("template_title", "company", "category", "scope", "department", "authored_by", "body", "family_key")}))
+        newer.update(dict(status="Draft", previous_template=rows[-1].name, revision=rows[-1].revision+1))
+        persist(newer)
+        return detail(newer.name)
+    if action == "submit" and own and doc.scope == "Department" and doc.status in ("Draft", "Rejected"):
+        state = "In Review"
+    elif action in ("approve", "reject") and not own and reviewer() and doc.status == "In Review":
+        state = "Published" if action == "approve" else "Rejected"
+        doc.update(dict(reviewed_by=frappe.session.user, reviewed_at=now_datetime(),
+                        review_note=text(note, "审核意见", 2000)))
+    elif action == "publish" and own and doc.scope == "Personal" and doc.status == "Draft":
+        state = "Published"
+    elif action == "discard" and own and doc.status in ("Draft", "Rejected"):
+        state = "Discarded"
+    elif action == "withdraw" and doc.status == "Published" and (own or doc.scope == "Department" and reviewer()):
+        state = "Withdrawn"
+    else:
+        deny()
+    if state in ("In Review", "Published"):
+        category(doc.category, doc.company, active=True)
+    if state == "Published":
+        for row in rows:
+            if row.status == "Published" and row.name != doc.name:
+                prior = frappe.get_doc(TEMPLATE, row.name, for_update=True)
+                prior.status = "Superseded"
+                persist(prior)
+    doc.status = state
+    persist(doc)
+    return detail(doc.name)
+
+
+def applicable(doc, company, department):
+    if doc.company != company or doc.status != "Published" or doc.scope == "Department" and doc.department != department:
+        deny()
+    category(doc.category, company, active=True)
+
+
+def snapshot(name, company, department, patient, encounter, episode, lock=True):
+    from rehab.protocol_permissions import fields_allowed
+
+    doc = read(name, lock=lock)
+    applicable(doc, company, department)
+    if "patient_name" in TOKEN.findall(doc.body) and not fields_allowed("Patient", {"patient_name"}):
+        deny()
+    fields = dict(patient_name=frappe.db.get_value("Patient", patient, "patient_name"), patient=patient,
+                  encounter=encounter, episode=episode or "", date=nowdate())
+    return dict(template=doc.name, title=doc.template_title, revision=doc.revision, body=doc.body,
+                rendered=TOKEN.sub(lambda match: str(fields.get(match[1]) or ""), doc.body))
+
+
+def usable(company, department):
+    check_org(company)
+    if department and not _visible_link("Medical Department", department):
+        department = None
+    rows = frappe.db.sql(f"""SELECT t.name,t.template_title,t.revision FROM `tab{TEMPLATE}` t
+        JOIN `tab{CATEGORY}` c ON c.name=t.category AND c.company=t.company AND c.enabled=1
+        LEFT JOIN `tab{CATEGORY}` p ON p.name=c.parent_category
+        WHERE t.company=%s AND t.status='Published'
+          AND (COALESCE(c.parent_category,'')='' OR p.enabled=1)
+          AND ((t.scope='Personal' AND t.authored_by=%s) OR (t.scope='Department' AND t.department=%s))
+        ORDER BY t.template_title,t.name""", (company, frappe.session.user, department), as_dict=True)
+    return [dict(value=row.name, label=f"{row.template_title} V{row.revision}") for row in rows]
+
+
+@frappe.whitelist(methods=["GET"])
+def document_options(patient, encounter, episode=None, template=None):
+    from rehab.document_v10_store import access as documents_access, context
+
+    access()
+    documents_access()
+    visit = context(patient, encounter, episode or "")
+    if template:
+        return snapshot(template, visit.company, visit.medical_department, patient, encounter, episode, lock=False)
+    return usable(visit.company, visit.medical_department)
