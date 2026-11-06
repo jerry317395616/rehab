@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "version": "v11-administration-billing-20261106",
+  "version": "v14-specialty-research-20261106",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.2ba0bd07.js",
-    "/assets/rehab/frontend/umi.39182356.js"
+    "/assets/rehab/frontend/preload_helper.0b888774.js",
+    "/assets/rehab/frontend/umi.8f73a547.js"
   ],
   "styles": [],
   "files": {
@@ -27,8 +27,8 @@
     "admin__Workspace.43528c56.chunk.css": "cc76f95823fe4263f6717415152aa5aec3cb98c883696ea7716a64739fc2fc26",
     "documents__Terminal.2fa5864d.async.js": "69efcde764f321d67ec8bde0b7bdb577bb2144325a867d8205c7d496732024a5",
     "documents__Terminal.8aa405fd.chunk.css": "0cc5ef1726d9730a7ceabd4b1bc71ae9d11bef84104e03e3a8e3e9e9b3c039ef",
-    "index.html": "9a3d707dc07954b3a18f002a4bb2d2942eb80e57e838a861a00a8512bd22623c",
-    "preload_helper.2ba0bd07.js": "3bd39e28339ef754e724289fcd0a75da2386b579f31f55d8a047fa9c17479bb3",
+    "index.html": "1219c2fc5275a32db451d13ca5832c2dfc572d1de4bb5c3128e6f6e612217ce2",
+    "preload_helper.0b888774.js": "22829902d7e2a8d6d73c2182d465fe16006c9a829aa169085172c7cf3a20a6f1",
     "p__BillingCenter.bb047e6f.async.js": "1e5acc4ef0f00d13ccb8aa990b1d8236ee8cfa6fd956d6ddf3240b2df98c454f",
     "p__CheckinTerminal.8db80aee.async.js": "bd3841b7afa239cd88b896667c5871ebf889ea94e9fef4f58e6ceb0e5af1753e",
     "p__CheckinTerminal.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
@@ -39,14 +39,14 @@
     "p__MyVisit.f941d6ba.async.js": "492b17d315505ae692abedcafa59fa2ee571319e86b2a904eb79f67640f955b3",
     "p__NotFound.974ab344.async.js": "e7729d898e89fb12f62a6a3ae52e8bf49943ac029d9d754d7f94e5b50962be5d",
     "p__PatientCenter.2a27c244.chunk.css": "21269575e65152c8a9f8334494ecf08f6b2a0788bb6ef6a98f5a7eb30dc6cbaf",
-    "p__PatientCenter.cc36a6ae.async.js": "c56df1fd64e2a2136dd0a3290e3f1c5f7e1d54011b21969a3d7e1c13a2e4a33f",
-    "p__SpecialtyCenter.30197d1b.async.js": "5e33930bd88ce0948c3fb785b475efe01a4dfbfd680c89ffb7594e96b9e6f18f",
-    "p__SpecialtyCenter.601b2d9c.chunk.css": "5a5e26ffd3d3b1164f43a7104141efbeb0223f999fe54c12a2164c2488db89fa",
+    "p__PatientCenter.8299da3b.async.js": "c953fe3434166d0008d7ee276d6bc8c62f133fa9a55067920f3abcefd270faad",
+    "p__SpecialtyCenter.0817ded2.chunk.css": "b209248710cfe2bc4a8ccc848d14cf82e5d525d6b08ce860914d2121ea090c29",
+    "p__SpecialtyCenter.e03ec919.async.js": "5eb6936c8d043dec701d1d94a46ec86a4a4f664a92002382d6d63e54edaaf7aa",
     "p__TreatmentCenter.7ad373a9.async.js": "b25711470e4c9020bdd285bf35e86dac391ad1152af2e0cbc4aa13964a19cafd",
-    "p__VRPreparation.5640df0d.chunk.css": "5078bbf3bb8ee0150ed92e5d2062fa17f93f760a2c717e88f02280d1e9aadb9c",
     "p__VRPreparation.762a66bc.async.js": "e35a3f691d6482263399b5f2d5f187afec2f77f13f2fba6ea2a0aa810120ea0e",
+    "p__VRPreparation.cba90118.chunk.css": "07e9e213559bcddaa2dac1891d09acc28d24e4aec3cfe5143e138297e882ad63",
     "p__WaitingDisplay.3a993b4d.async.js": "4cbb67bbeeaeb5ce6c017fc0994730b897d8019fa80e14e01eff428050fc4d7f",
     "p__WaitingDisplay.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
-    "umi.39182356.js": "21e2e4e6c2c0ac9121ba230bdd1aaf52d1cc05b6e57d1e42bb3f49eeba151311"
+    "umi.8f73a547.js": "8270dd8acc3159527dc7421fe56b51124c119d95c456c7fc86b55a135de41c0e"
   }
 }

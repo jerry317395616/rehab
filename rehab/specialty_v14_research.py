@@ -126,6 +126,22 @@ def enroll(data, request):
                         binding=['subject', project.name, subject_code], **scope(project))
 
 
+def bind_identity(data, request):
+    project = store.project_access(data.get('project'), 'custodian', True)
+    coded = subject(project, data.get('subject'), True)
+    confirm(data)
+    patient_id = patient.ident(data.get('patient'), '患者')
+    encounter = patient.ident(data.get('encounter'), '原就诊')
+    visit = referral_api.visit(patient_id, encounter, expected_company=project.company)
+    if store.by_binding('identity', project.name, coded.name, lock=True):
+        frappe.throw('该研究编码已关联身份映射，请按原身份核查。')
+    store.create('IdentityMapping', '06', '独立身份映射',
+                 dict(encounter=encounter, patient=patient_id, evidence=note(data.get('reason'), '独立映射依据')),
+                 company=project.company, project_key=project.name, subject_key=coded.name,
+                 department=visit.medical_department, status='Retained', binding=['identity', project.name, coded.name])
+    return coded
+
+
 def evidence(value):
     if not isinstance(value, str) or len(value) > 2_800_000:
         frappe.throw('请提供不超过 2 MB 的签署证据 PDF。')
@@ -359,6 +375,7 @@ def perform_control(data, request):
 
 ACTIONS = {
     'project_save': save_project, 'project_transition': project_transition, 'subject_enroll': enroll,
+    'subject_identity_bind': bind_identity,
     'consent_save': save_consent, 'consent_activate': activate_consent, 'consent_withdraw': withdraw,
     'research_prepare': prepare, 'research_annotate': annotate, 'research_quality': quality,
     'control_request': lambda data, request: request_delivery(data, request, 'ControlRequest'),

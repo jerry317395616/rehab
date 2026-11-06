@@ -38,9 +38,9 @@ def staff():
     return user, patient.live_roles()
 
 
-def menus():
+def menus(visible=True):
     user, roles = staff()
-    if frappe.conf.get('rehab_specialty_frontend_disabled'):
+    if visible and frappe.conf.get('rehab_specialty_frontend_disabled'):
         return []
     result = list(CLINICAL_MENUS) if patient.quietly(lambda: (patient.guard(), True)[1], False) else []
     if user == 'Administrator' or roles.intersection(RESEARCH_ROLES):
@@ -49,7 +49,7 @@ def menus():
 
 
 def access(menu):
-    if menu not in menus():
+    if menu not in menus(visible=False):
         denied()
 
 
@@ -257,3 +257,22 @@ def rows(filters, detail=False):
 
 def live_until(end):
     return bool(end and get_datetime(end) > now_datetime())
+
+
+def task_evidence(task):
+    if not frappe.db.table_exists(RECORD):
+        return []
+    rows = frappe.get_all(RECORD, filters=dict(source_doctype='Rehab Treatment Task', source_name=task,
+        kind=['in', ['SpecialtyActivity', 'TCMObservation', 'TCMEvaluation', 'ClinicalReport']],
+        status=['in', ['Recorded', 'Ready']]), pluck='name', order_by='creation', limit_page_length=101)
+    if len(rows) > 100:
+        frappe.throw('本任务的专科证据过多，请按原始编号核对。')
+    result = []
+    for name in rows:
+        doc = patient.quietly(lambda: read(name))
+        if doc:
+            data = value(doc)
+            result.append(dict(name=doc.name, title=doc.title, menu=doc.menu_code, status=doc.status,
+                               digest=doc.content_digest, result=data.get('result') or data.get('conclusion')
+                               or data.get('observation', {}).get('reaction')))
+    return result

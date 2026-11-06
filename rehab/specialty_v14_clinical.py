@@ -136,7 +136,7 @@ def tcm_record(data, request):
     method = care.save_record
     if data.get('finalize') is True:
         confirm(data)
-        if not store.by_binding('TCMObservation', '01', task.name):
+        if any(field['type'] == 'Acupoints' for field in workspace['schema']['fields']) and not store.by_binding('TCMObservation', '01', task.name):
             frappe.throw('请先填写本次实际观察。')
         method = care.submit_record
     result = method(current_record['name'], str(current_record['modified']), answers,
@@ -170,7 +170,7 @@ def tcm_observation(data, request):
     result = execution.observe(task.name, str(run.modified), narrative, request)
     return record_for('TCMObservation', '01', task, scope,
                       dict(observation=observation, native_result=store.patient.serial(result)),
-                      data, '实际观察')
+                      data, '实际观察', 'Recorded')
 
 
 def tcm_evaluation(data, request):
@@ -228,7 +228,7 @@ def activity(data, request):
         original = evidence(dict(doctype=ASSESSMENT, name=content['assessment']), task.patient,
                             scope['encounter_key'], False)
         values['assessment'] = store.patient.serial(original)
-    return record_for('SpecialtyActivity', menu, task, scope, values, data, '专项实际记录')
+    return record_for('SpecialtyActivity', menu, task, scope, values, data, '专项实际记录', 'Recorded')
 
 
 def prepare_capture(data, request):

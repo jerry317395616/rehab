@@ -90,6 +90,9 @@ def _read_source(doctype,name,patient='',encounter='',episode='',ready=False):
             from rehab.treatment_v9_records import facts
             _,_,run,actual,records=facts(doc)
             sections=[section('实际治疗',rows=[actual] if actual else []),section('关联临床记录',rows=records)]
+            from rehab.specialty_v14_store import task_evidence
+            specialty_records=task_evidence(doc.name)
+            if specialty_records:sections.append(section('专科实际记录',rows=specialty_records))
             author=run.actor if run else doc.assigned_to;ep=run.episode if run else '';available=bool(actual and actual.get('status') in ('Ended','Submitted','Completed','Interrupted'))
         elif doctype=='Rehab Treatment Execution':
             from rehab.execution_api import public

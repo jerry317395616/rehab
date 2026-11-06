@@ -1,6 +1,7 @@
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Tag, Tree } from 'antd';
 import type { FormInstance } from 'antd';
+import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { api } from '../services/api';
 import type { Row } from '../services/types';
@@ -25,6 +26,22 @@ export async function fileBytes(file: File): Promise<string> {
   let raw = '';
   for (let start = 0; start < bytes.length; start += 8192) raw += String.fromCharCode(...bytes.subarray(start, start + 8192));
   return btoa(raw);
+}
+
+export async function downloadResearch(name: string) {
+  const token = document.querySelector<HTMLMetaElement>('meta[name="frappe-csrf-token"]')?.content || '';
+  const reply = await fetch('/api/method/rehab.specialty_v14_api.download', {
+    method: 'POST', credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Frappe-CSRF-Token': token },
+    body: JSON.stringify({ name }),
+  });
+  if (!reply.ok || !reply.headers.get('Content-Type')?.includes('zip')) throw new Error('请核对本次批准范围、同意状态和使用期限。');
+  const url = URL.createObjectURL(await reply.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = '科研编码数据包.zip';
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function PointPicker({ task, ear, form }: { task: Row; ear: boolean; form: FormInstance<Row> }) {
@@ -161,7 +178,7 @@ export function WorkflowDialog({ spec, close }: { spec?: DialogSpec; close: () =
         <Form.Item key={key} label={field.title} name={key} rules={field.required === false ? [] : rules}
           valuePropName={field.type === 'check' ? 'checked' : 'value'}
           normalize={field.type === 'date' ? isoDate : undefined}
-          getValueProps={field.type === 'date' ? () => ({}) : undefined}>
+          getValueProps={field.type === 'date' ? (value) => ({ value: value ? dayjs(value) : null }) : undefined}>
           {field.type === 'file' ? <FileInput /> : field.type === 'check' ? <Checkbox>已核对本人及本次办理范围</Checkbox>
             : field.type === 'date' ? <DatePicker showTime style={{ width: '100%' }} />
               : field.type === 'select' || field.type === 'multiple' ? <Select mode={field.type === 'multiple' ? 'multiple' : undefined}

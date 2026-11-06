@@ -3,8 +3,11 @@ from datetime import timedelta
 from pathlib import Path
 import base64
 import json
+import io
 import secrets
+import sys
 from uuid import uuid4
+from zipfile import ZipFile
 
 import frappe
 import rehab
@@ -106,12 +109,68 @@ def run():
         frappe.clear_messages()
     else:
         raise AssertionError('Generic private record read succeeded')
+    login('Administrator')
+    resource_name = frappe.db.get_value('Rehab Resource', {'company': company, 'resource_type': 'Equipment', 'enabled': 1}, 'name')
+    if not resource_name:
+        department = frappe.db.get_value('Medical Department', {}, 'name')
+        resource_name = frappe.get_doc(doctype='Rehab Resource', resource_name='【演示】V14 只读采集',
+            company=company, department=department, resource_type='Equipment', enabled=1).insert(ignore_permissions=True).name
+    # This is an isolated offline import. No provider or device is configured.
+    equipment = store.create('DeviceConfiguration', '06', '【演示】离线验证协议', dict(
+        version='QA-PROTOCOL', resource=resource_name, modes=['ReadOnly'], units=['uV'], control_modes=[],
+        max_sample_rate=512, max_clock_offset_ms=20, approval='隔离验收',
+    ), status='Published', company=company)
+    login(people['operator'])
+    now = now_datetime()
+    at = lambda value: value.isoformat(sep=' ', timespec='milliseconds')
+    session = cmd('research_prepare', project=project, subject=person['name'], device=equipment.name,
+                  clock_offset_ms=1, synchronized_at=at(now-timedelta(minutes=3)),
+                  quality_evidence='隔离验收时钟与信号', confirmed=True)
+    unchanged = cmd('capture_start', name=session['name'], modified=session['modified'], confirmed=True)
+    assert unchanged['status'] == 'Prepared'
+    full = api.detail(session['name'])['record']
+    assert full['content']['last_request']['status'] == 'Not Configured'
+    binding = dict(session=session['name'], resource=resource_name, subject=person['name'], task='', patient='', encounter='')
+    sample = dict(key='QA-SEG-1', sequence=1, captured_at=at(now-timedelta(minutes=2)), unit='uV',
+                  channels={'CH1': [1, 2, 3]}, sample_rate=128)
+    bad = cmd('signal_import', name=session['name'], modified=unchanged['modified'], confirmed=True,
+              report=dict(binding=dict(binding, patient='WRONG'), segments=[sample]))
+    assert bad['status'] == 'Quarantined'
+    assert not api.detail(session['name'])['segments']
+    session = cmd('signal_import', name=session['name'], modified=unchanged['modified'], confirmed=True,
+                  report=dict(binding=binding, segments=[sample], ended_at=at(now-timedelta(minutes=1))))
+    assert session['status'] == 'Stopped'
+    assert api.wave(session['name'], 1)['samples']['channels']['CH1'] == [1, 2, 3]
+    quality = cmd('research_quality', name=session['name'], confirmed=True, reason='原片段无排除项', excluded=[])
+    analysis = cmd('research_analyze', name=session['name'], quality=quality['name'],
+                   algorithm='SignalStats-1', configuration='RawUnitStatistics-1', confirmed=True, purpose='QA')
+    assert api.detail(analysis['name'])['record']['content']['output'][0]['mean'] == 2
+    apply = cmd('export_request', name=session['name'], fields=['signal', 'analysis'], recipient='隔离验收',
+                purpose='QA', expires_at=at(now+timedelta(days=1)), confirmed=True)
+    denied(lambda: api.download(apply['name']))
+    login(people['reviewer'])
+    apply = cmd('research_review', name=apply['name'], modified=apply['modified'], stage='approve',
+                reason='独立专业审查', confirmed=True)
+    denied(lambda: cmd('research_review', name=apply['name'], modified=apply['modified'], stage='verify',
+                       reason='角色不匹配', confirmed=True))
+    login(people['technician'])
+    apply = cmd('research_review', name=apply['name'], modified=apply['modified'], stage='verify',
+                reason='独立技术核验', confirmed=True)
+    login(people['operator'])
+    api.download(apply['name'])
+    with ZipFile(io.BytesIO(frappe.local.response['filecontent'])) as pack:
+        assert set(pack.namelist()) == {'manifest.json', 'signal.json', 'analysis.json'}
+        manifest = json.loads(pack.read('manifest.json'))
+        assert manifest['subject'] == 'SUB-QA-1' and 'patient' not in manifest
+    print('PASS unconfigured start, original signal, ownership conflict, versioned analysis and approved ZIP', flush=True)
     expired = (now_datetime()-timedelta(minutes=1)).isoformat(sep=' ', timespec='milliseconds')
     result = cmd('consent_withdraw', name=consent['name'], modified=consent['modified'],
                  occurred_at=expired, confirmed=True, reason='【演示】登记撤回')
     assert result['status'] == 'Withdrawn'
     from rehab.specialty_v14_research import active_consent
     denied(lambda: active_consent(store.project_access(project), person['name'], 'capture'))
+    denied(lambda: api.download(apply['name']))
+    denied(lambda: api.wave(session['name'], 1))
     print('PASS coded subjects, protected consent evidence and effective withdrawal', flush=True)
 
 
@@ -121,8 +180,19 @@ if __name__ == '__main__':
     try:
         assert frappe.conf.db_name == 'test_rehab_v14_20261106'
         assert frappe.conf.pause_scheduler and frappe.conf.mute_emails
-        run()
-        print('V14_RESEARCH_QA_PASSED')
+        if sys.argv[1:] == ['--prepare-browser']:
+            login('Administrator')
+            fixture = json.loads((OPS.parent / 'rehab-discharge-20261102' / 'v9-treatment-fixture.json').read_text())
+            doctor = frappe.get_doc('User', fixture['users']['doctor']['user'])
+            assert doctor.enabled and doctor.name != 'Administrator'
+            doctor.add_roles('Rehab Researcher')
+            frappe.db.commit()
+            frappe.clear_cache()
+            print('V14_QA_BROWSER_ACTOR_READY')
+        else:
+            assert not sys.argv[1:]
+            run()
+            print('V14_RESEARCH_QA_PASSED')
     finally:
         frappe.db.rollback()
         frappe.destroy()

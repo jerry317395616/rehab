@@ -12,7 +12,7 @@ import type { Bootstrap, Row } from '../services/types';
 import { actionPlan, fieldKey, label, taskView, views } from '../specialty/contract';
 import { Badge, DataGrid, Footer, Inputs, Panel, RecordTimeline, Report, ScopeNotice, Waveform } from '../specialty/Parts';
 import { additional, choices, optionsFor, sectionRows } from '../specialty/runtime';
-import { configChoices, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards,
+import { configChoices, downloadResearch, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards,
   WorkflowDialog, type DialogSpec } from '../specialty/Editors';
 import './specialty.css';
 
@@ -135,11 +135,14 @@ function Workspace() {
         setEvents([]);
         const previous = params.get('selected');
         if (tableMode) setSelected(list(rows.rows).some((item) => item.name === previous) ? previous || '' : list(rows.rows)[0]?.name || '');
-        const route = menu + ':' + queryKey;
+        const route = [menu, state, taskId, id].join(':');
         if (route !== lastRoute.current) {
           lastRoute.current = route;
           form.resetFields();
-          form.setFieldsValue(openedRecord?.content || {});
+          const openedContext = context as Row;
+          const points = list(openedContext.records).find((item) => item.kind === 'TCMPoints')?.content?.points || [];
+          form.setFieldsValue({ ...openedRecord?.content, answers: openedContext.tcm?.answers,
+            point_choices: points.map((item: Row) => JSON.stringify([item.point, item.side])) });
           setDirty(false);
           setTab('current');
         }
@@ -244,6 +247,14 @@ function Workspace() {
         base.native_modified = task.tcm?.record?.modified;
         base.record_modified = find('TCMRecordLink')?.modified;
         base.finalize = action.label !== '保存草稿';
+        if (base.finalize) {
+          const approved = await new Promise<boolean>((resolve) => modal.confirm({
+            title: '核对本次实际专项记录', content: '确认填写内容、处方及原执行任务一致后提交。',
+            okText: '确认提交', cancelText: '继续填写', onOk: () => resolve(true), onCancel: () => resolve(false),
+          }));
+          if (!approved) return;
+          base.confirmed = true;
+        }
       }
       if (plan.command === 'tcm_preflight') base.record_modified = find('TCMPreflight')?.modified;
       if (plan.command === 'tcm_points') {
@@ -348,6 +359,12 @@ function Workspace() {
     {formKey === '0406' && record.kind === 'CGA' && <Button onClick={() => ask('医师确认综合报告', 'cga_report', record,
       { conclusion: { title: '专业结论', type: 'textarea' }, recommendations: { title: '干预意见', type: 'textarea' },
         confirmed: confirmField })}>确认报告</Button>}
+    {formKey === '0408' && record.kind === 'CGA' && <Button onClick={() => ask('发布老年风险标签', 'cga_publish_risk', record, {
+      dimension: { title: '风险维度', type: 'select', items: formOptions.dimension },
+      risk: { title: '临床风险结论', type: 'select', items: [{ label: '需注意', value: 'Precaution' },
+        { label: '存在禁忌', value: 'Contraindicated' }, { label: '已复核无本项阻断', value: 'Clear' }] },
+      note: { title: '风险与处置依据', type: 'textarea' }, confirmed: confirmField,
+    })}>更新风险标签</Button>}
     {report?.status === 'Draft' && <Button onClick={() => ask('报告专业复核', 'clinical_report_review', report,
       { review: { title: '复核意见', type: 'textarea' }, confirmed: confirmField })}>专业复核</Button>}
     {formKey === '0602' && project && <Button onClick={() => {
@@ -368,6 +385,12 @@ function Workspace() {
         (values) => ({ ...values, stage: record.status === 'PendingReview' ? 'approve' : 'verify' }))}>办理审批</Button>}
     {record.kind === 'ControlRequest' && record.status === 'Approved' &&
       <Button onClick={() => ask('确认本次获准联动', 'research_control', record, { confirmed: confirmField })}>现场确认联动</Button>}
+    {record.kind === 'ExportRequest' && record.status === 'Approved' &&
+      <Button onClick={() => void downloadResearch(record.name).catch((reason) => message.error(reason.message))}>下载本次批准范围</Button>}
+    {formKey === '0603' && subject && options.roles?.includes('Rehab Research Custodian') &&
+      <Button onClick={() => ask('登记独立身份映射', 'subject_identity_bind', subject,
+        { patient: { title: '原患者编号' }, encounter: { title: '本次就诊编号' },
+          reason: { title: '独立核验依据' }, confirmed: confirmField })}>独立身份映射</Button>}
   </Space>;
 
   return <div className={`specialty-v14 ${collapsed ? 'sp-collapsed' : ''}`} data-testid="specialty-workspace">
@@ -462,7 +485,14 @@ function Workspace() {
                 <DataGrid columns={columns} rows={grid} />
                 {value.conclusion && <p>{value.conclusion}</p>}
                 {value.recommendations && <p>{value.recommendations}</p>}
-              </Report><Panel title="报告来源与关联核对"><Inputs fields={fields} values={facts} options={formOptions} /></Panel>
+              </Report><div className="sp-form-group">
+                <Panel title="报告来源与关联核对"><Inputs fields={fields} values={facts} options={formOptions} /></Panel>
+                {details.comparisons?.length > 0 && <Panel title="历史报告与可比性">
+                  <DataGrid columns={['报告', '方法', '比较状态']} rows={details.comparisons.map((item: Row) => ({
+                    ...item, cells: [item.title, item.method, item.status],
+                  }))} />
+                </Panel>}
+              </div>
             </div> : ['wave','monitor','dashboard'].includes(page.mode) ? <>
               <div className="sp-chart-grid"><Waveform part={wave} title={page.mode === 'monitor' ? '已接收原始片段' : '原始信号与片段'} history={state === '08'} />
                 <Panel title="会话关联与数据校验"><Inputs fields={fields} values={facts} options={formOptions} /></Panel></div>

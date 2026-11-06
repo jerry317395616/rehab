@@ -1,3 +1,4 @@
+body:has(.specialty-v14) { margin: 0; }
 .specialty-v14 {
   --sp-sider: 190px;
   --sp-header: 56px;

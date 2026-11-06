@@ -181,5 +181,48 @@ def reassess(data, request):
                         status='Scheduled', parent_key=original.name, binding=binding, **scope(original))
 
 
+def publish_risk(data, request):
+    store.require_role('Rehab Physician')
+    assessment = store.read(data.get('name'), 'CGA', True)
+    version(assessment, data.get('modified'))
+    confirm(data)
+    dimension = choose(data.get('dimension'), CGA_DOMAINS, '风险维度')
+    basis = dimension_result(assessment, dimension, {})
+    result = choose(data.get('risk'), {'Precaution', 'Contraindicated', 'Clear'}, '临床风险结论')
+    value = dict(dimension=dimension, result=result, note=note(data.get('note'), '风险判断与处置依据'),
+                 native_assessment=basis['task'], published_at=str(now_datetime()))
+    for name in store.candidates(dict(kind='CGARisk', patient=assessment.patient, encounter_key=assessment.encounter_key,
+                                      status='Published')):
+        old = store.read(name, 'CGARisk', True)
+        if store.value(old)['dimension'] == dimension:
+            store.persist(old, store.value(old), 'RiskSuperseded', 'Superseded')
+    row = store.create('CGARisk', '04', CGA_DOMAINS[dimension]+'风险标签', value,
+                       parent_key=assessment.name, status='Published', **scope(assessment))
+    from rehab.treatment_hold_rules import order_encounter
+    native_tasks = frappe.get_all('Rehab Treatment Task', filters=dict(patient=assessment.patient,
+        company=assessment.company, status=['in', ['Scheduled', 'Accepted']]),
+        fields=['name', 'assigned_to', 'rehab_order'], limit_page_length=501)
+    if len(native_tasks) > 500:
+        frappe.throw('相关执行任务过多，请先核对本次任务范围。')
+    for task in native_tasks:
+        order = frappe.get_doc('Rehab Order', task.rehab_order)
+        if order_encounter(order) == assessment.encounter_key and task.assigned_to:
+            store.patient.notify_user(task.assigned_to, '老年评估风险已更新，请重新核验现场风险',
+                                      f'/rehab/04/03?task={task.name}', row.doctype, row.name)
+    return row
+
+
+def current_risks(patient, encounter, company):
+    from rehab.specialty_v14_models import RECORD
+    if not encounter or not frappe.db.table_exists(RECORD):
+        return []
+    rows = store.rows(dict(kind='CGARisk', patient=patient, encounter_key=encounter, company=company,
+                           status='Published'), detail=True)
+    return [dict(key='cga_'+item['content']['dimension'], label=item['title'],
+                 result=item['content']['result'], finding=item['content']['note'],
+                 version=item['content_digest']) for item in rows]
+
+
 ACTIONS = {'cga_assign': assign, 'cga_dimension': update_dimension, 'cga_intervention': intervention,
-           'cga_feedback': feedback, 'cga_report': report, 'cga_reassess': reassess}
+           'cga_feedback': feedback, 'cga_report': report, 'cga_reassess': reassess,
+           'cga_publish_risk': publish_risk}

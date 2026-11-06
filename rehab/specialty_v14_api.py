@@ -81,15 +81,19 @@ def day_tasks(menu, filters):
         frappe.throw('请缩小中医任务查询范围。')
     from rehab.treatment_v9_execution import all_tasks
     configs = configuration.current(menu, filters.get('company'))
+    if not configs:
+        return []
     mapping = {(item['company'], item['content']['therapy_type']): item for item in configs}
     rows, _ = all_tasks(dict(date=filters.get('date'), scope=filters.get('scope') or 'visible',
                              patient=filters.get('patient')))
     result = []
     for task in rows:
-        item = mapping.get((task['company'], task['therapy_type']))
+        from rehab.scheduling_api import _read as read_task
+        original = read_task(task['name'])
+        item = mapping.get((original.company, original.therapy_type))
         if not item:
             continue
-        result.append(dict(task, domain=item['content']['domain'], template=item['title'],
+        result.append(dict(task, company=original.company, domain=item['content']['domain'], template=item['title'],
                            version=item['content']['version'], doctype=clinical.TREATMENT))
     if menu == '03':
         by_template = {(item['company'], item['content']['assessment_template']): item for item in configs
@@ -182,6 +186,16 @@ def detail(name):
     if doc.kind == 'VRSession':
         tickets = store.candidates(dict(kind='PatientTicket', parent_key=doc.name, status=['in', ['Prepared', 'Understood', 'Exited']]))
         result['preparation'] = store.raw(tickets[0]).status if tickets else 'Not Issued'
+    if doc.kind == 'ClinicalReport':
+        current = store.value(doc)
+        comparisons = []
+        for item in store.rows({'kind': 'ClinicalReport', 'menu_code': doc.menu_code,
+                                'patient': doc.patient, 'status': 'Ready'}, detail=True):
+            if item['name'] != doc.name:
+                matching, differences = reports.compatible(current, item['content'])
+                comparisons.append(dict(name=item['name'], title=item['title'], method=item['content'].get('method'),
+                                        status='可比' if matching else '不可直接比较', differences=differences))
+        result['comparisons'] = comparisons
     return result
 
 
@@ -276,3 +290,20 @@ def consent_proof(name):
     if data['sha256'] != value['proof_sha256']:
         frappe.throw('原证据摘要不一致。')
     return dict(pdf=data['pdf'], sha256=data['sha256'])
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def subject_identity(project, subject, purpose):
+    actor_lock()
+    source = store.project_access(project, 'custodian', True)
+    coded = research.subject(source, subject, True)
+    reason = note(purpose, '本次映射调阅用途')
+    mapping = store.by_binding('identity', source.name, coded.name)
+    if not mapping:
+        return dict(status='Not Bound')
+    value = store.value(mapping)
+    store.referral_api.visit(value['patient'], value['encounter'], expected_company=source.company)
+    store.append(EVENT, record=mapping.name, action='IdentityMappingRead', before_digest=mapping.content_digest,
+                 after_digest=mapping.content_digest, snapshot_json=store.canonical({'purpose': reason}))
+    return dict(status='Read', patient=value['patient'], encounter=value['encounter'])
