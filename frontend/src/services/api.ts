@@ -22,7 +22,7 @@ async function recheckSession(status: number, method: string) {
   )
     return;
   try {
-    const probe = await fetch('/api/method/rehab.document_v10_api.bootstrap', {
+    const probe = await fetch('/api/method/rehab.billing_v11_api.bootstrap', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });

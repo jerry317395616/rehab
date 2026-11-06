@@ -40,7 +40,7 @@ def get_context(context):
 
 def no_cache_response(response,request=None):
     request=getattr(frappe.local,'request',None)
-    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_')):
+    if request and (request.path=='/rehab' or request.path.startswith('/rehab/') or request.path.startswith('/api/method/rehab.admin_') or request.path.startswith('/api/method/rehab.patient_v7_api.') or request.path.startswith('/api/method/rehab.clinical_v8_') or request.path.startswith('/api/method/rehab.treatment_v9_') or request.path.startswith('/api/method/rehab.document_v10_') or request.path.startswith('/api/method/rehab.billing_v11_')):
         response.headers['Cache-Control']='no-store, private'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'

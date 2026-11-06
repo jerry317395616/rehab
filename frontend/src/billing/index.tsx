@@ -1,0 +1,72 @@
+import { ReloadOutlined } from '@ant-design/icons';
+import { Select, Space, Typography } from 'antd';
+import { useEffect, useState } from 'react';
+import { Billing } from './Billing';
+import { Catalog } from './Catalog';
+import { Insurance } from './Insurance';
+import { Reconciliation } from './Reconciliation';
+import { Button, C, Connection, Loading, useBilling, useRemote } from './shared';
+import './billing.css';
+
+export function BillingModule({
+  menu,
+}: {
+  menu: string;
+  patient?: string;
+  encounter?: string;
+  episode?: string;
+}) {
+  const options = useRemote(() => C('options'), []);
+  const [company, setCompany] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const ui = useBilling();
+  const companies = options.data?.companies || [];
+  useEffect(() => {
+    if (companies.length === 1 && !company) setCompany(companies[0].value || companies[0].name);
+  }, [companies, company]);
+  return (
+    <div className="billing-workspace">
+      <Loading busy={options.busy} error={options.error} retry={options.reload}>
+        <div className="billing-toolbar">
+          <Typography.Text>授权机构</Typography.Text>
+          <Select
+            aria-label="授权机构"
+            value={company || undefined}
+            placeholder="请选择业务机构"
+            style={{ minWidth: 220 }}
+            options={companies.map((r: any) => ({
+              value: r.value || r.name,
+              label: r.label || r.company_name || r.name,
+            }))}
+            disabled={ui.dirty || ui.writing || !!ui.pending}
+            onChange={(v) => {
+              setCompany(v);
+              setRefresh((x) => x + 1);
+            }}
+          />
+          <Space>
+            <Button
+              icon={<ReloadOutlined />}
+              disabled={ui.dirty || ui.writing || !!ui.pending}
+              onClick={() => {
+                options.reload();
+                setRefresh((x) => x + 1);
+              }}
+            >
+              刷新
+            </Button>
+          </Space>
+        </div>
+        <Connection connected={options.data?.connected} message={options.data?.connection_message} />
+        {company && (
+          <div key={`${company}:${menu}`}>
+            {menu === '01' && <Billing company={company} refresh={refresh} />}{' '}
+            {menu === '02' && <Reconciliation company={company} refresh={refresh} />}{' '}
+            {menu === '03' && <Catalog company={company} refresh={refresh} />}{' '}
+            {menu === '04' && <Insurance company={company} refresh={refresh} />}
+          </div>
+        )}
+      </Loading>
+    </div>
+  );
+}

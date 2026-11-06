@@ -366,3 +366,12 @@ permission_query_conditions['File']='rehab.document_v10_files.query'
 has_permission['File']='rehab.document_v10_files.permission'
 before_request.append('rehab.document_v10_files.guard')
 scheduler_events['cron']['* * * * *'].append('rehab.document_v10_metrics.activate_due_rules')
+
+for _billing_type in ('Rehab Billing Workspace','Rehab Billing Workspace Event','Rehab Billing Workspace Operation'):
+    permission_query_conditions[_billing_type]='rehab.billing_v11_models.no_query'
+    has_permission[_billing_type]='rehab.billing_v11_models.permission'
+extend_doctype_class['File'].insert(0,'rehab.billing_v11_files.BillingFileMixin')
+permission_query_conditions['File']='rehab.billing_v11_files.query'
+has_permission['File']='rehab.billing_v11_files.permission'
+before_request.append('rehab.billing_v11_files.guard')
+scheduler_events['cron']['* * * * *'].append('rehab.billing_v11_provider.recover_prepared')

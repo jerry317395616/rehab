@@ -3,8 +3,17 @@ import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
 import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BillingModule } from '../billing';
 import { ClinicalModule } from '../clinical';
-import { clinicalMenus, documentMenus, navigation, patientMenus, treatmentMenus } from '../components/navigation';
+import {
+  billingMenus,
+  clinicalMenus,
+  documentMenus,
+  navigation,
+  patientMenus,
+  treatmentMenus,
+} from '../components/navigation';
+import { DocumentModule } from '../documents';
 import { Courses } from '../patient/Courses';
 import { PatientNotifications } from '../patient/Notifications';
 import { Panorama } from '../patient/Panorama';
@@ -15,11 +24,10 @@ import { SafeButton as Button, Clinical, useCommands } from '../patient/shared';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 import { TreatmentModule } from '../treatment';
-import { DocumentModule } from '../documents';
 import './admin.css';
 import '../patient/patient.css';
 
-export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' | '07' } = {}) {
+export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | '04' | '07' | '08' } = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
   const { initialState, setInitialState } = useModel('@@initialState');
@@ -32,26 +40,59 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const [globalSearch, setGlobalSearch] = useState('');
   const saver = useRef<(() => Promise<void>) | undefined>(undefined);
   const commands = useCommands(
-    section === '07' ? 'document_v10_api' : section === '04' ? 'treatment_v9_api' : section === '03' ? 'clinical_v8_api' : 'patient_v7_api',
-    section === '07' ? 'rehab-v10-pending-request' : section === '04'
-      ? 'rehab-v9-pending-request'
-      : section === '03'
-        ? 'rehab-v8-pending-request'
-        : 'rehab-v7-pending-request',
+    section === '08'
+      ? 'billing_v11_api'
+      : section === '07'
+        ? 'document_v10_api'
+        : section === '04'
+          ? 'treatment_v9_api'
+          : section === '03'
+            ? 'clinical_v8_api'
+            : 'patient_v7_api',
+    section === '08'
+      ? 'rehab-v11-pending-request'
+      : section === '07'
+        ? 'rehab-v10-pending-request'
+        : section === '04'
+          ? 'rehab-v9-pending-request'
+          : section === '03'
+            ? 'rehab-v8-pending-request'
+            : 'rehab-v7-pending-request',
   );
   const requestState = useRef({ dirty, busy: commands.writing, pending: commands.pending });
   requestState.current = { dirty, busy: commands.writing, pending: commands.pending };
   const allowed =
-    (section === '07' ? boot?.capabilities.document_modules : section === '04'
-      ? boot?.capabilities.treatment_modules
-      : section === '03'
-        ? boot?.capabilities.clinical_modules
-        : boot?.capabilities.patient_modules) || [];
+    (section === '08'
+      ? boot?.capabilities.billing_modules
+      : section === '07'
+        ? boot?.capabilities.document_modules
+        : section === '04'
+          ? boot?.capabilities.treatment_modules
+          : section === '03'
+            ? boot?.capabilities.clinical_modules
+            : boot?.capabilities.patient_modules) || [];
   const routes = boot ? navigation(boot) : [];
-  const title = (section === '07' ? documentMenus : section === '04' ? treatmentMenus : section === '03' ? clinicalMenus : patientMenus).find(
-    (m) => m.code === menu,
-  )?.name;
-  const sectionName = section === '07' ? '文书与质控' : section === '04' ? '治疗管理' : section === '03' ? '诊疗与评估' : '患者中心';
+  const title = (
+    section === '08'
+      ? billingMenus
+      : section === '07'
+        ? documentMenus
+        : section === '04'
+          ? treatmentMenus
+          : section === '03'
+            ? clinicalMenus
+            : patientMenus
+  ).find((m) => m.code === menu)?.name;
+  const sectionName =
+    section === '08'
+      ? '费用与医保'
+      : section === '07'
+        ? '文书与质控'
+        : section === '04'
+          ? '治疗管理'
+          : section === '03'
+            ? '诊疗与评估'
+            : '患者中心';
   const registerDraft = useCallback((value?: () => Promise<void>) => {
     saver.current = value;
   }, []);
@@ -189,7 +230,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
         extra={
           <Button
             onClick={async () => {
-              const current = await api<Bootstrap>('document_v10_api.bootstrap');
+              const current = await api<Bootstrap>('billing_v11_api.bootstrap');
               await setInitialState(current);
               setDenied(false);
             }}
@@ -214,7 +255,13 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
   const selected = { patient, encounter, episode };
   const navigateMenu = (path: string) => {
     const context = new URLSearchParams();
-    if (patient && ((path.startsWith('/03/') || path.startsWith('/04/') || path.startsWith('/07/')) || ['/02/02', '/02/03'].includes(path))) {
+    if (
+      patient &&
+      (path.startsWith('/03/') ||
+        path.startsWith('/04/') ||
+        path.startsWith('/07/') ||
+        ['/02/02', '/02/03'].includes(path))
+    ) {
       context.set('p', patient);
       context.set('enc', encounter);
       if (episode) context.set('ep', episode);
@@ -336,7 +383,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
               />
             )}
             <div key={`${menu}:${patient}:${encounter}:${episode}`}>
-              {section === '07' ? <DocumentModule menu={menu} {...selected} /> : section === '04' ? (
+              {section === '08' ? (
+                <BillingModule menu={menu} {...selected} />
+              ) : section === '07' ? (
+                <DocumentModule menu={menu} {...selected} />
+              ) : section === '04' ? (
                 <TreatmentModule menu={menu} {...selected} />
               ) : section === '03' ? (
                 <ClinicalModule menu={menu} {...selected} />
