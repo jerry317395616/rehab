@@ -52,7 +52,7 @@ caps=boot['capabilities']
 assert set(caps['workbench_modules'])=={'01','02','03'}
 assert set(caps['operations_modules'])=={'01','02','03','04'}
 assert set(caps['equipment_modules'])=={'01','02','03'}
-assert '01' in caps['specialty_modules'] and '01' in caps['billing_modules']
+assert {'01','06'} <= set(caps['specialty_modules']) and '01' in caps['billing_modules']
 assert '01' in caps['modules']
 csrf=boot['csrf_token']
 assert csrf
@@ -61,7 +61,8 @@ invoke(manager,'workbench_v15_api.inbox')
 for section in ('09/01','09/04','10/02'):
     invoke(manager,'operations_v13_api.options',dict(section=section))
 invoke(manager,'specialty_v14_api.options',dict(menu='01'),csrf=csrf)
-invoke(manager,'billing_v11_api.options',dict(company=company))
+invoke(manager,'specialty_v14_api.options',dict(menu='06'),csrf=csrf)
+invoke(manager,'billing_v11_api.options',dict(company=company),csrf=csrf)
 invoke(manager,'admin_team_api.departments')
 invoke(manager,'admin_team_api.directory',dict(company=company))
 for path in ('/rehab/01/01','/rehab/05/01','/rehab/08/01','/rehab/09/04','/rehab/10/02','/rehab/12/01'):

@@ -39,6 +39,13 @@ try:
         'billing_modules':['01','02','03','04'],
     }.items():
         assert set(value.get(key, [])) == set(expected_menus), key
+    if args.site == 'test_rehab_release_v15_20261106':
+        # Separate financial and research permissions are not implied by the
+        # synthetic user's clinical-management role.
+        user=frappe.get_doc('User','v15_manager@example.invalid')
+        assert user.full_name.startswith('【演示】')
+        user.add_roles('Rehab Billing Clerk','Rehab Researcher')
+        frappe.db.commit()
     print(json.dumps(dict(tables=len(expected),routes={k:v for k,v in value.items() if k in
         ('workbench_modules','specialty_modules','operations_modules','equipment_modules','billing_modules')})))
 finally:
