@@ -139,7 +139,7 @@ def _read_source(doctype,name,patient='',encounter='',episode='',ready=False):
         key=doc.encounter_key;ep=doc.patient_episode or '';author=doc.author;kind=body.get('type') or doc.kind;title=doc.title
         if doc.kind=='DocumentIndex':sections=body['sections'];available=doc.status=='Pending Signature'
         else:
-            labels={'occurred_at':'实际发生时间','participants':'参与人','activity':'具体诊疗活动','notice':'告知内容','risks':'风险与替代方案','response':'患者意见与理解','body':'沟通内容','late_reason':'补记原因'}
+            labels={'occurred_at':'实际发生时间','communication_target':'沟通对象','participants':'参与人','activity':'具体诊疗活动','notice':'告知内容','risks':'风险与替代方案','response':'患者意见与理解','body':'沟通内容','late_reason':'补记原因'}
             sections=[section(label,body[k]) for k,label in labels.items() if body.get(k)];available=doc.status=='Pending Signature'
             if doc.kind=='Consent' and body.get('template_snapshot'):
                 sections.insert(0,section('医院审核的告知正文',body['template_snapshot'].get('body')))

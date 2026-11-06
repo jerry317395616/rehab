@@ -138,6 +138,10 @@ def enqueue_one(alert,binding_doc,at):
     event(doc,'queue','已进入外部通知等待队列；尚未尝试发送。')
     if not binding_current(binding_doc) or not visible(alert.kind,alert.source_name,alert.recipient,alert):
         doc.update(dict(status='Suppressed',changed_at=at,outcome_code='SOURCE_PERMISSION'));save(doc,'suppress');event(doc,'suppress','当前来源权限不足，停止该次通知。')
+    else:
+        from rehab.admin_runtime import message_channel_allowed
+        if not message_channel_allowed(alert,binding_doc.channel,at):
+            doc.update(dict(status='Suppressed',changed_at=at,outcome_code='RULE_CHANNEL'));save(doc,'suppress');event(doc,'suppress','已审核消息规则未启用此外部渠道；原站内待办和原消息标识持续保留。')
     return doc
 
 def queue_for_alert(alert):

@@ -30,6 +30,10 @@ def _preference():
 
 def queue(filters, page):
     B.access()
+    from rehab.admin_runtime import schedule_defaults
+    defaults=schedule_defaults(filters.get('company'),filters.get('department')) if filters.get('company') else {}
+    page_size=filters.get('page_size',defaults.get('page_size',20))
+    if type(page_size) is not int or not 1<=page_size<=200:frappe.throw('每页条数须为1至200的整数。')
     view = filters.get('view', 'therapist')
     episode=filters.get('patient_episode') or filters.get('episode') or ''
     episode_orders=None
@@ -46,7 +50,7 @@ def queue(filters, page):
             rows.extend(row for row in result['orders'] if row.get('status') in ('Awaiting Signature','Authorized') and (episode_orders is None or row['name'] in episode_orders))
             if not result['has_more']:break
         else:frappe.throw('待排来源过多，请缩小患者或机构范围。')
-        result.update(orders=rows[(page-1)*20:page*20],rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows))
+        result.update(orders=rows[(page-1)*page_size:page*page_size],rows=rows[(page-1)*page_size:page*page_size],total=len(rows),page=page,page_size=page_size,has_more=page*page_size<len(rows),display_defaults=defaults)
         return result
     group = {'therapist': 'assigned_to', 'patient': 'patient', 'group': 'therapy_team', 'groups': 'therapy_team',
              'resource': 'equipment', 'resources': 'equipment', 'outpatient': 'assigned_to', 'events': 'assigned_to'}.get(view)
@@ -75,7 +79,7 @@ def queue(filters, page):
     rows = board['tasks']
     if view == 'events':
         rows = [r for r in rows if r.get('admission_state') == 'discharged' or not r.get('execution', {}).get('order_ready')]
-    result = dict(rows=rows[(page-1)*20:page*20], total=len(rows), page=page, has_more=page*20 < len(rows),
+    result = dict(rows=rows[(page-1)*page_size:page*page_size], total=len(rows), page=page, page_size=page_size,has_more=page*page_size < len(rows),display_defaults=defaults,
                   board=board, preferences=_preference(), can_plan=N._planner(), counts=board.get('counts', {}),
                   date=board['date'], timezone=board['timezone'])
     if view == 'outpatient':

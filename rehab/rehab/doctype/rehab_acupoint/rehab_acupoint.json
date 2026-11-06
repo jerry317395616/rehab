@@ -17,6 +17,7 @@
   "company",
   "entry_key",
   "meridian",
+  "location",
   "aliases",
   "pinyin",
   "source_reference",
@@ -70,6 +71,12 @@
    "label": "所属经络",
    "fieldtype": "Link",
    "options": "Rehab Acupoint"
+  },
+  {
+   "fieldname": "location",
+   "label": "专业定位描述",
+   "fieldtype": "Small Text",
+   "description": "依医院采用的专业来源维护，随词条逐项临床核验；不能由技术身份直接启用。"
   },
   {
    "fieldname": "aliases",

@@ -39,7 +39,7 @@ try:
     frappe.get_doc(dict(doctype='User',email=user,first_name='【演示】输出旁路回归 '+suffix,enabled=1,user_type='System User',send_welcome_email=0,roles=[dict(role=r) for r in roles if frappe.db.exists('Role',r)])).insert(ignore_permissions=True)
     frappe.db.commit();frappe.set_user(user)
     cmd=lambda action,data:A.command(action,str(uuid4()),data)
-    saved=cmd('document_save',dict(kind='Communication',patient=fixture['patient'],encounter=fixture['encounter'],episode=fixture['episode'],content=dict(occurred_at=str(now_datetime()),participants='【演示】权限回归',body='【演示】仅软件输出安全回归 '+suffix,activity='【演示】输出回归',response='【演示】测试响应')))
+    saved=cmd('document_save',dict(kind='Communication',patient=fixture['patient'],encounter=fixture['encounter'],episode=fixture['episode'],content=dict(occurred_at=str(now_datetime()),communication_target='【演示】测试沟通对象',participants='【演示】权限回归',body='【演示】仅软件输出安全回归 '+suffix,activity='【演示】输出回归',response='【演示】测试响应')))
     doc=S.read(saved['name']);result=cmd('document_export',dict(name=doc.name,expected_modified=str(doc.modified),mode='export',mask='code_only',purpose='【演示】输出旁路回归',format='html'))
     output=S.read(result['output']);file=frappe.get_doc('File',S.value(output)['file']);frappe.db.commit()
     check('current File class includes V9 and V10 guards',{'rehab.document_v10_files','rehab.treatment_v9_files'} <= {c.__module__ for c in type(file).__mro__})

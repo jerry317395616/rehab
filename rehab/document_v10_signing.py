@@ -61,7 +61,7 @@ def progress(doc,include_evidence=True):
             sign=doc.status=='Pending Signature' and any(r['user']==frappe.session.user and r['status']=='Pending' for r in chain),
             patient_capture=doc.status=='Pending Signature' and bool(body.get('patient_required')) and not captures and S.can_write(),
             proxy_capture=doc.status=='Pending Signature' and bool(body.get('patient_required')) and not captures and S.doctor(),
-            revise=complete and S.can_write(),archive=complete and archive_actor(),export=export_allowed(doc)),
+            revise=complete and S.can_write(),archive=complete and archive_actor(),print=export_allowed(doc,'print'),export=export_allowed(doc)),
         provider=dict(ca='Ready' if provider('signature') else 'Not Configured',archive='Ready' if provider('archive') else 'Not Configured'))
     if include_evidence:result.update(requests=[S.public(r) for r in entries if r.kind in ('SignatureRequest','ArchiveRequest','ArchiveTicket')],captures=[S.public(r) for r in captures],evidence=[S.public(r) for r in signatures],verifications=[S.public(r) for r in verifications])
     return result

@@ -8,15 +8,18 @@ from rehab.document_v10_sources import read_source,source_options,effective_sour
 from rehab.assessment_rules import digest
 from rehab.patient_portal_rules import canonical
 from rehab.protocol_api import version
-from rehab.document_v10_document_rules import document_category,document_type_matches
+from rehab.document_v10_document_rules import document_category,document_type_matches,document_current_state,document_status_matches,document_page_size
 
 ACTIONS={'document_save','document_submit','document_freeze','document_access_request'}
 DOCUMENT_KINDS={'Communication','Consent','DocumentIndex','DocumentRevision'}
-SOURCE_FIELDS={'type','occurred_at','participants','activity','notice','risks','response','body','late_reason','template','template_version','read_confirmed','activity_source'}
+SOURCE_FIELDS={'type','occurred_at','participants','communication_target','activity','notice','risks','response','body','late_reason','template','template_version','read_confirmed','activity_source'}
 
 def display_state(row):
-    row['workflow_status']=row['status']
+    row.setdefault('workflow_status',row['status'])
     if row.get('signature_status')=='Complete':row['status']='Archived' if row.get('archive_status')=='Archived' else 'Signed'
+    row['current_status'],row['display_status']=document_current_state(row)
+    row['document_name']=None if row.get('kind')=='Source' else row['name']
+    row['document_revision']=None if row.get('kind')=='Source' else row.get('revision')
     return row
 
 def unavailable_index(name):
@@ -28,8 +31,8 @@ def unavailable_index(name):
     row=S.public(doc,detail=False);row['type']=S.value(doc).get('type')
     row.update(content={},sections=[],source={},chain=[],versions=[],events=[],fresh=False,unavailable=True,status='Unavailable',
         signature_status='Unavailable',archive_status='Unavailable',message='原始来源不可用，正文、签署与输出已停用；请联系原业务核对就诊关联。',
-        permissions={k:False for k in ('edit','submit','sign','patient_capture','proxy_capture','revise','archive','export')},provider=dict(ca='Not Configured',archive='Not Configured'))
-    return row
+        permissions={k:False for k in ('edit','submit','sign','patient_capture','proxy_capture','revise','archive','print','export')},provider=dict(ca='Not Configured',archive='Not Configured'))
+    return display_state(row)
 def quiet(fn):
     messages=list(getattr(frappe.local,'message_log',[]) or [])
     try:return fn()
@@ -37,15 +40,106 @@ def quiet(fn):
     finally:frappe.local.message_log=messages
 
 def source_row(source):
-    return dict(name=source['doctype']+'|'+source['name'],kind='Source',title=source['title'],patient=source['patient'],patient_name=source['patient_name'],company=source['company'],
-        encounter_key=source['encounter_key'],patient_episode=source['patient_episode'],revision=1,status=source['status'],type=source['type'],
+    # A clinical source is not an independently frozen document version.
+    revision=frappe.db.get_value(source['doctype'],source['name'],'revision') if source['doctype'] in ('Rehab Clinical Workspace',S.RECORD) else None
+    return display_state(dict(name=source['doctype']+'|'+source['name'],kind='Source',title=source['title'],patient=source['patient'],patient_name=source['patient_name'],company=source['company'],
+        encounter_key=source['encounter_key'],patient_episode=source['patient_episode'],revision=None,status=source['status'],type=source['type'],source_revision=revision,source_modified=source['modified'],
         source_doctype=source['doctype'],source_name=source['name'],source_url=source['source_url'],signature_status='Not Prepared',archive_status='Not Archived',
-        modified=source['modified'],content_digest=source['digest'],author=source['author'],author_name=source['author_name'],ready=source['ready'])
+        modified=source['modified'],content_digest=source['digest'],author=source['author'],author_name=source['author_name'],ready=source['ready']))
+
+def source_team_ids(doctype,name,patient,encounter,episode='',seen=None,authorized=False):
+    """Follow only the source's exact, independently readable task relationship."""
+    seen=set(seen or ());identity=(doctype,name)
+    if identity in seen or len(seen)>20:S.deny('文书团队关联存在循环。')
+    seen.add(identity)
+    if not authorized:read_source(doctype,name,patient,encounter,episode)
+    doc=frappe.get_doc(doctype,name)
+    if doctype=='Rehab Treatment Task':return [doc.therapy_team] if doc.therapy_team and S.V.P.allowed(doctype,{'therapy_team'}) else []
+    if doctype in ('Rehab Treatment Execution','Rehab Clinical Record'):
+        return source_team_ids('Rehab Treatment Task',doc.treatment_task,patient,encounter,episode,seen) if doc.treatment_task else []
+    if doctype=='Rehab Consent Case' or doctype=='Rehab Clinical Workspace' and doc.kind=='ReportChange':
+        return source_team_ids(doc.source_doctype,doc.source_name,patient,encounter,episode,seen)
+    return []
+
+def row_teams(row):
+    """Project currently authorized links; never infer a team from a patient."""
+    cache=S.read_cache();key=(row['name'],row.get('patient_episode') or '')
+    found=cache.setdefault('document_teams',{}).get(key) if cache is not None else None
+    if found is not None:return found
+    ids=[];episode=row.get('patient_episode')
+    if episode:
+        from rehab.patient_episode_api import read_episode
+        episodes=cache.setdefault('document_team_episodes',{}) if cache is not None else {}
+        if episode not in episodes:episodes[episode]=quiet(lambda:read_episode(episode))
+        result=episodes[episode]
+        if result:
+            ep=result[0]
+            if (ep.patient,ep.company,ep.encounter_key)!=(row['patient'],row['company'],row['encounter_key']):S.deny('文书疗程与责任团队范围不一致。')
+            if ep.responsible_team:ids.append(ep.responsible_team)
+    if row.get('unavailable'):ref={}
+    elif row['kind']=='Source':ref=dict(doctype=row['source_doctype'],name=row['source_name'])
+    elif row['kind']=='DocumentIndex':ref=effective_source(S.read(row['name']))
+    else:ref=(row.get('content') or {}).get('activity_source') or {}
+    if ref.get('doctype') and ref.get('name'):
+        # Source rows and document indexes have already passed their original
+        # source gate. A consent's activity reference is checked explicitly.
+        ids.extend(quiet(lambda:source_team_ids(ref['doctype'],ref['name'],row['patient'],row['encounter_key'],episode or '',authorized=row['kind'] in ('Source','DocumentIndex'))) or [])
+    result=[]
+    for name in dict.fromkeys(ids):
+        if not S._visible_link('Rehab Therapy Team',name):continue
+        team=frappe.get_doc('Rehab Therapy Team',name)
+        if team.company==row['company']:result.append(dict(value=name,label=team.team_name or name))
+    if cache is not None:cache['document_teams'][key]=result
+    return result
+
+def source_display(source):
+    """Current source identity only; this projection is never digest material."""
+    revision=frappe.db.get_value(source['doctype'],source['name'],'revision') if source['doctype'] in ('Rehab Clinical Workspace',S.RECORD) else None
+    return dict(section='原始来源',source=source['doctype'],title=source['title'],name=source['name'],revision=revision,actor_name=source['author_name'],status=source['status'],url=source['source_url'])
+
+def detail_projection(source):
+    result=dict(source_rows=[source_display(source)])
+    if source['doctype']=='Rehab Consent Case':
+        from rehab.consent_api import staff_case,result as native_result,template
+        case,snapshot,fresh,party=staff_case(source['name'])
+        native=native_result(case,snapshot,fresh,party);tpl=template(case.template)
+        available=bool(fresh and case.status in ('Open','Collected') and tpl.status=='Published')
+        captures=[dict(name=row['name'],party=row['party'],actor_name=row['actor_name'],captured_at=str(row['captured_at']),decision=row.get('capture',{}).get('decision'),evidence_type='非CA确认',scope='Source') for row in native['captures']]
+        patient=next((row for row in captures if row['party']=='Patient'),None)
+        patient_status='Withdrawn' if case.status=='Withdrawn' else 'Declined' if patient and patient['decision']=='Decline' else 'Captured' if patient else 'Pending' if available else 'Unavailable'
+        activity=read_source(case.source_doctype,case.source_name,source['patient'],source['encounter_key'])
+        result['consent']=dict(scope='Source',source_name=case.name,source_status=case.status,status='Available' if available else 'Unavailable',fresh=fresh,
+            template=snapshot.get('template') or case.template,template_version=snapshot.get('version'),template_status=tpl.status,
+            activity=activity['title'],activity_source=dict(doctype=case.source_doctype,name=case.source_name,url=activity['source_url']),
+            occurred_at=None,issued_at=str(case.issued_at) if case.issued_at else None,author_name=source['author_name'],read_confirmed=None,
+            patient_status=patient_status,captures=captures,source_url=source['source_url'],
+            evidence_note='以上仅为原始来源的告知与非CA确认记录；本版文书医护验签和患者确认以独立签署链为准。')
+    if source['type']=='Communication':
+        result.update(followup_rows=[],followup_message='本次沟通尚未关联可核验的后续事项。')
+    if source['doctype']=='Rehab Clinical Workspace' and source['type']=='Summary':
+        native=S.V8.read(source['name']);body=json.loads(native.content_json);checks=[]
+        labels={'Rehab Assessment Task':'评估报告','Rehab Treatment Task':'治疗记录','Rehab Clinical Record':'临床记录','Rehab Nursing Task':'护理记录','Rehab Order':'医嘱','Rehab Clinical Workspace':'临床文书'}
+        for ref in body.get('evidence',[]):
+            # The native summary owns the evidence list. Recheck each source
+            # through its native gate without pretending the old digest is new.
+            current=S.V8.evidence(dict(doctype=ref['doctype'],name=ref['name']),native.patient,native.encounter_key,False)
+            title=labels.get(ref['doctype'],'原始依据');matches=not ref.get('digest') or ref['digest']==current['digest']
+            checks.append(dict(item=title,source=ref['name'],status='Current' if matches else 'Changed',source_status=current['status']))
+            result['source_rows'].append(dict(section='小结原始依据',source=ref['doctype'],title=title,name=ref['name'],revision=None,actor_name=None,status=current['status'],url=None))
+        result['summary']=dict(source_name=native.name,source_revision=native.revision,range=dict(encounter=native.encounter_key,episode=native.patient_episode or '',starts_on=body.get('starts_on'),ends_on=body.get('ends_on')),checks=checks,unfinished=body.get('unfinished',''),followup_url=None,followup_message='原始小结未提供已关联的随访业务入口。',source_url=source['source_url'],ready=source['ready'])
+    return result
 
 def queue(filters,page,page_size=20):
     with S.queue_cache():return _queue(filters,page,page_size)
 
 def _queue(filters,page,page_size=20):
+    if page_size is not None:page_size=S.rule(document_page_size,page_size)
+    starts,ends=filters.get('starts_on'),filters.get('ends_on')
+    if bool(starts)!=bool(ends):frappe.throw('请同时选择开始日期和结束日期。')
+    if starts and filters.get('date'):frappe.throw('单日日期和日期范围只能选择一种。')
+    if starts and getdate(starts)>getdate(ends):frappe.throw('开始日期不能晚于结束日期。')
+    selected_team=filters.get('team') or filters.get('responsible_team') or ''
+    if selected_team and not S._visible_link('Rehab Therapy Team',selected_team):S.deny('责任团队未授权。')
     rows=S.records(list(DOCUMENT_KINDS),{k:v for k,v in filters.items() if k!='status'},1,limit=2000)['rows']
     criteria={'kind':'DocumentIndex'}
     for key in ('patient','company','patient_episode'):
@@ -78,27 +172,28 @@ def _queue(filters,page,page_size=20):
         if row['kind']!='Source' and not row.get('unavailable'):
             row.update(progress(S.read(row['name']),include_evidence=False));row['type']=row.get('content',{}).get('type') or row['kind']
             row['source_url']='/07/01?record='+quote(row['name'])
-            display_state(row)
+        display_state(row)
+        teams=row_teams(row);row['team_ids']=[team['value'] for team in teams];row['team_names']=[team['label'] for team in teams]
     def matched(row):
         if not document_type_matches(row.get('type') or row.get('content',{}).get('type') or row['kind'],filters.get('type','')):return False
         if filters.get('starts_on') or filters.get('date'):
             day=str(row.get('modified',''))[:10]
             if not (filters.get('starts_on') or filters['date'])<=day<=(filters.get('ends_on') or filters.get('date') or nowdate()):return False
-        requested_status='Complete' if filters.get('status')=='Signed' else filters.get('status')
-        if requested_status and requested_status not in (row['status'],row.get('signature_status'),row.get('archive_status')):return False
+        if not document_status_matches(row,filters.get('current_status') or filters.get('status','')):return False
+        if selected_team and selected_team not in row['team_ids']:return False
         if filters.get('encounter') and filters['encounter']!='current' and filters['encounter']!=row.get('encounter_key'):return False
         if filters.get('patient_episode') and filters['patient_episode']!=row.get('patient_episode'):return False
         term=str(filters.get('search','')).casefold()
         if term and term not in ' '.join(str(row.get(k) or '') for k in ('name','title','patient','patient_name','source_name')).casefold():return False
         return True
     rows=sorted([row for row in rows if matched(row)],key=lambda r:(str(r['modified']),r['name']),reverse=True)
-    return dict(rows=rows if page_size is None else rows[(page-1)*page_size:page*page_size],total=len(rows),page=page,has_more=bool(page_size is not None and len(rows)>page*page_size))
+    return dict(rows=rows if page_size is None else rows[(page-1)*page_size:page*page_size],total=len(rows),page=page,page_size=page_size,has_more=bool(page_size is not None and len(rows)>page*page_size))
 
 def detail(name,episode=''):
     if '|' in name:
         dt,key=name.split('|',1);source=read_source(dt,key,episode=episode);row=source_row(source)
-        return dict(row,content={},sections=source['sections'],display_sections=source.get('display_sections'),source=dict(doctype=dt,name=key,url=source['source_url'],digest=source['digest'],modified=source['modified']),chain=[],versions=[],events=[],fresh=True,
-            required_signers=source['required_signers'],patient_required=source['patient_required'],permissions=dict(edit=False,submit=bool(document_category(source['type'])) and source['ready'] and S.can_write(),sign=False,patient_capture=False,proxy_capture=False,revise=False,archive=False,export=False),provider=dict(ca='Not Configured',archive='Not Configured'))
+        return dict(row,**detail_projection(source),content={},sections=source['sections'],display_sections=source.get('display_sections'),source=dict(doctype=dt,name=key,url=source['source_url'],digest=source['digest'],modified=source['modified']),chain=[],versions=[],events=[],fresh=True,
+            required_signers=source['required_signers'],patient_required=source['patient_required'],permissions=dict(edit=False,submit=bool(document_category(source['type'])) and source['ready'] and S.can_write(),sign=False,patient_capture=False,proxy_capture=False,revise=False,archive=False,print=False,export=False),provider=dict(ca='Not Configured',archive='Not Configured'))
     try:doc=S.read(name)
     except SourceUnavailableError:return unavailable_index(name)
     if doc.kind not in DOCUMENT_KINDS:S.deny('请选择正文文书。')
@@ -111,13 +206,14 @@ def detail(name,episode=''):
         try:current(doc)
         except (frappe.PermissionError,frappe.ValidationError) as exc:fresh=False;invalid=str(exc);frappe.clear_messages()
     result=S.public(doc);result.update(progress(doc));result.update(sections=source['sections'],source=source_value,fresh=fresh,events=S.history(doc))
+    result.update(detail_projection(live if doc.kind=='DocumentIndex' else source))
     if body.get('type')=='CareCourse':
         from rehab.document_v10_quality import course_display_sections
         result['display_sections']=course_display_sections(result['sections'])
     display_state(result)
     if not fresh:
         result['message']=invalid or '原始正文已变化，请核对原业务后生成新版本。'
-        for key in ('sign','patient_capture','proxy_capture','archive','export'):result['permissions'][key]=False
+        for key in ('sign','patient_capture','proxy_capture','archive','print','export'):result['permissions'][key]=False
     names=frappe.get_all(S.RECORD,filters={'root_record':doc.root_record},pluck='name',order_by='revision desc',limit_page_length=101)
     if len(names)>100:frappe.throw('文书版本过多，请按原始编号审计。')
     result['versions']=[S.public(S.read(n),detail=False) for n in names]
@@ -157,6 +253,7 @@ def normalize(content,kind,complete=False):
     if set(body)-allowed:frappe.throw('来源表单包含不支持的字段。')
     for key in allowed-{'type','read_confirmed','activity_source'}:body[key]=S.rule(S.text,body.get(key,''),key,False,10000 if key=='body' else 4000)
     body['type']=kind
+    if kind=='Communication':body['communication_target']=S.rule(S.text,body.get('communication_target',''),'沟通对象',True,4000)
     if body['occurred_at'] and get_datetime(body['occurred_at'])>now_datetime():frappe.throw('实际发生时间不能晚于当前医院时间。')
     if complete:
         required=['occurred_at','participants','body'] if kind=='Communication' else ['occurred_at','activity','notice','risks','response','template','template_version']
