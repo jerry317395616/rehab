@@ -1,3 +1,4 @@
+import { type ProColumns, ProTable } from '@ant-design/pro-components';
 import { useLocation } from '@umijs/max';
 import {
   Alert,
@@ -7,7 +8,6 @@ import {
   Form,
   Input,
   InputNumber,
-  Pagination,
   Popconfirm,
   Select,
   Space,
@@ -177,6 +177,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
   const trialQuote = trial?.quote || {};
   const trialCatalogue = trial?.catalog || {};
   const canManage = queue.data?.can_manage;
+  const mappingView = tab === 'rehab' || tab === 'tcm';
   const reviewReady = !ui.writing && !ui.pending && !!String(reviewReason || '').trim() && !!reviewConfirmed;
   const approveReady =
     reviewReady &&
@@ -279,7 +280,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
       setMode('import');
     }
   };
-  const cols =
+  const cols: ProColumns<Row>[] =
     tab === 'catalog'
       ? [
           {
@@ -308,9 +309,9 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
             {
               title: '同步批次',
               dataIndex: 'title',
-              render: (v: string, r: Row) => (
+              render: (_, r) => (
                 <Button type="link" onClick={() => setSelected(r.name)}>
-                  {v}
+                  {r.title}
                 </Button>
               ),
             },
@@ -329,7 +330,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
             {
               title: '状态',
               dataIndex: 'status',
-              render: (v: string, r: Row) => <State value={r.effective_status || v} />,
+              render: (_, r) => <State value={r.effective_status || r.status} />,
             },
           ]
         : [
@@ -350,13 +351,13 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
               render: (_: any, r: Row) =>
                 `${r.content?.units_per_charge || '待核对'} ${r.content?.source_unit || ''} → 1 ${r.content?.billing_unit || '待核对'}`,
             },
-            { title: '科室范围', dataIndex: 'department', render: (v: string) => v || '全机构' },
+            { title: '科室范围', dataIndex: 'department', render: (_, r) => r.department || '全机构' },
             { title: '版本', dataIndex: 'revision' },
             { title: '生效时间', render: (_: any, r: Row) => r.content?.valid_from },
             {
               title: '状态',
               dataIndex: 'status',
-              render: (v: string, r: Row) => <State value={r.effective_status || v} />,
+              render: (_, r) => <State value={r.effective_status || r.status} />,
             },
           ];
   const mappingFacts = (
@@ -430,7 +431,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
       )}
       <Card size="small">
         <Space wrap>
-          {['rehab', 'tcm'].includes(tab) && (
+          {mappingView && (
             <SourceSelect
               aria-label="按治疗项目筛选"
               placeholder="按治疗项目筛选"
@@ -515,9 +516,8 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
         </Space>
       </Card>
       <Loading busy={queue.busy} error={queue.error} retry={queue.reload}>
-        <Card
-          size="small"
-          title={
+        <ProTable<Row>
+          headerTitle={
             tab === 'catalog'
               ? 'HIS收费目录'
               : tab === 'sync'
@@ -526,21 +526,21 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
                   ? '中医实际量映射'
                   : '康复项目收费映射'
           }
-        >
-          <CompactTable
-            rows={queue.data?.rows || []}
-            columns={cols}
-            pagination={false}
-            scroll={{ x: 1000 }}
-          />
-          <Pagination
-            current={page}
-            pageSize={20}
-            total={queue.data?.total || 0}
-            onChange={setPage}
-            showSizeChanger={false}
-          />
-        </Card>
+          size="small"
+          rowKey="name"
+          dataSource={queue.data?.rows || []}
+          columns={cols}
+          search={false}
+          options={false}
+          scroll={{ x: mappingView ? 1000 : 'max-content' }}
+          pagination={{
+            current: page,
+            pageSize: 20,
+            total: queue.data?.total || 0,
+            onChange: setPage,
+            showSizeChanger: false,
+          }}
+        />
       </Loading>
       {selected && (
         <Loading busy={detail.busy} error={detail.error} retry={detail.reload}>
