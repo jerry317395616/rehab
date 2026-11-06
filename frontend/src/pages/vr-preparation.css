@@ -1,0 +1,31 @@
+body:has(.vr-preparation) { margin: 0; }
+.vr-preparation,.vr-preparation * { box-sizing: border-box; }
+.vr-preparation { min-height: 100vh; background: #f2f6fb; color: #203f5c; padding-bottom: 112px; }
+.vr-preparation header { height: 76px; padding: 0 4%; display: flex; justify-content: space-between; align-items: center; background: white; border-bottom: 1px solid #dfe8f2; }
+.vr-preparation header strong { font-size: 22px; }
+.vr-preparation header strong span { display: inline-grid; place-items: center; color: white; background: #1668dc; width: 32px; height: 32px; border-radius: 7px; }
+.vr-prep-title,.vr-prep-grid { width: 92%; max-width: 1480px; margin: 26px auto; }
+.vr-prep-title,.vr-prep-label { display: flex; justify-content: space-between; align-items: center; }
+.vr-prep-title h1 { margin: 8px 0 0; font-size: 31px; }
+.vr-prep-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 26px; }
+.vr-prep-grid section,.vr-prep-exit { border: 1px solid #d9e5f1; background: white; border-radius: 13px; padding: 28px 32px; min-width: 0; }
+.vr-prep-grid section { min-height: 390px; }
+.vr-prep-grid ol { font-size: 19px; color: #54728f; padding-left: 25px; }
+.vr-prep-grid li { margin-bottom: 24px; }
+.vr-prep-objects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 18px 0; }
+.vr-prep-objects > div { display: flex; flex-direction: column; align-items: center; padding: 10px; background: #f7faff; border: 1px solid #dce8f5; border-radius: 9px; }
+.vr-prep-objects svg { width: 100%; max-height: 138px; }
+.vr-prep-exit,.vr-prep-wait,.vr-prep-loading { text-align: center; }
+.vr-prep-exit { max-width: 1030px; margin: 95px auto; }
+.vr-prep-exit > .anticon,.vr-prep-wait > .anticon { font-size: 62px; color: #389482; }
+.vr-prep-wait { padding-top: 35px; }
+.vr-prep-exit p,.vr-prep-wait p { font-size: 18px; color: #5b7894; }
+.vr-preparation footer { position: fixed; inset: auto 0 0; min-height: 90px; background: white; border-top: 1px solid #dce7f2; padding: 17px 4%; display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+.vr-preparation footer .ant-btn { min-height: 45px; font-size: 17px; }
+@media(max-width: 680px) {
+  .vr-preparation header strong { font-size: 16px; }
+  .vr-prep-grid { grid-template-columns: 1fr; }
+  .vr-prep-grid section { min-height: auto; }
+  .vr-prep-title h1 { font-size: 23px; }
+  .vr-preparation footer { display: block; }
+}

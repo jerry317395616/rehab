@@ -446,10 +446,15 @@ export function Treatment(ctx: Context) {
                   />
                   {onsite.risk?.checks?.map((r: Row) => (
                     <p key={r.key}>
-                      {r.label || r.title || r.key}：{r.text || r.value || r.note}
+                      {r.label || r.title || r.key}：{r.text || r.value || r.note || r.finding}
                     </p>
                   ))}
                   {run?.clinical_notice && <Alert type="warning" message={run.clinical_notice} />}
+                  {(d.specialty_records || []).map((item: Row) => (
+                    <p key={item.name}><Button type="link" onClick={() => c.go(
+                      `/05/${item.menu}?view=${({ '01': '11', '02': '09', '03': '08', '05': '10' } as Row)[item.menu] || '01'}&record=${encodeURIComponent(item.name)}`,
+                    )}>{item.title}</Button>{item.result}</p>
+                  ))}
                 </Card>
               </div>
               <div className="v9-footer">

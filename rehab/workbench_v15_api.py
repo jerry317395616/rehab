@@ -17,7 +17,7 @@ ACTION_MENU = dict(layout='01', nudge='01', transfer='01', receive='01', read='0
 
 @frappe.whitelist(allow_guest=True,methods=['GET'])
 def bootstrap():
-    from rehab.operations_v13_api import bootstrap as prior
+    from rehab.specialty_v14_api import bootstrap as prior
     result = prior()
     result['capabilities']['workbench_modules'] = S.menus()
     return result

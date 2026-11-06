@@ -386,3 +386,7 @@ for _operations_type in ('Rehab Operations Workspace', 'Rehab Operations Workspa
     permission_query_conditions[_operations_type] = 'rehab.operations_v13_store.no_query'
     has_permission[_operations_type] = 'rehab.operations_v13_store.no_permission'
 scheduler_events['cron']['* * * * *'].append('rehab.operations_v13_metrics.recover_reports')
+for _specialty_type in ('Rehab Specialty Record', 'Rehab Specialty Event', 'Rehab Specialty Operation', 'Rehab Specialty Segment'):
+    permission_query_conditions[_specialty_type] = 'rehab.specialty_v14_models.no_query'
+    has_permission[_specialty_type] = 'rehab.specialty_v14_models.permission'
+doc_events['DocShare']['validate'] = ['rehab.permissions.validate_share', 'rehab.specialty_v14_models.deny_sharing']

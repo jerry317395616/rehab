@@ -17,7 +17,7 @@ function csrf() {
 async function recheckSession(status: number, method: string) {
   if (method.endsWith('bootstrap') || ![400, 403].includes(status)) return;
   if (
-    ['/rehab/document-sign', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
+    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
       window.location.pathname.replace(/\/$/, ''),
     )
   )

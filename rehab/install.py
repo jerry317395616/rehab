@@ -50,6 +50,8 @@ def setup():
     billing_workspace_setup()
     from rehab.operations_v13_install import install as operations_workspace_setup
     operations_workspace_setup()
+    from rehab.specialty_v14_install import install as specialty_workspace_setup
+    specialty_workspace_setup()
     ensure_order_links()
     from rehab.execution_install import ensure_precision
     ensure_precision()
