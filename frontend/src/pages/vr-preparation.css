@@ -12,6 +12,9 @@ body:has(.vr-preparation) { margin: 0; }
 .vr-prep-grid section { min-height: 390px; }
 .vr-prep-grid ol { font-size: 19px; color: #54728f; padding-left: 25px; }
 .vr-prep-grid li { margin-bottom: 24px; }
+.vr-prep-objects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 18px 0; }
+.vr-prep-objects > div { display: flex; flex-direction: column; align-items: center; padding: 10px; background: #f7faff; border: 1px solid #dce8f5; border-radius: 9px; }
+.vr-prep-objects svg { width: 100%; max-height: 138px; }
 .vr-prep-exit,.vr-prep-wait,.vr-prep-loading { text-align: center; }
 .vr-prep-exit { max-width: 1030px; margin: 95px auto; }
 .vr-prep-exit > .anticon,.vr-prep-wait > .anticon { font-size: 62px; color: #389482; }

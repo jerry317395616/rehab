@@ -1,7 +1,9 @@
 """Exercise six native scale tasks and patient-only VR preparation in V14 QA."""
 from datetime import timedelta
 import json
+import os
 from pathlib import Path
+import sys
 from urllib.parse import urlparse
 from uuid import uuid4
 
@@ -72,18 +74,29 @@ def run():
         fields=['name','assigned_to'], limit_page_length=200) if task.assigned_to and store.referral_api.enabled(task.assigned_to))
     login(original.assigned_to)
     task, order, scope = store.clinical_source('Rehab Treatment Task', original.name)
-    scene = store.create('VRScene', '05', '【演示】本次准备指引', dict(steps=['请等待现场治疗师']), company=scope['company'], status='Published')
+    scene = store.create('VRScene', '05', '【演示】本次准备指引', dict(
+        steps=['请等待现场治疗师'], prompt='【演示】请按提示选择已审核物品',
+        preview_items=[dict(label='水杯', icon='Cup'), dict(label='毛巾', icon='Towel'), dict(label='钥匙', icon='Key')],
+    ), company=scope['company'], status='Published')
     session = store.create('VRSession', '05', '【演示】终端权限验收', dict(scene=scene.name), status='Prepared', **scope)
     ticket = vr.issue_terminal(session.name, str(session.modified))
     key = urlparse(ticket['url']).fragment
     login('Guest')
     first = vr.terminal(key)
-    assert first['status'] == 'Prepared' and set(first) == {'status','scene','steps','understood_at'}
+    assert first['status'] == 'Prepared' and set(first) == {'status','scene','steps','understood_at','prompt','preview_items'}
     assert vr.terminal(key, 'understand')['status'] == 'Understood'
     assert store.raw(session.name).status == 'Prepared'
     assert vr.terminal(key, 'exit') == {'status':'Exited'}
     assert vr.terminal(key) == {'status':'Closed'}
     print('PASS VR understanding and exit stay separate from equipment start', flush=True)
+    if sys.argv[1:] == ['--prepare-visual']:
+        login(original.assigned_to)
+        visual = store.create('VRSession', '05', '【演示】终端截图验收', dict(scene=scene.name), status='Prepared', **scope)
+        ticket = vr.issue_terminal(visual.name, str(visual.modified))
+        frappe.db.commit()
+        os.umask(0o077)
+        (OPS / 'visual-fixtures.json').write_text(json.dumps(dict(cga=result['name'], terminal=ticket['url'])), encoding='utf-8')
+        print('V14_QA_VISUAL_FIXTURES_READY')
 
 
 if __name__ == '__main__':

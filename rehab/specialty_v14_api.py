@@ -45,6 +45,8 @@ def options(menu):
     if menu == '01':
         from rehab.care_workbench_api import get_options
         result['categories'] = get_options()['categories']
+    elif menu == '06':
+        result['algorithms'] = reports.ALGORITHMS
     return result
 
 
@@ -126,6 +128,8 @@ def queue(menu, filters=None, page=1, page_size=20):
         kind = choose(filters.get('kind') or 'Project', store.RESEARCH_KINDS, '科研列表')
         scope = {'kind': kind}
         if kind != 'Project':
+            if not filters.get('project'):
+                return dict(rows=[], total=0, page=page)
             project = store.project_access(filters.get('project'))
             scope['project_key'] = project.name
         rows = store.rows(scope, detail=True)

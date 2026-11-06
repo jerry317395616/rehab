@@ -69,6 +69,47 @@ async function main() {
     assert.equal(await terminal.locator('.sp-sidebar').count(), 0);
     assert.equal(await terminal.locator('body').innerText().then((value) => value.includes(fixture.patient)), false);
     console.log('PASS isolated patient terminal');
+    if (process.env.V14_LAYOUT_MATRIX === '1') {
+      const cases = JSON.parse(fs.readFileSync(path.join(ops, 'visual-fixtures.json'), 'utf8'));
+      await page.setViewportSize({ width: 1600, height: 900 });
+      for (const [key, spec] of Object.entries(reference.views)) {
+        if (spec.mode === 'vrpatient' || /^05-0[1-6]-01:1$/.test(key)) continue;
+        const [, menu, state, seq] = key.match(/^05-(\d\d)-(\d\d):(\d)$/);
+        const query = new URLSearchParams({ view: state, seq });
+        if (menu === '04' && cases.cga) query.set('record', cases.cga);
+        await page.goto(origin + '/rehab/05/' + menu + '?' + query, { waitUntil: 'networkidle' });
+        await page.getByRole('heading', { name: spec.title, exact: true, level: 1 }).waitFor();
+        await page.locator('.ant-spin-spinning:visible').waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('.ant-alert-error').count(), 0, key);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1), true, key);
+        if (spec.mode === 'drawer') await page.getByRole('dialog').waitFor();
+        if (spec.mode === 'report') assert.equal(await page.locator('.sp-paper').count(), 1, key);
+        const filename = key.replace(':','-') + '.png';
+        await page.screenshot({ path: path.join(output, filename), animations: 'disabled' });
+        files.push({ file: filename, reference: spec.reference, context: menu === '04' ? 'native-cga' : 'layout-only' });
+      }
+      const patient = await browser.newContext({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1.8 });
+      const guide = await patient.newPage();
+      await guide.goto(origin + cases.terminal, { waitUntil: 'networkidle' });
+      const snapshot = async (state, variant, title) => {
+        await guide.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor();
+        const key = '05-05-' + state + ':' + variant;
+        const filename = key.replace(':','-') + '.png';
+        await guide.screenshot({ path: path.join(output, filename), animations: 'disabled' });
+        files.push({ file: filename, reference: reference.views[key].reference, context: 'patient-terminal' });
+      };
+      await snapshot('05', '1', '患者指引与情景预览');
+      await guide.getByRole('button', { name: /需要帮助与退出方式/ }).click();
+      await snapshot('05', '2', '需要帮助与退出方式');
+      await guide.getByRole('button', { name: /返回情景预览/ }).click();
+      await guide.getByRole('button', { name: '我已了解', exact: true }).click();
+      await snapshot('11', '1', '患者准备确认与等待开始');
+      await guide.getByRole('button', { name: '提出退出', exact: true }).click();
+      await snapshot('12', '1', '已退出本次准备');
+      await patient.close();
+      assert.equal(files.length, 98);
+      console.log('PASS all 98 reference routes and isolated terminal layout states');
+    }
     assert.deepEqual(failures, []);
   } finally {
     await browser.close();

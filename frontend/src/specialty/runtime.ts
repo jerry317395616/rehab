@@ -21,7 +21,8 @@ export function optionsFor(options: Row, task: Row, detail: Row) {
     dimension: Object.entries(dimensions).map(([value, label]) => ({ value, label })),
     role: literals(['Rehab Nutritionist', 'Rehab Nurse', 'Rehab Therapist', 'Rehab Physician']),
     state: [{ label: '待补充', value: 'Pending' }, { label: '无法评估', value: 'Unable' }],
-    algorithm: literals(['SignalStats-1']), configuration: literals(['RawUnitStatistics-1']),
+    algorithm: literals(Object.keys(options.algorithms || {})),
+    configuration: literals(Object.values(options.algorithms || {}) as string[]),
     retention: [{ label: '历史资料限制访问', value: 'Restricted' },
       { label: '按批准方案调阅历史资料', value: 'ApprovedHistoricalRead' }],
   };

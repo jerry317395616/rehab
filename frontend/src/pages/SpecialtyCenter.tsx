@@ -4,13 +4,14 @@ import { history, useLocation, useModel, useParams } from '@umijs/max';
 import { Alert, App, Avatar, Button, DatePicker, Drawer, Form, Input, Modal, Result, Select,
   Space, Spin, Tabs, Tag } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { navigation, specialtyMenus } from '../components/navigation';
+import { CenterContext } from '../documents/DocumentCenterParts';
 import { useCommands } from '../patient/shared';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 import { actionPlan, fieldKey, label, taskView, views } from '../specialty/contract';
-import { Badge, DataGrid, Footer, Inputs, Panel, RecordTimeline, Report, ScopeNotice, Waveform } from '../specialty/Parts';
+import { Badge, DataGrid, Footer, Inputs, Panel, Playback, RecordTimeline, Report, ScopeNotice, Trend, Waveform } from '../specialty/Parts';
 import { additional, choices, optionsFor, sectionRows } from '../specialty/runtime';
 import { configChoices, downloadResearch, fileBytes, InlineRequirements, NativeTCMFields, PointPicker, SceneCards,
   WorkflowDialog, type DialogSpec } from '../specialty/Editors';
@@ -58,10 +59,15 @@ function Workspace() {
   const [dirty, setDirty] = useState(false);
   const [dialog, setDialog] = useState<DialogSpec>();
   const [form] = Form.useForm<Row>();
+  const checkedByActor = Form.useWatch('confirmed', form);
   const { modal, message } = App.useApp();
   const commands = useCommands('specialty_v14_api', 'rehab-v14-pending', boot?.user || '');
   const id = params.get('record') || '';
   const taskId = params.get('task') || '';
+  const readWave = useCallback((sequence: number) => {
+    if (!id) return;
+    void rpc('wave', { name: id, sequence }).then(setWave).catch((reason) => message.error(reason.message));
+  }, [id, message]);
   const record = details.record || {};
   const queued = list(data.rows).find((item) => item.name === selected);
   const selectedRow = tableMode ? queued : record;
@@ -135,7 +141,7 @@ function Workspace() {
         setEvents([]);
         const previous = params.get('selected');
         if (tableMode) setSelected(list(rows.rows).some((item) => item.name === previous) ? previous || '' : list(rows.rows)[0]?.name || '');
-        const route = [menu, state, taskId, id].join(':');
+        const route = [menu, state, taskId, id, params.get('ep') || ''].join(':');
         if (route !== lastRoute.current) {
           lastRoute.current = route;
           form.resetFields();
@@ -158,6 +164,7 @@ function Workspace() {
   const project = find('Project') || (queued?.kind === 'Project' ? queued : undefined);
   const subject = find('Subject') || (queued?.kind === 'Subject' ? queued : undefined);
   const session = find('ResearchSession') || find('ClinicalSession') || find('VRSession');
+  const hardware = list(options.configuration).find((item) => item.name === session?.content?.device);
   const report = find('ClinicalReport');
   const currentScope = {
     task: taskId || queued?.name, doctype: task.doctype || queued?.doctype || params.get('dt'),
@@ -196,7 +203,11 @@ function Workspace() {
       if (value) query.set(key, value);
     if (target === '04-03' || target === '04-06' || target === '03-01') {
       const native = currentScope.task || details.dimensions?.find((row: Row) => row.task)?.task;
-      if (native) query.set('record', native);
+      if (native) query.set(target === '03-01' ? 'task' : 'record', native);
+    }
+    if (target === '03-02') {
+      const source = find('SpecialtyActivity')?.content?.assessment?.name;
+      if (source) query.set('task', source);
     }
     if (target === '03-04' && task.order?.name) query.set('record', task.order.name);
     if (target === '10-03') { window.location.assign('/desk/rehab-equipment'); return; }
@@ -205,6 +216,11 @@ function Workspace() {
     if (target === '07-02' && report) {
       if (report.status !== 'Ready') { message.warning('请先完成本次报告专业复核。'); return; }
       ask('核对并进入签署', 'signature_prepare', report, { confirmed: { title: '签署对象确认', type: 'check' } }, undefined,
+        (saved) => history.push(`/07/02?record=${encodeURIComponent(saved.result.document)}`));
+      return;
+    }
+    if (target === '07-02' && currentScope.task && currentScope.doctype === 'Rehab Treatment Task') {
+      ask('核对原治疗执行', 'execution_signature_prepare', undefined, { confirmed: { title: '签署对象确认', type: 'check' } }, undefined,
         (saved) => history.push(`/07/02?record=${encodeURIComponent(saved.result.document)}`));
       return;
     }
@@ -335,6 +351,8 @@ function Workspace() {
   const fields = [...page.fields, ...Object.entries(additional[formKey] || {})
     .filter(([key]) => !existingFields.has(key)).map(([key, [name, type]]) => ({ label: name, key, type }))];
   const reportRows = list(record.content?.dimensions || record.content?.statistics || record.content?.rounds || record.content?.output);
+  const rounds = list(details.children).filter((item) => item.kind === 'VRRound').map((item) => item.content)
+    .sort((first, second) => first.round - second.round);
   const modelRows = tableMode ? list(data.rows) : [
     ...reportRows,
     ...list(details.dimensions), ...list(details.segments), ...list(details.children),
@@ -347,11 +365,16 @@ function Workspace() {
     '最后数据': details.segments?.at(-1)?.capture_time, '本次就诊': currentScope.encounter };
   const actions = page.actions.map((action, index) => {
     const plan = actionPlan(menu, state, action.label);
+    const requiresConfirmation = ['tcm_preflight', 'cga_assign', 'cga_intervention', 'vr_screening', 'vr_start', 'vr_adjust',
+      'vr_stop', 'research_prepare', 'consent_activate', 'consent_withdraw', 'control_request', 'export_request',
+      'research_analyze', 'research_quality', 'clinical_capture_prepare', 'clinical_report'].includes(plan.command || '');
+    const canConfirm = fields.some((item) => (item.key || fieldKey(item.label)) === 'confirmed');
     const matchingTask = !tableMode || researcher || menu === '04' || !action.target.startsWith('05-') ||
       action.target.slice(-2) === taskView(menu, queued || {}) || ['09', '10', '08'].includes(action.target.slice(-2));
     const disabled = loading || commands.writing || Boolean(commands.pending) || !matchingTask ||
       (tableMode && !queued && !(researcher && action.target === '05-06-02') && !(menu === '04' && action.target === '05-04-02')) ||
       (tableMode && researcher && state === '01' && action.target === '05-06-05' && !currentScope.subject) ||
+      (requiresConfirmation && canConfirm && checkedByActor !== true) ||
       Boolean(plan.record && !find(plan.record));
     return <Button key={action.label} type={index === 0 ? 'primary' : 'default'} disabled={disabled} onClick={() => void invoke(action)}>{action.label}</Button>;
   });
@@ -463,6 +486,15 @@ function Workspace() {
         <span className="sp-grow" /><Badge value={record.status || task.native?.task?.status} />
         <Button type="link" onClick={() => leave(() => history.push(`/02/02?p=${encodeURIComponent(person.patient)}&enc=${encodeURIComponent(person.encounter_key || '')}`))}>患者档案 ›</Button>
       </div>}
+      {!tableMode && !researcher && task.native?.episodes?.length > 1 && <div className="sp-device-strip">
+        <label>本次康复疗程</label><Select value={currentScope.episode || undefined} placeholder="选择明确关联的疗程"
+          options={choices(task.native.episodes)} onChange={(ep) => leave(() => patch({ ep }))} />
+      </div>}
+      {!tableMode && hardware && !['drawer', 'vrconfig'].includes(page.mode) && <div className="sp-device-strip">
+        <AppstoreOutlined /><strong>{hardware.title}</strong><span>{hardware.content.resource}</span>
+        <span>{hardware.content.model}</span><span>{hardware.content.serial}</span><span className="sp-grow" />
+        <small>{hardware.content.version}　<Badge value={options.provider} /></small>
+      </div>}
       <section className="sp-body" aria-label={page.title}>
         {error && <Alert type="error" showIcon message={error} action={<Button onClick={() => refresh((n) => n + 1)}>重试</Button>} />}
         {commands.pending && <Alert type="warning" showIcon message="有待核对的原请求" action={<Button onClick={() => void commands.recover()}>查询回执</Button>} />}
@@ -498,7 +530,7 @@ function Workspace() {
               <div className="sp-caption">{notice}</div>
             </Panel>
           </> : <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
-            <ScopeNotice text={notice} />
+            {!['wave', 'monitor'].includes(page.mode) && <ScopeNotice text={notice} />}
             {moreActions}
             {seq === 1 && views[`05-${menu}-${state}:2`] && <Button className="sp-more" onClick={() => leave(() => patch({ seq: 2 }))}>核对详情</Button>}
             {seq === 2 && <Button className="sp-more" onClick={() => leave(() => patch({ seq: '' }))}>返回主界面</Button>}
@@ -507,6 +539,7 @@ function Workspace() {
                 items={[{ key: 'current', label: '当前业务' }, { key: 'events', label: '办理记录' }]} />
               <Panel title={page.panel}>{activeTab === 'events' ? <RecordTimeline events={events} /> : <DataGrid columns={columns} rows={grid} />}</Panel>
               <Drawer open title={page.title} size={820} classNames={{ root: 'specialty-overlay' }}
+                styles={{ mask: { background: 'rgba(18,35,54,.20)' } }}
                 onClose={() => leave(() => history.back())} footer={<Space>{actions}</Space>}>
                   <div className="sp-drawer-identity">{label(person.patient || project?.content?.code)}　{label(taskId || record.name)}</div>
                   <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />
@@ -526,16 +559,32 @@ function Workspace() {
                 </Panel>}
               </div>
             </div> : ['wave','monitor','dashboard'].includes(page.mode) ? <>
-              <div className="sp-chart-grid"><Waveform part={wave} title={page.mode === 'monitor' ? '已接收原始片段' : '原始信号与片段'} history={state === '08'} />
+              {page.mode === 'monitor' && <div className="sp-monitor-strip"><Badge value={session?.content?.link || session?.status} />
+                <span>设备数据采集　<b>只读监测</b></span><span className="sp-grow" /><small>{session?.name}</small></div>}
+              <div className="sp-chart-grid">
+                {page.mode === 'monitor' ? <Trend rows={list(details.segments)} title="已接收片段计数"
+                  labelFor={(part) => String(part.capture_time || '').slice(11, 19)} valueFor={(_, index) => index + 1}
+                  caption="累计计数来源于收到的原始片段。治疗完成状态由原执行单独核对。" />
+                  : page.mode === 'dashboard' ? <Trend rows={rounds} title={menu === '05' ? '每轮实际反应时间' : '专业干预实际进度'}
+                    labelFor={(round) => String(round.round || '')} valueFor={(round) => round.reaction_ms}
+                    caption="保留实际轮次、反馈与原始记录。" />
+                    : <Waveform part={wave} title={menu === '06' ? '多通道原始信号' : '舌压原始波形'} history={state === '08'} />}
                 <Panel title="会话关联与数据校验"><Inputs fields={fields} values={facts} options={formOptions} /></Panel></div>
-              {details.segments?.length > 0 && <div className="sp-playback"><Select placeholder="定位原始片段"
+              {researcher && state === '08' && <Playback parts={list(details.segments)} onFrame={readWave} />}
+              {page.mode === 'wave' && !(researcher && state === '08') && details.segments?.length > 0 && <div className="sp-playback"><Select placeholder="定位原始片段"
                 options={details.segments.map((part: Row) => ({ value: part.sequence, label: part.external_key }))}
-                onChange={(sequence) => void rpc('wave', { name: id, sequence }).then(setWave).catch((reason) => message.error(reason.message))} /></div>}
+                onChange={readWave} /></div>}
               <Panel title={page.panel}><DataGrid columns={columns} rows={grid} /></Panel>
+              {['wave', 'monitor'].includes(page.mode) && <div className="sp-caption">{notice}</div>}
             </> : page.mode === 'points' ? <PointPicker task={task} ear={params.get('ear') === '1'} form={form} /> : <>
               {page.mode === 'vrconfig' && <SceneCards options={options} form={form} />}
               <div className="sp-form-grid">
               <Panel title={page.mode === 'points' ? '字典分类' : '本次填写'}>
+                {formKey === '0402' && <div className="sp-cga-scope">
+                  <CenterContext value={{ patient: currentScope.patient || '', encounter: currentScope.encounter || '',
+                    episode: currentScope.episode || '' }} onChange={(context) => leave(() =>
+                    patch({ p: context.patient, enc: context.encounter, ep: context.episode, record: '' }))} />
+                </div>}
                 <Inputs fields={fields} values={facts} options={formOptions} disabled={commands.writing} />
                 {menu === '01' && ['04','05','06'].includes(state) && <NativeTCMFields task={task} />}
                 <InlineRequirements state={formKey} options={options} form={form} project={project} />

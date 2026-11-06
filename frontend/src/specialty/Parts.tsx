@@ -1,8 +1,8 @@
 import { CheckCircleFilled, ClockCircleOutlined, LockOutlined, PrinterOutlined } from '@ant-design/icons';
 import { ProCard, ProTable } from '@ant-design/pro-components';
-import { Alert, Button, Checkbox, DatePicker, Empty, Form, Input, InputNumber, Select, Space, Tag, Timeline } from 'antd';
+import { Alert, Button, Checkbox, DatePicker, Empty, Form, Input, InputNumber, Select, Slider, Space, Tag, Timeline } from 'antd';
 import dayjs from 'dayjs';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Row } from '../services/types';
 import { fieldKey, hasStatusLabel, label, type SpecialtyView } from './contract';
 
@@ -125,14 +125,66 @@ export function RecordTimeline({ events }: { events: Row[] }) {
   }))} />;
 }
 
+export function Trend({ rows, title, labelFor, valueFor, caption }: {
+  rows: Row[]; title: string; labelFor: (row: Row, index: number) => string;
+  valueFor: (row: Row, index: number) => number | undefined; caption: string;
+}) {
+  const series = rows.map((row, index) => ({ label: labelFor(row, index), value: valueFor(row, index) }))
+    .filter((point): point is { label: string; value: number } => typeof point.value === 'number' && Number.isFinite(point.value));
+  const maximum = Math.max(1, ...series.map((point) => point.value));
+  const x = (index: number) => 56 + 760 * index / Math.max(1, series.length - 1);
+  const y = (value: number) => 150 - 120 * value / maximum;
+  return <Panel title={title}>{series.length ? <svg className="sp-wave" viewBox="0 0 850 184" role="img" aria-label={title}>
+    {[0, 0.5, 1].map((fraction) => <g key={fraction}>
+      <line x1="56" x2="816" y1={y(maximum * fraction)} y2={y(maximum * fraction)} stroke="#dce7f3" strokeDasharray="4 4" />
+      <text x="43" y={y(maximum * fraction) + 4} textAnchor="end" fill="#71849b" fontSize="11">{Math.round(maximum * fraction)}</text>
+    </g>)}
+    <polyline points={series.map((point, index) => `${x(index)},${y(point.value)}`).join(' ')} fill="none" stroke="#3a83dd" strokeWidth="2" />
+    {series.map((point, index) => <g key={`${point.label}-${index}`}>
+      <circle cx={x(index)} cy={y(point.value)} r="3.5" fill="#fff" stroke="#3a83dd" strokeWidth="2" />
+      {series.length <= 10 && <text x={x(index)} y="173" fill="#71849b" textAnchor="middle" fontSize="11">{point.label}</text>}
+    </g>)}
+  </svg> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无实际过程数据" />}
+    <div className="sp-caption">{caption}</div></Panel>;
+}
+
+export function Playback({ parts, onFrame }: { parts: Row[]; onFrame: (sequence: number) => void }) {
+  const [position, setPosition] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const sequence = parts[position]?.sequence;
+  useEffect(() => {
+    if (typeof sequence === 'number') onFrame(sequence);
+  }, [sequence, onFrame]);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => setPosition((current) => {
+      if (current >= parts.length - 1) { setPlaying(false); return current; }
+      return current + 1;
+    }), 1000);
+    return () => window.clearInterval(timer);
+  }, [playing, parts.length]);
+  if (!parts.length) return null;
+  return <div className="sp-playback sp-playback-track">
+    <Button size="small" onClick={() => {
+      if (!playing && position === parts.length - 1) setPosition(0);
+      setPlaying(!playing);
+    }}>{playing ? '暂停回放' : '开始回放'}</Button>
+    <span>{parts[position]?.capture_time}</span>
+    <Slider min={0} max={Math.max(parts.length - 1, 0)} value={position} onChange={setPosition} disabled={parts.length < 2} />
+    <Tag>原片段只读</Tag>
+  </div>;
+}
+
 export function Report({ title, identity, children, print }: {
   title: string; identity: string; children: ReactNode; print?: () => void;
 }) {
+  const [zoom, setZoom] = useState(100);
   return <div className="sp-preview">
     <div className="sp-preview-tools"><span>原始报告只读预览</span>
-      <Space><Button size="small">1 / 1</Button><Button size="small">100%</Button>
+      <Space><span>1 / 1</span><Select size="small" aria-label="报告缩放" value={zoom} onChange={setZoom}
+        options={[85, 100, 115].map((value) => ({ value, label: `${value}%` }))} />
         <Button size="small" icon={<PrinterOutlined />} disabled={!print} onClick={print}>打印预览</Button></Space></div>
-    <article className="sp-paper">
+    <article className="sp-paper" style={{ zoom: zoom / 100 }}>
       <div className="sp-paper-header"><span>康复诊疗平台</span><span>内部使用</span></div>
       <h2>{title}</h2><p className="sp-paper-identity">{identity}</p>
       {children}

@@ -119,8 +119,10 @@ def terminal(token, action='read'):
         value['understood_at'] = str(now_datetime())
         store.persist(grant, value, 'PatientUnderstood', 'Understood')
     scene = store.raw(value['scene'], 'VRScene')
-    return dict(status=grant.status, scene=scene.title, steps=store.value(scene)['steps'],
-                understood_at=value.get('understood_at'))
+    preview = store.value(scene)
+    return dict(status=grant.status, scene=scene.title, steps=preview['steps'],
+                understood_at=value.get('understood_at'), prompt=preview.get('prompt') or '',
+                preview_items=preview.get('preview_items', []))
 
 
 def start(data, request):

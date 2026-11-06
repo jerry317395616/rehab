@@ -54,10 +54,15 @@ def get_session(data, purpose=None, lock=True):
     return doc
 
 
+def session_binding(doc, value):
+    return dict(session=doc.name, device=value['device'], device_digest=value.get('device_digest'),
+                protocol=value.get('protocol'), mode=value.get('mode'),
+                subject=doc.subject_key or None, source=doc.source_name or None)
+
+
 def adapter_request(doc, operation, request, extra=None):
     value = store.value(doc)
-    binding = dict(session=doc.name, device=value['device'], protocol=value.get('protocol'),
-                   subject=doc.subject_key or None, source=doc.source_name or None, **(extra or {}))
+    binding = {**session_binding(doc, value), **(extra or {})}
     # One unfinished request per session and operation. Query the original key
     # after a timeout or missing reply so an unknown start cannot be duplicated.
     ids = store.candidates({'kind': 'ProviderMessage', 'parent_key': doc.name,
@@ -242,8 +247,7 @@ def sync_data(data, request):
     if config.content_digest != value['device_digest']:
         frappe.throw('设备版本已变化，请核对原采集会话。')
     previous = frappe.db.get_value(SEGMENT, {'record': doc.name}, 'sequence', order_by='sequence desc') or 0
-    binding = dict(session=doc.name, device=config.name, protocol=value['protocol'],
-                   subject=doc.subject_key or None, source=doc.source_name or None)
+    binding = session_binding(doc, value)
     result = provider.pull(binding, previous)
     for part in result['segments']:
         append_segment(doc, part)

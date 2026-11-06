@@ -12,6 +12,11 @@ from rehab.protocol_api import version
 from rehab.specialty_v14_inputs import choose, confirm, note
 from rehab.specialty_v14_models import EVENT, SEGMENT
 
+ALGORITHMS = {
+    'SignalStats-1': 'RawUnitStatistics-1',
+    'Spectrum-1': 'Hann256-1',
+}
+
 
 def usable_segments(row, excluded):
     parts = device.original_segments(row.name, include_samples=True, limit=500)
@@ -40,6 +45,36 @@ def signal_statistics(parts):
     return [dict(channel=key[0], unit=key[1], sample_rate=key[2], count=value['count'],
                  mean=value['total']/value['count'], rms=math.sqrt(value['squares']/value['count']),
                  peak=value['peak']) for key, value in combined.items()]
+
+
+def signal_spectrum(parts):
+    """One-sided periodogram for complete windows, preserving each unit and rate."""
+    size = 256
+    window = [0.5 - 0.5*math.cos(2*math.pi*i/(size-1)) for i in range(size)]
+    window_energy = math.fsum(item*item for item in window)
+    spectrum = []
+    for part in parts:
+        rate = part['samples']['sample_rate']
+        for channel, samples in part['samples']['channels'].items():
+            if len(samples) < size:
+                spectrum.append(dict(channel=channel, segment=part['external_key'], state='Insufficient',
+                                     observed_samples=len(samples), minimum_samples=size))
+                continue
+            values = samples[:size]
+            average = math.fsum(values)/size
+            tapered = [(value-average)*weight for value, weight in zip(values, window, strict=True)]
+            points = []
+            for k in range(size//2+1):
+                phase = 2*math.pi*k/size
+                re = math.fsum(value*math.cos(phase*i) for i, value in enumerate(tapered))
+                im = math.fsum(value*math.sin(phase*i) for i, value in enumerate(tapered))
+                power = (re*re+im*im)/(rate*window_energy)
+                points.append(dict(frequency_hz=k*rate/size, power=power if k in (0, size//2) else 2*power))
+            spectrum.append(dict(channel=channel, segment=part['external_key'], unit=part['unit']+'²/Hz',
+                                 sample_rate=rate, state='Computed', points=points))
+    if not any(item['state'] == 'Computed' for item in spectrum):
+        frappe.throw('有效片段长度不足，无法按本算法生成频谱。')
+    return spectrum
 
 
 def clinical_report(data, request):
@@ -123,6 +158,21 @@ def signature_prepare(data, request):
                                                        'episode', 'source_doctype', 'source_name')})
 
 
+def execution_signature_prepare(data, request):
+    from rehab.document_v10_api import command
+    from rehab.document_v10_sources import read_source
+    from rehab.specialty_v14_clinical import source
+    menu = choose(data.get('menu'), {'01', '02', '03', '05'}, '专科菜单')
+    task, _, scope, _ = source(data, menu)
+    confirm(data)
+    document = read_source(task.doctype, task.name, episode=scope['episode'], ready=True)
+    result = command('document_freeze', request, dict(
+        source=dict(doctype=task.doctype, name=task.name), episode=scope['episode'],
+        expected_digest=document['digest']))
+    return store.create('SignatureLink', menu, '原治疗执行签署关联',
+                        dict(document=result['result']['name']), status='Recorded', **scope)
+
+
 def compatible(current, prior):
     keys = ('report_type', 'method', 'protocol', 'device_digest', 'scene_digest', 'position', 'bundle_version')
     reasons = [key for key in keys if current.get(key) != prior.get(key)]
@@ -142,15 +192,18 @@ def analyze(data, request):
     quality = store.read(data.get('quality'), 'QualityReview')
     if quality.parent_key != row.name:
         store.denied()
-    algorithm = choose(data.get('algorithm'), {'SignalStats-1'}, '算法版本')
-    params = choose(data.get('configuration'), {'RawUnitStatistics-1'}, '配置版本')
+    algorithm = choose(data.get('algorithm'), ALGORITHMS, '算法版本')
+    params = choose(data.get('configuration'), {ALGORITHMS[algorithm]}, '配置版本')
     report, valid = usable_segments(row, store.value(quality)['excluded'])
     prior = store.read(data['previous'], 'Analysis') if data.get('previous') else None
     if prior and prior.parent_key != row.name:
         store.denied()
+    if algorithm == 'Spectrum-1' and len(valid) > 20:
+        frappe.throw('请将本次频谱分析限定到不超过20个有效原始片段。')
+    output = signal_spectrum(valid) if algorithm == 'Spectrum-1' else signal_statistics(valid)
     value = dict(algorithm=algorithm, configuration=params, purpose=note(data.get('purpose'), '分析用途'),
                  input_digest=store.digest([part['payload_digest'] for part in report]),
-                 quality=quality.name, quality_digest=quality.content_digest, output=signal_statistics(valid),
+                 quality=quality.name, quality_digest=quality.content_digest, output=output,
                  excluded=store.value(quality)['excluded'], missing=store.value(quality)['missing'])
     return store.create('Analysis', '06', '科研分析报告', value, status='Recorded',
                         previous_key=prior.name if prior else None, **research.scope(project, person, row))
@@ -197,4 +250,5 @@ def download(name):
 
 
 ACTIONS = {'clinical_report': clinical_report, 'clinical_report_review': review_report,
-           'clinical_quality': clinical_quality, 'signature_prepare': signature_prepare, 'research_analyze': analyze}
+           'clinical_quality': clinical_quality, 'signature_prepare': signature_prepare,
+           'execution_signature_prepare': execution_signature_prepare, 'research_analyze': analyze}

@@ -4,6 +4,7 @@ from pathlib import Path
 import base64
 import json
 import io
+import math
 import secrets
 import sys
 from uuid import uuid4
@@ -145,6 +146,11 @@ def run():
     analysis = cmd('research_analyze', name=session['name'], quality=quality['name'],
                    algorithm='SignalStats-1', configuration='RawUnitStatistics-1', confirmed=True, purpose='QA')
     assert api.detail(analysis['name'])['record']['content']['output'][0]['mean'] == 2
+    from rehab.specialty_v14_reports import signal_spectrum
+    wave = [math.sin(2*math.pi*16*i/128) for i in range(256)]
+    spectrum = signal_spectrum([dict(external_key='QA-SPECTRUM', unit='uV',
+        samples=dict(channels={'CH1': wave}, sample_rate=128))])
+    assert max(spectrum[0]['points'], key=lambda value: value['power'])['frequency_hz'] == 16
     apply = cmd('export_request', name=session['name'], fields=['signal', 'analysis'], recipient='隔离验收',
                 purpose='QA', expires_at=at(now+timedelta(days=1)), confirmed=True)
     denied(lambda: api.download(apply['name']))

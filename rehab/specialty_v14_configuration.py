@@ -67,9 +67,18 @@ def normalize(menu, kind, values, company):
         difficulties = codes(data.get('difficulties'), '审核难度')
         if not difficulties or not isinstance(data.get('steps'), list) or not 1 <= len(data['steps']) <= 12:
             frappe.throw('请配置审核通过的难度和患者指引。')
+        raw_preview = data.get('preview_items', [])
+        if not isinstance(raw_preview, list) or len(raw_preview) > 6:
+            frappe.throw('患者情景预览最多包含六项已审核指引对象。')
+        preview = []
+        for item in raw_preview:
+            obj(item, {'label', 'icon'}, {'label', 'icon'})
+            preview.append(dict(label=note(item['label'], '情景物品', limit=30),
+                                icon=choose(item['icon'], {'Cup', 'Towel', 'Key'}, '情景图示')))
         return dict(version=revision, device=device.name, difficulties=difficulties,
                     max_duration_seconds=number(data.get('max_duration_seconds'), '单次时长上限', 1, 86400, True),
                     steps=[note(step, '患者指引', limit=180) for step in data['steps']],
+                    preview_items=preview, prompt=note(data.get('prompt'), '情景任务提示', required=False, limit=120),
                     conditions=note(data.get('conditions'), '场景适用条件'), approval=note(data.get('approval'), '审核依据'))
     frappe.throw('配置类别与专科不匹配。')
 
