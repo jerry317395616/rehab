@@ -1,12 +1,12 @@
 import { type ProColumns, ProTable } from '@ant-design/pro-components';
 import { history } from '@umijs/max';
-import { Alert, Button, Card, Empty, Space, Spin, Tag, Tree } from 'antd';
+import { Alert, App, Button, Card, Empty, Select, Space, Spin, Tag, Tree } from 'antd';
 import { useState } from 'react';
 import { useRemote } from '../patient/shared';
 import { api } from '../services/api';
 import type { Row } from '../services/types';
 import { statusNames } from '../spec/forms';
-import { AdminLookupControl } from './Panels';
+import { type Choice, TeamForm, TeamMemberForm, teamPeople, teamRoles } from './TeamForms';
 
 type TeamNode = { name: string; team_name: string; enabled: number };
 type TeamDetail = {
@@ -17,6 +17,9 @@ type TeamDetail = {
     department: string;
     enabled: number;
     can_edit: boolean;
+    team_lead?: string;
+    lead_name?: string;
+    version: string;
   };
   members: Row[];
   qualifications: Row[];
@@ -63,6 +66,11 @@ const dateColumn = (key: string, title: string): ProColumns<Row> => ({
 const rosterColumns: ProColumns<Row>[] = [
   { title: '姓名', dataIndex: 'person' },
   { title: '人员号', dataIndex: 'practitioner' },
+  {
+    title: '组内角色',
+    dataIndex: 'member_role',
+    render: (_, row) => (row.is_lead ? <Tag color="processing">组长</Tag> : teamRoles[row.member_role]),
+  },
   { title: '组内代号', dataIndex: 'public_alias' },
   dateColumn('valid_from', '成员生效日'),
   dateColumn('valid_to', '成员截止日'),
@@ -78,17 +86,70 @@ function TeamTables({
   company,
   refresh,
   canOpenOrganization,
+  companies,
+  departments,
+  changed,
 }: {
   name: string;
   company?: string;
   refresh: number;
   canOpenOrganization: boolean;
+  companies: Choice[];
+  departments: Choice[];
+  changed: (name: string) => void;
 }) {
+  const { message, modal } = App.useApp();
+  const [editingTeam, setEditingTeam] = useState(false);
+  const [editingMember, setEditingMember] = useState<Row | null>();
   const details = useRemote(
     () => api<TeamDetail>('admin_team_api.detail', { name, company }),
     [name, company, refresh],
   );
   const { team, members, qualifications } = details.data || {};
+  const memberColumns: ProColumns<Row>[] = [...rosterColumns];
+  if (team?.enabled && team.can_edit)
+    memberColumns.push({
+      title: '操作',
+      valueType: 'option',
+      render: (_, row) =>
+        row.status === '已结束' ? null : (
+          <Space>
+            <Button type="link" onClick={() => setEditingMember(row)}>
+              编辑成员
+            </Button>
+            {!row.is_lead && (
+              <Button
+                danger
+                type="link"
+                onClick={() =>
+                  modal.confirm({
+                    title: '移除组内成员',
+                    content: `${row.person}的组内关系将从今天起结束。`,
+                    okText: '确认移除',
+                    okButtonProps: { danger: true },
+                    onOk: async () => {
+                      try {
+                        await api(
+                          'admin_team_api.change_member',
+                          { name: team.name, expected: team.version, member: row.name, action: 'remove' },
+                          true,
+                        );
+                        changed(team.name);
+                        message.success('组员已移除');
+                      } catch (error) {
+                        message.error((error as Error).message);
+                        throw error;
+                      }
+                    },
+                  })
+                }
+              >
+                移除成员
+              </Button>
+            )}
+          </Space>
+        ),
+    });
   const qualificationColumns: ProColumns<Row>[] = [
     { title: '姓名', dataIndex: 'person' },
     {
@@ -139,21 +200,8 @@ function TeamTables({
             <span>
               {team.company} / {team.department}
             </span>
-            {team.can_edit && canOpenOrganization && (
-              <Button
-                onClick={() => {
-                  const query = new URLSearchParams({
-                    view: '12-01-02',
-                    source: 'teams',
-                    native: team.name,
-                    company: team.company,
-                  });
-                  history.push(`/12/01?${query}`);
-                }}
-              >
-                维护治疗组
-              </Button>
-            )}
+            <span>组长 {team.lead_name || '待指定'}</span>
+            {team.can_edit && <Button onClick={() => setEditingTeam(true)}>编辑治疗组与组长</Button>}
           </Space>
         </Card>
       )}
@@ -163,13 +211,47 @@ function TeamTables({
         rowKey="name"
         search={false}
         options={false}
-        columns={rosterColumns}
+        columns={memberColumns}
         loading={details.busy}
         dataSource={members || []}
         pagination={{ defaultPageSize: 10, showSizeChanger: false }}
         scroll={{ x: 'max-content' }}
         locale={{ emptyText: '当前治疗组暂无人员记录' }}
+        toolBarRender={() =>
+          team?.enabled && team.can_edit
+            ? [
+                <Button key="add" type="primary" onClick={() => setEditingMember(null)}>
+                  添加成员
+                </Button>,
+              ]
+            : []
+        }
       />
+      {team && editingTeam && (
+        <TeamForm
+          team={team}
+          members={members || []}
+          companies={companies}
+          departments={departments}
+          initial={{}}
+          close={() => setEditingTeam(false)}
+          saved={(name) => {
+            setEditingTeam(false);
+            changed(name);
+          }}
+        />
+      )}
+      {team && editingMember !== undefined && (
+        <TeamMemberForm
+          team={team}
+          member={editingMember || undefined}
+          close={() => setEditingMember(undefined)}
+          saved={() => {
+            setEditingMember(undefined);
+            changed(team.name);
+          }}
+        />
+      )}
       <ProTable<Row>
         className="admin-team-qualifications"
         headerTitle="人员资质"
@@ -197,28 +279,82 @@ export default function TeamManagement({
   canOpenOrganization: boolean;
 }) {
   const [company, setCompany] = useState(initialCompany);
+  const [department, setDepartment] = useState<string>();
+  const [lead, setLead] = useState<string>();
+  const [leadSearch, setLeadSearch] = useState('');
+  const [created, setCreated] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<string>();
+  const filters = JSON.stringify([company, department, lead]);
   const directory = useRemote(
-    async () => ({ company, rows: await api<TeamNode[]>('admin_team_api.directory', { company }) }),
-    [company, refresh],
+    async () => ({
+      filters,
+      rows: await api<TeamNode[]>('admin_team_api.directory', { company, department, team_lead: lead }),
+    }),
+    [filters, refresh, revision],
   );
-  const companies = useRemote(() => api<Row[]>('lookup', { module: '01', field: 'companies' }), []);
-  const teams = directory.data?.company === company ? directory.data?.rows || [] : [];
+  const options = useRemote(
+    () => api<{ companies: Choice[]; departments: string[]; can_edit: boolean }>('admin_team_api.options'),
+    [],
+  );
+  const leads = useRemote(() => teamPeople(company, leadSearch), [company, leadSearch]);
+  const companies = options.data?.companies || [];
+  const departments = (options.data?.departments || []).map((value) => ({ value, label: value }));
+  const teams = directory.data?.filters === filters ? directory.data?.rows || [] : [];
   const active = teams.some((team) => team.name === selected) ? selected : teams[0]?.name;
+  const changed = (name: string) => {
+    setSelected(name);
+    setRevision((value) => value + 1);
+  };
   return (
     <div className="admin11-tree-layout" data-testid="admin-team-management">
-      <Card title="治疗组" className="admin11-tree">
-        <AdminLookupControl
-          field={{ key: 'company', label: '院区 / 机构', type: 'select' }}
-          module="01"
-          options={{ companies: companies.data || [] }}
-          disabled={false}
-          value={company}
-          onChange={(next) => {
-            setSelected(undefined);
-            setCompany(next);
-          }}
-        />
+      <Card
+        title="治疗组"
+        className="admin11-tree"
+        extra={
+          options.data?.can_edit && (
+            <Button type="primary" size="small" onClick={() => setCreated(true)}>
+              新建治疗组
+            </Button>
+          )
+        }
+      >
+        {options.error && <Alert type="error" showIcon title={options.error} />}
+        <Space orientation="vertical">
+          <Select
+            aria-label="筛选治疗组机构"
+            placeholder="所属机构"
+            allowClear
+            showSearch
+            value={company}
+            options={companies}
+            onChange={(next) => {
+              setCompany(next);
+              setLead(undefined);
+              setLeadSearch('');
+            }}
+          />
+          <Select
+            aria-label="筛选治疗组科室"
+            placeholder="所属科室"
+            allowClear
+            showSearch
+            value={department}
+            options={departments}
+            onChange={setDepartment}
+          />
+          <Select
+            aria-label="筛选治疗组长"
+            placeholder={company ? '组长' : '选择机构后筛选组长'}
+            disabled={!company}
+            allowClear
+            showSearch={{ filterOption: false, onSearch: setLeadSearch }}
+            value={lead}
+            options={leads.data || []}
+            loading={leads.busy}
+            onChange={setLead}
+          />
+        </Space>
         <Spin spinning={directory.busy}>
           {directory.error && <Alert type="error" showIcon title={directory.error} />}
           {teams.length > 0 ? (
@@ -250,13 +386,30 @@ export default function TeamManagement({
           key={active}
           name={active}
           company={company}
-          refresh={refresh}
+          refresh={refresh + revision}
           canOpenOrganization={canOpenOrganization}
+          companies={companies}
+          departments={departments}
+          changed={changed}
         />
       ) : (
         <Card>
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="请选择治疗组查看人员与资质" />
         </Card>
+      )}
+      {created && (
+        <TeamForm
+          members={[]}
+          companies={companies}
+          departments={departments}
+          initial={{ company, department }}
+          close={() => setCreated(false)}
+          saved={(name) => {
+            setCreated(false);
+            setLead(undefined);
+            changed(name);
+          }}
+        />
       )}
     </div>
   );
