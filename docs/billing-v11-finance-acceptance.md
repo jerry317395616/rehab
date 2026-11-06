@@ -38,7 +38,8 @@
 - `tests/test_billing_v11_readcache.py`：6 项请求/actor 隔离、异常清理和锁读取检查。
 - `tools/billing_v11_qa_finance.py`：隔离站实际数据库与 API 的 29 项请求、退费、冲突、独立复核及日结检查，结果 `v11-finance-qa-result.json`。
 - `tools/billing_v11_qa_permissions.py`：6 项只含单一专业角色的来源权限、禁止临床/发票写入、菜单和旧权限保留检查，结果 `v11-permissions-result.json`。
-- `tools/billing_v11_qa_billing.py`：双进程不同 actor 的原执行竞争、准备幂等、批次部分结果、明确失败修正和再次查询补偿检查，结果 `v11-billing-contract-result.json`。
+- `tools/billing_v11_qa_billing.py`：20 项双进程不同 actor 原执行竞争、准备幂等、批次部分结果、明确失败修正和再次查询补偿检查，结果 `v11-billing-contract-result.json`。初始插入竞争之后的脚本因零计量 mock 抛错，修正 mock 后复用已持久化演示 Fee 完成后续链，不删除历史来重跑。
+- 同一工具 `--race-existing`：另 4 项强制原费用并发版本变化、明确 `BillingRetryError`/HTTP 409、新事务同 UUID/正文恢复唯一 Fee、原临床版本不变检查；结果 `v11-billing-race-result.json`。不在业务事务中擅自提交来回避数据库的快照冲突。
 - `tools/billing_v11_qa_ui.py`：真实现有 Task/Execution 只读关联的演示财务界面样本，结果 `v11-finance-ui-fixture.json`；检查原临床 modified 未变。
 - `tools/billing_v11_qa_timing.py`：真实来源的 CLI SQL/时间量测，结果 `v11-read-timing.json`。首轮 detail SQL 从 571 降为 129、候选 queue 从 970 降为 466；未复现浏览器数分钟延迟，不能将冷启动耗时差当作稳定收益。
 

@@ -58,6 +58,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '02' | '03' | 
           : section === '03'
             ? 'rehab-v8-pending-request'
             : 'rehab-v7-pending-request',
+    boot?.user || '',
   );
   const requestState = useRef({ dirty, busy: commands.writing, pending: commands.pending });
   requestState.current = { dirty, busy: commands.writing, pending: commands.pending };

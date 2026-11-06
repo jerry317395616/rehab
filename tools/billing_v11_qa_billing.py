@@ -30,7 +30,9 @@ def contracts(generations=None,provider=None):
         if source['execution_status']!='Ended':frappe.throw('QA合约也不允许未结束的实际执行。')
         return True
     def quote(source,name=''):
-        version=str(versions.get(source['task'],1));amount=Decimal(total(str(source['quantity']),'8.40')).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
+        version=str(versions.get(source['task'],1))
+        try:amount=Decimal(total(str(source['quantity']),'8.40')).quantize(Decimal('.01'),rounding=ROUND_HALF_UP)
+        except ValueError:frappe.throw('QA合约缺少明确可计费实际量，不能补造计量。')
         return dict(mapping='SIMULATED-HIS-'+source['task'],modified=version,digest=version,catalog_record='SIMULATED-CATALOG',catalog_version=version,
             code='QA-SERVICE',name='【演示】进程内HIS报价合约',quantity=str(source['quantity']),unit=source['unit'],price='8.40',amount=str(amount),currency='CNY',amount_precision=2,rounding='HALF_UP')
     with ExitStack() as stack:
@@ -46,8 +48,18 @@ def child(task,actor):
         frappe.set_user(actor)
         with contracts():
             preview=B.check(task);print('READY',flush=True)
-            result=A.command('billing.prepare',str(uuid4()),dict(task=task,expected_digest=preview['expected_digest'],confirmed=True));frappe.db.commit()
-            print(json.dumps(dict(name=result['name'],already_exists=result.get('already_exists'))),flush=True)
+            key=str(uuid4());data=dict(task=task,expected_digest=preview['expected_digest'],confirmed=True);retried=False;retry_status=None;retry_type=None
+            try:result=A.command('billing.prepare',key,data)
+            except frappe.ValidationError as error:
+                if '当前记录正被其他操作处理' not in str(error):raise
+                # Native optimistic snapshot isolation may reject a current
+                # read after waiting on another transaction. This is a new
+                # request transaction with the SAME id and payload, never an
+                # in-transaction commit or an external-send retry.
+                retry_status=getattr(error,'http_status_code',None);retry_type=type(error).__name__
+                frappe.db.rollback();frappe.clear_messages();retried=True;result=A.command('billing.prepare',key,data)
+            frappe.db.commit()
+            print(json.dumps(dict(name=result['name'],already_exists=result.get('already_exists'),retried_native_snapshot=retried,retry_status=retry_status,retry_type=retry_type)),flush=True)
     finally:frappe.destroy()
 
 def run():
@@ -67,14 +79,18 @@ def run():
         def command(action,data,key=None):return A.command(action,key or str(uuid4()),data)
         def modified(name):return str(S.read(name).modified)
         switch('Administrator');other='v11_pure_billing@example.invalid'
-        assert frappe.db.exists('User',other);switch(clerk);sources=[]
+        assert frappe.db.exists('User',other);switch(clerk);sources=[];interrupted=None;resumed=None
+        for row in S.complete(['Fee'],{'company':company}):
+            if row['status']=='Failed' and row['source_doctype']=='Rehab Treatment Task' and row['content'].get('mapping',{}).get('code')=='QA-SERVICE' and not frappe.db.exists(S.RECORD,{'kind':'FeeCorrection','source_name':row['name']}):
+                resumed=row;sources.append(execution(row['source_name']));break
         for task in candidates(dict(company=company)):
             if B.existing(task):continue
             try:source=execution(task)
             except (frappe.ValidationError,frappe.PermissionError):continue
-            if source['execution_status']=='Ended':sources.append(source)
-            if len(sources)==3:break
-        assert len(sources)==3,'Need three unbilled actual Ended demo sources'
+            if source['execution_status']=='Ended' and len(sources)<2:sources.append(source)
+            elif source['execution_status']=='Interrupted' and not interrupted:interrupted=source
+        assert len(sources)==2 and interrupted,'Need two unbilled Ended and one Interrupted actual demo sources'
+        sources.append(interrupted)
         a,b,c=[s['task'] for s in sources]
         original={(dt,name):str(frappe.db.get_value(dt,name,'modified')) for s in sources for dt,name in [('Rehab Treatment Task',s['task']),('Rehab Order',s['order']),('Rehab Treatment Execution',s['execution'])]}
         deny(lambda:billable(sources[0]),'Actual unavailable CA/document boundary rejects source before any QA substitution')
@@ -99,12 +115,17 @@ def run():
             second=json.loads(stdout.strip().splitlines()[-1]);ok(second['name']==fee and second['already_exists'],'Concurrent/different requests produce one durable fee per actual task')
             repeated=command('billing.prepare',dict(task=a,expected_digest=preview['expected_digest'],confirmed=True));ok(repeated['name']==fee and repeated['already_exists'],'Same execution prepare reuses original fee across request IDs')
             doc=S.read(fee,True);doc.title='【演示】计费事务合约';S.save(doc,'QA Fixture Label')
-            sent=command('billing.send',dict(name=fee,expected_modified=modified(fee),expected_digest=preview['expected_digest'],confirmed=True));frappe.db.commit();H.dispatch(sent['request_name'],clerk)
+            if resumed:sent=dict(request_name=S.value(S.read(fee))['request_name'])
+            else:
+                sent=command('billing.send',dict(name=fee,expected_modified=modified(fee),expected_digest=preview['expected_digest'],confirmed=True));frappe.db.commit();H.dispatch(sent['request_name'],clerk)
             ok(S.read(fee).status=='Failed','Only matching final non-posting proof enters explicit failure')
-            previews={task:B.check(task) for task in (a,b,c)};generations[c]=2
+            previews={task:B.check(task) for task in (a,b,c)};generations[b]=2
+            stale=command('billing.batch_send',dict(company=company,date=str(sources[1]['actual_start'])[:10],items=[dict(task=b,expected_digest=previews[b]['expected_digest'])],confirmed=True))
+            ok(stale['outcomes'][0]['status']=='Blocked' and not B.existing(b),'Batch recheck blocks changed live pricing digest without leaving partial fee')
+            generations[b]=1
             data=dict(company=company,date=str(sources[1]['actual_start'])[:10],items=[dict(task=task,expected_digest=previews[task]['expected_digest']) for task in (a,b,c)],confirmed=True)
             key=str(uuid4());batch=command('billing.batch_send',data,key);states={r['task']:r['status'] for r in batch['outcomes']}
-            ok(states=={a:'Deduplicated',b:'Prepared',c:'Blocked'},'Batch independently deduplicates existing fee, prepares eligible row and blocks changed pricing source')
+            ok(states=={a:'Deduplicated',b:'Prepared',c:'Blocked'},'Batch independently deduplicates existing fee, prepares eligible row and blocks incomplete actual execution')
             before=frappe.db.count(S.RECORD,{'kind':'FeeRequest'});replay=command('billing.batch_send',data,key)
             ok(replay['name']==batch['name'] and frappe.db.count(S.RECORD,{'kind':'FeeRequest'})==before,'Batch request replay never repeats successful child sends')
             ok(not B.existing(c),'Blocked batch item leaves no partial fee')
@@ -133,10 +154,30 @@ def run():
         switch(clerk);ok(H.status()['his']=='Not Configured','All simulated adapters disappear after contract context')
         ok(original=={key:str(frappe.db.get_value(key[0],key[1],'modified')) for key in original},'All original tasks, orders and actual executions remain byte-for-byte version unchanged')
         deny(lambda:billable(execution(a)),'Real CA/document boundary is restored after acceptance test')
-        frappe.db.commit();result=dict(checks=checks,count=len(checks),fee=fee,batch=batch['name'],correction=corr,unknown=unknown.name,tasks=[a,b,c],mocked_boundaries=['CA/document eligibility','HIS quotation contract','HIS transport'],actual_native_invoice_created=False,clinical_sources_unchanged=True)
+        frappe.db.commit();result=dict(checks=checks,count=len(checks),fee=fee,batch=batch['name'],correction=corr,unknown=unknown.name,tasks=[a,b,c],resumed_initial_race_fixture=bool(resumed),race=second,mocked_boundaries=['CA/document eligibility','HIS quotation contract','HIS transport'],actual_native_invoice_created=False,clinical_sources_unchanged=True)
         (BASE/'v11-billing-contract-result.json').write_text(json.dumps(result,ensure_ascii=False,indent=2));print(json.dumps(result,ensure_ascii=False,indent=2))
+    finally:frappe.destroy()
+
+def race_existing():
+    frappe=connect()
+    try:
+        from rehab import billing_v11_store as S
+        from rehab.billing_v11_sources import execution
+        fixture=json.loads((BASE/'v11-fixture.json').read_text());result=json.loads((BASE/'v11-billing-contract-result.json').read_text())
+        frappe.set_user(fixture['users']['billing']);task=result['tasks'][0];source=execution(task,True);fee=S.read(result['fee'],True)
+        before={dt:str(frappe.db.get_value(dt,name,'modified')) for dt,name in [('Rehab Treatment Task',task),('Rehab Order',source['order']),('Rehab Treatment Execution',source['execution'])]}
+        fee.title='【演示】并发恢复核对-'+uuid4().hex[:8];S.save(fee,'QA Concurrent Financial Title Change','仅演示费用标题变化，原临床未修改。')
+        proc=subprocess.Popen([sys.executable,__file__,'--child',task,'v11_pure_billing@example.invalid'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        assert proc.stdout.readline().strip()=='READY';time.sleep(.4);assert proc.poll() is None
+        frappe.db.commit();stdout,stderr=proc.communicate(timeout=60);assert proc.returncode==0,stderr
+        recovery=json.loads(stdout.strip().splitlines()[-1]);assert recovery['name']==fee.name and recovery['already_exists'] and recovery['retried_native_snapshot'] and recovery['retry_status']==409 and recovery['retry_type']=='BillingRetryError',recovery
+        assert frappe.db.count(S.RECORD,{'identity_key':'fee:'+task})==1
+        assert before=={dt:str(frappe.db.get_value(dt,name,'modified')) for dt,name in [('Rehab Treatment Task',task),('Rehab Order',source['order']),('Rehab Treatment Execution',source['execution'])]}
+        value=dict(checks=['Concurrent actor waited for original task/fee transaction','Native changed snapshot produced typed HTTP 409, not 500','Same UUID and payload recovered the single original Fee after a new transaction','Original clinical task/order/execution versions stayed unchanged'],count=4,recovery=recovery)
+        (BASE/'v11-billing-race-result.json').write_text(json.dumps(value,ensure_ascii=False,indent=2));print(json.dumps(value,ensure_ascii=False,indent=2));frappe.db.commit()
     finally:frappe.destroy()
 
 if __name__=='__main__':
     if len(sys.argv)>1 and sys.argv[1]=='--child':child(sys.argv[2],sys.argv[3])
+    elif len(sys.argv)>1 and sys.argv[1]=='--race-existing':race_existing()
     else:run()

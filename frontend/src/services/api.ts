@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public errorType = '',
   ) {
     super(message);
   }
@@ -78,7 +79,7 @@ export async function api<T>(method: string, args: Row = {}, write = false): Pro
     } catch {
       /* server details stay on the server */
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, body.exc_type || '');
   }
   return body.message as T;
 }

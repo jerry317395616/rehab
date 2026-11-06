@@ -638,6 +638,13 @@ export default function Insurance({ company, refresh }: { company: string; refre
               { label: '原生医保适用范围', value: value.activation?.scope },
               { label: '将替换原规则版本', value: value.activation?.replaces },
               { label: '原规则系列', value: value.activation?.family },
+              ...(value.check
+                ? [
+                    { label: '原校验记录', value: value.check },
+                    { label: '原校验规则版本', value: value.policy?.name },
+                    { label: '原业务来源', value: value.source_name },
+                  ]
+                : []),
             ]}
           />
           {definition.catalog && (
@@ -729,7 +736,16 @@ export default function Insurance({ company, refresh }: { company: string; refre
             </>
           )}
           {(d.reviews || []).map((r: Row) => (
-            <Card key={r.name} size="small" title={`${r.title} · ${stamp(r.modified)}`}>
+            <Card
+              key={r.name}
+              size="small"
+              title={`${r.title} · ${stamp(r.modified)}`}
+              extra={
+                <Button type="link" onClick={() => setSelected(r.name)}>
+                  {r.kind === 'ExceptionRecheck' ? '查看重检详情' : '查看复核详情'}
+                </Button>
+              }
+            >
               <Facts
                 items={[
                   { label: '办理人', value: r.author_name },

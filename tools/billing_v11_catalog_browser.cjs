@@ -30,7 +30,7 @@ fs.mkdirSync(root, { recursive: true });
   const opinion = async text => {await drawer().getByLabel('本次意见与依据',{exact:true}).fill(text);await drawer().getByRole('checkbox',{name:'已核对原业务、版本与影响范围'}).check();};
   const approveButton=()=>drawer().getByRole('button',{name:/^(审核并发布|发布中医映射|确认专业审核)$/});
   const returnButton=()=>drawer().getByRole('button',{name:/^(退回修改|退回中医映射)$/});
-  const submitReview=async()=>{const approve=await approveButton().isEnabled();await (approve?approveButton():returnButton()).click();await page.waitForLoadState('networkidle');await drawer().waitFor({state:'hidden'});};
+  const submitReview=async()=>{const approve=await approveButton().isEnabled();await (approve?approveButton():returnButton()).click();await page.waitForLoadState('networkidle');await drawer().waitFor({state:'hidden'});await page.locator('.catalog-details').waitFor({state:'visible'});};
   try {
     if(!reviewsOnly && !publishedOnly){
     await login('catalog');

@@ -1,6 +1,8 @@
-"""V9 treatment management entry: native workflows plus audited supplemental facts."""
-import importlib,json
+"""V11 financial workspaces with source authorization and durable action receipts."""
+import importlib,json,uuid
+from functools import wraps
 import frappe
+from frappe.exceptions import QueryTimeoutError,QueryDeadlockError
 from frappe.utils import nowdate,now_datetime,get_system_timezone
 from rehab import billing_v11_store as S
 from rehab.billing_v11_models import controlled
@@ -11,6 +13,22 @@ from rehab.patient_v7_policy import request_id
 from rehab.protocol_api import actor_lock,checked
 from rehab.screening_api import atomic
 from rehab.billing_v11_readcache import endpoint as read_endpoint
+
+class BillingRetryError(frappe.ValidationError):
+    http_status_code=409
+
+def billing_atomic(fn):
+    @wraps(fn)
+    def run(*args,**kwargs):
+        point='billing_'+uuid.uuid4().hex[:16];frappe.db.savepoint(point)
+        try:return fn(*args,**kwargs)
+        except Exception as error:
+            try:frappe.db.rollback(save_point=point)
+            except Exception:frappe.db.rollback()
+            if isinstance(error,(QueryTimeoutError,QueryDeadlockError)):
+                frappe.throw('当前记录正被其他操作处理，本次事务已回滚。请先查原请求回执，再沿同一请求和内容重试。',BillingRetryError)
+            raise
+    return run
 
 MODULES={'01':'billing','02':'reconciliation','03':'catalog','04':'insurance'}
 def module(menu):
@@ -97,7 +115,7 @@ def receipt(request):
     return receipt_for(frappe.get_doc(S.OP,name)) if name else dict(found=False,request_id=request)
 
 @frappe.whitelist(methods=['POST'])
-@atomic
+@billing_atomic
 def command(action,request,data):
     S.access()
     if not S.can_write():S.deny('当前只读岗位不能修改费用与医保业务。')

@@ -24,6 +24,14 @@ USER = ['/usr/sbin/runuser', '-u', 'zyd', '--', 'env',
         'PATH=/home/zyd/.local/opt/node24/bin:/home/zyd/.local/bin:/usr/bin:/bin']
 
 
+def file_hash(path):
+    value = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(8 * 1024 * 1024), b''):
+            value.update(block)
+    return value.hexdigest()
+
+
 def main():
     p = argparse.ArgumentParser(); p.add_argument('--commit', required=True); p.add_argument('--bundle', required=True); p.add_argument('--baseline', required=True)
     args = p.parse_args()
@@ -88,14 +96,14 @@ def main():
         assert len(archives) == 2
         for archive in archives:
             with tarfile.open(archive) as contents: assert contents.getmembers()
-        checksums = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in backup.iterdir() if f.is_file()}
+        checksums = {f.name: file_hash(f) for f in backup.iterdir() if f.is_file()}
         (backup/'backup-sha256.json').write_text(json.dumps(checksums, indent=2))
         print('V11_BILLING_DATABASE_AND_FILES_BACKUPS_VERIFIED', flush=True)
         git('merge', '--ff-only', 'FETCH_HEAD')
         helper('install'); helper('verify')
         manifest = json.loads((A/'rehab/public/frontend/manifest.json').read_text())
         for filename, checksum in manifest['files'].items():
-            assert hashlib.sha256((A/'rehab/public/frontend'/filename).read_bytes()).hexdigest() == checksum
+            assert file_hash(A/'rehab/public/frontend'/filename) == checksum
         assert not git('status', '--porcelain')
         run(['systemctl', 'start', *SERVICES]); stopped = False
         assert run(['systemctl', 'is-active', *SERVICES]).splitlines() == ['active'] * len(SERVICES)
@@ -134,7 +142,11 @@ def main():
         try:
             if git('rev-parse', 'HEAD') == args.commit:
                 if not on: maintenance('on'); on = True
-                if not stopped: run(['systemctl', 'stop', *SERVICES]); stopped = True
+                # A multi-unit start may have partially succeeded before failing.
+                # Always quiesce every unit before changing source or grants.
+                run(['systemctl', 'stop', *SERVICES]); stopped = True
+                assert all(state in {'inactive', 'failed'} for state in
+                           run(['systemctl', 'show', '--property=ActiveState', '--value', *SERVICES]).split())
                 assert not git('status', '--porcelain')
                 activity=json.loads(helper('activity'))
                 if activity['new_business']:
@@ -143,6 +155,7 @@ def main():
                     helper('fallback')
                     print('V11_BILLING_NEW_BUSINESS_RETAINED_NATIVE_DESK_FALLBACK',flush=True)
                 else:
+                    helper('restore-permissions')
                     git('reset', '--hard', OLD)
                     run(['/home/zyd/.local/bin/bench', '--site', 'rehab.myyr.top', 'clear-cache'], True)
                     helper('sync-scheduler')

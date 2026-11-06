@@ -102,7 +102,7 @@ def run(company, officer, reviewer, policy, check):
         previous=frappe.db.get_value(S.RECORD,{'kind':'InsuranceCode','company':company,'status':'Published'},'name')
         code=call('insurance.code.save',dict(company=company,content=coding,previous=previous))
         expect('Code draft does not create a rule',code['kind']=='InsuranceCode' and 'policy' not in code['content'])
-        evidence_checks(code,officer,reviewer,proof)
+        code_file=evidence_checks(code,officer,reviewer,proof)
         code=call('insurance.code.submit',dict(name=code['name'],expected=code['modified'],reviewer=reviewer))
         try:call('insurance.code.review',dict(name=code['name'],expected=code['modified'],decision='approve',reason='QA self approval',confirmed=True))
         except frappe.PermissionError:proof.append('Self approval rejected')
@@ -111,6 +111,9 @@ def run(company, officer, reviewer, policy, check):
         code=call('insurance.code.review',dict(name=code['name'],expected=code['modified'],decision='approve',reason='QA source and code verified',confirmed=True))
         expect('Independent code approval',code['status']=='Published')
         frappe.set_user(officer)
+        try:upload_evidence(code['name'],code['modified'])
+        except frappe.ValidationError:proof.append('Published code cannot accept new maintenance attachments')
+        else:raise AssertionError('Published code accepted maintenance upload')
         definition={k:p[k] for k in ('company','payor','jurisdiction','source_reference','valid_from','valid_to','review_due_on','rules')}
         definition['rules']=json.loads(json.dumps(definition['rules']))
         definition['rules'][0]['severity']='Block'
@@ -130,6 +133,9 @@ def run(company, officer, reviewer, policy, check):
             try:call('insurance.rule.submit',dict(name=rule['name'],expected=rule['modified'],reviewer=reviewer,trial=trial['name']))
             except frappe.ValidationError:proof.append('Unreviewed differences block publication')
             else:raise AssertionError('Unreviewed difference accepted')
+            try:call('insurance.trial.disposition',dict(name=trial['name'],expected=trial['modified'],check=check,reason='QA wrong origin',plan='QA may not relink unrelated evidence',file=code_file['file'],reviewer=reviewer))
+            except frappe.PermissionError:proof.append('Same-company evidence from another business cannot be relinked')
+            else:raise AssertionError('Unrelated attachment accepted')
             file=upload_evidence(trial['name'],trial['modified'])
             plan=call('insurance.trial.disposition',dict(name=trial['name'],expected=trial['modified'],check=check,reason='QA stricter configured threshold',plan='QA retain blocking outcome; original evidence must be corrected',file=file['file'],reviewer=reviewer))
             frappe.set_user(reviewer)

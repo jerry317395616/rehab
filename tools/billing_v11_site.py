@@ -4,6 +4,7 @@ from pathlib import Path
 import frappe,rehab
 TABLES=('Rehab Billing Workspace','Rehab Billing Workspace Event','Rehab Billing Workspace Operation')
 O=Path('/home/zyd/frappe/operations/rehab-v11-20261106')
+GRANT_KEYS=('rehab_v11_source_permission_manifest','rehab_v11_source_permission_last_result')
 
 def counts():return {dt:frappe.db.count(dt) if frappe.db.table_exists(dt) else 0 for dt in TABLES}
 def permissions():return {row.name:dict(row) for row in frappe.get_all('Custom DocPerm',fields=['*'],order_by='name')}
@@ -11,7 +12,7 @@ def preserved(before,after):
     assert all(name in after and row==after[name] for name,row in before.items()),'Existing hospital custom permission rows changed'
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--qa',action='store_true');p.add_argument('--backup');p.add_argument('action',choices=['snapshot','install','verify','activity','fallback','sync-scheduler']);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--qa',action='store_true');p.add_argument('--backup');p.add_argument('action',choices=['snapshot','install','verify','activity','fallback','sync-scheduler','restore-permissions']);args=p.parse_args()
     backup=Path(args.backup).resolve() if args.backup else None
     if backup:assert backup.parent==O and backup.name.startswith('antpro-v11-')
     site='test_rehab_v11_20261106' if args.qa else 'rehab.myyr.top';frappe.init(site);frappe.connect();frappe.set_user('Administrator')
@@ -22,14 +23,37 @@ def main():
         before=permissions()
         if args.action=='snapshot':
             assert backup and not args.qa
-            (backup/'billing-before.json').write_text(frappe.as_json(dict(counts=counts(),permissions=before)))
+            (backup/'billing-before.json').write_text(frappe.as_json(dict(counts=counts(),permissions=before,grant_globals={key:frappe.db.get_global(key) for key in GRANT_KEYS})))
         elif args.action=='install':
-            from rehab.billing_v11_install import install
-            install()
-            for slug in ('rehab_billing_workspace','rehab_billing_workspace_event','rehab_billing_workspace_operation'):frappe.reload_doc('rehab','doctype',slug,force=True)
-            install()
-            from frappe.core.doctype.scheduled_job_type.scheduled_job_type import sync_jobs
-            sync_jobs();frappe.db.commit();frappe.clear_cache()
+            try:
+                from rehab.billing_v11_install import install
+                install()
+                for slug in ('rehab_billing_workspace','rehab_billing_workspace_event','rehab_billing_workspace_operation'):frappe.reload_doc('rehab','doctype',slug,force=True)
+                install()
+                from frappe.core.doctype.scheduled_job_type.scheduled_job_type import sync_jobs
+                sync_jobs();preserved(before,permissions());frappe.db.commit();frappe.clear_cache()
+            finally:
+                if backup:
+                    # Record exact installed rows, including a partial DDL install,
+                    # so rollback never deletes a later hospital permission edit.
+                    (backup/'billing-installed-permissions.json').write_text(frappe.as_json(permissions()))
+        elif args.action=='restore-permissions':
+            assert backup and not args.qa
+            prior=json.loads((backup/'billing-before.json').read_text())
+            assert prior['counts']==counts(),'New financial business prevents permission rollback'
+            current=json.loads(frappe.as_json(permissions()));preserved(prior['permissions'],current)
+            installed_path=backup/'billing-installed-permissions.json'
+            if installed_path.exists():installed=json.loads(installed_path.read_text())
+            else:
+                assert current==prior['permissions'],'Installation changed grants without a recovery snapshot'
+                installed=current
+            added=set(installed)-set(prior['permissions'])
+            for name in added:
+                assert name not in current or current[name]==installed[name],'A new grant was subsequently edited; manual review required'
+            for name in added:frappe.db.delete('Custom DocPerm',{'name':name})
+            for key in GRANT_KEYS:frappe.db.set_global(key,prior.get('grant_globals',{}).get(key) or '{}')
+            preserved(prior['permissions'],json.loads(frappe.as_json(permissions())))
+            frappe.db.commit();frappe.clear_cache()
         elif args.action=='activity':
             assert backup
             prior=json.loads((backup/'billing-before.json').read_text())['counts']
@@ -41,6 +65,9 @@ def main():
             from frappe.core.doctype.scheduled_job_type.scheduled_job_type import sync_jobs
             sync_jobs();frappe.db.commit()
         if args.action in ('install','verify'):
+            from importlib.metadata import version
+            from pypdf import PdfReader
+            assert (6,10)<=tuple(map(int,version('pypdf').split('.')[:2]))<(7,0),'Validated passive PDF reader is unavailable'
             for dt in TABLES:assert frappe.db.table_exists(dt) and not frappe.get_meta(dt).permissions
             assert frappe.db.exists('Scheduled Job Type',{'method':'rehab.billing_v11_provider.recover_prepared'})
             file_mixins={cls.__name__ for cls in type(frappe.get_doc(dict(doctype='File'))).__mro__}
@@ -52,7 +79,7 @@ def main():
             if not args.qa:
                 assert not frappe.db.exists('User',{'name':['like','v11_%@example.invalid']})
                 assert not frappe.db.exists('User',{'name':['like','qa_v11_%@example.invalid']})
-        preserved(before,permissions())
+        if args.action!='restore-permissions':preserved(before,permissions())
         print('V11_METADATA_'+args.action.upper()+'_OK')
     finally:frappe.db.rollback();frappe.destroy()
 if __name__=='__main__':main()
