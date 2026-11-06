@@ -94,7 +94,7 @@ export const screensA: AdminScreen[] = [
           c('practitioner_name', '姓名'),
           c('position', '岗位'),
           c('team_name', '治疗组'),
-          c('account_enabled', '账号', true),
+          c('account_status', '账号', true),
           c('qualification_status', '资质', true),
         ]),
       ),

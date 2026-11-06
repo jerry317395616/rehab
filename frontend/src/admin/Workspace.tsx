@@ -39,6 +39,7 @@ import { nativeDefaults, objectRoute, outputScreen } from './context';
 import { AdminLookupControl, AdminPanelView } from './Panels';
 import { screensA } from './peopleAccessDictionary';
 import { screensB } from './rulesInterfacesOperations';
+import StaffDirectoryTable from './StaffDirectoryTable';
 import type { AdminAction, AdminScreen, AdminView } from './types';
 import '../pages/admin.css';
 import './workspace.css';
@@ -206,6 +207,7 @@ function AdminWorkspaceContent() {
     query.get('source') ||
     listTab?.source ||
     (listTab?.mode === 'records' || listTab?.mode === 'events' ? undefined : screen.source);
+  const staffDirectory = screen.id === '12-01-01' && source === 'staff';
   const draftValues = Form.useWatch((value: Row) => value, { form, preserve: true }) || {};
   const panelData = {
     ...native,
@@ -1249,7 +1251,7 @@ function AdminWorkspaceContent() {
           )}
           {screen.layout === 'list' || chooseObject ? (
             <>
-              <Card className="filter-card">
+              {!staffDirectory && <Card className="filter-card">
                 <GridRow gutter={16}>
                   <Col flex="auto">
                     <Form.Item label={screen.filterLabels?.[0] || '名称 / 编号'}>
@@ -1356,7 +1358,7 @@ function AdminWorkspaceContent() {
                     </Space>
                   </Col>
                 </GridRow>
-              </Card>
+              </Card>}
               <div className={screen.tree ? 'admin11-tree-layout' : ''}>
                 {screen.tree && (
                   <Card
@@ -1435,7 +1437,7 @@ function AdminWorkspaceContent() {
                     />
                   </Card>
                 )}
-                <Card title={chooseObject ? '选择本次办理对象' : view.main.title} className="admin11-list">
+                <Card title={staffDirectory ? undefined : chooseObject ? '选择本次办理对象' : view.main.title} className="admin11-list">
                   {screen.listTabs && (
                     <Tabs
                       activeKey={listTab?.key}
@@ -1453,27 +1455,58 @@ function AdminWorkspaceContent() {
                     />
                   )}
                   {currentContext.notice && <Alert type="info" title={currentContext.notice} />}
-                  <AdminPanelView
-                    panel={{
-                      ...view.main,
-                      title: '',
-                      type: 'table',
-                      dataset: 'rows',
-                      columns: currentContext.listing?.columns || view.main.columns,
-                      fields: undefined,
-                    }}
-                    data={{}}
-                    datasets={currentContext.datasets || {}}
-                    form={form}
-                    disabled
-                    options={options}
-                    kind={kind}
-                    module={menu}
-                    record={record}
-                    loading={loading}
-                    onSelectRow={selectRow}
-                  />
-                  <div className="admin11-list-controls">
+                  {staffDirectory ? (
+                    <StaffDirectoryTable
+                      rows={currentContext.listing?.rows || []}
+                      columns={view.main.columns || []}
+                      loading={loading}
+                      page={page}
+                      total={currentContext.listing?.total || 0}
+                      company={filters.company}
+                      lookupOptions={options}
+                      selected={selected}
+                      onPageChange={setPage}
+                      onQuery={(params) => {
+                        setFilters((current) => ({
+                          ...current,
+                          search: params.search?.trim(),
+                          company: params.company,
+                          department: params.company === current.company ? current.department : undefined,
+                          status: params.account_status,
+                        }));
+                        setPage(1);
+                      }}
+                      onReset={() => {
+                        setFilters({});
+                        setPage(1);
+                      }}
+                      onReload={() => setRefresh((value) => value + 1)}
+                      onSelect={(row) => selectRow(row, 'rows')}
+                      onOpen={openRow}
+                    />
+                  ) : (
+                    <AdminPanelView
+                      panel={{
+                        ...view.main,
+                        title: '',
+                        type: 'table',
+                        dataset: 'rows',
+                        columns: currentContext.listing?.columns || view.main.columns,
+                        fields: undefined,
+                      }}
+                      data={{}}
+                      datasets={currentContext.datasets || {}}
+                      form={form}
+                      disabled
+                      options={options}
+                      kind={kind}
+                      module={menu}
+                      record={record}
+                      loading={loading}
+                      onSelectRow={selectRow}
+                    />
+                  )}
+                  {!staffDirectory && <div className="admin11-list-controls">
                     <span>
                       {currentContext.listing?.total || 0} 条 · 第 {page} 页
                     </span>
@@ -1495,7 +1528,7 @@ function AdminWorkspaceContent() {
                         打开所选记录
                       </Button>
                     </Space>
-                  </div>
+                  </div>}
                 </Card>
               </div>
             </>

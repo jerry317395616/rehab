@@ -52,6 +52,7 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
     if not frappe.has_permission(dt,'read'): return dict(rows=[],total=0,columns=[dict(key=k,title=v) for k,v in columns],sources=[dt],notice='当前岗位没有原生来源的读取权限。')
     fields = ['name','modified'] + [k for k,_ in columns if k not in {'name','modified'}]
     filters = {}; meta = frappe.get_meta(dt)
+    account_filter=source=='staff' and status in ('Enabled','Disabled','Unbound')
     if source=='activity_logs':
         from frappe.utils import get_datetime
         if actor:filters['user']=actor
@@ -60,7 +61,7 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
             filters['creation']=['between',[get_datetime(starts_on),get_datetime(ends_on)]]
         elif starts_on:filters['creation']=['>=',get_datetime(starts_on)]
         elif ends_on:filters['creation']=['<=',get_datetime(ends_on)]
-    for key,value in [('company',company),('department',department),('status',status)]:
+    for key,value in [('company',company),('department',department),('status',None if account_filter else status)]:
         if value and meta.has_field(key): filters[key] = value
     if source=='staff' and company and not meta.has_field('company'):
         # A company filter must not quietly disappear on global practitioner
@@ -82,8 +83,21 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
     or_filters = [[dt,key,'like','%'+search+'%'] for key,_ in columns if meta.get_field(key) and meta.get_field(key).fieldtype in {'Data','Small Text','Link'}] if search else None
     if search: or_filters = (or_filters or []) + [[dt,'name','like','%'+search+'%']]
     args=dict(filters=filters,or_filters=or_filters)
-    rows=frappe.get_list(dt,fields=fields,order_by='modified desc, name asc',start=(page-1)*page_size,page_length=page_size,**args)
-    total=frappe.get_list(dt,fields=[{'COUNT':'name','as':'total'}],**args)[0].total
+    row_args=dict(fields=fields,order_by='modified desc, name asc',start=(page-1)*page_size,page_length=page_size,**args)
+    total_args=dict(fields=[{'COUNT':'name','as':'total'}],**args)
+    if account_filter:
+        from frappe.model import get_permitted_fields
+        if 'user_id' not in get_permitted_fields(dt,permission_type='read'):
+            frappe.throw('当前岗位不能核对人员的账号状态。',frappe.PermissionError)
+        staff=frappe.qb.DocType(dt);accounts=frappe.qb.DocType('User')
+        linked=frappe.qb.from_(accounts).select(accounts.name)
+        match=(staff.user_id.isnull()|staff.user_id.notin(linked)) if status=='Unbound' else staff.user_id.isin(linked.where(accounts.enabled==int(status=='Enabled')))
+        # Keep the native personnel permission conditions for both the rows and the total.
+        rows=frappe.get_list(dt,run=False,**row_args).where(match).run(as_dict=True)
+        total=frappe.get_list(dt,run=False,**total_args).where(match).run(as_dict=True)[0].total
+    else:
+        rows=frappe.get_list(dt,**row_args)
+        total=frappe.get_list(dt,**total_args)[0].total
     for row in rows:
         row['_source'] = dt
         display_users(row)
@@ -91,9 +105,11 @@ def native_list(module, source=None, search='', page=1, page_size=20, company=No
         if source=='integration_logs':
             row['status_display']='技术处理完成' if row.get('status')=='Completed' else str(row.get('status') or '未知')
             row['business_status']='未提供可验证的业务回执'
-        if source == 'staff' and row.get('user_id'):
-            user=frappe.db.get_value('User',row.user_id,['full_name','enabled'],as_dict=True)
-            row['account_name']=user.full_name if user else '未绑定';row['account_enabled']=bool(user and user.enabled)
+        if source=='staff' and 'user_id' in row:
+            user=frappe.db.get_value('User',row.user_id,['full_name','enabled'],as_dict=True) if row.get('user_id') else None
+            if row.get('user_id'):
+                row['account_name']=user.full_name if user else '未绑定';row['account_enabled']=bool(user and cint(user.enabled))
+            row['account_status']='Unbound' if not user else 'Enabled' if cint(user.enabled) else 'Disabled'
     if source=='integration_logs':columns.append(('business_status','业务确认'))
     return dict(rows=rows,total=total,columns=[dict(key=k,title=v) for k,v in columns],sources=[dt],notice=None)
 
