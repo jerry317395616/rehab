@@ -111,12 +111,12 @@ def main():
             if time.monotonic()>=deadline:raise RuntimeError('Origin Frappe login did not become ready: '+str(status))
             time.sleep(1)
         print('V10_DOCUMENT_ORIGIN_LOGIN_OK', flush=True)
-        for path in ['/rehab/02/0'+str(c) for c in range(1,6)]+['/rehab/12/0'+str(c) for c in range(1,8)]+['/rehab/03/0'+str(c) for c in range(1,7)]+['/rehab/04/0'+str(c) for c in range(1,7)]+['/rehab/'+c for c in ('checkin-terminal','waiting-display','my-visit')]+['/rehab/07/0'+str(c) for c in range(1,6)]:
+        for path in ['/rehab/02/0'+str(c) for c in range(1,6)]+['/rehab/12/0'+str(c) for c in range(1,8)]+['/rehab/03/0'+str(c) for c in range(1,7)]+['/rehab/04/0'+str(c) for c in range(1,7)]+['/rehab/'+c for c in ('checkin-terminal','waiting-display','my-visit')]+['/rehab/07/0'+str(c) for c in range(1,6)]+['/rehab/08/0'+str(c) for c in range(1,5)]:
             status, headers, content = get(path)
             assert status in {301, 302, 303, 307, 308}, path + ': unexpected status ' + str(status)
             target = urlparse(headers['Location'])
             assert target.path == '/login' and parse_qs(target.query).get('redirect-to') == [path], path + ': login redirect did not preserve path'
-        print('V10_DOCUMENT_ORIGIN_32_DEEP_LINKS_OK', flush=True)
+        print('V10_DOCUMENT_ORIGIN_36_DEEP_LINKS_OK', flush=True)
         for filename, checksum in manifest['files'].items():
             # Frappe serves the session shell at /rehab/, not the build's unused
             # standalone HTML. Public HTML may also be transformed by the edge.
@@ -128,7 +128,8 @@ def main():
         assert get('/api/method/rehab.treatment_v9_api.bootstrap')[0] == 401
         assert get('/api/method/rehab.patient_v7_api.bootstrap')[0] == 401
         assert get('/api/method/rehab.admin_api.bootstrap')[0] == 401, 'Guest bootstrap was not denied'
-        print('V10_DOCUMENT_ORIGIN_LOGIN_32_DEEP_LINKS_RUNTIME_ASSET_HASHES_AND_GUEST_AUTH_VERIFIED', flush=True)
+        assert get('/api/method/rehab.billing_v11_api.bootstrap')[0] == 401
+        print('V10_DOCUMENT_ORIGIN_LOGIN_36_DEEP_LINKS_RUNTIME_ASSET_HASHES_AND_GUEST_AUTH_VERIFIED', flush=True)
         print('V10_DOCUMENT_PRODUCTION_RELEASED ' + args.commit, flush=True)
     except Exception as error:
         with log.open('a', encoding='utf-8') as f: traceback.print_exc(file=f)

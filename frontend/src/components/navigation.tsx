@@ -1,4 +1,5 @@
 import {
+  AccountBookOutlined,
   ApartmentOutlined,
   ApiOutlined,
   AuditOutlined,
@@ -6,10 +7,12 @@ import {
   BranchesOutlined,
   CalendarOutlined,
   CheckCircleOutlined,
+  DollarOutlined,
   FileSearchOutlined,
   HeartOutlined,
   IdcardOutlined,
   MedicineBoxOutlined,
+  ReconciliationOutlined,
   SafetyCertificateOutlined,
   SwapOutlined,
   TeamOutlined,
@@ -47,6 +50,12 @@ export const documentMenus = [
   { code: '03', name: '质控工作台', icon: <AuditOutlined /> },
   { code: '04', name: '问题整改', icon: <ToolOutlined /> },
   { code: '05', name: '指标与规则', icon: <FileSearchOutlined /> },
+];
+export const billingMenus = [
+  { code: '01', name: '计费工作台', icon: <DollarOutlined /> },
+  { code: '02', name: '对账与退费', icon: <ReconciliationOutlined /> },
+  { code: '03', name: '收费目录', icon: <BookOutlined /> },
+  { code: '04', name: '医保规则', icon: <SafetyCertificateOutlined /> },
 ];
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
@@ -104,6 +113,18 @@ export function navigation(boot: Bootstrap) {
             routes: documentMenus
               .filter((m) => boot.capabilities.document_modules?.includes(m.code))
               .map((m) => ({ path: `/07/${m.code}`, name: m.name, icon: m.icon })),
+          },
+        ]
+      : []),
+    ...(boot.capabilities.billing_modules?.length
+      ? [
+          {
+            path: '/08',
+            name: '费用与医保',
+            icon: <AccountBookOutlined />,
+            routes: billingMenus
+              .filter((m) => boot.capabilities.billing_modules?.includes(m.code))
+              .map((m) => ({ path: `/08/${m.code}`, name: m.name, icon: m.icon })),
           },
         ]
       : []),

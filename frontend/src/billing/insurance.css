@@ -1,0 +1,51 @@
+.insurance-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 72px;
+}
+.insurance-filter {
+  display: flex;
+  gap: 10px;
+  background: white;
+  padding: 12px;
+}
+.insurance-filter .ant-input-search {
+  max-width: 340px;
+}
+.insurance-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+}
+.insurance-form-grid .ant-select,
+.insurance-form-grid .ant-picker,
+.insurance-form-grid .ant-input-number {
+  width: 100%;
+}
+.insurance-code-rows {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.insurance-footnote {
+  margin: 0;
+  font-size: 12px;
+}
+.insurance-workspace .ant-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+@media (max-width: 767px) {
+  .insurance-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .insurance-filter {
+    flex-wrap: wrap;
+  }
+  .insurance-filter .ant-input-search {
+    max-width: none;
+    width: 100%;
+  }
+}

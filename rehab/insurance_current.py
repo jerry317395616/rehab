@@ -58,6 +58,9 @@ def remember_policy_set(patient,names):
 
 
 def source_visible(dt,name,user=None):
+    from rehab.billing_v11_sources import clinical_visible
+    scoped=clinical_visible(dt,name,user)
+    if scoped is not None:return scoped
     if using_current():
         from rehab.insurance_coverage_sources import visible_current
         return visible_current(dt,name,user)
@@ -91,7 +94,10 @@ def query(reader,dt,**kwargs):
 
 
 def read_all(dt,**kwargs):return query(frappe.get_all,dt,**kwargs)
-def read_list(dt,**kwargs):return query(frappe.get_list,dt,**kwargs)
+def read_list(dt,**kwargs):
+    from rehab.billing_v11_sources import clinical_list
+    scoped=clinical_list(dt,lambda kind,**options:query(frappe.get_all,kind,**options),**kwargs)
+    return scoped if scoped is not None else query(frappe.get_list,dt,**kwargs)
 
 
 def verify_evidence(evidence,service_on):

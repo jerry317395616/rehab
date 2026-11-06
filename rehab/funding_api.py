@@ -17,6 +17,9 @@ from rehab.funding_sources import COMMON,common_fields,collect
 
 def access(write=False,user=None):
     user=user or frappe.session.user
+    if not write:
+        from rehab.billing_v11_policy import can
+        if can('insurance',user=user) or can('insurance_review',user=user):return
     if not staff(user) or not (is_manager(user) or not write and 'Rehab Auditor' in frappe.get_roles(user)):deny('支付管控资料仅供具备实际来源权限的管理或审计岗位使用。')
 
 

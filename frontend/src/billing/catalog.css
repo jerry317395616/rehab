@@ -1,0 +1,84 @@
+.billing-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 70px;
+  min-width: 0;
+}
+.catalog-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.catalog-heading h4 {
+  margin: 0 0 4px;
+}
+.catalog-details {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr);
+  gap: 12px;
+}
+.catalog-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+}
+.catalog-inline-actions {
+  margin-top: 16px;
+}
+.billing-catalog .ant-pagination {
+  margin-top: 16px;
+  text-align: right;
+}
+.billing-catalog .ant-tabs-nav {
+  margin-bottom: 0;
+}
+.catalog-form-grid .ant-picker,
+.catalog-form-grid .ant-input-number {
+  width: 100%;
+}
+.catalog-details .ant-descriptions-item-content {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1000px) {
+  .catalog-details {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .catalog-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .billing-catalog {
+    padding-bottom: 100px;
+  }
+  .catalog-heading {
+    align-items: flex-start;
+  }
+  .billing-catalog .ant-card-body {
+    padding: 12px;
+  }
+  .billing-catalog .ant-btn-link {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    height: auto;
+    max-width: 100%;
+    min-width: 0;
+    padding-inline: 0;
+    text-align: left;
+  }
+  .catalog-details .ant-card-head-title {
+    white-space: normal;
+  }
+  .catalog-details .ant-card-head-title .ant-space {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .catalog-details .ant-card-head-title .ant-space-item {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}

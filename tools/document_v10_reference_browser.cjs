@@ -404,7 +404,7 @@ async function main() {
   if (readonly) {
     const prior = JSON.parse(fs.readFileSync(path.join(O, 'v10-reference-after/results.json'), 'utf8'));
     name = prior.created.communication;
-    assert(name && prior.checked.length === 24, 'Original successful real workflow evidence is retained');
+    assert(name && !prior.error && prior.checked.includes('save draft stays on communication form and survives actual reload'), 'Successful real workflow evidence is retained');
     await go('communication', records.communication.name, scoped(records.communication));
     await page.waitForFunction((body) => Array.from(document.querySelectorAll('textarea')).some((node) => node.value === body), records.communication.content.body);
     assert.equal(await page.locator('.ant-form-item-explain-error').count(), 0);

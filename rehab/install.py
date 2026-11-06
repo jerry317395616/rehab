@@ -46,6 +46,8 @@ def setup():
     treatment_workspace_setup()
     from rehab.document_v10_install import install as document_workspace_setup
     document_workspace_setup()
+    from rehab.billing_v11_install import install as billing_workspace_setup
+    billing_workspace_setup()
     ensure_order_links()
     from rehab.execution_install import ensure_precision
     ensure_precision()
