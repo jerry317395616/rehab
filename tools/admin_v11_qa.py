@@ -59,18 +59,20 @@ def main():
         for key,(label,roles) in cases.items():
             email=f'qa_admin_v11_20261106_{key}@example.invalid'
             password=f['users'].get(key,{}).get('password') or secrets.token_urlsafe(30)
-            if not frappe.db.exists('User',email):
+            created=not frappe.db.exists('User',email)
+            if created:
                 assert all(frappe.db.exists('Role',role) for role in roles)
                 frappe.get_doc(dict(doctype='User',email=email,first_name='【演示】'+label,enabled=1,user_type='System User',send_welcome_email=0,roles=[dict(role=role) for role in roles])).insert(ignore_permissions=True)
             else:
                 assert frappe.db.get_value('User',email,'first_name')=='【演示】'+label
                 account=frappe.get_doc('User',email)
+                original_roles={r.role for r in account.roles}
                 if key=='admin':account.set('roles',[r for r in account.roles if r.role!='Physician'])
                 for role in roles:
                     if role not in {r.role for r in account.roles}:account.append('roles',dict(role=role))
-                account.save(ignore_permissions=True)
+                if original_roles!={r.role for r in account.roles}:account.save(ignore_permissions=True)
             from frappe.utils.password import update_password
-            update_password(email,password,logout_all_sessions=True)
+            if args.setup_only or created:update_password(email,password,logout_all_sessions=True)
             f['users'][key]=dict(user=email,password=password,label='【演示】'+label)
         f['company']=frappe.db.get_value('Company',{},'name');assert f['company'],'QA needs restored hospital master data'
         f['department']=frappe.db.get_value('Medical Department',{},'name');assert f['department']
@@ -86,12 +88,12 @@ def main():
         def approved(module,kind,data,reviewer='reviewer'):
             user('admin');value=save(module,kind,{'reviewer':f['users'][reviewer]['user'],**data})
             value=act(value,'submit');user(reviewer);value=act(value,'approve',{'reason':'【演示】独立核验当前版本'});return value
-        def attach(record):
+        def attach(record,label='evidence',content=None):
             from reportlab.pdfgen import canvas
             from werkzeug.datastructures import FileStorage
             from rehab.admin_evidence import upload
-            buffer=BytesIO();pdf=canvas.Canvas(buffer);pdf.drawString(45,760,'V11 ISOLATED QA - SYNTHETIC EVIDENCE - NOT CLINICAL / NOT A REAL DEPLOYMENT');pdf.save()
-            source=FileStorage(stream=BytesIO(buffer.getvalue()),filename=PREFIX+'evidence.pdf',content_type='application/pdf')
+            buffer=BytesIO();pdf=canvas.Canvas(buffer);pdf.drawString(45,760,'V11 ISOLATED QA - SYNTHETIC EVIDENCE - NOT CLINICAL / NOT A REAL DEPLOYMENT');pdf.drawString(45,730,label);pdf.save()
+            source=FileStorage(stream=BytesIO(buffer.getvalue() if content is None else content),filename=PREFIX+label+'.pdf',content_type='application/pdf')
             request=SimpleNamespace(files={'file':source})
             with patch.object(frappe,'request',request):value=upload(record['result']['module'],record['name'],record['version'],str(uuid.uuid4()))
             frappe.db.commit();return value
@@ -166,6 +168,50 @@ def main():
         reject(lambda:act(role_bad,'submit'),'custom masking text cannot be approved as an effective native restriction')
         profile=act(profile,'revoke',{'reason':'【演示】停用自定义角色，保留其他岗位'})
         assert frappe.db.get_value('Role',role_name,'disabled') and baseline_roles<=set(frappe.get_roles(ordinary));yes('role revocation disables its source without removing other roles')
+        from frappe.model import get_permitted_fields
+        field_user=onboarded['name'];field_name='native_appointment'
+        before_level=frappe.get_meta('Rehab Treatment Task').get_field(field_name).permlevel
+        assert field_name not in get_permitted_fields('Rehab Treatment Task',user=field_user,permission_type='read')
+        fields_profile=approved('02','role_profile',dict(role_name=PREFIX+'FIELDS-'+nonce,role_code='QA-FIELDS-'+nonce,scope='【演示】已有字段层级，不变更全局字段定义',matrix=[dict(doctype='Rehab Treatment Task',read=True),dict(doctype='Rehab Treatment Task',permlevel=1,read=True)]))
+        user('admin')
+        reject(lambda:act(fields_profile,'activate'),'technical administrator cannot grant a field level absent from own native authority')
+        frappe.set_user('Administrator');fields_profile=act(fields_profile,'activate')
+        user('admin');reject(lambda:act(fields_profile,'assign',dict(user=field_user,reason='【演示】不可转授自身未持有字段级')),'current administrator without native field authority cannot distribute a role published by Administrator')
+        assert field_name not in get_permitted_fields('Rehab Treatment Task',user=field_user,permission_type='read')
+        frappe.set_user('Administrator');native_role=frappe.get_doc('Role',fields_profile['result']['result']['activation']['name']);native_role.disabled=1;native_role.save();frappe.db.commit()
+        try:reject(lambda:act(fields_profile,'assign',dict(user=field_user,reason='【演示】不可分配已停用原生角色')),'disabled native role cannot be distributed even while its administration record remains Active')
+        finally:
+            native_role.reload();native_role.disabled=0;native_role.save();frappe.db.commit()
+        fields_profile=act(fields_profile,'assign',dict(user=field_user,reason='【演示】核对真实字段可读性'))
+        yes('currently authorized distributor can assign the enabled unchanged published role')
+        assert field_name in get_permitted_fields('Rehab Treatment Task',user=field_user,permission_type='read') and frappe.get_meta('Rehab Treatment Task').get_field(field_name).permlevel==before_level;yes('native field level really changes readable fields without changing global field definitions')
+        fields_profile=act(fields_profile,'revoke',dict(reason='【演示】收回来源字段权限'))
+        assert field_name not in get_permitted_fields('Rehab Treatment Task',user=field_user,permission_type='read');yes('native field access disappears when only its source-owned role is disabled')
+        from rehab import admin_v11_api as W
+        user('admin');review_data=dict(role_name=PREFIX+'REVIEW-'+nonce,role_code='QA-REVIEW-'+nonce,scope='【演示】被派审核仅核对本申请',matrix=[dict(doctype='Rehab Order',read=True)],reviewer=f['users']['business']['user'])
+        reviewed=save('02','role_profile',review_data)
+        user('business');assert not ({'System Manager','Rehab System Administrator'}&set(frappe.get_roles())) and '02' in A.bootstrap()['capabilities']['modules'];yes('assigned business reviewer enters permissions review without receiving a technical role')
+        reject(lambda:A.detail(reviewed['name'],'02'),'reviewer cannot read an unsubmitted draft merely because their name is selected')
+        user('admin');reviewed=act(reviewed,'submit')
+        other=save('02','role_profile',{**review_data,'role_name':PREFIX+'OTHER-REVIEW-'+nonce,'role_code':'QA-OTHER-REVIEW-'+nonce,'reviewer':f['users']['reviewer']['user']});other=act(other,'submit')
+        user('business');listing=A.list_records('02',mode='records',company=f['company']);assert reviewed['name'] in {row['name'] for row in listing['rows']} and all(row['reviewer']==frappe.session.user for row in listing['rows']);yes('review listing contains only currently assigned institutional applications')
+        reject(lambda:A.detail(other['name'],'02'),'reviewer cannot open another assigned reviewer application by identifier')
+        reject(lambda:act(other,'approve',dict(reason='【演示】不能越权审核他人申请')),'reviewer cannot approve another assigned reviewer application')
+        reject(lambda:A.detail('Rehab Therapist','02','roles'),'reviewer cannot browse native role detail')
+        reject(lambda:A.role_matrix('Rehab Therapist'),'reviewer cannot browse native permission matrices')
+        reject(lambda:A.lookup('02','users'),'reviewer cannot search the staff directory through permission options')
+        options=A.options('02');assert options['companies'] and not any(options[key] for key in ('roles','users','staff','role_permlevels','grantable_doctypes'));yes('review options expose only authorized institution selection')
+        workspace=W.workspace('02','12-02-06',record=reviewed['name'],company=f['company']);assert workspace['record']['name']==reviewed['name'] and workspace['capabilities']['approve'] and workspace['capabilities']['return_'] and not any(workspace['capabilities'][key] for key in ('save','copy','activate','assign','revoke'));yes('assigned review workspace offers only approve and return actions')
+        reviewed=act(reviewed,'approve',dict(reason='【演示】独立核对拟议权限，不授予临床权限'));assert reviewed['status']=='Approved';yes('assigned nontechnical reviewer can approve their own assigned application')
+        for action in ('save','activate','assign','revoke'):
+            reject(lambda action=action:act(reviewed,action,dict(user=field_user,reason='【演示】审核职责不能实施权限变更')),'review-only authority cannot '+action+' permission configuration')
+        reject(lambda:save('02','role_profile',review_data),'review-only authority cannot create a new permission application')
+        reject(lambda:W.copy_version('02',reviewed['name'],reviewed['version'],str(uuid.uuid4())),'review-only authority cannot clone a permission application')
+        reject(lambda:attach(reviewed,'unauthorized-review-upload'),'review-only authority cannot upload or amend permission evidence')
+        user('admin');returned=save('02','role_profile',{**review_data,'role_name':PREFIX+'RETURN-'+nonce,'role_code':'QA-RETURN-'+nonce});returned=act(returned,'submit')
+        user('business');returned=act(returned,'return',dict(reason='【演示】退回补充用途'));assert returned['status']=='Returned' and not returned['result']['can_edit'];yes('assigned reviewer can return an application without acquiring edit rights')
+        user('doctor');reject(lambda:A.list_records('02',mode='records',company=f['company']),'ordinary clinical reviewer role still cannot enter permissions management')
+        user('admin')
         baseline_roles=set(frappe.get_roles(ordinary))
         original_scope=dict(user=ordinary,allow='Medical Department',for_value=f['department'],applicable_for='Rehab Order',apply_to_all_doctypes=0)
         existing_scope=frappe.db.get_value('User Permission',original_scope,'name')
@@ -174,6 +220,38 @@ def main():
         user('admin');limited=act(limited,'activate');owned=limited['result']['result']['activation']['grants'][0]
         assert owned['owned'] and frappe.db.exists('User Permission',owned['name']) and frappe.db.exists('User Permission',permission.name);yes('temporary access creates only a named source-owned native scope')
         limited=act(limited,'revoke',{'reason':'【演示】撤权保留原生合法范围'});assert not frappe.db.exists('User Permission',owned['name']) and frappe.db.exists('User Permission',permission.name);yes('temporary scope revocation preserves prior independent permission')
+        # An isolated native read-only role proves the new encounter dimension
+        # changes actual list/document reads, not merely administration JSON.
+        frappe.set_user('Administrator')
+        patient=frappe.get_doc(dict(doctype='Patient',first_name='【演示】V11范围患者-'+nonce,sex='Male'));patient.insert()
+        appointment_type=frappe.db.get_value('Appointment Type',{},'name');assert appointment_type
+        encounters=[]
+        for index in (1,2):
+            encounter=frappe.get_doc(dict(doctype='Patient Encounter',patient=patient.name,company=f['company'],practitioner=onboarded['practitioner'],medical_department=department,appointment_type=appointment_type,encounter_date=today(),encounter_time='10:0'+str(index)+':00'));encounter.insert();encounters.append(encounter.name)
+        scope_role=frappe.get_doc(dict(doctype='Role',role_name=PREFIX+'VISIT-'+nonce,desk_access=1));scope_role.insert()
+        from frappe.permissions import add_permission
+        add_permission('Patient Encounter',scope_role.name)
+        scope_user=frappe.get_doc('User',onboarded['name']);scope_user.append('roles',dict(role=scope_role.name));scope_user.save()
+        initial=frappe.get_doc(dict(doctype='User Permission',user=scope_user.name,allow='Patient Encounter',for_value=encounters[0],applicable_for='Patient Encounter',apply_to_all_doctypes=0));initial.insert();frappe.db.commit();frappe.clear_cache(user=scope_user.name)
+        frappe.set_user(scope_user.name)
+        assert frappe.get_list('Patient Encounter',filters={'name':['in',encounters]},pluck='name')==[encounters[0]] and not frappe.has_permission('Patient Encounter','read',doc=encounters[1]);yes('existing encounter whitelist really limits native reads before the temporary grant')
+        visit_data=dict(staff=scope_user.name,purpose='【演示】仅第二次就诊临时范围',scope='【演示】不授予该患者全历史',valid_from=str(add_to_date(now_datetime(),minutes=-1)),valid_to=str(add_to_date(now_datetime(),hours=1)),grant_scope=[dict(allow='Patient Encounter',for_value=encounters[1],applicable_for='Patient Encounter',patient=patient.name)])
+        visit_grant=approved('02','temporary_access',visit_data)
+        frappe.set_user('Administrator');visit_grant=act(visit_grant,'activate');visit_permission=visit_grant['result']['result']['activation']['grants'][0]['name'];assert visit_permission
+        frappe.set_user(scope_user.name)
+        assert set(frappe.get_list('Patient Encounter',filters={'name':['in',encounters]},pluck='name'))==set(encounters) and frappe.has_permission('Patient Encounter','read',doc=encounters[1]);yes('approved encounter grant changes actual native list and document reads only for the selected visit')
+        overlap=approved('02','temporary_access',visit_data);frappe.set_user('Administrator');overlap=act(overlap,'activate')
+        assert overlap['result']['result']['activation']['grants'][0]['name']==visit_permission;visit_grant=act(visit_grant,'revoke',dict(reason='【演示】首申请撤权'))
+        assert frappe.db.exists('User Permission',visit_permission);yes('overlapping approved scope retains the shared source-owned permission while another grant remains active')
+        overlap=act(overlap,'revoke',dict(reason='【演示】最后申请撤权'));frappe.set_user(scope_user.name)
+        assert frappe.get_list('Patient Encounter',filters={'name':['in',encounters]},pluck='name')==[encounters[0]] and not frappe.has_permission('Patient Encounter','read',doc=encounters[1]);yes('final scope revocation restores actual prior native reads without deleting the original whitelist')
+        mismatch=approved('02','temporary_access',{**visit_data,'grant_scope':[{**visit_data['grant_scope'][0],'patient':'QA-UNRELATED-PATIENT'}]})
+        frappe.set_user('Administrator');reject(lambda:act(mismatch,'activate'),'encounter scope cannot be attached to a different patient identity')
+        wrong_relation=approved('02','temporary_access',{**visit_data,'grant_scope':[{**visit_data['grant_scope'][0],'applicable_for':'Rehab Treatment Task'}]})
+        frappe.set_user('Administrator');reject(lambda:act(wrong_relation,'activate'),'scope without a real controlled Link cannot be reported as an effective permission')
+        private_scope=approved('02','temporary_access',{**visit_data,'grant_scope':[dict(allow='Rehab Patient Episode',for_value='QA-EPISODE',applicable_for='Rehab Treatment Execution')]})
+        frappe.set_user('Administrator');reject(lambda:act(private_scope,'activate'),'private episode APIs cannot be granted through an ineffective native whitelist')
+        user('admin')
         grant=approved('02','export_permission',dict(staff=ordinary,target_doctype='Rehab Order',output_actions=['print'],purpose='【演示】原有权限保留',valid_from=str(add_to_date(now_datetime(),minutes=-1)),valid_to=str(add_to_date(now_datetime(),hours=1))))
         user('admin');grant=act(grant,'activate');role=grant['result']['result']['activation']['role']
         assert role in frappe.get_roles(ordinary) and baseline_roles<=set(frappe.get_roles(ordinary));yes('output grant adds only the source-owned role')
@@ -222,12 +300,23 @@ def main():
         check=act(check,'feedback',dict(reason='【演示】实际检查证据',evidence_reference='QA-SECURITY-'+nonce,report_date=today()))
         user('security');check=act(check,'verify',dict(reason='【演示】正式报告独立核验',evidence_reference='QA-SECURITY-'+nonce));assert check['status']=='Completed';yes('security report must complete independent review before remediation')
         issue=approved('06','security_issue',dict(scope='【演示】明确授权范围',responsible=f['users']['responsible']['user'],due_on=today(),evidence_reference='QA-SECURITY-'+nonce,check_record=check['name']),reviewer='security')
-        user('responsible');issue=act(issue,'start');issue=attach(issue);issue=act(issue,'feedback',dict(reason='【演示】责任人实际整改反馈',evidence_reference='QA-FEEDBACK-'+nonce))
+        user('responsible');issue=act(issue,'start')
+        reject(lambda:attach(issue,'fake',b'%PDF-1.7\nnot a readable report'),'PDF extension and signature cannot substitute for a complete readable report')
+        from reportlab.pdfgen import canvas
+        pdf_buffer=BytesIO();pdf=canvas.Canvas(pdf_buffer);pdf.drawString(40,740,'V11 ISOLATED QA TRUNCATION PROBE');pdf.save()
+        reject(lambda:attach(issue,'truncated',pdf_buffer.getvalue()[:160]),'truncated PDF is rejected before it becomes administration evidence')
+        classified={}
+        for category in ('change_approval','implementation','selftest'):
+            issue=attach(issue,category+'-'+nonce);classified[category]=issue['result']['result']['attachments'][-1]['name']
+        assert len(set(classified.values()))==3;yes('three distinct readable reportlab PDFs retain their source classifications')
+        feedback=dict(reason='【演示】责任人实际整改反馈',evidence_reference='QA-FEEDBACK-'+nonce,change_approval_reference='QA-CHANGE-'+nonce,implementation_reference='QA-IMPLEMENTATION-'+nonce,selftest_reference='QA-SELFTEST-'+nonce,classified_evidence=classified)
+        reject(lambda:act(issue,'feedback',dict(reason='【演示】缺少分类材料',evidence_reference='QA-FEEDBACK-'+nonce)),'security remediation cannot substitute one unclassified PDF for three required evidence classes')
+        issue=act(issue,'feedback',feedback)
         tests=[dict(key=key,passed=(key!='expiry'),evidence='【演示】场景证据'+key) for key in ('access','output','expiry','revocation')]
         reject(lambda:act(issue,'record_retest',dict(reason='self',evidence_reference='QA',checks=tests)),'remediation worker cannot self-close via independent retest')
         user('security');issue=act(issue,'record_retest',dict(reason='【演示】到期场景未通过',evidence_reference='QA-RETEST-'+nonce,checks=tests))
         assert issue['status']=='In Progress' and len(issue['result']['result']['retest_history'])==1;yes('failed security retest preserves evidence and returns remediation')
-        user('responsible');issue=act(issue,'feedback',dict(reason='【演示】再次实施反馈',evidence_reference='QA-FEEDBACK-2-'+nonce))
+        user('responsible');issue=act(issue,'feedback',{**feedback,'reason':'【演示】再次实施反馈','evidence_reference':'QA-FEEDBACK-2-'+nonce})
         user('security');issue=act(issue,'record_retest',dict(reason='【演示】四项全部通过',evidence_reference='QA-RETEST-2-'+nonce,checks=[{**row,'passed':True} for row in tests]))
         assert issue['status']=='Completed' and len(issue['result']['result']['retest_history'])==2;yes('independent security closure keeps failed and successful retests')
         user('admin')

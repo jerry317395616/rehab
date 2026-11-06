@@ -43,6 +43,7 @@ test('复制原生角色保留矩阵所有列，标准权限转换为明确布�
   const value = nativeDefaults('roles', { name: '现有角色' }, { matrix: [{ parent: 'Rehab Treatment Task', read: 1, write: 0, export: 1, print: 0, permlevel: 1, custom_dimension: '保留' }] });
   assert.deepEqual(plain(value.matrix[0]), { parent: 'Rehab Treatment Task', doctype: 'Rehab Treatment Task', read: true, write: false, export: true, print: false, permlevel: 1, custom_dimension: '保留', create: false, submit: false, cancel: false, delete: false, share: false, if_owner: false });
   assert.equal(value.role_name, '');
+  assert.equal(value.role_code, '');
 });
 
 test('人员输出授权保持原有状态编号，待审核必须重新选择互斥结论', () => {
@@ -64,4 +65,9 @@ test('实际执行序列化保留失败、不生成完成时间或成功结论',
   assert.equal(value.checks.every((row) => row.passed === false), true);
   assert.equal(value.checks[0].evidence, '实际失败证据');
   assert.throws(() => serializeActionExtra('verify_restore', { checks: checks.slice(1) }), /核验清单/);
+});
+
+test('巡检草稿序列化保留未检查与实际失败，不补写结果或时间', () => {
+  const value = serializeActionExtra('save_feedback', { inspection_checks: [{ key: 'login', state: 'NotChecked' }, { key: 'link', state: 'Fail', occurred_at: '2026-11-05 10:00:00', evidence: '实际失败记录' }] });
+  assert.deepEqual(plain(value.inspection_checks), [{ key: 'login', state: 'NotChecked' }, { key: 'link', state: 'Fail', occurred_at: '2026-11-05 10:00:00', evidence: '实际失败记录' }]);
 });

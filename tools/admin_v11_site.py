@@ -68,9 +68,9 @@ def qa_users():
     return sorted(frappe.get_all('User',or_filters=[['name','like','qa_admin_v11_%'],['name','like','qa_v11_%']],pluck='name',limit_page_length=0))
 
 
-def snapshot(backup,site):
+def snapshot(backup,site,base,head):
     value=dict(schema=1,site=site,db_name=frappe.conf.db_name,permission_rows=permission_rows(),roles=role_rows(),
-        standard_rows=rows('DocPerm'),metadata=metadata(),business=business_state(),restore_targets=restore_targets(),qa_users=qa_users())
+        standard_rows=rows('DocPerm'),metadata=metadata(),business=business_state(),restore_targets=restore_targets(),qa_users=qa_users(),source_head=head,release_base=base)
     value['permissions_sha256']=digest(value['permission_rows'])
     atomic_json(backup/'admin-before.json',value)
     return value
@@ -160,12 +160,13 @@ def verify(before,production=False):
 
 def restore_permissions(before):
     """Refuse unrelated deltas; exact SQL restores original row audit timestamps."""
+    frappe.db.sql('SELECT name FROM `tabCustom DocPerm` FOR UPDATE')
+    frappe.db.sql('SELECT name FROM `tabRole` FOR UPDATE')
     current=permission_rows();validate_permissions(before,current)
     columns=[row[0] for row in frappe.db.sql('SHOW COLUMNS FROM `tabCustom DocPerm`')]
     assert all(column.replace('_','').isalnum() for column in columns)
     expected={row['name']:row for row in before['permission_rows']};actual={row['name']:row for row in current}
     assert all(set(row)==set(columns) for row in expected.values())
-    frappe.db.sql('SELECT name FROM `tabCustom DocPerm` FOR UPDATE')
     for name in set(actual)-set(expected):frappe.db.sql('DELETE FROM `tabCustom DocPerm` WHERE name=%s',(name,))
     mutable=[column for column in columns if column!='name'];assignments=','.join('`'+column+'`=%s' for column in mutable)
     for name,row in expected.items():
@@ -183,7 +184,7 @@ def restore_permissions(before):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('action',choices=['snapshot','install','verify','activity','fallback','restore-permissions','restore-location','sync-scheduler'])
-    parser.add_argument('--qa',action='store_true');parser.add_argument('--backup',required=True);parser.add_argument('--expected-commit')
+    parser.add_argument('--qa',action='store_true');parser.add_argument('--backup',required=True);parser.add_argument('--expected-commit',required=True);parser.add_argument('--base',required=True)
     args=parser.parse_args();root=CANDIDATE if args.qa else PROD;site=QA_SITE if args.qa else PROD_SITE
     assert Path(rehab.__file__).resolve().is_relative_to(root)
     backup=Path(args.backup).resolve();assert backup.parent==O and backup.name.startswith('admin-v11-') and backup.is_dir()
@@ -191,14 +192,19 @@ def main():
     if args.expected_commit:
         assert len(args.expected_commit)==40 and all(c in '0123456789abcdef' for c in args.expected_commit)
         assert subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()==args.expected_commit
+    assert len(args.base)==40 and all(c in '0123456789abcdef' for c in args.base)
+    assert not subprocess.check_output(['git','-C',str(root),'status','--porcelain'],text=True).strip(),'Source is not clean'
     frappe.init(site);frappe.connect();frappe.set_user('Administrator')
     try:
         assert frappe.conf.db_name==(QA_SITE if args.qa else 'rehab_20261022')
         if args.qa:assert frappe.conf.pause_scheduler and frappe.conf.mute_emails
         elif args.action in {'snapshot','install','restore-permissions','restore-location','sync-scheduler'}:assert frappe.conf.maintenance_mode
-        if args.action=='snapshot':snapshot(backup,site)
+        if args.action=='snapshot':
+            assert args.qa or args.expected_commit==args.base,'Production snapshot does not match the explicitly reviewed base'
+            snapshot(backup,site,args.base,args.expected_commit)
         else:
             before=baseline(backup,site)
+            assert before['release_base']==args.base and (args.qa or before['source_head']==args.base),'Release baseline differs from actual pre-release source snapshot'
             if args.action=='install':
                 assert not (backup/'admin-after.json').exists(),'This installation attempt already has an immutable completion record'
                 assert business_state()==before['business'] and permission_rows()==before['permission_rows']
@@ -219,6 +225,7 @@ def main():
             elif args.action=='restore-permissions':restore_permissions(before)
             elif args.action=='restore-location':
                 # Called only after compare-and-swap back to the original app source.
+                assert args.expected_commit==before['source_head'],'Metadata rollback requires the exact snapshotted source'
                 assert business_state()==before['business'],'New business requires retaining the new backend'
                 frappe.reload_doc('rehab','doctype','rehab_acupoint',force=True)
                 actual=metadata()
@@ -232,6 +239,8 @@ def main():
             elif args.action=='sync-scheduler':
                 from frappe.core.doctype.scheduled_job_type.scheduled_job_type import sync_jobs
                 sync_jobs();frappe.db.commit()
+        assert subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()==args.expected_commit,'Source changed while checking metadata'
+        assert not subprocess.check_output(['git','-C',str(root),'status','--porcelain'],text=True).strip(),'Source changed while checking metadata'
         print('V11_ADMIN_'+args.action.upper().replace('-','_')+'_OK',flush=True)
     finally:frappe.db.rollback();frappe.destroy()
 

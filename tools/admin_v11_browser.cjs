@@ -7,6 +7,8 @@ const f=JSON.parse(fs.readFileSync(O+'/admin-v11-fixture.json','utf8'));
 const ui=JSON.parse(fs.readFileSync(O+'/admin-v11-ui-fixture.json','utf8'));
 const screens=JSON.parse(fs.readFileSync(O+'/admin-v11-manifest.json','utf8'));
 assert.equal(screens.length,72);
+const affected=process.env.ADMIN_V11_AFFECTED?.split(',');
+const selectedScreens=affected?screens.filter(screen=>affected.includes(screen.id)):screens;
 const out=O+'/admin-v11-ui';fs.mkdirSync(out,{recursive:true,mode:0o700});
 const report={views:[],workflows:[],errors:[],screenshots:[]};
 const captures=new Set(['12-01-01','12-01-03','12-02-03','12-02-04','12-03-06','12-04-05','12-04-08','12-05-04','12-06-02','12-06-06','12-07-08','12-07-10']);
@@ -34,7 +36,7 @@ async function saveShot(name){const filename=name+'.png';await page.screenshot({
  try{
   assert.equal((await context.request.post(base+'/api/method/login',{form:{usr:f.users.admin.user,pwd:f.users.admin.password}})).status(),200);
   if(!process.env.ADMIN_V11_WORKFLOWS_ONLY){
-  for(const screen of screens)for(const view of screen.views){
+  for(const screen of selectedScreens)for(const view of screen.views){
    step=screen.id+'/'+view.key;
    await page.goto(route(screen,view),{waitUntil:'networkidle',timeout:60000});await loaded();
    const body=await page.locator('body').innerText();assert(body.includes(screen.title),step+' title');
@@ -43,12 +45,14 @@ async function saveShot(name){const filename=name+'.png';await page.screenshot({
    if(captures.has(screen.id)&&screen.views[0].key===view.key)await saveShot(screen.id+'-1366');
    report.views.push(step);console.log('PASS view '+step);
   }
-  assert.equal(report.views.length,114);
+  assert.equal(report.views.length,affected?selectedScreens.reduce((sum,screen)=>sum+screen.views.length,0):114);
   }
+  if(process.env.ADMIN_V11_LAYOUT_ONLY){assert.equal(report.views.length,114);assert.deepEqual(report.errors,[]);console.log('ADMIN_V11_LAYOUT_PASS 114 views');return;}
   step='draft tabs and staged role navigation';
   await page.goto(base+'/rehab/12/02?view=12-02-02',{waitUntil:'networkidle'});await loaded();
   await page.locator('input[id="company"]').fill(f.company);await page.getByText(f.company,{exact:true}).and(page.locator('.ant-select-dropdown:visible .ant-select-item-option-content')).click();
   const input=page.locator('input[id$="role_name"]');await input.fill('【演示】浏览器分阶段岗位 '+Date.now());
+  await page.locator('input[id="role_code"]').fill('QAUI'+Date.now());
   await page.getByRole('button',{name:'配置功能权限',exact:true}).click();
   await page.waitForURL(/view=12-02-03/);await loaded();assert(new URL(page.url()).searchParams.get('record'));
   const roleRecord=new URL(page.url()).searchParams.get('record');
@@ -120,15 +124,25 @@ async function saveShot(name){const filename=name+'.png';await page.screenshot({
   assert((await deniedPage.locator('body').innerText()).includes('当前岗位未获此管理功能授权'));assert.equal(await deniedPage.getByRole('button',{name:'新增人员账号',exact:true}).count(),0);
   assert.equal((await ordinary.request.get(base+'/api/method/rehab.admin_v11_api.workspace?module=01&view=12-01-01')).status(),403);
   await ordinary.close();report.workflows.push('ordinary clinician cannot load administrative records or actions');
+  step='audit authorization remains an immutable original-event snapshot';
+  const auditList=await context.request.get(base+'/api/method/rehab.admin_v11_api.workspace',{params:{module:'06',view:'12-06-01',source:'admin_events',dataset:'admin_events',mode:'native',company:f.company}});
+  assert.equal(auditList.status(),200);const auditEvent=(await auditList.json()).message.datasets.rows[0];assert(auditEvent?.name);
+  await page.goto(base+'/rehab/12/06?view=12-06-02&source=admin_events&native='+encodeURIComponent(auditEvent.name),{waitUntil:'networkidle'});await loaded();
+  await page.getByRole('button',{name:'查看关联授权',exact:true}).click();await page.waitForURL(/view=12-06-08/);await loaded();
+  assert.equal(new URL(page.url()).searchParams.get('native'),auditEvent.name);assert.equal(new URL(page.url()).searchParams.get('source'),'admin_events');assert.equal(new URL(page.url()).searchParams.get('tab'),'snapshot');
+  assert.equal(await page.getByRole('button',{name:'确认撤销所选授权',exact:true}).count(),0);assert.equal(await page.locator('textarea').count(),0);
+  assert((await page.locator('.admin11-footer').innerText()).includes(auditEvent.name));await saveShot('audit-immutable-snapshot');
+  report.workflows.push('audit authorization uses the original event in an immutable snapshot without grant controls');
   step='viewport 1920';await page.setViewportSize({width:1920,height:1080});
   await page.goto(route(screens.find(s=>s.id==='12-07-08'),screens.find(s=>s.id==='12-07-08').views[0]),{waitUntil:'networkidle'});await loaded();await saveShot('release-1920');
   step='tablet';await page.setViewportSize({width:1024,height:768});await page.reload({waitUntil:'networkidle'});await loaded();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);await saveShot('release-tablet');report.workflows.push('desktop and tablet no page overflow');
   step='public authentication help';const guest=await browser.newContext();const help=await guest.newPage();
   await help.goto(base+'/rehab-login-help',{waitUntil:'networkidle'});assert((await help.locator('body').innerText()).includes('查看核实指引'));
-  assert.equal((await guest.request.get(base+'/api/method/rehab.admin_v11_api.workspace?module=01&view=12-01-01')).status(),401);
+  const guestResponse=await guest.request.get(base+'/api/method/rehab.admin_v11_api.workspace?module=01&view=12-01-01');
+  assert.equal(guestResponse.status(),403);assert.equal((await guestResponse.json()).exc_type,'PermissionError');
   report.workflows.push('public help contains no administrative access');await guest.close();
   assert.deepEqual(report.errors,[]);console.log('ADMIN_V11_BROWSER_PASS '+report.views.length+' views / '+report.workflows.length+' workflows');
  }catch(error){report.failure={step,message:String(error.message).slice(0,1800)};console.error('ADMIN_V11_BROWSER_FAILED',JSON.stringify(report.failure));await saveShot('failed');process.exitCode=1;}
- finally{fs.writeFileSync(path.join(out,process.env.ADMIN_V11_WORKFLOWS_ONLY?'workflow-results.json':'results.json'),JSON.stringify(report,null,2));await context?.close();await browser?.close();}
+ finally{fs.writeFileSync(path.join(out,process.env.ADMIN_V11_LAYOUT_ONLY?'layout-results.json':process.env.ADMIN_V11_WORKFLOWS_ONLY?'workflow-results.json':affected?'affected-results.json':'results.json'),JSON.stringify(report,null,2));await context?.close();await browser?.close();}
 })();

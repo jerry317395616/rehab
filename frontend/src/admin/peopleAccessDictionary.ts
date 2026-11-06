@@ -103,6 +103,7 @@ export const screensA: AdminScreen[] = [
       nav('维护组织与治疗组', '12-01-02', true),
       nav('新增人员账号', '12-01-03'),
       nav('人员资质', '12-01-05'),
+      nav('调岗或停用账号', '12-01-07'),
     ],
     note: '外部权威组织名称与编码保留来源。组织维护权限与患者调阅、临床签署和收费权限分别授权。',
   },
@@ -273,7 +274,7 @@ export const screensA: AdminScreen[] = [
     id: '12-01-07',
     title: '调岗或停用账号影响确认',
     kind: 'staff_change',
-    layout: 'steps',
+    layout: 'form',
     steps: ['载入对象', '停用前核对', '处理回执'],
     views: [
       v(

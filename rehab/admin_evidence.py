@@ -67,7 +67,8 @@ def download(name,file):
     if file not in {a['name'] for a in attachments}:frappe.throw('此文件不属于所选管理记录。',frappe.PermissionError)
     attached=frappe.get_doc('File',file)
     if attached.attached_to_doctype!=RECORD or attached.attached_to_name!=name or not attached.is_private:frappe.throw('附件来源不一致。',frappe.PermissionError)
-    content=attached.get_content()
+    try:content=attached.get_content()
+    except OSError:frappe.throw('原证据文件当前不可读取，请联系院内管理员核对文件存储，不能用空文件替代。')
     reference=next(a for a in attachments if a['name']==file)
     if hashlib.sha256(content).hexdigest()!=reference.get('sha256'):frappe.throw('附件完整性校验未通过，已阻止下载。')
     from rehab.admin_v11_audit import record_output
@@ -85,7 +86,8 @@ def has_pdf(doc):
         if not frappe.db.exists('File',row['name']):continue
         file=frappe.get_doc('File',row['name'])
         if file.attached_to_doctype==RECORD and file.attached_to_name==doc.name and file.is_private:
-            content=file.get_content()
+            try:content=file.get_content()
+            except OSError:continue
             if hashlib.sha256(content).hexdigest()==row.get('sha256') and readable_pdf(content):return True
     return False
 

@@ -35,16 +35,18 @@ def linked_incident(name,company,department=None,lock=False):
 
 
 def evidence_files(doc,names=None):
-    from rehab.admin_evidence import has_pdf
+    from rehab.admin_evidence import has_pdf,readable_pdf
     if not has_pdf(doc):frappe.throw('请上传属于当前记录和当前计划版本的实际PDF证据。')
     current=digest(json.loads(doc.data_json or '{}'));attachments=result(doc).get('attachments') or []
     valid={}
     for row in attachments:
         if row.get('data_digest')!=current:continue
+        if not isinstance(row.get('name'),str) or not frappe.db.exists('File',row['name']):continue
         file=frappe.get_doc('File',row['name'])
         if file.attached_to_doctype!=RECORD or file.attached_to_name!=doc.name or not file.is_private:continue
-        content=file.get_content()
-        if content.startswith(b'%PDF-') and hashlib.sha256(content).hexdigest()==row.get('sha256'):valid[file.name]=row
+        try:content=file.get_content()
+        except (OSError,frappe.DoesNotExistError):continue
+        if readable_pdf(content) and hashlib.sha256(content).hexdigest()==row.get('sha256'):valid[file.name]=row
     if names:
         if any(name not in valid for name in names):frappe.throw('分类证据必须选取本单当前版本已上传且完整性通过的私有PDF。')
         return [valid[name] for name in names]
@@ -227,7 +229,7 @@ def handle(doc,action,data,extra,a):
         if doc.kind=='security_issue':
             required(values,'change_approval_reference','implementation_reference','selftest_reference','classified_evidence')
             categories=values['classified_evidence']
-            if not isinstance(categories,dict) or set(categories)!={'change_approval','implementation','selftest'} or len(set(categories.values()))!=3:frappe.throw('请分别选择变更批准、实施记录、自测结果三份分类PDF证据。')
+            if not isinstance(categories,dict) or set(categories)!={'change_approval','implementation','selftest'} or not all(isinstance(v,str) and v for v in categories.values()) or len(set(categories.values()))!=3:frappe.throw('请分别选择变更批准、实施记录、自测结果三份分类PDF证据。')
             evidence_files(doc,list(categories.values()));retain(doc,implementation_details={key:values[key] for key in ('change_approval_reference','implementation_reference','selftest_reference','classified_evidence')})
         if doc.kind=='inspection':
             checked=inspection_checks(doc,data,values.get('inspection_checks'),True);files=evidence_files(doc)
@@ -248,8 +250,12 @@ def datasets(doc):
         context={**data,'approval_reference':approval.get('record') or (doc.name if doc.reviewed_by else '尚未独立批准'),
             'recording_reference':entry.get('recording_reference') or '尚未登记','provider_status':'NotConfigured','recording_viewed':False}
         out['context']=[dict(field=k,value=v) for k,v in context.items() if not isinstance(v,(dict,list))]
+        recording_url=entry.get('recording_url')
+        if recording_url:
+            try:recording_url=controlled_recording_url(recording_url)
+            except (frappe.ValidationError,ValueError):recording_url=None
         out['remote_sessions']=[dict(name=entry['session_id'],admin_record=doc.name,scope=('只读诊断' if data['access_mode']=='ReadOnly' else '配置修复')+' / '+data['scope'],
-            evidence_reference=entry['recording_reference'],related_incident=data['related_incident'],audit_event=event,recording_url=controlled_recording_url(entry.get('recording_url')),
+            evidence_reference=entry['recording_reference'],related_incident=data['related_incident'],audit_event=event,recording_url=recording_url,
             provider_status='NotConfigured',recording_viewed=False,recording_verified=False,status='已登记，外平台未核验')] if entry else []
     if doc.kind=='inspection':
         checks=current.get('inspection_report',{}).get('checks') or current.get('feedback_draft',{}).get('inspection_checks') or data.get('checks') or []

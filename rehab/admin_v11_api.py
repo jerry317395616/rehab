@@ -15,7 +15,7 @@ RECORD_DATASETS = {
     'code_relations': ['code_mapping'], 'dictionary_changes': ['dictionary','dictionary_import','code_mapping'],
     'rules': ['rule'], 'connections': ['connection'], 'protocol_tests': ['protocol_test'],
     'migrations': ['migration'], 'security_checks': ['security_check'],
-    'security_issues': ['security_issue'], 'export_requests': ['export_request'],
+    'security_issues': ['security_issue'], 'remote_sessions': ['remote_session'], 'export_requests': ['export_request'],
     'incidents': ['incident'], 'inspections': ['inspection'],
     'backup_inventory': ['backup_policy'], 'restore_drills': ['restore_drill'],
     'releases': ['release'], 'handovers': ['handover'],
@@ -60,9 +60,15 @@ def record_datasets(doc):
     if doc.module_code in {'04','05'}:
         from rehab.admin_v11_integrations import datasets as integration_datasets
         datasets.update(integration_datasets(doc))
+    if doc.module_code in {'06','07'}:
+        from rehab.admin_v11_operations import datasets as operations_datasets
+        datasets.update(operations_datasets(doc))
     return projected,datasets
 
 def capabilities(projected,a):
+    if a.get('review_only'):
+        permitted=bool(projected and projected.get('reviewer')==a['user'] and a['user'] not in {projected.get('created_by'),projected.get('last_edited_by')} and projected.get('status')=='Pending Review')
+        return dict(save=False,submit=False,approve=permitted,return_=permitted,activate=False,assign=False,revoke=False,start=False,feedback=False,verify=False,preview=False,simulate=False,copy=False)
     if not projected:return dict(save=True,copy=False)
     status=projected['status'];kind=projected['kind'];user=a['user'];data=projected['data']
     actual_reviewer=projected.get('reviewer')==user and user not in {projected.get('created_by'),projected.get('last_edited_by')}
@@ -71,7 +77,7 @@ def capabilities(projected,a):
     return dict(save=bool(projected.get('can_edit')),submit=bool(projected.get('can_edit')),
                 approve=status=='Pending Review' and actual_reviewer,
                 return_=status in {'Pending Review','Pending Verification'} and actual_reviewer,
-                activate=status=='Approved',revoke=status in {'Approved','Active','In Progress'},
+                activate=status=='Approved' and (projected.get('module')!='02' or a['admin']),revoke=status in {'Approved','Active','In Progress'} and (projected.get('module')!='02' or a['admin']),
                 start=status in {'Approved','Active'} and (own or not projected.get('assigned_to')),
                 feedback=status=='In Progress' and own,
                 verify=status=='Pending Verification' and user not in {projected.get('created_by'),projected.get('assigned_to')},
@@ -95,6 +101,9 @@ def workspace(module,view,record=None,native=None,source=None,dataset='rows',mod
     elif dataset=='events':payload['mode']='events'
     elif dataset in ALLOWED[module]:payload.update(mode='native',source=dataset)
     elif source:payload['source']=source
+    if a.get('review_only'):
+        if native:A.deny('审核岗位不能浏览原生权限目录。')
+        payload.update(mode='records');payload.pop('source',None)
     if module=='06' and payload.get('source') in {'admin_events','audit_outputs'} and payload['mode']=='native':
         from rehab.admin_v11_audit import listing as audit_listing
         listing=audit_listing(payload['source'],search,page,20,company,department,status,actor,starts_on,ends_on)

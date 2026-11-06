@@ -183,12 +183,20 @@ function AdminWorkspaceContent() {
     record?.status === 'Pending Review' || (screen.layout === 'review' && (!record || !record.can_edit));
   const editing = review
     ? !!(capabilities.approve || capabilities.return_ || capabilities.verify)
-    : (!record || !!record.can_edit) &&
+    : (record ? !!record.can_edit : !!boot?.capabilities.create_kinds.includes(kind)) &&
       !['timeline', 'login'].includes(screen.layout) &&
-      (screen.layout !== 'detail' || ['12-04-08', '12-03-06'].includes(screen.id));
+      (screen.layout !== 'detail' ||
+        view.main.type === 'form' ||
+        view.side?.type === 'form' ||
+        ['12-04-08', '12-03-06'].includes(screen.id));
   const decision = Form.useWatch('review_decision', form),
     reviewComment = Form.useWatch('review_comment', form);
   const allowed = boot?.capabilities.modules.includes(menu);
+  const canReadAudit =
+    boot?.user === 'Administrator' ||
+    boot?.roles.some((role) =>
+      ['System Manager', 'Rehab System Administrator', 'Rehab Security Reviewer'].includes(role),
+    );
   const hasContext = !!(query.get('record') || query.get('native'));
   const chooseObject =
     !hasContext &&
@@ -679,9 +687,20 @@ function AdminWorkspaceContent() {
   }
   function actionDisabled(action: AdminAction) {
     if (writing || pending || loading) return true;
+    if (
+      record?.kind === 'remote_session' &&
+      action.action === 'navigate' &&
+      action.to === '12-06-02' &&
+      !canReadAudit
+    )
+      return true;
     if (action.action === 'navigate' || action.action === 'cancel')
       return action.requires === 'selection' && !record && !native && !selected;
-    if (action.action === 'save' || action.action === 'apply_master') return !editing;
+    if (action.action === 'save' || action.action === 'apply_master')
+      return !editing || review || capabilities.save === false;
+    if (action.action === 'copy') return !record || !capabilities.copy;
+    if (action.action === 'assign') return capabilities.assign === false;
+    if (action.action === 'revoke') return !capabilities.revoke;
     if (action.action === 'submit') return !editing || (!!record && !capabilities.submit);
     if (action.action === 'retry') return !native || !!pending;
     if (action.action === 'query_receipt') return !native && !pending;
@@ -734,6 +753,26 @@ function AdminWorkspaceContent() {
       return;
     }
     if (action.action === 'navigate') {
+      if (record?.kind === 'remote_session' && ['12-06-02', '12-07-04'].includes(action.to || '')) {
+        const session = currentContext.datasets?.remote_sessions?.[0];
+        const reference =
+          action.to === '12-06-02'
+            ? session?.audit_event || currentContext.datasets?.events?.[0]?.name
+            : record.data?.related_incident || session?.related_incident;
+        if (!reference) {
+          setError(
+            action.to === '12-06-02'
+              ? '当前会话尚未产生可核对的实际审计事件。'
+              : '当前会话尚未关联真实故障工单。',
+          );
+          return;
+        }
+        navigate(
+          action.to || '12-06-04',
+          action.to === '12-06-02' ? { native: reference, source: 'admin_events' } : { record: reference },
+        );
+        return;
+      }
       if (menu === '06' && action.to === '12-02-09') {
         const event = native || selected;
         if (!event || !source) {
@@ -1228,10 +1267,13 @@ function AdminWorkspaceContent() {
                   </Col>
                   <Col flex="220px">
                     <Form.Item label="院区 / 机构">
-                      <Select
-                        allowClear
+                      <AdminLookupControl
+                        id="admin-list-company"
+                        field={{ key: 'company', label: '院区 / 机构', type: 'select' }}
+                        module={menu}
+                        options={options}
+                        disabled={loading || writing}
                         value={filters.company}
-                        options={options.companies || []}
                         onChange={(company) => {
                           setFilters((f) => ({ ...f, company, department: undefined }));
                           setPage(1);
@@ -1636,6 +1678,7 @@ function AdminWorkspaceContent() {
                           disabled={
                             writing ||
                             loading ||
+                            (menu === '02' && !boot.capabilities.create_kinds.includes(kind)) ||
                             !['Draft', 'Returned', 'In Progress', 'Pending Verification'].includes(
                               record.status,
                             )
@@ -1721,11 +1764,22 @@ function AdminWorkspaceContent() {
                     {capabilities.submit && !screen.actions.some((a) => a.action === 'submit') && (
                       <Button onClick={() => act({ label: '提交审核', action: 'submit' })}>提交审核</Button>
                     )}
-                    {capabilities.activate && !screen.actions.some((a) => a.action === 'activate') && (
-                      <Button onClick={() => act({ label: '核对并执行生效', action: 'activate' })}>
-                        核对并执行生效
-                      </Button>
-                    )}
+                    {capabilities.activate &&
+                      kind !== 'remote_session' &&
+                      !screen.actions.some((a) => a.action === 'activate') && (
+                        <Button onClick={() => act({ label: '核对并执行生效', action: 'activate' })}>
+                          核对并执行生效
+                        </Button>
+                      )}
+                    {capabilities.start &&
+                      ['inspection', 'incident', 'security_check', 'security_issue', 'handover'].includes(
+                        kind,
+                      ) &&
+                      !screen.actions.some((a) => a.action === 'start') && (
+                        <Button onClick={() => act({ label: '本人接收并开始处理', action: 'start' })}>
+                          本人接收并开始处理
+                        </Button>
+                      )}
                     {record.kind === 'dictionary' &&
                       record.data?.target_doctype === 'Rehab Acupoint' &&
                       record.status === 'Pending Verification' && (
@@ -1754,7 +1808,11 @@ function AdminWorkspaceContent() {
           )}
           <div className="admin11-footer" style={{ left: collapsed ? 80 : 216 }}>
             <Typography.Text type="secondary">
-              {record ? `当前版本 ${record.revision}` : '请选择当前业务对象'}
+              {record
+                ? `当前版本 ${record.revision}`
+                : native
+                  ? `当前来源 ${native.name}`
+                  : '请选择当前业务对象'}
               {dirty ? ' · 有未保存内容' : ''}
             </Typography.Text>
             <Space wrap>
@@ -1763,6 +1821,14 @@ function AdminWorkspaceContent() {
                   key={`${action.action}-${action.label}`}
                   type={action.primary ? 'primary' : 'default'}
                   danger={action.danger}
+                  title={
+                    record?.kind === 'remote_session' &&
+                    action.action === 'navigate' &&
+                    action.to === '12-06-02' &&
+                    !canReadAudit
+                      ? '此入口需要获准的安全审计岗位权限'
+                      : undefined
+                  }
                   disabled={actionDisabled(action)}
                   loading={writing}
                   onClick={() => act(action).catch((e) => setError(e.message || '请核对必填内容。'))}

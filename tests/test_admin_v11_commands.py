@@ -50,6 +50,13 @@ class DraftValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):validate_draft('rule',{'title':'草稿','configuration':{'bypass_signature':True}})
         with self.assertRaises(ValueError):validate_draft('identity',{'title':'草稿','staff':{'like':'%'}})
 
+    def test_native_field_levels_do_not_fake_owner_or_output_scopes(self):
+        base=dict(title='岗位',role_name='岗位',role_code='QA_LEVEL',scope='实际层级')
+        validate_payload('role_profile',{**base,'matrix':[dict(doctype='Rehab Treatment Task',read=True),dict(doctype='Rehab Treatment Task',permlevel=1,read=True)]})
+        for row in (dict(permlevel='1'),dict(permlevel=True),dict(permlevel=10),dict(permlevel=1,if_owner=True),dict(permlevel=1,print=True),dict(permlevel=1,export=True)):
+            with self.subTest(row=row),self.assertRaises(ValueError):validate_payload('role_profile',{**base,'matrix':[dict(doctype='Rehab Treatment Task',read=True,**row)]})
+        with self.assertRaises(ValueError):validate_payload('role_profile',{**base,'matrix':[dict(doctype='Rehab Treatment Task',permlevel=1,read=True)]*2})
+
     def test_dictionary_amendments_require_source_version(self):
         data=dict(title='修订',target_doctype='Therapy Type',code='PT',label='项目',authority='Local',operation='Update')
         validate_draft('dictionary',data)

@@ -221,6 +221,20 @@ def grantable_doctypes(mode='role'):
         if actions:values.append(dict(value=dt,label=frappe._(dt),actions=actions))
     return values
 
+
+def role_permlevels():
+    """Existing native field levels only; never mutate a global DocField."""
+    values={}
+    for item in grantable_doctypes():
+        dt=item['value'];meta=frappe.get_meta(dt);levels={0:[]}
+        for field in meta.fields:
+            if field.fieldtype in {'Section Break','Column Break','Tab Break','HTML','Button','Heading'}:continue
+            level=int(field.permlevel or 0)
+            if not 0<=level<=9:continue
+            levels.setdefault(level,[]).append(dict(fieldname=field.fieldname,label=frappe._(field.label or field.fieldname)))
+        values[dt]=[dict(value=level,label='权限级'+str(level)+('（文档动作）' if level==0 else '（已有字段）'),fields=fields) for level,fields in sorted(levels.items())]
+    return values
+
 def restore_targets():
     values=frappe.conf.get('rehab_admin_restore_targets') or []
     if not isinstance(values,list) or any(not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,140}',value) for value in values):frappe.throw('服务器隔离环境清单无效，请由信息科核实。')
@@ -436,12 +450,14 @@ def datasets(doc,actor):
     value['field_scope']=[dict(field=row.get('field') or row.get('fieldname'),display=row.get('display') or row.get('sensitivity'),scope=row.get('scope')) for row in data.get('field_scope') or [] if isinstance(row,dict)]
     if doc.kind=='role_profile':
         value['field_scope']=[];value['output_matrix']=data.get('matrix') or []
-        value['role_boundaries']=[dict(dimension='数据范围',source='原生 User Permission 与康复逐次业务守卫',status='沿用既有范围；不把业务说明作为新增限制'),dict(dimension='敏感字段',source='DocField.permlevel / hidden 及既有专用业务接口',status='保留原生限制；未配置自定义脱敏'),dict(dimension='输出',source='同一 DocPerm 矩阵 print / export 与原生来源输出校验',status='独立动作核验；数据读取权不代替输出权')]
+        value['role_boundaries']=[dict(dimension='数据范围',source='原生 User Permission 与康复逐次业务守卫',status='沿用既有范围；不把业务说明作为新增限制'),dict(dimension='敏感字段',source='现有 DocField.permlevel 对应原生矩阵',status='按实际层级配置读取/写入；同级字段不支持任意脱敏；其他岗位仍叠加'),dict(dimension='输出',source='同一 DocPerm 矩阵 print / export 与原生来源输出校验',status='独立动作核验；数据读取权不代替输出权')]
         for dt in sorted({row.get('doctype') for row in data.get('matrix') or [] if isinstance(row,dict) and isinstance(row.get('doctype'),str)}):
             if not dt.startswith('Rehab ') or dt.startswith('Rehab Admin ') or not frappe.db.exists('DocType',dt) or not frappe.has_permission(dt,'read'):continue
             for field in frappe.get_meta(dt).fields:
                 if field.fieldtype in {'Section Break','Column Break','Tab Break','HTML','Button','Heading'}:continue
-                value['field_scope'].append(dict(field=frappe._(field.label or field.fieldname),field_key=dt+'.'+field.fieldname,display='原生隐藏' if field.hidden else '按岗位读取',scope='权限级'+str(field.permlevel or 0)+('；需额外字段权限' if field.permlevel else '；叠加当前患者权限')))
+                granted=any(row.get('doctype')==dt and row.get('permlevel',0)==int(field.permlevel or 0) and row.get('read') for row in data.get('matrix') or [])
+                planned='本版本可读' if doc.status=='Active' else '本草稿拟可读'
+                value['field_scope'].append(dict(field=frappe._(field.label or field.fieldname),field_key=dt+'.'+field.fieldname,display=('界面隐藏；' if field.hidden else '')+(planned if granted else '本版本未授予读取'),scope='权限级'+str(field.permlevel or 0)+('；其他岗位仍叠加' if field.permlevel else '；叠加当前患者权限')))
                 if len(value['field_scope'])>=1000:break
             if len(value['field_scope'])>=1000:break
     value['tasks']=[dict(task=row.get('task'),responsible=data.get('staff'),scope=data.get('scope')) for row in data.get('tasks') or [] if isinstance(row,dict)]

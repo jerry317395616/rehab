@@ -157,25 +157,34 @@ def activate(record,data,actor):
                 if key in row and type(row[key]) is not bool:frappe.throw('权限矩阵须通过明确勾选保存，不能使用字符串代替权限结论。')
             dt=row.get('doctype','')
             if not dt.startswith('Rehab ') or dt.startswith('Rehab Admin ') or not frappe.db.exists('DocType',dt):frappe.throw('自定义角色仅支持康复业务对象；系统管理与原生医院角色请按医院权限制度维护。')
-            if not frappe.get_meta(dt).permissions:frappe.throw('该来源采用独立业务接口授权，不能添加通用文档权限。')
+            meta=frappe.get_meta(dt)
+            if not meta.permissions:frappe.throw('该来源采用独立业务接口授权，不能添加通用文档权限。')
+            level=row.get('permlevel',0)
+            if type(level) is not int or level not in {0,*[int(field.permlevel or 0) for field in meta.fields]}:frappe.throw('字段权限级不存在，不能登记未生效的字段范围。')
+            if level:
+                if any(row.get(key) for key in ('create','print','export','submit','cancel','delete','share','if_owner')):frappe.throw('高层字段权限仅支持读取和写入；不按本人范围伪装字段限制。')
+                if not any(other.get('doctype')==dt and other.get('permlevel',0)==0 and other.get('read') for other in rows):frappe.throw('字段层级须同时定义本版本的0级文档读取入口。')
+                for key in ('read','write'):
+                    if row.get(key) and actor['user']!='Administrator' and level not in meta.get_permlevel_access(permission_type=key,user=actor['user']):frappe.throw('不能发布超过本人实际字段层级的权限。',frappe.PermissionError)
             if any(row.get(key) for key in ('submit','cancel','delete','share')):frappe.throw('临床签署、删除与共享不能通过菜单角色自动授予。')
             for key in ('read','write','create','print','export'):
                 if row.get(key) and not frappe.has_permission(dt,key):frappe.throw('不能发布超出本人可授予范围的权限。',frappe.PermissionError)
         role=native_doc('Role',dict(role_name=role_name,desk_access=1))
-        from frappe.permissions import add_permission
+        from frappe.permissions import setup_custom_perms
+        from frappe.core.doctype.doctype.doctype import validate_permissions_for_doctype
+        for dt in sorted({row['doctype'] for row in rows}):setup_custom_perms(dt)
         for row in rows:
-            perm=add_permission(row['doctype'],role.name,permlevel=0)
-            if not perm:
-                perm=frappe.get_doc(dict(doctype='Custom DocPerm',parent=row['doctype'],parenttype='DocType',parentfield='permissions',role=role.name,permlevel=0,if_owner=1 if row.get('if_owner') else 0)).insert(ignore_permissions=True).name
+            perm=frappe.get_doc(dict(doctype='Custom DocPerm',parent=row['doctype'],parenttype='DocType',parentfield='permissions',role=role.name,permlevel=row.get('permlevel',0),if_owner=1 if row.get('if_owner') else 0)).insert(ignore_permissions=True).name
             if perm:
                 p=frappe.get_doc('Custom DocPerm',perm)
                 for key in ('read','write','create','print','export','submit','cancel','delete','share'):
                     p.set(key,1 if row.get(key) and key in {'read','write','create','print','export'} else 0)
                 p.if_owner=1 if row.get('if_owner') else 0
                 p.save(ignore_permissions=True)
+        for dt in sorted({row['doctype'] for row in rows}):validate_permissions_for_doctype(dt)
         frappe.clear_cache()
-        permissions=frappe.get_all('Custom DocPerm',filters={'role':role.name},fields=['parent','if_owner','read','write','create','print','export','submit','cancel','delete','share'],order_by='parent asc, if_owner asc',limit_page_length=501)
-        return dict(doctype='Role',name=role.name,role_code=role_code,permissions_digest=digest(permissions),scope_mode='existing_native',custom_scope_applied=False,custom_masking_applied=False,notice='仅发布实际原生操作矩阵，未自动分配人员。患者范围及敏感字段沿用原生数据权限、字段权限级和康复业务守卫；业务范围文字仅为说明，未应用自定义范围或脱敏。')
+        permissions=frappe.get_all('Custom DocPerm',filters={'role':role.name},fields=['parent','permlevel','if_owner','read','write','create','print','export','submit','cancel','delete','share'],order_by='parent asc, permlevel asc, if_owner asc',limit_page_length=501)
+        return dict(doctype='Role',name=role.name,role_code=role_code,permissions_digest=digest(permissions),permissions_schema=2,scope_mode='existing_native',custom_scope_applied=False,custom_masking_applied=False,notice='已发布原生文档与字段层级矩阵，未自动分配人员。不修改全局字段层级；同层字段统一受控，自由文本范围及任意同层脱敏不生效。原有患者与输出守卫继续核验。')
     if kind in {'temporary_access','cover_access'}:
         from rehab.admin_grants import activate as activate_grant
         return activate_grant(record,data,staff_user(data['staff']))
@@ -262,8 +271,21 @@ def assign_role(record,user,actor):
     from rehab.admin_policy import validate_role_boundaries
     validate_role_boundaries(json.loads(record.data_json or '{}'))
     if not role or not role.startswith('Rehab Custom - '):frappe.throw('此版本没有对应已发布的康复角色。')
-    permissions=frappe.get_all('Custom DocPerm',filters={'role':role},fields=['parent','if_owner','read','write','create','print','export','submit','cancel','delete','share'],order_by='parent asc, if_owner asc',limit_page_length=501)
+    published=frappe.get_doc('Role',role,for_update=True);published.check_permission('read')
+    if published.disabled:frappe.throw('原生角色已停用，不能继续分配；请重新核验有效发布版本。')
+    fields=['parent','if_owner','read','write','create','print','export','submit','cancel','delete','share'];order='parent asc, if_owner asc'
+    if activation.get('permissions_schema')==2:fields.insert(1,'permlevel');order='parent asc, permlevel asc, if_owner asc'
+    elif frappe.db.exists('Custom DocPerm',{'role':role,'permlevel':['!=',0]}):frappe.throw('旧发布版本只包含0级文档权限；字段层级已变化，请发布新版本后重新核验。')
+    permissions=frappe.get_all('Custom DocPerm',filters={'role':role},fields=fields,order_by=order,limit_page_length=501)
     if digest(permissions)!=activation.get('permissions_digest'):frappe.throw('原生角色权限已变化，须重新核验发布版本后才能分配。')
+    # Approval and an unchanged published digest do not preserve a distributor's
+    # authority. Recheck today's native actions and field levels on every grant.
+    for permission in permissions:
+        dt=permission['parent'];level=int(permission.get('permlevel') or 0)
+        for action in ('read','write','create','print','export','submit','cancel','delete','share'):
+            if not permission.get(action):continue
+            if action in {'submit','cancel','delete','share'} or not frappe.has_permission(dt,action,user=actor['user']):frappe.throw('当前分配人没有此角色所包含的全部可授予动作权限。',frappe.PermissionError)
+            if level and (action not in {'read','write'} or actor['user']!='Administrator' and level not in frappe.get_meta(dt).get_permlevel_access(permission_type=action,user=actor['user'])):frappe.throw('当前分配人的实际字段层级不足，不能转授此已发布角色。',frappe.PermissionError)
     target=frappe.get_doc('User',user,for_update=True);target.check_permission('write')
     if not target.enabled or target.user_type!='System User':frappe.throw('仅可分配给已启用的院内工作人员账号。')
     already=role in {r.role for r in target.roles}

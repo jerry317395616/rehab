@@ -2198,7 +2198,7 @@ export const screensB: AdminScreen[] = [
     id: '12-06-04',
     title: '远程运维会话与操作录像关联',
     kind: 'remote_session',
-    layout: 'detail',
+    layout: 'form',
     views: [
       {
         key: 'sessions',
@@ -2227,7 +2227,7 @@ export const screensB: AdminScreen[] = [
         },
         side: {
           title: '会话关联',
-          type: 'facts',
+          type: 'form',
           fields: [
             {
               key: 'provider',
@@ -2235,8 +2235,18 @@ export const screensB: AdminScreen[] = [
             },
             {
               key: 'scope',
-              label: '用途',
+              label: '授权范围',
             },
+            { key: 'purpose', label: '会话用途', type: 'textarea', required: true },
+            'responsible',
+            {
+              key: 'access_mode',
+              label: '授权模式',
+              type: 'select',
+              options: ['ReadOnly', 'Repair'],
+              required: true,
+            },
+            { key: 'related_incident', label: '关联故障工单', required: true },
             {
               key: 'approval_reference',
               label: '独立批准单',
@@ -2244,10 +2254,12 @@ export const screensB: AdminScreen[] = [
             {
               key: 'valid_from',
               label: '批准开始',
+              type: 'datetime',
             },
             {
               key: 'valid_to',
               label: '批准结束',
+              type: 'datetime',
             },
             {
               key: 'recording_reference',
@@ -2259,6 +2271,17 @@ export const screensB: AdminScreen[] = [
       },
     ],
     actions: [
+      { label: '保存会话申请', action: 'save', to: '12-06-04' },
+      { label: '提交独立批准', action: 'submit', to: '12-06-04', requires: 'record' },
+      { label: '批准会话范围', action: 'approve', to: '12-06-04', requires: 'record' },
+      { label: '开始本人会话登记', action: 'start', to: '12-06-04', requires: 'record' },
+      {
+        label: '登记实际会话与录像证据',
+        action: 'record_remote_session',
+        to: '12-06-04',
+        requires: 'record',
+      },
+      { label: '核验会话登记', action: 'verify_remote_session', to: '12-06-04', requires: 'record' },
       {
         label: '打开院内审计记录',
         action: 'navigate',
@@ -2566,8 +2589,9 @@ export const screensB: AdminScreen[] = [
     title: '敏感字段保护与越权拒绝证据',
     kind: 'audit_evidence',
     layout: 'detail',
-    source: 'activity_logs',
+    source: 'admin_events',
     mode: 'native',
+    status: 'Denied',
     views: [
       {
         key: 'boundary',
@@ -2776,7 +2800,7 @@ export const screensB: AdminScreen[] = [
       },
       {
         label: '保存反馈草稿',
-        action: 'save',
+        action: 'save_feedback',
         to: '12-06-09',
         primary: false,
       },
@@ -3083,7 +3107,7 @@ export const screensB: AdminScreen[] = [
         main: {
           title: '逐项检查',
           type: 'form',
-          fields: ['scheduled_on', 'responsible', 'scope', 'checks', 'existing_issue'],
+          fields: ['scheduled_on', 'responsible', 'scope', 'checks'],
         },
         side: {
           title: '巡检记录',
@@ -3134,11 +3158,12 @@ export const screensB: AdminScreen[] = [
       },
       {
         label: '异常转工单',
-        action: 'navigate',
+        action: 'inspection_issue',
         to: '12-07-04',
         primary: false,
-        requires: 'selection',
+        requires: 'record',
       },
+      { label: '保存检查反馈草稿', action: 'save_feedback', to: '12-07-05', requires: 'record' },
     ],
     note: '未检查不能默认正常，不适用须说明。已有异常工单复用并追加本次证据，仅无关联项才新建工单。',
   },

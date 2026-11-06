@@ -305,7 +305,11 @@ export function AdminActionFields({ action: requested, kind, record, form, optio
   useEffect(() => {
     if (!recordName || !['feedback', 'save_feedback'].includes(action)) return;
     const draft = record?.result?.feedback_draft || {};
-    form.setFieldsValue(Object.fromEntries(Object.entries(draft).filter(([key]) => !['actor', 'at', 'data_digest'].includes(key))));
+    form.setFieldsValue(
+      Object.fromEntries(
+        Object.entries(draft).filter(([key]) => !['actor', 'at', 'data_digest'].includes(key)),
+      ),
+    );
     if (kind === 'inspection') {
       const saved: Row[] = draft.inspection_checks || [];
       form.setFieldValue(

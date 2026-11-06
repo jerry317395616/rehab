@@ -26,7 +26,7 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import StructuredField from '../components/StructuredField';
 import { api } from '../services/api';
 import type { Field, Row } from '../services/types';
@@ -80,6 +80,8 @@ const names: Row = {
 };
 const nativeNames: Row = {
   Local: '本地维护',
+  ReadOnly: '只读诊断',
+  Repair: '配置修复',
   existing_native: '沿用已生效原生权限及康复业务守卫',
   'Therapy Type': '康复治疗项目',
   Diagnosis: '诊断',
@@ -162,6 +164,13 @@ function valueAt(object: Row | undefined, key: string): any {
 function display(value: any): string {
   if (value === undefined || value === null || value === '') return '—';
   if (typeof value === 'boolean') return value ? '是' : '否';
+  if (dayjs.isDayjs(value)) return value.format('YYYY-MM-DD HH:mm:ss');
+  if (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value) &&
+    dayjs(value).isValid()
+  )
+    return dayjs(value).format('YYYY-MM-DD HH:mm:ss');
   if (typeof value === 'object') {
     if (Array.isArray(value)) return value.length ? value.map(display).join('、') : '—';
     return String(value.label || value.title || value.full_name || value.name || '请查看关联明细');
@@ -219,6 +228,7 @@ export function AdminLookupControl({
   onChange,
   id,
   lookupField,
+  lookupContext,
 }: {
   field: Field;
   module: string;
@@ -229,11 +239,22 @@ export function AdminLookupControl({
   onChange?: (value?: string) => void;
   id?: string;
   lookupField?: string;
+  lookupContext?: { company?: string; department?: string };
 }) {
   const [results, setResults] = useState<Row[] | undefined>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const sequence = useRef(0);
+  const scopeKey = `${lookupField || field.key}:${lookupContext?.company || ''}:${lookupContext?.department || ''}`;
+  const previousScope = useRef(scopeKey);
+  useEffect(() => {
+    if (previousScope.current === scopeKey) return;
+    previousScope.current = scopeKey;
+    sequence.current++;
+    setResults(undefined);
+    setFailed(false);
+    setLoading(false);
+  }, [scopeKey]);
   let items: Row[] =
     field.options?.map((item) => ({ value: item, label: nativeNames[item] || item })) ||
     results ||
@@ -255,6 +276,7 @@ export function AdminLookupControl({
         module,
         field: lookupField || fieldOptions[field.key] || field.key,
         search: term,
+        ...lookupContext,
       });
       if (sequence.current === id) setResults(rows);
     } catch {
@@ -263,7 +285,7 @@ export function AdminLookupControl({
       if (sequence.current === id) setLoading(false);
     }
   }
-  const remote = !field.options && lookupFields.has(field.key);
+  const remote = !field.options && (!!lookupField || lookupFields.has(field.key));
   return (
     <Select
       id={id}
@@ -280,6 +302,121 @@ export function AdminLookupControl({
       filterOption={remote ? false : undefined}
       notFoundContent={failed ? '查询未完成，请重新输入后查询' : '当前范围没有可选记录'}
     />
+  );
+}
+
+function GrantScopeControl({
+  value,
+  onChange,
+  disabled,
+  options,
+  module,
+  company,
+  department,
+}: {
+  value?: Row[];
+  onChange?: (value: Row[]) => void;
+  disabled: boolean;
+  options: Row;
+  module: string;
+  company?: string;
+  department?: string;
+}) {
+  const rows = Array.isArray(value) ? value : [];
+  const update = (index: number, patch: Row) =>
+    onChange?.(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
+  return (
+    <Space direction="vertical" style={{ width: '100%' }}>
+      <Table<Row>
+        size="small"
+        rowKey={(_row, index) => String(index)}
+        dataSource={rows}
+        pagination={false}
+        scroll={{ x: 620 }}
+        columns={[
+          {
+            title: '范围类型',
+            key: 'allow',
+            width: 160,
+            render: (_value, row, index) => (
+              <Select
+                aria-label={`第${index + 1}行范围类型`}
+                disabled={disabled}
+                style={{ width: '100%' }}
+                value={row.allow}
+                options={options.grant_scope_types || []}
+                onChange={(next) =>
+                  update(index, { allow: next, for_value: undefined, applicable_for: undefined })
+                }
+              />
+            ),
+          },
+          {
+            title: '实际范围对象',
+            key: 'for_value',
+            width: 220,
+            render: (_value, row, index) => (
+              <AdminLookupControl
+                field={{ key: 'for_value', label: '实际范围对象', type: 'select' }}
+                lookupField={row.allow ? `grant_scope:${row.allow}` : undefined}
+                lookupContext={{ company, department }}
+                module={module}
+                options={{}}
+                value={row.for_value}
+                disabled={disabled || !row.allow}
+                onChange={(next) => update(index, { for_value: next })}
+              />
+            ),
+          },
+          {
+            title: '适用业务',
+            key: 'applicable_for',
+            width: 180,
+            render: (_value, row, index) => (
+              <Select
+                aria-label={`第${index + 1}行适用业务`}
+                disabled={disabled}
+                showSearch
+                optionFilterProp="label"
+                style={{ width: '100%' }}
+                value={row.applicable_for}
+                options={(options.grantable_doctypes || []).map((item: any) =>
+                  typeof item === 'string' ? { value: item, label: nativeNames[item] || item } : item,
+                )}
+                onChange={(next) => update(index, { applicable_for: next })}
+              />
+            ),
+          },
+          ...(!disabled
+            ? [
+                {
+                  title: '操作',
+                  key: 'remove',
+                  width: 60,
+                  render: (_value: unknown, _row: Row, index: number) => (
+                    <Button
+                      type="text"
+                      danger
+                      aria-label={`删除第${index + 1}行范围`}
+                      icon={<DeleteOutlined />}
+                      onClick={() => onChange?.(rows.filter((_r, at) => at !== index))}
+                    />
+                  ),
+                },
+              ]
+            : []),
+        ]}
+        locale={{ emptyText: '尚未选择实际患者、就诊或疗程范围' }}
+      />
+      {!disabled && (
+        <Button type="dashed" block icon={<PlusOutlined />} onClick={() => onChange?.([...rows, {}])}>
+          添加限定范围
+        </Button>
+      )}
+      <Typography.Text type="secondary">
+        仅允许选择当前有权读取的真实来源；适用业务须存在受原生权限约束的对应关联。审批时再次核对机构及关联完整性。
+      </Typography.Text>
+    </Space>
   );
 }
 
@@ -369,7 +506,72 @@ function PermissionMatrix({
                   showSearch
                   optionFilterProp="label"
                   options={targets}
-                  onChange={(next) => update(index, 'doctype', next)}
+                  onChange={(next) =>
+                    onChange?.(
+                      rows.map((item, at) =>
+                        at !== index
+                          ? item
+                          : {
+                              ...item,
+                              doctype: next,
+                              permlevel: 0,
+                              read: false,
+                              write: false,
+                              create: false,
+                              print: false,
+                              export: false,
+                              submit: false,
+                              cancel: false,
+                              delete: false,
+                              share: false,
+                              if_owner: false,
+                              execute: false,
+                              review: false,
+                              sign: false,
+                            },
+                      ),
+                    )
+                  }
+                />
+              ),
+          },
+          {
+            title: '字段层级',
+            dataIndex: 'permlevel',
+            width: 120,
+            render: (level: number | undefined, row: Row, index: number) =>
+              disabled || outputOnly ? (
+                `层级 ${level || 0}`
+              ) : (
+                <Select
+                  aria-label={`第${index + 1}行字段层级`}
+                  value={level || 0}
+                  style={{ width: '100%' }}
+                  options={options.role_permlevels?.[row.doctype] || [{ value: 0, label: '0 · 文档权限' }]}
+                  onChange={(next) =>
+                    onChange?.(
+                      rows.map((item, at) =>
+                        at !== index
+                          ? item
+                          : {
+                              ...item,
+                              permlevel: next,
+                              ...(next > 0
+                                ? {
+                                    create: false,
+                                    print: false,
+                                    export: false,
+                                    submit: false,
+                                    cancel: false,
+                                    delete: false,
+                                    share: false,
+                                    if_owner: false,
+                                  }
+                                : {}),
+                            },
+                      ),
+                    )
+                  }
                 />
               ),
           },
@@ -381,7 +583,9 @@ function PermissionMatrix({
               <Checkbox
                 aria-label={`${display(row.doctype)} ${label}`}
                 checked={checked === true || checked === 1}
-                disabled={disabled || !editable.has(key)}
+                disabled={
+                  disabled || !editable.has(key) || (!!row.permlevel && !['read', 'write'].includes(key))
+                }
                 onChange={(event) => update(index, key, event.target.checked)}
               />
             ),
@@ -396,7 +600,7 @@ function PermissionMatrix({
                     <Checkbox
                       aria-label={`${display(row.doctype)} 仅本人创建`}
                       checked={checked === true || checked === 1}
-                      disabled={disabled || !editable.has('if_owner')}
+                      disabled={disabled || !editable.has('if_owner') || !!row.permlevel}
                       onChange={(event) => update(index, 'if_owner', event.target.checked)}
                     />
                   ),
@@ -432,7 +636,15 @@ function PermissionMatrix({
           onClick={() =>
             onChange?.([
               ...rows,
-              { doctype: undefined, read: false, create: false, write: false, print: false, export: false },
+              {
+                doctype: undefined,
+                permlevel: 0,
+                read: false,
+                create: false,
+                write: false,
+                print: false,
+                export: false,
+              },
             ])
           }
         >
@@ -441,7 +653,7 @@ function PermissionMatrix({
       )}
       {!outputOnly && (
         <Typography.Paragraph type="secondary" className="admin-panel-hint">
-          菜单、文档操作和专业动作分别授权。未获准配置的执行、审核及签署动作保持只读。
+          字段层级沿用业务对象现有定义；高层级仅配置该层字段的读写，不改变全局字段分级。未获准配置的执行、审核及签署动作保持只读。
         </Typography.Paragraph>
       )}
     </>
@@ -992,8 +1204,14 @@ export function AdminPanelView(props: AdminPanelProps) {
   const domain = Form.useWatch('domain', props.form) || data.domain;
   const mapping = Form.useWatch('mapping', props.form) || data.mapping;
   const fieldValue = (field: Field, source = data) => {
-    const rawValue = valueAt(source, field.key);
+    const projected = collection(datasets.context).find((row) => row.field === field.key)?.value;
+    const rawValue =
+      kind === 'remote_session' && ['approval_reference', 'recording_reference'].includes(field.key)
+        ? projected
+        : (valueAt(source, field.key) ?? projected);
     const selected = record?.lookup_labels?.[field.key];
+    if (field.type === 'date' && rawValue && dayjs(rawValue).isValid())
+      return dayjs(rawValue).format('YYYY-MM-DD');
     return selected && selected.value === rawValue
       ? selected.label
       : valueAt(source, `${field.key}_name`) || rawValue;
@@ -1037,6 +1255,16 @@ export function AdminPanelView(props: AdminPanelProps) {
           options={options}
         />
       );
+    if (field.key === 'grant_scope' && ['temporary_access', 'cover_access'].includes(kind))
+      return (
+        <GrantScopeControl
+          disabled={readOnly}
+          options={options}
+          module={module}
+          company={data.company}
+          department={data.department}
+        />
+      );
     if (field.key === 'checks' && kind === 'inspection') return <InspectionPlan disabled={readOnly} />;
     if (field.key === 'configuration')
       return <ConfigurationControl disabled={readOnly} domain={domain || ''} options={options} />;
@@ -1055,12 +1283,21 @@ export function AdminPanelView(props: AdminPanelProps) {
     if (field.type === 'switch') return <Switch disabled={readOnly} />;
     if (field.type === 'datetime' || field.type === 'date')
       return <DateControl disabled={readOnly} withTime={field.type === 'datetime'} />;
-    if (field.type === 'select' || fieldOptions[field.key])
+    if (field.type === 'select' || fieldOptions[field.key] || field.key === 'related_incident')
       return (
         <AdminLookupControl
           field={field}
           lookupField={
-            ['identity', 'staff_change'].includes(kind) && field.key === 'staff' ? 'practitioners' : undefined
+            ['identity', 'staff_change'].includes(kind) && field.key === 'staff'
+              ? 'practitioners'
+              : field.key === 'related_incident'
+                ? 'related_incident'
+                : undefined
+          }
+          lookupContext={
+            field.key === 'related_incident'
+              ? { company: data.company, department: data.department }
+              : undefined
           }
           module={module}
           options={
@@ -1081,7 +1318,9 @@ export function AdminPanelView(props: AdminPanelProps) {
       <GridRow gutter={[20, 0]} className="admin-panel-form">
         {resolved.map((field) => {
           const review = field.key === 'review_decision' || field.key === 'review_comment';
-          const contextOnly = !!reviewChoices?.length && !review;
+          const contextOnly =
+            (!!reviewChoices?.length && !review) ||
+            (kind === 'remote_session' && ['approval_reference', 'recording_reference'].includes(field.key));
           const unsupportedRoleScope =
             kind === 'role_profile' &&
             [
@@ -1195,7 +1434,7 @@ export function AdminPanelView(props: AdminPanelProps) {
       return (
         <Form.Item name="matrix" noStyle>
           <PermissionMatrix
-            disabled={disabled}
+            disabled={disabled || !!reviewChoices?.length}
             outputOnly={panel.dataset === 'output_matrix'}
             options={options}
           />

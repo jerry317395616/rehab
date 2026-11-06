@@ -121,9 +121,12 @@ def validate_payload(kind, data, *, draft=False):
         seen=set()
         for row in data.get('matrix') or []:
             if not isinstance(row,dict) or not isinstance(row.get('doctype'),str):raise ValueError('角色矩阵业务对象无效。')
+            level=row.get('permlevel',0)
+            if type(level) is not int or not 0<=level<=9:raise ValueError('字段权限级须为0至9的整数，并对应业务实际字段层级。')
             for key in ('read','write','create','print','export','submit','cancel','delete','share','if_owner'):
                 if key in row and type(row[key]) is not bool:raise ValueError('权限各项须明确勾选，不能使用字符串代替权限结论。')
-            key=(row['doctype'],row.get('if_owner',False))
+            if level and any(row.get(key) for key in ('create','print','export','submit','cancel','delete','share','if_owner')):raise ValueError('高层字段权限仅支持读取和写入；本人范围及输出动作在0级文档权限核验。')
+            key=(row['doctype'],level,row.get('if_owner',False))
             if key in seen:raise ValueError('同一业务对象和本人范围存在重复行，请合并后重新核对。')
             seen.add(key)
     if kind == 'migration': need('source_system', 'scope', 'rollback_plan')
@@ -133,6 +136,9 @@ def validate_payload(kind, data, *, draft=False):
     if kind == 'restore_drill': need('isolated_target', 'backup_reference', 'scope')
     if kind == 'remote_session':
         need('company','provider','responsible','purpose','scope','access_mode','valid_from','valid_to','related_incident')
+        for key in ('provider','related_incident'):identifier(data.get(key),key,optional=draft)
+        for key in ('purpose','scope'):
+            if key in data and (not isinstance(data[key],str) or len(data[key])>4000):raise ValueError('远程会话用途和授权范围须为4000字以内的文字。')
         if data.get('access_mode') not in (None,'','ReadOnly','Repair'):raise ValueError('远程会话须分别选择只读诊断或配置修复授权。')
         if data.get('valid_from') and data.get('valid_to'):
             from datetime import datetime

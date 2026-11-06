@@ -113,7 +113,7 @@ def record_list(module, kinds=None, search='', page=1, page_size=20, company=Non
         if module!='04' or domain not in {'医嘱','筛查','排程','消息'}:frappe.throw('规则业务域无效。')
         clauses.append("JSON_UNQUOTE(JSON_EXTRACT(r.data_json,'$.domain'))=%s");values.append(domain)
     if status:clauses.append('r.status=%s');values.append(status)
-    if reviewer:clauses.append('r.reviewer=%s');values.append(reviewer)
+    if reviewer:clauses.extend(['r.reviewer=%s',"r.status!='Draft'"]);values.append(reviewer)
     if assignee:clauses.append('r.assigned_to=%s');values.append(assignee)
     if search:clauses.append('(r.title like %s or r.name like %s)');values.extend(['%'+search+'%']*2)
     where=' and '.join(clauses)

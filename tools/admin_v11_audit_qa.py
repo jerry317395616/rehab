@@ -100,6 +100,17 @@ def main():
         with patch.object(frappe.local,'form_dict',frappe._dict(cmd='rehab.admin_v11_audit.download'),create=True):
             X.record_denied_response(SimpleNamespace(status_code=403),SimpleNamespace(path='/api/method'))
         assert not frappe.db.exists(RECORD,uncommitted['name']) and frappe.db.count(EVENT,{'actor':'Administrator','action':'Permission Denied'})==before_count+1;yes('cmd-style refusal audit rolls back earlier partial writes before committing metadata')
+        frappe.set_user(f['users']['ops']['user'])
+        from rehab.patient_center_api import get_profile
+        reject(lambda:get_profile('QA_UNAUTHORIZED_PATIENT_MARKER'),'operations-only account cannot read a clinical patient profile')
+        clinical_before=frappe.db.count(EVENT,{'actor':frappe.session.user,'action':'Permission Denied'})
+        with patch.object(frappe.local,'form_dict',frappe._dict(cmd='rehab.patient_center_api.get_profile',patient='QA_UNAUTHORIZED_PATIENT_MARKER',clinical_notes='QA_PRIVATE_CLINICAL_MARKER'),create=True):
+            X.record_denied_response(SimpleNamespace(status_code=403),SimpleNamespace(path='/api/method'))
+        denial=frappe.get_all(EVENT,filters={'actor':frappe.session.user,'action':'Permission Denied'},fields=['after_json','kind'],order_by='creation desc',limit_page_length=1)[0]
+        snapshot=json.loads(denial.after_json)
+        assert frappe.db.count(EVENT,{'actor':frappe.session.user,'action':'Permission Denied'})==clinical_before+1 and denial.kind=='access_denial' and snapshot['method']=='rehab.patient_center_api.get_profile'
+        assert snapshot['authorization_snapshot']['actor']==frappe.session.user and 'Rehab Operations Engineer' in snapshot['authorization_snapshot']['roles'] and 'QA_UNAUTHORIZED_PATIENT_MARKER' not in denial.after_json and 'QA_PRIVATE_CLINICAL_MARKER' not in denial.after_json
+        yes('clinical read denial retains real authority metadata without unauthorized target or clinical payload')
         (O/'admin-v11-audit-qa-results.json').write_text(json.dumps(dict(passed=len(passed),failed=0,checks=passed),ensure_ascii=False,indent=2))
         print('ADMIN_V11_AUDIT_RESULT '+str(len(passed))+' passed 0 failed',flush=True)
     finally:

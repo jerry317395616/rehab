@@ -23,14 +23,14 @@ B=Path('/home/zyd/frappe/rehab-bench')
 O=Path('/home/zyd/frappe/operations/rehab-discharge-20261102')
 A=B/'apps/rehab'
 CANDIDATE=O/'admin-v11-candidate'
-OLD='3d0bcc63301beacc54426dde76b4c5f0993c7393'
 PROD_SITE='rehab.myyr.top'
 QA_SITE='test_rehab_adminv11_20261106'
 SERVICES=('frappe-rehab-web','frappe-rehab-socketio','frappe-rehab-worker-short-default',
           'frappe-rehab-worker-long','frappe-rehab-scheduler','frappe-rehab-proxy')
 USER=['/usr/sbin/runuser','-u','zyd','--','env','PATH=/home/zyd/.local/opt/node24/bin:/home/zyd/.local/bin:/usr/bin:/bin']
 ROUTES=['/rehab']+['/rehab/02/0'+str(i) for i in range(1,6)]+['/rehab/12/0'+str(i) for i in range(1,8)]+['/rehab/03/0'+str(i) for i in range(1,7)]+['/rehab/04/0'+str(i) for i in range(1,7)]+['/rehab/'+p for p in ('checkin-terminal','waiting-display','my-visit')]
-assert len(ROUTES)==28
+ROUTES+=['/rehab/07/0'+str(i) for i in range(1,6)]
+assert len(ROUTES)==33
 
 
 def sha(path):
@@ -80,20 +80,30 @@ def origin_checks(root,host,port):
     assert '本页不代办启用'.encode() in content and b'<input' not in content.lower()
     for path in ('/api/method/rehab.admin_api.bootstrap','/api/method/rehab.patient_v7_api.bootstrap',
                  '/api/method/rehab.clinical_v8_api.bootstrap','/api/method/rehab.treatment_v9_api.bootstrap',
+                 '/api/method/rehab.document_v10_api.bootstrap',
                  '/api/method/rehab.admin_v11_api.workspace?module=05&view=12-05-01'):
-        assert get(path)[0]==401,'Guest API access was not denied: '+path
+        status,headers,content=get(path)
+        expected=403 if 'admin_v11_api.workspace' in path else 401
+        assert status==expected,'Guest API access was not denied: '+path
+        body=json.loads(content)
+        assert body.get('exc_type')==('PermissionError' if expected==403 else 'AuthenticationError')
+        assert not isinstance(body.get('message'),(dict,list)),'Guest refusal contains business data'
+    status,headers,content=get('/rehab/document-sign')
+    assert status==200 and b'<html' in content.lower(),'V10 public signing shell is unavailable'
     for name,checksum in manifest(root)['files'].items():
         if not name.endswith(('.js','.css')):continue
         status,headers,content=get('/assets/rehab/frontend/'+name)
         assert status==200 and hashlib.sha256(content).hexdigest()==checksum,'Runtime asset hash mismatch: '+name
     status,headers,content=get('/assets/rehab/js/admin_login_help.js?v=20261106')
     assert status==200 and hashlib.sha256(content).hexdigest()==sha(root/'rehab/public/js/admin_login_help.js')
-    return dict(protected_routes=28,public_login_help=True,guest_guards=5,asset_hashes=True)
+    return dict(protected_routes=len(ROUTES),total_rehab_routes=34,public_signing_shell=True,public_login_help=True,guest_guards=6,asset_hashes=True)
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--commit',required=True);parser.add_argument('--bundle');parser.add_argument('--qa',action='store_true')
+    parser=argparse.ArgumentParser();parser.add_argument('--commit',required=True);parser.add_argument('--base',required=True);parser.add_argument('--bundle');parser.add_argument('--qa',action='store_true')
     args=parser.parse_args();assert len(args.commit)==40 and all(c in '0123456789abcdef' for c in args.commit)
+    OLD=args.base
+    assert len(OLD)==40 and all(c in '0123456789abcdef' for c in OLD) and OLD!=args.commit
     assert args.qa or args.bundle,'Production requires the reviewed exact-commit Git bundle'
     os.umask(0o077)
     stamp=time.strftime('%Y%m%d-%H%M%S')
@@ -109,7 +119,7 @@ def main():
         assert git(root,'rev-parse','HEAD')==head,'Source HEAD changed concurrently; refusing to overwrite it'
         assert not git(root,'status','--porcelain'),'Source tree changed concurrently; refusing to overwrite it'
     def helper(action,commit):
-        command=['env','PYTHONPATH='+str(CANDIDATE if args.qa else A),str(B/'env/bin/python'),str(backup/'admin_v11_site.py'),action,'--backup',str(backup),'--expected-commit',commit]+(['--qa'] if args.qa else [])
+        command=['env','PYTHONPATH='+str(CANDIDATE if args.qa else A),str(B/'env/bin/python'),str(backup/'admin_v11_site.py'),action,'--backup',str(backup),'--base',OLD,'--expected-commit',commit]+(['--qa'] if args.qa else [])
         return run(command,True,B/'sites',600)
     def maintenance(value):
         assert not args.qa
@@ -141,7 +151,7 @@ def main():
         result=origin_checks(CANDIDATE,QA_SITE,18115)
         exact(CANDIDATE,args.commit)
         (backup/'qa-verification.json').write_text(json.dumps(dict(commit=args.commit,production_touched=False,**result),indent=2))
-        print('V11_ADMIN_QA_METADATA_AND_28_ROUTES_VERIFIED '+str(backup),flush=True);return
+        print('V11_ADMIN_QA_METADATA_AND_34_ROUTES_VERIFIED '+str(backup),flush=True);return
 
     lock=os.open(O/'rehab-production-release.lock',os.O_WRONLY|os.O_CREAT,0o600)
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

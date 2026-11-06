@@ -4,8 +4,28 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 from rehab.admin_policy import RECORD, EVENT, canonical, controlled, digest,identifier
 
-ALLOWS={'Company','Medical Department','Patient'}
+ALLOWS={'Company','Medical Department','Patient','Patient Encounter','Inpatient Record'}
 FIELDS=('user','allow','for_value','applicable_for','apply_to_all_doctypes')
+
+
+def scope_types():
+    values=[dict(value=value,label=frappe._(value)) for value in ('Company','Medical Department','Patient','Patient Encounter','Inpatient Record')]
+    values.append(dict(value='Rehab Patient Episode',label='康复诊疗过程',disabled=True,reason='当前疗程来源采用专用逐次业务守卫，原生数据白名单不能改变疗程访问；请使用实际治疗任务交接。'))
+    return values
+
+
+def scope_source(record,allow,value,item):
+    """The approving actor must see the exact source and its patient relation."""
+    target=frappe.get_doc(allow,value,for_update=True);target.check_permission('read')
+    if allow in {'Patient Encounter','Inpatient Record'}:
+        from rehab.protocol_permissions import fields_allowed
+        if not fields_allowed(allow,{'patient','company'}):frappe.throw('未获授权核对就诊归属字段。',frappe.PermissionError)
+        if target.company!=record.company or not target.patient or target.docstatus==2:frappe.throw('就诊或住院记录不属于本申请机构，或来源已取消。',frappe.PermissionError)
+        patient=frappe.get_doc('Patient',target.patient);patient.check_permission('read')
+        if item.get('patient') and item['patient']!=patient.name:frappe.throw('授权记录与所选患者不一致。')
+    elif allow=='Patient' and item.get('patient') and item['patient']!=target.name:frappe.throw('授权记录与所选患者不一致。')
+    if target.meta.has_field('company') and target.get('company') and target.company!=record.company:frappe.throw('授权来源不属于本申请机构。',frappe.PermissionError)
+    return target
 
 def rows(user):
     result=frappe.get_all(RECORD,filters={'kind':['in',['temporary_access','cover_access','export_permission']],'assigned_to':user,'status':'Active'},fields=['name','kind','status','valid_from','valid_to','result_json'],limit_page_length=201)
@@ -13,6 +33,7 @@ def rows(user):
     return result
 
 def activate(record,data,user):
+    frappe.db.sql('select name from tabUser where name=%s for update',(user,))
     now=now_datetime()
     if not record.valid_from or not record.valid_to or get_datetime(record.valid_to)<=now:frappe.throw('授权有效期已过，不能生效。')
     if get_datetime(record.valid_from)>now:frappe.throw('当前尚未到授权开始时间，请在生效窗口内确认。')
@@ -29,16 +50,17 @@ def activate(record,data,user):
         if not isinstance(item,dict):frappe.throw('授权范围行格式无效。')
         allow=item.get('allow');value=item.get('for_value');applicable=item.get('applicable_for') or ''
         identifier(allow,'授权类型');identifier(value,'授权记录');identifier(applicable,'适用业务')
-        if allow not in ALLOWS or not value:frappe.throw('授权仅支持明确的机构、科室或患者原生记录。')
+        if allow not in ALLOWS or not value:frappe.throw('授权仅支持有实际原生权限守卫的机构、科室、患者、就诊或住院记录；疗程专用接口不能凭白名单扩权。')
         if applicable.startswith('Rehab Admin ') or not (applicable.startswith('Rehab ') or applicable in {'Patient','Therapy Plan','Therapy Session','Patient Encounter'}):frappe.throw('适用对象须为具体的康复业务类型，不能扩大到系统管理或所有业务。')
         if not frappe.db.exists('DocType',applicable):frappe.throw('适用业务来源不存在。')
         meta=frappe.get_meta(applicable)
+        if not meta.permissions:frappe.throw('该业务使用专用接口授权，原生白名单不能改变其访问范围。')
         if allow!=applicable and not any(field.fieldtype=='Link' and field.options==allow and not field.ignore_user_permissions for field in meta.fields):frappe.throw('适用业务没有受原生权限控制的此类关联，不能登记无实际作用的数据范围。')
         if allow=='Company' and value!=record.company:frappe.throw('机构范围必须属于本次审批机构，跨机构须分别核验。')
         if not frappe.has_permission(applicable,'read',user=user):frappe.throw('人员尚无此业务读取岗位，临时数据范围不授予业务角色。')
         if (allow,value,applicable) in seen:frappe.throw('授权范围存在重复行。')
         seen.add((allow,value,applicable))
-        target=frappe.get_doc(allow,value);target.check_permission('read')
+        target=scope_source(record,allow,value,item)
         native=frappe.get_all('User Permission',filters={'user':user,'allow':allow},fields=['name','for_value','applicable_for','apply_to_all_doctypes'],limit_page_length=1001)
         if len(native)>1000:frappe.throw('原生数据范围超过完整核对上限，请先核对权限配置。')
         relevant=[p for p in native if p.apply_to_all_doctypes or not p.applicable_for or p.applicable_for==applicable]
@@ -71,6 +93,7 @@ def revoke(record):
         return revoke_output(record)
     user=record.assigned_to
     if not user:return
+    frappe.db.sql('select name from tabUser where name=%s for update',(user,))
     activation=json.loads(record.result_json or '{}').get('activation') or {}
     selected=activation.get('grants') or []
     all_rows=rows(user);now=now_datetime()

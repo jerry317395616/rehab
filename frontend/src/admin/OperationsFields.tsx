@@ -226,12 +226,7 @@ export function InspectionFeedback({
                           rules={requiredFor(true, '异常级别')}
                         >
                           <Select
-                            options={['Low', 'Medium', 'High', 'Critical'].map((value) => ({
-                              value,
-                              label: ({ Low: '低', Medium: '中', High: '高', Critical: '紧急' } as Row)[
-                                value
-                              ],
-                            }))}
+                            options={['低', '中', '高', '紧急'].map((value) => ({ value, label: value }))}
                           />
                         </Form.Item>
                       </Col>
