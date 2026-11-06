@@ -156,7 +156,7 @@ def binding(device, args, lock=False):
     order = S.native('Rehab Order', task.rehab_order, ('patient','company','patient_encounter','inpatient_record'))
     encounter = order_encounter(order)
     visit(task.patient, encounter, expected_company=task.company)
-    episode = read_episode(args['episode'])
+    episode, _, _ = read_episode(args['episode'])
     if (episode.company, episode.patient, episode.encounter_key) != (task.company, task.patient, encounter):
         frappe.throw('所选疗程与原任务患者、就诊不一致。')
     expected = dict(patient=task.patient, encounter=encounter, episode=episode.name, task=task.name)
@@ -207,7 +207,7 @@ def collection_access(doc):
     if (task.company, task.department, task.patient, task.equipment) != (doc.company, doc.department, body['patient'], doc.source_name):
         S.deny('原会话与治疗任务身份已经变化。')
     visit(body['patient'], body['encounter'], expected_company=doc.company)
-    episode = read_episode(body['episode'])
+    episode, _, _ = read_episode(body['episode'])
     if (episode.company, episode.patient, episode.encounter_key) != (doc.company, body['patient'], body['encounter']):
         S.deny('原采集疗程与当前就诊身份不一致。')
     return body

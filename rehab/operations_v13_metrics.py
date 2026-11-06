@@ -52,7 +52,7 @@ def execution(name, lock=False):
         S.deny('原执行与医嘱就诊不一致。')
     visit(patient_doc(run.patient), run.encounter_key, run.company)
     if run.episode:
-        episode = read_episode(run.episode)
+        episode, _, _ = read_episode(run.episode)
         if (episode.company, episode.patient, episode.encounter_key) != (run.company, run.patient, run.encounter_key):
             frappe.throw('原疗程与本次执行的就诊不一致。')
     return run, task
