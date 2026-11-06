@@ -34,7 +34,8 @@ function ActivitySource({
   episode,
   value,
   onChange,
-}: ClinicalContext & { value?: Row; onChange?: (v?: Row) => void }) {
+  id,
+}: ClinicalContext & { value?: Row; onChange?: (v?: Row) => void; id?: string }) {
   const source = useRemote(
     () =>
       patient && encounter
@@ -45,6 +46,7 @@ function ActivitySource({
   return (
     <>
       <Select
+        id={id}
         showSearch
         optionFilterProp="label"
         value={value ? `${value.doctype}|${value.name}` : undefined}
@@ -266,6 +268,12 @@ export function CenterEditor({
   const activity = Form.useWatch('activity_source', form);
   const occurred = Form.useWatch('occurred_at', form);
   const consent = kind === 'Consent';
+  const [sourceEditing, setSourceEditing] = useState(false);
+  const saveForm = async (next: 'draft' | 'submit') => {
+    if (consent && ['activity_source', 'activity', 'template'].some((key) => !form.getFieldValue(key)))
+      setSourceEditing(true);
+    await save(next);
+  };
   return (
     <>
       <CenterNotice>
@@ -282,6 +290,17 @@ export function CenterEditor({
         form={form}
         layout="vertical"
         onValuesChange={() => c.setDirty(true)}
+        onFieldsChange={(changed) => {
+          if (
+            consent &&
+            changed.some(
+              (field) =>
+                field.errors?.length &&
+                ['activity_source', 'activity', 'template'].includes(String(field.name[0])),
+            )
+          )
+            setSourceEditing(true);
+        }}
         disabled={!valid(ctx) || locked}
       >
         <CenterColumns
@@ -368,33 +387,51 @@ export function CenterEditor({
           }
           right={
             consent ? (
-              <Card title="活动与模板" extra={<CenterTools reload={templates.reload} />}>
-                <Form.Item name="activity_source" label="具体活动" rules={required}>
-                  <ActivitySource {...ctx} />
-                </Form.Item>
-                <Form.Item name="activity" label="活动与实施说明" rules={required}>
-                  <Input />
-                </Form.Item>
-                <Form.Item name="template" label="告知模板" rules={required}>
-                  <Select
-                    loading={templates.busy}
-                    placeholder="选择本机构已发布模板"
-                    options={(templates.data || []).map((r: Row) => ({
-                      value: r.template.name,
-                      label: `${r.template.title} V${r.template.version}`,
-                    }))}
-                    onChange={(value) => {
-                      const row = templates.data?.find((r: Row) => r.template.name === value);
-                      form.setFieldsValue({
-                        template_version: row ? String(row.template.version) : '',
-                        read_confirmed: false,
-                      });
+              <Card
+                title="活动与模板"
+                extra={<CenterTools reload={templates.reload} settings={() => setSourceEditing(true)} />}
+              >
+                <div hidden={!sourceEditing}>
+                  <Form.Item name="activity_source" label="具体活动" rules={required}>
+                    <ActivitySource {...ctx} />
+                  </Form.Item>
+                  <Form.Item name="activity" label="活动与实施说明" rules={required}>
+                    <Input />
+                  </Form.Item>
+                  <Form.Item name="template" label="告知模板" rules={required}>
+                    <Select
+                      loading={templates.busy}
+                      placeholder="选择本机构已发布模板"
+                      options={(templates.data || []).map((r: Row) => ({
+                        value: r.template.name,
+                        label: `${r.template.title} V${r.template.version}`,
+                      }))}
+                      onChange={(value) => {
+                        const row = templates.data?.find((r: Row) => r.template.name === value);
+                        form.setFieldsValue({
+                          template_version: row ? String(row.template.version) : '',
+                          read_confirmed: false,
+                        });
+                      }}
+                    />
+                  </Form.Item>
+                  <Form.Item name="template_version" hidden>
+                    <Input />
+                  </Form.Item>
+                  <Button
+                    disabled={locked || !valid(ctx)}
+                    onClick={async () => {
+                      try {
+                        await form.validateFields(['activity_source', 'activity', 'template']);
+                        setSourceEditing(false);
+                      } catch {
+                        /* Field errors stay beside the corresponding source controls. */
+                      }
                     }}
-                  />
-                </Form.Item>
-                <Form.Item name="template_version" hidden>
-                  <Input />
-                </Form.Item>
+                  >
+                    完成选择
+                  </Button>
+                </div>
                 <CenterTable
                   rows={[
                     {
@@ -416,10 +453,29 @@ export function CenterEditor({
                   columns={[
                     { title: '核对项目', dataIndex: 'item' },
                     { title: '内容', dataIndex: 'content' },
-                    { title: '状态', dataIndex: 'status' },
+                    {
+                      title: '状态',
+                      dataIndex: 'status',
+                      render: (value: string, row: Row) =>
+                        row.name === 'patient' ? (
+                          value
+                        ) : (
+                          <Button
+                            type="link"
+                            disabled={locked || !valid(ctx)}
+                            onClick={() => setSourceEditing(true)}
+                          >
+                            {row.name === 'activity' && !activity
+                              ? '选择活动'
+                              : row.name === 'template' && !template
+                                ? '选择模板'
+                                : value}
+                          </Button>
+                        ),
+                    },
                   ]}
                 />
-                {template && (
+                {template && sourceEditing && (
                   <Typography.Paragraph className="document-center-template">
                     {template.content?.body || template.content?.content}
                   </Typography.Paragraph>
@@ -459,10 +515,10 @@ export function CenterEditor({
         />
       </Form>
       <CenterFooter>
-        <Button type="primary" disabled={locked || !valid(ctx)} onClick={() => save('submit')}>
+        <Button type="primary" disabled={locked || !valid(ctx)} onClick={() => saveForm('submit')}>
           {consent ? '预览并签署' : '保存并待签'}
         </Button>
-        <Button disabled={locked || !valid(ctx)} onClick={() => save('draft')}>
+        <Button disabled={locked || !valid(ctx)} onClick={() => saveForm('draft')}>
           保存草稿
         </Button>
         <Button disabled={locked} onClick={cancel}>

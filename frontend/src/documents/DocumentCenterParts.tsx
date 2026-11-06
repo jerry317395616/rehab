@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { PatientPicker, call as patientCall } from '../patient/shared';
 import type { Row } from '../services/types';
-import { CenterValue, centerFieldLabel, centerVisibleField } from './DocumentCenterValue';
+import { CenterValue, centerFieldLabel, centerFieldOrder, centerVisibleField } from './DocumentCenterValue';
 import { docType } from './DocumentParts';
 import { Button, type ClinicalContext, State, stamp, t, useClinical, useRemote } from './shared';
 import './document-center.css';
@@ -206,6 +206,7 @@ export function CenterPaper({ record, onPrint }: { record: Row; onPrint?: () => 
                     rows={section.rows}
                     columns={Array.from(new Set<string>(section.rows.flatMap((row: Row) => Object.keys(row))))
                       .filter(centerVisibleField)
+                      .sort(centerFieldOrder)
                       .map((key) => ({
                         title: centerFieldLabel(key),
                         dataIndex: key,

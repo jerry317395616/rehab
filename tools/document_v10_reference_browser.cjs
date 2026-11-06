@@ -169,9 +169,30 @@ async function referenceScreenshots(records) {
     assert.equal(report.geometry[label].title.y, 51, 'Shared page padding does not inset the reference title');
     assert.equal(report.geometry[label].navigation.y, 51, 'No empty ProLayout logo above navigation');
     if (view === 'list') assert.equal(await page.locator('.ant-table-row-selected').count(), 1, 'Reference list visibly selects a real current row');
+    if (reference === '520') assert.equal((await page.locator('.document-paper .ant-table-thead th').first().innerText()).trim(), '评估项目', 'Assessment columns begin with the actual clinical item');
+    if (reference === '524') {
+      const paper = await page.locator('.document-paper').innerText();
+      assert(paper.includes('单次最短时长（分钟）') && !paper.includes('"duration_max":'), 'Actual frozen prescription renders as readable fields, not raw JSON');
+    }
+    if (reference === '522') assert.equal(await page.locator('.document-center-columns > div').last().locator('.ant-table-tbody > tr').count(), 4, 'New page keeps the four actual source categories');
     assert.equal(await page.locator('.rehab-document-center-reference .ant-page-header').count(), 0, 'Shared title is not duplicated');
     assert.equal(await page.locator('.rehab-document-center-reference .clinical-context-selector').count(), 0, 'Old global context card is absent');
     pass('image' + reference + ' actual ' + view + ' at 1440x810 DPR2');
+    if (reference === '523') {
+      assert.equal(await page.getByLabel('具体活动', { exact: true }).isVisible(), false, 'Normal consent view keeps the reference verification table');
+      const before = uiCommands;
+      await page.getByRole('button', { name: '保存草稿', exact: true }).click();
+      await page.getByLabel('具体活动', { exact: true }).waitFor({ state: 'visible' });
+      assert(await page.locator('.ant-form-item-explain-error').count() > 0, 'Incomplete consent reveals actionable field errors');
+      assert.equal(uiCommands, before, 'Incomplete source cannot issue a save command');
+      pass('consent missing source reveals editable controls and field errors without creating a record');
+    }
+    if (reference === '522') {
+      await page.getByRole('button', { name: '打开授权任务选择', exact: true }).click();
+      await page.waitForURL((url) => url.pathname.endsWith('/03/01') && url.searchParams.get('p') === fixture.patient && url.searchParams.get('ep') === fixture.episode);
+      await page.getByTestId('clinical-assessment-queue').waitFor();
+      pass('new assessment entry opens the authorized native task selection with the same context');
+    }
   }
 }
 async function shellInteraction() {

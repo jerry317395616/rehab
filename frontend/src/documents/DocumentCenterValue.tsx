@@ -54,6 +54,22 @@ const values: Record<string, string> = {
   'Rehab Consent Case': '知情同意记录',
 };
 export const centerFieldLabel = (key: string) => fields[key] || documentFieldLabel(key);
+const columnOrder = [
+  'parameter',
+  'score',
+  'description',
+  'answered',
+  'minimum_score',
+  'maximum_score',
+  'doctype',
+  'name',
+  'status',
+  'modified',
+  'validity',
+];
+export const centerFieldOrder = (a: string, b: string) =>
+  (columnOrder.includes(a) ? columnOrder.indexOf(a) : columnOrder.length) -
+  (columnOrder.includes(b) ? columnOrder.indexOf(b) : columnOrder.length);
 export const centerVisibleField = (key: string) =>
   !/digest|token|json|password/.test(key) && !['schema', 'key'].includes(key);
 function parsed(value: unknown): unknown {
@@ -68,6 +84,8 @@ function parsed(value: unknown): unknown {
 export function CenterValue({ value: raw, field = '' }: { value: unknown; field?: string }): ReactNode {
   const value = parsed(raw);
   if (value === undefined || value === null || value === '') return '—';
+  if (field === 'answered' && [0, 1, '0', '1', false, true].includes(value as string | number | boolean))
+    return Number(value) === 1 ? '已作答' : '未作答';
   if (typeof value === 'boolean') return value ? '是' : '否';
   if (Array.isArray(value)) {
     if (field === 'weekdays')
