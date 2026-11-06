@@ -30,7 +30,8 @@ const checks=[],errors=[];
   await page.setViewportSize({width:390,height:844});
   await page.locator('.ant-pro-layout.screen-xs').waitFor();
   await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1);
-  await page.locator('.ant-drawer:visible').waitFor({state:'hidden'});
+  await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
+  await page.locator('.ant-drawer-mask:visible').waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,label+' horizontal overflow');
   await capture(label+'-mobile');await page.setViewportSize({width:1440,height:1000});
  }

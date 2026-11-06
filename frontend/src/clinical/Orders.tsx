@@ -1008,6 +1008,33 @@ function OrderRow({
             />
           </Form.Item>
           <TextAreaField name={n('notes')} label="临床目的与注意事项" />
+          {item.prescription?.schema === 'rehab-prescription-v2' ? (
+            <div className="clinical-gap">
+              <Typography.Title level={5}>本次专科处方范围</Typography.Title>
+              {[
+                { key: 'points', title: '穴位及侧别', left: 'point', leftTitle: '已审核字典词条编号', right: 'side', rightTitle: '侧别' },
+                { key: 'device_modes', title: '设备与采集模式', left: 'resource', leftTitle: '已核对设备资源编号', right: 'mode', rightTitle: '已验证模式' },
+                { key: 'vr_scenes', title: 'VR场景和难度', left: 'scene', leftTitle: '已审核场景版本编号', right: 'difficulty', rightTitle: '审核难度' },
+              ].map((group) => <Form.List key={group.key} name={[...rx('specialty'), group.key]} initialValue={[]}>
+                {(entries, { add, remove }) => <>
+                  {entries.map((entry) => <Space key={entry.key} align="baseline" wrap>
+                    <Form.Item label={group.leftTitle} name={[entry.name, group.left]} rules={required}><Input /></Form.Item>
+                    <Form.Item label={group.rightTitle} name={[entry.name, group.right]} rules={required}>
+                      {group.right === 'side' ? <Select style={{ width: 120 }} options={[
+                        { label: '左侧', value: 'Left' }, { label: '右侧', value: 'Right' }, { label: '中线', value: 'Midline' },
+                      ]} /> : <Input />}
+                    </Form.Item>
+                    <Button onClick={() => remove(entry.name)}>移除此项</Button>
+                  </Space>)}
+                  <div><Button type="dashed" onClick={() => add()}>添加{group.title}</Button></div>
+                </>}
+              </Form.List>)}
+            </div>
+          ) : <Button onClick={() => {
+            const value = form.getFieldValue(['items', path, 'prescription']) || {};
+            form.setFieldValue(['items', path, 'prescription'], { ...value, schema: 'rehab-prescription-v2',
+              specialty: { points: [], device_modes: [], vr_scenes: [] } });
+          }}>配置本次专科处方范围</Button>}
           <Typography.Title level={5}>实际临床风险与禁忌核对</Typography.Title>
           <div className="clinical-form-grid">
             <Form.Item

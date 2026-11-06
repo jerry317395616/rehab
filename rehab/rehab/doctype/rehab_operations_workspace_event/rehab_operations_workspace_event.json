@@ -1,0 +1,71 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Operations Workspace Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "record",
+  "action",
+  "actor",
+  "happened_at",
+  "note",
+  "status",
+  "previous_digest",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "record",
+   "label": "record",
+   "fieldtype": "Link",
+   "options": "Rehab Operations Workspace",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "action",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "actor",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "happened_at",
+   "label": "happened at",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "note",
+   "label": "note",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "status",
+   "label": "status",
+   "fieldtype": "Data",
+   "search_index": 1
+  },
+  {
+   "fieldname": "previous_digest",
+   "label": "previous digest",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "content digest",
+   "fieldtype": "Data",
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

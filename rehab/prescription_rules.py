@@ -4,6 +4,31 @@ from datetime import date,datetime,timedelta
 from rehab.assessment_rules import integer,validate_note
 
 SCHEMA='rehab-prescription-v1'
+SPECIALTY_SCHEMA='rehab-prescription-v2'
+
+
+def specialty(value):
+    fields = {'points': ('point', 'side'), 'device_modes': ('resource', 'mode'),
+              'vr_scenes': ('scene', 'difficulty')}
+    if not isinstance(value, dict) or set(value) != set(fields):
+        raise ValueError('专科处方范围格式无效。')
+    result = {}
+    for kind, keys in fields.items():
+        rows = value[kind]
+        if not isinstance(rows, list) or len(rows) > 100:
+            raise ValueError('专科处方条目数量无效。')
+        items = []
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != set(keys):
+                raise ValueError('专科处方条目不完整。')
+            pair = tuple(validate_note(row[key], '专科处方条目', required=True, maximum=140) for key in keys)
+            if kind == 'points' and pair[1] not in ('Left', 'Right', 'Midline'):
+                raise ValueError('穴位侧别无效。')
+            if pair in items:
+                raise ValueError('专科处方不能包含重复条目。')
+            items.append(pair)
+        result[kind] = [dict(zip(keys, pair)) for pair in sorted(items)]
+    return result
 
 
 def execution_schema_error(order):
@@ -25,7 +50,12 @@ def normalize(value):
         try:value=json.loads(value)
         except ValueError:raise ValueError('结构化医嘱不是有效 JSON。') from None
     allowed={'schema','duration_min','duration_max','period_kind','period_days','period_limit','gap_minutes','weekdays','equipment','risk'}
-    if not isinstance(value,dict) or set(value)!=allowed or value.get('schema')!=SCHEMA:
+    if not isinstance(value, dict) or value.get('schema') not in (SCHEMA, SPECIALTY_SCHEMA):
+        raise ValueError('请完整填写本版本结构化治疗规则。')
+    version = value['schema']
+    if version == SPECIALTY_SCHEMA:
+        allowed.add('specialty')
+    if set(value) != allowed:
         raise ValueError('请完整填写本版本结构化治疗规则。')
     result={key:bounded(value.get(key),label,low,high) for key,label,low,high in (
         ('duration_min','单次最短分钟',1,720),('duration_max','单次最长分钟',1,720),
@@ -56,7 +86,8 @@ def normalize(value):
     if any(r['result'] in ('Contraindicated','Unknown') for r in checks) and risk['disposition']!='Do Not Treat':
         raise ValueError('存在禁忌或未核实风险时，结论必须为暂不治疗。')
     if any(r['result']=='Precaution' for r in checks) and risk['disposition']=='Clear':raise ValueError('存在需注意事项时不能标记为无风险。')
-    return {'schema':SCHEMA,**result,'period_kind':value['period_kind'],'weekdays':days,'equipment':value['equipment'],
+    return {'schema':version,**result,'period_kind':value['period_kind'],'weekdays':days,'equipment':value['equipment'],
+        **({'specialty': specialty(value['specialty'])} if version == SPECIALTY_SCHEMA else {}),
         'risk':{'disposition':risk['disposition'],'assessed_at':str(assessed),'checks':checks,'precautions':precautions}}
 
 

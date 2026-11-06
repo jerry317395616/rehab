@@ -1,0 +1,176 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Specialty Record",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "permissions": [],
+ "field_order": [
+  "kind",
+  "menu_code",
+  "title",
+  "company",
+  "department",
+  "patient",
+  "encounter_key",
+  "episode",
+  "source_doctype",
+  "source_name",
+  "project_key",
+  "subject_key",
+  "parent_key",
+  "owner_actor",
+  "responsible",
+  "previous_key",
+  "status",
+  "binding_key",
+  "content_digest",
+  "content_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "label": "Kind",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "menu_code",
+   "label": "Menu Code",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "Title",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "Company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "Department",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department"
+  },
+  {
+   "fieldname": "patient",
+   "label": "Patient",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "search_index": 1
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "Encounter Key",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "episode",
+   "label": "Episode",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_doctype",
+   "label": "Source Doctype",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_name",
+   "label": "Source Name",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "project_key",
+   "label": "Project Key",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Specialty Record",
+   "search_index": 1
+  },
+  {
+   "fieldname": "subject_key",
+   "label": "Subject Key",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Specialty Record",
+   "search_index": 1
+  },
+  {
+   "fieldname": "parent_key",
+   "label": "Parent Key",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Specialty Record",
+   "search_index": 1
+  },
+  {
+   "fieldname": "owner_actor",
+   "label": "Owner Actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "responsible",
+   "label": "Responsible",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "previous_key",
+   "label": "Previous Key",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Specialty Record"
+  },
+  {
+   "fieldname": "status",
+   "label": "Status",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "binding_key",
+   "label": "Binding Key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "Content Digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "Content Json",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

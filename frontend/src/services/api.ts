@@ -17,13 +17,13 @@ function csrf() {
 async function recheckSession(status: number, method: string) {
   if (method.endsWith('bootstrap') || ![400, 403].includes(status)) return;
   if (
-    ['/rehab/document-sign', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
+    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/waiting-display'].includes(
       window.location.pathname.replace(/\/$/, ''),
     )
   )
     return;
   try {
-    const probe = await fetch('/api/method/rehab.billing_v11_api.bootstrap', {
+    const probe = await fetch('/api/method/rehab.workbench_v15_api.bootstrap', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     });
@@ -35,7 +35,10 @@ async function recheckSession(status: number, method: string) {
     }
     if (status === 403) {
       const body = await probe.json().catch(() => ({}));
-      window.dispatchEvent(new CustomEvent('rehab-authority-changed', { detail: body.message }));
+      window.dispatchEvent(new CustomEvent(
+        method.startsWith('workbench_v15_api.') ? 'rehab-workbench-authority' : 'rehab-authority-changed',
+        { detail: body.message },
+      ));
     }
   } catch {
     /* the original error and pending request remain authoritative */

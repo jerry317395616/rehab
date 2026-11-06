@@ -437,6 +437,7 @@ def get_comparison(care_course):
         if item.content_digest!=evaluation_digest(item):frappe.throw('节点评估摘要校验失败。')
         result=_evaluation_result(item);pain=result['observations'].get('pain')
         points.append({'node_label':node.node_label,'stage':node.stage,'evaluation':item.name,'observed_at':item.observed_at,
+            'assessment':{key: result.get('assessment', {}).get(key) for key in ('name','template_digest')},
             'pain':pain,'vitals':result['observations']['vitals'],'clinical_summary':item.clinical_summary,'adverse_event':item.adverse_event})
     return {'points':points,'vitals':[{'key':k,'label':v[0],'unit':v[1]} for k,v in VITALS.items()],
         'basis':'按同一疗程节点展示实际记录。不同疼痛方法不换算，也不自动判定疗效。'}

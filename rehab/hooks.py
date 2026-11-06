@@ -5,7 +5,7 @@ app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
 before_migrate = "rehab.install.ensure_roles"
-app_home = "/rehab"
+app_home = "/rehab/"
 website_route_rules = [{"from_route": "/rehab/<path:app_path>", "to_route": "rehab"}]
 web_include_js = ['/assets/rehab/js/admin_login_help.js?v=20261106']
 after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response","rehab.admin_v11_audit.record_denied_response"]
@@ -282,6 +282,7 @@ has_permission['Rehab Assessment Report Event']='rehab.insurance_sources.no_gene
 permission_query_conditions['Rehab Patient Message Receipt']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Patient Message Receipt']='rehab.insurance_sources.no_generic_permission'
 permission_query_conditions['Rehab Alert Provider Receipt']='rehab.insurance_sources.no_generic_query'
+permission_query_conditions['Rehab Workbench Entry']='rehab.insurance_sources.no_generic_query'
 has_permission['Rehab Alert Provider Receipt']='rehab.insurance_sources.no_generic_permission'
 for _limit_type in ('Rehab Scheduling Limit','Rehab Scheduling Limit Event'):
     permission_query_conditions[_limit_type]='rehab.insurance_sources.no_generic_query'
@@ -380,3 +381,12 @@ scheduler_events['cron']['* * * * *'].append('rehab.billing_v11_provider.recover
 on_session_creation = ['rehab.session_init.mark_new_session']
 before_request.append('rehab.session_init.initialize_csrf')
 after_request.append('rehab.session_init.initialize_csrf')
+
+for _operations_type in ('Rehab Operations Workspace', 'Rehab Operations Workspace Event', 'Rehab Operations Workspace Request'):
+    permission_query_conditions[_operations_type] = 'rehab.operations_v13_store.no_query'
+    has_permission[_operations_type] = 'rehab.operations_v13_store.no_permission'
+scheduler_events['cron']['* * * * *'].append('rehab.operations_v13_metrics.recover_reports')
+for _specialty_type in ('Rehab Specialty Record', 'Rehab Specialty Event', 'Rehab Specialty Operation', 'Rehab Specialty Segment'):
+    permission_query_conditions[_specialty_type] = 'rehab.specialty_v14_models.no_query'
+    has_permission[_specialty_type] = 'rehab.specialty_v14_models.permission'
+doc_events['DocShare']['validate'] = ['rehab.permissions.validate_share', 'rehab.specialty_v14_models.deny_sharing']

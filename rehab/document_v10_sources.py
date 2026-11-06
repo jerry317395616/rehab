@@ -5,7 +5,7 @@ import frappe
 from rehab import document_v10_store as S
 from rehab.assessment_rules import digest
 
-TYPES={'Rehab Assessment Task','Rehab Treatment Task','Rehab Treatment Execution','Rehab Clinical Record','Rehab Order','Rehab Clinical Workspace','Rehab Consent Case','Rehab Care Course',S.RECORD}
+TYPES={'Rehab Assessment Task','Rehab Treatment Task','Rehab Treatment Execution','Rehab Clinical Record','Rehab Order','Rehab Clinical Workspace','Rehab Consent Case','Rehab Care Course','Rehab Specialty Record',S.RECORD}
 
 class SourceUnavailableError(frappe.PermissionError):
     """A source has no explicit visit, or no longer exists; never guess its scope."""
@@ -90,6 +90,9 @@ def _read_source(doctype,name,patient='',encounter='',episode='',ready=False):
             from rehab.treatment_v9_records import facts
             _,_,run,actual,records=facts(doc)
             sections=[section('实际治疗',rows=[actual] if actual else []),section('关联临床记录',rows=records)]
+            from rehab.specialty_v14_store import task_evidence
+            specialty_records=task_evidence(doc.name)
+            if specialty_records:sections.append(section('专科实际记录',rows=specialty_records))
             author=run.actor if run else doc.assigned_to;ep=run.episode if run else '';available=bool(actual and actual.get('status') in ('Ended','Submitted','Completed','Interrupted'))
         elif doctype=='Rehab Treatment Execution':
             from rehab.execution_api import public
@@ -125,6 +128,25 @@ def _read_source(doctype,name,patient='',encounter='',episode='',ready=False):
             signers=[dict(user=u,role='Clinician') for u in dict.fromkeys([doc.author,doc.reviewer]) if u]
             patient_required=original['patient_required'];ep=ep or original['patient_episode']
         url=('/03/03' if doc.kind=='Summary' else '/03/02')+'?record='+quote(name)
+    elif doctype=='Rehab Specialty Record':
+        from rehab import specialty_v14_store as specialty
+        doc=specialty.read(name,'ClinicalReport');body=specialty.value(doc)
+        if not doc.patient or doc.project_key:S.deny('科研报告不进入临床签署链。')
+        key=doc.encounter_key;ep=doc.episode or '';author=doc.owner_actor;title=doc.title
+        kind={'CGA':'Assessment','TonguePressure':'Assessment','TCMSummary':'Summary'}.get(body.get('report_type'),'Execution')
+        available=doc.status=='Ready'
+        sections=[section('专业结论',body.get('conclusion')),section('患者反应',body.get('reaction')),
+                  section('干预建议',body.get('recommendations'))]
+        if body.get('partial'):sections.insert(0,section('部分结果','未完成维度和原因见下方明细。'))
+        for field,label in (('dimensions','维度及实际来源'),('statistics','原始采集统计'),('inputs','原始片段摘要'),('rounds','实际训练轮次'),('nodes','原疗程节点评估')):
+            if body.get(field):sections.append(section(label,rows=body[field]))
+        review=body.get('professional_review',{})
+        if review:
+            sections.append(section('专业复核',review.get('note')))
+            signers=[dict(user=user,role='Clinician') for user in dict.fromkeys([author,review['actor']])]
+        state={'01':'10','02':'09','03':'08','04':'06','05':'10'}[doc.menu_code]
+        url=f'/05/{doc.menu_code}?view={state}&record='+quote(name)
+        if doc.source_name:url+='&task='+quote(doc.source_name)+'&dt='+quote(doc.source_doctype)
     elif doctype=='Rehab Consent Case':
         from rehab.consent_api import staff_case
         doc,body,fresh,_=staff_case(name);original=read_source(doc.source_doctype,doc.source_name)
@@ -172,6 +194,9 @@ def _source_options(patient,encounter,episode=''):
     if len(order_names)>500:frappe.throw('本次就诊医嘱来源过多，请按原始业务编号定位。')
     for dt in TYPES-{'Rehab Treatment Execution'}:
         criteria={'patient':patient}
+        if dt=='Rehab Specialty Record':
+            if not frappe.db.table_exists(dt):continue
+            criteria.update(kind='ClinicalReport',encounter_key=encounter)
         if dt=='Rehab Clinical Workspace':criteria['kind']=['in',['Summary','ReportChange']]
         if dt==S.RECORD:criteria['kind']=['in',['Communication','Consent']]
         if dt in ('Rehab Assessment Task','Rehab Order') and visit_field:criteria[visit_field]=encounter[3:]

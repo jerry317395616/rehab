@@ -1,0 +1,76 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Specialty Segment",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "permissions": [],
+ "field_order": [
+  "record",
+  "actor",
+  "external_key",
+  "sequence",
+  "capture_time",
+  "unit",
+  "payload_digest",
+  "payload_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "record",
+   "label": "Record",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Specialty Record",
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "Actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "external_key",
+   "label": "External Key",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sequence",
+   "label": "Sequence",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "capture_time",
+   "label": "Capture Time",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "unit",
+   "label": "Unit",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "Payload Digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payload_json",
+   "label": "Payload Json",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

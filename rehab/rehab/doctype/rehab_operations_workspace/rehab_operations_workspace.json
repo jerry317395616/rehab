@@ -1,0 +1,109 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Operations Workspace",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "kind",
+  "title",
+  "company",
+  "department",
+  "status",
+  "author",
+  "reviewer",
+  "source_type",
+  "source_name",
+  "content_json",
+  "content_digest",
+  "identity_key",
+  "device_code_key",
+  "serial_key",
+  "device_identifier_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "label": "kind",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "title",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "department",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "search_index": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "status",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "author",
+   "label": "author",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reviewer",
+   "label": "reviewer",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "source_type",
+   "label": "source type",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "source_name",
+   "label": "source name",
+   "fieldtype": "Data",
+   "search_index": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "content json",
+   "fieldtype": "Long Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "content digest",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "identity_key",
+   "label": "identity key",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {"fieldname":"device_code_key","label":"Device Code Key","fieldtype":"Data","unique":1},
+  {"fieldname":"serial_key","label":"Serial Key","fieldtype":"Data","unique":1},
+  {"fieldname":"device_identifier_key","label":"Device Identifier Key","fieldtype":"Data","unique":1}
+ ],
+ "permissions": []
+}

@@ -10,12 +10,12 @@ dayjs.locale('zh-cn');
 
 export async function getInitialState(): Promise<Bootstrap | undefined> {
   if (
-    ['/rehab/document-sign', '/rehab/checkin-terminal', '/rehab/waiting-display', '/rehab/my-visit'].includes(
+    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/waiting-display', '/rehab/my-visit'].includes(
       window.location.pathname.replace(/\/$/, ''),
     )
   )
     return undefined;
-  return api<Bootstrap>('billing_v11_api.bootstrap');
+  return api<Bootstrap>('workbench_v15_api.bootstrap');
 }
 
 export function rootContainer(container: React.ReactNode) {

@@ -1,0 +1,50 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Operations Workspace Request",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "request_key",
+  "actor",
+  "action",
+  "payload_digest",
+  "result_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "request_key",
+   "label": "request key",
+   "fieldtype": "Data",
+   "unique": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "actor",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "action",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "payload digest",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "result_json",
+   "label": "result json",
+   "fieldtype": "Long Text",
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

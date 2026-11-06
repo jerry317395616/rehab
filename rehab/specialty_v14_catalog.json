@@ -1,0 +1,4317 @@
+{
+  "source_sha256": "5a6e0087b1cd9abc637e815a97f9e34836afbc07a5ba76ffcfa61fce74bb45f6",
+  "views": {
+    "05-01-01:1": {
+      "title": "中医治疗任务总览",
+      "mode": "list",
+      "panel": "今日中医任务",
+      "columns": [
+        "患者 / 患者号",
+        "执行任务",
+        "预约时间",
+        "项目 / 模板",
+        "医嘱",
+        "当前状态",
+        "操作"
+      ],
+      "tabs": [
+        "全部任务",
+        "针灸",
+        "推拿",
+        "拔罐",
+        "其他"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "label": "进入针灸任务",
+          "target": "05-01-02"
+        },
+        {
+          "label": "推拿记录",
+          "target": "05-01-05"
+        },
+        {
+          "label": "拔罐记录",
+          "target": "05-01-06"
+        },
+        {
+          "label": "疗效评价",
+          "target": "05-01-09"
+        },
+        {
+          "label": "其他项目",
+          "target": "05-01-13"
+        }
+      ],
+      "reference": "2e1322e268014781015df3c51f20132dec2f70da77885584ebcc5023fa435049"
+    },
+    "05-01-02:1": {
+      "title": "中医任务核验与处方摘要",
+      "mode": "form",
+      "panel": "任务与处方核对",
+      "columns": [
+        "核验项目",
+        "来源依据",
+        "当前结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "临床项目",
+          "type": "readonly"
+        },
+        {
+          "label": "处方版本",
+          "type": "readonly"
+        },
+        {
+          "label": "治疗部位与穴位",
+          "type": "readonly"
+        },
+        {
+          "label": "计划执行",
+          "type": "readonly"
+        },
+        {
+          "label": "执行前确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "选择穴位",
+          "target": "05-01-03"
+        },
+        {
+          "label": "通用执行",
+          "target": "04-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-01-01"
+        }
+      ],
+      "reference": "1271e64c51173d9813be1d0a6cac4b83f514af0ec39069452a59658fec8614a9"
+    },
+    "05-01-03:1": {
+      "title": "经络与穴位选择",
+      "mode": "points",
+      "panel": "已审核穴位字典 TCM-POINT V4",
+      "columns": [
+        "编码",
+        "穴位名称",
+        "归属字典",
+        "可选侧别",
+        "本次选择"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "处方",
+          "type": "readonly"
+        },
+        {
+          "label": "目标记录",
+          "type": "readonly"
+        },
+        {
+          "label": "字典版本",
+          "type": "readonly"
+        },
+        {
+          "label": "当前已选",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认选穴",
+          "target": "05-01-04"
+        },
+        {
+          "label": "切换耳穴",
+          "target": "05-01-03"
+        },
+        {
+          "label": "取消",
+          "target": "05-01-02"
+        }
+      ],
+      "reference": "0218b0e833ef005505e3c12a01e010a709b11061d1ab35c8e5fdfa2e6dcbb8b5"
+    },
+    "05-01-03:2": {
+      "title": "已选穴位与处方逐项核对",
+      "mode": "diff",
+      "panel": "本次选穴保存范围",
+      "columns": [
+        "核对项",
+        "处方记录",
+        "本次草稿",
+        "核对结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "已选穴位",
+          "type": "readonly"
+        },
+        {
+          "label": "未选候选",
+          "type": "readonly"
+        },
+        {
+          "label": "其他穴位",
+          "type": "readonly"
+        },
+        {
+          "label": "取消处理",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认选穴",
+          "target": "05-01-04"
+        },
+        {
+          "label": "切换耳穴",
+          "target": "05-01-03"
+        },
+        {
+          "label": "取消",
+          "target": "05-01-02"
+        }
+      ],
+      "reference": "3da2eb2aa9e96e96abad28d161eb95feab15dd3f0cd9612a279cf036b66bf0d2"
+    },
+    "05-01-04:1": {
+      "title": "针灸专项记录",
+      "mode": "form",
+      "panel": "本次执行前后条件",
+      "columns": [
+        "核对项目",
+        "当前记录",
+        "处理要求"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "穴位",
+          "type": "readonly"
+        },
+        {
+          "label": "器具",
+          "type": "text"
+        },
+        {
+          "label": "手法",
+          "type": "select"
+        },
+        {
+          "label": "实际开始",
+          "type": "date"
+        },
+        {
+          "label": "实际结束",
+          "type": "date"
+        },
+        {
+          "label": "用药与过程",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "记录观察",
+          "target": "05-01-07"
+        },
+        {
+          "label": "保存草稿",
+          "target": "05-01-04"
+        },
+        {
+          "label": "提交核对",
+          "target": "05-01-11"
+        }
+      ],
+      "reference": "003572e842f3d3f2c6d7ded88806d6c616232c8eea8639e73537a9de6907bb7f"
+    },
+    "05-01-05:1": {
+      "title": "推拿专项记录",
+      "mode": "form",
+      "panel": "项目与实际量核对",
+      "columns": [
+        "项目",
+        "来源",
+        "当前状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "部位",
+          "type": "text"
+        },
+        {
+          "label": "手法组合",
+          "type": "select"
+        },
+        {
+          "label": "开始时间",
+          "type": "date"
+        },
+        {
+          "label": "结束时间",
+          "type": "date"
+        },
+        {
+          "label": "用药或介质",
+          "type": "select"
+        },
+        {
+          "label": "过程与患者反馈",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存并进入执行核对",
+          "target": "04-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-01-01"
+        }
+      ],
+      "reference": "b840f5eed79e5cff989a768130ac4fff43bb9f4f5293daadf628a6a203c436b0"
+    },
+    "05-01-06:1": {
+      "title": "拔罐专项记录",
+      "mode": "form",
+      "panel": "提交前核验",
+      "columns": [
+        "核验项",
+        "来源 / 状态",
+        "办理要求"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "治疗部位",
+          "type": "text"
+        },
+        {
+          "label": "器具",
+          "type": "select"
+        },
+        {
+          "label": "实际器具数量",
+          "type": "error"
+        },
+        {
+          "label": "开始时间",
+          "type": "date"
+        },
+        {
+          "label": "结束时间",
+          "type": "date"
+        },
+        {
+          "label": "局部观察",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存并进入执行核对",
+          "target": "04-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-01-01"
+        }
+      ],
+      "reference": "2964382a498bb61d5cfc184fac0f3f0a064cfedebf15526529e9ff9508343ecb"
+    },
+    "05-01-07:1": {
+      "title": "疼痛与生命体征观察",
+      "mode": "form",
+      "panel": "原始数据来源与时点",
+      "columns": [
+        "观察节点",
+        "来源记录",
+        "发生时间",
+        "使用方式"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "观察时间",
+          "type": "date"
+        },
+        {
+          "label": "观察节点",
+          "type": "select"
+        },
+        {
+          "label": "疼痛评估状态",
+          "type": "select"
+        },
+        {
+          "label": "患者主诉",
+          "type": "textarea"
+        },
+        {
+          "label": "体征引用",
+          "type": "readonly"
+        },
+        {
+          "label": "处理记录",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "不良事件",
+          "target": "05-01-08"
+        },
+        {
+          "label": "返回专项记录",
+          "target": "05-01-04"
+        },
+        {
+          "label": "提交核对",
+          "target": "05-01-11"
+        }
+      ],
+      "reference": "c42044273d06116865c5975b310b23626ad864fab44c5175e646167fd5521f51"
+    },
+    "05-01-08:1": {
+      "title": "不良事件与治疗中断",
+      "mode": "form",
+      "panel": "通知与中断事实",
+      "columns": [
+        "时间",
+        "事件",
+        "责任人",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "发生时间",
+          "type": "date"
+        },
+        {
+          "label": "事件类别",
+          "type": "select"
+        },
+        {
+          "label": "患者描述",
+          "type": "textarea"
+        },
+        {
+          "label": "已实施措施",
+          "type": "textarea"
+        },
+        {
+          "label": "通知对象",
+          "type": "select"
+        },
+        {
+          "label": "提交确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交事件",
+          "target": "05-01-12"
+        },
+        {
+          "label": "异常交接",
+          "target": "04-04"
+        },
+        {
+          "label": "返回记录",
+          "target": "05-01-04"
+        }
+      ],
+      "reference": "f79fe98c64109f7bb4eede1032c60d1716898be3b0bf385ee88d4ffdc0b93aa9"
+    },
+    "05-01-08:2": {
+      "title": "中断事实与后续交接核对",
+      "mode": "diff",
+      "panel": "原记录保留清单",
+      "columns": [
+        "对象",
+        "本次处理",
+        "保持不变的内容"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "临床结论",
+          "type": "readonly"
+        },
+        {
+          "label": "现场状态",
+          "type": "readonly"
+        },
+        {
+          "label": "交接对象",
+          "type": "readonly"
+        },
+        {
+          "label": "当前事件",
+          "type": "readonly"
+        },
+        {
+          "label": "确认交接",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交事件",
+          "target": "05-01-12"
+        },
+        {
+          "label": "异常交接",
+          "target": "04-04"
+        },
+        {
+          "label": "返回记录",
+          "target": "05-01-04"
+        }
+      ],
+      "reference": "9ec9f210c3e79f00ef65a001cbec6808bb7c7266baba0c258baeb4cbcb339d9d"
+    },
+    "05-01-09:1": {
+      "title": "阶段疗效评价缺项提示",
+      "mode": "errors",
+      "panel": "第5次治疗节点要求",
+      "columns": [
+        "节点内容",
+        "当前完成情况",
+        "责任岗位",
+        "校验"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "评价节点",
+          "type": "readonly"
+        },
+        {
+          "label": "量表来源",
+          "type": "readonly"
+        },
+        {
+          "label": "患者反馈",
+          "type": "textarea"
+        },
+        {
+          "label": "医师评价",
+          "type": "error"
+        },
+        {
+          "label": "后续意见",
+          "type": "select"
+        }
+      ],
+      "actions": [
+        {
+          "label": "暂存",
+          "target": "05-01-09"
+        },
+        {
+          "label": "完整填写后提交",
+          "target": "05-01-10"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-01-01"
+        }
+      ],
+      "reference": "eb9ec92aa6663f00536b8b5f5665f9a4376c0f72169e7dcc88824283ac8f0462"
+    },
+    "05-01-09:2": {
+      "title": "医师评价缺项与补充定位",
+      "mode": "errors",
+      "panel": "本次缺项清单",
+      "columns": [
+        "字段",
+        "当前内容",
+        "必需补充",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前评价人",
+          "type": "readonly"
+        },
+        {
+          "label": "可暂存内容",
+          "type": "readonly"
+        },
+        {
+          "label": "医师评价",
+          "type": "error"
+        },
+        {
+          "label": "补充意见",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "暂存",
+          "target": "05-01-09"
+        },
+        {
+          "label": "完整填写后提交",
+          "target": "05-01-10"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-01-01"
+        }
+      ],
+      "reference": "bfbe5d997c6dd833f4f1a3e161d06659d6efa6b26fa0a709cb47a1a92947612b"
+    },
+    "05-01-10:1": {
+      "title": "疗效对比与治疗小结",
+      "mode": "report",
+      "panel": "阶段报告来源",
+      "columns": [
+        "节点",
+        "来源报告",
+        "版本",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "本次评估",
+          "type": "readonly"
+        },
+        {
+          "label": "量表版本",
+          "type": "readonly"
+        },
+        {
+          "label": "起草 / 审核",
+          "type": "readonly"
+        },
+        {
+          "label": "当前流程",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交方案审核",
+          "target": "03-03"
+        },
+        {
+          "label": "签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回评价",
+          "target": "05-01-09"
+        }
+      ],
+      "reference": "c4d8db437fbc6dcaba579df0f009e137055d6bb2d2c1e2b81065f20c05f4ca40"
+    },
+    "05-01-10:2": {
+      "title": "小结审核与方案调整分开办理",
+      "mode": "diff",
+      "panel": "报告与后续流程",
+      "columns": [
+        "业务对象",
+        "当前状态",
+        "下一步",
+        "权限"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "本次来源",
+          "type": "readonly"
+        },
+        {
+          "label": "审核责任人",
+          "type": "readonly"
+        },
+        {
+          "label": "执行统计",
+          "type": "readonly"
+        },
+        {
+          "label": "归档状态",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交方案审核",
+          "target": "03-03"
+        },
+        {
+          "label": "签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回评价",
+          "target": "05-01-09"
+        }
+      ],
+      "reference": "80ad5a2d9e834eecb70b1c345d10044a10f422dff84b7f10b290489b664f0894"
+    },
+    "05-01-11:1": {
+      "title": "执行量与提交核对",
+      "mode": "diff",
+      "panel": "执行事实与量费映射",
+      "columns": [
+        "核对项",
+        "执行事实",
+        "后续状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "处方版本",
+          "type": "readonly"
+        },
+        {
+          "label": "实际时间",
+          "type": "readonly"
+        },
+        {
+          "label": "患者与任务",
+          "type": "readonly"
+        },
+        {
+          "label": "签署前确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "医患签署",
+          "target": "07-02"
+        },
+        {
+          "label": "收费目录",
+          "target": "08-03"
+        },
+        {
+          "label": "返回专项记录",
+          "target": "05-01-04"
+        }
+      ],
+      "reference": "ad5e8849609e045ca0dd874f5cdc08e1bf1a4bca16e10c374029e018827e7aab"
+    },
+    "05-01-11:2": {
+      "title": "进入签署前的最后核对",
+      "mode": "form",
+      "panel": "提交门槛",
+      "columns": [
+        "门槛",
+        "当前依据",
+        "结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "实际执行人",
+          "type": "readonly"
+        },
+        {
+          "label": "任务与版本",
+          "type": "readonly"
+        },
+        {
+          "label": "当前费用状态",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "医患签署",
+          "target": "07-02"
+        },
+        {
+          "label": "收费目录",
+          "target": "08-03"
+        },
+        {
+          "label": "返回专项记录",
+          "target": "05-01-04"
+        }
+      ],
+      "reference": "dc757e32a528a121f71ce293def81f236c89a8e7fa7aefc4b4c45e2c8d7ad3ce"
+    },
+    "05-01-12:1": {
+      "title": "事件处理记录",
+      "mode": "timeline",
+      "panel": "AE261103006 处理过程",
+      "columns": [
+        "时间",
+        "事件",
+        "说明",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "原执行",
+          "type": "readonly"
+        },
+        {
+          "label": "新任务",
+          "type": "readonly"
+        },
+        {
+          "label": "原文书",
+          "type": "readonly"
+        },
+        {
+          "label": "事件编号",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "补做安排",
+          "target": "04-01"
+        },
+        {
+          "label": "原执行",
+          "target": "04-06"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-01-01"
+        }
+      ],
+      "reference": "d1f4d9ac707d0c660b2301242b6179800b8fca6b9753bf4471bb3e5d01129aeb"
+    },
+    "05-01-13:1": {
+      "title": "其他中医项目专属表单",
+      "mode": "blocked",
+      "panel": "尚未满足的执行条件",
+      "columns": [
+        "条件",
+        "来源",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前患者",
+          "type": "readonly"
+        },
+        {
+          "label": "临床项目",
+          "type": "readonly"
+        },
+        {
+          "label": "模板版本",
+          "type": "readonly"
+        },
+        {
+          "label": "处方参数",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "查看医嘱",
+          "target": "03-04"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-01-01"
+        }
+      ],
+      "reference": "82295102ba11ed3824800c675b06c51d56fd1340e1b5fc6c76f86b69c3556ee0"
+    },
+    "05-02-01:1": {
+      "title": "运动与作业治疗任务",
+      "mode": "list",
+      "panel": "PT、手功能与OT任务",
+      "columns": [
+        "患者 / 患者号",
+        "执行任务",
+        "时间",
+        "训练方向",
+        "设备 / 工具",
+        "状态",
+        "操作"
+      ],
+      "tabs": [
+        "全部任务",
+        "PT运动",
+        "手功能",
+        "OT活动"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "label": "运动任务",
+          "target": "05-02-02"
+        },
+        {
+          "label": "手功能模式",
+          "target": "05-02-04"
+        },
+        {
+          "label": "OT记录",
+          "target": "05-02-05"
+        },
+        {
+          "label": "结果对比",
+          "target": "05-02-09"
+        }
+      ],
+      "reference": "d06173e37b7cb7a73ca70af90b540475eb9b700a72d601f2794d226e3a3d69f3"
+    },
+    "05-02-02:1": {
+      "title": "训练会话绑定与处方检查",
+      "mode": "form",
+      "panel": "开始前核验",
+      "columns": [
+        "核验项",
+        "本次来源",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "拟采集会话",
+          "type": "readonly"
+        },
+        {
+          "label": "执行任务",
+          "type": "readonly"
+        },
+        {
+          "label": "处方与模式",
+          "type": "readonly"
+        },
+        {
+          "label": "计划开始",
+          "type": "readonly"
+        },
+        {
+          "label": "本人核验",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "开始数据采集",
+          "target": "05-02-03"
+        },
+        {
+          "label": "参数来源",
+          "target": "05-02-06"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-02-01"
+        }
+      ],
+      "reference": "203bfb8c93e785bd5a8dc9b8cceaf0126897a295faf98ad2b9cae39eedc5b572"
+    },
+    "05-02-03:1": {
+      "title": "运动训练实时监测",
+      "mode": "monitor",
+      "panel": "最近接收片段",
+      "columns": [
+        "片段编号",
+        "设备采集时间",
+        "平台接收时间",
+        "连续性",
+        "会话"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "采集会话",
+          "type": "readonly"
+        },
+        {
+          "label": "已采集时长",
+          "type": "readonly"
+        },
+        {
+          "label": "设备模式",
+          "type": "readonly"
+        },
+        {
+          "label": "最后数据",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "结束采集",
+          "target": "05-02-07"
+        },
+        {
+          "label": "中断记录",
+          "target": "05-02-08"
+        },
+        {
+          "label": "查看参数来源",
+          "target": "05-02-06"
+        }
+      ],
+      "reference": "1230bad1ac18f8b2973956243dabaf67f656f600d0326f6c33b783895b3da334"
+    },
+    "05-02-04:1": {
+      "title": "手功能模式与处方引用",
+      "mode": "form",
+      "panel": "处方与设备支持范围",
+      "columns": [
+        "模式",
+        "处方匹配",
+        "设备能力",
+        "本次处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "患者与目标",
+          "type": "readonly"
+        },
+        {
+          "label": "处方版本",
+          "type": "readonly"
+        },
+        {
+          "label": "本次模式",
+          "type": "select"
+        },
+        {
+          "label": "训练侧别",
+          "type": "select"
+        },
+        {
+          "label": "控制方式",
+          "type": "readonly"
+        },
+        {
+          "label": "保存确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存并进入执行",
+          "target": "04-03"
+        },
+        {
+          "label": "设备接入",
+          "target": "10-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-02-01"
+        }
+      ],
+      "reference": "49704d1dc0e07491a69e2dc7cfb52f6034f872648cded0bd4706b33ad17a5291"
+    },
+    "05-02-05:1": {
+      "title": "OT评估与活动记录",
+      "mode": "form",
+      "panel": "本次活动明细",
+      "columns": [
+        "活动",
+        "计划次数",
+        "实际完成",
+        "帮助程度",
+        "记录状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "活动模块",
+          "type": "select"
+        },
+        {
+          "label": "关联目标",
+          "type": "readonly"
+        },
+        {
+          "label": "记录模板",
+          "type": "readonly"
+        },
+        {
+          "label": "提示方式",
+          "type": "select"
+        },
+        {
+          "label": "完成情况",
+          "type": "textarea"
+        },
+        {
+          "label": "困难与调整",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存OT记录",
+          "target": "04-03"
+        },
+        {
+          "label": "引用评估报告",
+          "target": "03-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-02-01"
+        }
+      ],
+      "reference": "dd3c1c4ece75cdd1e7b0956d897fe9e34af6905836b8ed58528ff8499b644241"
+    },
+    "05-02-05:2": {
+      "title": "OT活动与目标证据关联",
+      "mode": "diff",
+      "panel": "活动证据归属",
+      "columns": [
+        "内容",
+        "本次证据",
+        "来源对象",
+        "保存结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "患者归属",
+          "type": "readonly"
+        },
+        {
+          "label": "模板快照",
+          "type": "readonly"
+        },
+        {
+          "label": "标准量表",
+          "type": "readonly"
+        },
+        {
+          "label": "后续重点",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存OT记录",
+          "target": "04-03"
+        },
+        {
+          "label": "引用评估报告",
+          "target": "03-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-02-01"
+        }
+      ],
+      "reference": "a6664450069e465e9230b3575902b6710bc975909dd2d26825e74d4257a4e19c"
+    },
+    "05-02-06:1": {
+      "title": "处方参数与设备权限",
+      "mode": "drawer",
+      "panel": "处方参数与平台能力",
+      "columns": [
+        "参数 / 能力",
+        "权威来源",
+        "本次显示",
+        "可编辑"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "临床处方",
+          "type": "readonly"
+        },
+        {
+          "label": "审核人 / 生效",
+          "type": "readonly"
+        },
+        {
+          "label": "设备身份",
+          "type": "readonly"
+        },
+        {
+          "label": "平台权限",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "返回会话",
+          "target": "05-02-02"
+        },
+        {
+          "label": "查看设备协议",
+          "target": "10-03"
+        }
+      ],
+      "reference": "2843117a593e9db948a5f138b051807e5fa4ff5007076d70ca9860bd4a4a2b19"
+    },
+    "05-02-07:1": {
+      "title": "训练结束与报告导入",
+      "mode": "form",
+      "panel": "原报告导入核验",
+      "columns": [
+        "核验项",
+        "源信息",
+        "结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "采集开始",
+          "type": "readonly"
+        },
+        {
+          "label": "采集结束",
+          "type": "readonly"
+        },
+        {
+          "label": "实际时长",
+          "type": "readonly"
+        },
+        {
+          "label": "原报告",
+          "type": "readonly"
+        },
+        {
+          "label": "患者反应",
+          "type": "textarea"
+        },
+        {
+          "label": "执行确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认记录",
+          "target": "04-03"
+        },
+        {
+          "label": "预览设备报告",
+          "target": "05-02-09"
+        },
+        {
+          "label": "返回监测",
+          "target": "05-02-03"
+        }
+      ],
+      "reference": "f2a77906571f733c0c731ccbe8f658eefc441525ee216825cdc615ebc2f2a90b"
+    },
+    "05-02-07:2": {
+      "title": "报告导入与执行状态复核",
+      "mode": "diff",
+      "panel": "各业务环节回执",
+      "columns": [
+        "环节",
+        "当前事实",
+        "后续操作",
+        "不会自动发生"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "确认人",
+          "type": "readonly"
+        },
+        {
+          "label": "原任务",
+          "type": "readonly"
+        },
+        {
+          "label": "会话与报告",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认记录",
+          "target": "04-03"
+        },
+        {
+          "label": "预览设备报告",
+          "target": "05-02-09"
+        },
+        {
+          "label": "返回监测",
+          "target": "05-02-03"
+        }
+      ],
+      "reference": "4d2f84c3e27fb45965f04d95290179e630645bc3ee9627151dd6d58a53fbfa15"
+    },
+    "05-02-08:1": {
+      "title": "传输中断与补传核对",
+      "mode": "blocked",
+      "panel": "断链时间线",
+      "columns": [
+        "时间",
+        "事件",
+        "可确认内容",
+        "仍需核实"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "原会话",
+          "type": "readonly"
+        },
+        {
+          "label": "当前设备",
+          "type": "readonly"
+        },
+        {
+          "label": "设备本体停止状态",
+          "type": "select"
+        },
+        {
+          "label": "现场说明",
+          "type": "textarea"
+        },
+        {
+          "label": "补传结果",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "核对补传",
+          "target": "10-03"
+        },
+        {
+          "label": "补充执行说明",
+          "target": "04-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-02-01"
+        }
+      ],
+      "reference": "4325bdf1d740398bb3c1cd481076951db951d27d6cbae53706de1fbf2dcbc740"
+    },
+    "05-02-09:1": {
+      "title": "训练报告与同方法对比",
+      "mode": "report",
+      "panel": "历史报告可比性",
+      "columns": [
+        "日期",
+        "报告 / 设备",
+        "方法条件",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前报告",
+          "type": "readonly"
+        },
+        {
+          "label": "会话",
+          "type": "readonly"
+        },
+        {
+          "label": "原报告状态",
+          "type": "readonly"
+        },
+        {
+          "label": "临床状态",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "查看原报告",
+          "target": "07-01"
+        },
+        {
+          "label": "执行签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-02-01"
+        }
+      ],
+      "reference": "05594dabbf2b99ac67607fff53af4903b41f79797b2ecc1bdd35b1549c3f0acc"
+    },
+    "05-02-09:2": {
+      "title": "同方法报告比较条件核对",
+      "mode": "diff",
+      "panel": "可比性逐项确认",
+      "columns": [
+        "条件",
+        "本次",
+        "历史同方法报告",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "比较范围",
+          "type": "readonly"
+        },
+        {
+          "label": "本次原报告",
+          "type": "readonly"
+        },
+        {
+          "label": "专业复核",
+          "type": "readonly"
+        },
+        {
+          "label": "临床签署",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "查看原报告",
+          "target": "07-01"
+        },
+        {
+          "label": "执行签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-02-01"
+        }
+      ],
+      "reference": "d88ad3f028ef30fb826203616558de466691099f403627b0922332b7c2400b3e"
+    },
+    "05-03-01:1": {
+      "title": "言语与吞咽专科任务",
+      "mode": "list",
+      "panel": "言语、舌压评估与吞咽训练",
+      "columns": [
+        "患者 / 患者号",
+        "任务编号",
+        "时间",
+        "类型 / 方法",
+        "设备",
+        "状态",
+        "操作"
+      ],
+      "tabs": [
+        "全部任务",
+        "言语治疗",
+        "舌压评估",
+        "吞咽训练",
+        "待复核"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "label": "言语记录",
+          "target": "05-03-02"
+        },
+        {
+          "label": "吞咽评估",
+          "target": "05-03-03"
+        },
+        {
+          "label": "吞咽训练",
+          "target": "05-03-05"
+        },
+        {
+          "label": "专项报告",
+          "target": "05-03-08"
+        }
+      ],
+      "reference": "32ad782bac850b170c681c3d8f3d42771f48cb0564160a7191e0ccb00039e078"
+    },
+    "05-03-02:1": {
+      "title": "言语治疗结构化记录",
+      "mode": "form",
+      "panel": "活动与提示记录",
+      "columns": [
+        "活动",
+        "本次表现",
+        "提示方式",
+        "关联目标"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前任务",
+          "type": "readonly"
+        },
+        {
+          "label": "关联目标",
+          "type": "readonly"
+        },
+        {
+          "label": "记录模板",
+          "type": "readonly"
+        },
+        {
+          "label": "提示方式",
+          "type": "select"
+        },
+        {
+          "label": "实际表现",
+          "type": "textarea"
+        },
+        {
+          "label": "困难与下次重点",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存记录",
+          "target": "04-03"
+        },
+        {
+          "label": "引用评估",
+          "target": "03-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "345ee3edd17c41572c270f02acf624d17619b719a3c71b4c91c309c58804af86"
+    },
+    "05-03-02:2": {
+      "title": "言语记录与目标关联复核",
+      "mode": "diff",
+      "panel": "保存到原执行任务的内容",
+      "columns": [
+        "记录项",
+        "关联来源",
+        "处理",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "患者归属",
+          "type": "readonly"
+        },
+        {
+          "label": "模板快照",
+          "type": "readonly"
+        },
+        {
+          "label": "保存对象",
+          "type": "readonly"
+        },
+        {
+          "label": "责任人",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存记录",
+          "target": "04-03"
+        },
+        {
+          "label": "引用评估",
+          "target": "03-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "9def92a335f27e1b927ca3cfd7ef850280fdbed510503711ee99a3bfaecda2c9"
+    },
+    "05-03-03:1": {
+      "title": "吞咽评估与采集准备",
+      "mode": "form",
+      "panel": "采集前逐项核验",
+      "columns": [
+        "核验项",
+        "来源",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "拟采集会话",
+          "type": "readonly"
+        },
+        {
+          "label": "评估方法",
+          "type": "readonly"
+        },
+        {
+          "label": "原始单位",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "采集波形",
+          "target": "05-03-04"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "7652eb70de53b0bb5a632bf2b5e5ce322a176c6853a5813543efb4d871555014"
+    },
+    "05-03-04:1": {
+      "title": "舌压波形与有效片段选择",
+      "mode": "wave",
+      "panel": "片段标注与原始记录",
+      "columns": [
+        "片段",
+        "采集时间",
+        "人工标注",
+        "原因",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前会话",
+          "type": "readonly"
+        },
+        {
+          "label": "选中片段",
+          "type": "readonly"
+        },
+        {
+          "label": "标注人",
+          "type": "readonly"
+        },
+        {
+          "label": "原始数据",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "标注片段",
+          "target": "05-03-04"
+        },
+        {
+          "label": "结束采集",
+          "target": "05-03-10"
+        },
+        {
+          "label": "重采",
+          "target": "05-03-03"
+        }
+      ],
+      "reference": "201ada9f66bc56c6dab1e548e1a3bd1408bc1ed8ac301cb7b62b06a81b4d1a32"
+    },
+    "05-03-04:2": {
+      "title": "舌压片段标注与追溯",
+      "mode": "diff",
+      "panel": "有效性变更记录",
+      "columns": [
+        "片段",
+        "原记录",
+        "本次标注",
+        "原始数据"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "标注对象",
+          "type": "readonly"
+        },
+        {
+          "label": "标注来源",
+          "type": "readonly"
+        },
+        {
+          "label": "排除理由",
+          "type": "textarea"
+        },
+        {
+          "label": "统计范围",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "标注片段",
+          "target": "05-03-04"
+        },
+        {
+          "label": "结束采集",
+          "target": "05-03-10"
+        },
+        {
+          "label": "重采",
+          "target": "05-03-03"
+        }
+      ],
+      "reference": "69dc86f0823099702a0358eda0bf51fdf0761d167d2d9951c9116a61f0881e38"
+    },
+    "05-03-05:1": {
+      "title": "吞咽训练处方与参数来源",
+      "mode": "form",
+      "panel": "处方参数与能力边界",
+      "columns": [
+        "核验项",
+        "权威来源",
+        "本次显示",
+        "权限"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前患者",
+          "type": "readonly"
+        },
+        {
+          "label": "当前任务",
+          "type": "readonly"
+        },
+        {
+          "label": "拟采集会话",
+          "type": "readonly"
+        },
+        {
+          "label": "本次核验",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "进入训练监测",
+          "target": "05-03-06"
+        },
+        {
+          "label": "查看设备协议",
+          "target": "10-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "522644be97a93c5b4db4ad2205a0c829fdab2d62e1cdea482fb7a053bbe702c6"
+    },
+    "05-03-05:2": {
+      "title": "吞咽训练开始条件核对",
+      "mode": "diff",
+      "panel": "逐项授权与来源",
+      "columns": [
+        "条件",
+        "本次依据",
+        "结果",
+        "限制"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "采集会话",
+          "type": "readonly"
+        },
+        {
+          "label": "参数权威来源",
+          "type": "readonly"
+        },
+        {
+          "label": "临床执行",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "进入训练监测",
+          "target": "05-03-06"
+        },
+        {
+          "label": "查看设备协议",
+          "target": "10-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "b25e478457bd59a8ea245126e4b1790bd262a5b2851cc9da26f5c25e99c678ba"
+    },
+    "05-03-06:1": {
+      "title": "吞咽训练监测与中断",
+      "mode": "monitor",
+      "panel": "训练过程与患者反馈",
+      "columns": [
+        "时间",
+        "事件",
+        "来源",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "会话",
+          "type": "readonly"
+        },
+        {
+          "label": "处方",
+          "type": "readonly"
+        },
+        {
+          "label": "最新数据",
+          "type": "readonly"
+        },
+        {
+          "label": "现场停止",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "结束并核对",
+          "target": "05-03-07"
+        },
+        {
+          "label": "记录中断",
+          "target": "04-04"
+        },
+        {
+          "label": "查看处方",
+          "target": "05-03-05"
+        }
+      ],
+      "reference": "7d5854dba91728632846e0d31052b70950235c9f0ef31546cf1885ded67b4810"
+    },
+    "05-03-07:1": {
+      "title": "设备结果关联校验",
+      "mode": "form",
+      "panel": "报告归属与完整性核验",
+      "columns": [
+        "核验项",
+        "当前任务",
+        "源报告",
+        "结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "原始报告",
+          "type": "readonly"
+        },
+        {
+          "label": "报告摘要",
+          "type": "readonly"
+        },
+        {
+          "label": "重复性",
+          "type": "readonly"
+        },
+        {
+          "label": "本人核对",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认关联",
+          "target": "05-03-08"
+        },
+        {
+          "label": "归属错误处理",
+          "target": "05-03-09"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "cbecc21e8624f82f527d40d7b98ad5757122184b648604a60b25422ece4a3e6e"
+    },
+    "05-03-08:1": {
+      "title": "言语吞咽专项报告与对比",
+      "mode": "report",
+      "panel": "历史结果比较范围",
+      "columns": [
+        "日期",
+        "方法 / 版本",
+        "来源",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "报告对象",
+          "type": "readonly"
+        },
+        {
+          "label": "原会话",
+          "type": "readonly"
+        },
+        {
+          "label": "原报告",
+          "type": "readonly"
+        },
+        {
+          "label": "专业复核",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "进入签署",
+          "target": "07-02"
+        },
+        {
+          "label": "查看历史报告",
+          "target": "03-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "259e10b7906b4d8ddf062bf428e24113a1dc8297f42639351ac319b93c629582"
+    },
+    "05-03-08:2": {
+      "title": "吞咽专项报告比较与签署条件",
+      "mode": "diff",
+      "panel": "专业复核清单",
+      "columns": [
+        "项目",
+        "本次来源",
+        "判断",
+        "后续"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前报告",
+          "type": "readonly"
+        },
+        {
+          "label": "原始事件",
+          "type": "readonly"
+        },
+        {
+          "label": "审核身份",
+          "type": "readonly"
+        },
+        {
+          "label": "正式报告",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "进入签署",
+          "target": "07-02"
+        },
+        {
+          "label": "查看历史报告",
+          "target": "03-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "a27b8e44cc4a426a4f102cef5f6d06b69266dc272a3df4b9a78857a3eebc49d7"
+    },
+    "05-03-09:1": {
+      "title": "报告患者归属冲突",
+      "mode": "blocked",
+      "panel": "来源身份冲突 · 已隔离",
+      "columns": [
+        "标识",
+        "当前任务",
+        "待关联报告",
+        "核验结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "隔离对象",
+          "type": "readonly"
+        },
+        {
+          "label": "隔离状态",
+          "type": "readonly"
+        },
+        {
+          "label": "核查责任",
+          "type": "readonly"
+        },
+        {
+          "label": "重新关联",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "转设备核查",
+          "target": "10-03"
+        },
+        {
+          "label": "返回报告核对",
+          "target": "05-03-07"
+        }
+      ],
+      "reference": "35b03f07cc98776dce950d1814bc8d0b9218e885b395c61c43c95322bc599b51"
+    },
+    "05-03-10:1": {
+      "title": "舌压评估采集完成核对",
+      "mode": "form",
+      "panel": "采集结束后的片段核对",
+      "columns": [
+        "片段",
+        "质量结果",
+        "本次分析",
+        "原始记录"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "评估任务",
+          "type": "readonly"
+        },
+        {
+          "label": "原会话",
+          "type": "readonly"
+        },
+        {
+          "label": "片段统计",
+          "type": "readonly"
+        },
+        {
+          "label": "专业确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "预览评估报告",
+          "target": "05-03-11"
+        },
+        {
+          "label": "返回波形",
+          "target": "05-03-04"
+        }
+      ],
+      "reference": "b7c743d7a81ba03466edfe40fcfa5219be2c0e916689a089bef68109c579d5ee"
+    },
+    "05-03-11:1": {
+      "title": "舌压评估报告预览",
+      "mode": "report",
+      "panel": "片段证据链",
+      "columns": [
+        "片段",
+        "本次结果",
+        "原始数据",
+        "依据"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "评估对象",
+          "type": "readonly"
+        },
+        {
+          "label": "会话与设备",
+          "type": "readonly"
+        },
+        {
+          "label": "方法 / 单位",
+          "type": "readonly"
+        },
+        {
+          "label": "正式签署",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "签署评估",
+          "target": "07-02"
+        },
+        {
+          "label": "查看波形",
+          "target": "05-03-04"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-03-01"
+        }
+      ],
+      "reference": "8ca83e7266bb7ca07a9c5fa27fe04a0faf745d0f1b39cd67ef935eadb4519482"
+    },
+    "05-04-01:1": {
+      "title": "老年综合评估任务",
+      "mode": "list",
+      "panel": "老年综合评估任务",
+      "columns": [
+        "患者 / 患者号",
+        "综合任务",
+        "组合版本",
+        "完成维度",
+        "当前阶段",
+        "责任人",
+        "操作"
+      ],
+      "tabs": [
+        "全部任务",
+        "待评估",
+        "评估中",
+        "待审核",
+        "待复评"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "label": "选择组合",
+          "target": "05-04-02"
+        },
+        {
+          "label": "维度评估",
+          "target": "05-04-03"
+        },
+        {
+          "label": "综合报告",
+          "target": "05-04-06"
+        },
+        {
+          "label": "干预跟踪",
+          "target": "05-04-08"
+        }
+      ],
+      "reference": "821a65b0daeb1eaecbe982f27c0b7f79171af2587d837b21fd3ad536011d4e00"
+    },
+    "05-04-02:1": {
+      "title": "评估组合与适用条件",
+      "mode": "form",
+      "panel": "本次组合与责任分工",
+      "columns": [
+        "维度",
+        "拟任务编号",
+        "责任岗位",
+        "本次状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "评估组合",
+          "type": "select"
+        },
+        {
+          "label": "适用条件",
+          "type": "readonly"
+        },
+        {
+          "label": "计划截止",
+          "type": "date"
+        },
+        {
+          "label": "版本固定",
+          "type": "readonly"
+        },
+        {
+          "label": "创建确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "创建维度任务",
+          "target": "05-04-03"
+        },
+        {
+          "label": "查看量表授权",
+          "target": "11-01"
+        },
+        {
+          "label": "返回列表",
+          "target": "05-04-01"
+        }
+      ],
+      "reference": "f49adc7bbb179d4997839b1cbbd6875e09cfcba1b35956d0c7c703f68b98dbab"
+    },
+    "05-04-02:2": {
+      "title": "评估组合冻结与授权核验",
+      "mode": "diff",
+      "panel": "本次任务生成条件",
+      "columns": [
+        "核验项",
+        "依据",
+        "本次处理",
+        "结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "任务范围",
+          "type": "readonly"
+        },
+        {
+          "label": "责任分工",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "创建维度任务",
+          "target": "05-04-03"
+        },
+        {
+          "label": "查看量表授权",
+          "target": "11-01"
+        },
+        {
+          "label": "返回列表",
+          "target": "05-04-01"
+        }
+      ],
+      "reference": "3d08b0938ff4a3f4ab2c5c21459e234dff879b742c6bf0a65884c5bc7b1b4bf3"
+    },
+    "05-04-03:1": {
+      "title": "衰弱与跌倒风险录入",
+      "mode": "form",
+      "panel": "衰弱与跌倒维度来源",
+      "columns": [
+        "维度",
+        "原量表任务",
+        "责任人",
+        "本页权限"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前岗位",
+          "type": "readonly"
+        },
+        {
+          "label": "当前可办理维度",
+          "type": "readonly"
+        },
+        {
+          "label": "量表版本",
+          "type": "readonly"
+        },
+        {
+          "label": "结果依据",
+          "type": "readonly"
+        },
+        {
+          "label": "护理说明",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "打开完整量表",
+          "target": "03-01"
+        },
+        {
+          "label": "营养维度",
+          "target": "05-04-04"
+        },
+        {
+          "label": "认知与疼痛",
+          "target": "05-04-05"
+        }
+      ],
+      "reference": "1ec02fc7e41752f4c0c011120fa900aacad56830a18663690a0b8af30d3b870e"
+    },
+    "05-04-04:1": {
+      "title": "肌少症与营养评估协作",
+      "mode": "form",
+      "panel": "肌少症与营养维度协作",
+      "columns": [
+        "项目",
+        "来源任务",
+        "完成情况",
+        "责任方"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "专业协作",
+          "type": "select"
+        },
+        {
+          "label": "计划截止",
+          "type": "date"
+        },
+        {
+          "label": "关联维度",
+          "type": "readonly"
+        },
+        {
+          "label": "协作任务",
+          "type": "readonly"
+        },
+        {
+          "label": "待补内容",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "发送协作任务",
+          "target": "05-04-08"
+        },
+        {
+          "label": "暂存",
+          "target": "05-04-04"
+        },
+        {
+          "label": "返回维度",
+          "target": "05-04-03"
+        }
+      ],
+      "reference": "22bc7bb6c9f9cad1013ca35de5d48596b17d995004a5ebe06dad15cc5bc0717d"
+    },
+    "05-04-05:1": {
+      "title": "认知与疼痛评估及无法评估",
+      "mode": "form",
+      "panel": "认知与疼痛分别处理",
+      "columns": [
+        "维度",
+        "来源任务",
+        "本次状态",
+        "评分处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "认知状态",
+          "type": "select"
+        },
+        {
+          "label": "无法评估原因",
+          "type": "textarea"
+        },
+        {
+          "label": "疼痛结果来源",
+          "type": "readonly"
+        },
+        {
+          "label": "认知复评时间",
+          "type": "date"
+        },
+        {
+          "label": "复评安排",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存维度",
+          "target": "05-04-06"
+        },
+        {
+          "label": "创建复评",
+          "target": "05-04-09"
+        }
+      ],
+      "reference": "e7011b01c40b881193e00796cb738621a8a543558de4a33e25ad78cc3029ffdc"
+    },
+    "05-04-06:1": {
+      "title": "老年综合报告预览",
+      "mode": "report",
+      "panel": "报告缺项与签署条件",
+      "columns": [
+        "未完整维度",
+        "原因",
+        "后续",
+        "签署处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "综合报告",
+          "type": "readonly"
+        },
+        {
+          "label": "完整性",
+          "type": "readonly"
+        },
+        {
+          "label": "部分报告规则",
+          "type": "readonly"
+        },
+        {
+          "label": "签署状态",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "医师确认与分派",
+          "target": "05-04-07"
+        },
+        {
+          "label": "进入签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回维度",
+          "target": "05-04-03"
+        }
+      ],
+      "reference": "a7db00f4bb397f5a790bbf478c5bc8e66177673d7a8c2289fcc5a2b0d27cc182"
+    },
+    "05-04-06:2": {
+      "title": "六维度完整性与报告门禁",
+      "mode": "diff",
+      "panel": "六维度结果清单",
+      "columns": [
+        "维度",
+        "原任务",
+        "责任人",
+        "完整性"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "签署限制",
+          "type": "readonly"
+        },
+        {
+          "label": "部分报告处理",
+          "type": "readonly"
+        },
+        {
+          "label": "可继续操作",
+          "type": "readonly"
+        },
+        {
+          "label": "历史结果",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "医师确认与分派",
+          "target": "05-04-07"
+        },
+        {
+          "label": "进入签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回维度",
+          "target": "05-04-03"
+        }
+      ],
+      "reference": "9da315eb699d0ffd37ebfbad5ee03ed756edcc265f36302c101645756ab148d3"
+    },
+    "05-04-07:1": {
+      "title": "跨专业干预分派",
+      "mode": "drawer",
+      "panel": "待确认的跨专业责任任务",
+      "columns": [
+        "任务",
+        "责任方",
+        "截止时间",
+        "本次处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "确认医师",
+          "type": "readonly"
+        },
+        {
+          "label": "综合来源",
+          "type": "readonly"
+        },
+        {
+          "label": "医嘱办理",
+          "type": "readonly"
+        },
+        {
+          "label": "分派确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认分派",
+          "target": "05-04-08"
+        },
+        {
+          "label": "取消",
+          "target": "05-04-06"
+        }
+      ],
+      "reference": "31d8496148b09a854512d57332871443106581519664de4185529387bd0e91f3"
+    },
+    "05-04-08:1": {
+      "title": "干预与风险标签跟踪",
+      "mode": "dashboard",
+      "panel": "责任任务与风险通知",
+      "columns": [
+        "任务",
+        "责任方",
+        "截止时间",
+        "办理状态",
+        "反馈"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "风险来源",
+          "type": "readonly"
+        },
+        {
+          "label": "更新记录",
+          "type": "readonly"
+        },
+        {
+          "label": "通知对象",
+          "type": "readonly"
+        },
+        {
+          "label": "确认状态",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "查看排程风险",
+          "target": "04-01"
+        },
+        {
+          "label": "执行核验",
+          "target": "04-03"
+        },
+        {
+          "label": "创建复评",
+          "target": "05-04-09"
+        },
+        {
+          "label": "返回报告",
+          "target": "05-04-06"
+        }
+      ],
+      "reference": "8005489b5244c9867725ec718246f214d6c6d7f947c0529dff0b52094fb02979"
+    },
+    "05-04-09:1": {
+      "title": "复评计划与历史对比",
+      "mode": "form",
+      "panel": "复评与历史版本",
+      "columns": [
+        "记录",
+        "日期",
+        "版本",
+        "本次状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "整体复评日期",
+          "type": "date"
+        },
+        {
+          "label": "评估组合",
+          "type": "readonly"
+        },
+        {
+          "label": "责任团队",
+          "type": "select"
+        },
+        {
+          "label": "计划说明",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存复评计划",
+          "target": "05-04-01"
+        },
+        {
+          "label": "返回跟踪",
+          "target": "05-04-08"
+        }
+      ],
+      "reference": "88c4716531d4bf0cb07878c0c8f40d0c3ad8f1f2dd7987a6ad32b0f4ca5512ba"
+    },
+    "05-04-09:2": {
+      "title": "复评范围与历史可比性",
+      "mode": "diff",
+      "panel": "历史记录处理",
+      "columns": [
+        "对象",
+        "版本 / 条件",
+        "比较方式",
+        "结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "本次计划",
+          "type": "readonly"
+        },
+        {
+          "label": "专项任务",
+          "type": "readonly"
+        },
+        {
+          "label": "历史报告",
+          "type": "readonly"
+        },
+        {
+          "label": "提醒接收",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存复评计划",
+          "target": "05-04-01"
+        },
+        {
+          "label": "返回跟踪",
+          "target": "05-04-08"
+        }
+      ],
+      "reference": "80ae3de13c956a0fa0263be7c3dabf5143629775e3edc09a11ae2c81d1b75662"
+    },
+    "05-05-01:1": {
+      "title": "VR认知训练任务",
+      "mode": "list",
+      "panel": "VR认知训练任务",
+      "columns": [
+        "患者 / 患者号",
+        "任务编号",
+        "时间",
+        "场景",
+        "设备",
+        "筛查 / 执行",
+        "操作"
+      ],
+      "tabs": [
+        "全部任务",
+        "待筛查",
+        "待训练",
+        "训练中",
+        "已结束"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "label": "训练前筛查",
+          "target": "05-05-02"
+        },
+        {
+          "label": "场景选择",
+          "target": "05-05-04"
+        },
+        {
+          "label": "停止记录",
+          "target": "05-05-08"
+        },
+        {
+          "label": "效果报告",
+          "target": "05-05-10"
+        }
+      ],
+      "reference": "bf5764c7baaaf620d06e699580307a3464128ac4410af65baaffb41258203c8c"
+    },
+    "05-05-02:1": {
+      "title": "训练前适用性筛查",
+      "mode": "form",
+      "panel": "适用性与准备条件",
+      "columns": [
+        "核验项",
+        "本次依据",
+        "结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "筛查规则",
+          "type": "readonly"
+        },
+        {
+          "label": "本次任务",
+          "type": "readonly"
+        },
+        {
+          "label": "筛查说明",
+          "type": "textarea"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "通过并选场景",
+          "target": "05-05-04"
+        },
+        {
+          "label": "记录未通过",
+          "target": "05-05-03"
+        },
+        {
+          "label": "取消",
+          "target": "05-05-01"
+        }
+      ],
+      "reference": "42ad80a26fc55a9c0f07fa46ea190c73efe76d9e80a89565f8cf265514fd6eaa"
+    },
+    "05-05-02:2": {
+      "title": "筛查通过后的启动条件复核",
+      "mode": "diff",
+      "panel": "从筛查到开始的检查项",
+      "columns": [
+        "条件",
+        "本次记录",
+        "状态",
+        "开始前处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前阶段",
+          "type": "readonly"
+        },
+        {
+          "label": "失败处理",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "通过并选场景",
+          "target": "05-05-04"
+        },
+        {
+          "label": "记录未通过",
+          "target": "05-05-03"
+        },
+        {
+          "label": "取消",
+          "target": "05-05-01"
+        }
+      ],
+      "reference": "77d56be32df265e679225587f7b1dfcb226fc31d2f4545e6d01af59c9eef19d6"
+    },
+    "05-05-03:1": {
+      "title": "筛查未通过与延期安排",
+      "mode": "blocked",
+      "panel": "筛查未通过 · 本次未开始",
+      "columns": [
+        "项目",
+        "本次事实",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "处理方式",
+          "type": "select"
+        },
+        {
+          "label": "复核医师",
+          "type": "select"
+        },
+        {
+          "label": "复评时间",
+          "type": "date"
+        },
+        {
+          "label": "原因与安排",
+          "type": "textarea"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存并通知医师",
+          "target": "05-05-01"
+        },
+        {
+          "label": "查看筛查记录",
+          "target": "05-05-02"
+        }
+      ],
+      "reference": "76c8a0ca74addad954aa8c1271c259132cad9296d1f4b1b6d28e0c5fdea9d330"
+    },
+    "05-05-04:1": {
+      "title": "情景任务与难度配置",
+      "mode": "vrconfig",
+      "panel": "已审核场景与本次配置",
+      "columns": [
+        "准备条件",
+        "本次记录",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "本次场景",
+          "type": "readonly"
+        },
+        {
+          "label": "初始难度",
+          "type": "readonly"
+        },
+        {
+          "label": "提示方式",
+          "type": "readonly"
+        },
+        {
+          "label": "时长上限",
+          "type": "readonly"
+        },
+        {
+          "label": "本次开始确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "治疗师确认开始",
+          "target": "05-05-06"
+        },
+        {
+          "label": "预览任务指引",
+          "target": "05-05-05"
+        },
+        {
+          "label": "查看规则版本",
+          "target": "11-02"
+        },
+        {
+          "label": "返回筛查",
+          "target": "05-05-02"
+        }
+      ],
+      "reference": "ed792cc85dcfce5c417c2bede7ef21691666c2c823c2ed87904c7c3d78c6700e"
+    },
+    "05-05-05:1": {
+      "title": "患者指引与情景预览",
+      "mode": "vrpatient",
+      "panel": "开始前请阅读",
+      "columns": [],
+      "tabs": [],
+      "fields": [],
+      "actions": [
+        {
+          "label": "我已了解",
+          "target": "05-05-11"
+        },
+        {
+          "label": "退出本次准备",
+          "target": "05-05-12"
+        }
+      ],
+      "reference": "c7b25710d13eed47e6d7c64435be021756c4e80a4ca4b5dce89f56ca0b01bdea"
+    },
+    "05-05-05:2": {
+      "title": "需要帮助与退出方式",
+      "mode": "vrpatient",
+      "panel": "患者训练指引",
+      "columns": [],
+      "tabs": [],
+      "fields": [],
+      "actions": [
+        {
+          "label": "我已了解",
+          "target": "05-05-11"
+        },
+        {
+          "label": "退出本次准备",
+          "target": "05-05-12"
+        }
+      ],
+      "reference": "deef8c7c19cb79789969f9fb0be2dec5f129991152f49547396c9a8783a6dc93"
+    },
+    "05-05-06:1": {
+      "title": "训练过程与难度变化",
+      "mode": "dashboard",
+      "panel": "本次轮次与反馈",
+      "columns": [
+        "时间",
+        "轮次",
+        "任务反应",
+        "难度",
+        "来源"
+      ],
+      "tabs": [],
+      "fields": [],
+      "actions": [
+        {
+          "label": "调整难度",
+          "target": "05-05-07"
+        },
+        {
+          "label": "终止并记录",
+          "target": "05-05-08"
+        },
+        {
+          "label": "完成训练",
+          "target": "05-05-09"
+        }
+      ],
+      "reference": "81e3a63b79f5d6a026a7eae530a46811ad7cce5985a1fcdcc1d04484cbfa1335"
+    },
+    "05-05-06:2": {
+      "title": "VR会话状态与实际过程",
+      "mode": "diff",
+      "panel": "已发生轮次",
+      "columns": [
+        "时间",
+        "轮次",
+        "任务反应",
+        "难度",
+        "来源"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前场景",
+          "type": "readonly"
+        },
+        {
+          "label": "已运行时长",
+          "type": "readonly"
+        },
+        {
+          "label": "时长上限",
+          "type": "readonly"
+        },
+        {
+          "label": "设备状态",
+          "type": "readonly"
+        },
+        {
+          "label": "人工调整",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "调整难度",
+          "target": "05-05-07"
+        },
+        {
+          "label": "终止并记录",
+          "target": "05-05-08"
+        },
+        {
+          "label": "完成训练",
+          "target": "05-05-09"
+        }
+      ],
+      "reference": "17dd7115ac0d2243b6b318576df2cb4231f21c480fbafb92532206de5c9c0773"
+    },
+    "05-05-07:1": {
+      "title": "难度调整确认",
+      "mode": "drawer",
+      "panel": "难度调整范围",
+      "columns": [
+        "内容",
+        "当前值",
+        "本次选择",
+        "生效"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前任务",
+          "type": "readonly"
+        },
+        {
+          "label": "人工选择",
+          "type": "select"
+        },
+        {
+          "label": "确认依据",
+          "type": "textarea"
+        },
+        {
+          "label": "允许范围",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认调整",
+          "target": "05-05-06"
+        },
+        {
+          "label": "取消",
+          "target": "05-05-06"
+        }
+      ],
+      "reference": "6bf8a756062091762a9413cf009d6bc819348954641a247dbd6b40739b818b5f"
+    },
+    "05-05-07:2": {
+      "title": "难度确认前后对照",
+      "mode": "diff",
+      "panel": "调整记录快照",
+      "columns": [
+        "字段",
+        "确认前",
+        "拟确认后",
+        "原始记录"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "规则版本",
+          "type": "readonly"
+        },
+        {
+          "label": "确认人",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认调整",
+          "target": "05-05-06"
+        },
+        {
+          "label": "取消",
+          "target": "05-05-06"
+        }
+      ],
+      "reference": "87ebfc976fde39aa8dff7f7361b826df2b187c19da5bf52bf358c196b536e81b"
+    },
+    "05-05-08:1": {
+      "title": "急停与患者退出记录",
+      "mode": "form",
+      "panel": "患者退出与设备停止证据",
+      "columns": [
+        "时间",
+        "事件",
+        "证据来源",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "退出原因",
+          "type": "textarea"
+        },
+        {
+          "label": "现场观察",
+          "type": "textarea"
+        },
+        {
+          "label": "已通知",
+          "type": "readonly"
+        },
+        {
+          "label": "后续安排",
+          "type": "readonly"
+        },
+        {
+          "label": "记录确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存退出记录",
+          "target": "04-04"
+        },
+        {
+          "label": "查看事件回执",
+          "target": "10-03"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-05-01"
+        }
+      ],
+      "reference": "df4ac7df001f8b30c77e7da4e0b01c68f733aa812cee354b3ea936a12e277578"
+    },
+    "05-05-09:1": {
+      "title": "训练结束与结果复核",
+      "mode": "form",
+      "panel": "正常结束后的结果完整性",
+      "columns": [
+        "内容",
+        "来源",
+        "完整性",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "结束结果",
+          "type": "readonly"
+        },
+        {
+          "label": "实际过程",
+          "type": "readonly"
+        },
+        {
+          "label": "患者反应",
+          "type": "textarea"
+        },
+        {
+          "label": "后续建议",
+          "type": "textarea"
+        },
+        {
+          "label": "本人复核",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "生成效果报告",
+          "target": "05-05-10"
+        },
+        {
+          "label": "进入执行签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-05-01"
+        }
+      ],
+      "reference": "669f80819bd30782a8484d3e7c0f4dc6ec18104a7620d1bd3ab70dfa7e9133f8"
+    },
+    "05-05-09:2": {
+      "title": "结果复核与签署条件",
+      "mode": "diff",
+      "panel": "各环节状态",
+      "columns": [
+        "环节",
+        "当前事实",
+        "下一步",
+        "限制"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前任务",
+          "type": "readonly"
+        },
+        {
+          "label": "难度确认记录",
+          "type": "readonly"
+        },
+        {
+          "label": "患者反应",
+          "type": "textarea"
+        },
+        {
+          "label": "本人复核",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "生成效果报告",
+          "target": "05-05-10"
+        },
+        {
+          "label": "进入执行签署",
+          "target": "07-02"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-05-01"
+        }
+      ],
+      "reference": "9896f98c42ad12bbb0117aea1328740ac8c617f2e830556ff4b6fe033fcf17a8"
+    },
+    "05-05-10:1": {
+      "title": "训练效果与方法适用性",
+      "mode": "report",
+      "panel": "同方法历史比较",
+      "columns": [
+        "日期",
+        "场景版本",
+        "难度",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "报告规则",
+          "type": "readonly"
+        },
+        {
+          "label": "审核来源",
+          "type": "readonly"
+        },
+        {
+          "label": "临床意义阈值",
+          "type": "readonly"
+        },
+        {
+          "label": "报告状态",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "签署报告",
+          "target": "07-02"
+        },
+        {
+          "label": "原始过程",
+          "target": "05-05-06"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-05-01"
+        }
+      ],
+      "reference": "1e89c8aa73cb3ac02dc7f3fae6edcf722c8ee01c6e6ee7aa778c8cf5cb0152d5"
+    },
+    "05-05-10:2": {
+      "title": "效果报告方法与适用性核验",
+      "mode": "diff",
+      "panel": "比较条件核对",
+      "columns": [
+        "条件",
+        "当前范围",
+        "处理",
+        "结论"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "方法来源",
+          "type": "readonly"
+        },
+        {
+          "label": "原始过程",
+          "type": "readonly"
+        },
+        {
+          "label": "专业复核",
+          "type": "readonly"
+        },
+        {
+          "label": "签署对象",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "签署报告",
+          "target": "07-02"
+        },
+        {
+          "label": "原始过程",
+          "target": "05-05-06"
+        },
+        {
+          "label": "返回任务",
+          "target": "05-05-01"
+        }
+      ],
+      "reference": "f0733c52eb9789a9048ce84e82d9fe3681d89b1cbf359d35a4d9c643407100c7"
+    },
+    "05-05-11:1": {
+      "title": "患者准备确认与等待开始",
+      "mode": "vrpatient",
+      "panel": "等待治疗师开始",
+      "columns": [],
+      "tabs": [],
+      "fields": [],
+      "actions": [
+        {
+          "label": "重新查看指引",
+          "target": "05-05-05"
+        },
+        {
+          "label": "提出退出",
+          "target": "05-05-12"
+        }
+      ],
+      "reference": "e6b847cbeb48f3b5cd8115eddd683555df08be8ed37d202b5002d2f777d67f81"
+    },
+    "05-05-12:1": {
+      "title": "患者已退出本次准备",
+      "mode": "vrpatient",
+      "panel": "已退出本次准备",
+      "columns": [],
+      "tabs": [],
+      "fields": [],
+      "actions": [
+        {
+          "label": "确认退出",
+          "target": "05-05-12"
+        }
+      ],
+      "reference": "fbfe0cf05752286cc05a6c4fc7b215af0ecdcbc3e302bd65ed1160143325b8a0"
+    },
+    "05-06-01:1": {
+      "title": "科研项目与采集工作区",
+      "mode": "list",
+      "panel": "本人可见科研项目",
+      "columns": [
+        "项目编号",
+        "项目名称",
+        "负责人",
+        "研究期限",
+        "方案",
+        "状态",
+        "操作"
+      ],
+      "tabs": [
+        "进行中",
+        "准备中",
+        "已封存"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "label": "项目配置",
+          "target": "05-06-02"
+        },
+        {
+          "label": "科研授权",
+          "target": "05-06-03"
+        },
+        {
+          "label": "受试者管理",
+          "target": "05-06-04"
+        },
+        {
+          "label": "采集准备",
+          "target": "05-06-05"
+        },
+        {
+          "label": "分析任务",
+          "target": "05-06-10"
+        }
+      ],
+      "reference": "211cd62787a0165274558baddaee3340c220286838fb0b00f303c3bce5e2ff45"
+    },
+    "05-06-02:1": {
+      "title": "科研项目与采集方案",
+      "mode": "form",
+      "panel": "项目批准与能力范围",
+      "columns": [
+        "范围",
+        "批准依据",
+        "本次设置"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "项目名称",
+          "type": "text"
+        },
+        {
+          "label": "项目负责人",
+          "type": "select"
+        },
+        {
+          "label": "研究期限",
+          "type": "text"
+        },
+        {
+          "label": "采集方案",
+          "type": "select"
+        },
+        {
+          "label": "批准文件",
+          "type": "file"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存项目",
+          "target": "05-06-01"
+        },
+        {
+          "label": "设置科研授权",
+          "target": "05-06-03"
+        },
+        {
+          "label": "返回工作区",
+          "target": "05-06-01"
+        }
+      ],
+      "reference": "f92063e49a0b9c714ab75e19af6c0e96a36c27b6ccca01ca2afeedc4760ace9a"
+    },
+    "05-06-03:1": {
+      "title": "科研授权与知情同意",
+      "mode": "form",
+      "panel": "知情同意用途与范围",
+      "columns": [
+        "用途",
+        "本次同意",
+        "生效限制"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "受试者与同意",
+          "type": "readonly"
+        },
+        {
+          "label": "签署证据",
+          "type": "readonly"
+        },
+        {
+          "label": "授权期限",
+          "type": "readonly"
+        },
+        {
+          "label": "核验确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "核验并启用",
+          "target": "05-06-04"
+        },
+        {
+          "label": "登记撤回",
+          "target": "05-06-13"
+        },
+        {
+          "label": "返回项目",
+          "target": "05-06-01"
+        }
+      ],
+      "reference": "ef94bdd74f1b01a300866b990e3a602d03a8b10a0eb9e405ef21be68b9bff081"
+    },
+    "05-06-03:2": {
+      "title": "同意证据与可用范围核对",
+      "mode": "diff",
+      "panel": "同意核验依据",
+      "columns": [
+        "项目",
+        "本次证据",
+        "处理",
+        "范围"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "核验人",
+          "type": "readonly"
+        },
+        {
+          "label": "有效期",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "核验并启用",
+          "target": "05-06-04"
+        },
+        {
+          "label": "登记撤回",
+          "target": "05-06-13"
+        },
+        {
+          "label": "返回项目",
+          "target": "05-06-01"
+        }
+      ],
+      "reference": "4e72750c378f36ed7f588aa1971131e8c548104ce5d68acbb01786307e3e8b92"
+    },
+    "05-06-04:1": {
+      "title": "样本与受试者管理",
+      "mode": "list",
+      "panel": "研究编码受试者",
+      "columns": [
+        "受试者编码",
+        "同意版本",
+        "同意状态",
+        "采集阶段",
+        "可办理事项",
+        "操作"
+      ],
+      "tabs": [
+        "全部受试者",
+        "待核验",
+        "可采集",
+        "已撤回"
+      ],
+      "fields": [],
+      "actions": [
+        {
+          "label": "采集准备",
+          "target": "05-06-05"
+        },
+        {
+          "label": "查看授权",
+          "target": "05-06-03"
+        },
+        {
+          "label": "历史会话",
+          "target": "05-06-08"
+        },
+        {
+          "label": "返回项目",
+          "target": "05-06-01"
+        }
+      ],
+      "reference": "02a7501b720076167a1fabecf06ad4fbf6b8a24b484c1abaf8c09c0d9a7b3183"
+    },
+    "05-06-05:1": {
+      "title": "采集绑定与时间同步",
+      "mode": "form",
+      "panel": "设备、方案与时间同步",
+      "columns": [
+        "准备项",
+        "本次记录",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "拟创建会话",
+          "type": "readonly"
+        },
+        {
+          "label": "采集方案",
+          "type": "readonly"
+        },
+        {
+          "label": "身份核验",
+          "type": "readonly"
+        },
+        {
+          "label": "现场质量",
+          "type": "readonly"
+        },
+        {
+          "label": "开始确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "开始采集",
+          "target": "05-06-06"
+        },
+        {
+          "label": "联动验证",
+          "target": "05-06-09"
+        },
+        {
+          "label": "返回受试者",
+          "target": "05-06-04"
+        }
+      ],
+      "reference": "fb46633c93713b284eb9bb2f7d12c8ef11d811170923f46fe208158f1c381066"
+    },
+    "05-06-06:1": {
+      "title": "信号采集与事件标记",
+      "mode": "wave",
+      "panel": "原始事件流",
+      "columns": [
+        "事件时间",
+        "类型",
+        "来源",
+        "关联"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "采集状态",
+          "type": "readonly"
+        },
+        {
+          "label": "方案与设备",
+          "type": "readonly"
+        },
+        {
+          "label": "当前时钟",
+          "type": "readonly"
+        },
+        {
+          "label": "控制权限",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "添加事件",
+          "target": "05-06-07"
+        },
+        {
+          "label": "结束并回放",
+          "target": "05-06-08"
+        },
+        {
+          "label": "质量异常",
+          "target": "05-06-14"
+        },
+        {
+          "label": "联动验证",
+          "target": "05-06-09"
+        }
+      ],
+      "reference": "1b0980811fc43bd742a89147090e7d795b78b19c7241423b07c304ec2e113725"
+    },
+    "05-06-06:2": {
+      "title": "采集事件与原始文件关联",
+      "mode": "diff",
+      "panel": "独立保存的事件来源",
+      "columns": [
+        "事件时间",
+        "类型",
+        "来源",
+        "记录位置"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "原始信号",
+          "type": "readonly"
+        },
+        {
+          "label": "事件流",
+          "type": "readonly"
+        },
+        {
+          "label": "当前质量",
+          "type": "readonly"
+        },
+        {
+          "label": "停止能力",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "添加事件",
+          "target": "05-06-07"
+        },
+        {
+          "label": "结束并回放",
+          "target": "05-06-08"
+        },
+        {
+          "label": "质量异常",
+          "target": "05-06-14"
+        },
+        {
+          "label": "联动验证",
+          "target": "05-06-09"
+        }
+      ],
+      "reference": "bc19be8f2742edfc37aaba37a34485f772688b2c9137309c18bf1ac4f00b8bc8"
+    },
+    "05-06-07:1": {
+      "title": "人工事件标注",
+      "mode": "drawer",
+      "panel": "人工标注对象",
+      "columns": [
+        "对象",
+        "当前值",
+        "处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "事件时间",
+          "type": "text"
+        },
+        {
+          "label": "事件类型",
+          "type": "select"
+        },
+        {
+          "label": "关联片段",
+          "type": "readonly"
+        },
+        {
+          "label": "标注说明",
+          "type": "textarea"
+        },
+        {
+          "label": "标注版本",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存事件",
+          "target": "05-06-06"
+        },
+        {
+          "label": "取消",
+          "target": "05-06-06"
+        }
+      ],
+      "reference": "02a86ff0dda926588f110e96a17258c8100507beb70d2260b090d90073943fe0"
+    },
+    "05-06-08:1": {
+      "title": "原始信号回放与片段检查",
+      "mode": "wave",
+      "panel": "原始文件与质量依据",
+      "columns": [
+        "文件",
+        "类型",
+        "内容范围",
+        "校验"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "回放会话",
+          "type": "readonly"
+        },
+        {
+          "label": "当前定位",
+          "type": "readonly"
+        },
+        {
+          "label": "分析选择",
+          "type": "readonly"
+        },
+        {
+          "label": "用途核验",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "创建分析",
+          "target": "05-06-10"
+        },
+        {
+          "label": "数据导出",
+          "target": "05-06-12"
+        },
+        {
+          "label": "查看事件",
+          "target": "05-06-08"
+        },
+        {
+          "label": "返回受试者",
+          "target": "05-06-04"
+        }
+      ],
+      "reference": "996744f2eb424c46f063e988fd0bbd2646347523c00a825c3fd43d1ebb769efa"
+    },
+    "05-06-08:2": {
+      "title": "历史事件只读定位",
+      "mode": "diff",
+      "panel": "EVENT0007.csv原事件",
+      "columns": [
+        "时间",
+        "事件类型",
+        "片段 / 试次",
+        "来源"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "会话",
+          "type": "readonly"
+        },
+        {
+          "label": "事件文件",
+          "type": "readonly"
+        },
+        {
+          "label": "定位片段",
+          "type": "readonly"
+        },
+        {
+          "label": "查看权限",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "创建分析",
+          "target": "05-06-10"
+        },
+        {
+          "label": "数据导出",
+          "target": "05-06-12"
+        },
+        {
+          "label": "查看事件",
+          "target": "05-06-08"
+        },
+        {
+          "label": "返回受试者",
+          "target": "05-06-04"
+        }
+      ],
+      "reference": "5779852447ee9ee37195f5cd807739bdc2eebfdc3cff9a0bb6207e72876abc45"
+    },
+    "05-06-09:1": {
+      "title": "联动验证与控制授权",
+      "mode": "form",
+      "panel": "联动测试证据与临床授权",
+      "columns": [
+        "验证项",
+        "测试证据",
+        "本次结果",
+        "实际权限"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "申请范围",
+          "type": "readonly"
+        },
+        {
+          "label": "限定会话与设备",
+          "type": "readonly"
+        },
+        {
+          "label": "验证资料",
+          "type": "readonly"
+        },
+        {
+          "label": "专业审批人",
+          "type": "readonly"
+        },
+        {
+          "label": "申请确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交授权申请",
+          "target": "05-06-15"
+        },
+        {
+          "label": "返回只读采集",
+          "target": "05-06-06"
+        }
+      ],
+      "reference": "e22126b3aceef4a5cc9d2ab0c7d2df871d41c861baf7546decfcb8dcd1d8b429"
+    },
+    "05-06-09:2": {
+      "title": "会话限定控制申请复核",
+      "mode": "diff",
+      "panel": "本次申请范围",
+      "columns": [
+        "对象",
+        "限定值",
+        "有效性要求",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "申请人",
+          "type": "readonly"
+        },
+        {
+          "label": "批准前权限",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交授权申请",
+          "target": "05-06-15"
+        },
+        {
+          "label": "返回只读采集",
+          "target": "05-06-06"
+        }
+      ],
+      "reference": "bf0a06e0b4a15cb41551ae677e13e4b46a6b2d8b127180b77ce86bdb840685c4"
+    },
+    "05-06-10:1": {
+      "title": "分析任务与算法版本",
+      "mode": "form",
+      "panel": "分析输入与版本固定",
+      "columns": [
+        "输入",
+        "来源",
+        "本次使用",
+        "原始文件"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "算法版本",
+          "type": "select"
+        },
+        {
+          "label": "参数配置",
+          "type": "select"
+        },
+        {
+          "label": "结果用途",
+          "type": "select"
+        },
+        {
+          "label": "片段策略",
+          "type": "readonly"
+        },
+        {
+          "label": "运行确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "运行分析",
+          "target": "05-06-11"
+        },
+        {
+          "label": "返回回放",
+          "target": "05-06-08"
+        }
+      ],
+      "reference": "3d126007deaa704a0969d7663d457f695ea4c8233c017386df6cee8d60508cad"
+    },
+    "05-06-11:1": {
+      "title": "分析报告与版本比较",
+      "mode": "report",
+      "panel": "独立分析结果版本",
+      "columns": [
+        "结果版本",
+        "算法 / 配置",
+        "输入与排除",
+        "状态"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "结果编号",
+          "type": "readonly"
+        },
+        {
+          "label": "来源会话",
+          "type": "readonly"
+        },
+        {
+          "label": "输入追溯",
+          "type": "readonly"
+        },
+        {
+          "label": "用途",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "重新分析",
+          "target": "05-06-10"
+        },
+        {
+          "label": "导出结果",
+          "target": "05-06-12"
+        },
+        {
+          "label": "返回项目",
+          "target": "05-06-01"
+        }
+      ],
+      "reference": "daf973baa15a05fdc1bc1fbf1d5593ec965f120ac0e1ef9379a93ccc63034bdd"
+    },
+    "05-06-11:2": {
+      "title": "分析R1与R2版本差异",
+      "mode": "diff",
+      "panel": "版本与处理范围",
+      "columns": [
+        "字段",
+        "R1",
+        "R2",
+        "追溯"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "当前结果",
+          "type": "readonly"
+        },
+        {
+          "label": "历史结果",
+          "type": "readonly"
+        },
+        {
+          "label": "比较目的",
+          "type": "readonly"
+        },
+        {
+          "label": "临床用途",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "重新分析",
+          "target": "05-06-10"
+        },
+        {
+          "label": "导出结果",
+          "target": "05-06-12"
+        },
+        {
+          "label": "返回项目",
+          "target": "05-06-01"
+        }
+      ],
+      "reference": "4ae12c96f6a90bc427c1cfb92adc61fccd8dd52d6f1388ffef5fc6a06833b038"
+    },
+    "05-06-12:1": {
+      "title": "科研数据导出审批与范围",
+      "mode": "form",
+      "panel": "拟申请的四份研究文件",
+      "columns": [
+        "文件",
+        "内容",
+        "范围 / 版本",
+        "字段控制"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "用途",
+          "type": "text"
+        },
+        {
+          "label": "接收范围",
+          "type": "text"
+        },
+        {
+          "label": "使用期限",
+          "type": "date"
+        },
+        {
+          "label": "数据主体",
+          "type": "readonly"
+        },
+        {
+          "label": "申请确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交导出审批",
+          "target": "05-06-16"
+        },
+        {
+          "label": "返回报告",
+          "target": "05-06-11"
+        }
+      ],
+      "reference": "98d470836911bc9ccf813b8671e31d168b9f8d7cdeb54ca5e52f2671f5be18c7"
+    },
+    "05-06-12:2": {
+      "title": "导出用途与字段最小化复核",
+      "mode": "diff",
+      "panel": "固定申请清单",
+      "columns": [
+        "文件",
+        "内容",
+        "范围 / 版本",
+        "字段控制"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "申请用途",
+          "type": "readonly"
+        },
+        {
+          "label": "接收范围与期限",
+          "type": "readonly"
+        },
+        {
+          "label": "身份映射",
+          "type": "readonly"
+        },
+        {
+          "label": "本人确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "提交导出审批",
+          "target": "05-06-16"
+        },
+        {
+          "label": "返回报告",
+          "target": "05-06-11"
+        }
+      ],
+      "reference": "ac74b8b290cfe40b762b79e68b96612656bd3906337988cce71d0b33d6a28a22"
+    },
+    "05-06-13:1": {
+      "title": "科研授权撤回登记",
+      "mode": "drawer",
+      "panel": "撤回登记与处理范围",
+      "columns": [
+        "事项",
+        "撤回后处理",
+        "审计与保留"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "原同意",
+          "type": "readonly"
+        },
+        {
+          "label": "撤回时间",
+          "type": "text"
+        },
+        {
+          "label": "提出人核验",
+          "type": "readonly"
+        },
+        {
+          "label": "撤回范围",
+          "type": "select"
+        },
+        {
+          "label": "登记确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认撤回",
+          "target": "05-06-04"
+        },
+        {
+          "label": "取消",
+          "target": "05-06-03"
+        }
+      ],
+      "reference": "9aab10fc634fe9cfab8fd9c42416419c77be5ea98d1fd9f313f5413376482a43"
+    },
+    "05-06-13:2": {
+      "title": "授权撤回影响与通知",
+      "mode": "diff",
+      "panel": "待处理事项",
+      "columns": [
+        "事项",
+        "处理要求",
+        "责任方",
+        "保留"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "生效对象",
+          "type": "readonly"
+        },
+        {
+          "label": "通知对象",
+          "type": "readonly"
+        },
+        {
+          "label": "登记确认",
+          "type": "check"
+        }
+      ],
+      "actions": [
+        {
+          "label": "确认撤回",
+          "target": "05-06-04"
+        },
+        {
+          "label": "取消",
+          "target": "05-06-03"
+        }
+      ],
+      "reference": "4f1b49f78d43a970b2c13b90fe437da4067fc496c2dca5feed4e1113cfc85657"
+    },
+    "05-06-14:1": {
+      "title": "丢失片段与时钟异常处理",
+      "mode": "blocked",
+      "panel": "质量异常与原始缺段",
+      "columns": [
+        "时间范围",
+        "异常",
+        "原始情况",
+        "本次处理"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "异常会话",
+          "type": "readonly"
+        },
+        {
+          "label": "停止状态",
+          "type": "readonly"
+        },
+        {
+          "label": "处理说明",
+          "type": "textarea"
+        },
+        {
+          "label": "重新采集",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "保存异常并复核",
+          "target": "05-06-08"
+        },
+        {
+          "label": "重新同步",
+          "target": "05-06-05"
+        }
+      ],
+      "reference": "3757b72e41c5a7d3ac89cd1a1ef8d5248fa7e9943fd98325d3d5097b8f1f8dfa"
+    },
+    "05-06-15:1": {
+      "title": "设备控制授权申请回执",
+      "mode": "receipt",
+      "panel": "本人控制授权申请进度",
+      "columns": [
+        "办理环节",
+        "责任方",
+        "当前状态",
+        "说明"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "申请范围",
+          "type": "readonly"
+        },
+        {
+          "label": "会话与设备",
+          "type": "readonly"
+        },
+        {
+          "label": "提交时间",
+          "type": "readonly"
+        },
+        {
+          "label": "受理时间",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "刷新本人申请",
+          "target": "05-06-15"
+        },
+        {
+          "label": "返回联动验证",
+          "target": "05-06-09"
+        },
+        {
+          "label": "返回研究工作区",
+          "target": "05-06-01"
+        }
+      ],
+      "reference": "b1e24a79e58fae07a496d9a4776730c2f4d04f4f9f0ea3b4d67e449c6ea555e7"
+    },
+    "05-06-16:1": {
+      "title": "科研导出申请回执",
+      "mode": "receipt",
+      "panel": "本人科研导出申请进度",
+      "columns": [
+        "办理环节",
+        "责任方",
+        "当前状态",
+        "结果"
+      ],
+      "tabs": [],
+      "fields": [
+        {
+          "label": "申请内容",
+          "type": "readonly"
+        },
+        {
+          "label": "申请用途",
+          "type": "readonly"
+        },
+        {
+          "label": "接收范围与期限",
+          "type": "readonly"
+        },
+        {
+          "label": "受理时间",
+          "type": "readonly"
+        }
+      ],
+      "actions": [
+        {
+          "label": "刷新本人申请",
+          "target": "05-06-16"
+        },
+        {
+          "label": "返回导出范围",
+          "target": "05-06-12"
+        },
+        {
+          "label": "返回分析报告",
+          "target": "05-06-11"
+        }
+      ],
+      "reference": "b0932ae346f5778cb35d610b514aff95eaba868db478c3ea685e09a37959be3a"
+    }
+  }
+}

@@ -274,7 +274,7 @@ def save_config(name, key, kind, data, doc=None):
                                   created_by=frappe.session.user))
     doc.update(dict(status="Active", data_json=canonical(data),
                     last_edited_by=frappe.session.user, revision=cint(doc.revision) + 1))
-    if doc.is_new():
+    if not doc.name:
         with controlled():
             doc.insert(ignore_permissions=True, set_name=key)
     else:

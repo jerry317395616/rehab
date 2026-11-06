@@ -78,6 +78,15 @@ def _risk(task,order):
     value=rules(order)
     if not value:frappe.throw('本次医嘱缺少冻结的结构化风险依据，请交医师复核。')
     result=dict(value['risk'])
+    from rehab.specialty_v14_cga import current_risks
+    from rehab.treatment_hold_rules import order_encounter
+    cga = current_risks(task.patient, order_encounter(order), order.company)
+    if cga:
+        result['checks'] = [*result['checks'], *cga]
+        if any(item['result'] == 'Contraindicated' for item in cga):
+            result['disposition'] = 'Do Not Treat'
+        elif result['disposition'] == 'Clear' and any(item['result'] == 'Precaution' for item in cga):
+            result['disposition'] = 'Precautions'
     meta=frappe.get_meta('Patient')
     if meta.has_field('allergies'):
         if not pc.allowed('Patient',{'allergies'}):frappe.throw('过敏信息未获授权，不能认定现场风险已核清。',frappe.PermissionError)

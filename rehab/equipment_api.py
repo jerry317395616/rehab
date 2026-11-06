@@ -281,6 +281,8 @@ def inspect(name, answers_json, notes="", performed_at=None, request_id=None):
 @controlled_write
 def close_hold(name, expected_modified, resolution, reference, cancel=0):
     manager(); original = _read(HOLD, name); resource(original.resource, True); doc = _read(HOLD, name, True); check_version(doc, expected_modified)
+    from rehab.operations_v13_equipment import guard_hold_release
+    guard_hold_release(doc.name)
     if doc.status != "Open":
         frappe.throw("该停用记录已关闭。")
     cancel = rule(integer, cancel, "取消标记")

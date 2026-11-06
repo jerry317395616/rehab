@@ -49,11 +49,11 @@ export function Schedule(ctx: Context) {
   const location = useLocation();
   const query = new URLSearchParams(location.search);
   const selected = query.get('record') || '';
-  const [date, setDate] = useState(ctx.options?.date || dayjs().format('YYYY-MM-DD'));
+  const [date, setDate] = useState(query.get('date') || ctx.options?.date || dayjs().format('YYYY-MM-DD'));
   const [view, setView] = useState('therapist');
   const [resourceKind, setResourceKind] = useState('room');
   const [scope, setScope] = useState('visible');
-  const [company, setCompany] = useState(ctx.options?.context?.company || '');
+  const [company, setCompany] = useState(query.get('company') || ctx.options?.context?.company || '');
   const preferenceLoaded = useRef(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);

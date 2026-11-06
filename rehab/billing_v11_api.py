@@ -38,12 +38,11 @@ def module(menu):
 @frappe.whitelist(allow_guest=True,methods=['GET'])
 def bootstrap():
     from rehab.document_v10_api import bootstrap as previous
-    from rehab.admin_role_api import apply_visibility
     result=previous()
     result['capabilities']['billing_modules']=S.policy.menus() if S.policy.can() else []
     result['capabilities']['read']=result['capabilities']['read'] or S.policy.can()
     result['version']='v11-billing-20261106'
-    return apply_visibility(result)
+    return result
 
 @frappe.whitelist(methods=['POST'])
 @read_endpoint

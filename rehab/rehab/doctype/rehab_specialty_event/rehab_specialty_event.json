@@ -1,0 +1,62 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Specialty Event",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "permissions": [],
+ "field_order": [
+  "record",
+  "actor",
+  "action",
+  "before_digest",
+  "after_digest",
+  "snapshot_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "record",
+   "label": "Record",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Specialty Record",
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "Actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "search_index": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "Action",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "before_digest",
+   "label": "Before Digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "after_digest",
+   "label": "After Digest",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "snapshot_json",
+   "label": "Snapshot Json",
+   "fieldtype": "Long Text",
+   "read_only": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

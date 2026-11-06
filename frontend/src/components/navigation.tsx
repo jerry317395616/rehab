@@ -1,11 +1,14 @@
 import {
   AccountBookOutlined,
+  AppstoreOutlined,
   ApartmentOutlined,
   ApiOutlined,
   AuditOutlined,
+  BellOutlined,
   BookOutlined,
   BranchesOutlined,
   CalendarOutlined,
+  DashboardOutlined,
   CheckCircleOutlined,
   DollarOutlined,
   FileSearchOutlined,
@@ -20,6 +23,12 @@ import {
 } from '@ant-design/icons';
 import type { Bootstrap } from '../services/types';
 import admin from '../spec/catalog.json';
+
+export const workbenchMenus = [
+  { code: '01', name: '我的工作台', icon: <CalendarOutlined /> },
+  { code: '02', name: '科室工作台', icon: <DashboardOutlined /> },
+  { code: '03', name: '消息中心', icon: <BellOutlined /> },
+];
 
 export const patientMenus = [
   { code: '01', name: '患者列表', icon: <TeamOutlined /> },
@@ -51,11 +60,30 @@ export const documentMenus = [
   { code: '04', name: '问题整改', icon: <ToolOutlined /> },
   { code: '05', name: '指标与规则', icon: <FileSearchOutlined /> },
 ];
+export const specialtyMenus = [
+  { code: '01', name: '中医工作站', icon: <MedicineBoxOutlined /> },
+  { code: '02', name: '运动与作业治疗', icon: <HeartOutlined /> },
+  { code: '03', name: '言语与吞咽康复', icon: <TeamOutlined /> },
+  { code: '04', name: '老年综合评估', icon: <FileSearchOutlined /> },
+  { code: '05', name: 'VR认知训练', icon: <AppstoreOutlined /> },
+  { code: '06', name: '脑机接口与科研', icon: <BranchesOutlined /> },
+];
 export const billingMenus = [
   { code: '01', name: '计费工作台', icon: <DollarOutlined /> },
   { code: '02', name: '对账与退费', icon: <ReconciliationOutlined /> },
   { code: '03', name: '收费目录', icon: <BookOutlined /> },
   { code: '04', name: '医保规则', icon: <SafetyCertificateOutlined /> },
+];
+export const operationsMenus = [
+  { code: '01', name: '运营分析', icon: <AuditOutlined /> },
+  { code: '02', name: '工作量与绩效', icon: <TeamOutlined /> },
+  { code: '03', name: '报表中心', icon: <FileSearchOutlined /> },
+  { code: '04', name: '学科运营', icon: <ApartmentOutlined /> },
+];
+export const equipmentMenus = [
+  { code: '01', name: '设备台账', icon: <BookOutlined /> },
+  { code: '02', name: '设备运维', icon: <ToolOutlined /> },
+  { code: '03', name: '设备接入', icon: <ApiOutlined /> },
 ];
 const icons = [
   <ApartmentOutlined key="ApartmentOutlined" />,
@@ -82,6 +110,11 @@ export function navigation(boot: Bootstrap) {
   if (boot.capabilities.therapy_item_management)
     adminChildren.push({ path: '/12/10', name: '治疗项目管理', icon: <MedicineBoxOutlined />, code: '10' });
   return [
+    ...(boot.capabilities.workbench_modules?.length ? [{
+      path: '/01', name: '工作台', icon: <DashboardOutlined />,
+      routes: workbenchMenus.filter(m => boot.capabilities.workbench_modules?.includes(m.code))
+        .map(m => ({path: '/01/' + m.code, name: m.name, icon: m.icon})),
+    }] : []),
     ...(boot.capabilities.patient_modules?.length
       ? [
           {
@@ -118,6 +151,13 @@ export function navigation(boot: Bootstrap) {
           },
         ]
       : []),
+    ...(boot.capabilities.specialty_modules?.length
+      ? [{
+          path: '/05', name: '专科与科研', icon: <MedicineBoxOutlined />,
+          routes: specialtyMenus.filter((item) => boot.capabilities.specialty_modules?.includes(item.code))
+            .map((item) => ({ path: `/05/${item.code}`, name: item.name, icon: item.icon })),
+        }]
+      : []),
     ...(boot.capabilities.document_modules?.length
       ? [
           {
@@ -142,6 +182,16 @@ export function navigation(boot: Bootstrap) {
           },
         ]
       : []),
+    ...[
+      { prefix: '09', name: '科室运营', icon: <AuditOutlined />, menus: operationsMenus, allowed: boot.capabilities.operations_modules },
+      { prefix: '10', name: '设备管理', icon: <ToolOutlined />, menus: equipmentMenus, allowed: boot.capabilities.equipment_modules },
+    ].filter(group => group.allowed?.length).map(group => ({
+      path: '/' + group.prefix,
+      name: group.name,
+      icon: group.icon,
+      routes: group.menus.filter(menu => group.allowed?.includes(menu.code))
+        .map(menu => ({ path: '/' + group.prefix + '/' + menu.code, name: menu.name, icon: menu.icon })),
+    })),
     ...(adminChildren.length
       ? [
           {

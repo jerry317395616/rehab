@@ -264,7 +264,7 @@ def activate(record,data,actor):
         return dict(workflow_only=True,notice='管理工作已启用；仅记录实际实施与证据，不自动执行外部命令或发送消息。')
     frappe.throw('当前业务没有可验证的生效适配器。')
 
-def assign_role(record,user,actor):
+def assign_role(record,user,actor,*,grant=None):
     identifier(user,'工作人员编号')
     if not actor['admin'] or record.kind!='role_profile' or record.status!='Active':frappe.throw('当前岗位或版本不能分配角色。',frappe.PermissionError)
     activation=json.loads(record.result_json or '{}').get('activation') or {};role=activation.get('name')
@@ -289,7 +289,9 @@ def assign_role(record,user,actor):
     target=frappe.get_doc('User',user,for_update=True);target.check_permission('write')
     if not target.enabled or target.user_type!='System User':frappe.throw('仅可分配给已启用的院内工作人员账号。')
     already=role in {r.role for r in target.roles}
-    if not already:target.append('roles',{'role':role});target.save()
+    if not already:
+        if grant:grant(target,role)
+        else:target.append('roles',{'role':role});target.save()
     frappe.clear_cache(user=user)
     return dict(user=user,full_name=target.full_name,role=role,already_present=already,clinical_signing_granted=False,notice='岗位角色已分配；患者范围、敏感字段和临床签署仍按原有授权逐次核验。')
 

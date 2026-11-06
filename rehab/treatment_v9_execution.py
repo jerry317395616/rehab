@@ -59,6 +59,8 @@ def detail(name,episode=''):
     value['can_supplement']=bool(not run and task.assigned_to==frappe.session.user and 'Rehab Therapist' in S.roles())
     from rehab.treatment_v9_fees import current
     value['fee_intent']=current(name)
+    from rehab.specialty_v14_store import task_evidence
+    value['specialty_records']=task_evidence(name)
     return value
 
 def preview(action,data):

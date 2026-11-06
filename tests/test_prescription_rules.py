@@ -12,6 +12,27 @@ def prescription(**changes):
 
 
 class StructuredPrescriptionTests(unittest.TestCase):
+    def test_specialty_scope_is_signed_and_legacy_schema_stays_canonical(self):
+        legacy = prescription()
+        self.assertNotIn('specialty', normalize(legacy))
+        value = prescription(schema='rehab-prescription-v2', specialty={
+            'points': [{'point': 'TEST-B', 'side': 'Right'}, {'point': 'TEST-A', 'side': 'Left'}],
+            'device_modes': [{'resource': 'TEST-EQUIPMENT', 'mode': 'TEST-MODE'}],
+            'vr_scenes': [{'scene': 'TEST-SCENE', 'difficulty': 'TEST-LEVEL'}],
+        })
+        self.assertEqual(canonical(value), canonical(json.loads(canonical(value))))
+        self.assertNotEqual(canonical(value), canonical(legacy))
+        self.assertEqual(normalize(value)['specialty']['points'][0]['point'], 'TEST-A')
+
+    def test_specialty_scope_rejects_missing_side_and_duplicate_device_mode(self):
+        empty = {'points': [], 'device_modes': [], 'vr_scenes': []}
+        for change in ({'points': [{'point': 'TEST-POINT', 'side': 'Unspecified'}]},
+                       {'device_modes': [{'resource': 'TEST-DEVICE', 'mode': 'TEST-MODE'}] * 2}):
+            with self.assertRaises(ValueError):
+                normalize(prescription(schema='rehab-prescription-v2', specialty=dict(empty, **change)))
+        with self.assertRaises(ValueError):
+            normalize(prescription(specialty=empty))
+
     def row(self,start,duration=30,key='a',**values):
         start=datetime.fromisoformat(start)
         return dict(key=key,start=start,end=start+timedelta(minutes=duration),**values)

@@ -15,19 +15,25 @@ KIND = "role_menu"
 PREFIX = "Rehab Menu - "
 SYSTEM_ROLES = {"Administrator", "System Manager", "All", "Guest", "Desk User"}
 MENUS = {
+    "01": ("我的工作台", "科室工作台", "消息中心"),
     "02": ("患者列表", "全景档案", "疗程管理", "风险筛查", "临床转介"),
     "03": ("康复评估", "评估报告", "目标与方案", "医嘱管理", "临床路径", "多学科协作"),
     "04": ("治疗排程", "签到候诊", "治疗工作站", "交接与异常", "护理工作站", "执行记录"),
+    "05": ("中医工作站", "运动与作业治疗", "言语与吞咽康复", "老年综合评估", "VR认知训练", "脑机接口与科研"),
     "07": ("文书中心", "签署与归档", "质控工作台", "问题整改", "指标与规则"),
     "08": ("计费工作台", "对账与退费", "收费目录", "医保规则"),
+    "09": ("运营分析", "工作量与绩效", "报表中心", "学科运营"),
+    "10": ("设备台账", "设备运维", "设备接入"),
     "12": ("组织与人员", "角色与权限", "基础字典", "流程与排程规则", "接口与数据", "安全与审计", "运行维护",
            "治疗组管理", "医嘱项目管理", "治疗项目管理"),
 }
-GROUPS = {"02": "患者中心", "03": "诊疗与评估", "04": "治疗管理", "07": "文书与质控", "08": "费用与医保", "12": "系统管理"}
+GROUPS = {"01": "工作台", "02": "患者中心", "03": "诊疗与评估", "04": "治疗管理", "05": "专科与科研",
+          "07": "文书与质控", "08": "费用与医保", "09": "科室运营", "10": "设备管理", "12": "系统管理"}
 MENU_PATHS = {f"/{group}/{idx:02}" for group, titles in MENUS.items() for idx in range(1, len(titles) + 1)}
 CAPABILITIES = {
-    "02": "patient_modules", "03": "clinical_modules", "04": "treatment_modules",
-    "07": "document_modules", "08": "billing_modules", "12": "modules",
+    "01": "workbench_modules", "02": "patient_modules", "03": "clinical_modules", "04": "treatment_modules",
+    "05": "specialty_modules", "07": "document_modules", "08": "billing_modules", "09": "operations_modules",
+    "10": "equipment_modules", "12": "modules",
 }
 
 
@@ -194,6 +200,7 @@ def delete_role(name, expected_version):
         admin.deny("仅可删除本功能创建的角色。")
     if row["version"] != expected_version:
         frappe.throw("角色配置已更新，请刷新后删除。")
+    remove_unused_profile(role.name)
     if frappe.db.exists("Has Role", {"role": role.name}):
         frappe.throw("角色仍有关联用户或角色配置，请先撤销分配。")
     frappe.delete_doc("Role", role.name)
@@ -204,12 +211,12 @@ def delete_role(name, expected_version):
 @frappe.whitelist(methods=["GET"])
 @admin.validated
 def users(search="", role=None):
-    authority()
+    actor = authority()
     if not isinstance(search, str):
         frappe.throw("用户搜索词无效。")
     pattern = "%" + search[:100] + "%"
     rows = frappe.get_list("User", fields=["name", "full_name"],
-        filters={"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest"]]},
+        filters={"enabled": 1, "user_type": "System User", "name": ["not in", ["Administrator", "Guest", actor["user"]]]},
         or_filters={"name": ["like", pattern], "full_name": ["like", pattern]},
         order_by="full_name asc, name asc", page_length=40)
     assigned = set()
@@ -237,6 +244,54 @@ def published_profile(role):
     if admin.parsed(profile.result_json, {}).get("activation", {}).get("name") != role:
         frappe.throw("角色发布版本已发生变化。")
     return profile
+
+
+def assignment_profile_name(role):
+    return "Rehab Batch - " + digest(role)[:32]
+
+
+def assignment_profile(role, create=False):
+    name = assignment_profile_name(role)
+    if frappe.db.exists("Role Profile", name):
+        doc = frappe.get_doc("Role Profile", name, for_update=True)
+        doc.check_permission("read")
+        if [row.role for row in doc.roles] != [role]:
+            admin.deny("批量授权角色模板已被修改，请核对原生配置。")
+        return doc
+    if create:
+        return frappe.get_doc(dict(doctype="Role Profile", role_profile=name, roles=[dict(role=role)])).insert()
+    return None
+
+
+def remove_unused_profile(role):
+    profile = assignment_profile(role)
+    if profile and not frappe.db.exists("User Role Profile", {"role_profile": profile.name}):
+        frappe.delete_doc("Role Profile", profile.name)
+
+
+def change_assignment(target, role, grant=True):
+    if target.get("role_profiles"):
+        if grant:
+            profile = assignment_profile(role, create=True)
+            target.append("role_profiles", {"role_profile": profile.name})
+        else:
+            name = assignment_profile_name(role)
+            managed = [row for row in target.role_profiles if row.role_profile == name]
+            if not managed:
+                frappe.throw("此用户的角色来自已有角色模板，请通过对应模板维护。")
+            assignment_profile(role)
+            for row in managed:
+                target.remove(row)
+    if grant:
+        target.append("roles", {"role": role})
+    else:
+        for row in list(target.roles):
+            if row.role == role:
+                target.remove(row)
+    target.save()
+    applied = frappe.db.exists("Has Role", {"parenttype": "User", "parent": target.name, "role": role})
+    if bool(applied) != grant:
+        frappe.throw("此用户的角色仍由其他角色模板控制，请先核对其角色模板。")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -289,19 +344,17 @@ def batch_users(role, users, operation, request_id):
         roles = [row for row in target.roles if row.role == role.name]
         if profile:
             from rehab.admin_commands import assign_role
-            if not assign_role(profile, name, actor)["already_present"]:
+            if not assign_role(profile, name, actor, grant=change_assignment)["already_present"]:
                 changed.append(name)
             continue
-        if operation == "grant" and not roles:
-            target.append("roles", {"role": role.name})
-        elif operation == "revoke" and roles:
-            for row in roles:
-                target.remove(row)
-        else:
+        grant = operation == "grant"
+        if grant == bool(roles):
             continue
-        target.save()
+        change_assignment(target, role.name, grant)
         frappe.clear_cache(user=name)
         changed.append(name)
+    if operation == "revoke":
+        remove_unused_profile(role.name)
     action = "批量授权" if operation == "grant" else "批量撤权"
     record = profile.name if profile else config.name if config else None
     event = frappe.get_doc(dict(doctype=admin.EVENT, record=record, module_code="02", kind=KIND, action=action,
