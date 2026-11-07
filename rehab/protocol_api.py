@@ -143,7 +143,9 @@ def result(doc):
     from rehab.project_availability import unavailable
     content = json.loads(doc.content_json)
     dispatch_enabled = any(content['assessment_dispatch' if r['kind'] == 'Assessment' else 'treatment_dispatch'] for r in content['items'])
-    return dict(protocol={key: doc.get(key) for key in FIELDS}, content=content,
+    from rehab.treatment_workstation_api import staff_name
+    people={user:staff_name(user) for user in {doc.created_by,doc.last_edited_by,doc.reviewer,doc.reviewed_by} if user}
+    return dict(protocol={key: doc.get(key) for key in FIELDS}, content=content,people=people,
                 can_edit=doc.status == 'Draft' and can_write(doc),
                 can_copy=can_write() and (doc.status not in ('Draft', 'In Review', 'Deleted') or can_write(doc)),
                 can_review=doc.status == 'In Review' and reviewer() and doc.reviewer == frappe.session.user and
@@ -180,7 +182,7 @@ def get_options(company=None):
 
 
 @frappe.whitelist()
-def get_catalog(kind=None, company=None, category=None, impairment=None, status=None, search='', page=1):
+def get_catalog(kind=None, company=None, category=None, impairment=None, status=None, search='', page=1,include_deleted=True):
     access(); page = checked(int, page)
     if not 1 <= page <= 10000:
         frappe.throw('页码无效。')
@@ -190,10 +192,13 @@ def get_catalog(kind=None, company=None, category=None, impairment=None, status=
             filters[key] = checked(text, value, '检索条件', 140)
     if kind and kind not in KINDS or status and status not in STATES:
         frappe.throw('检索用途或状态无效。')
+    if not status and not checked(confirmation,include_deleted,'包括已删除版本'):
+        filters['status']=['!=','Deleted']
     if search:
         filters['title'] = ['like', '%' + checked(text, search, '方案检索', 100) + '%']
     rows = frappe.get_list(PROTOCOL, filters=filters, fields=list(FIELDS), order_by='modified desc,name desc', limit_start=(page-1)*20, limit_page_length=21)
-    return dict(protocols=rows[:20], page=page, has_more=len(rows)>20, can_create=can_write())
+    count=frappe.get_list(PROTOCOL,filters=filters,fields=['count(name) as total'])[0].total
+    return dict(protocols=rows[:20],total=count,page=page,has_more=len(rows)>20,can_create=can_write())
 
 
 @frappe.whitelist()
@@ -206,9 +211,11 @@ def get_history(name, page=1):
     doc = read(PROTOCOL, name); page = checked(int, page)
     if not 1 <= page <= 10000:
         frappe.throw('页码无效。')
-    rows = frappe.get_list(EVENT, filters={'protocol': doc.name}, fields=['actor', 'action', 'event_time', 'reason'],
+    rows = frappe.get_list(EVENT, filters={'protocol': doc.name}, fields=['name','actor', 'action', 'event_time', 'reason'],
                            order_by='creation desc,name desc', limit_start=(page-1)*50, limit_page_length=51)
-    return dict(events=rows[:50], page=page, has_more=len(rows)>50)
+    from rehab.treatment_workstation_api import staff_name
+    total=frappe.get_list(EVENT,filters={'protocol':doc.name},fields=['count(name) as total'])[0].total
+    return dict(events=[dict(row,actor_name=staff_name(row.actor)) for row in rows[:50]],total=total,page=page,has_more=len(rows)>50)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -325,6 +332,45 @@ def source_result(name, patient=None, company=None, lock=False):
     if digest(snapshot) != value['template_digest'] or total != value['total_score']:
         frappe.throw('来源评估摘要或计分不一致。')
     return {key: (str(value[key]) if key == 'submitted_at' else value[key]) for key in required if key not in ('responses',)}
+
+
+@frappe.whitelist(methods=['GET'])
+def recommendation_sources(company='',search='',page=1):
+    """Only native, currently usable completed assessments enter the picker."""
+    access();require_fields('Rehab Assessment Task',SOURCE_FIELDS)
+    from rehab.patient_center_api import patient_doc,literal
+    if isinstance(page,bool):frappe.throw('页码无效。')
+    page=checked(int,page)
+    if not 1<=page<=10000:frappe.throw('页码无效。')
+    company=checked(text,company,'机构',140,True)
+    search=checked(text,search,'评估检索词',100,True)
+    if company and not _visible_link('Company',company):deny()
+    filters=dict(status='Completed',docstatus=1,**(dict(company=company) if company else {}))
+    terms=None
+    if search:
+        require_fields('Patient',{'patient_name'})
+        patients=frappe.get_list('Patient',fields=['name'],or_filters=[['name','like',literal(search)],['patient_name','like',literal(search)]],limit_page_length=1001)
+        if len(patients)>1000:frappe.throw('患者检索结果过多，请缩小姓名或编号范围。')
+        terms=[['name','like',literal(search)],['patient','in',[p.name for p in patients] or ['__no_visible_patient__']]]
+    candidates=frappe.get_list('Rehab Assessment Task',filters=filters,or_filters=terms,fields=['name'],
+        order_by='submitted_at desc,name desc',limit_page_length=1001)
+    if len(candidates)>1000:frappe.throw('已归档评估超过完整核验范围，请选择机构或输入患者/评估编号。')
+    rows=[];unavailable=0
+    for row in candidates:
+        messages=list(getattr(frappe.local,'message_log',None) or [])
+        try:
+            source=source_result(row.name)
+            person=patient_doc(source['patient'])
+        except frappe.PermissionError:
+            frappe.local.message_log=messages
+            continue
+        except frappe.ValidationError:
+            frappe.local.message_log=messages
+            unavailable+=1
+            continue
+        rows.append(dict(source,patient_name=person.patient_name))
+    start=(page-1)*20
+    return dict(rows=rows[start:start+20],total=len(rows),page=page,has_more=len(rows)>start+20,unavailable=unavailable)
 
 
 @frappe.whitelist()

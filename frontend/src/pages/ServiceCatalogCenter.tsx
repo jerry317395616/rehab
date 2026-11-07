@@ -13,6 +13,7 @@ import {
 import { history, useLocation, useModel } from '@umijs/max';
 import { Alert, App, Button, Drawer, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
+import { ProtocolCatalog } from '../catalog/Protocols';
 import { navigation, navigationHref } from '../components/navigation';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
@@ -76,6 +77,7 @@ function Workspace() {
   const [form] = Form.useForm();
   const home = definition?.record === 'plan';
   const education = definition?.record === 'article';
+  const protocol = definition?.record === 'protocol';
   const availableStates = home
     ? ['Draft', 'Active', 'Closed']
     : ['Draft', 'In Review', 'Published', 'Superseded', 'Withdrawn', education ? 'Discarded' : 'Deleted'];
@@ -180,6 +182,8 @@ function Workspace() {
       >
         {!allowed ? (
           <Result status="403" title="当前岗位无此菜单权限" />
+        ) : protocol ? (
+          <ProtocolCatalog />
         ) : (
           <>
             <Alert
