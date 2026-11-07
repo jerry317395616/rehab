@@ -33,11 +33,11 @@ export function InsuranceRows({form,company,field,entries=[],locked,onDirty}:{fo
       return !code&&previous&&previous!==row.kind?{...row,params:{},ahead:undefined}:row;
     }));onDirty();
   };
-  const open=(row:Row)=>{modalForm.resetFields();modalForm.setFieldsValue(code?row:{...row.params,ahead_enabled:!!row.ahead,ahead_remaining:row.ahead?.remaining});setSelected(row);};
+  const open=(row:Row)=>{modalForm.resetFields();modalForm.setFieldsValue(code?row:{include_planned:false,...row.params,ahead_enabled:!!row.ahead,ahead_remaining:row.ahead?.remaining});setSelected(row);};
   const columns:ProColumns<Row>[]=[
     {title:'标识',dataIndex:'key',width:140,formItemProps:{rules:[...required,{pattern:/^[a-z][a-z0-9_]{0,63}$/,message:'使用小写字母、数字及下划线'}]}},
     ...(code?[
-      {title:'治疗项目',dataIndex:'therapy_type',editable:false,ellipsis:true},
+      {title:'治疗项目',dataIndex:'therapy_type',editable:false as const,ellipsis:true},
       {title:'医保单位',dataIndex:'unit',width:95,formItemProps:{rules:required}},
       {title:'计量依据',dataIndex:'unit_basis',valueType:'select' as const,valueEnum:enumOf([{value:'Session',label:'治疗次数'},{value:'Minute',label:'实际分钟'},{value:'InvoiceQuantity',label:'原始收费数量'}]),width:140,formItemProps:{rules:required}},
       {title:'单位换算量',dataIndex:'units_per_basis',width:120,formItemProps:{rules:decimal}},
@@ -47,7 +47,7 @@ export function InsuranceRows({form,company,field,entries=[],locked,onDirty}:{fo
       {title:'启用',dataIndex:'enabled',valueType:'switch' as const,width:75},
       {title:'级别',dataIndex:'severity',valueType:'select' as const,valueEnum:{Warn:{text:'提醒'},Block:{text:'阻断'}},width:90,formItemProps:{rules:required}},
     ]),
-    {title:code?'来源资料':'范围与参数',valueType:'option',width:135,render:(_,row)=><Button type="link" disabled={locked} onClick={()=>open(row)}>{code?'选择原生来源':'条件设置'}</Button>},
+    {title:code?'来源资料':'范围与参数',dataIndex:'_source_picker',editable:false,width:135,render:(_,row)=><Button type="link" disabled={locked} onClick={()=>open(row)}>{code?'选择原生来源':'条件设置'}</Button>},
     {title:'操作',valueType:'option',width:75},
   ];
   const canAhead=selected&&['max_units','max_amount','max_days','order_total'].includes(selected.kind);
@@ -63,7 +63,7 @@ export function InsuranceRows({form,company,field,entries=[],locked,onDirty}:{fo
       modalProps={{destroyOnHidden:true,maskClosable:false}} onOpenChange={value=>{if(!value)setSelected(undefined);}}
       submitter={{searchConfig:{submitText:'应用到当前草稿'},submitButtonProps:{disabled:locked}}}
       onValuesChange={changed=>{if('therapy_type'in changed)modalForm.setFieldValue('item_code',undefined);if('code_system'in changed)modalForm.setFieldValue('code_value',undefined);}}
-      onFinish={values=>{
+      onFinish={async values=>{
         let next:Row;
         if(code)next={...selected,...values};
         else{
@@ -109,7 +109,7 @@ export function InsuranceRows({form,company,field,entries=[],locked,onDirty}:{fo
           </>}</ProFormDependency>
           <ProFormSelect name="time_basis" label="时间来源" rules={required} options={[{value:'Service',label:'服务时间'},{value:'Posting',label:'原始过账日期'}]}/>
         </>}
-        {['max_units','max_amount','max_days','min_gap','combination'].includes(selected.kind)&&<ProFormSelect name="include_planned" label="是否计入未执行安排" rules={required} options={[{value:true,label:'包含已计划安排'},{value:false,label:'仅实际发生'}]}/>}
+        {['max_units','max_amount','max_days','min_gap','combination'].includes(selected.kind)&&<ProFormSwitch name="include_planned" label="计入未执行的计划安排"/>}
         {['max_units','max_amount'].includes(selected.kind)&&<ProFormSelect name="financial_basis" label="财务数量口径" rules={required} options={[{value:'NotApplicable',label:'不涉及财务'},{value:'GrossDebits',label:'原始正向发生额'},{value:'NetCharges',label:'扣除有效冲正的净额'}]}/>}
         {selected.kind==='max_amount'&&<>
           <ProFormSelect name="currency" label="币种" rules={required} params={{company}} request={async({keyWords})=>sourceChoices(company,'Currency',keyWords)}/>
