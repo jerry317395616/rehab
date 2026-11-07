@@ -968,6 +968,55 @@ class Seed:
             if index%10==9:self.commit(f"education-{index+1}")
         self.commit("education")
 
+    def knowledge_media_samples(self):
+        """Real private image/video bytes through native upload, never clinical claims."""
+        from io import BytesIO
+        from tempfile import TemporaryDirectory
+        import subprocess
+        from PIL import Image,ImageDraw
+        from werkzeug.test import EnvironBuilder
+        from rehab import knowledge_api as K
+        for audience,prefix in (("Professional","library"),("Education","education")):
+            for index in range(60):
+                article_key=f"library-{index}-knowledge" if audience=="Professional" else f"education-{index}"
+                name=self.name(article_key)
+                if not name:raise RuntimeError("请先准备专业知识及宣教文字草稿")
+                doc=K.get_article(name)
+                keys=[f"knowledge-media-{prefix}-{index}-{kind}" for kind in ("image","video")]
+                if doc["article"]["status"]!="Draft":
+                    if all(self.name(key) for key in keys):continue
+                    raise RuntimeError("演示素材仅允许补入清单内的未发布教学草稿")
+                with TemporaryDirectory(prefix="rehab-teaching-media-") as directory:
+                    root=Path(directory); image=root/"fixture.png"; video=root/"fixture.mp4"
+                    picture=Image.new("RGB",(640,360),"white");pen=ImageDraw.Draw(picture)
+                    for line,text in enumerate(("DEMO - SOFTWARE TEST ONLY",f"{audience} sample {index+1:02}","Fictional workflow. No patient information.","Not a clinical training instruction.")):
+                        pen.text((32,48+line*55),text,fill="black",font_size=22)
+                    picture.save(image,format="PNG")
+                    for kind,key,path in (("image",keys[0],image),("video",keys[1],video)):
+                        if self.name(key):continue
+                        if kind=="video":
+                            subprocess.run(["/usr/bin/ffmpeg","-nostdin","-loglevel","error","-loop","1","-i",str(image),"-t","1.2",
+                                "-r","12","-an","-c:v","libx264","-pix_fmt","yuv420p","-movflags","+faststart",str(video)],check=True,timeout=30)
+                        filename=f"DEMO-{audience}-{index+1:02}-software-test.{path.suffix.lstrip('.')}"
+                        builder=EnvironBuilder(method="POST",data={"file":(BytesIO(path.read_bytes()),filename)})
+                        previous=getattr(frappe.local,"request",None)
+                        request=builder.get_request();frappe.local.request=request
+                        try:
+                            current=K.get_article(name)["article"]
+                            uploaded=K.upload_media(name,str(current["modified"]),"Original",NOTE+" 原创软件测试色板与短视频，不用于诊疗指导。","No","",stable(key))
+                        finally:
+                            frappe.local.request=previous;request.close();builder.close()
+                        self.remember(key,"Rehab Knowledge Media",uploaded["media"]["name"])
+                        self.commit(f"knowledge-media-{prefix}-{index+1}-{kind}")
+                current=K.get_article(name);content=current["content"]
+                blocks=[row for row in content["blocks"] if row["key"] not in ("demo_image","demo_video")]
+                blocks.extend(dict(key="demo_"+kind,kind="Media",media=self.name(key),caption=f"【演示】{audience} {index+1:02} 的原创软件素材{kind}，不包含真实患者资料，不提供临床训练指导。") for kind,key in zip(("image","video"),keys))
+                if content["blocks"]!=blocks:
+                    content["blocks"]=blocks
+                    K.update_article(name,str(current["article"]["modified"]),content)
+                self.commit(f"knowledge-media-{prefix}-{index+1}")
+        self.commit("knowledge_media_samples")
+
     def patient_services(self):
         from rehab import patient_home_api as home,assistant_api as assistant
         for index in range(60):
@@ -1052,7 +1101,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","knowledge_media_samples","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

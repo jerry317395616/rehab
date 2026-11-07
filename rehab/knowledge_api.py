@@ -164,7 +164,8 @@ def article_result(doc):
         medias.append({**{key:media.get(key) for key in MEDIA_FIELDS},'url':ENDPOINT+media.name})
     history=event_rows(doc)
     history_more=len(history)>50;history=list(reversed(history[:50]))
-    return {'article':{key:doc.get(key) for key in FIELDS},'content':content,'media':medias,'history':history,'history_has_earlier':history_more,
+    people=sources.authorized_user_names([doc.created_by,doc.last_edited_by,doc.draft_editor,doc.reviewer,doc.reviewed_by,*[row.get('actor') for row in history]])
+    return {'article':{key:doc.get(key) for key in FIELDS},'content':content,'media':medias,'history':history,'history_has_earlier':history_more,'people':people,
         'can_edit':doc.status=='Draft' and can_write(doc),'can_assign_editor':can_assign_editor(doc),'can_copy':can_write() and (doc.status in ('Published','Superseded','Withdrawn') or can_write(doc)),
         'can_review':doc.status=='In Review' and doc.reviewer==frappe.session.user and reviewer() and frappe.session.user not in (doc.created_by,doc.last_edited_by,doc.draft_editor),
         'can_withdraw':doc.status=='Published' and (is_manager() or doc.created_by==frappe.session.user or doc.reviewed_by==frappe.session.user),
@@ -193,12 +194,13 @@ def search_filters(audience=None,category=None,impairment=None,status=None,compa
 
 @frappe.whitelist()
 @read_view
-def get_catalog(search='',audience=None,category=None,impairment=None,status='Published',company=None,page=1,only_my_reviews=False):
+def get_catalog(search='',audience=None,category=None,impairment=None,status='Published',company=None,page=1,only_my_reviews=False,include_discarded=True):
     access();page=page_number(page);filters,or_filters=search_filters(audience,category,impairment,status,company,search)
     if checked(confirmation,only_my_reviews,'仅查看本人待审核'):
         if status not in (None,'','In Review'):frappe.throw('本人待审核筛选仅适用于待临床审核状态。')
         filters.update(status='In Review',reviewer=frappe.session.user)
     if company and not _visible_link('Company',company):deny()
+    if 'status' not in filters and not checked(confirmation,include_discarded,'包括已删除草稿'):filters['status']=['!=','Discarded']
     try:docs=sources.visible(ARTICLE,FIELDS,filters,or_filters)
     except OverflowError as e:frappe.throw(str(e))
     can_create=can_write();manager=is_manager();start=(page-1)*20
@@ -209,7 +211,23 @@ def get_catalog(search='',audience=None,category=None,impairment=None,status='Pu
         counters={kind:sum(d.audience==kind and sources.published(d) for d in candidates) for kind in counters};counts_available=True
     except frappe.PermissionError:counts_reason='当前原生字段或来源权限不足，无法核定有效发布数量；未知数量不显示为零。'
     except OverflowError as e:counts_reason=str(e)
-    return {'articles':rows,'page':page,'has_more':len(docs)>start+20,'valid_published_counts':counters,'counts_available':counts_available,'counts_reason':counts_reason,'can_create':can_create}
+    return {'articles':rows,'total':len(docs),'page':page,'has_more':len(docs)>start+20,'valid_published_counts':counters,'counts_available':counts_available,'counts_reason':counts_reason,'can_create':can_create}
+
+
+@frappe.whitelist()
+@read_view
+def catalog_options(audience,company=None):
+    access()
+    if audience not in ('Professional','Education'):frappe.throw('知识用途无效。')
+    if company and not _visible_link('Company',company):deny()
+    companies=frappe.get_list('Company',fields=['name'],order_by='name',limit_page_length=1001)
+    if len(companies)>1000:frappe.throw('机构目录超过在线范围，请由管理员核对组织目录。')
+    try:
+        rows=sources.visible(ARTICLE,{'company','category','impairment','status'},{'audience':audience,**({'company':company} if company else {})})
+    except OverflowError as error:frappe.throw(str(error))
+    return dict(companies=[row for row in companies if _visible_link('Company',row.name)],can_create=can_write(),
+        categories=sorted({row.category for row in rows if row.category}),impairments=sorted({row.impairment for row in rows if row.impairment}),
+        max_file_bytes=maximum(),server_date=today())
 
 
 def page_number(value):
@@ -240,7 +258,9 @@ def get_materials(name):
 @read_view
 def get_history(name,page=1):
     doc=read(ARTICLE,name);page=page_number(page);rows=event_rows(doc,page)
-    return {'events':rows[:50],'page':page,'has_more':len(rows)>50}
+    total=frappe.get_list(EVENT,filters={'article':doc.name},fields=[{'COUNT':'name','as':'total'}])[0].total
+    people=sources.authorized_user_names([row.get('actor') for row in rows[:50]])
+    return {'events':rows[:50],'total':total,'people':people,'page':page,'has_more':len(rows)>50}
 
 
 def event_rows(doc,page=1):

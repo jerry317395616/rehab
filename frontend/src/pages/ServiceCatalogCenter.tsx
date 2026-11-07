@@ -14,6 +14,7 @@ import { history, useLocation, useModel } from '@umijs/max';
 import { Alert, App, Button, Drawer, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
 import { ProtocolCatalog } from '../catalog/Protocols';
+import { KnowledgeCatalog } from '../catalog/Knowledge';
 import { navigation, navigationHref } from '../components/navigation';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
@@ -61,6 +62,14 @@ const definitions: Record<string, Row> = {
     detail: 'get_protocol',
     record: 'protocol',
   },
+  '/rehab/11/03': {
+    title: '专业知识库',
+    group: '知识与模板',
+    permission: '/desk/rehab-knowledge',
+    page: 'rehab-knowledge',
+    record: 'article',
+    audience: 'Professional',
+  },
 };
 
 function Workspace() {
@@ -97,7 +106,7 @@ function Workspace() {
     );
   const allowed =
     Boolean(definition.permission) &&
-    boot.capabilities.desk_pages?.includes('rehab-menu-guide') &&
+    boot.capabilities.desk_pages?.includes(definition.page || 'rehab-menu-guide') &&
     (!boot.capabilities.visible_desk_paths ||
       boot.capabilities.visible_desk_paths.includes(definition.permission));
   const record = detail?.[definition?.record];
@@ -184,6 +193,8 @@ function Workspace() {
           <Result status="403" title="当前岗位无此菜单权限" />
         ) : protocol ? (
           <ProtocolCatalog />
+        ) : education ? (
+          <KnowledgeCatalog key={pathname} audience={definition.audience || 'Education'} />
         ) : (
           <>
             <Alert
