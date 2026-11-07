@@ -737,6 +737,43 @@ class Seed:
             if index%5==4:self.commit(f"specialty-tasks-{index+1}")
         self.commit("specialty_tasks")
 
+    def cancellation_history(self):
+        from rehab import workflow,scheduling_api,schedule_change_api,patient_episode_api
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        for index in range(60):
+            key=f"cancellation-history-{index}";patient_key=f"patient-{index}"
+            actor=self.name(f"teaching-actor-{index}");episode=self.name(patient_key+"-episode")
+            original=frappe.get_doc("Rehab Order",self.name(patient_key+"-order"))
+            if not self.name(key+"-order"):
+                fields=("patient","company","clinical_department","therapy_type","care_setting","patient_encounter","inpatient_record","prescription_json")
+                order=frappe.get_doc(dict(doctype="Rehab Order",**{field:original.get(field) for field in fields},clinical_reviewer=reviewer,
+                    start_date=nowdate(),end_date=frappe.utils.add_days(nowdate(),30),sessions_planned=1,frequency="【演示】取消预约操作测试",
+                    clinical_notes=NOTE+" 此记录用于预约取消及历史追溯，不表示发生治疗。" )).insert()
+                workflow.submit_order(order.name)
+                with acting(reviewer):workflow.review_order(order.name,"accept",NOTE)
+                self.remember(key+"-order","Rehab Order",order.name)
+            order=self.name(key+"-order")
+            patient_episode_api.add_source(episode,"orders",order,stable(key+"-link-order"),NOTE,True)
+            last=frappe.get_doc("Rehab Treatment Task",self.name(f"specialty-VR-{index}-task"))
+            start=max(now_datetime().replace(second=0,microsecond=0)+timedelta(minutes=60),frappe.utils.get_datetime(last.ends_at)+timedelta(minutes=5))
+            self.insert(key+"-shift","Rehab Staff Shift",therapist=actor,company=COMPANY,department=DEPARTMENT,therapy_type=original.therapy_type,
+                starts_at=start-timedelta(minutes=30),ends_at=start+timedelta(minutes=50),credential_reference=NOTE,enabled=1)
+            if not self.name(key+"-task"):
+                result=scheduling_api.schedule(order,actor,str(start),str(start+timedelta(minutes=20)),self.name(f"specialty-room-{index}"),
+                    notes=NOTE,risk_acknowledged=1,request_id=stable(key+"-task"))
+                self.remember(key+"-task","Rehab Treatment Task",result["task"]["name"])
+            task=frappe.get_doc("Rehab Treatment Task",self.name(key+"-task"))
+            if task.status=="Scheduled":
+                data=dict(action="Cancel",name=task.name,expected_modified=str(task.modified),episode=episode,next_step="NoFurther")
+                preview=schedule_change_api.preview(**data)
+                schedule_change_api.confirm(**data,preview_token=preview["preview_token"],
+                    reason=NOTE+" 本次取消为软件教学预约的真实操作记录，未发生实际治疗，也不生成费用。",
+                    request_id=stable(key+"-cancel"),notice_text="【演示】本次教学预约已取消；不改变其他预约和疗程。",acknowledged=1,targets_confirmed=1)
+            task.reload()
+            assert task.status=="Cancelled" and not frappe.db.exists("Rehab Treatment Execution",dict(treatment_task=task.name))
+            if index%10==9:self.commit(f"cancellation-history-{index+1}")
+        self.commit("cancellation_history")
+
     def libraries(self):
         from rehab import assessment_profile_api as profiles,protocol_api,knowledge_api
         from rehab.protocol_rules import empty_defaults
@@ -869,7 +906,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","teaching_actors","specialty_tasks"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","teaching_actors","specialty_tasks","cancellation_history"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")
