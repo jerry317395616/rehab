@@ -60,8 +60,8 @@ export default function Insurance({ company, refresh }: { company: string; refre
   const location = useLocation();
   const linked = new URLSearchParams(location.search).get('record');
   const table = useRef<ActionType>(undefined);
-  const optionsValue = useRef<Row>();
-  const optionsRequest = useRef<Promise<Row>>();
+  const optionsValue = useRef<Row | undefined>(undefined);
+  const optionsRequest = useRef<Promise<Row> | undefined>(undefined);
   const [tab, setTab] = useState('rules');
   const [meta, setMeta] = useState<Row>({});
   const [detail, setDetail] = useState<Row>();
