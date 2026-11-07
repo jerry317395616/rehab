@@ -17,7 +17,7 @@ import {
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Collapse, Drawer, Form, Space, Tabs, Tag } from 'antd';
+import { Alert, App, Button, Collapse, Drawer, Form, Select, Space, Tabs, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newRequestID } from '../services/api';
 import type { Row } from '../services/types';
@@ -1112,6 +1112,7 @@ export function ProtocolCatalog() {
       )}
       {matching && (
         <ModalForm
+          name="protocol_match"
           form={matchForm}
           open
           title="按已归档评估匹配治疗方案"
@@ -1151,30 +1152,22 @@ export function ProtocolCatalog() {
             return false;
           }}
         >
-          <ProFormSelect
-            name="company"
-            label="评估所属机构"
-            options={optionRows(options.companies)}
-            rules={required}
-          />
-          <ProFormSelect
-            name="source_assessment"
-            label="已归档评估"
-            disabled={!sourceCompany}
-            showSearch
-            rules={required}
+          <Form.Item name="company" label="评估所属机构" rules={required}>
+            <Select options={optionRows(options.companies)} showSearch optionFilterProp="label"/>
+          </Form.Item>
+          <Form.Item name="source_assessment" label="已归档评估" rules={required}>
+          <Select disabled={!sourceCompany} showSearch
             options={sources.map((row) => ({
               value: row.name,
               label: `${row.patient_name} · ${row.assessment_template} · ${row.total_score}分 · ${row.name}`,
             }))}
-            fieldProps={{
-              loading: sourceLoading,
-              filterOption: false,
-              onSearch: (search) => {
+              loading={sourceLoading}
+              filterOption={false}
+              onSearch={(search) => {
                 const company = matchForm.getFieldValue('company');
                 if (company) void reloadSources(company, search);
-              },
-              onPopupScroll: (event) => {
+              }}
+              onPopupScroll={(event) => {
                 const node = event.currentTarget;
                 const state = sourcePage.current;
                 if (
@@ -1183,10 +1176,10 @@ export function ProtocolCatalog() {
                   !state.loading
                 )
                   void reloadSources(state.company, state.search, state.page + 1);
-              },
-            }}
+              }}
             placeholder="可检索患者姓名、患者编号或评估编号"
           />
+          </Form.Item>
           <ProFormGroup>
             <ProFormText name="category" label="方案类型" rules={required} />
             <ProFormText name="impairment" label="本次功能障碍" rules={required} />
