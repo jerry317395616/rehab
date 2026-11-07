@@ -4,7 +4,7 @@ import { Button, Empty, Select, Space, Tabs, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Billing } from './Billing';
 import { Catalog } from './Catalog';
-import { Insurance } from './Insurance';
+import Insurance from './Insurance';
 import { Readiness } from './Readiness';
 import { Reconciliation } from './Reconciliation';
 import { C, Connection, Loading, useBilling, useRemote } from './shared';
