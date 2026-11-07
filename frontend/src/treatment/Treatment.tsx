@@ -21,12 +21,22 @@ import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { clearEncrypted, readEncrypted, saveEncrypted } from '../clinical/offline';
 import { Button, ClinicalDate, PaginationBar, required, StaffPicker } from '../clinical/shared';
+import { MedicalTemplateInput, medicalTemplateForSave } from '../components/MedicalTemplateInput';
 import { ClinicalDrawer, CompactTable, Loading, text, useClinical, useRemote } from '../patient/shared';
 import type { Bootstrap, Row } from '../services/types';
 import { type Context, Feedback, IdentityStrip, preview, rowsOf, StateTag, T } from './workbenchA';
 import './schedule.css';
 
-const draftFields = ['time_mode', 'actual_end', 'entry_reason', 'amount', 'unit', 'result', 'reaction'];
+const draftFields = [
+  'time_mode',
+  'actual_end',
+  'entry_reason',
+  'amount',
+  'unit',
+  'result',
+  'reaction',
+  'medical_template',
+];
 export function Treatment(ctx: Context) {
   const c = useClinical();
   const location = useLocation();
@@ -127,6 +137,7 @@ export function Treatment(ctx: Context) {
     if (mode === 'finish')
       form.setFieldsValue({
         ...runInfo.draft?.content,
+        medical_template_applied: runInfo.draft?.content?.medical_template,
         time_mode: runInfo.draft?.content?.time_mode || 'Now',
       });
   };
@@ -154,6 +165,7 @@ export function Treatment(ctx: Context) {
   const saveDraft = async () => {
     const raw = form.getFieldsValue(true);
     const content = Object.fromEntries(draftFields.map((key) => [key, String(raw[key] ?? '')]));
+    content.medical_template = medicalTemplateForSave(form, 'result') || '';
     content.time_mode = content.time_mode || 'Now';
     await perform('execution_draft_save', {
       name: task.name,
@@ -212,6 +224,7 @@ export function Treatment(ctx: Context) {
         actual_end: v.time_mode === 'Recorded' ? v.actual_end : '',
         entry_reason: v.time_mode === 'Recorded' ? v.entry_reason : '',
         draft_revision: runInfo.draft?.name || '',
+        medical_template: medicalTemplateForSave(form, 'result'),
       });
     if (pane === 'supplement')
       result = await perform('execution_supplement', { ...payload(), ...v, amount: String(v.amount) });
@@ -269,7 +282,15 @@ export function Treatment(ctx: Context) {
           ? server
           : local;
     }
-    form.setFieldsValue(merged);
+    const paired = [localDraft.content, remote].some(
+      (source) =>
+        String(source?.medical_template || '') === merged.medical_template &&
+        String(source?.result || '') === merged.result,
+    );
+    form.setFieldsValue({
+      ...merged,
+      medical_template_applied: paired ? merged.medical_template : undefined,
+    });
     c.setDirty(true);
     setLocalDraft(undefined);
     message.info('已填入核对后的草稿，请再次核对并提交。');
@@ -443,6 +464,12 @@ export function Treatment(ctx: Context) {
                     }))}
                   />
                   {run?.reaction && <Typography.Paragraph>患者反应：{run.reaction}</Typography.Paragraph>}
+                  {run?.medical_template_snapshot && (
+                    <Alert
+                      type="info"
+                      title={`生成模板 ${run.medical_template_snapshot.title} V${run.medical_template_snapshot.revision}`}
+                    />
+                  )}
                 </Card>
                 <Card title="当次风险、核验与临床条件">
                   <Alert
@@ -826,6 +853,23 @@ export function Treatment(ctx: Context) {
                   }))}
                 />
               </Form.Item>
+              {pane === 'finish' && (
+                <MedicalTemplateInput
+                  form={form}
+                  task={task?.name}
+                  context={{
+                    patient: task?.patient || '',
+                    encounter: run?.encounter_key || '',
+                    episode: effectiveEpisode,
+                  }}
+                  kind="Treatment"
+                  field="result"
+                  frozen={runInfo.draft?.medical_template_snapshot}
+                  canChoose={run?.status === 'Running'}
+                  disabled={!online || c.writing || !!c.pending}
+                  changed={() => c.setDirty(true)}
+                />
+              )}
               <Form.Item name="result" label="完成情况与实际内容" rules={required}>
                 <Input.TextArea rows={3} />
               </Form.Item>

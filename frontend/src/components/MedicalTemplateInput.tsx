@@ -4,11 +4,12 @@ import { useRemote } from '../patient/shared';
 import { api } from '../services/api';
 import type { Row } from '../services/types';
 
-export type MedicalTemplateKind = 'Communication' | 'Plan' | 'Consent';
+export type MedicalTemplateKind = 'Communication' | 'Plan' | 'Consent' | 'Treatment';
 export const medicalTemplateKinds: Record<MedicalTemplateKind, string> = {
   Communication: '医患沟通',
   Plan: '诊疗计划',
   Consent: '知情告知',
+  Treatment: '治疗记录',
 };
 
 export function medicalTemplateForSave(form: FormInstance, field: string) {
@@ -21,6 +22,7 @@ export function medicalTemplateForSave(form: FormInstance, field: string) {
 export function MedicalTemplateInput({
   form,
   context,
+  task,
   kind,
   field,
   frozen,
@@ -30,6 +32,7 @@ export function MedicalTemplateInput({
 }: {
   form: FormInstance;
   context: { patient: string; encounter: string; episode: string };
+  task?: string;
   kind: MedicalTemplateKind;
   field: string;
   frozen?: Row;
@@ -39,8 +42,10 @@ export function MedicalTemplateInput({
 }) {
   const { message } = App.useApp();
   const { patient, encounter, episode } = context;
-  const ready = canChoose && !!patient && !!encounter && encounter !== 'current' && !!episode;
-  const key = JSON.stringify([patient, encounter, episode, kind, ready]);
+  const ready =
+    canChoose &&
+    (kind === 'Treatment' ? !!task : !!patient && !!encounter && encounter !== 'current' && !!episode);
+  const key = JSON.stringify([patient, encounter, episode, kind, task, ready]);
   const selected = Form.useWatch('medical_template', form);
   const active = useRef({ key, sequence: 0 });
   const [applying, setApplying] = useState(false);
@@ -51,13 +56,13 @@ export function MedicalTemplateInput({
       active.current.sequence++;
     };
   }, [key]);
-  const args = { patient, encounter, episode, kind };
+  const service =
+    kind === 'Treatment' ? 'medical_templates.treatment_options' : 'medical_templates.document_options';
+  const args = kind === 'Treatment' ? { name: task } : { patient, encounter, episode, kind };
   const choices = useRemote(
     async () => ({
       key,
-      rows: ready
-        ? await api<{ value: string; label: string }[]>('medical_templates.document_options', args)
-        : [],
+      rows: ready ? await api<{ value: string; label: string }[]>(service, args) : [],
     }),
     [key],
   );
@@ -67,7 +72,7 @@ export function MedicalTemplateInput({
     const request = ++active.current.sequence;
     setApplying(true);
     try {
-      const result = await api<{ rendered: string }>('medical_templates.document_options', {
+      const result = await api<{ rendered: string }>(service, {
         ...args,
         template,
       });

@@ -186,7 +186,9 @@ export function Records(ctx: Props) {
                                     {
                                       key: 'tcm',
                                       label: '中医分类',
-                                      children: <Tag color="processing">{current.record_tcm.category_name}</Tag>,
+                                      children: (
+                                        <Tag color="processing">{current.record_tcm.category_name}</Tag>
+                                      ),
                                     },
                                   ]
                                 : []),
@@ -197,6 +199,15 @@ export function Records(ctx: Props) {
                               },
                               { key: 'start', label: '实际开始', children: stamp(execution?.actual_start) },
                               { key: 'end', label: '实际结束', children: stamp(execution?.actual_end) },
+                              ...(execution?.medical_template_snapshot
+                                ? [
+                                    {
+                                      key: 'template',
+                                      label: '病历模板',
+                                      children: `${execution.medical_template_snapshot.title} V${execution.medical_template_snapshot.revision}`,
+                                    },
+                                  ]
+                                : []),
                               {
                                 key: 'amount',
                                 label: '实际量',
@@ -242,7 +253,10 @@ export function Records(ctx: Props) {
                             }}
                             columns={[
                               { title: '文书编号', dataIndex: 'name' },
-                              { title: '中医分类', render: (_: unknown, r: Row) => r.tcm?.category_name || '—' },
+                              {
+                                title: '中医分类',
+                                render: (_: unknown, r: Row) => r.tcm?.category_name || '—',
+                              },
                               { title: '版本', dataIndex: 'revision' },
                               { title: '状态', dataIndex: 'status', render: (v: any) => <State value={v} /> },
                             ]}
