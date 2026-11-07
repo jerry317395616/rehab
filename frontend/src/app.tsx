@@ -10,9 +10,14 @@ dayjs.locale('zh-cn');
 
 export async function getInitialState(): Promise<Bootstrap | undefined> {
   if (
-    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/waiting-display', '/rehab/my-visit', '/rehab/my-education'].includes(
-      window.location.pathname.replace(/\/$/, ''),
-    )
+    [
+      '/rehab/document-sign',
+      '/rehab/vr-prepare',
+      '/rehab/checkin-terminal',
+      '/rehab/waiting-display',
+      '/rehab/my-visit',
+      '/rehab/my-education',
+    ].includes(window.location.pathname.replace(/\/$/, ''))
   )
     return undefined;
   return api<Bootstrap>('workbench_v15_api.bootstrap');

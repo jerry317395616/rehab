@@ -13,8 +13,8 @@ import {
 import { history, useLocation, useModel } from '@umijs/max';
 import { Alert, App, Button, Drawer, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
-import { KnowledgeCatalog } from '../catalog/Knowledge';
 import { EducationWorkspace } from '../catalog/Education';
+import { KnowledgeCatalog } from '../catalog/Knowledge';
 import { ProtocolCatalog } from '../catalog/Protocols';
 import { navigation, navigationHref } from '../components/navigation';
 import { api } from '../services/api';
@@ -195,7 +195,11 @@ function Workspace() {
         ) : protocol ? (
           <ProtocolCatalog />
         ) : education ? (
-          definition.audience === 'Professional' ? <KnowledgeCatalog key={pathname} audience="Professional" /> : <EducationWorkspace />
+          definition.audience === 'Professional' ? (
+            <KnowledgeCatalog key={pathname} audience="Professional" />
+          ) : (
+            <EducationWorkspace />
+          )
         ) : (
           <>
             <Alert

@@ -17,9 +17,14 @@ function csrf() {
 async function recheckSession(status: number, method: string, requestPage: string) {
   if (method.endsWith('bootstrap') || ![400, 403].includes(status)) return;
   if (
-    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/my-visit', '/rehab/my-education', '/rehab/waiting-display'].includes(
-      window.location.pathname.replace(/\/$/, ''),
-    )
+    [
+      '/rehab/document-sign',
+      '/rehab/vr-prepare',
+      '/rehab/checkin-terminal',
+      '/rehab/my-visit',
+      '/rehab/my-education',
+      '/rehab/waiting-display',
+    ].includes(window.location.pathname.replace(/\/$/, ''))
   )
     return;
   try {
@@ -36,10 +41,12 @@ async function recheckSession(status: number, method: string, requestPage: strin
     if (status === 403) {
       const body = await probe.json().catch(() => ({}));
       if (window.location.href !== requestPage) return;
-      window.dispatchEvent(new CustomEvent(
-        method.startsWith('workbench_v15_api.') ? 'rehab-workbench-authority' : 'rehab-authority-changed',
-        { detail: body.message },
-      ));
+      window.dispatchEvent(
+        new CustomEvent(
+          method.startsWith('workbench_v15_api.') ? 'rehab-workbench-authority' : 'rehab-authority-changed',
+          { detail: body.message },
+        ),
+      );
     }
   } catch {
     /* the original error and pending request remain authoritative */
