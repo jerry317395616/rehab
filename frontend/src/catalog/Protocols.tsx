@@ -1153,14 +1153,16 @@ export function ProtocolCatalog() {
           }}
         >
           <Form.Item name="company" label="评估所属机构" rules={required}>
-            <Select options={optionRows(options.companies)} showSearch optionFilterProp="label"/>
+            <Select options={optionRows(options.companies)} showSearch optionFilterProp="label" />
           </Form.Item>
           <Form.Item name="source_assessment" label="已归档评估" rules={required}>
-          <Select disabled={!sourceCompany} showSearch
-            options={sources.map((row) => ({
-              value: row.name,
-              label: `${row.patient_name} · ${row.assessment_template} · ${row.total_score}分 · ${row.name}`,
-            }))}
+            <Select
+              disabled={!sourceCompany}
+              showSearch
+              options={sources.map((row) => ({
+                value: row.name,
+                label: `${row.patient_name} · ${row.assessment_template} · ${row.total_score}分 · ${row.name}`,
+              }))}
               loading={sourceLoading}
               filterOption={false}
               onSearch={(search) => {
@@ -1177,8 +1179,8 @@ export function ProtocolCatalog() {
                 )
                   void reloadSources(state.company, state.search, state.page + 1);
               }}
-            placeholder="可检索患者姓名、患者编号或评估编号"
-          />
+              placeholder="可检索患者姓名、患者编号或评估编号"
+            />
           </Form.Item>
           <ProFormGroup>
             <ProFormText name="category" label="方案类型" rules={required} />
