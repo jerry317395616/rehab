@@ -16,7 +16,10 @@ const settings=[{value:'Inpatient',label:'住院'},{value:'Outpatient',label:'�
 export const sourceChoices = async (company:string,doctype:string,keyWords='',extra:Row={}) =>
   (await C('preview',{menu:'04',action:'insurance.sources',data:{company,doctype,search:keyWords,...extra}})).rows;
 export const editorRows = (rows:Row[]=[]) => rows.map(row=>({...row,...(row.kind?{enabled:row.enabled??true}:{}),_row:crypto.randomUUID()}));
-export const cleanRows = (rows:Row[]=[]) => rows.map(({_row,...row})=>row);
+export const cleanRows = (rows:Row[]=[]) => rows.map(row=>Object.fromEntries(
+  (row.kind?['key','title','kind','entries','stages','severity','params','enabled','ahead']:['key','therapy_type','item_code','code_system','code_value','unit','source_uom','unit_basis','units_per_basis','care_settings'])
+    .filter(key=>row[key]!==undefined).map(key=>[key,row[key]]),
+));
 const enumOf=(options:Row[])=>Object.fromEntries(options.map(row=>[row.value,{text:row.label}]));
 
 /** Source-linked coding rows and rule conditions, composed only from official UI. */
