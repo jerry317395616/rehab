@@ -60,7 +60,7 @@ def after_request(response, request):
     if not users:
         return
     ordered = sorted(users)
-    if method.startswith("rehab.knowledge_api."):
+    if method.startswith(("rehab.knowledge_api.","rehab.education_api.")):
         # Knowledge responses must not recover restricted User fields through
         # this presentation hook or retain an older authorized name in the UI.
         from rehab.knowledge_sources import authorized_user_names
