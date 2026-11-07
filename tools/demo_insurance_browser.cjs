@@ -122,7 +122,7 @@ const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','
       await open('officer',name('workspace-rule-1'));await drawer().getByRole('button',{name:'新建下一版本',exact:true}).click();
       await drawer().getByRole('textbox',{name:/版本名称/}).fill('【演示】原生界面规则操作 '+Date.now());
       report.stage='annual-condition';
-      const annual=drawer().locator('.ant-table-tbody > tr').filter({has:page.locator('input[value="annual_units"]')});
+      const annual=drawer().locator('.ant-table-tbody > tr').filter({has:page.locator('input[value="yearly_units"]')});
       await annual.getByRole('switch').uncheck();await annual.getByRole('switch').check();
       await annual.getByRole('button',{name:'条件设置',exact:true}).click();
       await choose(modal(),'统计周期','自然年');

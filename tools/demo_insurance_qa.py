@@ -77,11 +77,11 @@ def run():
     published_rule = S.read(name('workspace-rule-59'))
     value = S.value(published_rule)
     definition = json.loads(json.dumps(value['definition']))
-    yearly = next(r for r in definition['rules'] if r['key'] == 'annual_units')
+    yearly = next(r for r in definition['rules'] if r['key'] == 'yearly_units')
     yearly.update(enabled=False, ahead=dict(remaining='3'))
     created_rule = command('insurance.rule.save', dict(previous=published_rule.name, content=definition))['name']
     saved = S.value(S.read(created_rule))
-    condition = next(r for r in saved['policy']['rules'] if r['key'] == 'annual_units')
+    condition = next(r for r in saved['policy']['rules'] if r['key'] == 'yearly_units')
     check('native policy persists annual window, disabled rule and exact ahead threshold', condition['params']['period'] == 'CalendarYear' and condition['enabled'] is False and condition['ahead']['remaining'] == '3')
     check('rule native draft cannot silently become the active reviewed policy', frappe.db.get_value(POLICY, saved['native_policy'], 'status') == 'Draft' and I.activation(definition)['replaces'] == value['native_policy'])
     wrong = dict(definition, jurisdiction='【演示】未绑定地区')
