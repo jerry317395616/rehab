@@ -127,6 +127,8 @@ export function InsuranceRows({
         : {
             include_planned: false,
             ...row.params,
+            entries: row.entries,
+            stages: row.stages,
             ahead_enabled: !!row.ahead,
             ahead_remaining: row.ahead?.remaining,
           },

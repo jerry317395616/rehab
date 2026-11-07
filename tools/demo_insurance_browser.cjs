@@ -123,11 +123,12 @@ const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','
       await drawer().getByRole('textbox',{name:/版本名称/}).fill('【演示】原生界面规则操作 '+Date.now());
       report.stage='annual-condition';
       const annual=drawer().locator('.ant-table-tbody > tr').filter({has:page.locator('input[value="yearly_units"]')});
-      await annual.getByRole('switch').uncheck();await annual.getByRole('switch').check();
+      report.stage='annual-switch';await annual.getByRole('switch').uncheck();await annual.getByRole('switch').check();
+      report.stage='annual-parameters';
       await annual.getByRole('button',{name:'条件设置',exact:true}).click();
       await choose(modal(),'统计周期','自然年');
       const ahead=modal().getByRole('textbox',{name:/剩余多少次数、天数或金额时提醒/});await ahead.fill('3');await ahead.fill('2');
-      await modal().getByRole('button',{name:'应用到当前草稿',exact:true}).click();await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
+      report.stage='apply-annual-parameters';await modal().getByRole('button',{name:'应用到当前草稿',exact:true}).click();await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
       report.checks.push('Native switch and annual advance-warning form are interactive');await shot('condition');
       let record=await saveEditor();report.created.push(record.name);assert.equal(record.status,'Draft');
       report.stage='trial';await drawer().getByRole('button',{name:'按样本试算',exact:true}).click();
