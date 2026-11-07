@@ -1,7 +1,7 @@
 """Conflict evidence about requested objects, independent of Frappe."""
 
 from collections import defaultdict
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 
 KINDS = {"assigned_to": "Staff", "room": "Room", "equipment": "Equipment", "patient": "Patient"}
 
@@ -123,10 +123,22 @@ def deferred_conflicts(payload, mapping, deferred, retained, frequency_evidence=
                          "starts_at": start, "ends_at": start + first["duration"], "unit": variant.get("unit")}
             capacity = unit_conflict(payload, candidate, picked)
             if capacity:
-                found.setdefault("Room", capacity)
+                found.setdefault(("Room", candidate["room"], None), capacity)
             for existing in picked:
-                for conflict in competing(candidate, existing):
-                    found.setdefault(conflict["kind"], conflict)
+                if not any(candidate.get(field) and candidate[field] == existing.get(field) for field in KINDS):
+                    continue
+                lower = existing["starts_at"] - first["duration"] + 1
+                lower = -(-lower // payload["grid"]) * payload["grid"]
+                domains = variant["starts"]
+                index = bisect_left(domains, lower, key=lambda item: item[1])
+                if index == len(domains):
+                    continue
+                start = max(lower, domains[index][0])
+                witness = {**candidate, "starts_at": start, "ends_at": start + first["duration"]}
+                for conflict in competing(witness, existing):
+                    key = (conflict["kind"], conflict["object_name"], conflict["other_order"])
+                    if len(found) < 60:
+                        found.setdefault(key, conflict)
         rows.extend(found.values())
         if not proof and not found:
             rows.append(entry(order, "Combination", order, "资源与医嘱约束组合无解，请核对完整申请或扩大试算范围。"))

@@ -1,9 +1,20 @@
+import {
+  type ActionType,
+  ModalForm,
+  type ProColumns,
+  ProFormTextArea,
+  ProTable,
+} from '@ant-design/pro-components';
 import { useLocation } from '@umijs/max';
 import {
   Alert,
+  App,
+  Button as AntButton,
   Card,
   Checkbox,
   Descriptions,
+  Drawer,
+  Flex,
   Form,
   Input,
   InputNumber,
@@ -49,8 +60,43 @@ const options = (rows: any, key = 'name', label = 'full_name') =>
     value: r[key] || r.value,
     label: r[label] || r.label || r.resource_name || r.title || r.name,
   }));
+const conflictKinds: Record<string, string> = {
+  Staff: '人员冲突',
+  Room: '场地冲突',
+  Equipment: '设备冲突',
+  Frequency: '频次冲突',
+  Patient: '患者时段冲突',
+  Combination: '组合约束',
+  Unresolved: '待核对',
+};
+const suggestionStates: Record<string, string> = { Ready: '待处理', Completed: '已确认', Rejected: '已驳回' };
+const deferredStates: Record<string, string> = {
+  NoCandidates: '没有可用时段',
+  Conflict: '约束冲突',
+  Unresolved: '试算未定',
+};
+const conflictColumns: ProColumns<Row>[] = [
+  { title: '医嘱', dataIndex: 'rehab_order' },
+  { title: '类别', render: (_, row) => <Tag color="warning">{conflictKinds[row.kind] || '待核对'}</Tag> },
+  { title: '冲突对象', dataIndex: 'object_label' },
+  { title: '关联医嘱', dataIndex: 'other_order' },
+  { title: '原因', dataIndex: 'reason' },
+];
+const suggestionColumns: ProColumns<Row>[] = [
+  { title: '患者', dataIndex: 'patient_name' },
+  { title: '医嘱', dataIndex: 'rehab_order' },
+  { title: '开始', dataIndex: 'starts_at' },
+  { title: '结束', dataIndex: 'ends_at' },
+  { title: '治疗师', dataIndex: 'assigned_to_label' },
+  { title: '治疗组', dataIndex: 'team_label' },
+  { title: '场地', dataIndex: 'room_label' },
+  { title: '设备', dataIndex: 'equipment_label' },
+];
+const conflictKey = (row: Row) =>
+  [row.rehab_order, row.kind, row.object_name, row.other_order, row.reason].join('|');
 export function Schedule(ctx: Context) {
   const c = useClinical();
+  const { message } = App.useApp();
   const location = useLocation();
   const query = new URLSearchParams(location.search);
   const selected = query.get('record') || '';
@@ -74,6 +120,11 @@ export function Schedule(ctx: Context) {
   const [candidate, setCandidate] = useState<Row>();
   const [smartRequests, setSmartRequests] = useState<Row[]>([]);
   const [draftRows, setDraftRows] = useState<Row[]>([]);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [review, setReview] = useState<Row>();
+  const [reviewLoading, setReviewLoading] = useState('');
+  const [decision, setDecision] = useState<'confirm' | 'reject'>();
+  const suggestionsTable = useRef<ActionType>(null);
   const [form] = Form.useForm();
   const orderName = Form.useWatch('rehab_order', form);
   const smartRule = Form.useWatch('smart_rule', form);
@@ -119,14 +170,28 @@ export function Schedule(ctx: Context) {
     [orderName],
   );
   const profiles = useRemote(
-    () => pane === 'smart' && orderName
-      ? api<{ name: string; rule_title: string; revision: number; modified: string }[]>(
-          'optimization_profile_api.applicable', { rehab_order: orderName },
-        )
-      : Promise.resolve([]),
+    () =>
+      pane === 'smart' && orderName
+        ? api<{ name: string; rule_title: string; revision: number; modified: string }[]>(
+            'optimization_profile_api.applicable',
+            { rehab_order: orderName },
+          )
+        : Promise.resolve([]),
     [pane, orderName],
   );
   const equipmentRequired = planning.data?.prescription?.equipment === 'Required';
+  const openSuggestion = async (name: string) => {
+    setReviewLoading(name);
+    try {
+      setReview(await preview('01', 'schedule_suggestion_detail', { name }));
+      setPane('');
+      c.setDirty(false);
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setReviewLoading('');
+    }
+  };
   const rows = rowsOf(list.data);
   const orders = waiting.data?.orders || rowsOf(waiting.data);
   const task = detail.data?.task;
@@ -190,6 +255,7 @@ export function Schedule(ctx: Context) {
   const validateRows = async () => {
     const value = await compose();
     const result = await preview('01', 'schedule_candidates', { rows: value });
+    if (result.diagnostics?.length) message.warning('排程存在冲突，请核对具体对象和原因。');
     setDraftRows(result.rows.filter((r: Row) => r.ok).map((r: Row) => r.row));
     setCheck(result);
   };
@@ -198,6 +264,7 @@ export function Schedule(ctx: Context) {
     count: v.repeat_count || 1,
     gap_days: (v.repeat_days || 1) - 1,
     duration: v.duration,
+    priority: v.priority || 1,
     therapist: v.assigned_to || null,
     assignment_mode: v.therapy_team ? 'Team' : 'Individual',
     team: v.therapy_team || null,
@@ -560,6 +627,9 @@ export function Schedule(ctx: Context) {
         <Button disabled={!list.data?.can_plan} onClick={() => open('smart')}>
           智能排程
         </Button>
+        <AntButton disabled={!list.data?.can_plan} onClick={() => setSuggestionsOpen(true)}>
+          调整建议记录
+        </AntButton>
         <Button disabled={!list.data?.can_plan} type="primary" onClick={() => open('manual')}>
           手工排程
         </Button>
@@ -752,14 +822,14 @@ export function Schedule(ctx: Context) {
                   </Form.Item>
                   <Form.Item
                     name="starts_at"
-                    label={pane === 'smart' ? smartRule ? '试算起始日期' : '可安排窗口开始' : '开始时间'}
+                    label={pane === 'smart' ? (smartRule ? '试算起始日期' : '可安排窗口开始') : '开始时间'}
                     rules={required}
                   >
                     <ClinicalDate time />
                   </Form.Item>
                   <Form.Item
                     name="ends_at"
-                    label={pane === 'smart' ? smartRule ? '试算截止日期' : '可安排窗口结束' : '结束时间'}
+                    label={pane === 'smart' ? (smartRule ? '试算截止日期' : '可安排窗口结束') : '结束时间'}
                     rules={required}
                   >
                     <ClinicalDate time />
@@ -814,9 +884,19 @@ export function Schedule(ctx: Context) {
                     </>
                   )}
                   {pane === 'smart' && (
-                    <Form.Item name="duration" label="每次治疗时长（分钟）" rules={required}>
-                      <InputNumber min={5} max={720} />
-                    </Form.Item>
+                    <>
+                      <Form.Item name="duration" label="每次治疗时长（分钟）" rules={required}>
+                        <InputNumber min={5} max={720} />
+                      </Form.Item>
+                      <Form.Item
+                        name="priority"
+                        label="排程优先级"
+                        extra="1 为普通，10 为最高。同优先级按加入批次的顺序处理。"
+                        initialValue={1}
+                      >
+                        <InputNumber min={1} max={10} precision={0} />
+                      </Form.Item>
+                    </>
                   )}
                 </div>
                 <div>
@@ -892,6 +972,7 @@ export function Schedule(ctx: Context) {
                       { title: '项目', dataIndex: 'therapy_type' },
                       { title: '次数', dataIndex: 'count' },
                       { title: '时长', dataIndex: 'duration' },
+                      { title: '优先级', dataIndex: 'priority' },
                       {
                         title: '操作',
                         render: (_: any, r: Row) => (
@@ -910,7 +991,11 @@ export function Schedule(ctx: Context) {
                   <Form.Item
                     name="smart_rule"
                     label="已启用的科室规则"
-                    extra={smartRule ? '按所选版本的每日时段、星期、资源范围及派工方式试算。' : '可选。留空使用本次填写的时段和排程偏好。'}
+                    extra={
+                      smartRule
+                        ? '按所选版本的每日时段、星期、资源范围及派工方式试算。'
+                        : '可选。留空使用本次填写的时段和排程偏好。'
+                    }
                     validateStatus={profiles.error ? 'error' : undefined}
                     help={profiles.error}
                   >
@@ -920,7 +1005,8 @@ export function Schedule(ctx: Context) {
                       loading={profiles.busy}
                       showSearch={{ optionFilterProp: 'label' }}
                       options={(profiles.data || []).map((row) => ({
-                        value: row.name, label: `${row.rule_title} · V${row.revision}`,
+                        value: row.name,
+                        label: `${row.rule_title} · V${row.revision}`,
                       }))}
                     />
                   </Form.Item>
@@ -1014,6 +1100,22 @@ export function Schedule(ctx: Context) {
                 </Card>
               )}
               <Feedback value={check} />
+              {!!check?.suggestion?.assignments?.length && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="整批无法同时安排，已生成按优先级保留的建议"
+                  description={`${check.suggestion.assignments.length} 项建议预约，${check.suggestion.deferred.length} 张医嘱暂缓。`}
+                  action={
+                    <AntButton
+                      loading={reviewLoading === check.name}
+                      onClick={() => openSuggestion(check.name)}
+                    >
+                      查看调整建议
+                    </AntButton>
+                  }
+                />
+              )}
               {check?.rule && (
                 <Alert
                   type="info"
@@ -1022,14 +1124,15 @@ export function Schedule(ctx: Context) {
                   description={`每日试算时段 ${check.policy.daily_start} 至 ${check.policy.daily_end}`}
                 />
               )}
-              {check?.diagnostics && (
-                <CompactTable
-                  rows={check.diagnostics}
-                  rowKey={(_: Row, i: number) => i}
-                  columns={[
-                    { title: '未排任务', render: (_: any, r: Row) => r.rehab_order || r.job },
-                    { title: '未排原因', render: (_: any, r: Row) => r.reason || r.message || text(r) },
-                  ]}
+              {!!check?.diagnostics?.length && (
+                <ProTable<Row>
+                  headerTitle="排程冲突"
+                  dataSource={check.diagnostics}
+                  rowKey={conflictKey}
+                  columns={conflictColumns}
+                  search={false}
+                  options={false}
+                  scroll={{ x: 'max-content' }}
                 />
               )}
               <CompactTable
@@ -1039,7 +1142,12 @@ export function Schedule(ctx: Context) {
                   { title: '医嘱 / 任务', render: (_: any, r: Row) => r.rehab_order || r.name },
                   { title: '开始', dataIndex: 'starts_at' },
                   { title: '结束', dataIndex: 'ends_at' },
-                  { title: '场地', dataIndex: 'room' },
+                  { title: '治疗师', render: (_: any, row: Row) => row.assigned_to_label || '—' },
+                  { title: '场地', render: (_: any, row: Row) => row.room_label || row.room },
+                  {
+                    title: '设备',
+                    render: (_: any, row: Row) => row.equipment_label || row.equipment || '—',
+                  },
                 ]}
               />
             </>
@@ -1062,6 +1170,171 @@ export function Schedule(ctx: Context) {
           </div>
         </Form>
       </ClinicalDrawer>
+      <Drawer
+        title="调整建议记录"
+        size={900}
+        open={suggestionsOpen}
+        onClose={() => setSuggestionsOpen(false)}
+      >
+        {suggestionsOpen && (
+          <ProTable<Row>
+            rowKey="name"
+            actionRef={suggestionsTable}
+            search={false}
+            request={async ({ current, pageSize }) => {
+              try {
+                const result = await preview('01', 'schedule_suggestions', {
+                  page: current,
+                  page_size: pageSize,
+                });
+                return { data: result.rows, total: result.total, success: true };
+              } catch (error) {
+                message.error((error as Error).message);
+                return { data: [], total: 0, success: false };
+              }
+            }}
+            columns={[
+              { title: '建议编号', dataIndex: 'name' },
+              { title: '机构', dataIndex: 'company' },
+              { title: '生成时间', dataIndex: 'creation', valueType: 'dateTime' },
+              { title: '状态', render: (_, row) => <Tag>{suggestionStates[row.status] || row.status}</Tag> },
+              {
+                title: '操作',
+                valueType: 'option',
+                render: (_, row) => (
+                  <AntButton
+                    type="link"
+                    loading={reviewLoading === row.name}
+                    onClick={() => openSuggestion(row.name)}
+                  >
+                    查看建议
+                  </AntButton>
+                ),
+              },
+            ]}
+          />
+        )}
+      </Drawer>
+      <Drawer
+        title="智能排程调整建议"
+        size={1100}
+        open={!!review}
+        onClose={() => setReview(undefined)}
+        extra={review && <Tag>{suggestionStates[review.status] || review.status}</Tag>}
+        footer={
+          review?.status === 'Ready' && (
+            <Space>
+              <AntButton danger disabled={c.writing || !!c.pending} onClick={() => setDecision('reject')}>
+                驳回建议
+              </AntButton>
+              <AntButton
+                type="primary"
+                disabled={c.writing || !!c.pending}
+                onClick={() => setDecision('confirm')}
+              >
+                确认并保存预约
+              </AntButton>
+            </Space>
+          )
+        }
+      >
+        {review && (
+          <Flex vertical gap="middle">
+            <Alert
+              type={review.status === 'Ready' ? 'warning' : 'info'}
+              showIcon
+              title={review.message || `建议编号 ${review.name}`}
+              description={
+                review.run?.close_reason ||
+                (review.status === 'Ready'
+                  ? '确认后仅保存建议中的预约，暂缓医嘱继续留在待排列表。'
+                  : review.tasks?.length
+                    ? `已保存任务 ${review.tasks.join('、')}`
+                    : '已保留处理结果。')
+              }
+            />
+            <ProTable<Row>
+              headerTitle="建议预约"
+              columns={suggestionColumns}
+              dataSource={review.suggestion.assignments}
+              rowKey="job"
+              search={false}
+              options={false}
+              scroll={{ x: 'max-content' }}
+            />
+            <ProTable<Row>
+              headerTitle="暂缓医嘱"
+              dataSource={review.suggestion.deferred}
+              rowKey="rehab_order"
+              columns={[
+                { title: '医嘱', dataIndex: 'rehab_order' },
+                { title: '优先级', dataIndex: 'priority' },
+                { title: '状态', render: (_, row) => <Tag>{deferredStates[row.status] || row.status}</Tag> },
+              ]}
+              search={false}
+              options={false}
+            />
+            {!!review.diagnostics?.length && (
+              <ProTable<Row>
+                headerTitle="排程冲突"
+                columns={conflictColumns}
+                dataSource={review.diagnostics}
+                rowKey={conflictKey}
+                search={false}
+                options={false}
+                scroll={{ x: 'max-content' }}
+              />
+            )}
+          </Flex>
+        )}
+      </Drawer>
+      {decision && review && (
+        <ModalForm<{ reason?: string; acknowledged?: boolean }>
+          open
+          title={decision === 'confirm' ? '确认调整建议' : '驳回调整建议'}
+          modalProps={{ onCancel: () => setDecision(undefined) }}
+          submitter={{ searchConfig: { submitText: decision === 'confirm' ? '确认保存' : '确认驳回' } }}
+          onFinish={async (values) => {
+            try {
+              const result = await c.perform(`schedule_suggestion_${decision}`, {
+                name: review.name,
+                expected_modified: review.modified,
+                reason: values.reason,
+                risk_acknowledged: values.acknowledged ? 1 : 0,
+              });
+              setReview(result);
+              setDecision(undefined);
+              suggestionsTable.current?.reload();
+              list.reload();
+              waiting.reload();
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        >
+          {decision === 'confirm' && (
+            <Form.Item
+              name="acknowledged"
+              valuePropName="checked"
+              rules={[
+                {
+                  validator: (_, value) =>
+                    value ? Promise.resolve() : Promise.reject(new Error('请核对建议预约和暂缓医嘱')),
+                },
+              ]}
+            >
+              <Checkbox>已核对建议预约和暂缓医嘱</Checkbox>
+            </Form.Item>
+          )}
+          <ProFormTextArea
+            name="reason"
+            label="处理原因"
+            rules={decision === 'reject' ? required : []}
+            fieldProps={{ maxLength: 2000 }}
+          />
+        </ModalForm>
+      )}
     </div>
   );
 }

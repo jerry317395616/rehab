@@ -340,7 +340,10 @@ def command(action, data, request):
         has_suggestion = bool((result.get('suggestion') or {}).get('assignments'))
         doc = S.create('ScheduleBatch', SUGGESTION_TITLE if has_suggestion else '智能排程候选', S.plain(value),
                        next(iter(companies)), status='Ready' if result.get('assignments') or has_suggestion else 'Failed')
-        return dict(S.public(doc), **result, name=doc.name, reservation_created=False), S.refs_for(doc), {}
+        message = ('已生成排程调整建议，等待人工确认。' if has_suggestion else
+                   '已生成排程候选，确认后才会创建预约。' if result.get('assignments') else
+                   '本批未生成可预约方案，请核对冲突或缩小范围后重试。')
+        return dict(S.public(doc), **result, name=doc.name, reservation_created=False, message=message), S.refs_for(doc), {}
     if action in ('schedule_save', 'schedule_adjust', 'schedule_apply'):
         candidate = None
         if action == 'schedule_apply':
