@@ -202,12 +202,16 @@ function Workspace() {
                   const rows: Row[] = [];
                   let expected: number | undefined;
                   for (let page = 1; page <= 100; page++) {
-                    const value = await call(definition.list, {
-                      search: params.title || '',
-                      status: params.status || '',
-                      ...(education ? { audience: 'Education' } : {}),
-                      page,
-                    }, education);
+                    const value = await call(
+                      definition.list,
+                      {
+                        search: params.title || '',
+                        status: params.status || '',
+                        ...(education ? { audience: 'Education' } : {}),
+                        page,
+                      },
+                      education,
+                    );
                     if (expected !== undefined && value.total !== undefined && expected !== value.total)
                       throw new Error('列表已变化，请刷新后重试');
                     expected = value.total;
