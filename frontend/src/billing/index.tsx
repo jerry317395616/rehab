@@ -22,7 +22,10 @@ export function BillingModule({
   const [refresh, setRefresh] = useState(0);
   const ui = useBilling();
   const companies = options.data?.companies || [];
-  const records = useRemote(() => company ? C('queue', { menu, filters: { company } }) : Promise.resolve(undefined), [menu, company, refresh]);
+  const records = useRemote(
+    () => (company ? C('queue', { menu, filters: { company } }) : Promise.resolve(undefined)),
+    [menu, company, refresh],
+  );
   const [tab, setTab] = useState<string>();
   useEffect(() => setTab(undefined), [menu, company]);
   useEffect(() => {
@@ -66,15 +69,38 @@ export function BillingModule({
         {company && (
           <div key={`${company}:${menu}`}>
             <Loading busy={records.busy} error={records.error} retry={records.reload}>
-              {records.data && <Tabs activeKey={tab || (records.data.total ? 'records' : 'readiness')} onChange={setTab} items={[
-                { key: 'readiness', label: '业务前置核对', children: <Readiness menu={menu} company={company} /> },
-                { key: 'records', label: ({ '01': '正式费用与核对', '02': '对账与退费记录', '03': '收费目录与映射', '04': '医保编码与规则' } as Record<string, string>)[menu], children: <>
-                  {menu === '01' && <Billing company={company} refresh={refresh} />}
-                  {menu === '02' && <Reconciliation company={company} refresh={refresh} />}
-                  {menu === '03' && <Catalog company={company} refresh={refresh} />}
-                  {menu === '04' && <Insurance company={company} refresh={refresh} />}
-                </> },
-              ]} />}
+              {records.data && (
+                <Tabs
+                  activeKey={tab || (records.data.total ? 'records' : 'readiness')}
+                  onChange={setTab}
+                  items={[
+                    {
+                      key: 'readiness',
+                      label: '业务前置核对',
+                      children: <Readiness menu={menu} company={company} />,
+                    },
+                    {
+                      key: 'records',
+                      label: (
+                        {
+                          '01': '正式费用与核对',
+                          '02': '对账与退费记录',
+                          '03': '收费目录与映射',
+                          '04': '医保编码与规则',
+                        } as Record<string, string>
+                      )[menu],
+                      children: (
+                        <>
+                          {menu === '01' && <Billing company={company} refresh={refresh} />}
+                          {menu === '02' && <Reconciliation company={company} refresh={refresh} />}
+                          {menu === '03' && <Catalog company={company} refresh={refresh} />}
+                          {menu === '04' && <Insurance company={company} refresh={refresh} />}
+                        </>
+                      ),
+                    },
+                  ]}
+                />
+              )}
             </Loading>
           </div>
         )}
