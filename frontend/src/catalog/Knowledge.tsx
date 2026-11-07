@@ -242,7 +242,7 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
         </> },
         { key: 'body', label: '正文与图文视频', forceRender: true, children: <>
           <Alert type="info" showIcon title={editor.article ? '上传素材后，在正文新增“图片、视频或 PDF”内容并选择素材；保存草稿后生效。' : '先保存文字草稿，再从详情的素材标签上传图片、视频或 PDF。'} />
-          <ProFormList name="blocks" label="正文内容" min={1} max={100} creatorButtonProps={{ creatorButtonText: '添加内容' }} creatorRecord={{ kind: 'Paragraph', text: '' }}>
+          <ProFormList name="blocks" label="正文内容" min={1} max={100} copyIconProps={false} creatorButtonProps={{ creatorButtonText: '添加内容' }} creatorRecord={{ kind: 'Paragraph', text: '' }}>
             <ProFormText name="key" hidden />
             <ProFormSelect name="kind" label="内容类型" options={kinds.filter(item => editor.article || item.value !== 'Media')} rules={required} />
             <ProFormDependency name={['kind']}>{({ kind }) => kind === 'Bullets' ? <ProFormTextArea name="bullet_text" label="要点（一行一条）" rules={required} fieldProps={{ autoSize: { minRows: 3, maxRows: 10 } }} /> : kind === 'Media' ? <>
