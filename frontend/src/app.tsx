@@ -10,7 +10,7 @@ dayjs.locale('zh-cn');
 
 export async function getInitialState(): Promise<Bootstrap | undefined> {
   if (
-    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/waiting-display', '/rehab/my-visit'].includes(
+    ['/rehab/document-sign', '/rehab/vr-prepare', '/rehab/checkin-terminal', '/rehab/waiting-display', '/rehab/my-visit', '/rehab/my-education'].includes(
       window.location.pathname.replace(/\/$/, ''),
     )
   )

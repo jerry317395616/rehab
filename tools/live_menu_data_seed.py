@@ -1017,6 +1017,72 @@ class Seed:
                 self.commit(f"knowledge-media-{prefix}-{index+1}")
         self.commit("knowledge_media_samples")
 
+    def education_assignments(self):
+        """Reviewed software-only education and unsent drafts; never consents on a patient's behalf."""
+        import copy
+        from rehab import knowledge_api as K,education_api as E,patient_portal_api as P
+        from rehab.patient_portal_rules import ROLE
+        from frappe.utils.password import update_password
+        portal_key='education-portal-user';portal_user='rehab.portal.education.20261107@example.invalid'
+        credential=Path('/tmp')/(DATASET+'-education-browser-'+frappe.local.site+'.json')
+        if not frappe.db.exists('User',portal_user):
+            password=secrets.token_urlsafe(32)
+            user=frappe.get_doc(dict(doctype='User',email=portal_user,first_name='【演示】宣教患者本人（交互演练）',user_type='Website User',enabled=1,send_welcome_email=0,
+                roles=[dict(role=ROLE)])).insert()
+            update_password(user.name,password,logout_all_sessions=False)
+            credential.write_text(json.dumps(dict(user=portal_user,password=password),ensure_ascii=False),encoding='utf-8');credential.chmod(0o600)
+            self.commit('education-portal-user')
+        if not credential.exists():raise RuntimeError('专用虚构患者已有账号但无本次演练凭据；不会重设已有密码。')
+        self.remember(portal_key,'User',portal_user)
+        customer_group=frappe.db.get_value('Customer Group',{'is_group':0},'name');territory=frappe.db.get_value('Territory',{'is_group':0},'name')
+        customer=self.insert('education-portal-customer','Customer',customer_name='【演示】宣教闭环专用患者',customer_type='Individual',customer_group=customer_group,territory=territory)
+        patient=self.insert('education-portal-patient','Patient',first_name='【演示】宣教闭环专用患者',sex='Male',dob='1980-01-01',customer=customer,invite_user=0,user_id=portal_user,patient_details=NOTE)
+        nurse='rehab_demo_nurse_20261025@example.invalid'
+        self.permit('education-portal-nurse',nurse,'Patient',patient)
+        if not self.name('education-portal-access'):
+            access=P.create_access(patient,COMPANY,portal_user,nurse,str(frappe.utils.add_days(nowdate(),90)),NOTE+' 虚构专用账号与虚构档案的唯一关联；仅用于患者入口自动化交互演练，非真实患者授权凭证。',stable('education-portal-access'),identity_confirmed=True)
+            self.remember('education-portal-access','Rehab Patient Access',access['access']['name'])
+        self.commit('education-portal-ready')
+        for index in range(60):
+            key=f'education-reviewed-{index}'
+            if not self.name(key):
+                original=K.get_article(self.name(f'education-{index}'));content=copy.deepcopy(original['content'])
+                content['title']=content['title'].replace('患者端操作说明','患者端操作教学（审核版）')
+                content['category']='【演示】患者端操作教学'
+                for block in content['blocks']:
+                    if block['kind']=='Bullets':block['items']=[line.replace('本条是未发布的软件操作教学草稿','本条是经独立演示审核的原创软件操作说明') for line in block['items']]
+                value=K.create_article(COMPANY,content,stable(key),copy_from=original['article']['name']);name=value['article']['name'];self.remember(key,'Rehab Knowledge Article',name)
+                self.commit(key+'-created')
+            article=K.get_article(self.name(key))['article']
+            if article['status']=='Draft':
+                K.change_article(article['name'],str(article['modified']),'submit',NOTE+' 仅审核原创软件操作演示，不作为临床指南或训练处方。',assigned_reviewer='rehab_demo_reviewer_20261025@example.invalid')
+                self.commit(key+'-submitted');article=K.get_article(article['name'])['article']
+            if article['status']=='In Review':
+                with acting('rehab_demo_reviewer_20261025@example.invalid'):
+                    K.change_article(article['name'],str(article['modified']),'publish',NOTE+' 独立核对原创文字、软件测试图文视频及使用范围；无真实患者资料，不含临床处方。',rights_confirmed=True,clinical_confirmed=True)
+                self.commit(key+'-reviewed')
+            if not self.name(f'education-assignment-{index}'):
+                result=E.create_assignment(self.name(f'patient-{index}-portal-access'),article['name'],NOTE+' 待患者本人开启服务后，由医护核对发送。',stable(f'education-assignment-{index}'))
+                self.remember(f'education-assignment-{index}','Rehab Patient Education',result['record']['name'])
+            self.commit(f'education-assignments-{index+1}')
+        self.commit('education_assignments')
+
+    def education_sends(self):
+        """Requires an actual prior patient-portal interaction; never creates or edits consent."""
+        from rehab import education_api as E
+        grant=frappe.get_doc('Rehab Patient Access',self.name('education-portal-access'))
+        if grant.status!='Active':raise RuntimeError('请先通过专用虚构患者账号的原生界面完成患者服务确认。')
+        E.consent_for(grant)
+        for index in range(60):
+            key=f'education-sent-{index}'
+            if not self.name(key):
+                value=E.create_assignment(grant.name,self.name(f'education-reviewed-{index}'),NOTE+' 为专用虚构患者提供软件操作教学，不作为诊疗建议。',stable(key))
+                self.remember(key,'Rehab Patient Education',value['record']['name']);self.commit(key+'-draft')
+            current=E.get_assignment(self.name(key))['record']
+            if current['status']=='Draft':E.change_assignment(current['name'],str(current['modified']),'send',NOTE+' 已核对专用演练账号的实际服务确认，发送到患者站内入口。',True)
+            self.commit(key)
+        self.commit('education_sends')
+
     def patient_services(self):
         from rehab import patient_home_api as home,assistant_api as assistant
         for index in range(60):
@@ -1101,7 +1167,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","knowledge_media_samples","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","education_assignments","education_sends","knowledge_media_samples","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

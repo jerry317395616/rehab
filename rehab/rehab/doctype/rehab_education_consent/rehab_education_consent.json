@@ -1,0 +1,144 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Education Consent",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "access",
+  "patient",
+  "company",
+  "portal_user",
+  "policy_json",
+  "policy_digest",
+  "status",
+  "confirmed_at",
+  "revoked_at",
+  "revoke_reason",
+  "active_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "access",
+   "label": "患者服务授权",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Access",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "portal_user",
+   "label": "实际本人账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "policy_json",
+   "label": "固定服务范围",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "policy_digest",
+   "label": "服务范围摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Active\nRevoked",
+   "reqd": 1
+  },
+  {
+   "fieldname": "confirmed_at",
+   "label": "本人开启时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "revoked_at",
+   "label": "本人关闭时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revoke_reason",
+   "label": "关闭说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "有效服务键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1,
+   "length": 255
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

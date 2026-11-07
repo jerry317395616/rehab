@@ -1,0 +1,127 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Education Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "assignment",
+  "consent",
+  "patient",
+  "company",
+  "action",
+  "actor",
+  "event_time",
+  "reason",
+  "source_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "assignment",
+   "label": "患者宣教",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Education",
+   "search_index": 1
+  },
+  {
+   "fieldname": "consent",
+   "label": "宣教服务确认",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Education Consent",
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "实际操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "实际时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "说明",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "source_digest",
+   "label": "来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 255
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}

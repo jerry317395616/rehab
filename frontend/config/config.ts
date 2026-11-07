@@ -25,6 +25,7 @@ export default defineConfig({
     { path: '/checkin-terminal', component: '@/pages/CheckinTerminal' },
     { path: '/waiting-display', component: '@/pages/WaitingDisplay' },
     { path: '/my-visit', component: '@/pages/MyVisit' },
+    { path: '/my-education', component: '@/pages/MyEducation' },
     { path: '/12/:menu', component: '@/admin/Workspace' },
     { path: '*', component: '@/pages/NotFound' },
   ],

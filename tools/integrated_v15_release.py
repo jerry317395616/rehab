@@ -31,7 +31,7 @@ FLAG = 'rehab_discipline_operations_enabled'
 ROUTES = ['/rehab'] + [f'/rehab/{group}/{i:02}' for group,count in
     [('01',3),('02',5),('03',6),('04',6),('05',6),('07',5),('08',4),('09',4),('10',3),('12',10)]
     for i in range(1,count+1)] + ['/rehab/06/02','/rehab/06/03','/rehab/11/02','/rehab/11/03',
-                                '/rehab/checkin-terminal','/rehab/waiting-display','/rehab/my-visit']
+                                '/rehab/checkin-terminal','/rehab/waiting-display','/rehab/my-visit','/rehab/my-education']
 
 
 def sha(path):

@@ -27,7 +27,7 @@ def get_context(context):
     if current_path=='/rehab/checkin-terminal':
         from rehab.kiosk_guard import account
         dedicated=account()
-    elif current_path=='/rehab/my-visit':
+    elif current_path in ('/rehab/my-visit','/rehab/my-education'):
         from rehab.patient_portal_rules import ROLE
         dedicated=bool(staff and staff.enabled and staff.user_type=='Website User' and ROLE in frappe.get_roles())
     if not staff or not staff.enabled or not dedicated and staff.user_type!='System User':frappe.throw('请使用此入口对应的医院授权账号。',frappe.PermissionError)

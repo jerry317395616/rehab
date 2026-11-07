@@ -1,0 +1,255 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Patient Education",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "access",
+  "patient",
+  "company",
+  "portal_user",
+  "article",
+  "title",
+  "category",
+  "status",
+  "content_json",
+  "content_digest",
+  "staff_note",
+  "created_by",
+  "sent_by",
+  "sent_at",
+  "consent",
+  "consent_digest",
+  "opened_at",
+  "acknowledged_at",
+  "closed_by",
+  "closed_at",
+  "close_reason",
+  "active_key",
+  "request_key",
+  "request_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "access",
+   "label": "患者服务授权",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Patient Access",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Patient",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "portal_user",
+   "label": "本人账号",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "article",
+   "label": "资料版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Knowledge Article",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "title",
+   "label": "资料标题",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "category",
+   "label": "分类",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nAvailable\nWithdrawn\nDeleted",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "content_json",
+   "label": "冻结的发送内容",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "staff_note",
+   "label": "患者可见说明",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "实际建立人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sent_by",
+   "label": "实际发送人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "sent_at",
+   "label": "患者服务可查时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "consent",
+   "label": "宣教服务确认",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Education Consent"
+  },
+  {
+   "fieldname": "consent_digest",
+   "label": "服务确认摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "opened_at",
+   "label": "首次打开",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "acknowledged_at",
+   "label": "确认收到",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_by",
+   "label": "撤回或删除人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "closed_at",
+   "label": "撤回或删除时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "close_reason",
+   "label": "撤回或删除说明",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "active_key",
+   "label": "当前记录键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1,
+   "length": 255
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 255
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ]
+}
