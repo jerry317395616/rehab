@@ -40,9 +40,13 @@ export default function EvidenceUpload({
     } catch {
       setPending(null);
     }
-    return () => { activeRecord.current = ''; };
+    return () => {
+      activeRecord.current = '';
+    };
   }, [record]);
-  useEffect(() => { onBusyChange?.(busy || !!pending); }, [busy,pending,onBusyChange]);
+  useEffect(() => {
+    onBusyChange?.(busy || !!pending);
+  }, [busy, pending, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const remember = (r: Row | null, target = record) => {
     if (activeRecord.current === target) setPending(r);
@@ -115,8 +119,20 @@ export default function EvidenceUpload({
           accept="application/pdf,.pdf"
           showUploadList={false}
           disabled={!record || busy || ui.writing || !!ui.pending}
-          beforeUpload={(file) => { void upload(file);return Upload.LIST_IGNORE; }}
-        ><Button aria-label="选择私有PDF证据" icon={<UploadOutlined />} loading={busy} disabled={!record || busy || ui.writing || !!ui.pending}>上传PDF证据</Button></Upload>
+          beforeUpload={(file) => {
+            void upload(file);
+            return Upload.LIST_IGNORE;
+          }}
+        >
+          <Button
+            aria-label="选择私有PDF证据"
+            icon={<UploadOutlined />}
+            loading={busy}
+            disabled={!record || busy || ui.writing || !!ui.pending}
+          >
+            上传PDF证据
+          </Button>
+        </Upload>
       )}
       {pending && (
         <Button loading={busy} onClick={recover}>
