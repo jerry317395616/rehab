@@ -46,7 +46,7 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
     setCheck(undefined);
   }, [selected, form]);
   const [company, setCompany] = useState('');
-  const institution = ctx.options?.context?.company || company || ctx.options?.companies?.[0]?.name || '';
+  const institution = ctx.options?.context?.company || company || '';
   const [week, setWeek] = useState(() => dayjs(ctx.options?.date).startOf('week').add(1, 'day'));
   const list = useRemote(
     () =>
@@ -143,8 +143,11 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
       >
         <Select
           aria-label="多学科协作所属机构"
-          value={institution}
-          onChange={setCompany}
+          placeholder="全部授权机构"
+          allowClear
+          disabled={!!ctx.options?.context?.company}
+          value={institution || undefined}
+          onChange={(value) => { setCompany(value || ''); setPage(1); }}
           options={ctx.options?.companies?.map((r: Row) => ({ value: r.name, label: r.name }))}
         />
         <Button

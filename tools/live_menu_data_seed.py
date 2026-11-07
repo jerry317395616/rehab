@@ -55,6 +55,8 @@ class Seed:
             "Healthcare Service Unit Type":"service_unit_type","Rehab Resource":"resource_name",
             "Patient Assessment Parameter":"assessment_parameter","Patient Assessment Template":"assessment_name",
             "Inpatient Record":"patient",
+            "Asset Category":"asset_category_name","Location":"location_name","Item":"item_code",
+            "Asset":"asset_name","Rehab Treatment Area":"area_name",
         }.get(doctype)
         if unique and values.get(unique):
             filters={unique:values[unique]}
@@ -434,8 +436,8 @@ class Seed:
             if not self.name(key):
                 result=care_template_api.save(dict(company=COMPANY,therapy_type=project,category=category,
                     template_title=f"{MARK}中医字段表 {index+1:02}",clinical_reference=NOTE,
-                    form_fields=[dict(field_key="teaching_observation",field_label="【演示】治疗观察记录",value_type="Text",is_required=1),
-                                 dict(field_key="teaching_response",field_label="【演示】患者反应",value_type="Text",is_required=1)]))
+                    form_fields=[dict(field_key="f001",field_label="【演示】治疗观察记录",value_type="Text",is_required=1),
+                                 dict(field_key="f002",field_label="【演示】患者反应",value_type="Text",is_required=1)]))
                 self.remember(key,"Rehab Clinical Template",result["name"])
             if index%10==9:self.commit(f"tcm-teaching-{index+1}")
         from rehab.specialty_v14_configuration import CGA_DOMAINS
@@ -463,6 +465,22 @@ class Seed:
             if index%10==9:self.commit(f"cga-teaching-{index+1}")
         self.commit("specialty_foundation")
 
+    def roster_supplement(self):
+        from rehab import roster_api
+        key="roster-plan-1"
+        doc=frappe.get_doc("Rehab Staff Roster Plan",self.name(key))
+        if "roster-supplement-plan" not in self.data["stages"]:
+            roster_api.save(dict(company=COMPANY,department=DEPARTMENT,plan_title=MARK+"教学补充班次",
+                starts_on=frappe.utils.add_days(nowdate(),1),ends_on=frappe.utils.add_days(nowdate(),30),
+                slots=[dict(weekday=day,start="17:00",end="18:00",kind="Work",projects=[self.name("therapy-1")]) for day in range(7)],
+                people=[dict(therapist=self.name(f"staff-{i}"),evidence=NOTE) for i in range(3)]),doc.name,str(doc.modified))
+            self.commit("roster-supplement-plan")
+        doc.reload()
+        if "roster_supplement" not in self.data["stages"]:
+            roster_api.generate(doc.name,str(doc.modified),str(frappe.utils.add_days(nowdate(),1)),str(frappe.utils.add_days(nowdate(),20)),
+                                [self.name(f"staff-{i}") for i in range(3)])
+            self.commit("roster_supplement")
+
     def referrals(self):
         from rehab.referral_api import submit
         reviewer="rehab_demo_reviewer_20261025@example.invalid"
@@ -476,11 +494,117 @@ class Seed:
             if index%10==9:self.commit(f"referrals-{index+1}")
         self.commit("referrals")
 
+    def quality_checks(self):
+        from time import sleep
+        from rehab.document_v10_api import command
+        from rehab import document_v10_metrics as metrics,document_v10_quality as quality
+        dt="Rehab Document Workspace"
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        account=frappe.get_doc("User",reviewer)
+        if "Rehab Auditor" not in frappe.get_roles(reviewer):account.add_roles("Rehab Auditor")
+        if not self.name("document-completeness-rule"):
+            result=command("metric_save",stable("document-completeness-rule"),dict(company=COMPANY,
+                title=MARK+"文书待签核对",rule_code="DEMO-MENU-DOC-COMPLETE",rule_type="document_completeness",
+                numerator="【演示】完整提交并完成签署核对的文书",denominator="【演示】本机构当前沟通记录",
+                exclusions="【演示】作废及不可读取来源单列",deduplication="每份原始文书一次",responsible="Administrator",
+                time_basis="recorded",threshold_hours=0,department=DEPARTMENT,
+                warning=dict(mode="提示",channel="站内通知",recipient=reviewer,threshold=80,dedupe_hours=24)))
+            self.remember("document-completeness-rule",dt,result["name"])
+            self.commit("document-completeness-rule-draft")
+        rule=frappe.get_doc(dt,self.name("document-completeness-rule"))
+        if rule.status=="Draft":
+            if not self.name("document-completeness-trial"):
+                result=command("metric_trial",stable("document-completeness-trial"),dict(name=rule.name,expected_modified=str(rule.modified),
+                    starts_on=nowdate(),ends_on=nowdate(),reason=NOTE))
+                self.remember("document-completeness-trial",dt,result["name"])
+                self.commit("document-completeness-trial-created")
+            trial=frappe.get_doc(dt,self.name("document-completeness-trial"))
+            if trial.status=="Queued":metrics.calculate_job(trial.name)
+            trial.reload()
+            if trial.status!="Succeeded":raise RuntimeError("文书规则试算尚未通过："+trial.status)
+            command("metric_submit",stable("document-completeness-submit"),dict(name=rule.name,expected_modified=str(rule.modified),reviewer=reviewer,note=NOTE,confirmed=True))
+            self.commit("document-completeness-rule-submitted")
+        rule.reload()
+        if rule.status=="Pending Review":
+            with acting(reviewer):
+                command("metric_review",stable("document-completeness-review"),dict(name=rule.name,expected_modified=str(rule.modified),
+                    decision="approve",note=NOTE,effective_at=str(now_datetime()+timedelta(seconds=30)),confirmed=True))
+            self.commit("document-completeness-rule-approved")
+        rule.reload()
+        while rule.status=="Scheduled" and frappe.utils.get_datetime(rule.effective_at)>now_datetime():
+            sleep(min(5,(frappe.utils.get_datetime(rule.effective_at)-now_datetime()).total_seconds()+0.1))
+        quality.current_rule(frappe.get_doc(dt,rule.name))
+        self.commit("document-completeness-rule-effective")
+        for index in range(50):
+            key=f"patient-{index}-quality-check"
+            if not self.name(key):
+                result=command("qc_run",stable(key),dict(company=COMPANY,department=DEPARTMENT,patient=self.name(f"patient-{index}"),
+                    starts_on=nowdate(),ends_on=nowdate(),rule_names=[rule.name]))
+                self.remember(key,dt,result["name"])
+                self.commit(f"quality-check-{index+1}-created")
+            batch=frappe.get_doc(dt,self.name(key))
+            if batch.status=="Queued":quality.run_batch(batch.name)
+            batch.reload()
+            if batch.status not in ("Succeeded","Partial"):raise RuntimeError("检查批次尚未完成："+batch.status)
+            if not self.name(key+"-issue"):
+                result=command("qc_generate_issues",stable(key+"-issues"),dict(name=batch.name,expected_modified=str(batch.modified),confirmed=True))
+                if len(result.get("issue_names",[]))<1:raise RuntimeError("原待签文书没有生成可核验问题")
+                self.remember(key+"-issue",dt,result["issue_names"][0])
+            self.commit(f"quality-check-{index+1}-issues")
+        self.commit("quality_checks")
+
+    def equipment(self):
+        from rehab.operations_v13_api import command
+        manager="rehab_demo_manager_20261025@example.invalid"
+        if "Accounts User" not in frappe.get_roles(manager):frappe.get_doc("User",manager).add_roles("Accounts User")
+        asset_account=frappe.db.get_value("Account",dict(company=COMPANY,account_type="Fixed Asset",is_group=0),"name")
+        assert asset_account
+        category=self.insert("equipment-asset-category","Asset Category",asset_category_name=MARK+"教学设备资产",
+            accounts=[dict(company_name=COMPANY,fixed_asset_account=asset_account)])
+        location=self.insert("equipment-location","Location",location_name=MARK+"教学设备保管室",is_group=0)
+        item=self.insert("equipment-asset-item","Item",item_code="DEMO-MENU-EQUIPMENT-ASSET",item_name=MARK+"虚构设备资产物料",
+            item_group=frappe.db.get_value("Item Group",{"is_group":0},"name"),stock_uom="Nos",is_stock_item=0,is_fixed_asset=1,
+            asset_category=category,auto_create_assets=0,description=NOTE)
+        area=self.insert("equipment-area","Rehab Treatment Area",area_name=MARK+"设备教学区",company=COMPANY,department=DEPARTMENT,
+            display_label="【演示】设备教学",enabled=1,notes=NOTE)
+        for index in range(60):
+            key=f"equipment-{index}"
+            asset=self.insert(key+"-asset","Asset",asset_name=f"{MARK}虚构设备资产 {index+1:02}",item_code=item,
+                company=COMPANY,location=location,asset_category=category,asset_type="Existing Asset",
+                purchase_date=nowdate(),available_for_use_date=nowdate(),net_purchase_amount=1000,
+                gross_purchase_amount=1000,calculate_depreciation=0,opening_accumulated_depreciation=0)
+            original=frappe.get_doc("Asset",asset)
+            if original.docstatus==0:original.submit()
+            assert not frappe.db.exists("GL Entry",dict(voucher_type="Asset",voucher_no=asset)),"教学资产不应产生总账过账"
+            if not self.name(key+"-intake"):
+                with acting(manager):
+                    result=command("10/01","intake",stable(key+"-intake"),COMPANY,DEPARTMENT,
+                        dict(code=f"DEMO-MENU-DEV-{index+1:03}",title=f"{MARK}教学设备 {index+1:02}",serial=f"DEMO-MENU-SN-{index+1:03}",
+                             identifier=f"DEMO-MENU-ID-{index+1:03}",vendor="【演示】虚构软件教学设备",model="DEMO-M1",firmware="DEMO-F1",
+                             asset=asset,area=area,evidence=NOTE))
+                self.remember(key+"-intake","Rehab Operations Workspace",result["name"])
+                self.remember(key,"Rehab Resource",result["source_name"])
+            device=self.name(key)
+            if not self.name(key+"-work-order"):
+                with acting(manager):
+                    result=command("10/02","work_order",stable(key+"-work-order"),COMPANY,DEPARTMENT,
+                        dict(device=device,reason=NOTE+" 设备待启用核对教学工单，不代表真实设备故障。",priority="Routine",
+                             assignee=manager,confirmed=True,planned=False,stop=False))
+                self.remember(key+"-work-order","Rehab Operations Workspace",result["name"])
+            if not self.name(key+"-protocol"):
+                with acting(manager):
+                    result=command("10/03","protocol",stable(key+"-protocol"),COMPANY,DEPARTMENT,
+                        dict(device=device,version="DEMO-LOCAL-1",documentation=NOTE+" 本地字段映射教学，不代表已连接真实设备。",
+                             mapping=[dict(source="duration",target="duration",unit="min")]))
+                self.remember(key+"-protocol","Rehab Operations Workspace",result["name"])
+            if index%10==9:self.commit(f"equipment-{index+1}")
+        self.commit("equipment")
+
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","administration","operations","directories","specialty_foundation","referrals"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

@@ -46,7 +46,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
   const selected = q.get('record') || '';
   const [view, setView] = useState('active');
   const [company, setCompany] = useState('');
-  const institution = ctx.options?.context?.company || company || ctx.options?.companies?.[0]?.name || '';
+  const institution = ctx.options?.context?.company || company || '';
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [pane, setPane] = useState('');
@@ -146,8 +146,11 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
       >
         <Select
           aria-label="临床路径所属机构"
-          value={institution}
-          onChange={setCompany}
+          placeholder="全部授权机构"
+          allowClear
+          disabled={!!ctx.options?.context?.company}
+          value={institution || undefined}
+          onChange={(value) => { setCompany(value || ''); setPage(1); }}
           options={ctx.options?.companies?.map((r: Row) => ({ value: r.name, label: r.name }))}
         />
         <Button
@@ -159,6 +162,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
         </Button>
         {ctx.options?.capabilities.manager && (
           <Button
+            disabled={!institution}
             onClick={() => {
               form.setFieldsValue({ enabled: settings.data?.path_enabled || false, reason: '' });
               setPane('setting');
@@ -169,6 +173,7 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
         )}
         {view === 'templates' && ctx.options?.capabilities.clinical && (
           <Button
+            disabled={!institution}
             onClick={() => {
               begin('template');
               form.setFieldsValue({ items: [], stages: [], admission_conditions: [] });

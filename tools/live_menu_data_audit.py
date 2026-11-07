@@ -67,7 +67,7 @@ def main():
     check('12/12','穴位字典',lambda:acupoint_dictionary_api.directory('Body',company=company))
     check('12/14','病历模板管理',lambda:medical_templates.directory(company=company))
     check('12/15','排班计划管理',lambda:roster_api.directory(company=company))
-    check('12/16','排班明细管理',lambda:roster_detail_api.directory(company=company))
+    check('12/16','排班明细管理',lambda:roster_detail_api.directory(company=company,starts_on=nowdate(),ends_on=frappe.utils.add_days(nowdate(),14)))
     check('12/17','智能排程规则',lambda:optimization_profile_api.directory(company=company))
     output=Path("/tmp")/('live-menu-data-audit-'+frappe.local.site+'.json')
     output.write_text(frappe.as_json(data,indent=2),encoding="utf-8")

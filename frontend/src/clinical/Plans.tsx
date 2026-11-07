@@ -1,5 +1,6 @@
 import { useLocation } from '@umijs/max';
 import {
+  App,
   Card,
   Descriptions,
   Empty,
@@ -69,11 +70,12 @@ const planFields = [
 ];
 export function Plans(ctx: ClinicalContext & { options?: Row }) {
   const c = useClinical();
+  const { message } = App.useApp();
   const q = new URLSearchParams(useLocation().search);
   const selected = q.get('record') || '';
   const [view, setView] = useState('plans');
   const [company, setCompany] = useState('');
-  const institution = ctx.options?.context?.company || company || ctx.options?.companies?.[0]?.name || '';
+  const institution = ctx.options?.context?.company || company || '';
   const [page, setPage] = useState(1);
   const [goalPage, setGoalPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -179,18 +181,22 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
           setPage(1);
         }}
       >
-        {template && (
-          <Select
-            aria-label="方案模板所属机构"
-            value={institution}
-            onChange={setCompany}
-            options={ctx.options?.companies?.map((r: Row) => ({ value: r.name, label: r.name }))}
-          />
-        )}
+        <Select
+          aria-label="方案模板所属机构"
+          placeholder="全部授权机构"
+          allowClear
+          disabled={!!ctx.options?.context?.company}
+          value={institution || undefined}
+          onChange={(value) => { setCompany(value || ''); setPage(1); }}
+          options={ctx.options?.companies?.map((r: Row) => ({ value: r.name, label: r.name }))}
+        />
         <Button
           type="primary"
           disabled={!ctx.options?.capabilities.doctor || (!template && !canPatient)}
-          onClick={() => create(template ? 'PlanTemplate' : view === 'summaries' ? 'Summary' : 'Plan')}
+          onClick={() => {
+            if (template && !institution) { message.info('请先选择所属机构，再维护方案模板。'); return; }
+            create(template ? 'PlanTemplate' : view === 'summaries' ? 'Summary' : 'Plan');
+          }}
         >
           {template ? '维护方案模板' : view === 'summaries' ? '建立康复小结' : '创建治疗方案'}
         </Button>
