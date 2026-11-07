@@ -15,7 +15,7 @@ KINDS = ['InsuranceCode', 'InsuranceRule', 'InsuranceTrial', 'InsuranceDispositi
 ACTIONS = {'insurance.code.save', 'insurance.code.submit', 'insurance.code.review', 'insurance.rule.save',
  'insurance.rule.trial', 'insurance.trial.disposition', 'insurance.disposition.review', 'insurance.rule.submit',
  'insurance.rule.review', 'insurance.rule.retire', 'insurance.retirement.review', 'insurance.exception.review', 'insurance.exception.recheck',
- 'insurance.code.discard', 'insurance.rule.discard'}
+ 'insurance.code.discard', 'insurance.rule.discard','insurance.exception.current_check'}
 
 
 def require(capability, company):
@@ -108,6 +108,7 @@ def authorize_record(doc):
     if doc.kind=='InsuranceRule' and value.get('activation'):activation(value['definition'],False)
     if doc.kind in ('ExceptionReview', 'ExceptionRecheck','InsuranceEvidence','InsuranceDisposition'):
         read_check(value['check'])
+        if value.get('original_check'):read_check(value['original_check'])
     for name in value.get('checks', []):
         read_check(name)
     if value.get('file') and isinstance(value['file'],dict):
@@ -168,10 +169,10 @@ def queue(filters, page=1):
 
 def detail(name):
     if frappe.db.exists('Rehab Insurance Check', name):
-        d,v,current=read_check(name); require('read',d.company)
+        d,v,current=read_check(name,recompute=True); require('read',d.company)
         history=S.records(['ExceptionReview','ExceptionRecheck'], {'company':d.company},1,1000)['rows']
         return dict(name=d.name,kind='Exception',company=d.company,patient=d.patient,
-            patient_name=frappe.db.get_value('Patient', d.patient, 'patient_name'),status=d.status,modified=str(d.checked_at),
+            patient_name=frappe.db.get_value('Patient', d.patient, 'patient_name'),status=d.status,modified=str(d.checked_at),source_current=current,
             content=dict(check=d.name,policy=v['policy'],policy_content=v['policy_content'],result=v['result'],source_kind=d.source_kind,source_name=d.source_name,
                 input_snapshot=v['facts']['current'],history_count=len(v['facts']['history']),original_digest=d.payload_digest),
             reviews=[r for r in history if r.get('content',{}).get('check')==d.name],attachments=attachments(d.name,d.company,True))
@@ -302,6 +303,18 @@ def command(action, data, request):
         if doc:S.edit(doc,data['expected'],value);doc=S.read(doc.name)
         else:doc=S.create(kind,title,value,company=company,previous=previous.name if previous else None)
         return finish(doc,'医保草稿已保存。')
+    if action=='insurance.exception.current_check':
+        from rehab import insurance_history_api as history,insurance_check_api as checks
+        from rehab.billing_v11_sources import insurance_sources
+        original,_,_=read_check(data['check']);require('insurance_review',original.company)
+        with insurance_sources(original.company):
+            captured=history.capture(original.source_kind,original.source_name,str(uuid.uuid5(uuid.NAMESPACE_URL,request+':history')),True)
+            updated=checks.run(captured['document']['name'],str(uuid.uuid5(uuid.NAMESPACE_URL,request+':check')),True)
+            checked_doc,current,_=read_check(updated['document']['name'])
+        doc=S.create('ExceptionRecheck','按当前适用规则重新核验',dict(check=checked_doc.name,original_check=original.name,mode='CurrentPolicy',
+            policy=current['policy'],facts=current['facts'],result=current['result'],source_kind=checked_doc.source_kind,source_name=checked_doc.source_name,
+            original_digest=original.payload_digest,billing_authorized=False),company=original.company,status='Completed')
+        return finish(doc,'已重新采集完整原生来源并按当前适用规则保存新结论；未改变治疗或费用。')
     if action=='insurance.exception.review':
         d,v,_=read_check(data['check']);require('insurance_review',d.company)
         conclusion=data.get('conclusion')

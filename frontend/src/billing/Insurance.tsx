@@ -65,11 +65,12 @@ export default function Insurance({company,refresh}:{company:string;refresh:numb
       {detail?.can_review&&<Button type="primary" disabled={locked} onClick={()=>begin('review')}>独立医保审核</Button>}
       {meta.can_edit&&detail?.kind==='InsuranceRule'&&detail.status==='Published'&&<Button disabled={locked} onClick={()=>begin('retire')}>申请停用</Button>}
       {meta.can_edit&&detail?.kind==='InsuranceTrial'&&value.rows?.some((row:Row)=>row.changed)&&<Button disabled={locked} onClick={()=>begin('disposition')}>登记差异处理方案</Button>}
+      {value.check&&detail?.kind!=='Exception'&&<Button disabled={locked} onClick={()=>void run(async()=>{await read(value.check);})}>查看本次校验</Button>}
       {value.rule&&<Button disabled={locked} onClick={()=>void run(async()=>{await read(value.rule);})}>查看关联规则</Button>}
-      {detail?.kind==='Exception'&&meta.can_review&&<><Button disabled={locked} onClick={()=>begin('exception')}>登记复核意见</Button><Popconfirm title="按原规则重新采集来源并保存新结论？" disabled={locked} onConfirm={()=>run(async()=>{const saved=await write('insurance.exception.recheck',{check:detail.name});await read(saved.name);})}><Button disabled={locked}>按原规则重检</Button></Popconfirm></>}
+      {detail?.kind==='Exception'&&meta.can_review&&<><Button disabled={locked} onClick={()=>void run(async()=>{const saved=await write('insurance.exception.current_check',{check:detail.name});await read(saved.name);})}>按当前适用规则核验</Button><Button disabled={locked} onClick={()=>begin('exception')}>登记复核意见</Button><Popconfirm title="按原规则重新采集来源并保存新结论？" disabled={locked} onConfirm={()=>run(async()=>{const saved=await write('insurance.exception.recheck',{check:detail.name});await read(saved.name);})}><Button disabled={locked}>按原规则重检</Button></Popconfirm></>}
     </Space>}>
       {detail&&<Tabs items={[
-        {key:'content',label:'内容与来源',children:<>
+        {key:'content',label:'内容与来源',children:<>{detail.kind==='Exception'&&detail.source_current===false&&<Alert type="warning" showIcon title="原封存来源已有更新" description="原结果持续保留；继续办理前请按当前适用规则重新核验。"/>}
           <ProDescriptions column={3} dataSource={detail} columns={[{title:'机构',dataIndex:'company'},{title:'状态',render:()=>tag(detail.status)},{title:'版本',dataIndex:'revision'},{title:'登记人',dataIndex:'author_name'},{title:'独立审核人',dataIndex:'reviewer_name'},{title:'患者',dataIndex:'patient_name'}]}/>
           {d.title&&<ProDescriptions column={2} dataSource={d} columns={[{title:'支付方',dataIndex:'payor'},{title:'统筹地区',dataIndex:'jurisdiction'},{title:'开始日期',dataIndex:'valid_from'},{title:'结束日期',dataIndex:'valid_to'},{title:'复核截止',dataIndex:'review_due_on'},{title:'来源版本',dataIndex:'source_version'},{title:'政策或编码来源',dataIndex:'source_reference',span:2}]}/>}
           {value.activation&&<ProDescriptions column={2} dataSource={value.activation} columns={[{title:'已审核机构适用范围',dataIndex:'scope'},{title:'原规则系列',dataIndex:'family'},{title:'替换的原生版本',dataIndex:'replaces'}]}/>}

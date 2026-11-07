@@ -259,11 +259,93 @@ class Seed:
         print(json.dumps(dict(passed=True,site=frappe.local.site,institution=COMPANY,codes=60,rules=60,trials=60,
             known_risk_checks=120,planned_services=120,physical_executions=0,real_payer_approval=False),ensure_ascii=False),flush=True)
 
+    def evidence(self,record,index):
+        """One passive, clearly marked trial evidence PDF per software case."""
+        label=f'trial-evidence-{index}'
+        if self.name(label):return self.name(label)
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        from reportlab.platypus import SimpleDocTemplate,Paragraph,Spacer
+        from werkzeug.datastructures import FileStorage
+        from rehab import billing_v11_store as S,billing_v11_files as files
+        pdfmetrics.registerFont(UnicodeCIDFont('STSong-Light'))
+        folder=self.folder/'evidence';folder.mkdir(mode=0o700,exist_ok=True);assert not folder.is_symlink()
+        path=folder/f'{DATASET}-{index+1:03}.pdf';assert not path.is_symlink()
+        if not path.exists():
+            row=S.read(record);value=S.value(row);trial=value['rows'][0]
+            body=ParagraphStyle('body',fontName='STSong-Light',fontSize=11,leading=19,wordWrap='CJK',spaceAfter=10)
+            title=ParagraphStyle('title',parent=body,fontSize=18,leading=26,spaceAfter=20,textColor=colors.black)
+            story=[Paragraph('【演示】医保规则软件验证记录',title)]
+            for text in [NOTE,'本附件仅用于验证私有上传、原业务关联及独立审核流程，不构成真实医院政策或医疗签署。',
+                f'机构：{COMPANY}',f'软件场景：{index+1:03}',f'原生试算记录：{record}',f'封存校验记录：{trial["check"]}',
+                f'规则内容摘要：{value["rule_digest"]}',f'原版结论：{trial["before"]["status"]}；候选版结论：{trial["after"]["status"]}。',
+                '差异：候选规则调整了虚构的按日数量阈值；既有治疗、费用与原结论保持不变。',
+                '软件处理方案：保留原始证据及风险，不以本附件直接解除任何临床或财务阻断。',f'原业务创建时间：{row.creation}']:
+                story.append(Paragraph(text,body))
+            story.extend([Spacer(1,16),Paragraph('【演示】无真实参保待遇、支付承诺、CA签章或治疗执行事实。',body)])
+            SimpleDocTemplate(str(path),pagesize=A4,rightMargin=48,leftMargin=48,topMargin=46,bottomMargin=46,
+                title='DEMONSTRATION - Rehab insurance software evidence',author='Rehab software demonstration').build(story)
+            path.chmod(0o600)
+        previous=getattr(frappe.local,'request',None)
+        try:
+            frappe.local.request=SimpleNamespace(files={'file':FileStorage(stream=BytesIO(path.read_bytes()),filename=f'【演示】规则试算证据_{index+1:03}.pdf')},path='/api/method/rehab.billing_v11_files.upload')
+            result=files.upload(record,str(S.read(record).modified),key(label))
+        finally:frappe.local.request=previous
+        return self.remember(label,'File',result['file'])
+
+    def exercises(self):
+        from rehab import billing_v11_store as S
+        def fresh(name):return dict(name=name,expected=str(S.read(name).modified))
+        for index in range(60):
+            with acting(self.state['users']['officer']):
+                code_key=f'workspace-code-{index}'
+                label=f'code-draft-{index}'
+                if not self.name(label):
+                    content=dict(S.value(S.read(self.name(code_key)))['definition']);content.update(title=f'【演示】可编辑编码草稿 {index+1:03}',source_version=DATASET+'-NEXT')
+                    result=self.command('insurance.code.save',dict(previous=self.name(code_key),content=content),label)
+                    self.remember(label,S.RECORD,result['name'])
+                source=self.name(f'workspace-rule-{index}');label=f'rule-draft-{index}'
+                if not self.name(label):
+                    content=json.loads(json.dumps(S.value(S.read(source))['definition']));content['title']=f'【演示】差异待核对规则 {index+1:03}'
+                    next(row for row in content['rules'] if row['key']=='daily_units')['params']['maximum']='10'
+                    result=self.command('insurance.rule.save',dict(previous=source,content=content),label)
+                    self.remember(label,S.RECORD,result['name'])
+                trial=f'difference-trial-{index}'
+                if not self.name(trial):
+                    result=self.command('insurance.rule.trial',dict(fresh(self.name(label)),checks=[self.name(f'check-current-{index}')]),trial)
+                    assert result['content']['rows'][0]['changed'] and not result['content']['rows'][0]['missing']
+                    self.remember(trial,S.RECORD,result['name'])
+                file=self.evidence(self.name(trial),index)
+                plan=f'disposition-{index}'
+                if not self.name(plan):
+                    result=self.command('insurance.trial.disposition',dict(fresh(self.name(trial)),check=self.name(f'check-current-{index}'),reason=NOTE,
+                        plan='【演示】保留原来源及既有风险；本软件附件不解除临床或财务阻断。',file=file,reviewer=self.state['users']['reviewer']),plan)
+                    self.remember(plan,S.RECORD,result['name'])
+                retirement=f'retirement-{index}'
+                if not self.name(retirement):
+                    result=self.command('insurance.rule.retire',dict(fresh(source),reason=NOTE,impact='【演示】仅登记待审核申请，当前规则继续有效。',reviewer=self.state['users']['reviewer']),retirement)
+                    self.remember(retirement,S.RECORD,result['name'])
+            with acting(self.state['users']['reviewer']):
+                plan=S.read(self.name(f'disposition-{index}'))
+                if plan.status=='PendingReview':self.command('insurance.disposition.review',dict(fresh(plan.name),decision='approve',confirmed=True,reason=NOTE),f'disposition-review-{index}');self.save()
+                refresh=f'current-recheck-{index}'
+                if not self.name(refresh):
+                    result=self.command('insurance.exception.current_check',dict(check=self.name(f'check-baseline-{index}')),refresh)
+                    self.remember(refresh,S.RECORD,result['name'])
+            if index%10==9:print(json.dumps(dict(stage='native_editable_trials_and_evidence',completed=index+1)),flush=True)
+        print(json.dumps(dict(passed=True,phase='exercises',editable_codes=60,editable_rules=60,difference_trials=60,private_trial_pdfs=60,
+            independently_reviewed_dispositions=60,pending_retirement_requests=60,current_source_rechecks=60,clinical_or_financial_release=False)),flush=True)
+
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['rehab.myyr.top','test_rehab_adminv11_20261106']);parser.add_argument('--apply',action='store_true');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['rehab.myyr.top','test_rehab_adminv11_20261106']);parser.add_argument('--apply',action='store_true');parser.add_argument('--phase',choices=['baseline','exercises'],default='baseline');args=parser.parse_args()
     if (args.site=='rehab.myyr.top')!=args.apply:raise RuntimeError('正式站须明确使用 --apply')
     frappe.init(args.site);frappe.connect()
     try:
-        frappe.set_user('Administrator');seed=Seed();seed.provision();seed.foundations();seed.business()
+        frappe.set_user('Administrator');seed=Seed()
+        if args.phase=='baseline':seed.provision();seed.foundations();seed.business()
+        else:seed.exercises()
     finally:frappe.db.rollback();frappe.destroy()
