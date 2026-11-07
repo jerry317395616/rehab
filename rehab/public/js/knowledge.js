@@ -16,7 +16,7 @@
   class RehabKnowledge {
     constructor(wrapper){
       this.page=frappe.ui.make_app_page({parent:wrapper,title:'康复知识库',single_column:true});
-      this.root=el('div','rehab-clinical rc-knowledge');this.page.main.append(this.root);this.seq=0;this.busy=false;this.active=false;this.userNames=new Map();this.reviewSelection=new Map();this.filters={status:'Published'};this.pageNumber=1;
+      this.root=el('div','rehab-clinical rc-knowledge');this.page.main.append(this.root);this.seq=0;this.busy=false;this.active=false;this.userNames=new Map();this.reviewSelection=new Map();this.filters={status:''};this.pageNumber=1;
     }
     current(seq){if(!this.active||seq!==this.seq)throw stale();}
     async api(method,args={}){

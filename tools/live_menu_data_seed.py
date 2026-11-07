@@ -647,6 +647,87 @@ class Seed:
             if index%10==9:self.commit(f"goals-{index+1}")
         self.commit("goals")
 
+    def libraries(self):
+        from rehab import assessment_profile_api as profiles,protocol_api,knowledge_api
+        from rehab.protocol_rules import empty_defaults
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        topics=("患者检索","门诊患者筛选","住院患者筛选","床旁患者筛选","患者基本信息","就诊记录","康复疗程",
+            "风险筛查","转介登记","评估任务","逐项评分","评估结果","康复目标","治疗方案","医嘱核对","临床路径",
+            "多学科协作","治疗预约","排程调整","签到候诊","治疗工作站","治疗交接","护理任务","执行记录查询",
+            "中医记录","运动治疗记录","言语训练记录","老年综合评估","认知训练安排","科研项目草稿","文书草稿",
+            "签署状态查询","文书归档查询","质控检查","问题整改","质控规则","费用来源核对","对账申请查询",
+            "收费目录查询","医保规则查询","运营分析","工作量查询","报表申请","学科项目","设备台账","维修工单",
+            "设备协议草稿","随访计划","家庭训练记录","宣教资料","服务授权","量表版本","诊疗模板","专业知识",
+            "人员目录","治疗组","角色菜单授权","人员资质","排班计划","排程规则")
+        for index,topic in enumerate(topics):
+            key=f"library-{index}"
+            parameter=self.insert(key+"-parameter","Patient Assessment Parameter",assessment_parameter=f"{MARK}{topic}教学观察项")
+            template=self.insert(key+"-template","Patient Assessment Template",assessment_name=f"{MARK}{topic}原创操作量表",
+                assessment_description=NOTE+" 原创软件操作示例，分数仅核验录入与计算，不作临床判断。",scale_min=0,scale_max=5,
+                parameters=[dict(assessment_parameter=parameter)])
+            if not self.name(key+"-scoring"):
+                source=profiles.template_version(template)
+                result=profiles.create_profile(template,source["base_digest"],f"{MARK}{topic}教学评分规则",NOTE,
+                    [dict(idx=1,parameter=parameter,description="【演示】0至5为软件录入示例，没有临床阈值或诊断含义。",
+                        kind="Range",minimum=0,maximum=5,options=[])],reviewer,stable(key+"-scoring"))
+                self.remember(key+"-scoring","Rehab Assessment Profile",result["profile"]["name"])
+            if not self.name(key+"-protocol"):
+                result=protocol_api.create_protocol(COMPANY,dict(schema="rehab-protocol-v1",title=f"{MARK}{topic}诊疗模板草稿",
+                    kind="Order Set",category="【演示】软件操作教学",impairment="【演示】不含临床诊断与适应证",description=NOTE,
+                    review_due_on=str(frappe.utils.add_days(nowdate(),90)),recommend_enabled=False,recommend_default=False,
+                    combination="Select",business_type="Treatment",assessment_dispatch=False,treatment_dispatch=False,rule=None,
+                    items=[dict(key="teaching_project",kind="Treatment",title="【演示】项目关联核对",default_selected=False,
+                        therapy_type=self.name(f"therapy-{index}"),sessions_planned=1,frequency="【演示】待医师制定",clinical_notes=NOTE,
+                        order_term="",defaults=empty_defaults())],reference=NOTE),stable(key+"-protocol"))
+                self.remember(key+"-protocol","Rehab Protocol",result["protocol"]["name"])
+            if not self.name(key+"-knowledge"):
+                content=dict(schema="rehab-knowledge-v1",title=f"{MARK}{topic}操作指南",audience="Professional",
+                    category="【演示】系统操作指南",impairment="",tags=["演示","软件操作",topic],summary=f"【演示】{topic}的软件操作练习，不提供临床治疗建议。",
+                    blocks=[dict(key="scope",kind="Paragraph",text=NOTE),dict(key="steps",kind="Bullets",items=[
+                        f"打开{topic}页面，先核对所选机构、患者和本次就诊。",
+                        "使用检索与筛选查找明确标记为演示的记录；查看状态及来源，选择本人有权办理的操作。",
+                        "保存后核对提示并刷新查询回显；待审核、待签章、待接口处理的记录应保留原状态。"]),
+                        dict(key="feedback",kind="Paragraph",text="遇到权限、版本冲突或前置条件提示，应按提示核对来源后重试；本教学草稿不作为医院制度或临床规范。")],
+                    references=[],rights_basis="Original",rights_note="【演示】本系统原创软件操作教学内容，不引用患者资料或第三方临床量表。",
+                    public_access=False,review_due_on=str(frappe.utils.add_days(nowdate(),90)))
+                result=knowledge_api.create_article(COMPANY,content,stable(key+"-knowledge"))
+                self.remember(key+"-knowledge","Rehab Knowledge Article",result["article"]["name"])
+            if index%10==9:self.commit(f"libraries-{index+1}")
+        self.commit("libraries")
+
+    def patient_services(self):
+        from rehab import patient_home_api as home,assistant_api as assistant
+        for index in range(60):
+            key=f"patient-{index}"
+            if not self.name(key+"-home-plan"):
+                result=home.create_plan(self.name(key),self.data["objects"][key]["encounter"],f"{MARK}家庭训练沟通草稿 {index+1:02}",
+                    NOTE+" 本草稿用于测试训练计划录入和医护沟通，具体训练动作、强度和适应性须经负责医师核定后填写。",
+                    "【演示】频次待医师核定",NOTE+" 未确认前不发送、不执行。",nowdate(),str(frappe.utils.add_days(nowdate(),14)),stable(key+"-home-plan"))
+                self.remember(key+"-home-plan","Rehab Home Training Plan",result["plan"]["name"])
+            if not self.name(key+"-assistant-session"):
+                result=assistant.create_session(COMPANY,"Workflow",stable(key+"-assistant-session"),title=f"{MARK}病例{index+1:02}流程操作帮助")
+                self.remember(key+"-assistant-session","Rehab AI Session",result["name"])
+            if index%10==9:self.commit(f"patient-services-{index+1}")
+        self.commit("patient_services")
+
+    def research(self):
+        from rehab.specialty_v14_api import command
+        owner="Administrator";reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        for account,role in ((owner,"Rehab Researcher"),(reviewer,"Rehab Research Reviewer")):
+            if not frappe.db.exists("Has Role",dict(parent=account,parenttype="User",role=role)):
+                frappe.get_doc("User",account).add_roles(role)
+        self.commit("research-demo-roles")
+        for index in range(60):
+            key=f"research-project-{index}"
+            if not self.name(key):
+                result=command("project_save",stable(key),dict(company=COMPANY,values=dict(title=f"{MARK}科研操作项目 {index+1:02}",
+                    code=f"DEMO-MENU-{index+1:03}",purpose=NOTE+" 仅测试项目草稿、成员和权限管理，不采集信号或参与人体研究。",
+                    protocol=f"DEMO-DRAFT-{index+1:03}",approval_ref=f"DEMO-NOT-APPROVED-{index+1:03}",retention="Restricted",
+                    members={owner:["operator"],reviewer:["reviewer"]},starts_on=nowdate(),ends_on=str(frappe.utils.add_days(nowdate(),90)))))
+                self.remember(key,"Rehab Specialty Record",result["name"])
+            if index%10==9:self.commit(f"research-{index+1}")
+        self.commit("research")
+
     def screening(self):
         from rehab import screening_api
         reviewer="rehab_demo_reviewer_20261025@example.invalid"
@@ -698,7 +779,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

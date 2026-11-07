@@ -64,13 +64,15 @@ def search(company,question,mode='Professional',patient_access=None):
 
 @frappe.whitelist(methods=['POST'])
 @atomic
-def create_session(company,mode,request_id,patient_access=None):
-    g=scope(company,mode,patient_access);lock_actor();permission_fields(SESSION,g);key=request_key('assistant-session',request_id);signature=digest([company,mode,patient_access])
+def create_session(company,mode,request_id,patient_access=None,title=None):
+    g=scope(company,mode,patient_access);lock_actor();permission_fields(SESSION,g)
+    title=checked(text,title,'会话名称',140) if title is not None else None
+    key=request_key('assistant-session',request_id);signature=digest([company,mode,patient_access]+([title] if title is not None else []))
     old=frappe.db.get_value(SESSION,{'request_key':key},['name','request_digest'],as_dict=True)
     if old:
         if old.request_digest!=signature:frappe.throw('同一会话请求不能改换机构、场景或本人授权。')
         return session_result(session(old.name)[0])
-    d=frappe.get_doc(dict(doctype=SESSION,company=company,created_by=frappe.session.user,mode=mode,audience='Patient' if g else 'Staff',patient_access=patient_access,status='Open',title={'Workflow':'业务流程帮助','Professional':'康复专业知识','Education':'康复知识咨询','Plan':'本人康复计划解读'}[mode],request_key=key,request_digest=signature));save(d);event(d,'Created','真实当前身份建立私有助手会话。');return session_result(d)
+    d=frappe.get_doc(dict(doctype=SESSION,company=company,created_by=frappe.session.user,mode=mode,audience='Patient' if g else 'Staff',patient_access=patient_access,status='Open',title=title or {'Workflow':'业务流程帮助','Professional':'康复专业知识','Education':'康复知识咨询','Plan':'本人康复计划解读'}[mode],request_key=key,request_digest=signature));save(d);event(d,'Created','真实当前身份建立私有助手会话。');return session_result(d)
 
 
 @frappe.whitelist(methods=['POST'])
