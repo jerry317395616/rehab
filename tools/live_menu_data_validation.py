@@ -47,6 +47,14 @@ try:
         protocols=count_pages(lambda page:T.get_catalog(company=company,page=page),'protocols'),
         assistant=count_pages(lambda page:A.get_sessions(company,page_number=page),'sessions'))
     assert all(count>=60 for count in counts.values()),counts
+    home_page=H.queue(company=company)
+    assert home_page['total']>=60 and len(home_page['rows'])==20
+    third_home=H.queue(company=company,page=3)
+    assert third_home['rows'] and not {r['name'] for r in home_page['rows']}.intersection(r['name'] for r in third_home['rows'])
+    precise=H.queue(company=company,search=frappe.db.get_value(H.PLAN,manifest['patient-59-home-plan']['name'],'title'))
+    assert precise['total']==1 and precise['rows'][0]['name']==manifest['patient-59-home-plan']['name']
+    education=count_pages(lambda page:K.get_catalog(company=company,audience='Education',status='',page=page),'articles')
+    assert education>=60
     sources=[]
     for index in range(60):
         home=H.get_plan(manifest[f'patient-{index}-home-plan']['name'])
@@ -66,6 +74,11 @@ try:
     assert all(result['total']>=1 and all(row['patient']==patient for row in result['rows']) for result in visible.values())
     assert not _visible_link('Company','【演示】V11系统管理演练机构')
     assert not _visible_link('Patient',manifest['patient-1']['name'])
+    homes=H.queue(company=company)
+    assert homes['total']==1 and homes['rows'][0]['patient']==patient
+    try:H.queue(company='【演示】V11系统管理演练机构')
+    except frappe.PermissionError:frappe.clear_messages()
+    else:raise AssertionError('Home directory accepted a foreign company')
     for menu,domain in (('01','TCM'),('02','PT'),('03','Speech'),('05','VR')):
         detail=V.task_detail(menu,manifest[f'specialty-{domain}-0-task']['name'],episode=manifest['patient-0-episode']['name'])
         assert detail['scope']['patient']==patient
@@ -73,11 +86,14 @@ try:
     except frappe.PermissionError:frappe.clear_messages()
     else:raise AssertionError('Another actor read a private assistant session')
     frappe.set_user('Guest')
+    try:H.queue(company=company)
+    except (frappe.AuthenticationError,frappe.PermissionError):frappe.clear_messages()
+    else:raise AssertionError('Guest read home training directory')
     try:V.queue('01',dict(company=company))
     except (frappe.AuthenticationError,frappe.PermissionError):frappe.clear_messages()
     else:raise AssertionError('Guest read clinical task rows')
     print(json.dumps(dict(passed=True,specialty=specialty,workload_staff=len(workload['summaries']),libraries=counts,
         unsigned_planned_tasks=len(sources),no_fabricated_executions=True,home_drafts=60,actor_scope_verified=True,
-        private_sessions_protected=True,guest_blocked=True),ensure_ascii=False))
+        private_sessions_protected=True,guest_blocked=True,home_directory_total=home_page['total'],education_drafts=education),ensure_ascii=False))
 finally:
     frappe.db.rollback();frappe.destroy()

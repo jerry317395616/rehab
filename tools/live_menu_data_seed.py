@@ -903,6 +903,35 @@ class Seed:
             if index%10==9:self.commit(f"libraries-{index+1}")
         self.commit("libraries")
 
+    def education(self):
+        from rehab import knowledge_api
+        topics=("本人身份核对","门诊预约查询","住院信息核对","治疗地点查询","预约时间核对","取消预约申请",
+            "改期申请","到诊签到","候诊信息查询","检查服务授权","撤回服务授权","修改联系方式申请",
+            "查看训练计划","查看注意事项","反馈训练情况","反馈身体不适","联系责任团队","查询随访安排",
+            "阅读随访说明","查询既往记录","查看评估预约","核对评估地点","查看评估结果","查询报告状态",
+            "查看疗程目标","查询疗程进度","查看医嘱状态","查看签署状态","查看文书状态","阅读宣教资料",
+            "区分草稿与发布","核对资料复审日期","区分患者与就诊","核对本次住院","查询历史住院","查看门诊记录",
+            "查询床旁安排","了解暂停状态","了解恢复申请","了解疗程结束","查询出院记录","查询院后服务",
+            "查看留言回执","登记沟通问题","保存操作草稿","处理输入校验提示","识别权限提示","识别版本变化提示",
+            "刷新列表数据","使用姓名检索","使用日期筛选","切换结果分页","打开记录详情","返回列表",
+            "退出当前账号","保护个人账号","区分演示资料","核对机构名称","核对患者姓名","联系人工服务")
+        for index,topic in enumerate(topics):
+            key=f"education-{index}"
+            if not self.name(key):
+                result=knowledge_api.create_article(COMPANY,dict(schema="rehab-knowledge-v1",title=f"{MARK}{topic}患者端操作说明",
+                    audience="Education",category="【演示】患者服务操作",impairment="",tags=["演示","患者服务",topic],
+                    summary=f"【演示】说明如何在软件中办理{topic}，不包含诊断、训练处方或临床治疗建议。",
+                    blocks=[dict(key="scope",kind="Paragraph",text=NOTE),dict(key="steps",kind="Bullets",items=[
+                        f"使用本人已获授权的账号进入患者服务，办理{topic}前核对机构、姓名和本次就诊。",
+                        f"打开与{topic}对应的服务页面，核对状态、时间和负责团队；资料不一致时联系医院工作人员。",
+                        "提交后查看系统提示及原记录回显；待审核或待确认表示尚未完成，不重复提交。",
+                        "本条是未发布的软件操作教学草稿；出现不适或紧急情况应联系医护人员，不依赖软件留言等待处理。"] )],
+                    references=[],rights_basis="Original",rights_note="【演示】原创软件操作教学文字，不引用真实患者资料。",
+                    public_access=False,review_due_on=str(frappe.utils.add_days(nowdate(),90))),stable(key))
+                self.remember(key,"Rehab Knowledge Article",result["article"]["name"])
+            if index%10==9:self.commit(f"education-{index+1}")
+        self.commit("education")
+
     def patient_services(self):
         from rehab import patient_home_api as home,assistant_api as assistant
         for index in range(60):
@@ -987,7 +1016,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

@@ -55,6 +55,40 @@ def values(title,instructions,frequency,precautions,starts_on,ends_on):
 
 def editable(doc):return bool(clinician() and (is_manager() or doc.created_by==frappe.session.user))
 
+@frappe.whitelist(methods=['GET'])
+def queue(company='',search='',status='',page=1):
+    """Staff directory; every result retains the original patient/visit checks."""
+    pc.access();page=pc._page(page)
+    from rehab.assessment_api import _visible_link, _query_for
+    company=checked(text,company,'机构',140,True)
+    search=checked(text,search,'检索词',100,True)
+    if company and not _visible_link('Company',company):
+        frappe.throw('您没有此机构的访问权限。',frappe.PermissionError)
+    if status not in ('','Draft','Active','Closed'):frappe.throw('训练计划状态无效。')
+    # Generic access to these retained documents is deliberately disabled. Limit
+    # candidates to native patient/company scopes, then apply the full source API.
+    # _query_for compiles the framework's native row permissions; values never
+    # enter SQL. Keep the complete bound before pagination, not a partial total.
+    conditions=[f"patient in ({_query_for('Patient',frappe.session.user)})",f"company in ({_query_for('Company',frappe.session.user)})"]
+    params=[]
+    for field,value in (('company',company),('status',status)):
+        if value:conditions.append(f'{field}=%s');params.append(value)
+    if search:conditions.append('title like %s');params.append(pc.literal(search))
+    names=frappe.db.sql(f"select name from `tab{PLAN}` where {' and '.join(conditions)} order by modified desc,name desc limit 2001",params,pluck=True)
+    if len(names)>2000:frappe.throw('训练计划超过完整核验范围，请选择机构或缩小检索条件。')
+    rows=[]
+    for name in names:
+        messages=list(getattr(frappe.local,'message_log',None) or [])
+        try:
+            doc=read(name)
+        except frappe.PermissionError:
+            frappe.local.message_log=messages
+            continue
+        person=pc.patient_doc(doc.patient)
+        rows.append(dict(**public(doc),patient_name=person.patient_name,can_edit=doc.status=='Draft' and editable(doc)))
+    start=(page-1)*20
+    return dict(rows=rows[start:start+20],total=len(rows),page=page,has_more=len(rows)>start+20,can_create=clinician())
+
 @frappe.whitelist(methods=['POST'])
 def list_plans(patient,encounter='current',page=1):
     pc.access();page=pc._page(page);person,selected=context(patient,encounter)

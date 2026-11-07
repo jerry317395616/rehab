@@ -103,9 +103,10 @@ def main():
     check('11/04','AI辅助私有会话',lambda:paged(lambda page:assistant_api.get_sessions(company,page_number=page),'sessions'))
     check('06/01','随访管理',lambda:followup_api.get_board(company=company,page=1))
     check('06/04','服务与授权',lambda:paged(lambda page:patient_portal_api.get_accesses(company=company,page_number=page),'accesses'))
-    for route,label in (('06/02','家庭训练'),('06/03','宣教管理'),('11/02','诊疗模板')):
-        data['menus'].append(dict(route=route,label=label,ok=False,error_type='NavigationPlaceholder',
-            error='导航仍指向功能说明页，不能将关联模块的已有数据计作此独立页面完成。'))
+    from rehab import patient_home_api,protocol_api
+    check('06/02','家庭训练',lambda:patient_home_api.queue(company=company))
+    check('06/03','宣教管理',lambda:paged(lambda page:knowledge_api.get_catalog(company=company,audience='Education',status='',page=page),'articles'))
+    check('11/02','诊疗模板',lambda:paged(lambda page:protocol_api.get_catalog(company=company,page=page),'protocols'))
     output=Path("/tmp")/('live-menu-data-audit-'+frappe.local.site+'.json')
     output.write_text(frappe.as_json(data,indent=2),encoding="utf-8")
     print(json.dumps(dict(clinical_company=company,companies=demos,menus=data["menus"],output=str(output)),ensure_ascii=False))
