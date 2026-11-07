@@ -182,12 +182,12 @@ def queue(filters, page=1):
 def detail(name):
     if frappe.db.exists('Rehab Insurance Check', name):
         d,v,current=read_check(name,recompute=True); require('read',d.company)
-        history=S.records(['ExceptionReview','ExceptionRecheck'], {'company':d.company},1,1000)['rows']
+        history=related_records(['ExceptionReview','ExceptionRecheck'],d.company,[('check',d.name),('original_check',d.name)])
         return dict(name=d.name,kind='Exception',company=d.company,patient=d.patient,
             patient_name=frappe.db.get_value('Patient', d.patient, 'patient_name'),status=d.status,modified=str(d.checked_at),source_current=current,
             content=dict(check=d.name,policy=v['policy'],policy_content=v['policy_content'],result=v['result'],source_kind=d.source_kind,source_name=d.source_name,
                 input_snapshot=v['facts']['current'],history_count=len(v['facts']['history']),original_digest=d.payload_digest),
-            reviews=[r for r in history if r.get('content',{}).get('check')==d.name],attachments=attachments(d.name,d.company,True))
+            reviews=history,attachments=attachments(d.name,d.company,True))
     d=S.read(name); authorize_record(d)
     result=S.public(d); result['events']=S.history(d)
     if d.kind in ('ExceptionReview','ExceptionRecheck','InsuranceDisposition'):
@@ -195,14 +195,28 @@ def detail(name):
         patient=S.policy.native('Patient',original.patient,{'patient_name'})
         result.update(patient=patient.name,patient_name=patient.patient_name)
     if d.kind=='InsuranceRule':
-        trials=S.records(['InsuranceTrial','InsuranceDisposition','InsuranceRetirement'], {'company':d.company},1,1000)['rows']
-        result['related']=[r for r in trials if r['content'].get('rule')==d.name]
+        result['related']=related_records(['InsuranceTrial','InsuranceDisposition','InsuranceRetirement'],d.company,[('rule',d.name)])
     result['can_edit']=d.kind in ('InsuranceCode','InsuranceRule') and d.author==frappe.session.user and d.status in ('Draft','Returned') and S.policy.can('insurance',d.company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'})
     result['can_review']=d.status=='PendingReview' and d.reviewer==frappe.session.user and d.author!=frappe.session.user and S.policy.can('insurance_review',d.company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'})
     result['versions']=[S.public(S.read(row.name)) for row in frappe.get_all(S.RECORD,filters={'root_record':d.root_record},fields=['name'],order_by='revision desc',limit_page_length=101)]
     if len(result['versions'])>100:frappe.throw('本业务版本超出完整在线范围，请按原编号申请审计。')
     result['attachments']=attachments(d.name,d.company)
     return result
+
+
+def related_records(kinds,company,refs):
+    """Narrow immutable references before full, per-record source authorization."""
+    if not refs or any(field not in ('rule','check','original_check') for field,_ in refs):raise ValueError('Invalid insurance reference')
+    predicates=' or '.join('JSON_UNQUOTE(JSON_EXTRACT(content_json,%s))=%s' for _ in refs)
+    values=[company,tuple(kinds)]
+    for field,name in refs:values.extend(['$.'+field,name])
+    names=frappe.db.sql('select name from `tabRehab Billing Workspace` where company=%s and kind in %s and ('+predicates+') order by modified desc,name limit 1001',tuple(values),pluck=True)
+    if len(names)>1000:frappe.throw('关联业务超出完整在线范围，请按原编号审计。')
+    rows=[]
+    for name in names:
+        doc=S.V.quietly(lambda:S.read(name))
+        if doc:rows.append(S.public(doc))
+    return rows
 
 
 def attachments(name,company,check=False):
