@@ -267,8 +267,8 @@ def event_rows(doc,page=1):
     sources.row(doc,sources.REVIEW_FIELDS);sources.require_fields(EVENT,sources.EVENT_FIELDS)
     rows=frappe.get_list(EVENT,filters={'article':doc.name},fields=['name'],order_by='creation desc,name desc',limit_start=(page-1)*50,limit_page_length=51)
     docs=[sources.history_event(frappe.get_doc(EVENT,row.name),doc,redact_inaccessible=True) for row in rows]
-    return [{k:d.get(k) for k in ('action','actor','event_time','reason','before_status','after_status')} if d else
-            {'action':'restricted','actor':None,'event_time':None,'reason':'因当前来源权限限制，部分操作记录不显示详情。','before_status':None,'after_status':None} for d in docs]
+    return [{'name':record.name,**{k:d.get(k) for k in ('action','actor','event_time','reason','before_status','after_status')}} if d else
+            {'name':record.name,'action':'restricted','actor':None,'event_time':None,'reason':'因当前来源权限限制，部分操作记录不显示详情。','before_status':None,'after_status':None} for record,d in zip(rows,docs)]
 
 
 def write_fields(company,reviewing=False,assigned=None,doc=None,withdrawing=False,pending=False):
