@@ -239,6 +239,11 @@ def patient_enrollment(grant):
     except frappe.ValidationError:frappe.clear_messages();return None
     return dict(name=doc.name,confirmed_at=doc.confirmed_at,status=doc.status,policy_digest=doc.policy_digest)
 
+def require_patient_enrollment(grant,lock=False):
+    try:return consent_for(grant,lock)
+    except frappe.ValidationError:
+        frappe.clear_messages();deny('本人宣教服务尚未开启或已关闭，请重新核对服务范围。')
+
 @frappe.whitelist(methods=['POST'])
 def get_patient_portal():
     value=P.get_portal()
@@ -282,7 +287,7 @@ def patient_source(name,grant_name=None,lock=False):
     name=checked(K.text,name,'患者宣教',140)
     handle=frappe.db.get_value(ASSIGNMENT,{'name':name,'portal_user':frappe.session.user},'access')
     if not handle or grant_name and grant_name!=handle:deny()
-    grant,person=P.own(handle,True,lock);enrollment=consent_for(grant,lock)
+    grant,person=P.own(handle,True,lock);enrollment=require_patient_enrollment(grant,lock)
     if lock:frappe.db.sql(f'select name from `tab{ASSIGNMENT}` where name=%s for update nowait',(name,))
     doc=frappe.get_doc(ASSIGNMENT,name,for_update=lock)
     if (doc.access,doc.patient,doc.company,doc.portal_user)!=(grant.name,grant.patient,grant.company,frappe.session.user) or doc.status!='Available':deny('该宣教尚未发送或已撤回。')
@@ -303,7 +308,7 @@ def patient_result(name):
 @frappe.whitelist(methods=['POST'])
 @read_view
 def get_patient_queue(name,search='',category='',state='',page=1):
-    grant,_=P.own(name);consent_for(grant);p=K.page_number(page);term=checked(K.text,search,'资料检索',100,False).casefold()
+    grant,_=P.own(name);require_patient_enrollment(grant);p=K.page_number(page);term=checked(K.text,search,'资料检索',100,False).casefold()
     docs=frappe.get_all(ASSIGNMENT,filters={'access':grant.name,'portal_user':frappe.session.user,'status':'Available'},fields=['name'],order_by='sent_at desc,name desc',limit_page_length=2001)
     if len(docs)>2000:frappe.throw('已发送资料超过在线范围，请联系医院分期调阅。')
     output=[];categories=set()
@@ -314,7 +319,7 @@ def get_patient_queue(name,search='',category='',state='',page=1):
         if category and doc.category!=category or state and receipt_state(doc)!=state:continue
         if term and term not in (doc.title+' '+content['summary']+' '+doc.category).casefold():continue
         output.append(dict(name=doc.name,title=doc.title,category=doc.category,sent_at=doc.sent_at,opened_at=doc.opened_at,acknowledged_at=doc.acknowledged_at,receipt_state=receipt_state(doc)))
-    with K.fresh_authority():P.own(name);consent_for(frappe.get_doc(P.ACCESS,name))
+    with K.fresh_authority():P.own(name);require_patient_enrollment(frappe.get_doc(P.ACCESS,name))
     return dict(rows=output[(p-1)*20:p*20],total=len(output),categories=sorted(categories),page=p)
 
 @frappe.whitelist(methods=['POST'])
