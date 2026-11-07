@@ -389,7 +389,7 @@ export default function OptimizationRules() {
               },
               {
                 title: '星期',
-              render: () => detail.configuration.weekdays.map((value) => weekdays[value]?.label).join('、'),
+                render: () => detail.configuration.weekdays.map((value) => weekdays[value]?.label).join('、'),
               },
               {
                 title: '派工方式',
