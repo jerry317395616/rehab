@@ -61,7 +61,7 @@ const company='【演示】康复业务中心';fs.mkdirSync(output,{recursive:tr
       await drawer().getByRole('tab',{name:'操作历史',exact:true}).click();
       await drawer().locator('.ant-table-tbody .ant-table-row').first().waitFor();
       await drawer().getByRole('tab',{name:'素材',exact:true}).click();
-      await drawer().locator('.ant-tabs-tabpane-active .ant-table-tbody .ant-table-row').first().waitFor();
+      await drawer().locator('.ant-table-tbody .ant-table-row:visible').first().waitFor();
       const refreshed=page.waitForResponse(r=>r.url().includes('knowledge_api.get_materials'));
       await drawer().getByRole('img',{name:'reload',exact:true}).click();assert.ok((await refreshed).ok());
       await drawer().getByRole('button',{name:'预览',exact:true}).first().click();await modal().waitFor();
