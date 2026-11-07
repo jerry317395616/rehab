@@ -205,7 +205,11 @@ export default function Insurance({ company, refresh }: { company: string; refre
       valueEnum: Object.fromEntries(
         (tab === 'exceptions'
           ? ['Risk', 'Blocked', 'Unknown']
-          : ['Draft', 'Returned', 'PendingReview', 'Published', 'Suspended', 'Cancelled', 'Completed']
+          : tab === 'trials'
+            ? ['Completed', 'PendingReview', 'Published', 'Returned']
+            : tab === 'codes'
+              ? ['Draft', 'Returned', 'PendingReview', 'Published', 'Cancelled']
+              : ['Draft', 'Returned', 'PendingReview', 'Published', 'Suspended', 'Cancelled']
         ).map((key) => [key, { text: states[key] }]),
       ),
       render: (_, row) => tag(row.status),

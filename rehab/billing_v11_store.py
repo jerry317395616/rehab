@@ -138,10 +138,11 @@ def edit(doc,expected,value,action='Saved'):
     doc.content_json=canonical(rule(object_value,value));doc.content_digest=digest(value)
     return save(doc,action)
 
-def records(kinds,filters=None,page=1,limit=20):
+def records(kinds,filters=None,page=1,limit=20,exclude_statuses=()):
     access();filters=filters or {};criteria={'kind':['in',kinds]}
     for key in ('patient','company','department','patient_episode','status','author','responsible','source_doctype','source_name'):
         if filters.get(key):criteria[key]=V.ident(filters[key])
+    if exclude_statuses and not filters.get('status'):criteria['status']=['not in',list(exclude_statuses)]
     if filters.get('encounter'):criteria['encounter_key']=V.ident(filters['encounter'])
     names=frappe.get_all(RECORD,filters=criteria,pluck='name',order_by='modified desc,name',limit_page_length=2001)
     if len(names)>2000:frappe.throw('请缩小患者、机构或状态范围。')

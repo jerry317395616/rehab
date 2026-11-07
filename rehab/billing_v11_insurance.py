@@ -156,7 +156,11 @@ def queue(filters, page=1):
     if tab == 'exceptions':
         # Native Check.read is the authority; never project private raw rows.
         from rehab.insurance_check_api import project
-        rows=[]; names=frappe.get_all('Rehab Insurance Check', filters={'company': company, 'status': ['in', ['Risk', 'Blocked', 'Unknown']]}, pluck='name', order_by='creation desc', limit_page_length=1001)
+        criteria={'company':company,'status':['in',['Risk','Blocked','Unknown']]}
+        if filters.get('status'):
+            if filters['status'] not in ('Risk','Blocked','Unknown'):frappe.throw('请选择有效的医保异常状态。')
+            criteria['status']=filters['status']
+        rows=[]; names=frappe.get_all('Rehab Insurance Check', filters=criteria, pluck='name', order_by='creation desc', limit_page_length=1001)
         if len(names)>1000: frappe.throw('请缩小机构范围后查询医保异常。')
         for name in names:
             try:
@@ -168,7 +172,7 @@ def queue(filters, page=1):
         q=(filters.get('search') or '').lower(); rows=[r for r in rows if not q or q in str(r).lower()]
         return dict(rows=rows[(page-1)*20:page*20], total=len(rows), page=page, has_more=page*20<len(rows))
     kinds={'rules':['InsuranceRule'],'codes':['InsuranceCode'],'trials':['InsuranceTrial','InsuranceDisposition'], 'history':['InsuranceRule','InsuranceRetirement']}.get(tab,['InsuranceRule'])
-    return S.records(kinds, filters, page)
+    return S.records(kinds, filters, page,exclude_statuses=('Cancelled',) if tab in ('rules','codes') else ())
 
 
 def detail(name):
