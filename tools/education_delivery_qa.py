@@ -32,7 +32,7 @@ try:
     else:raise AssertionError('Staff forged a patient enrollment')
     # Dedicated temporary draft only; all changes use the native APIs and remain in history.
     value=E.create_assignment(manifest['education-portal-access']['name'],example['article'],'【演示】临时闭环核验，尚未发送。',uuid4().hex);frappe.db.commit()
-    record=value['record'];name=record['name'];assert not value['can_send']
+    record=value['record'];name=record['name'];assert value['can_edit'] and record['status']=='Draft' and not record['sent_at']
     changed=E.update_assignment(name,str(record['modified']),record['article'],'【演示】实际修改说明，并保留原发送草稿。');frappe.db.commit()
     try:E.update_assignment(name,str(record['modified']),record['article'],'【演示】过期编辑不得覆盖')
     except frappe.ValidationError:frappe.db.rollback();frappe.clear_messages()
