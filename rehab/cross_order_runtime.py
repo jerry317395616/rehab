@@ -4,6 +4,7 @@ import frappe
 from frappe.utils import get_datetime
 from rehab.cross_order_rules import MAX_HISTORY,validate
 from rehab.cross_order_policies import current_segments
+from rehab.prescription_rules import FrequencyViolation
 
 TASK='Rehab Treatment Task'
 from rehab.execution_history import TASK_FIELDS
@@ -126,6 +127,9 @@ def assert_proposals(patient,company,proposals,exclude_tasks=(),exclude_session=
         left,right=_bounds(value,start,end);ledger=Ledger(patient,company,value['therapy_types'],left,right,lock)
         history=ledger.occurrences(exclude_tasks,exclude_session)
         try:validate(value,history,proposals,rule['active_from'],rule['active_to'])
+        except FrequencyViolation as error:
+            from rehab.schedule_conflict_details import FrequencyConflict
+            frappe.throw(str(error),FrequencyConflict)
         except (ValueError,TypeError,KeyError) as error:frappe.throw(str(error) if isinstance(error,ValueError) else '跨医嘱频次来源无效，须核对后继续。')
 
 

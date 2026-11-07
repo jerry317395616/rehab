@@ -29,7 +29,7 @@ def fields(value, allowed):
         raise ValueError('Unexpected protocol fields')
 
 
-def solve(payload):
+def solve(payload, deadline=None, *, ignore_frequency=False):
     from ortools.sat.python import cp_model
     import ortools
     if ortools.__version__ != '9.15.6755':raise ValueError('Unpinned solver runtime')
@@ -73,7 +73,7 @@ def solve(payload):
     if not isinstance(appointments,dict) or len(appointments)>100:raise ValueError('Invalid appointment scope')
     appointment_choices={}
     for key,data in appointments.items():
-        alias(key);fields(data,('patient','therapist','unit','start','end'))
+        alias(key);fields(data,('patient','therapist','unit','start','end','order'))
         alias(data.get('patient'));therapist=alias(data.get('therapist'));unit=alias(data.get('unit'))
         if therapist not in staff or unit not in units:raise ValueError('Unknown appointment resource')
         left=number(data.get('start'),'appointment start',0,horizon-1);right=number(data.get('end'),'appointment end',left+1,horizon)
@@ -134,7 +134,7 @@ def solve(payload):
             if appointment:
                 if appointment not in appointments:raise ValueError('Unknown appointment')
                 source=appointments[appointment]
-                if (source['patient']!=patient or source['therapist']!=therapist or source['unit']!=service_unit
+                if (source.get('order') not in (None,order) or source['patient']!=patient or source['therapist']!=therapist or source['unit']!=service_unit
                     or source['end']-source['start']!=duration or domains!=[[source['start'],source['start']]]):
                     raise ValueError('Appointment variant does not match its source')
             present = model.new_bool_var(vid + '_chosen'); presences.append(present)
@@ -159,18 +159,20 @@ def solve(payload):
         values.sort(key=lambda row: row[0])
         if len({row[0] for row in values}) != len(values) or len({(r[4], r[5], r[6]) for r in values}) != 1:
             raise ValueError('Inconsistent order recurrence')
-        for previous, following in zip(values, values[1:]):
-            model.add(following[1] >= previous[1] + previous[3] + following[6])
-            model.add(following[2] >= previous[2] + following[5])
-        model.add_cumulative([row[7] for row in values], [1] * len(values), values[0][4])
-    if __package__:
-        from .solver_prescriptions import add_constraints
-    else:
-        from solver_prescriptions import add_constraints
-    add_constraints(model,payload.get('prescriptions'),order_jobs,horizon,alias,number,fields)
-    if __package__:from .solver_group_limits import add_group_constraints
-    else:from solver_group_limits import add_group_constraints
-    add_group_constraints(model,payload.get('group_limits'),order_jobs,order_patients,horizon,alias,number,fields)
+        if not ignore_frequency:
+            for previous, following in zip(values, values[1:]):
+                model.add(following[1] >= previous[1] + previous[3] + following[6])
+                model.add(following[2] >= previous[2] + following[5])
+            model.add_cumulative([row[7] for row in values], [1] * len(values), values[0][4])
+    if not ignore_frequency:
+        if __package__:
+            from .solver_prescriptions import add_constraints
+            from .solver_group_limits import add_group_constraints
+        else:
+            from solver_prescriptions import add_constraints
+            from solver_group_limits import add_group_constraints
+        add_constraints(model,payload.get('prescriptions'),order_jobs,horizon,alias,number,fields)
+        add_group_constraints(model,payload.get('group_limits'),order_jobs,order_patients,horizon,alias,number,fields)
     utilizations = []
     for key, data in staff.items():
         load = model.new_int_var(0, data['capacity'], key + '_load')
@@ -182,7 +184,8 @@ def solve(payload):
     model.minimize(time_weight * sum(delays) * 10000 + load_weight * maximum * duration_sum * priorities)
     validation = model.validate()
     if validation:raise ValueError('Invalid constraint model')
-    solver = cp_model.CpSolver(); solver.parameters.max_time_in_seconds = seconds
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = seconds if deadline is None else max(0, min(seconds, deadline-time.monotonic()))
     solver.parameters.num_search_workers = 2; solver.parameters.random_seed = 0; solver.parameters.log_search_progress = False
     clock = time.monotonic(); status = solver.solve(model)
     name = solver.status_name(status); result = {'schema': 'rehab-solver-result-v1', 'status': name, 'version': ortools.__version__,
@@ -197,11 +200,27 @@ def solve(payload):
     return result
 
 
+def solve_request(payload):
+    if not isinstance(payload, dict) or 'suggest' not in payload:
+        return solve(payload)
+    if payload['suggest'] is not True:raise ValueError('Invalid suggestion request')
+    payload = {key: value for key, value in payload.items() if key != 'suggest'}
+    deadline = time.monotonic() + number(payload.get('seconds', 10), 'seconds', 1, 15)
+    for appointment in payload.get('appointments', {}).values():
+        alias(appointment.get('order'))
+    result = solve(payload, deadline)
+    if result['status'] == 'INFEASIBLE':
+        if __package__:from .solver_suggestions import suggest
+        else:from solver_suggestions import suggest
+        result['suggestion'] = suggest(payload, solve, deadline)
+    return result
+
+
 def main():
     data = sys.stdin.buffer.read(MAX_BYTES + 1)
     try:
         if len(data) > MAX_BYTES:raise ValueError('Input too large')
-        result = solve(json.loads(data))
+        result = solve_request(json.loads(data))
     except (ValueError, TypeError, KeyError, ImportError) as error:
         result = {'schema': 'rehab-solver-result-v1', 'status': 'ERROR', 'error_type': type(error).__name__, 'assignments': [], 'optimal': False}
         print(json.dumps(result));return 2

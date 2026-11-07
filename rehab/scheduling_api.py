@@ -192,7 +192,8 @@ def _resource(name, kind, order, lock=False):
     return doc
 
 
-def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None):
+def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None,conflict_details=False):
+    from rehab.schedule_conflict_details import guard, occupied
     from rehab.discharge_status import assert_schedulable
     assert_schedulable(order,lock=lock)
     from rehab.treatment_hold_api import assert_allowed
@@ -218,45 +219,63 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     if getdate(start) < getdate(order.start_date) or (order.end_date and getdate(end) > getdate(order.end_date)):
         frappe.throw("治疗时段必须在医嘱有效日期范围内。")
     _therapist(assignee, order)
-    resources={kind:_resource(name,kind,order,lock=lock) for name,kind in sorted(((room,'Room'),(equipment,'Equipment')),key=lambda pair:pair[0] or '')}
+    resources={}
+    for name,kind in sorted(((room,'Room'),(equipment,'Equipment')),key=lambda pair:pair[0] or ''):
+        with guard(conflict_details,order,kind,name):
+            resources[kind]=_resource(name,kind,order,lock=lock)
     if native_appointment:
         from rehab.appointment_link import choose
         choose(native_appointment,order,assignee,start,end,resources['Room'],lock)
     from rehab.planning_masters import check_area,check_team
-    check_area(resources['Room'],order,lock)
-    check_team(therapy_team,assignee,order,start,end,lock,validate_mentor=True)
+    with guard(conflict_details,order,'Room',room):
+        check_area(resources['Room'],order,lock)
+    with guard(conflict_details,order,'Staff',assignee):
+        check_team(therapy_team,assignee,order,start,end,lock,validate_mentor=True)
     device=resources['Equipment']
     from rehab.project_equipment import assert_match
-    assert_match(order.therapy_type, device, lock)
-    if device and device.get('area') and device.get('area')!=resources['Room'].get('area') and not device.get('portable'):
-        frappe.throw('固定设备与治疗场地须属于同一区域；移动设备须由管理者明确配置。')
-    if equipment:
-        from rehab.equipment_availability import assert_available
-        assert_available(frappe.get_doc("Rehab Resource", equipment), start, end, lock)
+    with guard(conflict_details,order,'Equipment',equipment):
+        assert_match(order.therapy_type, device, lock)
+        if device and device.get('area') and device.get('area')!=resources['Room'].get('area') and not device.get('portable'):
+            frappe.throw('固定设备与治疗场地须属于同一区域；移动设备须由管理者明确配置。')
+        if equipment:
+            from rehab.equipment_availability import assert_available
+            assert_available(frappe.get_doc("Rehab Resource", equipment), start, end, lock)
     if resources['Room'].get('native_service_unit'):
         from rehab.service_unit_capacity import assert_capacity
-        assert_capacity(resources['Room'].native_service_unit,order.company,[(start,end)],lock=lock,exclude_task=exclude,exclude_appointment=native_appointment)
+        with guard(conflict_details,order,'Room',room):
+            assert_capacity(resources['Room'].native_service_unit,order.company,[(start,end)],lock=lock,exclude_task=exclude,exclude_appointment=native_appointment)
     from rehab.admin_qualification import assert_current as assert_credential
-    assert_credential(assignee,order.company,order.clinical_department,order.therapy_type,start,end,lock)
+    with guard(conflict_details,order,'Staff',assignee):
+        assert_credential(assignee,order.company,order.clinical_department,order.therapy_type,start,end,lock)
     from rehab.admin_runtime import assert_schedule as assert_admin_schedule
     assert_admin_schedule(order,start,end,exclude,lock)
     from rehab.roster_absence import assert_available as assert_staff_available
-    assert_staff_available(order.company, assignee, start, end, lock)
+    with guard(conflict_details,order,'Staff',assignee):
+        assert_staff_available(order.company, assignee, start, end, lock)
     shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
         "and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1"
         + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))
-    if not shifts:
-        frappe.throw("执行人在该时段没有覆盖此机构、科室和治疗项目的已核验班次。")
+    with guard(conflict_details,order,'Staff',assignee):
+        if not shifts:
+            frappe.throw("执行人在该时段没有覆盖此机构、科室和治疗项目的已核验班次。")
     # Resource conflicts deliberately ignore record visibility. Return no patient/task identifiers.
     from rehab.execution_history import occupancy
-    if occupancy([order.patient],[assignee],[room,equipment],start,end,lock,exclude,order.company):
-        frappe.throw("所选时段的患者、治疗师、场地或设备已有占用，请调整排程。")
+    occupied(order,assignee,room,equipment,
+             occupancy([order.patient],[assignee],[room,equipment],start,end,lock,exclude,order.company),
+             "所选时段的患者、治疗师、场地或设备已有占用，请调整排程。",conflict_details)
     # Native treatment records occupy both the patient and practitioner account.
     from rehab.native_calendar import therapy_sessions
-    if therapy_sessions([order.patient],[assignee],start,end,lock=lock,limit=1):
-        frappe.throw("患者或治疗师在所选时段已有原生治疗记录，请核对后调整。")
-    from rehab.native_calendar import assert_no_appointments
-    assert_no_appointments(order.patient,assignee,start,end,lock,exclude_appointment=native_appointment)
+    occupied(order,assignee,room,equipment,
+             therapy_sessions([order.patient],[assignee],start,end,lock=lock,limit=100 if conflict_details else 1),
+             "患者或治疗师在所选时段已有原生治疗记录，请核对后调整。",conflict_details)
+    if conflict_details:
+        from rehab.native_calendar import appointments
+        occupied(order,assignee,room,equipment,
+                 appointments([order.patient],[assignee],start,end,lock,100,native_appointment),
+                 '患者或治疗师在该时段已有原生预约；未确定时段的排队预约按整日占用，请先协调。',True)
+    else:
+        from rehab.native_calendar import assert_no_appointments
+        assert_no_appointments(order.patient,assignee,start,end,lock,exclude_appointment=native_appointment)
     from rehab.prescription_policy import assert_slot
     assert_slot(order,start,end,equipment,exclude if dose_exclude is None else dose_exclude,lock)
     return start, end

@@ -3,7 +3,7 @@ from datetime import timedelta
 import frappe
 from frappe.utils import get_datetime,getdate
 from rehab.state import STRUCTURED_CONTENT_SCHEMAS
-from rehab.prescription_rules import normalize,canonical,safety_error,validate_occurrences
+from rehab.prescription_rules import FrequencyViolation,normalize,canonical,safety_error,validate_occurrences
 from rehab.scheduling_writes import controlled_write
 
 TASK='Rehab Treatment Task'
@@ -29,6 +29,9 @@ def validate(order,rows):
     value=rules(order)
     if value:
         try:validate_occurrences(value,rows,getdate(order.start_date),int(order.sessions_planned))
+        except FrequencyViolation as error:
+            from rehab.schedule_conflict_details import FrequencyConflict
+            frappe.throw(str(error),FrequencyConflict)
         except ValueError as error:frappe.throw(str(error))
 
 

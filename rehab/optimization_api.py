@@ -57,9 +57,26 @@ def get_order_options(rehab_order):
 
 def public(doc):
     data=json.loads(doc.result_json);policy=json.loads(doc.policy_json)
-    people={name:frappe.db.get_value('User',name,'full_name') or name for name in {r['assigned_to'] for r in data.get('assignments',[])}}
+    solver=data.get('solver',{})
+    snapshot=json.loads(doc.input_snapshot).get('rule') if doc.get('optimization_rule') else None
+    profile={key:snapshot[key] for key in ('name','rule_title','revision')} if snapshot else None
+    suggestion=data.get('suggestion')
+    if suggestion:
+        suggestion={**suggestion,'assignments':public_assignments(suggestion['assignments'])}
+    return {'run':{key:doc.get(key) for key in ('name','company','operator','status','plan_kind','starts_on','ends_on','created_at','modified','applied_by','applied_at','close_reason')},
+        'policy':policy,'rule':profile,'assignments':public_assignments(data.get('assignments',[])),
+        'diagnostics':public_diagnostics(data.get('diagnostics',[])),'solver':solver,'suggestion':suggestion,
+        'current_plan_optimal':doc.plan_kind=='Optimized' and bool(solver.get('optimal')),
+        'tasks':json.loads(doc.task_names or '[]'),'history':public_history(data.get('manual_history',[])),
+        'can_edit':_planner() and doc.status=='Ready' and (is_manager() or doc.operator==frappe.session.user),
+        'timezone':frappe.utils.get_system_timezone(),
+        'basis':'方案仅覆盖本次申请、日期、候选资源和已登记约束。保存前不占用资源，实际接单与执行仍须通过医嘱、临床及 CA 校验。'}
+
+
+def public_assignments(rows):
+    people={name:frappe.db.get_value('User',name,'full_name') or '姓名未登记' for name in {r['assigned_to'] for r in rows}}
     assignments=[]
-    for row in data.get('assignments',[]):
+    for row in rows:
         order=_order(row['rehab_order'])
         person=frappe.get_doc('Patient',order.patient);person.check_permission('read');person.apply_fieldlevel_read_permissions()
         value={key:row.get(key) for key in ('job','rehab_order','patient','assigned_to','room','equipment','therapy_team','starts_at','ends_at','area','area_label','team_label','team_member_alias')}
@@ -72,16 +89,26 @@ def public(doc):
         value['room_label']=frappe.db.get_value('Rehab Resource',row['room'],'resource_name')
         value['equipment_label']=frappe.db.get_value('Rehab Resource',row['equipment'],'resource_name') if row.get('equipment') else None
         assignments.append(value)
-    solver=data.get('solver',{})
-    snapshot=json.loads(doc.input_snapshot).get('rule') if doc.get('optimization_rule') else None
-    profile={key:snapshot[key] for key in ('name','rule_title','revision')} if snapshot else None
-    return {'run':{key:doc.get(key) for key in ('name','company','operator','status','plan_kind','starts_on','ends_on','created_at','modified','applied_by','applied_at','close_reason')},
-        'policy':policy,'rule':profile,'assignments':assignments,'diagnostics':data.get('diagnostics',[]),'solver':solver,
-        'current_plan_optimal':doc.plan_kind=='Optimized' and bool(solver.get('optimal')),
-        'tasks':json.loads(doc.task_names or '[]'),'history':public_history(data.get('manual_history',[])),
-        'can_edit':_planner() and doc.status=='Ready' and (is_manager() or doc.operator==frappe.session.user),
-        'timezone':frappe.utils.get_system_timezone(),
-        'basis':'方案仅覆盖本次申请、日期、候选资源和已登记约束。保存前不占用资源，实际接单与执行仍须通过医嘱、临床及 CA 校验。'}
+    return assignments
+
+
+def public_diagnostics(rows):
+    labels={}
+    for row in rows:
+        kind=row.get('kind')
+        name=row.get('object_name')
+        key=(kind,name)
+        if key in labels:continue
+        if kind=='Staff':
+            labels[key]=frappe.db.get_value('User',name,'full_name') if name else '候选治疗师'
+        elif kind in ('Room','Equipment') and name and _visible_link('Rehab Resource',name):
+            labels[key]=frappe.db.get_value('Rehab Resource',name,'resource_name')
+        elif kind=='Patient':
+            labels[key]=frappe.db.get_value('Patient',name,'patient_name') if _visible_link('Patient',name) else '本次患者'
+        else:
+            labels[key]=name
+    return [{**row,'object_label':labels[row.get('kind'),row.get('object_name')] or '未登记'}
+            for row in rows]
 
 
 def visible_appointment(name):
@@ -99,9 +126,9 @@ def public_history(history):
     return result
 
 
-def decode_assignments(result,payload,mapping):
+def decode_assignments(result,payload,mapping,deferred=()):
     if result['status'] not in ('OPTIMAL','FEASIBLE'):return []
-    expected={job['id']:job for job in payload['jobs']};seen=set();answer=[];anchor=get_datetime(mapping['anchor'])
+    expected={job['id']:job for job in payload['jobs'] if job['order'] not in deferred};seen=set();answer=[];anchor=get_datetime(mapping['anchor'])
     for value in result['assignments']:
         key=value.get('job');vid=value.get('variant');start=value.get('start');end=value.get('end')
         if key not in expected or key in seen or isinstance(start,bool) or not isinstance(start,int) or not isinstance(end,int):
@@ -175,13 +202,16 @@ def validate_plan(assignments,requests,policy,orders,lock=False,profile=None):
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
-def preview(requests,policy,request_id,rule_name=None,rule_version=None):
+def preview(requests,policy,request_id,rule_name=None,rule_version=None,suggest=False):
     planner();rows=rule(normalize_requests,requests);p=rule(normalize_policy,policy,getdate(now_datetime()))
     if not isinstance(request_id,str) or not re.fullmatch('[A-Za-z0-9_-]{8,128}',request_id):frappe.throw('排程请求编号无效。')
     key=digest({'actor':frappe.session.user,'request_id':request_id});basis={'requests':rows,'policy':p}
     if rule_name or rule_version:
         from rehab.optimization_rules import identifier
         basis.update(rule_name=rule(identifier,rule_name,'排程规则'),rule_version=rule(identifier,rule_version,'排程规则版本'))
+    if suggest not in (False,True,0,1,'0','1'):frappe.throw('排程建议参数无效。')
+    suggest=suggest in (True,1,'1')
+    if suggest:basis['suggest']=True
     fingerprint=digest(basis)
     old=frappe.db.get_value(RUN,{'request_key':key},'name')
     if old:
@@ -194,12 +224,16 @@ def preview(requests,policy,request_id,rule_name=None,rule_version=None):
         profile=resolve(rule_name,rule_version,rows)
         rows,p=rule(optimization_profile_rules.narrow,rows,p,profile['configuration'])
     builder=InputBuilder(rows,p,profile['configuration'] if profile else None)
-    payload,mapping=builder.build();result=run_solver(payload)
+    payload,mapping=builder.build()
+    if suggest:payload['suggest']=True
+    result=run_solver(payload)
     assignments=decode_assignments(result,payload,mapping)
     if assignments:validate_plan(assignments,rows,p,builder.orders,profile=profile)
+    recommendation,conflicts=decode_suggestion(result,payload,mapping,builder,rows,p,profile)
     snapshot={'schema':'rehab-planning-input-v1','requests':rows,'model':payload,'mapping':mapping}
     if profile:snapshot['rule']=profile
-    output={'solver':result,'assignments':assignments,'original_assignments':copy.deepcopy(assignments),'diagnostics':mapping['diagnostics'],'manual_history':[]}
+    output={'solver':result,'assignments':assignments,'original_assignments':copy.deepcopy(assignments),
+            'diagnostics':mapping['diagnostics']+conflicts,'suggestion':recommendation,'manual_history':[]}
     status='Ready' if assignments else ('Infeasible' if result['status']=='INFEASIBLE' else 'Unsolved')
     doc=frappe.get_doc(dict(doctype=RUN,company=builder.company,operator=frappe.session.user,status=status,plan_kind='Optimized',requests=builder.versions,
         starts_on=p['starts_on'],ends_on=p['ends_on'],optimization_rule=rule_name,policy_json=json.dumps(p,ensure_ascii=False,sort_keys=True),request_payload_digest=fingerprint,request_key=key,
@@ -212,6 +246,35 @@ def preview(requests,policy,request_id,rule_name=None,rule_version=None):
         if doc.request_payload_digest!=fingerprint:frappe.throw('并发排程请求内容不同，请刷新后重新计算。')
         return {**public(doc),'reused':True}
     return {**public(doc),'reused':False}
+
+
+def decode_suggestion(result,payload,mapping,builder,requests,policy,profile):
+    from rehab.optimization_conflicts import deferred_conflicts
+
+    raw=result.get('suggestion')
+    if raw is None:return None,[]
+    aliases={value:key for key,value in builder.order_alias.items()}
+    if result['status']!='INFEASIBLE' or not payload.get('suggest') or not isinstance(raw,dict):
+        frappe.throw('排程服务返回了意外的调整建议。')
+    deferred=raw.get('deferred')
+    rows=raw.get('assignments')
+    frequency=raw.get('frequency')
+    if (not isinstance(deferred,dict) or not deferred or not isinstance(rows,list)
+            or not isinstance(frequency,list) or any(not isinstance(value,str) or deferred.get(value)!='Conflict' for value in frequency)
+            or set(deferred)-set(aliases)
+            or any(value not in ('NoCandidates','Conflict','Unresolved') for value in deferred.values())
+            or (raw.get('status') not in ('OPTIMAL','FEASIBLE') if rows else raw.get('status') is not None)):
+        frappe.throw('排程调整建议格式无效。')
+    active=[request for request in requests if builder.order_alias[request['rehab_order']] not in deferred]
+    if bool(active)!=bool(rows):frappe.throw('排程调整建议缺少完整医嘱。')
+    assignments=decode_assignments(raw,payload,mapping,deferred) if rows else []
+    if assignments:
+        validate_plan(assignments,active,policy,builder.orders,profile=profile)
+    conflicts=deferred_conflicts(payload,mapping,deferred,rows,frequency)
+    priority={request['rehab_order']:request['priority'] for request in requests}
+    return dict(assignments=assignments, status=raw['status'], deferred=[
+        dict(rehab_order=aliases[key], status=value, priority=priority[aliases[key]]) for key,value in deferred.items()
+    ]),conflicts
 
 
 @frappe.whitelist()
@@ -269,6 +332,12 @@ def adjust_run(name,expected_modified,changes,reason):
 def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
     doc,assignments=_prepare_apply(name,expected_modified,risk_acknowledged,accept_feasible)
     if assignments is None:return {**public(doc),'reused':True}
+    names=_write_plan(doc,assignments)
+    doc.status='Applied';doc.applied_by=frappe.session.user;doc.applied_at=now_datetime();doc.task_names=json.dumps(names)
+    save(doc,'apply');return {**public(doc),'reused':False}
+
+
+def _write_plan(doc,assignments):
     from rehab.insurance_action_gate import batch
     proposals=_action_proposals(doc,assignments);names=[]
     with batch(proposals):
@@ -276,8 +345,7 @@ def apply_run(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
             result=schedule(row['rehab_order'],row['assigned_to'],row['starts_at'],row['ends_at'],row['room'],row.get('equipment'),
                 notes='来自排程方案 '+doc.name,risk_acknowledged=1,request_id='plan_'+doc.name+'_'+row['job'],therapy_team=row.get('therapy_team'),native_appointment=row.get('native_appointment'))
             names.append(result['task']['name'])
-    doc.status='Applied';doc.applied_by=frappe.session.user;doc.applied_at=now_datetime();doc.task_names=json.dumps(names)
-    save(doc,'apply');return {**public(doc),'reused':False}
+    return names
 
 
 def _prepare_apply(name,expected_modified,risk_acknowledged=0,accept_feasible=0):
@@ -293,14 +361,51 @@ def _prepare_apply(name,expected_modified,risk_acknowledged=0,accept_feasible=0)
     if doc.plan_kind=='Optimized' and output['solver']['status']=='FEASIBLE' and accept_feasible not in (1,True,'1'):
         frappe.throw('本方案可行但尚未证明最优，请明确确认接受后再保存。')
     assignments=output['assignments']
+    _lock_plan(assignments,orders)
+    validate_plan(assignments,snapshot['requests'],json.loads(doc.policy_json),orders,True,profile=snapshot.get('rule'))
+    return doc,assignments
+
+
+def _lock_plan(assignments,orders):
     for patient in sorted({o.patient for o in orders.values()}):
         frappe.db.sql('select name from tabPatient where name=%s for update',(patient,))
     for user in sorted({r['assigned_to'] for r in assignments}):
         frappe.db.sql('select name from tabUser where name=%s for update',(user,))
     for resource in sorted({r[key] for r in assignments for key in ('room','equipment') if r.get(key)}):
         frappe.db.sql('select name from `tabRehab Resource` where name=%s for update',(resource,))
-    validate_plan(assignments,snapshot['requests'],json.loads(doc.policy_json),orders,True,profile=snapshot.get('rule'))
-    return doc,assignments
+
+
+def decide_suggestion(name, expected, decision, reason):
+    """Internal V9 decision, called inside the audited operation transaction."""
+    planner()
+    original=read_run(name)
+    if decision=='Confirm':
+        for row in sorted(original.requests,key=lambda row:row.rehab_order):
+            _order(row.rehab_order,lock=True)
+    doc=read_run(name,True)
+    check_version(doc,expected)
+    if doc.status!='Infeasible' or (not is_manager() and doc.operator!=frappe.session.user):
+        frappe.throw('此排程建议已处理或当前账号无权处理。',frappe.PermissionError)
+    output=json.loads(doc.result_json)
+    suggestion=output.get('suggestion')
+    if not suggestion or not suggestion['assignments']:frappe.throw('本批没有可确认或驳回的调整建议。')
+    doc.close_reason=reason
+    if decision=='Reject':
+        doc.status='Cancelled'
+        save(doc,'cancel')
+        return []
+    if decision!='Confirm':frappe.throw('排程建议操作无效。')
+    orders=original_orders(doc,True)
+    snapshot=json.loads(doc.input_snapshot)
+    assignments=suggestion['assignments']
+    selected={row['rehab_order'] for row in assignments}
+    requests=[row for row in snapshot['requests'] if row['rehab_order'] in selected]
+    _lock_plan(assignments,orders)
+    validate_plan(assignments,requests,json.loads(doc.policy_json),orders,True,profile=snapshot.get('rule'))
+    names=_write_plan(doc,assignments)
+    doc.status='Applied';doc.applied_by=frappe.session.user;doc.applied_at=now_datetime();doc.task_names=json.dumps(names)
+    save(doc,'apply')
+    return names
 
 
 def _action_proposals(doc,assignments):

@@ -2,6 +2,7 @@
 from datetime import date,datetime,timedelta
 import json
 from rehab.assessment_rules import integer,validate_note
+from rehab.prescription_rules import FrequencyViolation
 
 POLICY='Rehab Scheduling Limit'
 EVENT='Rehab Scheduling Limit Event'
@@ -75,20 +76,22 @@ def validate(value,history,proposals,active_from=None,active_to=None):
     for proposed in active:
         for other in rows:
             if proposed['key']!=other['key'] and proposed['start']<other['end']+gap and other['start']<proposed['end']+gap:
-                raise ValueError('同一患者的项目组治疗间隔不符合已审核跨医嘱规则。')
+                raise FrequencyViolation('同一患者的项目组治疗间隔不符合已审核跨医嘱规则。')
     rows.sort(key=lambda r:(r['start'],r['end'],r['key']));limit=value['period_limit'];days=value['period_days']
     if value['period_kind']=='Calendar':
         anchor=date.fromisoformat(value['valid_from']);counts={};checked=set()
         for row in rows:
             block=(row['start'].date()-anchor).days//days;counts[block]=counts.get(block,0)+1
             if row['active']:checked.add(block)
-        if any(counts[k]>limit for k in checked):raise ValueError('同一患者跨医嘱的项目组合计超过固定周期上限。')
+        if any(counts[k]>limit for k in checked):
+            raise FrequencyViolation('同一患者跨医嘱的项目组合计超过固定周期上限。')
     else:
         left=active_count=0;period=timedelta(days=days)
         for right,row in enumerate(rows):
             active_count+=int(row['active'])
             while row['start']-rows[left]['start']>=period:active_count-=int(rows[left]['active']);left+=1
-            if active_count and right-left+1>limit:raise ValueError('同一患者跨医嘱的项目组合计超过滚动时间窗上限。')
+            if active_count and right-left+1>limit:
+                raise FrequencyViolation('同一患者跨医嘱的项目组合计超过滚动时间窗上限。')
     return rows
 
 

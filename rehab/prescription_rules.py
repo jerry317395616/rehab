@@ -6,6 +6,9 @@ from rehab.assessment_rules import integer,validate_note
 SCHEMA='rehab-prescription-v1'
 SPECIALTY_SCHEMA='rehab-prescription-v2'
 
+class FrequencyViolation(ValueError):
+    pass
+
 
 def specialty(value):
     fields = {'points': ('point', 'side'), 'device_modes': ('resource', 'mode'),
@@ -117,7 +120,7 @@ def validate_occurrences(value,occurrences,anchor,total=None):
     Gaps are end-to-start, not merely start-to-start.
     """
     rows=sorted(occurrences,key=lambda r:(r['start'],r['end'],r.get('key','')))
-    if total is not None and len(rows)>total:raise ValueError('排程与实际治疗的合计次数超过医嘱总次数。')
+    if total is not None and len(rows)>total:raise FrequencyViolation('排程与实际治疗的合计次数超过医嘱总次数。')
     for row in rows:
         if row.get('interrupted'):
             if not row.get('interruption_review'):raise ValueError('本医嘱存在中断执行，须先完成异常处置与临床复核，不能按完整治疗继续安排。')
@@ -130,15 +133,15 @@ def validate_occurrences(value,occurrences,anchor,total=None):
         error=interval_error(value,row['start'],row['end'],row.get('equipment',True))
         if error:raise ValueError('已保存实际执行与原医嘱时段要求不一致，须复核偏差；原始时间不会改写。' if row.get('source')=='actual-execution' else error)
     for a,b in zip(rows,rows[1:]):
-        if b['start']<a['end']+timedelta(minutes=value['gap_minutes']):raise ValueError('相邻治疗间隔不符合已签署的结构化医嘱。')
+        if b['start']<a['end']+timedelta(minutes=value['gap_minutes']):raise FrequencyViolation('相邻治疗间隔不符合已签署的结构化医嘱。')
     if value['period_kind']=='Calendar':
         counts={}
         for row in rows:
             block=(row['start'].date()-anchor).days//value['period_days'];counts[block]=counts.get(block,0)+1
-        if any(n>value['period_limit'] for n in counts.values()):raise ValueError('治疗次数超过医嘱固定日历周期上限。')
+        if any(n>value['period_limit'] for n in counts.values()):raise FrequencyViolation('治疗次数超过医嘱固定日历周期上限。')
     else:
         left=0;period=timedelta(days=value['period_days'])
         for right,row in enumerate(rows):
             while row['start']-rows[left]['start']>=period:left+=1
-            if right-left+1>value['period_limit']:raise ValueError('治疗次数超过医嘱滚动时间窗上限。')
+            if right-left+1>value['period_limit']:raise FrequencyViolation('治疗次数超过医嘱滚动时间窗上限。')
     return rows

@@ -99,6 +99,7 @@ class InputBuilder:
         self.project_scopes={}
         self.mentoring={}
         self.versions=[]
+        self.excess={}
         for row in requests:
             order=self.orders[row['rehab_order']]
             clinical=self.prescriptions[order.name].rules
@@ -107,7 +108,7 @@ class InputBuilder:
                 if clinical['equipment']=='Required' and not row['need_equipment']:frappe.throw('此医嘱已签署必须使用设备，不能省略设备需求。')
             if risk_digest(order)!=row['risk_digest']:frappe.throw('医嘱内容或状态已变化，请重新读取并逐项核对注意事项。')
             count=frappe.db.count('Rehab Treatment Task',{'rehab_order':order.name,'status':['in',['Scheduled','Accepted','Completed']]})
-            if count+row['count']>order.sessions_planned:frappe.throw('请求次数超过所选医嘱尚可安排的次数。')
+            if count+row['count']>order.sessions_planned:self.excess[order.name]=max(0,order.sessions_planned-count)
             self.versions.append(dict(rehab_order=order.name,patient=order.patient,requested_count=row['count'],duration=row['duration'],
                 order_modified=str(order.modified),order_digest=order.order_digest or '',risk_digest=row['risk_digest']))
         resource_filters={'company':self.company,'department':['in',list(departments)],'enabled':1}
@@ -217,9 +218,24 @@ class InputBuilder:
         return rooms,equipment if row['need_equipment'] else [None]
 
     def alternatives(self,row,order):
+        from rehab.optimization_conflicts import entry
         from rehab.staff_project_scope import allowed
         from rehab.team_mentoring import booking_mentor
         rooms,equipment=self.resource_pool(row,order);result=[];grid=self.policy['grid'];duration=row['duration']
+        notes={}
+        def issue(kind,name,reason):
+            if len(notes)<80:
+                notes[kind,name,reason]=entry(order.name,kind,name,reason)
+        if not rooms:issue('Room',order.clinical_department,'该科室在候选范围内没有可用治疗场地。')
+        if not equipment:issue('Equipment',order.therapy_type,'项目在候选范围内没有匹配的启用设备。')
+        first=max(self.anchor.date(),getdate(order.start_date))
+        last=min(self.end.date()-timedelta(days=1),getdate(order.end_date) if order.end_date else self.end.date())
+        clinical=self.prescriptions[order.name].rules
+        weekdays=set(self.policy['weekdays']) & (set(clinical['weekdays']) if clinical else set(range(7)))
+        dates=(first+timedelta(days=index) for index in range(max(0,(last-first).days+1)))
+        if not any(day.weekday() in weekdays for day in dates):
+            issue('Frequency',order.name,'试算日期内没有医嘱有效期及治疗频次共同允许的日期。')
+        eligible=False
         teams=[self.teams[row['team']]] if row['team'] and row['team'] in self.teams else list(self.teams.values())
         if row['team'] and row['team'] not in self.teams:frappe.throw('所选治疗组不可用或没有读取权限。',frappe.PermissionError)
         if row['assignment_mode']=='Individual':teams=[None]
@@ -244,10 +260,13 @@ class InputBuilder:
                             _,error=booking_mentor(team,user,order.therapy_type,a,b)
                             self.mentoring[mentor_key]=not error
                         if not self.mentoring[mentor_key]:continue
+                    eligible=True
                     for room in rooms:
                         for device in equipment:
                             self.tick()
-                            if device and device.area and device.area!=room.area and not device.portable:continue
+                            if device and device.area and device.area!=room.area and not device.portable:
+                                issue('Equipment',device.name,'固定设备与候选治疗场地不在同一治疗区。')
+                                continue
                             blocked=[*self.people_busy[order.patient],*self.staff_busy[user],*self.resource_busy[room.name]]
                             if device:blocked.extend(self.resource_busy[device.name])
                             domains=[]
@@ -261,6 +280,15 @@ class InputBuilder:
                                 domains.extend(self.equipment_cache[key])
                             if domains:result.append({'therapist':user,'room':room.name,'equipment':device.name if device else None,
                                 'therapy_team':team.name if team else None,'starts':merged_domains(domains,grid)})
+                            else:
+                                for kind,name,periods in (
+                                    ('Staff',user,self.staff_busy[user]), ('Room',room.name,self.resource_busy[room.name]),
+                                    ('Patient',order.patient,self.people_busy[order.patient]),
+                                    ('Equipment',device.name,self.resource_busy[device.name]) if device else ('Equipment',None,()),
+                                ):
+                                    if any(x<b and y>a for x,y in periods):issue(kind,name,'候选区间内已有占用。')
+                                if device and not blocked:
+                                    issue('Equipment',device.name,'设备在候选区间未提供满足时长和排程步长的可用时段。')
                             for name in row.get('native_appointments',[]):
                                 native=self.native_appointments[name];left,right=native['start'],native['end']
                                 if native['therapist']!=user or native['unit']!=room.native_service_unit or left<a or right>b:continue
@@ -289,6 +317,12 @@ class InputBuilder:
             value['starts'] = assignment_domains(self.assignments[order.name], value['starts'], self.anchor,
                 grid, value['therapist'], value['therapy_team'])
             if value['starts']: result.append(value)
+        if not result:
+            if not eligible and not any(item['kind']=='Frequency' for item in notes.values()):
+                name=row['therapist'] if row['therapist'] in self.users else None
+                issue('Staff',name,'未找到满足项目资质、人员权限、班次及团队条件的可排治疗师。')
+            if not notes:issue('Combination',order.name,'无可用候选组合，请核对医嘱时长、分派限制或选定预约。')
+            self.diagnostics.extend(notes.values())
         return result
 
     def build(self):
@@ -318,13 +352,19 @@ class InputBuilder:
                 seconds=(item['start']-self.anchor).total_seconds();duration=(item['end']-item['start']).total_seconds()
                 if seconds<0 or seconds%60 or duration%60 or seconds+duration>payload['horizon']*60:
                     frappe.throw('所选预约须位于方案日期内且精确到分钟。')
-                payload['appointments'][alias]=dict(patient=self.patient_alias[item['patient']],therapist=self.actor_alias[user],unit=self.unit_alias[unit],start=int(seconds//60),end=int((seconds+duration)//60))
+                payload['appointments'][alias]=dict(patient=self.patient_alias[item['patient']],therapist=self.actor_alias[user],unit=self.unit_alias[unit],start=int(seconds//60),end=int((seconds+duration)//60),order=self.order_alias[item['order']])
         from rehab.prescription_policy import solver_constraints
         payload['prescriptions']={self.order_alias[name]:solver_constraints(self.orders[name],ledger,self.anchor,self.end) for name,ledger in self.prescriptions.items() if ledger.rules}
         mapping={};jobs={};variant_count=0
         for row in self.requests:
-            order=self.orders[row['rehab_order']];options=self.alternatives(row,order)
-            if not options:self.diagnostics.append({'rehab_order':order.name,'reason':'没有满足人员资质、权限、班次、治疗组、场地设备和占用条件的候选组合。'})
+            order=self.orders[row['rehab_order']]
+            if order.name in self.excess:
+                from rehab.optimization_conflicts import entry
+                options=[]
+                self.diagnostics.append(entry(order.name,'Frequency',order.name,
+                    f"该医嘱尚可安排 {self.excess[order.name]} 次，本批申请 {row['count']} 次。"))
+            else:
+                options=self.alternatives(row,order)
             for ordinal in range(1,row['count']+1):
                 key='j'+str(len(payload['jobs']));variants=[]
                 for value in options:

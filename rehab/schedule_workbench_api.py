@@ -464,11 +464,21 @@ def planning_context(rehab_order,assigned_to,task_name=None,expected_modified=No
 
 @frappe.whitelist()
 def preview_slot(rehab_order,assigned_to,starts_at,ends_at,room,equipment=None,therapy_team=None,task_name=None,expected_modified=None,native_appointment=None):
+    from rehab.optimization_api import public_diagnostics
+    from rehab.optimization_conflicts import entry
+    from rehab.schedule_conflict_details import FrequencyConflict,SlotConflict
+
     order=planning_context(rehab_order,assigned_to,task_name,expected_modified);messages=list(frappe.local.message_log or [])
     try:
         if task_name and native_appointment:frappe.throw('现有任务不能重新绑定预约。')
-        S._slot(order,assigned_to,starts_at,ends_at,room,equipment,exclude=task_name,lock=False,therapy_team=therapy_team,native_appointment=native_appointment)
+        S._slot(order,assigned_to,starts_at,ends_at,room,equipment,exclude=task_name,lock=False,
+                therapy_team=therapy_team,native_appointment=native_appointment,conflict_details=True)
         return dict(valid=True,reason='当前时段通过排程预览；保存时将锁定并重新核验。',reservation_created=False)
+    except SlotConflict as error:
+        return dict(valid=False,reason=str(error),diagnostics=public_diagnostics(error.conflicts),reservation_created=False)
+    except FrequencyConflict as error:
+        return dict(valid=False,reason=str(error),diagnostics=public_diagnostics(
+            [entry(order.name,'Frequency',order.name,str(error))]),reservation_created=False)
     except frappe.ValidationError as e:return dict(valid=False,reason=str(e),reservation_created=False)
     finally:frappe.local.message_log=messages
 

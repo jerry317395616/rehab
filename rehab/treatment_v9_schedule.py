@@ -14,7 +14,9 @@ from rehab.treatment_v9_scheduling_rules import preferences, expand_rows
 from rehab.team_lead_scope import planning_read
 
 FIELDS = ('rehab_order', 'assigned_to', 'starts_at', 'ends_at', 'room', 'equipment', 'therapy_team', 'native_appointment')
-ACTIONS = {'schedule_preferences', 'schedule_generate', 'schedule_save', 'schedule_adjust', 'schedule_apply'}
+ACTIONS = {'schedule_preferences', 'schedule_generate', 'schedule_save', 'schedule_adjust', 'schedule_apply',
+           'schedule_suggestion_confirm', 'schedule_suggestion_reject'}
+SUGGESTION_TITLE = '智能排程调整建议'
 
 
 def planner():
@@ -190,6 +192,21 @@ def _preview_slot(row):
 
 def preview(action, data):
     planner()
+    if action == 'schedule_suggestions':
+        from frappe.utils import cint
+        from rehab.assessment_api import _query_for
+
+        size = max(1, min(cint(data.get('page_size')) or 20, 100))
+        offset = (max(1, cint(data.get('page'))) - 1) * size
+        company = _query_for('Company', frappe.session.user).replace('%', '%%')
+        filters = f"FROM `tab{S.RECORD}` WHERE kind='ScheduleBatch' AND title=%s AND author=%s AND company IN ({company})"
+        args = (SUGGESTION_TITLE, frappe.session.user)
+        rows = frappe.db.sql("SELECT name,status,company,creation,modified " + filters
+                             + " ORDER BY creation DESC,name LIMIT %s OFFSET %s", (*args, size, offset), as_dict=True)
+        return dict(rows=rows, total=frappe.db.sql("SELECT COUNT(*) " + filters, args)[0][0])
+    if action == 'schedule_suggestion_detail':
+        doc, original = read_suggestion(data.get('name'))
+        return suggestion_view(doc, original)
     if action in ('schedule_options', 'schedule_order_options'):
         from rehab.optimization_api import get_order_options
         result = get_order_options(data.get('rehab_order'))
@@ -199,6 +216,9 @@ def preview(action, data):
         return B.suggest_slots(**{k: data.get(k) for k in (*FIELDS, 'duration') if k != 'native_appointment'},
                                step=data.get('step', 15))
     if action in ('schedule_slot', 'schedule_candidates', 'schedule_adjust'):
+        from rehab.optimization_api import public_diagnostics
+        from rehab.optimization_conflicts import competing, distinct
+
         rows = S.rule(expand_rows, data)
         _refs(rows, action == 'schedule_adjust')
         results = []
@@ -215,12 +235,18 @@ def preview(action, data):
                         continue
                     other = previous['row']
                     other_order = N._order(other['rehab_order'])
-                    if start < get_datetime(other['ends_at']) and end > get_datetime(other['starts_at']) and (order.patient == other_order.patient or any(row.get(k) and row.get(k) == other.get(k) for k in ('assigned_to', 'room', 'equipment'))):
-                        value.update(ok=False, reason='本批候选之间存在患者、人员或资源重叠，请调整后重查。')
+                    conflicts = competing(dict(row, starts_at=start, ends_at=end, patient=order.patient),
+                                          dict(other, starts_at=get_datetime(other['starts_at']),
+                                               ends_at=get_datetime(other['ends_at']), patient=other_order.patient))
+                    if conflicts:
+                        value.update(ok=False, reason='本批候选之间存在患者、人员或资源重叠，请调整后重查。',
+                                     result={'diagnostics': public_diagnostics(conflicts)})
                         break
             results.append(value)
+        diagnostics = [item for row in results for item in (row.get('result') or {}).get('diagnostics', [])]
         return dict(rows=results, ready=sum(r['ok'] for r in results), total=len(results), reservation_created=False,
-                    preview_token=digest(rows), message='候选不占用资源；每次保存重新核对版本、医嘱和资源。')
+                    diagnostics=distinct(diagnostics), preview_token=digest(rows),
+                    message='候选不占用资源；每次保存重新核对版本、医嘱和资源。')
     frappe.throw('排程预览操作无效。')
 
 
@@ -237,6 +263,45 @@ def _batch(kind, rows, results, native_refs, company, request, extra=None):
                   message=f'本批 {passed} 项成功、{len(results)-passed} 项未保存；逐条结果已保留。',
                   external_notifications_sent=False, billing_created=False)
     return result, S.refs_for(doc), {}
+
+
+def read_suggestion(name, lock=False):
+    doc = S.read(name, lock, 'ScheduleBatch')
+    original = json.loads(doc.content_json)
+    if doc.title != SUGGESTION_TITLE or not (original.get('optimizer', {}).get('suggestion') or {}).get('assignments'):
+        frappe.throw('没有可核对的排程调整建议。')
+    return doc, original
+
+
+def suggestion_view(doc, original):
+    from rehab.optimization_api import get_run
+
+    optimization = get_run(original['optimizer']['run']['name'])
+    return dict(S.public(doc, detail=False), suggestion=optimization['suggestion'], diagnostics=optimization['diagnostics'],
+                rule=optimization['rule'], policy=optimization['policy'], run=optimization['run'],
+                tasks=optimization['tasks'], reservation_created=bool(optimization['tasks']))
+
+
+def suggestion_decision(action, data):
+    from rehab.optimization_api import decide_suggestion
+
+    doc, original = read_suggestion(data.get('name'), True)
+    S.version(doc, data.get('expected_modified'))
+    if doc.status != 'Ready':
+        frappe.throw('本排程建议已办理，请查看原回执。')
+    reject = action == 'schedule_suggestion_reject'
+    if not reject and data.get('risk_acknowledged') not in (True, 1, '1'):
+        frappe.throw('请核对调整建议和暂缓医嘱后再确认。')
+    reason = S.rule(S.text, data.get('reason') or '', '处理原因', reject, 2000)
+    run = original['optimizer']['run']
+    names = decide_suggestion(run['name'], run['modified'], 'Reject' if reject else 'Confirm', reason)
+    doc.status = 'Rejected' if reject else 'Completed'
+    S.save(doc, 'Suggestion Rejected' if reject else 'Suggestion Confirmed', reason)
+    result = suggestion_view(doc, original)
+    result.update(message='已驳回调整建议，已保留原因。' if reject else f'已保存 {len(names)} 项建议预约，暂缓医嘱仍留在待排列表。')
+    refs = S.refs_for(doc)
+    refs.extend(dict(kind='task', name=name) for name in names)
+    return result, refs, {}
 
 
 def command(action, data, request):
@@ -257,6 +322,8 @@ def command(action, data, request):
             result = S.public(doc)
         return result, S.refs_for(doc), {}
     planner()
+    if action in ('schedule_suggestion_confirm', 'schedule_suggestion_reject'):
+        return suggestion_decision(action, data)
     if action == 'schedule_generate':
         from rehab.optimization_api import preview as generate
         requests = data.get('requests')
@@ -267,10 +334,12 @@ def command(action, data, request):
         if len(companies) != 1:
             frappe.throw('同一候选批次只能包含同机构医嘱。')
         # Whole-plan solver retains all hard native constraints and makes no reservations.
-        result = generate(requests, data.get('policy'), request, data.get('rule_name'), data.get('rule_version'))
+        result = generate(requests, data.get('policy'), request, data.get('rule_name'), data.get('rule_version'), suggest=True)
         value = dict(native_refs=native_refs, optimizer=result, requests=requests, policy=result['policy'],
                      rows=result.get('assignments', []), reservation_created=False)
-        doc = S.create('ScheduleBatch', '智能排程候选', S.plain(value), next(iter(companies)), status='Ready' if result.get('assignments') else 'Failed')
+        has_suggestion = bool((result.get('suggestion') or {}).get('assignments'))
+        doc = S.create('ScheduleBatch', SUGGESTION_TITLE if has_suggestion else '智能排程候选', S.plain(value),
+                       next(iter(companies)), status='Ready' if result.get('assignments') or has_suggestion else 'Failed')
         return dict(S.public(doc), **result, name=doc.name, reservation_created=False), S.refs_for(doc), {}
     if action in ('schedule_save', 'schedule_adjust', 'schedule_apply'):
         candidate = None
@@ -280,6 +349,8 @@ def command(action, data, request):
             if candidate.status != 'Ready':
                 frappe.throw('本候选已办理，请核对原结果，不可重复创建。')
             original = json.loads(candidate.content_json)
+            if candidate.title == SUGGESTION_TITLE:
+                frappe.throw('有暂缓医嘱的建议须在调整建议页面明确确认。')
             from rehab.optimization_api import original_orders, read_run
             original_orders(read_run(original['optimizer']['run']['name'], True), True)
             rows = original['rows']
