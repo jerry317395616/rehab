@@ -31,6 +31,8 @@ def patients(company, department, day, only_actor=None):
     from rehab.patient_episode_api import read_episode
     from rehab.treatment_hold_rules import order_encounter
 
+    day = getdate(day)
+
     if not S.in_scope(frappe.session.user,'Company',company) or not S.scope(company,department):
         S.deny()
     fields = ('patient','patient_name','care_setting','inpatient_record','patient_encounter',
