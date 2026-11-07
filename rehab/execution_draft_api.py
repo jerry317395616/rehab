@@ -2,7 +2,7 @@
 import frappe
 from frappe.utils import now_datetime,get_datetime
 from rehab.execution_rules import operation
-from rehab.execution_draft_rules import DRAFT,content,bind,validate,submission_digest,end_time
+from rehab.execution_draft_rules import DRAFT,content,bind,validate,submission_digest,template_result,bound_template
 from rehab.execution_rules import end_values
 from rehab.onsite_rules import canonical,digest
 from rehab.protocol_api import checked,request_key
@@ -20,8 +20,10 @@ def latest(run,lock=False):
 def public(row,run):
     if not row:return None
     raw=checked(bind,row,run)
+    frozen=raw.pop('medical_template_snapshot',None)
     return dict(name=row.name,execution=run.name,status=row.status,form_kind=row.form_kind,revision=row.revision,recorded_at=row.recorded_at,
         based_on=row.based_on,content=raw,submission_id=row.submission_id if row.status in ('Prepared','Consumed') else None,
+        **({'medical_template_snapshot':frozen} if frozen else {}),
         proposed_end=run.actual_end if row.status=='Consumed' else (row.recorded_at if raw['time_mode']=='Now' else raw['actual_end']) if row.status=='Prepared' else None)
 
 
@@ -62,6 +64,14 @@ def receipt(row,current,run,recovered=False):
         execution_status=run.status,treatment_completed=False,billing_created=False)
 
 
+def resolved_template(task,run,name,current=None,lock=True):
+    if not name:return None
+    frozen=checked(bound_template,current,run) if current and current.status in ('Saved','Prepared') else None
+    if frozen and frozen['template']==name:return frozen
+    from rehab.medical_templates import snapshot
+    return snapshot(name,run.company,task.department,run.patient,run.encounter_key,run.episode,lock=lock,kind='Treatment')
+
+
 @frappe.whitelist(methods=['POST'])
 @atomic
 @controlled_write
@@ -75,6 +85,8 @@ def save_draft(name,expected_modified,form_kind,content_json,request_id,draft_re
     _version(run,expected_modified);version(current,draft_revision)
     if run.status!='Running':frappe.throw('实际执行已经结束，不能覆盖为新的待提交草稿。')
     if current and current.status=='Prepared':frappe.throw('已有待核对的提交请求，请先查询原结果或明确取消本次待提交版本。')
+    frozen=resolved_template(task,run,raw.get('medical_template'),current)
+    if frozen:raw['medical_template_snapshot']=frozen
     row=append(run,current,'Saved',form_kind,raw,key,signature)
     return receipt(row,row,run)
 
@@ -93,7 +105,11 @@ def prepare_finish(name,expected_modified,form_kind,content_json,request_id,draf
     if run.status!='Running':frappe.throw('实际执行已结束或中断，请核对原保存结果。')
     if current and current.status=='Prepared':frappe.throw('原提交结果待核对，不能创建新的提交请求。')
     errors=checked(validate,raw,get_datetime(run.actual_start),now_datetime(),form_kind=='Interrupt')
+    frozen=resolved_template(task,run,raw.get('medical_template'),current)
+    try:template_result(raw['result'],frozen)
+    except ValueError as error:errors.append(dict(field='result',message=str(error)))
     if errors:return dict(validation_errors=errors,draft=public(current,run),prepared=False,treatment_completed=False,billing_created=False)
+    if frozen:raw['medical_template_snapshot']=frozen
     row=append(run,current,'Prepared',form_kind,raw,key,signature,request_id)
     return dict(**receipt(row,row,run),prepared=True)
 
@@ -121,7 +137,7 @@ def assert_prepared(run,revision,request_id,payload_digest):
     if current.status!='Prepared' or current.submission_id!=request_id:frappe.throw('须先确认本人的待提交草稿及原请求标识。')
     raw=checked(bind,current,run);interrupted=current.form_kind=='Interrupt'
     amount,unit,result,reaction=checked(end_values,raw['amount'],raw['unit'],raw['result'],raw['reaction'],interrupted)
-    expected=submission_digest(run.name,amount,unit,result,reaction,interrupted,raw['time_mode'],raw['actual_end'],raw['entry_reason'])
+    expected=submission_digest(run.name,amount,unit,result,reaction,interrupted,raw['time_mode'],raw['actual_end'],raw['entry_reason'],raw.get('medical_template',''))
     if expected!=payload_digest:frappe.throw('本次提交内容与已确认的原草稿不一致，不能覆盖或另建执行。')
     return current
 
@@ -158,7 +174,7 @@ def query_request(name,method,request_id):
             if old.status!='Prepared' or old.submission_id!=request_id or not old.recorded_at or old.form_kind not in ('End','Interrupt'):frappe.throw('原提交确认回执不一致，请核对原执行。')
             if run.end_request_key==request_key('execution-finish',request_id):
                 flag=old.form_kind=='Interrupt';values=checked(end_values,raw['amount'],raw['unit'],raw['result'],raw['reaction'],flag)
-                if run.end_request_digest!=checked(submission_digest,run.name,*values,flag,raw['time_mode'],raw['actual_end'],raw['entry_reason']):frappe.throw('原提交确认内容与已保存的结束事实不一致，请核对原回执。')
+                if run.end_request_digest!=checked(submission_digest,run.name,*values,flag,raw['time_mode'],raw['actual_end'],raw['entry_reason'],raw.get('medical_template','')):frappe.throw('原提交确认内容与已保存的结束事实不一致，请核对原回执。')
             request_recorded_at=str(old.recorded_at)
         if run and run.end_request_key:status='Saved' if run.end_request_key==request_key('execution-finish',request_id) else 'Conflict'
         elif run and current and current.status=='Prepared' and current.submission_id==request_id:status='Prepared'

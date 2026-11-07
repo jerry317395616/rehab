@@ -18,8 +18,8 @@ from rehab.scheduling_writes import atomic_task_action, controlled_write
 TEMPLATE = "Rehab Medical Template"
 CATEGORY = "Rehab Medical Template Category"
 SCOPES = ("Personal", "Department")
-KINDS = ("Communication", "Plan", "Consent")
-TEXT_LIMITS = {"Communication": 10000, "Plan": 10000, "Consent": 4000}
+KINDS = ("Communication", "Plan", "Consent", "Treatment")
+TEXT_LIMITS = {"Communication": 10000, "Plan": 10000, "Consent": 4000, "Treatment": 4000}
 KIND_SQL = "COALESCE(NULLIF(document_kind,''),'Communication')"
 STATES = ("Draft", "In Review", "Rejected", "Published", "Superseded", "Withdrawn", "Discarded")
 AUTHORS = {"Rehab Physician", "Rehab Therapist", "Rehab Nurse", "Rehab Clinical Reviewer"}
@@ -375,6 +375,8 @@ def usable(company, department, kind="Communication"):
 def document_options(patient, encounter, episode=None, template=None, kind="Communication"):
     access()
     kind = document_kind(kind)
+    if kind == "Treatment":
+        deny()
     if kind == "Plan":
         from rehab import clinical_v8_store as source
     else:
@@ -387,3 +389,24 @@ def document_options(patient, encounter, episode=None, template=None, kind="Comm
     if template:
         return snapshot(template, visit.company, visit.medical_department, patient, encounter, episode, lock=False, kind=kind)
     return usable(visit.company, visit.medical_department, kind)
+
+
+@frappe.whitelist(methods=["GET"])
+def treatment_options(name, template=None):
+    from rehab.execution_api import _own, _read
+    from rehab.execution_draft_api import latest, resolved_template
+    from rehab.execution_draft_rules import bound_template
+    from rehab.protocol_api import checked
+
+    task, _, run = _read(name)
+    _own(task, run)
+    if run.status != "Running":
+        frappe.throw("只有进行中的本人执行可以套用治疗记录模板。")
+    current = latest(run)
+    if template:
+        return resolved_template(task, run, template, current, lock=False)
+    choices = usable(run.company, task.department, "Treatment")
+    frozen = checked(bound_template, current, run) if current and current.status in ("Saved", "Prepared") else None
+    if frozen and frozen["template"] not in {row["value"] for row in choices}:
+        choices.insert(0, dict(value=frozen["template"], label=f"{frozen['title']} V{frozen['revision']}（本次已保留）"))
+    return choices

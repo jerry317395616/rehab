@@ -72,6 +72,17 @@ class ExecutionDocumentTests(unittest.TestCase):
         for field, value in [('amount', 3), ('result', '更正结果'), ('reaction', '更正反应'), ('actual_end', '2026-11-04 09:41:00')]:
             self.assertNotEqual(original, digest(execution_source(task, dict(run, **{field: value}), observations, now)))
 
+    def test_template_version_is_frozen_in_signed_source_without_replacing_actual_result(self):
+        task, run, observations, now = fixture()
+        frozen = dict(template='MT1', title='治疗记录', revision=1, document_kind='Treatment',
+                      body='治疗过程：', rendered='治疗过程：')
+        original = execution_source(task, run, observations, now)
+        versioned = execution_source(task, dict(run, medical_template_snapshot=canonical(frozen)), observations, now)
+        self.assertNotIn('medical_template_snapshot', original['execution'])
+        self.assertEqual(versioned['execution']['medical_template_snapshot'], frozen)
+        self.assertEqual(versioned['execution']['result'], run['result'])
+        self.assertNotEqual(digest(original), digest(versioned))
+
     def capture_fixture(self):
         snapshot = dict(participants={'Therapist': dict(user='actor', name='测试治疗师')})
         case = dict(name='DOC', snapshot_digest=digest(snapshot))

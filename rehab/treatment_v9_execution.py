@@ -129,6 +129,7 @@ def command(action,data,request):
     elif action=='execution_finish':
         raw={k:data.get(k) for k in ('amount','unit','result','reaction')}
         raw.update(time_mode=data.get('time_mode','Now'),actual_end=data.get('actual_end',''),entry_reason=data.get('entry_reason',''))
+        if data.get('medical_template'):raw['medical_template']=data['medical_template']
         prepared=D.prepare_finish(name,data['expected_modified'],'End',raw,request,data.get('draft_revision',''))
         if not prepared.get('prepared'):frappe.throw('请补齐执行记录：'+json.dumps(prepared.get('validation_errors',{}),ensure_ascii=False))
         result=invoke(E.finish,dict(data,draft_revision=prepared['draft']['name'],interrupted=0),request)

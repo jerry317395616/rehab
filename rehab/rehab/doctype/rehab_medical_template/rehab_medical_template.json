@@ -58,7 +58,7 @@
    "fieldname": "document_kind",
    "label": "文书用途",
    "fieldtype": "Select",
-   "options": "Communication\nPlan\nConsent",
+   "options": "Communication\nPlan\nConsent\nTreatment",
    "default": "Communication",
    "read_only": 1
   },

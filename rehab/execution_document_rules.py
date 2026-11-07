@@ -1,6 +1,7 @@
 """Frozen execution text; physical completion never proves a verified signature."""
 from rehab.execution_history_rules import run_period, instant
 from rehab.execution_rules import end_values
+from rehab.execution_draft_rules import template_snapshot
 from rehab.onsite_rules import digest
 from rehab.consent_rules import capture
 
@@ -47,6 +48,8 @@ def execution_source(task, run, observations, now):
         rows.append({k: str(row.get(k) or '') for k in ('name', 'content', 'observed_at')})
     rows.sort(key=lambda r: (r['observed_at'], r['name']))
     execution = {k: str(run.get(k)) if run.get(k) is not None else '' for k in EXECUTION_FIELDS}
+    if run.get('medical_template_snapshot'):
+        execution['medical_template_snapshot'] = template_snapshot(run.get('medical_template_snapshot'))
     return dict(doctype='Rehab Treatment Execution', name=run.get('name'), schema=SCHEMA,
         patient=task.get('patient'), company=task.get('company'), therapy_type=task.get('therapy_type'),
         rehab_order=task.get('rehab_order'), treatment_task=task.get('name'),

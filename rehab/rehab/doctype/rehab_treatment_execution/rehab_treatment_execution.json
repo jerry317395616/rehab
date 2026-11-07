@@ -35,6 +35,7 @@
   "result",
   "reaction",
   "clinical_notice",
+  "medical_template_snapshot",
   "request_key",
   "request_digest",
   "end_request_key",
@@ -224,6 +225,12 @@
    "fieldname": "reaction",
    "label": "患者反应",
    "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "medical_template_snapshot",
+   "label": "治疗记录模板快照",
+   "fieldtype": "Long Text",
    "read_only": 1
   },
   {

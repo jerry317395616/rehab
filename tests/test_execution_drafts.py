@@ -1,6 +1,6 @@
 import copy,unittest
 from datetime import datetime
-from rehab.execution_draft_rules import content,end_time,validate,submission_digest,bind
+from rehab.execution_draft_rules import content,end_time,validate,submission_digest,bind,template_result
 from rehab.onsite_rules import canonical,digest
 
 
@@ -67,6 +67,32 @@ class EndDraftRules(unittest.TestCase):
             with self.assertRaises(ValueError):bind(changed,run)
         changed=content(dict(raw,reaction='changed receipt'));row.update(content_json=canonical(changed),content_digest=digest(changed))
         with self.assertRaises(ValueError):bind(row,run)
+
+    def test_treatment_template_is_server_frozen_and_bound_to_end_receipt(self):
+        frozen = dict(template='T1', title='治疗记录', revision=1, document_kind='Treatment',
+                      body='内容：{{patient_name}}', rendered='内容：演示患者')
+        with self.assertRaises(ValueError):
+            content({'medical_template_snapshot': frozen})
+        with self.assertRaisesRegex(ValueError, '补充完成内容'):
+            template_result(frozen['rendered'], frozen)
+        actual = frozen['rendered'] + '\n完成坐站训练'
+        template_result(actual, frozen)
+        raw = content(dict(amount='2', unit='组', result=actual, reaction='可耐受', medical_template='T1'))
+        self.assertNotEqual(
+            submission_digest('E', 2.0, '组', actual, '可耐受', False, medical_template='T1'),
+            submission_digest('E', 2.0, '组', actual, '可耐受', False, medical_template='T2'),
+        )
+        raw['medical_template_snapshot'] = frozen
+        run = dict(name='E', treatment_task='TASK', patient='P', company='C', rehab_order='O', episode='EP',
+                   encounter_key='pe:V', actor='actor', context_digest='D', status='Ended',
+                   end_request_key=digest(['actor', 'execution-finish', 'request']),
+                   end_request_digest=submission_digest('E', 2.0, '组', actual, '可耐受', False, medical_template='T1'),
+                   medical_template_snapshot=canonical(frozen))
+        row = dict(run, execution='E', status='Consumed', form_kind='End', submission_id='request',
+                   content_json=canonical(raw), content_digest=digest(raw))
+        self.assertEqual(bind(row, run), raw)
+        with self.assertRaises(ValueError):
+            bind(row, dict(run, medical_template_snapshot=canonical(dict(frozen, revision=2))))
 
 
 if __name__=='__main__':unittest.main()

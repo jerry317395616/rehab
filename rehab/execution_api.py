@@ -20,6 +20,10 @@ def public(run):
     if not run:return None
     value={k:run.get(k) for k in FIELDS};value['actor_name']=workstation.staff_name(run.actor)
     value['duration_minutes']=(get_datetime(run.actual_end)-get_datetime(run.actual_start)).total_seconds()/60 if run.actual_end else None
+    if run.get('medical_template_snapshot'):
+        from rehab.execution_draft_rules import template_snapshot
+        from rehab.protocol_api import checked
+        value['medical_template_snapshot']=checked(template_snapshot,run.medical_template_snapshot)
     return value
 
 def _read(name,lock=False):
@@ -160,18 +164,19 @@ def observe(name,expected_modified,content,request_id):
 @frappe.whitelist(methods=['POST'])
 @atomic
 @controlled_write
-def finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=0,time_mode='Now',actual_end='',entry_reason='',draft_revision=''):
+def finish(name,expected_modified,amount,unit,result,reaction,request_id,interrupted=0,time_mode='Now',actual_end='',entry_reason='',draft_revision='',medical_template=''):
     if interrupted not in (0,1,'0','1'):frappe.throw('结束方式无效。')
     interrupted=interrupted in (1,'1')
     task,order,run=_read(name,True);_own(task,run)
     try:amount,unit,result,reaction=end_values(amount,unit,result,reaction,interrupted)
     except ValueError as error:frappe.throw(str(error))
-    from rehab.execution_draft_rules import end_time,submission_digest
-    from rehab.execution_draft_api import assert_prepared,consume
+    from rehab.execution_draft_rules import end_time,submission_digest,template_result
+    from rehab.execution_draft_api import assert_prepared,consume,resolved_template
+    from rehab.protocol_api import checked
     now=now_datetime()
     try:
         end,reason=end_time(get_datetime(run.actual_start),now,time_mode,actual_end,entry_reason)
-        payload=submission_digest(run.name,amount,unit,result,reaction,interrupted,time_mode,actual_end,entry_reason)
+        payload=submission_digest(run.name,amount,unit,result,reaction,interrupted,time_mode,actual_end,entry_reason,medical_template)
     except ValueError as error:frappe.throw(str(error))
     key=request_key('execution-finish',request_id)
     if run.end_request_key:
@@ -180,6 +185,8 @@ def finish(name,expected_modified,amount,unit,result,reaction,request_id,interru
     _version(run,expected_modified)
     if run.status!='Running':frappe.throw('本次执行已经结束或中断。')
     prepared=assert_prepared(run,draft_revision,request_id,payload)
+    frozen=resolved_template(task,run,medical_template,prepared)
+    checked(template_result,result,frozen)
     if prepared and time_mode=='Now':
         # The first server-confirmed submission fixes the proposed physical
         # stop. Retrying after a lost response must not lengthen the dose.
@@ -200,6 +207,7 @@ def finish(name,expected_modified,amount,unit,result,reaction,request_id,interru
     except (frappe.ValidationError,ValueError) as error:notices.append(str(error))
     run.update(dict(status='Interrupted' if interrupted else 'Ended',actual_end=end,ended_recorded_at=now,end_time_source=time_mode,end_entry_reason=reason,amount=amount,unit=unit,result=result,reaction=reaction,
         clinical_notice='；'.join(notices)[:4000],end_request_key=key,end_request_digest=payload))
+    if frozen:run.medical_template_snapshot=canonical(frozen)
     with operation('interrupt' if interrupted else 'end'):run.save(ignore_permissions=True)
     consume(run,prepared,request_id)
     return dict(execution=public(run),recovered=False,billing_created=False)
