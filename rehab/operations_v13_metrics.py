@@ -412,13 +412,20 @@ def workload(company, department, args):
     from rehab.treatment_workstation_api import staff_name
     summaries = [dict(name=user, staff=staff_name(user), performance=str(scores[user]), nursing=nursing[user], assessments=assessments[user])
                  for user in sorted(scores.keys() | nursing.keys() | assessments.keys())]
-    term=S.text(args.get('search',''),'人员检索词',limit=100,required=False).casefold()
-    if term:
-        summaries=[row for row in summaries if term in (row['name']+' '+row['staff']).casefold()]
-        selected={row['name'] for row in summaries}
-        runs=[row for row in runs if row['actor'] in selected or selected.intersection(row['allocations'])]
     return dict(start=start, end=end, runs=runs, summaries=summaries, metrics=summarize(runs),
                 nursing_available=frappe.has_permission('Rehab Nursing Task', 'read'), rule='V13-绩效归属-1')
+
+
+def workload_view(company,department,args):
+    # A display search must never narrow the source used to seal a full period.
+    result=workload(company,department,args)
+    term=S.text(args.get('search',''),'人员检索词',limit=100,required=False).casefold()
+    if term:
+        result['summaries']=[row for row in result['summaries'] if term in (row['name']+' '+row['staff']).casefold()]
+        selected={row['name'] for row in result['summaries']}
+        result['runs']=[row for row in result['runs'] if row['actor'] in selected or selected.intersection(row['allocations'])]
+        result['metrics']=summarize(result['runs'])
+    return result
 
 
 def seal_period(company, department, args):

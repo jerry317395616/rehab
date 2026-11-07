@@ -26,6 +26,8 @@ try:
     actor=manifest['teaching-actor-59']['name'];label=frappe.db.get_value('User',actor,'full_name')
     selected=O.preview('09/02','workload',company,data=dict(start=nowdate(),end=nowdate(),search=label))
     assert len(selected['summaries'])==1 and selected['summaries'][0]['name']==actor
+    from rehab.operations_v13_metrics import workload as period_source
+    assert len(period_source(company,'',dict(start=nowdate(),end=nowdate(),search=label))['summaries'])==len(workload['summaries'])
     project=frappe.get_doc('Rehab Discipline Project',manifest['operations-project-59']['name'])
     matched=O.queue('09/04',company,search=project.title)
     assert len(matched['rows'])==1 and matched['rows'][0]['name']==project.name

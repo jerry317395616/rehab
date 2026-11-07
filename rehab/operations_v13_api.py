@@ -134,7 +134,7 @@ def preview(section, action, company, department='', data=None):
             return efficiency(company, department, args)
     if section == '09/02':
         if action == 'workload':
-            return M.workload(company, department, args)
+            return M.workload_view(company, department, args)
         if action == 'attendance':
             return M.attendance(company, dict(args, department=department))
     if section.startswith('10/'):
