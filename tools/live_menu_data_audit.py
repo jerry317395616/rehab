@@ -46,16 +46,23 @@ def main():
             value=fn()
             lists={key:len(rows) for key,rows in value.items() if isinstance(rows,list)}
             data["menus"].append(dict(route=route,label=label,total=value.get("total"),lists=lists,
-                                      counts=value.get("counts"),ok=True))
+                                      counts=value.get("counts"),business_total=value.get('business_total'),readiness_only=value.get('readiness_only',False),ok=True))
         except Exception as error:
             frappe.db.rollback(save_point=savepoint)
             frappe.clear_messages()
             data["menus"].append(dict(route=route,label=label,ok=False,error=str(error)[:300],error_type=type(error).__name__))
     filters=dict(company=company,date=nowdate()) if company else dict(date=nowdate())
     from rehab import clinical_v8_api, treatment_v9_api, document_v10_api, billing_v11_api, operations_v13_api, specialty_v14_api
+    def billing_page(menu):
+        value=billing_v11_api.queue(menu,filters,1)
+        if not value.get('total'):
+            sources=billing_v11_api.readiness(menu,company)
+            sources.update(business_total=value.get('total',0),readiness_only=True)
+            return sources
+        return value
     for group,api in (("03",clinical_v8_api),("04",treatment_v9_api),("07",document_v10_api),("08",billing_v11_api)):
         for menu,label in api.MODULES.items():
-            check(f"{group}/{menu}",label,lambda api=api,menu=menu:paged(lambda page:api.queue(menu,filters,page)))
+            check(f"{group}/{menu}",label,lambda api=api,menu=menu,group=group:billing_page(menu) if group=='08' else paged(lambda page:api.queue(menu,filters,page)))
     for group,count in (("09",4),("10",3)):
         for number in range(1,count+1):
             route=f"{group}/{number:02}"

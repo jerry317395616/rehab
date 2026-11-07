@@ -95,6 +95,13 @@ def queue(menu,filters=None,page=1):
 
 @frappe.whitelist(methods=['POST'])
 @read_endpoint
+def readiness(menu,company,page=1):
+    S.access()
+    from rehab.billing_v11_readiness import queue as sources
+    return S.plain(sources(menu,S.V.ident(company),checked(page_rule,page)))
+
+@frappe.whitelist(methods=['POST'])
+@read_endpoint
 def detail(menu,name,episode=''):
     S.access()
     return S.plain(module(menu).detail(S.V.ident(name)))
