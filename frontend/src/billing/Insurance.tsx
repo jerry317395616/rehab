@@ -911,9 +911,18 @@ export default function Insurance({ company, refresh }: { company: string; refre
               rules={required}
               params={{ company }}
               request={async ({ keyWords }) =>
-                (await C('preview', { menu: '04', action: 'insurance.checks', data: { company, search: keyWords || '' } })).rows
+                (
+                  await C('preview', {
+                    menu: '04',
+                    action: 'insurance.checks',
+                    data: { company, search: keyWords || '' },
+                  })
+                ).rows
               }
-              fieldProps={{ showSearch: { filterOption: false }, placeholder: '按患者姓名或校验编号检索，默认最近20条' }}
+              fieldProps={{
+                showSearch: { filterOption: false },
+                placeholder: '按患者姓名或校验编号检索，默认最近20条',
+              }}
             />
           )}
           {operation === 'disposition' && (
