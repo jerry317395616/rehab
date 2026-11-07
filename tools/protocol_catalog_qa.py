@@ -8,7 +8,6 @@ parser=argparse.ArgumentParser();parser.add_argument('--site',choices=['rehab.my
 args=parser.parse_args();frappe.init(args.site);frappe.connect()
 try:
     from rehab import protocol_api as P
-    from rehab.knowledge_rules import canonical
     frappe.set_user('Administrator')
     company='【演示】康复业务中心'
     manifest=json.loads(Path('/tmp/REHAB_MENU_DATA_20261107_V1-'+args.site+'.json').read_text())['objects']

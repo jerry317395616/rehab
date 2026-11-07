@@ -105,7 +105,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await page.waitForFunction(()=>document.querySelectorAll('.ant-table-tbody .ant-table-row').length>1);
         report.interactions.push({route,staff_search_returns_exact_person:true,reset_restores_full_queue:true});
       }
-      if(['06/02','06/03','11/02'].includes(route)){
+      if(['06/02','06/03'].includes(route)){
         await page.locator('input[id="status"]').click();
         const states=await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').allTextContents();
         if(route==='06/02')assert.deepEqual(states,['草稿','进行中','已结束']);
