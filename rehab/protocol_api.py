@@ -197,7 +197,7 @@ def get_catalog(kind=None, company=None, category=None, impairment=None, status=
     if search:
         filters['title'] = ['like', '%' + checked(text, search, '方案检索', 100) + '%']
     rows = frappe.get_list(PROTOCOL, filters=filters, fields=list(FIELDS), order_by='modified desc,name desc', limit_start=(page-1)*20, limit_page_length=21)
-    count=frappe.get_list(PROTOCOL,filters=filters,fields=['count(name) as total'])[0].total
+    count=frappe.get_list(PROTOCOL,filters=filters,fields=[{'COUNT':'name','as':'total'}])[0].total
     return dict(protocols=rows[:20],total=count,page=page,has_more=len(rows)>20,can_create=can_write())
 
 
@@ -214,7 +214,7 @@ def get_history(name, page=1):
     rows = frappe.get_list(EVENT, filters={'protocol': doc.name}, fields=['name','actor', 'action', 'event_time', 'reason'],
                            order_by='creation desc,name desc', limit_start=(page-1)*50, limit_page_length=51)
     from rehab.treatment_workstation_api import staff_name
-    total=frappe.get_list(EVENT,filters={'protocol':doc.name},fields=['count(name) as total'])[0].total
+    total=frappe.get_list(EVENT,filters={'protocol':doc.name},fields=[{'COUNT':'name','as':'total'}])[0].total
     return dict(events=[dict(row,actor_name=staff_name(row.actor)) for row in rows[:50]],total=total,page=page,has_more=len(rows)>50)
 
 
