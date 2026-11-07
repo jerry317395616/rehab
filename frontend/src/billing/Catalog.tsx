@@ -138,7 +138,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
         <Button key="import" icon={<SyncOutlined />} disabled={locked || !meta.can_manage || meta.connected === false}
           onClick={() => void run(async () => {
             const result = await write('catalog.import_preview', {});
-            if (result.no_changes) { message.info(result.message);return; }
+            if (result.no_changes) return;
             await read(result.name);begin('import');
           })}>同步预览</Button>,
         <Button key="rehab" icon={<PlusOutlined />} disabled={locked || !meta.can_manage} onClick={() => { setTab('rehab');form.resetFields();edit();form.setFieldValue('category', 'Rehab'); }}>新建康复映射</Button>,
