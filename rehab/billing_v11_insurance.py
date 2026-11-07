@@ -44,12 +44,13 @@ def native(dt, name):
 def activation(definition,active=True):
     """Explicit published institution scope; never silently create a global binding."""
     from rehab.insurance_case_rules import SCOPE
-    from rehab.insurance_case_api import read
-    from rehab.insurance_case_sources import current_scope,directory
+    from rehab.insurance_case_sources import current_scope,directory,get_scope
     name=checked(text,definition.get('scope_anchor'),'原生已审核医保适用范围')
-    # Request/actor-bound UI read cache. Commands and receipt recovery do not
-    # enter this cache; publication always reads current source authority.
-    scope=cached('insurance_scope_read',name,lambda:read(SCOPE,name));value=json.loads(scope.content_json)
+    # Use the same selected-binding projection as native case resolution.
+    # Do not load unrelated regions' entire policy graphs for each rule row.
+    # The UI cache is request/actor-bound; writes still query current sources.
+    scope,value=cached('insurance_scope_read',(name,definition['company']),lambda:get_scope(name,definition['company']))
+    if digest(json.loads(scope.source_json))!=scope.source_digest:frappe.throw('机构适用范围的冻结来源摘要不一致。')
     if scope.company!=definition['company'] or digest(value)!=scope.content_digest:frappe.throw('所选医保适用范围与机构或原摘要不一致。')
     bindings=[b for b in value['bindings'] if (b['payor'],b['jurisdiction'])==(definition['payor'],definition['jurisdiction'])]
     if len(bindings)!=1:frappe.throw('所选适用范围未明确绑定本地区、支付方和原规则系列。')
