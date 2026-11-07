@@ -84,6 +84,12 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await page.waitForFunction(old=>document.querySelector('.ant-table-tbody .ant-table-row')?.innerText!==old,before);
         report.interactions.push({route,native_pagination_page:2});
       }
+      if(['09/01','10/02','10/03'].includes(route)){
+        const before=await page.locator('.ant-table-tbody .ant-table-row').first().innerText();
+        await page.locator('.ant-pagination-item[title="6"]').last().click();
+        await page.waitForFunction(old=>document.querySelector('.ant-table-tbody .ant-table-row')?.innerText!==old,before);
+        report.interactions.push({route,client_pagination_page:6,records_after_fiftieth_accessible:true});
+      }
       if (['01/01','03/03', '04/03','04/06','05/01','05/02','05/03','05/04','05/05','05/06','08/03','09/02','10/02','12/17'].includes(route)) {
         const filename = route.replace('/', '-') + '.png';
         await page.screenshot({ path: path.join(output, filename), fullPage: false });

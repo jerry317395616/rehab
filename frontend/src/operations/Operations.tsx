@@ -523,8 +523,8 @@ export function Workload({ ctx, initialPerson = '' }: { ctx: Context; initialPer
   const [active, setActive] = useState<Row>();
   const [sheet, setSheet] = useState<Sheet>();
   const q = useRemote(
-    () => V13('preview', { ...ctx.scope, action: 'workload', data: span(ctx) }, true),
-    [ctx.company, ctx.department, ctx.start, ctx.end, ctx.refresh],
+    () => V13('preview', { ...ctx.scope, action: 'workload', data: { ...span(ctx), search: ctx.search } }, true),
+    [ctx.company, ctx.department, ctx.start, ctx.end, ctx.search, ctx.refresh],
   );
   const at = useRemote(
     () =>
@@ -533,7 +533,7 @@ export function Workload({ ctx, initialPerson = '' }: { ctx: Context; initialPer
         : Promise.resolve(undefined),
     [view, ctx.company, ctx.department, ctx.start, ctx.end, ctx.refresh],
   );
-  const records = useRemote(() => V13('queue', ctx.scope), [ctx.company, ctx.department, ctx.refresh]);
+  const records = useRemote(() => V13('queue', { ...ctx.scope, search: ctx.search }), [ctx.company, ctx.department, ctx.search, ctx.refresh]);
   const detail = useRemote(
     () => (active ? V13('detail', { section: ctx.section, name: active.name }) : Promise.resolve(undefined)),
     [active?.name, ctx.refresh],

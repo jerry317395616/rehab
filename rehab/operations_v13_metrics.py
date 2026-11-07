@@ -412,6 +412,11 @@ def workload(company, department, args):
     from rehab.treatment_workstation_api import staff_name
     summaries = [dict(name=user, staff=staff_name(user), performance=str(scores[user]), nursing=nursing[user], assessments=assessments[user])
                  for user in sorted(scores.keys() | nursing.keys() | assessments.keys())]
+    term=S.text(args.get('search',''),'人员检索词',limit=100,required=False).casefold()
+    if term:
+        summaries=[row for row in summaries if term in (row['name']+' '+row['staff']).casefold()]
+        selected={row['name'] for row in summaries}
+        runs=[row for row in runs if row['actor'] in selected or selected.intersection(row['allocations'])]
     return dict(start=start, end=end, runs=runs, summaries=summaries, metrics=summarize(runs),
                 nursing_available=frappe.has_permission('Rehab Nursing Task', 'read'), rule='V13-绩效归属-1')
 

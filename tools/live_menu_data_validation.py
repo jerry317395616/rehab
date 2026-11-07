@@ -23,6 +23,9 @@ try:
     for row in workload['summaries']:
         expected=frappe.db.get_value('User',row['name'],'full_name') or '工作人员姓名未登记'
         assert row['staff']==expected
+    actor=manifest['teaching-actor-59']['name'];label=frappe.db.get_value('User',actor,'full_name')
+    selected=O.preview('09/02','workload',company,data=dict(start=nowdate(),end=nowdate(),search=label))
+    assert len(selected['summaries'])==1 and selected['summaries'][0]['name']==actor
     project=frappe.get_doc('Rehab Discipline Project',manifest['operations-project-59']['name'])
     matched=O.queue('09/04',company,search=project.title)
     assert len(matched['rows'])==1 and matched['rows'][0]['name']==project.name
