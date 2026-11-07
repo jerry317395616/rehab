@@ -19,6 +19,7 @@ import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { Button, ClinicalDate, PaginationBar, required } from '../clinical/shared';
 import { ClinicalDrawer, CompactTable, Loading, text, useClinical, useRemote } from '../patient/shared';
+import { api } from '../services/api';
 import type { Row } from '../services/types';
 import { DispatchQueue } from './DispatchQueue';
 import {
@@ -75,6 +76,7 @@ export function Schedule(ctx: Context) {
   const [draftRows, setDraftRows] = useState<Row[]>([]);
   const [form] = Form.useForm();
   const orderName = Form.useWatch('rehab_order', form);
+  const smartRule = Form.useWatch('smart_rule', form);
   const filters = {
     date,
     view,
@@ -116,6 +118,15 @@ export function Schedule(ctx: Context) {
       orderName ? preview('01', 'schedule_options', { rehab_order: orderName }) : Promise.resolve(undefined),
     [orderName],
   );
+  const profiles = useRemote(
+    () => pane === 'smart' && orderName
+      ? api<{ name: string; rule_title: string; revision: number; modified: string }[]>(
+          'optimization_profile_api.applicable', { rehab_order: orderName },
+        )
+      : Promise.resolve([]),
+    [pane, orderName],
+  );
+  const equipmentRequired = planning.data?.prescription?.equipment === 'Required';
   const rows = rowsOf(list.data);
   const orders = waiting.data?.orders || rowsOf(waiting.data);
   const task = detail.data?.task;
@@ -192,7 +203,7 @@ export function Schedule(ctx: Context) {
     team: v.therapy_team || null,
     rooms: v.room ? [v.room] : [],
     equipment: v.equipment ? [v.equipment] : [],
-    need_equipment: !!v.equipment,
+    need_equipment: !!v.equipment || !!v.need_equipment || equipmentRequired,
     risk_digest: planning.data?.risk_digest,
     risk_acknowledged: 1,
   });
@@ -664,10 +675,19 @@ export function Schedule(ctx: Context) {
           form={form}
           layout="vertical"
           className="v9-clinical-form"
-          onValuesChange={() => {
+          onValuesChange={(changes) => {
             c.setDirty(true);
+            if (pane === 'smart' && 'rehab_order' in changes) {
+              form.setFieldValue('smart_rule', undefined);
+              form.setFieldValue('risk_acknowledged', false);
+            }
+            if (pane === 'smart' && ('reason' in changes || 'soft_reason' in changes)) return;
             setCheck(undefined);
             setReceipt(undefined);
+            if (pane === 'smart') {
+              setCandidate(undefined);
+              setDraftRows([]);
+            }
           }}
         >
           {pane === 'preferences' ? (
@@ -732,14 +752,14 @@ export function Schedule(ctx: Context) {
                   </Form.Item>
                   <Form.Item
                     name="starts_at"
-                    label={pane === 'smart' ? '可安排窗口开始' : '开始时间'}
+                    label={pane === 'smart' ? smartRule ? '试算起始日期' : '可安排窗口开始' : '开始时间'}
                     rules={required}
                   >
                     <ClinicalDate time />
                   </Form.Item>
                   <Form.Item
                     name="ends_at"
-                    label={pane === 'smart' ? '可安排窗口结束' : '结束时间'}
+                    label={pane === 'smart' ? smartRule ? '试算截止日期' : '可安排窗口结束' : '结束时间'}
                     rules={required}
                   >
                     <ClinicalDate time />
@@ -774,6 +794,12 @@ export function Schedule(ctx: Context) {
                       )}
                     />
                   </Form.Item>
+                  {pane === 'smart' && (
+                    <Form.Item name="need_equipment" valuePropName="checked" hidden={equipmentRequired}>
+                      <Checkbox>本次需要设备，可由系统选择</Checkbox>
+                    </Form.Item>
+                  )}
+                  {pane === 'smart' && equipmentRequired && <Tag>医嘱要求使用设备</Tag>}
                   <Form.Item name="therapy_team" label="治疗组">
                     <Select allowClear options={options(planning.data?.teams, 'name', 'team_name')} />
                   </Form.Item>
@@ -881,7 +907,24 @@ export function Schedule(ctx: Context) {
                       },
                     ]}
                   />
-                  <Form.Item name="mode" label="排程偏好" initialValue="Balanced">
+                  <Form.Item
+                    name="smart_rule"
+                    label="已启用的科室规则"
+                    extra={smartRule ? '按所选版本的每日时段、星期、资源范围及派工方式试算。' : '可选。留空使用本次填写的时段和排程偏好。'}
+                    validateStatus={profiles.error ? 'error' : undefined}
+                    help={profiles.error}
+                  >
+                    <Select
+                      allowClear
+                      disabled={!orderName || profiles.busy}
+                      loading={profiles.busy}
+                      showSearch={{ optionFilterProp: 'label' }}
+                      options={(profiles.data || []).map((row) => ({
+                        value: row.name, label: `${row.rule_title} · V${row.revision}`,
+                      }))}
+                    />
+                  </Form.Item>
+                  <Form.Item name="mode" label="排程偏好" initialValue="Balanced" hidden={!!smartRule}>
                     <Select
                       options={[
                         { value: 'Balanced', label: '负荷均衡' },
@@ -914,6 +957,8 @@ export function Schedule(ctx: Context) {
                     setCheck(result);
                   } else if (pane === 'smart') {
                     const v = await form.validateFields();
+                    const profile = profiles.data?.find((row) => row.name === v.smart_rule);
+                    if (v.smart_rule && !profile) throw new Error('所选科室规则已变化，请刷新后重新选择。');
                     const found = await c.perform('schedule_generate', {
                       requests: smartRequests.length
                         ? smartRequests.map(({ patient_name, therapy_type, ...r }) => r)
@@ -921,13 +966,15 @@ export function Schedule(ctx: Context) {
                       policy: {
                         starts_on: v.starts_at.slice(0, 10),
                         ends_on: v.ends_at.slice(0, 10),
-                        daily_start: v.starts_at.slice(11, 16),
-                        daily_end: v.ends_at.slice(11, 16),
+                        daily_start: profile ? '00:00' : v.starts_at.slice(11, 16),
+                        daily_end: profile ? '23:59' : v.ends_at.slice(11, 16),
                         weekdays: [0, 1, 2, 3, 4, 5, 6],
                         mode: v.mode || 'Balanced',
                         grid: 15,
                         seconds: 10,
                       },
+                      rule_name: profile?.name,
+                      rule_version: profile?.modified,
                     });
                     setCandidate(found);
                     setCheck(found);
@@ -967,6 +1014,14 @@ export function Schedule(ctx: Context) {
                 </Card>
               )}
               <Feedback value={check} />
+              {check?.rule && (
+                <Alert
+                  type="info"
+                  showIcon
+                  title={`${check.rule.rule_title} · V${check.rule.revision}`}
+                  description={`每日试算时段 ${check.policy.daily_start} 至 ${check.policy.daily_end}`}
+                />
+              )}
               {check?.diagnostics && (
                 <CompactTable
                   rows={check.diagnostics}

@@ -110,7 +110,17 @@ class InputBuilder:
             if count+row['count']>order.sessions_planned:frappe.throw('请求次数超过所选医嘱尚可安排的次数。')
             self.versions.append(dict(rehab_order=order.name,patient=order.patient,requested_count=row['count'],duration=row['duration'],
                 order_modified=str(order.modified),order_digest=order.order_digest or '',risk_digest=row['risk_digest']))
-        visible=listed('Rehab Resource',{'company':self.company,'department':['in',list(departments)],'enabled':1},['name'])
+        resource_filters={'company':self.company,'department':['in',list(departments)],'enabled':1}
+        if self.configuration:
+            kinds={'rooms':'Room'}
+            if any(row['need_equipment'] for row in requests):kinds['equipment']='Equipment'
+            visible=[]
+            for key,kind in kinds.items():
+                filters={**resource_filters,'resource_type':kind}
+                if self.configuration[key]:filters['name']=['in',self.configuration[key]]
+                visible.extend(listed('Rehab Resource',filters,['name']))
+        else:
+            visible=listed('Rehab Resource',resource_filters,['name'])
         self.resources={r.name:r for r in fetch('Rehab Resource','name,resource_name,resource_type,company,department,enabled,area,portable,asset,native_service_unit,equipment_category','name',[r.name for r in visible])}
         from rehab.project_equipment import allowed_categories, resource_categories
         self.project_device_types = {
