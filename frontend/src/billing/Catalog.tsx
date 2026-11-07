@@ -9,11 +9,13 @@ import {
   ProFormDateTimePicker,
   ProFormDependency,
   ProFormDigit,
+  type ProFormInstance,
   ProFormSelect,
   ProFormSwitch,
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
+import { useLocation } from '@umijs/max';
 import { Alert, App, Button, Drawer, Empty, Form, Popconfirm, Result, Space, Tabs, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -53,10 +55,13 @@ const operationTitles: Record<string, string> = {
 
 /** Financial catalogue business composition; every UI control is official Ant. */
 export function Catalog({ company, refresh }: { company: string; refresh: number }) {
+  const location = useLocation();
+  const initialTherapy = new URLSearchParams(location.search).get('therapy_type') || undefined;
   const ui = useBilling();
   const { message, modal } = App.useApp();
   const table = useRef<ActionType>(undefined);
-  const [tab, setTab] = useState('catalog');
+  const [tab, setTab] = useState(initialTherapy ? 'rehab' : 'catalog');
+  const searchForm = useRef<ProFormInstance>(undefined);
   const [meta, setMeta] = useState<Row>({});
   const [detail, setDetail] = useState<Row>();
   const [editor, setEditor] = useState<Row>();
@@ -144,6 +149,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
       next && v.valid_from && dayjs(v.valid_from).isAfter(now) ? dayjs(v.valid_from).add(1, 'hour') : now;
     form.setFieldsValue({
       category: tab === 'tcm' ? 'TCM' : 'Rehab',
+      therapy_type: searchForm.current?.getFieldValue('therapy_type') || initialTherapy,
       units_per_charge: 1,
       valid_from: nextStart.format('YYYY-MM-DD HH:mm:ss'),
       disabled: false,
@@ -201,6 +207,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
     {
       title: '治疗项目',
       dataIndex: 'therapy_type',
+      initialValue: initialTherapy,
       valueType: 'select',
       hideInTable: !mapping,
       search: mapping ? undefined : false,
@@ -322,6 +329,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
       <ProTable<Row>
         key={tab}
         actionRef={table}
+        formRef={searchForm}
         rowKey="name"
         columns={columns}
         params={{ company, tab, refresh }}
@@ -702,7 +710,10 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
           onOpenChange={(value) => {
             if (!value) closeEditor();
           }}
-          onValuesChange={() => ui.setDirty(true)}
+          onValuesChange={(changed) => {
+            if ('therapy_type' in changed) form.setFieldValue('catalog_record', undefined);
+            ui.setDirty(true);
+          }}
           submitter={{
             searchConfig: { submitText: '保存映射草稿' },
             submitButtonProps: { loading: locked },
