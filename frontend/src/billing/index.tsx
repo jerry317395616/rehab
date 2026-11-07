@@ -31,8 +31,9 @@ export function BillingModule({
     () => (company ? C('queue', { menu, filters: { company } }) : Promise.resolve(undefined)),
     [menu, company, refresh],
   );
-  const [tab, setTab] = useState<string>();
-  useEffect(() => setTab(undefined), [menu, company]);
+  const context = `${menu}:${company}`;
+  const [selection, setSelection] = useState<{ context: string; tab: string }>();
+  const tab = selection?.context === context ? selection.tab : undefined;
   useEffect(() => {
     if (!company) {
       const requested = requestedCompany;
@@ -81,7 +82,7 @@ export function BillingModule({
               {records.data && (
                 <Tabs
                   activeKey={tab || (businessContext || records.data.total ? 'records' : 'readiness')}
-                  onChange={setTab}
+                  onChange={(value) => setSelection({ context, tab: value })}
                   items={[
                     {
                       key: 'readiness',
@@ -102,7 +103,7 @@ export function BillingModule({
                         <>
                           {menu === '01' && <Billing company={company} refresh={refresh} />}
                           {menu === '02' && <Reconciliation company={company} refresh={refresh} />}
-                          {menu === '03' && <Catalog company={company} refresh={refresh} />}
+                          {menu === '03' && <Catalog key={`${company}:${refresh}`} company={company} refresh={refresh} />}
                           {menu === '04' && <Insurance company={company} refresh={refresh} />}
                         </>
                       ),

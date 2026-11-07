@@ -44,7 +44,6 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
     if (error instanceof ApiError && error.status === 403) { clear();setRevoked(true); }
     message.error(error instanceof Error ? error.message : '操作未完成，请重试');
   };
-  useEffect(() => { clear();table.current?.reload(); }, [company, refresh, clear]);
   useEffect(() => {
     const revoke = () => { clear();setRevoked(true); };
     window.addEventListener('rehab-authority-changed', revoke);
