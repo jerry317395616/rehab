@@ -1,12 +1,12 @@
-import { Button, Empty, Input, Select, Space } from 'antd';
 import { useLocation } from '@umijs/max';
+import { Button, Empty, Input, Select, Space } from 'antd';
 import { useEffect, useState } from 'react';
 import { useClinical } from '../patient/shared';
-import { Analytics, Reports, Workload } from './Operations';
-import { Equipment } from './Equipment';
 import { Discipline } from './Discipline';
-import { Loading, useRemote, V13 } from './shared';
+import { Equipment } from './Equipment';
+import { Analytics, Reports, Workload } from './Operations';
 import type { Context, Row } from './shared';
+import { Loading, useRemote, V13 } from './shared';
 import './operations.css';
 
 export function OperationsModule({ section }: { section: string }) {
