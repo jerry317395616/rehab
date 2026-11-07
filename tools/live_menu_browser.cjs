@@ -38,6 +38,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
       ['05/01'], ['05/02'], ['05/03'], ['05/04'], ['05/05'], ['05/06'],
       ['09/01','业务机构'], ['09/02','业务机构'], ['09/03','业务机构'], ['09/04','业务机构'],
       ['10/01','业务机构'], ['10/02','业务机构'], ['10/03','业务机构'],
+      ['06/02'], ['06/03'], ['11/02'],
       ['12/09'], ['12/10'], ['12/11'], ['12/12'],
       ['12/14'], ['12/15'], ['12/16'], ['12/17'],
     ];
@@ -89,6 +90,44 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await page.locator('.ant-pagination-item[title="6"]').last().click();
         await page.waitForFunction(old=>document.querySelector('.ant-table-tbody .ant-table-row')?.innerText!==old,before);
         report.interactions.push({route,client_pagination_page:6,records_after_fiftieth_accessible:true});
+      }
+      if(route==='09/02'){
+        const staff=(await page.locator('.ant-table-tbody .ant-table-row').first().locator('td').first().innerText()).trim();
+        const response=page.waitForResponse(r=>r.url().includes('operations_v13_api.preview')&&r.request().postData()?.includes(staff)&&r.ok());
+        await page.getByRole('textbox',{name:'查询关键词',exact:true}).fill(staff);
+        await page.getByRole('button',{name:/^查\s*询$/}).click();
+        const result=(await (await response).json()).message;
+        assert.equal(result.summaries.length,1);
+        assert.equal(result.summaries[0].staff,staff);
+        await page.waitForFunction(()=>document.querySelectorAll('.ant-table-tbody .ant-table-row').length===1);
+        await page.getByRole('button',{name:/^重\s*置$/}).click();
+        await page.waitForFunction(()=>document.querySelectorAll('.ant-table-tbody .ant-table-row').length>1);
+        report.interactions.push({route,staff_search_returns_exact_person:true,reset_restores_full_queue:true});
+      }
+      if(['06/02','06/03','11/02'].includes(route)){
+        await page.locator('.ant-pagination-item[title="3"]').last().click();
+        await page.locator('.ant-pagination-item-active[title="3"]').waitFor();
+        const row=page.locator('.ant-table-row').filter({hasText:'【演示】全菜单业务样例'}).first();
+        await row.getByRole('button',{name:'查看',exact:true}).click();
+        await page.getByRole('button',{name:'编辑草稿',exact:true}).waitFor();
+        await page.getByRole('button',{name:'编辑草稿',exact:true}).click();
+        let input=page.getByRole('dialog',{name:/编辑.*草稿/}).getByLabel('名称',{exact:true});
+        const original=await input.inputValue();
+        await input.fill(original+'（交互核验）');
+        const endpoint=route==='06/02'?'patient_home_api.update_plan':route==='06/03'?'knowledge_api.update_article':'protocol_api.update_protocol';
+        let saved=page.waitForResponse(r=>r.url().includes(endpoint)&&r.request().method()==='POST');
+        await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+        const result=await (await saved).json();
+        assert.ok(!result.exc&&result.message,'Draft update failed');
+        await page.getByRole('dialog',{name:/编辑.*草稿/}).waitFor({state:'hidden'});
+        await page.getByRole('button',{name:'编辑草稿',exact:true}).click();
+        input=page.getByRole('dialog',{name:/编辑.*草稿/}).getByLabel('名称',{exact:true});
+        assert.equal(await input.inputValue(),original+'（交互核验）');
+        await input.fill(original);
+        saved=page.waitForResponse(r=>r.url().includes(endpoint)&&r.request().method()==='POST');
+        await page.getByRole('button',{name:'保存草稿',exact:true}).click();
+        assert.ok(!(await (await saved).json()).exc,'Draft restore failed');
+        report.interactions.push({route,native_pagination_page:3,actual_draft_edit_saved_and_restored:true});
       }
       if (['01/01','03/03', '04/03','04/06','05/01','05/02','05/03','05/04','05/05','05/06','08/03','09/02','10/02','12/17'].includes(route)) {
         const filename = route.replace('/', '-') + '.png';
