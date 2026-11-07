@@ -61,15 +61,15 @@ export function Screening() {
   const result = useRemote(
     () =>
       call('screening_queue', {
-            company,
-            department,
-            kind,
-            page,
-            dimension,
-            [dimension]: axis,
-            starts_on: dates[0] || '',
-            ends_on: dates[1] || '',
-          }),
+        company,
+        department,
+        kind,
+        page,
+        dimension,
+        [dimension]: axis,
+        starts_on: dates[0] || '',
+        ends_on: dates[1] || '',
+      }),
     [company, department, kind, page, dates, dimension, axis],
   );
   const reports = useRemote(
