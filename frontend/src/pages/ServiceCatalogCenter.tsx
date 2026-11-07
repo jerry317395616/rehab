@@ -207,7 +207,7 @@ function Workspace() {
                       status: params.status || '',
                       ...(education ? { audience: 'Education' } : {}),
                       page,
-                    });
+                    }, education);
                     if (expected !== undefined && value.total !== undefined && expected !== value.total)
                       throw new Error('列表已变化，请刷新后重试');
                     expected = value.total;
