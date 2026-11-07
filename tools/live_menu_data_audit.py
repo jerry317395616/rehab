@@ -81,7 +81,7 @@ def main():
     from rehab import workbench_v15_api as W
     check('01/01','我的工作台',lambda:W.personal('Rehab Physician',nowdate(),company))
     check('01/02','科室工作台',lambda:W.department(company,'【演示】康复医学科',nowdate()))
-    check('01/03','消息中心',lambda:dict(rows=W.inbox(nowdate())))
+    check('01/03','消息中心',lambda:dict(rows=W.inbox()))
     for module,label in admin_policy.MODULES.items():
         check(f"12/{module}",label,lambda module=module:admin_api.list_records(module,company="【演示】V11系统管理演练机构",
             **(dict(mode="records",kinds=[{"04":"rule","05":"connection","07":"incident"}[module]]) if module in ('04','05','07') else {})))

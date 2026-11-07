@@ -61,7 +61,7 @@ def prepare(site):
     seed_module.stable=lambda key:stable('business-date:'+day+':'+key)
     seed_module.NOTE+=' 业务日期 '+day+'；系统生成的虚构软件业务演练，不表示真实诊疗或人工工作量。'
     seed_module.MARK+='（'+day+'）'
-    # The existing 3-person cohort needs a normal working-day horizon; fail
+    # Keep a normal same-day demonstration window for all specialist steps; fail
     # before creating visits when there is no same-day demonstration window.
     if 'schedule_anchor' not in source.data:
         anchor=max(now_datetime().replace(second=0,microsecond=0)+timedelta(minutes=10),get_datetime(day+' 08:00:00'))
