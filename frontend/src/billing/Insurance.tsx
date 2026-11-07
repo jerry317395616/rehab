@@ -60,6 +60,8 @@ export default function Insurance({ company, refresh }: { company: string; refre
   const location = useLocation();
   const linked = new URLSearchParams(location.search).get('record');
   const table = useRef<ActionType>(undefined);
+  const optionsValue = useRef<Row>();
+  const optionsRequest = useRef<Promise<Row>>();
   const [tab, setTab] = useState('rules');
   const [meta, setMeta] = useState<Row>({});
   const [detail, setDetail] = useState<Row>();
@@ -136,10 +138,19 @@ export default function Insurance({ company, refresh }: { company: string; refre
     table.current?.reload();
     return saved;
   };
-  const loadOptions = async () => {
-    const result = await C('preview', { menu: '04', action: 'insurance.options', data: { company } });
-    setMeta(result);
-    return result;
+  const loadOptions = async (force = true) => {
+    if (!force && optionsValue.current) return optionsValue.current;
+    if (optionsRequest.current) return optionsRequest.current;
+    const pending = C('preview', { menu: '04', action: 'insurance.options', data: { company } });
+    optionsRequest.current = pending;
+    try {
+      const result = await pending;
+      optionsValue.current = result;
+      setMeta(result);
+      return result;
+    } finally {
+      optionsRequest.current = undefined;
+    }
   };
   const open = (kind: string, row?: Row, next = false) => {
     form.resetFields();
@@ -333,7 +344,7 @@ export default function Insurance({ company, refresh }: { company: string; refre
         search={{ defaultCollapsed: false }}
         request={async (params) => {
           try {
-            await loadOptions();
+            await loadOptions(false);
             const result = await C('queue', {
               menu: '04',
               filters: { company, tab, search: params.search || '', status: params.status || '' },

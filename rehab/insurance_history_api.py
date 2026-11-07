@@ -10,6 +10,7 @@ from rehab.insurance_sources import own_fields,deny
 from rehab.funding_api import access
 from rehab.insurance_history_rules import SNAPSHOT,source_kind as normalize_source_kind
 from rehab.insurance_history_sources import collect
+from rehab.billing_v11_readcache import cached
 
 FIELDS={'name','company','patient','source_kind','source_name','captured_by','captured_at','source_complete','counts_json','history_json','history_digest','evidence_json','evidence_digest','request_key','request_digest'}
 
@@ -24,7 +25,10 @@ def read(name):
     d=frappe.get_doc(SNAPSHOT,name)
     h=json.loads(d.history_json);e=json.loads(d.evidence_json)
     if canonical(h)!=d.history_json or digest(h)!=d.history_digest or canonical(e)!=d.evidence_json or digest(e)!=d.evidence_digest or canonical(h['counts'])!=d.counts_json:frappe.throw('原始历史封存摘要不一致。')
-    actual=collect(d.source_kind,d.source_name)
+    # Financial read projections may compare several immutable snapshots of
+    # one source. Reuse only its current collection within that actor/call;
+    # every frozen snapshot below retains independent integrity/field checks.
+    actual=cached('insurance_history_collection',(d.source_kind,d.source_name),lambda:collect(d.source_kind,d.source_name))
     if (actual['anchor']['company'],actual['anchor']['patient'])!=(d.company,d.patient):deny('原始来源的患者或机构已改变，不能投影旧历史。')
     # Recollection enforces current row and field authority over the complete
     # dataset. Also recheck any old frozen row no longer in its former scope.

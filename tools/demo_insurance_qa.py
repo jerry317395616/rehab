@@ -51,6 +51,16 @@ def run():
     original_detail=A.detail('04',name('check-baseline-0'))
     check('original check history includes its current-policy recapture',any(row['name']==name('current-recheck-0') for row in original_detail['reviews']))
     frappe.db.rollback()
+    current_name=name('check-current-0')
+    check('current native check is fresh before a governing source edit',A.detail('04',current_name)['source_current'])
+    point='insurance_source_current_cache';frappe.db.savepoint(point)
+    from frappe.utils import add_to_date,get_datetime
+    end=frappe.db.get_value('Rehab Treatment Task',name('task-0-0'),'ends_at')
+    frappe.db.set_value('Rehab Treatment Task',name('task-0-0'),'ends_at',add_to_date(get_datetime(end),minutes=5,as_datetime=True))
+    check('a new read does not reuse a prior collection after source changes',A.detail('04',current_name)['source_current'] is False)
+    frappe.db.rollback(save_point=point)
+    check('restored actual sources are recollected on a later read',A.detail('04',current_name)['source_current'])
+    frappe.db.rollback()
     original = name('workspace-code-59')
     definition = json.loads(json.dumps(S.value(S.read(original))['definition']))
     definition['title'] = '【演示】原生医保编辑与独立审核回归'
