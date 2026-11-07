@@ -3,7 +3,6 @@ import {
   type ActionType,
   DrawerForm,
   ModalForm,
-  PageContainer,
   type ProColumns,
   ProFormDependency,
   type ProFormInstance,
@@ -12,7 +11,6 @@ import {
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
-import { useModel } from '@umijs/max';
 import {
   Alert,
   App,
@@ -20,10 +18,10 @@ import {
   Card,
   Col,
   DatePicker,
+  Drawer,
   Flex,
   Form,
   Row as GridRow,
-  Result,
   Space,
   Tag,
   TimePicker,
@@ -85,19 +83,7 @@ const optionsFor = async (
   return [...new Map([...saved, ...found].map((option) => [option.value, option])).values()];
 };
 
-export default function RosterPlans() {
-  const { initialState } = useModel('@@initialState');
-  if (!initialState?.capabilities.roster_plan_management) {
-    return (
-      <PageContainer title="排班计划管理">
-        <Result status="403" title="当前账号没有排班计划管理权限" />
-      </PageContainer>
-    );
-  }
-  return <RosterDirectory today={initialState.date || dayjs().format('YYYY-MM-DD')} />;
-}
-
-function RosterDirectory({ today }: { today: string }) {
+export default function RosterPlans({ today }: { today: string }) {
   const { message } = App.useApp();
   const action = useRef<ActionType>(null);
   const filters = useRef<ProFormInstance | undefined>(undefined);
@@ -242,7 +228,7 @@ function RosterDirectory({ today }: { today: string }) {
       };
 
   return (
-    <PageContainer title="排班计划管理">
+    <>
       {option.error && <Alert type="error" title={option.error} />}
       <ProTable<Template>
         rowKey="name"
@@ -287,7 +273,7 @@ function RosterDirectory({ today }: { today: string }) {
           title={template ? `编辑排班模板 · V${template.revision}` : '新增排班模板'}
           open
           dateFormatter={false}
-          drawerProps={{ destroyOnHidden: true }}
+          drawerProps={{ destroyOnHidden: true, onClose: () => setEditor(undefined) }}
           initialValues={initial}
           onOpenChange={(open) => {
             if (!open) setEditor(undefined);
@@ -319,6 +305,7 @@ function RosterDirectory({ today }: { today: string }) {
                 true,
               );
               message.success(`已保存模板 V${result.revision}`);
+              setEditor(undefined);
               action.current?.reload();
               return true;
             } catch (error) {
@@ -473,6 +460,7 @@ function RosterDirectory({ today }: { today: string }) {
         <ModalForm<{ dates: [Dayjs, Dayjs]; therapists: string[] }>
           title="生成排班明细"
           open
+          modalProps={{ onCancel: () => setGeneration(undefined) }}
           dateFormatter={false}
           initialValues={{
             dates: Array.from({ length: 2 }, () =>
@@ -498,6 +486,7 @@ function RosterDirectory({ today }: { today: string }) {
                 true,
               );
               message.success(`已生成 ${receipt.created} 条明细，跳过 ${receipt.skipped_days} 个人员日期`);
+              setGeneration(undefined);
               setHistory(generation);
               return true;
             } catch (error) {
@@ -526,6 +515,8 @@ function RosterDirectory({ today }: { today: string }) {
         <ModalForm<{ reason: string }>
           title={statusTarget.enabled ? '停用排班模板' : '启用排班模板'}
           open
+          modalProps={{ onCancel: () => setStatusTarget(undefined) }}
+          submitter={{ searchConfig: { submitText: statusTarget.enabled ? '确认停用' : '确认启用' } }}
           onOpenChange={(open) => {
             if (!open) setStatusTarget(undefined);
           }}
@@ -541,6 +532,7 @@ function RosterDirectory({ today }: { today: string }) {
                 },
                 true,
               );
+              setStatusTarget(undefined);
               action.current?.reload();
               message.success('状态已保存');
               return true;
@@ -553,13 +545,11 @@ function RosterDirectory({ today }: { today: string }) {
         </ModalForm>
       )}
       {history && (
-        <DrawerForm
+        <Drawer
           title={`生成记录 · ${history.plan_title}`}
           open
-          submitter={false}
-          onOpenChange={(open) => {
-            if (!open) setHistory(undefined);
-          }}
+          size={800}
+          onClose={() => setHistory(undefined)}
         >
           <ProTable<Row>
             rowKey="name"
@@ -593,8 +583,8 @@ function RosterDirectory({ today }: { today: string }) {
               return { data: result.rows, total: result.total, success: true };
             }}
           />
-        </DrawerForm>
+        </Drawer>
       )}
-    </PageContainer>
+    </>
   );
 }

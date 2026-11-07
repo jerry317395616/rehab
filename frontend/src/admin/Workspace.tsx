@@ -45,6 +45,7 @@ import AcupointDictionary from './AcupointDictionary';
 import StaffProjectScope from './StaffProjectScope';
 import { screensB } from './rulesInterfacesOperations';
 import RoleManagement from './RoleManagement';
+import RosterPlans from './RosterPlans';
 import StaffDirectoryTable from './StaffDirectoryTable';
 import TeamManagement, { DepartmentTree } from './TeamManagement';
 import type { AdminAction, AdminScreen, AdminView } from './types';
@@ -136,10 +137,11 @@ function AdminWorkspaceContent() {
   const dictionaryPage = routeMenu === '12';
   const staffProjectPage = routeMenu === '13';
   const medicalTemplatePage = routeMenu === '14';
+  const rosterPlanPage = routeMenu === '15';
   const projectCatalog: Catalog | undefined =
     routeMenu === '09' ? 'order' : routeMenu === '10' ? 'therapy' : undefined;
-  const standalonePage = teamsPage || templatesPage || dictionaryPage || staffProjectPage || medicalTemplatePage || !!projectCatalog;
-  const menu = teamsPage || staffProjectPage ? '01' : projectCatalog || templatesPage || dictionaryPage || medicalTemplatePage ? '03' : routeMenu;
+  const standalonePage = teamsPage || templatesPage || dictionaryPage || staffProjectPage || medicalTemplatePage || rosterPlanPage || !!projectCatalog;
+  const menu = teamsPage || staffProjectPage ? '01' : rosterPlanPage ? '04' : projectCatalog || templatesPage || dictionaryPage || medicalTemplatePage ? '03' : routeMenu;
   const location = useLocation();
   const query = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const baseScreen =
@@ -214,7 +216,7 @@ function AdminWorkspaceContent() {
         ['12-04-08', '12-03-06'].includes(screen.id));
   const decision = Form.useWatch('review_decision', form),
     reviewComment = Form.useWatch('review_comment', form);
-  const allowed = medicalTemplatePage ? boot?.capabilities.medical_template_management : staffProjectPage ? boot?.capabilities.staff_project_management : dictionaryPage ? boot?.capabilities.acupoint_dictionary_management : templatesPage ? boot?.capabilities.clinical_template_management : teamsPage
+  const allowed = rosterPlanPage ? boot?.capabilities.roster_plan_management : medicalTemplatePage ? boot?.capabilities.medical_template_management : staffProjectPage ? boot?.capabilities.staff_project_management : dictionaryPage ? boot?.capabilities.acupoint_dictionary_management : templatesPage ? boot?.capabilities.clinical_template_management : teamsPage
     ? (boot?.capabilities.team_management ?? boot?.capabilities.modules.includes('01'))
     : projectCatalog === 'order'
       ? boot?.capabilities.order_item_management
@@ -248,7 +250,7 @@ function AdminWorkspaceContent() {
       typeof field === 'string' ? field : field.key,
     ),
   );
-  const stateName = medicalTemplatePage ? '病历模板管理' : staffProjectPage ? '人员项目对照' : dictionaryPage ? '穴位字典' : templatesPage ? '专项字段模板' : teamsPage
+  const stateName = rosterPlanPage ? '排班计划管理' : medicalTemplatePage ? '病历模板管理' : staffProjectPage ? '人员项目对照' : dictionaryPage ? '穴位字典' : templatesPage ? '专项字段模板' : teamsPage
     ? '治疗组管理'
     : projectCatalog === 'order'
       ? '医嘱项目管理'
@@ -262,7 +264,7 @@ function AdminWorkspaceContent() {
   useEffect(() => {
     let active = true;
     setOptions({});
-    if (medicalTemplatePage) return;
+    if (medicalTemplatePage || rosterPlanPage) return;
     api<Row>('options', { module: menu })
       .then((v) => {
         if (active) setOptions(v);
@@ -273,7 +275,7 @@ function AdminWorkspaceContent() {
     return () => {
       active = false;
     };
-  }, [menu, medicalTemplatePage]);
+  }, [menu, medicalTemplatePage, rosterPlanPage]);
   useEffect(() => {
     setFilterModule(menu);
     setFilters(initialCompany ? { company: initialCompany } : {});
@@ -1307,7 +1309,9 @@ function AdminWorkspaceContent() {
               </Space>
             </Card>
           )}
-          {medicalTemplatePage ? (
+          {rosterPlanPage ? (
+            <RosterPlans today={boot.date || dayjs().format('YYYY-MM-DD')} />
+          ) : medicalTemplatePage ? (
             <MedicalTemplates refresh={refresh} />
           ) : staffProjectPage ? (
             <StaffProjectScope refresh={refresh} />
