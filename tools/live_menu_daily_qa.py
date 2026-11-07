@@ -43,7 +43,7 @@ try:
         value=P.queue(menu,dict(company=company,date=day),1);assert value['total']>=50
         checked['05/'+menu]=value['total']
     for menu in ('01','02'):
-        value=D.queue(menu,dict(company=company,date=day),1);assert value['total']>=50
+        value=D.queue(menu,dict(company=company,date=day),1);assert value['total']>=50,('07/'+menu,value['total'])
         checked['07/'+menu]=value['total']
     workload=O.preview('09/02','workload',company,data=dict(start=day,end=day))
     assert len(workload['summaries'])>=50;checked['09/02']=len(workload['summaries'])

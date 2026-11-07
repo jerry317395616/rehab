@@ -61,6 +61,11 @@ def prepare(site):
         actual=frappe.db.get_value('Rehab Treatment Task',value['name'],'starts_at') if value else None
         if not actual or str(actual)[:10]!=day:
             for suffix in ('order','shift','task'):data['objects'].pop(key+'-'+suffix,None)
+        for suffix in ('communication-draft','communication-signing'):
+            document=f'patient-{index}-'+suffix
+            value=data['objects'].get(document)
+            created=frappe.db.get_value('Rehab Document Workspace',value['name'],'creation') if value else None
+            if not created or str(created)[:10]!=day:data['objects'].pop(document,None)
     source.original_data=copy.deepcopy(source.data)
     source.path=daily_path;source.data=data;source.runtime=seed_module
     stable=seed_module.stable
@@ -146,7 +151,7 @@ def main():
     try:
         frappe.set_user('Administrator');seed=prepare(args.site)
         seed.patients();clinical(seed);workbench(seed)
-        for method in ('teaching_actors','specialty_tasks','cancellation_history'):
+        for method in ('teaching_actors','specialty_tasks','cancellation_history','documents'):
             getattr(seed,method)()
         print(json.dumps(dict(passed=True,business_date=seed.data['business_date'],manifest=str(seed.path),
                               original_history_untouched=True,signature_and_execution_guards_preserved=True),ensure_ascii=False))
