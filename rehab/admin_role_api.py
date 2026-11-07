@@ -25,7 +25,7 @@ MENUS = {
     "09": ("运营分析", "工作量与绩效", "报表中心", "学科运营"),
     "10": ("设备台账", "设备运维", "设备接入"),
     "12": ("组织与人员", "角色与权限", "基础字典", "流程与排程规则", "接口与数据", "安全与审计", "运行维护",
-           "治疗组管理", "医嘱项目管理", "治疗项目管理", "专项字段模板", "穴位字典", "人员项目对照", "病历模板管理", "排班计划管理"),
+           "治疗组管理", "医嘱项目管理", "治疗项目管理", "专项字段模板", "穴位字典", "人员项目对照", "病历模板管理", "排班计划管理", "排班明细管理"),
 }
 GROUPS = {"01": "工作台", "02": "患者中心", "03": "诊疗与评估", "04": "治疗管理", "05": "专科与科研",
           "07": "文书与质控", "08": "费用与医保", "09": "科室运营", "10": "设备管理", "12": "系统管理"}
@@ -116,6 +116,7 @@ def apply_visibility(boot):
     caps["staff_project_management"] = is_manager() or "01" in caps.get("modules", [])
     caps["medical_template_management"] = can_access_medical_templates()
     caps["roster_plan_management"] = is_manager()
+    caps["roster_detail_management"] = caps["roster_plan_management"]
     visible = restricted_menu_paths()
     if visible is None:
         return boot
@@ -128,6 +129,7 @@ def apply_visibility(boot):
     caps["staff_project_management"] = caps["staff_project_management"] and "/12/13" in visible
     caps["medical_template_management"] = caps["medical_template_management"] and "/12/14" in visible
     caps["roster_plan_management"] = caps["roster_plan_management"] and "/12/15" in visible
+    caps["roster_detail_management"] = caps["roster_detail_management"] and "/12/16" in visible
     for group, capability in CAPABILITIES.items():
         caps[capability] = [code for code in caps.get(capability, []) if f"/{group}/{code}" in visible]
     return boot

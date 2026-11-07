@@ -46,6 +46,9 @@ def validate_master(doc):
         old = doc.get_doc_before_save()
         for user in sorted({doc.therapist, old.therapist if old else doc.therapist}):
             frappe.db.sql("select name from tabUser where name=%s for update", (user,))
+        from rehab.roster_api import guard_native_shift, retiring_projection
+        if retiring_projection(doc, old):
+            return
         enabled = frappe.db.get_value("User", doc.therapist, ["enabled", "user_type"], as_dict=True)
         if not enabled or not enabled.enabled or enabled.user_type != "System User" or "Rehab Therapist" not in frappe.get_roles(doc.therapist):
             frappe.throw("班次人员须为已启用的康复治疗师系统账号。")
@@ -57,7 +60,6 @@ def validate_master(doc):
             frappe.throw(str(error))
         if not (doc.credential_reference or "").strip():
             frappe.throw("请填写由医院核验的资质依据。")
-        from rehab.roster_api import guard_native_shift
         guard_native_shift(doc, old)
         if old and frappe.db.sql("select name from `tabRehab Treatment Task` where assigned_to=%s "
             "and status in ('Scheduled','Accepted') and starts_at < %s and ends_at > %s limit 1 for update",

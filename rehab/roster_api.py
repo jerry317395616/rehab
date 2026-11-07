@@ -23,6 +23,7 @@ PLAN = "Rehab Staff Roster Plan"
 SLOT = "Rehab Staff Roster Slot"
 SHIFT = "Rehab Staff Shift"
 ROUTE = "/12/15"
+DETAIL_ROUTE = "/12/16"
 _writing = ContextVar("rehab_roster_write", default=None)
 HEADERS = ("name", "plan_title", "company", "department", "starts_on", "ends_on", "enabled", "revision", "modified")
 
@@ -31,13 +32,13 @@ def deny():
     frappe.throw("当前岗位、机构或科室不允许办理排班计划。", frappe.PermissionError)
 
 
-def access(company=None, department=None):
+def access(company=None, department=None, route=ROUTE):
     if not is_manager():
         deny()
     from rehab.admin_role_api import restricted_menu_paths
 
     paths = restricted_menu_paths()
-    if paths is not None and ROUTE not in paths:
+    if paths is not None and route not in paths:
         deny()
     if company and not _visible_link("Company", company) or department and not _visible_link("Medical Department", department):
         deny()
@@ -60,12 +61,21 @@ class RosterPlan(RetainedDocument):
 
 class RosterSlot(RetainedDocument):
     def validate(self):
-        if _writing.get() != SLOT or self.docstatus or not self.is_new():
+        if _writing.get() != SLOT or self.docstatus:
             deny()
+        previous = self.get_doc_before_save()
+        if previous:
+            fixed = ("plan", "plan_title", "plan_revision", "company", "department", "work_date",
+                     "work_kind", "projects_json")
+            if any(self.get(key) != previous.get(key) for key in fixed):
+                deny()
+            if self.generated_for != (previous.generated_for or previous.therapist):
+                deny()
 
     def on_doctype_update(self):
         frappe.db.add_index(SLOT, ["plan", "therapist", "work_date"], "rehab_roster_day")
         frappe.db.add_index(SLOT, ["therapist", "starts_at", "ends_at"], "rehab_roster_person")
+        frappe.db.add_index(SLOT, ["work_date", "company"], "rehab_roster_date")
 
 
 def guard_native_shift(doc, old):
@@ -76,11 +86,20 @@ def guard_native_shift(doc, old):
     if not doc.enabled or not frappe.db.exists("DocType", SLOT):
         return
     if frappe.db.sql(
-        f"""SELECT name FROM `tab{SLOT}` WHERE therapist=%s AND name!=%s
+        f"""SELECT name FROM `tab{SLOT}` WHERE therapist=%s AND name!=%s AND COALESCE(enabled,1)=1
             AND starts_at < %s AND ends_at > %s LIMIT 1 FOR UPDATE""",
         (doc.therapist, slot or "", doc.ends_at, doc.starts_at),
     ):
         frappe.throw("该治疗师在此时段已有排班明细，请通过排班业务核对。")
+
+
+def retiring_projection(doc, old):
+    if _writing.get() != SHIFT or not old or not old.get("roster_slot") or doc.enabled:
+        return False
+    return all(doc.get(field) == old.get(field) for field in (
+        "roster_slot", "therapist", "company", "department", "therapy_type", "starts_at",
+        "ends_at", "credential_reference", "verified_by",
+    ))
 
 
 def read(name, lock=False):
@@ -114,13 +133,17 @@ def plan_detail(doc):
                 project_choices=[project_choice(name) for name in project_names])
 
 
-@frappe.whitelist(methods=["GET"])
-def options():
-    access()
+def organization_options(route):
+    access(route=route)
     return dict(
         companies=frappe.get_list("Company", fields=["name as value", "name as label"], order_by="name", limit_page_length=0),
         departments=frappe.get_list("Medical Department", fields=["name as value", "name as label"], order_by="name", limit_page_length=0),
     )
+
+
+@frappe.whitelist(methods=["GET"])
+def options():
+    return organization_options(ROUTE)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -222,22 +245,24 @@ def set_enabled(name, expected, enabled, reason):
 
 
 def existing_days(plan, therapists, start, end):
-    return {(row.therapist, getdate(row.work_date)) for row in frappe.db.sql(
-        f"""SELECT therapist,work_date FROM `tab{SLOT}`
-            WHERE plan=%s AND therapist IN %s AND work_date BETWEEN %s AND %s FOR UPDATE""",
+    return {(row.original_staff, getdate(row.work_date)) for row in frappe.db.sql(
+        f"""SELECT COALESCE(NULLIF(generated_for,''),therapist) AS original_staff,work_date FROM `tab{SLOT}`
+            WHERE plan=%s AND COALESCE(NULLIF(generated_for,''),therapist) IN %s
+            AND work_date BETWEEN %s AND %s FOR UPDATE""",
         (plan, tuple(therapists), start, end), as_dict=True,
     )}
 
 
-def assert_open_slot(person, start, end):
-    for dt, condition in (
-        (SLOT, "therapist=%s"),
-        (SHIFT, "therapist=%s AND enabled=1"),
-        ("Rehab Treatment Task", "assigned_to=%s AND status IN ('Scheduled','Accepted')"),
+def assert_open_slot(person, start, end, exclude=()):
+    keys = tuple(exclude) or ("__no_roster_slot__",)
+    for dt, condition, args in (
+        (SLOT, "therapist=%s AND COALESCE(enabled,1)=1 AND name NOT IN %s", (person, keys)),
+        (SHIFT, "therapist=%s AND enabled=1 AND COALESCE(roster_slot,'') NOT IN %s", (person, keys)),
+        ("Rehab Treatment Task", "assigned_to=%s AND status IN ('Scheduled','Accepted')", (person,)),
     ):
         if frappe.db.sql(f"""SELECT name FROM `tab{dt}` WHERE {condition}
-                            AND starts_at<%s AND ends_at>%s LIMIT 1 FOR UPDATE""", (person, end, start)):
-            frappe.throw("待生成时段与已有排班、资质班次或未关闭治疗任务重叠，请先核对。")
+                            AND starts_at<%s AND ends_at>%s LIMIT 1 FOR UPDATE""", (*args, end, start)):
+            frappe.throw("所选时段与已有排班、资质班次或未关闭治疗任务重叠，请先核对。")
 
 
 def insert_slot(doc, therapist, evidence, work_date, start, end, data):
@@ -248,13 +273,18 @@ def insert_slot(doc, therapist, evidence, work_date, start, end, data):
         assert_current(therapist, doc.company, doc.department, project, start, end, lock=True)
     slot = frappe.get_doc(dict(doctype=SLOT, plan=doc.name, plan_revision=doc.revision, plan_title=doc.plan_title,
                               company=doc.company, department=doc.department, therapist=therapist, work_date=work_date,
-                              starts_at=start, ends_at=end, work_kind=data["kind"], projects_json=canonical(data["projects"])))
+                              starts_at=start, ends_at=end, work_kind=data["kind"], projects_json=canonical(data["projects"]),
+                              generated_for=therapist, credential_reference=evidence, enabled=1))
     with writing(SLOT):
         slot.insert(ignore_permissions=True)
+    project_slot(slot, data["projects"], evidence)
+
+
+def project_slot(slot, projects, evidence):
     with writing(SHIFT):
-        for project in data["projects"]:
-            frappe.get_doc(dict(doctype=SHIFT, therapist=therapist, company=doc.company, department=doc.department,
-                                therapy_type=project, starts_at=start, ends_at=end, credential_reference=evidence,
+        for project in projects:
+            frappe.get_doc(dict(doctype=SHIFT, therapist=slot.therapist, company=slot.company, department=slot.department,
+                                therapy_type=project, starts_at=slot.starts_at, ends_at=slot.ends_at, credential_reference=evidence,
                                 roster_slot=slot.name, enabled=1)).insert(ignore_permissions=True)
 
 
