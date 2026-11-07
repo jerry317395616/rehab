@@ -10,7 +10,8 @@ const company = '【演示】康复业务中心', output = 'D:/frappe/.codex-tmp
 const phase = process.argv.find(arg => arg.startsWith('--phase='))?.slice(8) || 'codes';
 const suffix = base.startsWith('https') ? 'formal' : 'qa';
 const reportFile = path.join(output, `insurance-native-${suffix}-${phase}.json`);
-const report = { passed: false, stage: 'login', checks: [], created: [], errors: [] };
+const previous = process.argv.includes('--resume') ? JSON.parse(fs.readFileSync(reportFile)) : undefined;
+const report = { passed: false, stage: 'login', checks: previous?.checks || [], created: previous?.created || [], errors: [] };
 const name = key => state.objects[key].name;
 const safe = value => Object.values(credentials).reduce((v,u) => v.replaceAll(u.password,'[SECRET]'), String(value)).slice(0,1800);
 const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','-progress.json'), JSON.stringify(report)), 3000);
@@ -119,6 +120,9 @@ const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','
       await modal().getByRole('textbox',{name:/本次办理依据/}).fill('【演示】保留原始草稿和审计历史');
       assert.equal((await action(confirm())).status,'Cancelled');report.checks.push('Logical delete has a real Cancelled receipt and retained history');await shot('cancelled');
     } else if(phase==='rules') {
+      let record;
+      if(previous){record={name:previous.created.at(-1)};assert.ok(record.name);await open('reviewer',record.name);}
+      else {
       await open('officer',name('workspace-rule-1'));await drawer().getByRole('button',{name:'新建下一版本',exact:true}).click();
       await drawer().getByRole('textbox',{name:/版本名称/}).fill('【演示】原生界面规则操作 '+Date.now());
       report.stage='annual-condition';
@@ -130,13 +134,14 @@ const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','
       const ahead=modal().getByRole('textbox',{name:/剩余多少次数、天数或金额时提醒/});await ahead.fill('3');await ahead.fill('2');
       report.stage='apply-annual-parameters';await modal().getByRole('button',{name:'应用到当前草稿',exact:true}).click();await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
       report.checks.push('Native switch and annual advance-warning form are interactive');await shot('condition');
-      let record=await saveEditor();report.created.push(record.name);assert.equal(record.status,'Draft');
+      record=await saveEditor();report.created.push(record.name);assert.equal(record.status,'Draft');
       report.stage='trial';await drawer().getByRole('button',{name:'按样本试算',exact:true}).click();
       await choose(modal(),'本机构封存的原生校验样本',name('check-current-1'),true,true);
       const trial=await action(confirm());assert.equal(trial.kind,'InsuranceTrial');assert.equal(trial.content.rows[0].changed,false);
       report.checks.push('Remote sample search and actual frozen-source trial produce unchanged comparison');
       await drawer().getByRole('button',{name:'查看关联规则',exact:true}).click();
       report.stage='submit';await submit(trial.name);await open('reviewer',record.name);
+      }
       assert.equal((await review('退回修改')).status,'Returned');report.checks.push('Rule independent review returns both workspace and native draft');
       await open('officer',record.name);await drawer().getByRole('button',{name:'作废草稿',exact:true}).click();
       await modal().getByRole('textbox',{name:/本次办理依据/}).fill('【演示】验证完成，保留未发布规则与审核记录');
@@ -163,7 +168,7 @@ const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','
     assert.equal(report.errors.length,0,'Browser runtime errors');report.passed=true;report.stage='complete';
   } catch(error) {
     report.failure=safe(error.stack);process.exitCode=1;
-    if(page){await page.screenshot({path:path.join(output,`insurance-native-${suffix}-${phase}-failure.png`),animations:'disabled'}).catch(()=>{});report.body=safe(await page.locator('body').innerText().catch(()=>''));}
+    if(page){await page.screenshot({path:path.join(output,`insurance-native-${suffix}-${phase}-failure.png`),animations:'disabled'}).catch(()=>{});report.body=safe((await page.locator('body').innerText().catch(()=>'')).slice(-5000));report.dialog=safe(await page.locator('.ant-modal:visible').last().innerText({timeout:1000}).catch(()=>''));}
   } finally {
     clearInterval(progress);fs.writeFileSync(reportFile,JSON.stringify(report,null,2));console.log(JSON.stringify(report));
     if(context)await context.close();if(browser)await browser.close();

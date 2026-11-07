@@ -23,6 +23,10 @@ def require(capability, company):
     S.policy.require(capability, company)
 
 
+def patient_label(name):
+    return S.policy.native('Patient',name,{'patient_name'}).patient_name
+
+
 def read_check(name,recompute=False):
     return cached('insurance_check_read',(name,recompute),lambda:_read_check(name,recompute))
 
@@ -170,7 +174,7 @@ def queue(filters, page=1):
             try:
                 d,v,current=read_check(name); p=project(d,v,current)
                 rows.append(dict(name=d.name, title=v['policy_content']['title'], patient=d.patient,
-                    patient_name=frappe.db.get_value('Patient', d.patient, 'patient_name'), status=d.status,
+                    patient_name=patient_label(d.patient), status=d.status,
                     modified=d.checked_at, policy=p['policy'], source_name=d.source_name, source_kind=d.source_kind))
             except frappe.PermissionError: continue
         q=(filters.get('search') or '').lower(); rows=[r for r in rows if not q or q in str(r).lower()]
@@ -184,7 +188,7 @@ def detail(name):
         d,v,current=read_check(name,recompute=True); require('read',d.company)
         history=related_records(['ExceptionReview','ExceptionRecheck'],d.company,[('check',d.name),('original_check',d.name)])
         return dict(name=d.name,kind='Exception',company=d.company,patient=d.patient,
-            patient_name=frappe.db.get_value('Patient', d.patient, 'patient_name'),status=d.status,modified=str(d.checked_at),source_current=current,
+            patient_name=patient_label(d.patient),status=d.status,modified=str(d.checked_at),source_current=current,
             content=dict(check=d.name,policy=v['policy'],policy_content=v['policy_content'],result=v['result'],source_kind=d.source_kind,source_name=d.source_name,
                 input_snapshot=v['facts']['current'],history_count=len(v['facts']['history']),original_digest=d.payload_digest),
             reviews=history,attachments=attachments(d.name,d.company,True))
@@ -264,6 +268,8 @@ def preview(action, data):
             scopes=scopes,can_edit=S.policy.can('insurance',company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'}),
             can_review=S.policy.can('insurance_review',company),can_review_config=S.policy.can('insurance_review',company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'}))
     if action=='insurance.checks':
+        from rehab.protocol_permissions import fields_allowed
+        if not fields_allowed('Patient',{'name','patient_name'}):S.deny('缺少患者姓名字段的读取权限。')
         rows=[]
         query={};search=data.get('search') or ''
         if search:
@@ -273,7 +279,7 @@ def preview(action, data):
             query['or_filters']=[['name','like',pattern]]+([['patient','in',patients]] if patients else [])
         for name in frappe.get_all('Rehab Insurance Check',filters={'company':company},pluck='name',order_by='creation desc,name',limit_page_length=21,**query):
             try:
-                d,v,_=read_check(name); rows.append(dict(value=d.name,label=f'{frappe.db.get_value("Patient",d.patient,"patient_name")} · {d.name} · {d.status}'))
+                d,v,_=read_check(name); rows.append(dict(value=d.name,label=f'{patient_label(d.patient)} · {d.name} · {d.status}'))
             except frappe.PermissionError:continue
         return dict(rows=rows[:20],has_more=len(rows)>20)
     frappe.throw('医保预览操作无效。')
