@@ -13,8 +13,8 @@ import {
 import { history, useLocation, useModel } from '@umijs/max';
 import { Alert, App, Button, Drawer, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
-import { ProtocolCatalog } from '../catalog/Protocols';
 import { KnowledgeCatalog } from '../catalog/Knowledge';
+import { ProtocolCatalog } from '../catalog/Protocols';
 import { navigation, navigationHref } from '../components/navigation';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
