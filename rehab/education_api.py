@@ -10,6 +10,7 @@ from rehab.knowledge_rules import confirmation,byte_range
 from rehab.knowledge_media import storage_path
 from rehab.protocol_api import checked,actor_lock,request_key,version
 from rehab.protocol_permissions import fields_allowed
+from rehab.patient_portal_permissions import base_query
 from rehab.screening_api import atomic
 from rehab.scheduling_writes import controlled_write
 from rehab.read_projection import read_view
@@ -126,10 +127,17 @@ def get_queue(company=None,search='',status='',page=1):
 @read_view
 def get_options(company=None,search='',page=1):
     access();projection_fields();p=K.page_number(page);term=checked(K.text,search,'患者姓名',100,False).casefold()
+    companies=frappe.get_list('Company',fields=['name'],limit_page_length=1001)
+    if len(companies)>1000:frappe.throw('机构目录超过在线范围，请先由管理员核对组织目录。')
+    if not company:return dict(companies=companies,recipients=[],total=0,page=p,has_more=False,can_create=W.writer())
     if company and not K._visible_link('Company',company):deny()
-    scope=P.base_query(frappe.session.user,P.ACCESS)
-    rows=frappe.db.sql(f'select name from `tab{P.ACCESS}` where ({scope})'+(' and company=%s' if company else '')+' order by creation desc,name desc limit 1001',(company,) if company else (),as_dict=True)
-    if len(rows)>1000:frappe.throw('患者授权范围过大，请先选择机构。')
+    scope=base_query(frappe.session.user,P.ACCESS);args=[company]
+    query=f'select name from `tab{P.ACCESS}` where ({scope}) and company=%s and status in (\'Pending Consent\',\'Active\')'
+    if term:
+        query+=' and patient in (select name from tabPatient where patient_name like %s)'
+        args.append('%'+term.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
+    rows=frappe.db.sql(query+' order by creation desc,name desc limit 1001',args,as_dict=True)
+    if len(rows)>1000:frappe.throw('患者授权范围过大，请输入患者姓名缩小范围。')
     values=[]
     for item in rows:
         grant=grant_staff(item.name);name=frappe.db.get_value('Patient',grant.patient,'patient_name')
@@ -138,16 +146,19 @@ def get_options(company=None,search='',page=1):
         try:P.live(grant,True);consent_for(grant)
         except (frappe.PermissionError,frappe.ValidationError) as error:available=False;reason=str(error);frappe.clear_messages()
         values.append(dict(name=grant.name,patient_name=name,company=grant.company,status=grant.status,ready=available,reason=reason))
-    return dict(companies=frappe.get_list('Company',fields=['name'],limit_page_length=1000),recipients=values[(p-1)*20:p*20],total=len(values),page=p,has_more=len(values)>p*20,can_create=W.writer())
+    return dict(companies=companies,recipients=values[(p-1)*20:p*20],total=len(values),page=p,has_more=len(values)>p*20,can_create=W.writer())
 
 @frappe.whitelist()
 @read_view
-def get_articles(company,search='',page=1):
+def get_articles(company,search='',page=1,category='',impairment=''):
     access();term=checked(K.text,search,'资料关键词',100,False).casefold();p=K.page_number(page)
+    category=checked(K.text,category,'病种或主题分类',100,False);impairment=checked(K.text,impairment,'功能障碍分类',100,False)
     if not K._visible_link('Company',company):deny()
     docs=S.visible('Rehab Knowledge Article',set(K.FIELDS)|S.CONTENT_FIELDS|S.REVIEW_FIELDS,{'company':company,'audience':'Education','status':'Published'})
-    docs=[doc for doc in docs if S.published(doc) and (not term or term in S.content(doc)['title'].casefold())]
-    return dict(articles=[dict(name=doc.name,title=doc.title,category=doc.category,content_digest=doc.content_digest,version=doc.version) for doc in docs[(p-1)*20:p*20]],page=p,has_more=len(docs)>p*20,total=len(docs))
+    docs=[doc for doc in docs if S.published(doc)]
+    categories=sorted({doc.category for doc in docs if doc.category});impairments=sorted({doc.impairment for doc in docs if doc.impairment})
+    docs=[doc for doc in docs if (not category or doc.category==category) and (not impairment or doc.impairment==impairment) and (not term or term in S.content(doc)['title'].casefold())]
+    return dict(articles=[dict(name=doc.name,title=doc.title,category=doc.category,impairment=doc.impairment,content_digest=doc.content_digest,version=doc.version) for doc in docs[(p-1)*20:p*20]],categories=categories,impairments=impairments,page=p,has_more=len(docs)>p*20,total=len(docs))
 
 def apply_content(doc,article,content,staff_note):
     doc.update(dict(article=article.name,title=content['title'],category=content['category'],content_json=canonical(content),content_digest=digest(content),

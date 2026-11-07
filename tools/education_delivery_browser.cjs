@@ -32,20 +32,24 @@ const phase=process.env.EDUCATION_PHASE||'enroll',report={passed:false,phase,sta
    const current=await session(actors[index]);const {page,context}=current;
    await page.goto('/rehab/my-education',{waitUntil:'domcontentloaded'});
    await page.getByText(/【演示】宣教闭环专用患者/).first().waitFor();
-   if(await page.getByRole('button',{name:'阅读患者服务范围',exact:true}).isVisible()){
+   const initial=await request(context,page,'education_api.get_patient_portal');
+   if(initial.accesses[0].status!=='Active'){
+    await page.getByRole('button',{name:'阅读患者服务范围',exact:true}).waitFor();
     await page.getByRole('button',{name:'阅读患者服务范围',exact:true}).click();
     await popup(page).getByText('本人已阅读，并同意上述服务范围',{exact:true}).click();
     const response=page.waitForResponse(r=>r.url().includes('patient_portal_api.accept_consent')&&r.request().method()==='POST');
     await popup(page).getByRole('button',{name:/确\s*[认定]/}).click();assert.equal((await(await response).json()).message.status,'Active');
     await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
    }
-   if(await page.getByRole('button',{name:'阅读并开启宣教服务',exact:true}).isVisible()){
+   if(!initial.accesses[0].education){
+    await page.getByRole('button',{name:'阅读并开启宣教服务',exact:true}).waitFor();
     await page.getByRole('button',{name:'阅读并开启宣教服务',exact:true}).click();
     await popup(page).getByText('本人已阅读，并同意上述服务范围',{exact:true}).click();
     const response=page.waitForResponse(r=>r.url().includes('education_api.enroll')&&r.request().method()==='POST');
     await popup(page).getByRole('button',{name:/确\s*[认定]/}).click();assert.equal((await(await response).json()).message.status,'Active');
     await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
    }
+   await page.locator('.ant-table-wrapper').waitFor();
    const portal=await request(context,page,'education_api.get_patient_portal');assert.equal(portal.accesses.length,1);assert.equal(portal.accesses[0].status,'Active');assert.ok(portal.accesses[0].education);
    report.checks.push({actor:index+1,actual_patient_ui_confirmation:true});return{...current,grant:portal.accesses[0]};
   };

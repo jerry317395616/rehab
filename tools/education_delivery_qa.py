@@ -10,6 +10,9 @@ try:
     from rehab.education_rules import ASSIGNMENT,CONSENT
     manifest=json.loads(Path('/tmp/REHAB_MENU_DATA_20261107_V1-'+args.site+'.json').read_text())['objects'];frappe.set_user('Administrator')
     company='【演示】康复业务中心'
+    options=E.get_options();assert options['can_create'] and options['companies'] and options['recipients']==[]
+    directory=E.get_options(company=company,search='宣教闭环专用患者');assert directory['total']==2 and len(directory['recipients'])==2
+    articles=E.get_articles(company=company,category='【演示】患者端操作教学');assert articles['total']>=60 and all(row['category']=='【演示】患者端操作教学' for row in articles['articles'])
     pages=[E.get_queue(company=company,page=page) for page in (1,2,3)]
     assert all(page['total']>=60 and len(page['rows'])==20 for page in pages)
     assert len({row['name'] for page in pages for row in page['rows']})==60

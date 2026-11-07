@@ -18,7 +18,7 @@ specs={
     field('portal_user','本人账号','Link','User',True),field('article','资料版本','Link','Rehab Knowledge Article',True,index=True),
     field('title','资料标题',required=True),field('category','分类',required=True),field('status','状态','Select','Draft\nAvailable\nWithdrawn\nDeleted',True,index=True),
     field('content_json','冻结的发送内容','Code','JSON',True),field('content_digest','内容摘要',required=True),field('staff_note','患者可见说明','Small Text',required=True),
-    field('created_by','实际建立人','Link','User',True),field('sent_by','实际发送人','Link','User'),field('sent_at','患者服务可查时间','Datetime',index=True),
+    field('created_by','实际建立人','Link','User',True),field('sent_by','实际发送人','Link','User'),field('sent_at','站内发送时间','Datetime',index=True),
     field('consent','宣教服务确认','Link','Rehab Education Consent'),field('consent_digest','服务确认摘要'),
     field('opened_at','首次打开','Datetime'),field('acknowledged_at','确认收到','Datetime'),
     field('closed_by','撤回或删除人','Link','User'),field('closed_at','撤回或删除时间','Datetime'),field('close_reason','撤回或删除说明','Small Text'),

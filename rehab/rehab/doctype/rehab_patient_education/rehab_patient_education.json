@@ -143,7 +143,7 @@
   },
   {
    "fieldname": "sent_at",
-   "label": "患者服务可查时间",
+   "label": "站内发送时间",
    "fieldtype": "Datetime",
    "read_only": 1,
    "search_index": 1
