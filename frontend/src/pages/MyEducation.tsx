@@ -1,6 +1,6 @@
 import { type ActionType, ModalForm, PageContainer, ProDescriptions, ProFormCheckbox, ProFormTextArea, ProTable } from '@ant-design/pro-components';
 import { Alert, App, Button, Drawer, Form, Result, Select, Space, Tabs, Tag, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { KnowledgeBody } from '../catalog/KnowledgeBody';
 import { api, ApiError } from '../services/api';
 import type { Row } from '../services/types';
@@ -16,8 +16,8 @@ function PatientPage(){
   const [categories,setCategories]=useState<string[]>([]);const [form]=Form.useForm();
   const grant=portal?.accesses.find((item:Row)=>item.name===selected);const record=detail?.record;
   const fail=(error:unknown)=>{const text=error instanceof Error?error.message:'服务暂不可用，请稍后重试';message.error(text);if(error instanceof ApiError&&[401,403].includes(error.status)){setDetail(undefined);setPortal(undefined);setSelected(undefined);setOperation(undefined);setFailure(text);}};
-  const load=async()=>{try{const value=await call('get_patient_portal');setPortal(value);setSelected(previous=>value.accesses.some((item:Row)=>item.name===previous)?previous:value.accesses[0]?.name);setFailure(undefined);}catch(error){setFailure(error instanceof Error?error.message:'服务暂不可用');setPortal(undefined);}};
-  useEffect(()=>{void load();},[]);
+  const load=useCallback(async()=>{try{const value=await call('get_patient_portal');setPortal(value);setSelected(previous=>value.accesses.some((item:Row)=>item.name===previous)?previous:value.accesses[0]?.name);setFailure(undefined);}catch(error){setFailure(error instanceof Error?error.message:'服务暂不可用');setPortal(undefined);}},[]);
+  useEffect(()=>{void load();},[load]);
   const run=async(work:()=>Promise<void>)=>{if(busy)return false;setBusy(true);try{await work();return true;}catch(error){fail(error);return false;}finally{setBusy(false);}};
   const begin=(kind:string)=>{form.resetFields();setOperation(kind);};
   if(failure)return <Result status="warning" title="暂时无法读取本人宣教服务" subTitle={failure} extra={<Button onClick={()=>void load()}>重新核对</Button>}/>;

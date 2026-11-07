@@ -9,7 +9,7 @@ ASSIGNMENT='Rehab Patient Education'
 CONSENT='Rehab Education Consent'
 EVENT='Rehab Education Event'
 POLICY=dict(version='rehab-education-consent-v1',title='患者宣教服务确认',
-    text='我同意本授权机构内已获临床权限的康复团队通过患者服务向我提供已审核的宣教资料，并记录资料首次打开及本人确认收到的时间。我可随时关闭此项服务。关闭后停止查阅和接收，已有发送及回执历史仍由医院保留。打开或确认收到资料不表示已完成训练、理解内容或同意治疗，不产生治疗执行或收费。',
+    text='我同意本授权机构内已获临床权限的康复团队通过患者服务向我提供已审核的宣教资料，并记录资料首次打开及本人确认收到的时间。服务开启后，可查阅本机构此前发给本人的宣教资料。我可随时关闭此项服务。关闭后停止查阅和接收，已有发送及回执历史仍由医院保留。打开或确认收到资料不表示已完成训练、理解内容或同意治疗，不产生治疗执行或收费。',
     scopes=['assigned_education','education_open_receipt','education_received_receipt'])
 _operation=ContextVar('rehab_education_operation',default=None)
 def operation():return _operation.get()
