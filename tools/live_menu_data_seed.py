@@ -1093,11 +1093,12 @@ class Seed:
         E.consent_for(grant)
         for index in range(60):
             key=f'education-sent-{index}'
-            if not self.name(key):
-                value=E.create_assignment(grant.name,self.name(f'education-reviewed-{index}'),NOTE+' 为专用虚构患者提供软件操作教学，不作为诊疗建议。',stable(key))
-                self.remember(key,'Rehab Patient Education',value['record']['name']);self.commit(key+'-draft')
-            current=E.get_assignment(self.name(key))['record']
-            if current['status']=='Draft':E.change_assignment(current['name'],str(current['modified']),'send',NOTE+' 已核对专用演练账号的实际服务确认，发送到患者站内入口。',True)
+            with acting('rehab_demo_nurse_20261025@example.invalid'):
+                if not self.name(key):
+                    value=E.create_assignment(grant.name,self.name(f'education-reviewed-{index}'),NOTE+' 为专用虚构患者提供软件操作教学，不作为诊疗建议。',stable(key))
+                    self.remember(key,'Rehab Patient Education',value['record']['name']);self.commit(key+'-draft')
+                current=E.get_assignment(self.name(key))['record']
+                if current['status']=='Draft':E.change_assignment(current['name'],str(current['modified']),'send',NOTE+' 已核对专用演练账号的实际服务确认，发送到患者站内入口。',True)
             self.commit(key)
         self.commit('education_sends')
 
