@@ -903,6 +903,42 @@ class Seed:
             if index%10==9:self.commit(f"libraries-{index+1}")
         self.commit("libraries")
 
+    def protocol_scenarios(self):
+        from rehab import protocol_api
+        from rehab.protocol_rules import empty_defaults
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        for index in range(60):
+            key=f"protocol-scenario-{index}"
+            source=protocol_api.source_result(self.name(f"teaching-actor-{index}-assessment"))
+            category=f"【演示】结果映射教学 {index+1:02}"
+            impairment="【演示】软件计分场景，不作临床诊断"
+            if not self.name(key):
+                defaults=dict(empty_defaults(),duration_min=20,duration_max=30,period_kind="Calendar",period_days=7,period_limit=3,
+                    gap_minutes=5,weekdays=[0,1,2,3,4],equipment="Optional")
+                value=dict(schema="rehab-protocol-v1",title=f"{MARK}评估结果匹配方案 {index+1:02}",kind="Recommendation",category=category,
+                    impairment=impairment,description=NOTE+" 仅验证软件按冻结量表版本及总分匹配，不代表临床干预建议。",
+                    reference=NOTE+" 原创软件功能教学配置；区间与默认值均为虚构测试值，须在临床使用前由医院另行制定。",
+                    review_due_on=str(frappe.utils.add_days(nowdate(),90)),recommend_enabled=True,recommend_default=True,
+                    combination="Select",business_type="Treatment",assessment_dispatch=False,treatment_dispatch=True,
+                    rule=dict(template=source['assessment_template'],template_digest=source['template_digest'],minimum=source['total_score'],maximum=source['total_score']),
+                    items=[dict(key="teaching_project",kind="Treatment",title=f"【演示】软件配置项目 {index+1:02}",default_selected=True,
+                        therapy_type=self.name(f"therapy-{index}"),sessions_planned=3,frequency="【演示】软件教学频次",clinical_notes=NOTE,
+                        order_term="Temporary",defaults=defaults)])
+                result=protocol_api.create_protocol(COMPANY,value,stable(key))
+                self.remember(key,"Rehab Protocol",result['protocol']['name'])
+            doc=frappe.get_doc("Rehab Protocol",self.name(key))
+            if doc.status=='Draft':
+                protocol_api.change_protocol(doc.name,str(doc.modified),'submit',NOTE+" 提交软件匹配配置独立审核。",assigned_reviewer=reviewer)
+            doc.reload()
+            if doc.status=='In Review':
+                with acting(reviewer):protocol_api.change_protocol(doc.name,str(doc.modified),'publish',NOTE+" 独立核对软件演示数据及原创内容；不作为临床规范。",clinical_confirmed=True,rights_confirmed=True)
+            doc.reload();assert doc.status=='Published' and doc.reviewed_by==reviewer and doc.reviewed_by!=doc.created_by
+            match=protocol_api.get_recommendations(source['name'],category,impairment)
+            assert match['default_protocol']==doc.name and any(row['name']==doc.name for row in match['recommendations'])
+            self.data['objects'][key].update(source=source['name'],category=category,impairment=impairment)
+            if index%10==9:self.commit(f"protocol-scenarios-{index+1}")
+        self.commit("protocol_scenarios")
+
     def education(self):
         from rehab import knowledge_api
         topics=("本人身份核对","门诊预约查询","住院信息核对","治疗地点查询","预约时间核对","取消预约申请",
@@ -1016,7 +1052,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")
