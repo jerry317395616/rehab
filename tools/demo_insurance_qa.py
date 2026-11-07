@@ -19,6 +19,7 @@ def run():
     def check(label, condition=True):
         assert condition, label
         checks.append(label)
+        print(json.dumps(dict(stage='verified',check=label)),flush=True)
     def switch(user): frappe.set_user(user)
     def fresh(value):
         doc = S.read(value)
@@ -113,9 +114,35 @@ def run():
     return dict(passed=True, site=frappe.local.site, totals=totals, seconds=seconds, checks=checks, scratch_changes_rolled_back=True, hospital_payer_or_CA_claimed=False)
 
 
+def verify_evidence():
+    import hashlib
+    from io import BytesIO
+    from pypdf import PdfReader
+    from rehab import billing_v11_files as files,billing_v11_store as S
+    from rehab.billing_v11_readcache import request as read_request
+    state=json.loads(Path(frappe.get_site_path('private/files/rehab-demo-insurance/REHAB_DEMO_INSURANCE_20261108_V1-state.json')).read_text())
+    frappe.set_user(state['users']['reviewer']);verified=0
+    for index in range(60):
+        with read_request():
+            for prefix in ('trial-evidence','exception-evidence'):
+                file=files.authorized_file(state['objects'][f'{prefix}-{index}']['name'])
+                content=file.get_content();assert isinstance(content,bytes) and file.is_private
+                evidence=S.value(S.read(file.attached_to_name))
+                assert hashlib.sha256(content).hexdigest()==evidence['sha256']
+                reader=PdfReader(BytesIO(content));assert len(reader.pages)==1
+                text=reader.pages[0].extract_text()
+                assert '【演示】' in text and state['objects'][f'check-current-{index}']['name'] in text and '不授权' in text
+                verified+=1
+            review=S.value(S.read(state['objects'][f'exception-review-{index}']['name']))
+            assert review['conclusion']=='MaintainBlock' and review['billing_authorized'] is False
+        frappe.db.rollback()
+        if index%10==9:print(json.dumps(dict(stage='verified_private_evidence',software_cases=index+1,files=verified)),flush=True)
+    return dict(passed=True,site=frappe.local.site,actual_files_verified=verified,hashes_and_original_sources_verified=True,passive_single_page_pdfs_verified=True,source_bound_review_annotations=60)
+
+
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(); parser.add_argument('--site', required=True, choices=['test_rehab_adminv11_20261106','rehab.myyr.top']); args=parser.parse_args()
+    parser = argparse.ArgumentParser(); parser.add_argument('--site', required=True, choices=['test_rehab_adminv11_20261106','rehab.myyr.top']);parser.add_argument('--evidence',action='store_true');args=parser.parse_args()
     frappe.init(args.site); frappe.connect()
     try:
-        frappe.set_user('Administrator'); print(json.dumps(run(), ensure_ascii=False), flush=True)
+        frappe.set_user('Administrator'); print(json.dumps(verify_evidence() if args.evidence else run(), ensure_ascii=False), flush=True)
     finally: frappe.db.rollback(); frappe.destroy()
