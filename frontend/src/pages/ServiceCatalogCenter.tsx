@@ -76,6 +76,7 @@ function Workspace() {
   const [form] = Form.useForm();
   const home = definition?.record === 'plan';
   const education = definition?.record === 'article';
+  const availableStates = home ? ['Draft','Active','Closed'] : ['Draft','In Review','Published','Superseded','Withdrawn',education?'Discarded':'Deleted'];
   const call = (method: string, args: Row = {}, write = false) =>
     api<Row>(`${definition.endpoint}.${method}`, args, write);
   const notice = (error: unknown) =>
@@ -131,7 +132,7 @@ function Workspace() {
       title: '状态',
       dataIndex: 'status',
       valueType: 'select',
-      valueEnum: Object.fromEntries(Object.entries(states).map(([key, text]) => [key, { text }])),
+      valueEnum: Object.fromEntries(availableStates.map(key => [key, { text: states[key] }])),
     },
     {
       title: home ? '开始日期' : '复审日期',

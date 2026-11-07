@@ -92,7 +92,8 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         report.interactions.push({route,client_pagination_page:6,records_after_fiftieth_accessible:true});
       }
       if(route==='09/02'){
-        const staff=(await page.locator('.ant-table-tbody .ant-table-row').first().locator('td').first().innerText()).trim();
+        const staff=(await page.locator('.ant-table-tbody .ant-table-row').first().locator('td').nth(1).innerText()).trim();
+        assert.ok(staff,'Workload staff cell is empty');
         const response=page.waitForResponse(r=>r.url().includes('operations_v13_api.preview')&&r.request().postData()?.includes(staff)&&r.ok());
         await page.getByRole('textbox',{name:'查询关键词',exact:true}).fill(staff);
         await page.getByRole('button',{name:/^查\s*询$/}).click();
@@ -111,7 +112,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await row.getByRole('button',{name:'查看',exact:true}).click();
         await page.getByRole('button',{name:'编辑草稿',exact:true}).waitFor();
         await page.getByRole('button',{name:'编辑草稿',exact:true}).click();
-        let input=page.getByRole('dialog',{name:/编辑.*草稿/}).getByLabel('名称',{exact:true});
+        let input=page.locator('.ant-modal:visible input[id="title"]');
         const original=await input.inputValue();
         await input.fill(original+'（交互核验）');
         const endpoint=route==='06/02'?'patient_home_api.update_plan':route==='06/03'?'knowledge_api.update_article':'protocol_api.update_protocol';
@@ -119,9 +120,9 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await page.getByRole('button',{name:'保存草稿',exact:true}).click();
         const result=await (await saved).json();
         assert.ok(!result.exc&&result.message,'Draft update failed');
-        await page.getByRole('dialog',{name:/编辑.*草稿/}).waitFor({state:'hidden'});
+        await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
         await page.getByRole('button',{name:'编辑草稿',exact:true}).click();
-        input=page.getByRole('dialog',{name:/编辑.*草稿/}).getByLabel('名称',{exact:true});
+        input=page.locator('.ant-modal:visible input[id="title"]');
         assert.equal(await input.inputValue(),original+'（交互核验）');
         await input.fill(original);
         saved=page.waitForResponse(r=>r.url().includes(endpoint)&&r.request().method()==='POST');
