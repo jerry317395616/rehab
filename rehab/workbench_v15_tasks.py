@@ -83,8 +83,10 @@ def episode(doc, visit):
 def location(doc, visit):
     if doc.doctype == TREATMENT and doc.room and A._visible_link('Rehab Resource', doc.room):
         return frappe.db.get_value('Rehab Resource', doc.room, 'resource_name') or doc.room
-    if visit.startswith('ip:') and A._visible_link('Inpatient Record', visit[3:]) and fields_allowed('Inpatient Record', {'admitted_to'}):
-        return frappe.db.get_value('Inpatient Record', visit[3:], 'admitted_to') or '住院'
+    if visit.startswith('ip:'):
+        from rehab.inpatient_context import current_admission
+        current = current_admission(doc.patient, doc.company, visit[3:])
+        return current.get('bed_name') if current['state'] == 'current' else '住院'
     return '住院' if visit.startswith('ip:') else '门诊' if visit.startswith('pe:') else '待核对'
 
 
