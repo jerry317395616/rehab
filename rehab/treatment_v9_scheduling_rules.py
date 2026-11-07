@@ -9,7 +9,7 @@ def preferences(value):
     result = dict(view='therapist', start_hour=8, end_hour=18, slot_minutes=30,
                   scope='visible', department='', area='', **{})
     result.update(value)
-    if result['view'] not in ('therapist', 'patient', 'group', 'resource', 'outpatient', 'events'):
+    if result['view'] not in ('therapist', 'patient', 'group', 'resource', 'outpatient', 'events', 'hr'):
         raise ValueError('排程视图无效。')
     if result['scope'] not in ('mine', 'visible'):
         raise ValueError('排程责任范围无效。')

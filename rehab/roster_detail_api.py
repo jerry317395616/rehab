@@ -35,16 +35,33 @@ def read(name, lock=False):
 
 
 def rows_for_ui(rows):
+    from rehab.roster_absence import calendar
+    from rehab.roster_absence_rules import remaining
+
+    work = [row for row in rows if row.work_kind in AVAILABLE and active(row)]
+    sources = calendar(((row.company, row.therapist) for row in work),
+                       min(get_datetime(row.starts_at) for row in work),
+                       max(get_datetime(row.ends_at) for row in work)) if work else {}
     people = {key: roster.person_choice(key)["label"] for row in rows
               for key in (row.therapist, row.get("modified_by")) if key}
     projects = {key: roster.project_choice(key)["label"] for row in rows for key in json.loads(row.projects_json)}
-    return [
-        dict({field: str(row.get(field)) if field in ("work_date", "starts_at", "ends_at", "modified") else row.get(field)
+    result = []
+    for row in rows:
+        start, end = get_datetime(row.starts_at), get_datetime(row.ends_at)
+        impacts = [
+            dict(kind=KINDS[value["kind"]], start=str(max(start,value["start"])),
+                 end=str(min(end,value["end"])), uncertain=value["uncertain"])
+            for value in sources.get((row.company,row.therapist), ())
+            if row.work_kind in AVAILABLE and active(row) and value["start"]<end and value["end"]>start
+        ]
+        minutes = sum((right-left).total_seconds()/60 for left,right in remaining(
+            start, end, [(get_datetime(value["start"]),get_datetime(value["end"])) for value in impacts]
+        )) if row.work_kind in AVAILABLE and active(row) else 0
+        result.append(dict({field: str(row.get(field)) if field in ("work_date", "starts_at", "ends_at", "modified") else row.get(field)
               for field in FIELDS}, enabled=int(active(row)), person=people[row.therapist],
              last_change=json.loads(row.audit_json or "{}"), operator=people.get(row.get("modified_by")), work_label=KINDS[row.work_kind],
-             projects=[projects[key] for key in json.loads(row.projects_json)])
-        for row in rows
-    ]
+             projects=[projects[key] for key in json.loads(row.projects_json)], hr_impacts=impacts, available_minutes=minutes))
+    return result
 
 
 @frappe.whitelist(methods=["GET"])
@@ -161,6 +178,8 @@ def assert_target(row, therapist, start, end, projects, evidence, exclude):
         frappe.throw("排班人员须为当前机构已启用的康复治疗师。")
     roster.assert_open_slot(therapist, start, end, exclude)
     if projects:
+        from rehab.roster_absence import assert_available
+        assert_available(row.company, therapist, start, end, True)
         rule(validate_note, evidence, "已核验资质依据", required=True, maximum=140)
     for project in projects:
         staff_project_api.require_project(project, grant=True)

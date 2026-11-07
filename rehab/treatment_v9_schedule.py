@@ -55,7 +55,8 @@ def queue(filters, page):
         result.update(orders=rows[(page-1)*page_size:page*page_size],rows=rows[(page-1)*page_size:page*page_size],total=len(rows),page=page,page_size=page_size,has_more=page*page_size<len(rows),display_defaults=defaults)
         return result
     group = {'therapist': 'assigned_to', 'patient': 'patient', 'group': 'therapy_team', 'groups': 'therapy_team',
-             'resource': 'equipment', 'resources': 'equipment', 'outpatient': 'assigned_to', 'events': 'assigned_to'}.get(view)
+             'resource': 'equipment', 'resources': 'equipment', 'outpatient': 'assigned_to', 'events': 'assigned_to',
+             'hr': 'assigned_to'}.get(view)
     if not group:
         frappe.throw('排程视图无效。')
     args = {k: v for k, v in filters.items() if k in ('date', 'scope', 'status', 'search', 'company', 'department', 'patient', 'area', 'care_setting', 'encounter_key', 'appointment')}
@@ -81,6 +82,8 @@ def queue(filters, page):
     rows = board['tasks']
     if view == 'events':
         rows = [r for r in rows if r.get('admission_state') == 'discharged' or not r.get('execution', {}).get('order_ready')]
+    elif view == 'hr':
+        rows = [r for r in rows if r.get('hr_replan')]
     result = dict(rows=rows[(page-1)*page_size:page*page_size], total=len(rows), page=page, page_size=page_size,has_more=page*page_size < len(rows),display_defaults=defaults,
                   board=board, preferences=_preference(), can_plan=N._planner(), counts=board.get('counts', {}),
                   date=board['date'], timezone=board['timezone'])

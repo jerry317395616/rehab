@@ -190,6 +190,14 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
     admission_states=visible_states(orders)
     from rehab.appointment_link import can_choose,event_matches
     can_appointments=bool('native_appointment' in optional and can_choose())
+    from rehab.roster_absence import calendar, effective_shifts
+    hr_calendar=calendar(((task.company,task.assigned_to) for task in tasks if task.status in S.ACTIVE),start,end)
+    replan={task.name for task in tasks if task.status in S.ACTIVE and get_datetime(task.ends_at)>now_datetime() and any(
+        source['start']<get_datetime(task.ends_at) and source['end']>get_datetime(task.starts_at)
+        for source in hr_calendar.get((task.company,task.assigned_to),()))}
+    if replan:
+        from rehab.execution_rules import RUN
+        replan.difference_update(frappe.get_all(RUN, filters={'treatment_task':['in',sorted(replan)]}, pluck='treatment_task'))
     for task in tasks:
         task['tcm']=tcm.get((task.company,task.therapy_type),{'state':'unknown','reason':'无法核对项目分类。'})
         task['admission_state']=admission_states.get(task.rehab_order,'unknown')
@@ -207,7 +215,8 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
             p=readable_document('Patient',task.patient);people[task.patient]=p.patient_name if p else '患者身份不可读取'
         task['patient_name']=people[task.patient]
         task['start_minute']=minute(task.starts_at,day);task['end_minute']=minute(task.ends_at,day)
-        task['needs_review']=task.status in S.ACTIVE and get_datetime(task.ends_at)<now_datetime()
+        task['hr_replan']=task.name in replan
+        task['needs_review']=task.status in S.ACTIVE and (get_datetime(task.ends_at)<now_datetime() or task['hr_replan'])
     discharged_pending=sum(1 for r in tasks if r.admission_state=='discharged' and r.status in S.ACTIVE and (not care_setting or r.get('care_setting')==care_setting))
     tasks=[r for r in tasks if in_schedule_view(r.admission_state,r.status,admission_view) and (not care_setting or r.get('care_setting')==care_setting)]
     all_counts=Counter(r.status for r in tasks)
@@ -234,10 +243,22 @@ def get_board(date=None,scope='visible',group_by='assigned_to',status='',search=
         sf={k:v for k,v in filters.items() if k in ('company','department')}
         sf.update(enabled=1,starts_at=['<',str(end)],ends_at=['>',str(start)],verified_by=['is','set'],credential_reference=['!=',''])
         if scope=='mine':sf['therapist']=frappe.session.user
-        shift_rows=frappe.get_list('Rehab Staff Shift',filters=sf,fields=['therapist','starts_at','ends_at'],limit_page_length=5001)
+        shift_rows=frappe.get_list('Rehab Staff Shift',filters=sf,fields=['company','therapist','starts_at','ends_at'],limit_page_length=5001)
         if len(shift_rows)>5000:frappe.throw('班次超过5000项，请缩小范围。')
+        sources=calendar(((shift.company,shift.therapist) for shift in shift_rows),start,end)
         for shift in shift_rows:
-            key=shift.therapist;rowmap.setdefault(key,dict(key=key,therapist=key,label=None,tasks=[],shifts=[],disabled=False))['shifts'].append(dict(starts_at=str(shift.starts_at),ends_at=str(shift.ends_at),start_minute=minute(shift.starts_at,day),end_minute=minute(shift.ends_at,day)))
+            key=shift.therapist
+            row=rowmap.setdefault(key,dict(key=key,therapist=key,label=None,tasks=[],shifts=[],disabled=False))
+            for item in sources.get((shift.company,key),()):
+                left=max(item['start'],get_datetime(shift.starts_at))
+                right=min(item['end'],get_datetime(shift.ends_at))
+                if left<right:
+                    segment=dict(start_minute=minute(left,day),end_minute=minute(right,day),label='人事缺勤')
+                    unavailable=row.setdefault('unavailable',[])
+                    if segment not in unavailable:unavailable.append(segment)
+        for shift in effective_shifts(shift_rows,start,end,sources):
+            rowmap[shift.therapist]['shifts'].append(dict(starts_at=str(shift.starts_at),ends_at=str(shift.ends_at),
+                start_minute=minute(shift.starts_at,day),end_minute=minute(shift.ends_at,day)))
     if group_by in ('room','equipment') and scope=='visible' and not patient and not search:
         for r in resources.values():
             if r.resource_type==('Room' if group_by=='room' else 'Equipment'):

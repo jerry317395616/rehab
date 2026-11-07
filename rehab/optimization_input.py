@@ -119,6 +119,8 @@ class InputBuilder:
         self.areas={r.name:r for r in listed('Rehab Treatment Area',{'company':self.company,'department':['in',list(departments)]},['name','area_name','enabled','company','department'])}
         self.shifts=listed('Rehab Staff Shift',{'company':self.company,'department':['in',list(departments)],'enabled':1,
             'starts_at':['<',self.end],'ends_at':['>',self.anchor]},['name','therapist','company','department','therapy_type','starts_at','ends_at','credential_reference','verified_by'],10000)
+        from rehab.roster_absence import effective_shifts
+        self.shifts=effective_shifts(self.shifts,self.anchor,self.end)
         users={r.therapist for r in self.shifts};self.users={r.name:r for r in fetch('User','name,enabled,user_type,full_name','name',users)}
         self.users={k:v for k,v in self.users.items() if v.enabled and v.user_type=='System User' and 'Rehab Therapist' in frappe.get_roles(k)}
         if len(self.users)>100:frappe.throw('每批最多使用 100 名候选治疗师，请明确治疗组或人员范围。')

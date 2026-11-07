@@ -394,3 +394,8 @@ for _specialty_type in ('Rehab Specialty Record', 'Rehab Specialty Event', 'Reha
     permission_query_conditions[_specialty_type] = 'rehab.specialty_v14_models.no_query'
     has_permission[_specialty_type] = 'rehab.specialty_v14_models.permission'
 doc_events['DocShare']['validate'] = ['rehab.permissions.validate_share', 'rehab.specialty_v14_models.deny_sharing']
+for absence_source in ('Leave Application', 'Travel Request'):
+    doc_events[absence_source] = {
+        event: 'rehab.roster_absence.guard_hr_write'
+        for event in ('before_submit', 'before_cancel', 'before_update_after_submit')
+    }

@@ -87,8 +87,10 @@ def get_board(company=None,area=None,scope=None,date=None):
     departments={row.department for row in areas}|{row.department for row in resources}
     shifts=[]
     if departments:
-        shifts=frappe.db.sql("select therapist,department,starts_at,ends_at from `tabRehab Staff Shift` where company=%s and enabled=1 and starts_at<%s and ends_at>%s and department in ("+','.join(['%s']*len(departments))+') and name in ('+shift_query+') order by starts_at,name limit 10001',[company,end,start,*sorted(departments)],as_dict=True)
+        shifts=frappe.db.sql("select therapist,company,department,starts_at,ends_at from `tabRehab Staff Shift` where company=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<%s and ends_at>%s and department in ("+','.join(['%s']*len(departments))+') and name in ('+shift_query+') order by starts_at,name limit 10001',[company,end,start,*sorted(departments)],as_dict=True)
     if len(shifts)>10000:frappe.throw('班次范围过大，请按区域分别展示。')
+    from rehab.roster_absence import effective_shifts
+    shifts=effective_shifts(shifts,start,end)
     teams=frappe.get_list('Rehab Therapy Team',filters={'company':company},fields=['name','display_label'],user=basis,order_by='name',limit_page_length=2001)
     if len(teams)>2000:frappe.throw('治疗组范围过大，请限定区域。')
     team_labels={row.name:row.display_label or '治疗组'+str(index+1).zfill(2) for index,row in enumerate(teams)}

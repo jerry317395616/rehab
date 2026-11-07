@@ -240,6 +240,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     assert_credential(assignee,order.company,order.clinical_department,order.therapy_type,start,end,lock)
     from rehab.admin_runtime import assert_schedule as assert_admin_schedule
     assert_admin_schedule(order,start,end,exclude,lock)
+    from rehab.roster_absence import assert_available as assert_staff_available
+    assert_staff_available(order.company, assignee, start, end, lock)
     shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
         "and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1"
         + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))
@@ -505,6 +507,8 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
     from rehab.care_api import assert_task_change_allowed
     assert_task_change_allowed(doc,action)
     if action == "accept":
+        from rehab.roster_absence import assert_available as assert_staff_available
+        assert_staff_available(doc.company, doc.assigned_to, doc.starts_at, doc.ends_at, True)
         from rehab.treatment_hold_api import assert_replanned
         assert_replanned(order, doc)
         from rehab.equipment_availability import assert_task_equipment

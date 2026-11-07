@@ -66,6 +66,8 @@ def setup():
     ensure_assessment_scoring()
     ensure_master_permissions()
     ensure_equipment_indexes()
+    from rehab.roster_absence import install as install_roster_absence
+    install_roster_absence()
     from rehab.patient_search import configure
     configure()
 

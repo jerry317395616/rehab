@@ -128,6 +128,8 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     assert_task(task,start=now,end=task.ends_at,lock=True)
     from rehab.admin_qualification import assert_current as assert_credential
     assert_credential(task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at,True)
+    from rehab.roster_absence import assert_available as assert_staff_available
+    assert_staff_available(task.company, task.assigned_to, now, task.ends_at, True)
     if not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",
         (task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at)):
         frappe.throw('当前至排定结束缺少覆盖本机构、科室及项目的已核验资质班次。')

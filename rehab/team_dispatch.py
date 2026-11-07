@@ -175,9 +175,12 @@ def available_people(order, target=None):
         ["therapy_type", "=", order.therapy_type], ["enabled", "=", 1], ["ends_at", ">", start],
         ["credential_reference", "is", "set"], ["verified_by", "is", "set"],
         *([["starts_at", "<", end]] if end else []),
-    ], fields=["therapist", "starts_at"], order_by="starts_at asc", limit_page_length=1001)
+    ], fields=["therapist", "company", "starts_at", "ends_at"], order_by="starts_at asc", limit_page_length=1001)
     if len(shifts) > 1000:
         frappe.throw("此项目可用班次过多，请先缩小治疗组范围。")
+    if shifts:
+        from rehab.roster_absence import effective_shifts
+        shifts = effective_shifts(shifts, start, end or max(get_datetime(row.ends_at) for row in shifts))
     names = set()
     for shift in shifts:
         user = shift.therapist
