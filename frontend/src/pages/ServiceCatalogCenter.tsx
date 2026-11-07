@@ -65,7 +65,8 @@ const definitions: Record<string, Row> = {
 function Workspace() {
   const { initialState, loading, error } = useModel('@@initialState');
   const location = useLocation();
-  const definition = definitions[location.pathname.replace(/\/$/, '')]!;
+  const pathname = '/rehab' + location.pathname.replace(/^\/rehab/, '').replace(/\/$/, '');
+  const definition = definitions[pathname]!;
   const boot = initialState as Bootstrap;
   const { message } = App.useApp();
   const action = useRef<ActionType>(undefined);
