@@ -224,8 +224,10 @@ export default function OptimizationRules() {
         <DrawerForm<Editor>
           title={edited ? '编辑智能排程规则' : '新增智能排程规则'}
           open
+          dateFormatter={false}
           drawerProps={{ size: 720, onClose: () => setEditor(undefined) }}
           initialValues={initialValues(edited)}
+          submitter={{ searchConfig: { submitText: '保存规则' } }}
           onFinish={async ({ rule_title, company, department, window, ...config }) => {
             try {
               await api(
@@ -348,6 +350,7 @@ export default function OptimizationRules() {
           open
           title={status.enabled ? '停用排程规则' : '启用排程规则'}
           modalProps={{ onCancel: () => setStatus(undefined) }}
+          submitter={{ searchConfig: { submitText: status.enabled ? '确认停用' : '确认启用' } }}
           onFinish={async ({ reason }) => {
             try {
               await api(
