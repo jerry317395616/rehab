@@ -435,6 +435,9 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
         open={Boolean(detail)}
         width="80%"
         destroyOnHidden
+        closable={!busy}
+        maskClosable={!busy}
+        keyboard={!busy}
         onClose={() => {
           if (!busy) {
             setDetail(undefined);
@@ -735,7 +738,7 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
           form={form}
           open
           width="80%"
-          drawerProps={{ destroyOnHidden: true, maskClosable: false }}
+          drawerProps={{ destroyOnHidden: true, maskClosable: false, closable: !busy, keyboard: !busy }}
           onOpenChange={(value) => {
             if (!value && !busy) setEditor(undefined);
           }}
@@ -954,13 +957,14 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
           title={actions[operation]}
           form={opForm}
           open
-          modalProps={{ destroyOnHidden: true, maskClosable: false }}
+          modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !busy, keyboard: !busy }}
           onOpenChange={(value) => {
             if (!value && !busy) setOperation(undefined);
           }}
           submitter={{
             searchConfig: { submitText: actions[operation] },
             submitButtonProps: { loading: busy, danger: ['discard', 'withdraw'].includes(operation) },
+            resetButtonProps: { disabled: busy },
           }}
           onFinish={async (values) =>
             run(async () => {
@@ -1086,11 +1090,15 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
           title="上传私有素材"
           form={uploadForm}
           open
-          modalProps={{ destroyOnHidden: true, maskClosable: false }}
+          modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !busy, keyboard: !busy }}
           onOpenChange={(value) => {
             if (!value && !busy) setUploading(undefined);
           }}
-          submitter={{ searchConfig: { submitText: '上传并保存素材' }, submitButtonProps: { loading: busy } }}
+          submitter={{
+            searchConfig: { submitText: '上传并保存素材' },
+            submitButtonProps: { loading: busy },
+            resetButtonProps: { disabled: busy },
+          }}
           onFinish={async (values) =>
             run(async () => {
               const file = values.file?.[0]?.originFileObj;

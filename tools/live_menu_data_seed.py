@@ -1044,6 +1044,20 @@ class Seed:
             self.remember(key+'-access','Rehab Patient Access',access['access']['name'])
         self.commit(key+'-ready')
 
+    def clinical_content(self):
+        """Create clinical reference drafts, without approving or sending them."""
+        from rehab import knowledge_api as K
+        from rehab.clinical_content_samples import articles
+        for index,sample in enumerate(articles(nowdate()),1):
+            key=sample['key']
+            if not self.name(key):
+                value=K.create_article(COMPANY,sample['content'],stable(key))
+                self.remember(key,'Rehab Knowledge Article',value['article']['name'])
+            # Never overwrite an edited, reviewed, published or discarded sample.
+            # The immutable dataset version gives future source revisions a new key.
+            if index%10==0:self.commit('clinical-content-'+str(index))
+        self.commit('clinical_content')
+
     def education_assignments(self):
         """Reviewed software-only education and unsent drafts; never consents on a patient's behalf."""
         import copy
@@ -1186,7 +1200,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","education_assignments","education_sends","knowledge_media_samples","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","education_assignments","education_sends","clinical_content","knowledge_media_samples","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

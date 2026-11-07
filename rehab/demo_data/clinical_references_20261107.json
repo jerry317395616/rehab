@@ -1,0 +1,167 @@
+{
+  "schema": "rehab-clinical-reference-pack-v1",
+  "version": "20261107-1",
+  "checked_on": "2026-11-07",
+  "sources": [
+    {
+      "id": "stroke-ng236", "disease": "卒中", "publisher": "NICE", "title": "成人卒中康复", "edition": "NG236", "url": "https://www.nice.org.uk/guidance/ng236/chapter/Recommendations",
+      "topics": [
+        {"id": "comprehensive", "title": "卒中综合功能评估", "impairment": "综合功能障碍", "category": "康复评估", "clinical": "卒中评估应覆盖既往功能、认知情绪、沟通、疼痛、活动参与及环境因素。", "patient": "评估不只看肢体，也会了解记忆、情绪、交流和生活环境。", "question": "这次卒中给哪项日常活动带来的困难最大？"},
+        {"id": "task", "title": "卒中重复任务训练", "impairment": "运动功能障碍", "category": "康复训练", "clinical": "卒中肢体无力可采用伸手抓物、起立、步行等重复任务训练，须与个人目标相衔接。", "patient": "训练可能围绕拿物、起立或行走展开，由治疗师选择适合你的任务。", "question": "你最希望重新完成哪项拿物或移动任务？"},
+        {"id": "swallow", "title": "卒中吞咽与口腔照护", "impairment": "吞咽功能障碍", "category": "日常护理", "clinical": "卒中吞咽障碍需专业复评；有效口腔照护有助于降低吸入性肺炎风险。", "patient": "吞咽困难需要专业人员复评，口腔清洁也是照护的重要部分。", "question": "目前口腔清洁由谁协助，有哪些困难？"}
+      ]
+    },
+    {
+      "id": "oa-ng226", "disease": "骨关节炎", "publisher": "NICE", "title": "成人骨关节炎诊疗", "edition": "NG226", "url": "https://www.nice.org.uk/guidance/ng226/chapter/Recommendations",
+      "topics": [
+        {"id": "exercise", "title": "骨关节炎治疗性运动", "impairment": "关节活动障碍", "category": "康复训练", "clinical": "治疗性运动是骨关节炎核心干预，应提供与个体需要相符的运动建议及支持。", "patient": "适合自己的运动是康复的重要部分，可以请治疗师帮助选择。", "question": "哪些日常活动因关节不适而减少了？"},
+        {"id": "weight", "title": "骨关节炎体重管理", "impairment": "移动功能障碍", "category": "疾病预防", "clinical": "对存在超重或肥胖的骨关节炎患者，体重管理属于核心干预之一。", "patient": "如果存在超重，团队可能与你讨论适合的体重管理支持。", "question": "你是否希望与团队讨论饮食及体重管理？"},
+        {"id": "information", "title": "骨关节炎信息与支持", "impairment": "日常活动受限", "category": "日常护理", "clinical": "骨关节炎管理应同时提供疾病信息与支持，帮助患者理解运动和适用时的体重管理。", "patient": "你可以询问疾病特点、运动安排及可获得的支持。", "question": "关于关节炎，你最想先了解哪个问题？"}
+      ]
+    },
+    {
+      "id": "back-ng59", "disease": "腰痛与坐骨神经痛", "publisher": "NICE", "title": "成人腰痛与坐骨神经痛", "edition": "NG59", "url": "https://www.nice.org.uk/guidance/ng59/chapter/Recommendations",
+      "topics": [
+        {"id": "self", "title": "腰痛自我管理与活动", "impairment": "躯干活动受限", "category": "康复训练", "clinical": "腰痛照护应提供自我管理支持和保持活动的建议，并按不良结局风险调整支持强度。", "patient": "团队会结合你的情况讨论保持活动和自我管理的方法。", "question": "腰痛对工作和生活中的哪项活动影响最大？"},
+        {"id": "imaging", "title": "腰痛影像检查沟通", "impairment": "疼痛相关活动受限", "category": "康复评估", "clinical": "专科腰痛影像检查应考虑其结果是否可能改变后续处理。", "patient": "是否需要影像检查，要看检查结果能否帮助医生改变处理方案。", "question": "你希望通过检查解决什么疑问？"},
+        {"id": "combined", "title": "腰痛综合非药物干预", "impairment": "疼痛相关活动受限", "category": "康复训练", "clinical": "腰痛认知行为心理干预应作为包含运动的综合方案组成部分，可结合手法治疗。", "patient": "心理支持有时会与运动一起安排，共同帮助应对腰痛。", "question": "疼痛带来的担心是否妨碍了你的活动？"}
+      ]
+    },
+    {
+      "id": "falls-ng249", "disease": "老年跌倒风险", "publisher": "NICE", "title": "老年及高风险成人跌倒评估与预防", "edition": "NG249（2025）", "url": "https://www.nice.org.uk/guidance/ng249/chapter/Recommendations/",
+      "topics": [
+        {"id": "assessment", "title": "跌倒多因素评估", "impairment": "平衡功能障碍", "category": "康复评估", "clinical": "跌倒风险与多项个体因素有关，评估可涉及移动、视力、体位血压和用药等方面。", "patient": "团队会从行走、视力、血压和药物等方面了解你的跌倒风险。", "question": "最近一次跌倒发生在什么地点和情境？"},
+        {"id": "medicine", "title": "跌倒风险与用药复核", "impairment": "平衡功能障碍", "category": "疾病预防", "clinical": "用药复核属于综合跌倒风险评估与针对性管理的重要环节。", "patient": "请把正在使用的药物情况告诉团队，由专业人员核对。", "question": "你能否提供目前完整的用药清单？"},
+        {"id": "exercise", "title": "跌倒预防运动选择", "impairment": "移动功能障碍", "category": "疾病预防", "clinical": "需要综合跌倒评估与管理者，可考虑针对个人情况的跌倒预防运动方案。", "patient": "是否安排预防跌倒训练，需要结合个人评估结果决定。", "question": "你是否因为担心跌倒而减少外出？"}
+      ]
+    },
+    {
+      "id": "parkinson-ng71", "disease": "帕金森病", "publisher": "NICE", "title": "成人帕金森病", "edition": "NG71", "url": "https://www.nice.org.uk/guidance/ng71/chapter/Recommendations",
+      "topics": [
+        {"id": "physio", "title": "帕金森病平衡与运动康复", "impairment": "平衡与运动障碍", "category": "康复训练", "clinical": "帕金森病出现平衡或运动困难时，应提供针对该病的物理治疗。", "patient": "如果平衡或运动受影响，可以与团队讨论针对性的康复治疗。", "question": "平衡或行动困难主要出现在哪些情境？"},
+        {"id": "ot", "title": "帕金森病日常活动支持", "impairment": "日常活动受限", "category": "日常护理", "clinical": "帕金森病患者日常活动困难时，应提供针对该病的作业治疗。", "patient": "穿衣、洗漱或进食有困难时，可以寻求作业治疗支持。", "question": "哪一项生活活动最需要他人帮助？"},
+        {"id": "speech", "title": "帕金森病沟通与吞咽支持", "impairment": "沟通与吞咽障碍", "category": "康复训练", "clinical": "帕金森病出现沟通、吞咽或流涎问题时，应提供言语语言治疗。", "patient": "说话、吞咽或口水控制困难，都值得向团队说明。", "question": "交流或吞咽困难对你造成了哪些影响？"}
+      ]
+    },
+    {
+      "id": "copd-ng115", "disease": "慢性阻塞性肺疾病", "publisher": "NICE", "title": "成人慢阻肺诊疗", "edition": "NG115", "url": "https://www.nice.org.uk/guidance/ng115/chapter/Recommendations",
+      "topics": [
+        {"id": "access", "title": "慢阻肺肺康复转介", "impairment": "呼吸功能障碍", "category": "康复评估", "clinical": "慢阻肺导致自觉功能受限者应获得肺康复机会，参加前须核对适宜性。", "patient": "如果呼吸问题限制生活，可以询问是否适合肺康复。", "question": "气促最妨碍你完成哪项活动？"},
+        {"id": "components", "title": "肺康复综合内容", "impairment": "活动耐力下降", "category": "康复训练", "clinical": "肺康复应按个人需要组合运动、疾病教育、营养、心理及行为支持。", "patient": "肺康复除运动外，还可能包含饮食、疾病知识和心理支持。", "question": "除了活动能力，你还需要哪方面支持？"},
+        {"id": "participation", "title": "肺康复参与条件", "impairment": "活动耐力下降", "category": "日常护理", "clinical": "肺康复安排应考虑患者可到达的场地和合适时间，并说明获益及参与要求。", "patient": "可以与团队讨论交通、时间和参加康复时遇到的困难。", "question": "什么因素可能影响你按时参加康复？"}
+      ]
+    },
+    {
+      "id": "pain-ng193", "disease": "慢性原发性疼痛", "publisher": "NICE", "title": "慢性疼痛评估与慢性原发性疼痛管理", "edition": "NG193", "url": "https://www.nice.org.uk/guidance/ng193/chapter/Recommendations",
+      "topics": [
+        {"id": "assessment", "title": "慢性疼痛整体评估", "impairment": "疼痛相关活动受限", "category": "康复评估", "clinical": "慢性疼痛评估应以患者为中心，了解疼痛原因、影响及可协商的管理策略。", "patient": "除了疼痛程度，团队也会了解疼痛对生活和情绪的影响。", "question": "疼痛最影响哪项你重视的事情？"},
+        {"id": "exercise", "title": "慢性原发性疼痛运动支持", "impairment": "活动耐力下降", "category": "康复训练", "clinical": "慢性原发性疼痛可提供有监督的团体运动，考虑个人能力、需要和偏好。", "patient": "团队可能与你讨论有人指导、符合个人能力的运动安排。", "question": "你偏好哪些活动，担心哪些困难？"},
+        {"id": "psychology", "title": "慢性原发性疼痛心理支持", "impairment": "疼痛相关参与受限", "category": "日常护理", "clinical": "慢性原发性疼痛可考虑由受训人员提供接纳承诺疗法或认知行为疗法。", "patient": "专业心理支持可以成为疼痛管理的一部分，可以向团队了解。", "question": "你是否希望了解疼痛管理中的心理支持？"}
+      ]
+    },
+    {
+      "id": "pressure-cg179", "disease": "压力性损伤风险", "publisher": "NICE", "title": "压力性损伤预防与管理", "edition": "CG179", "url": "https://www.nice.org.uk/guidance/cg179/chapter/Recommendations",
+      "topics": [
+        {"id": "skin", "title": "受压皮肤评估", "impairment": "移动与皮肤保护受限", "category": "康复评估", "clinical": "高风险成人应由受训人员评估受压处皮肤，注意完整性、颜色、温度、硬度及湿度。", "patient": "请把受压处的不适和皮肤变化告诉护理人员，便于检查。", "question": "受压部位是否有新出现的不适或皮肤变化？"},
+        {"id": "position", "title": "体位变换与减压计划", "impairment": "自主翻身受限", "category": "日常护理", "clinical": "体位变换和减压照护应个体化，结合移动能力、皮肤风险及患者偏好并记录所需协助。", "patient": "无法自行翻身时，请与护理人员商定协助及减压安排。", "question": "目前翻身或改变坐姿时需要哪些帮助？"},
+        {"id": "massage", "title": "压力性损伤预防误区", "impairment": "皮肤保护受限", "category": "疾病预防", "clinical": "不应以按摩或摩擦皮肤作为成人压力性损伤的预防措施。", "patient": "不要用揉搓受压皮肤的方法预防压伤，可请护理人员指导。", "question": "照护者目前采用哪些皮肤保护方法？"}
+      ]
+    },
+    {
+      "id": "nutrition-cg32", "disease": "营养不良风险", "publisher": "NICE", "title": "成人营养支持", "edition": "CG32", "url": "https://www.nice.org.uk/guidance/cg32/chapter/Recommendations",
+      "topics": [
+        {"id": "screen", "title": "康复患者营养风险筛查", "impairment": "营养摄入受限", "category": "康复评估", "clinical": "营养风险筛查应关注体重指数、非意愿体重下降以及进食减少的时间和程度。", "patient": "体重无意下降、食量变少等情况，都应告诉团队。", "question": "最近食量或体重有何变化？"},
+        {"id": "swallow", "title": "营养支持中的吞咽转介", "impairment": "吞咽功能障碍", "category": "日常护理", "clinical": "存在吞咽困难表现者，应转介给具备吞咽评估与管理能力的专业人员。", "patient": "进食或喝水困难时，请让团队评估是否需要吞咽专业帮助。", "question": "进食和饮水时有哪些不适？"},
+        {"id": "review", "title": "调整食物后的吞咽复评", "impairment": "吞咽与营养障碍", "category": "日常护理", "clinical": "吞咽障碍者使用调整质地的食物或饮品时，应由受训人员持续监测和复评至稳定。", "patient": "已经调整食物或饮品质地，也仍需要按团队安排复评。", "question": "目前食物质地由谁评估，复评如何安排？"}
+      ]
+    },
+    {
+      "id": "trauma-ng211", "disease": "创伤后康复", "publisher": "NICE", "title": "创伤后康复", "edition": "NG211", "url": "https://www.nice.org.uk/guidance/ng211/chapter/Recommendations",
+      "topics": [
+        {"id": "team", "title": "创伤后多学科康复", "impairment": "复合功能障碍", "category": "康复训练", "clinical": "复杂创伤康复应依需要组合物理、认知及心理干预，团队应具备相关损伤康复经验。", "patient": "康复可能需要不同专业共同参与，内容取决于你的损伤和需要。", "question": "你最希望团队帮助恢复哪项能力？"},
+        {"id": "psychology", "title": "创伤后心理与目标讨论", "impairment": "心理与社会参与受限", "category": "康复评估", "clinical": "制订创伤康复计划和目标时，应考虑心理社会风险，必要时获得专业心理评估支持。", "patient": "创伤后的情绪和生活担忧，可以一起纳入康复目标讨论。", "question": "目前有哪些担忧影响你参与康复？"},
+        {"id": "community", "title": "创伤康复出院衔接", "impairment": "社区参与受限", "category": "日常护理", "clinical": "出院时社区服务尚未确定，应提供当地康复、社会服务及获取支持的信息。", "patient": "离院前可以询问后续康复在哪里进行、如何联系支持服务。", "question": "出院后的康复地点和联系人是否已明确？"}
+      ]
+    },
+    {
+      "id": "stroke-nhs", "disease": "卒中居家康复", "publisher": "NHS", "title": "卒中后的恢复", "edition": "页面复核 2024-09-12", "source_review_due": "2027-09-12", "url": "https://www.nhs.uk/conditions/stroke/recovery/",
+      "topics": [
+        {"id": "home", "title": "卒中居家康复计划", "impairment": "居家活动受限", "category": "康复训练", "clinical": "卒中出院后居家恢复计划可包括运动、认知、交流及吞咽等方面的支持。", "patient": "出院后的康复内容可能不同，请核对团队给你的居家计划。", "question": "回家后最需要继续练习或协助的是哪件事？"},
+        {"id": "remote", "title": "卒中远程康复准备", "impairment": "康复服务可及性受限", "category": "康复训练", "clinical": "卒中康复可采用当面或远程方式，远程参加者需要合适设备及必要的操作支持。", "patient": "选择远程康复时，可请团队帮助检查设备和使用方法。", "question": "在家参加远程康复有哪些设备或操作困难？"},
+        {"id": "carer", "title": "卒中照护者支持", "impairment": "照护与参与受限", "category": "日常护理", "clinical": "卒中照护者是恢复的重要参与者，也需要获得帮助与支持。", "patient": "家人参与康复时，也可以向团队说明自身的照护困难。", "question": "主要照护者目前最需要什么支持？"}
+      ]
+    },
+    {
+      "id": "hip-nhs", "disease": "髋关节置换术后", "publisher": "NHS", "title": "髋关节置换术后恢复", "edition": "页面复核 2024-03-06", "source_review_due": "2027-03-06", "url": "https://www.nhs.uk/tests-and-treatments/hip-replacement/recovering-from-a-hip-replacement/",
+      "topics": [
+        {"id": "walking", "title": "髋置换术后步行支持", "impairment": "步行功能障碍", "category": "康复训练", "clinical": "髋置换术后初期步行由护理及物理治疗人员协助，常需拐杖或助行器。", "patient": "初期走路可能需要助行器，请按团队指导练习。", "question": "你是否清楚目前应使用哪种步行辅助工具？"},
+        {"id": "daily", "title": "髋置换出院生活准备", "impairment": "日常活动受限", "category": "日常护理", "clinical": "髋置换出院前，应讨论日常活动管理和居家运动计划。", "patient": "离院前请核对回家后的日常活动和练习安排。", "question": "回家后起居环境有哪些需要提前解决的问题？"},
+        {"id": "exercise", "title": "髋置换术后训练随访", "impairment": "下肢运动功能障碍", "category": "康复训练", "clinical": "髋置换术后应遵循物理治疗人员建议的运动；活动遇到问题应与团队沟通。", "patient": "按照治疗师给你的练习进行，遇到困难及时反馈。", "question": "目前哪项已教练习最难完成？"}
+      ]
+    },
+    {
+      "id": "knee-nhs", "disease": "膝关节置换术后", "publisher": "NHS", "title": "膝关节置换术后恢复", "edition": "页面复核 2026-09-09", "source_review_due": "2029-09-09", "url": "https://www.nhs.uk/tests-and-treatments/knee-replacement/recovery/",
+      "topics": [
+        {"id": "aid", "title": "膝置换术后辅助步行", "impairment": "步行功能障碍", "category": "康复训练", "clinical": "膝置换术后初期常使用拐杖或助行器，由医护与治疗人员协助恢复行走。", "patient": "刚开始行走时请使用团队建议的辅助工具。", "question": "使用辅助工具行走时，哪一步最需要帮助？"},
+        {"id": "home", "title": "膝置换居家练习衔接", "impairment": "下肢运动功能障碍", "category": "康复训练", "clinical": "出院前的活动与居家练习指导有助于膝置换术后长期力量和活动恢复。", "patient": "请在回家前确认治疗师安排的练习内容。", "question": "你能否说明回家后应做的已教练习？"},
+        {"id": "kneel", "title": "膝置换术后跪姿注意", "impairment": "关节活动受限", "category": "疾病预防", "clinical": "膝置换后跪姿活动应等医生确认可以进行后再恢复。", "patient": "不要自行尝试跪在术后膝关节上，先询问医生。", "question": "你有哪些工作或生活活动需要跪姿？"}
+      ]
+    },
+    {
+      "id": "lymph-nhs", "disease": "淋巴水肿", "publisher": "NHS", "title": "淋巴水肿治疗", "edition": "页面复核 2023-03-29", "source_review_due": "2026-03-29", "url": "https://www.nhs.uk/conditions/lymphoedema/treatment/",
+      "topics": [
+        {"id": "skin", "title": "淋巴水肿皮肤照护", "impairment": "肢体肿胀与皮肤保护受限", "category": "日常护理", "clinical": "皮肤照护是淋巴水肿综合治疗组成部分，用于帮助降低感染风险。", "patient": "皮肤照护是水肿管理的一部分，请向团队学习适合的方法。", "question": "水肿部位皮肤照护时遇到什么困难？"},
+        {"id": "compression", "title": "淋巴水肿压力用品教学", "impairment": "肢体肿胀", "category": "日常护理", "clinical": "压力用品需教学和适宜性判断；存在下肢动脉问题等情况时可能不适用。", "patient": "压力用品并非人人适用，应由团队评估并教会正确使用。", "question": "压力用品的使用方法由谁指导，是否有不适？"},
+        {"id": "movement", "title": "淋巴水肿个体运动计划", "impairment": "肢体活动受限", "category": "康复训练", "clinical": "淋巴水肿运动计划由照护团队结合受累部位、个人需要及能力制定。", "patient": "请与照护团队一起制定符合自己能力的活动计划。", "question": "哪些活动让你更容易坚持参加？"}
+      ]
+    },
+    {
+      "id": "dysphagia-nhs", "disease": "吞咽困难", "publisher": "NHS", "title": "吞咽困难识别与求助", "edition": "页面复核 2026-10-26", "source_review_due": "2029-10-26", "url": "https://www.nhs.uk/symptoms/swallowing-problems-dysphagia/",
+      "topics": [
+        {"id": "signs", "title": "吞咽困难表现识别", "impairment": "吞咽功能障碍", "category": "康复评估", "clinical": "进食呛咳、食物停滞感及进食后湿性嗓音可提示吞咽问题，需要医疗评估。", "patient": "吃喝时呛咳、卡住或声音变湿，请及时告诉医护并接受评估。", "question": "这些表现发生在吃哪类食物或喝水时？"},
+        {"id": "support", "title": "吞咽困难专业支持", "impairment": "吞咽与营养障碍", "category": "日常护理", "clinical": "吞咽问题可能需要言语语言治疗或营养专业支持，处理取决于原因及严重程度。", "patient": "吞咽困难的原因不同，团队可能安排吞咽或营养专业帮助。", "question": "目前是否已有明确的吞咽评估与照护计划？"},
+        {"id": "diet", "title": "吞咽困难饮食调整沟通", "impairment": "安全进食受限", "category": "日常护理", "clinical": "吞咽困难的处理可能涉及食物饮品质地调整或专用餐具，应按专业评估选择。", "patient": "是否调整食物、饮品或餐具，请遵循专业人员的个体建议。", "question": "你是否清楚当前适合的食物、饮品和餐具？"}
+      ]
+    },
+    {
+      "id": "ms-nhs", "disease": "多发性硬化", "publisher": "NHS", "title": "多发性硬化的支持与康复", "edition": "页面复核 2024-08-16", "source_review_due": "2027-08-16", "url": "https://www.nhs.uk/conditions/multiple-sclerosis/",
+      "topics": [
+        {"id": "fatigue", "title": "多发性硬化疲劳支持", "impairment": "疲劳与活动耐力下降", "category": "日常护理", "clinical": "多发性硬化的症状支持可包括疲劳管理建议，照护内容需因人而异。", "patient": "疲劳可以成为需要支持的问题，请告诉团队它如何影响你。", "question": "疲劳最明显时通常在做什么？"},
+        {"id": "movement", "title": "多发性硬化运动支持", "impairment": "运动功能障碍", "category": "康复训练", "clinical": "多发性硬化运动困难和肌肉疼痛可获得物理治疗及相应运动支持。", "patient": "行动困难或肌肉不适时，可询问适合的康复支持。", "question": "你最想改善哪项行动能力？"},
+        {"id": "home", "title": "多发性硬化辅具与环境", "impairment": "居家活动受限", "category": "日常护理", "clinical": "多发性硬化生活支持可包括移动辅具和居家环境适配。", "patient": "团队可帮助评估助行工具和家中需要调整的地方。", "question": "家里哪些位置最难安全通过或使用？"}
+      ]
+    },
+    {
+      "id": "ra-nhs", "disease": "类风湿关节炎", "publisher": "NHS", "title": "类风湿关节炎日常生活", "edition": "页面复核 2023-03-08", "source_review_due": "2026-03-08", "url": "https://www.nhs.uk/conditions/rheumatoid-arthritis/living-with/",
+      "topics": [
+        {"id": "balance", "title": "类风湿活动与休息平衡", "impairment": "关节活动受限", "category": "康复训练", "clinical": "类风湿关节炎应平衡休息与运动，活动选择与增加应符合个人情况。", "patient": "可以与治疗师讨论怎样兼顾活动和休息。", "question": "你目前怎样安排活动和休息？"},
+        {"id": "symptoms", "title": "类风湿活动后反应", "impairment": "疼痛相关活动受限", "category": "疾病预防", "clinical": "活动导致关节发热肿胀或严重疼痛时，应停止该活动并休息。", "patient": "如果活动后关节热肿或疼痛很重，请停下休息并反馈。", "question": "有没有某种活动总会让关节症状加重？"},
+        {"id": "review", "title": "类风湿复诊与问题沟通", "impairment": "长期自我管理受限", "category": "日常护理", "clinical": "类风湿关节炎需定期复核疾病控制和治疗，药物问题应与团队讨论。", "patient": "按安排复诊；对用药有疑问时，请与团队讨论。", "question": "下次复诊最想向团队确认哪件事？"}
+      ]
+    },
+    {
+      "id": "osteoporosis-nhs", "disease": "骨质疏松", "publisher": "NHS", "title": "骨质疏松的骨健康与风险管理", "edition": "页面复核 2026-10-29", "source_review_due": "2029-10-29", "url": "https://www.nhs.uk/conditions/osteoporosis/",
+      "topics": [
+        {"id": "activity", "title": "骨质疏松运动类型沟通", "impairment": "骨健康与移动受限", "category": "康复训练", "clinical": "骨健康活动建议包括负重、力量和平衡运动，个体安排需结合评估。", "patient": "可以询问哪些负重、力量和平衡活动适合自己。", "question": "你目前能参加哪些活动，需要什么帮助？"},
+        {"id": "falls", "title": "骨质疏松居家防跌倒", "impairment": "跌倒与骨折风险", "category": "疾病预防", "clinical": "降低跌倒机会是骨质疏松照护内容，可关注防滑鞋和浴室防滑措施。", "patient": "留意鞋底防滑和浴室防滑条件，并与家人检查。", "question": "家中哪些位置容易打滑或绊倒？"},
+        {"id": "nutrition", "title": "骨质疏松饮食支持", "impairment": "营养与骨健康风险", "category": "日常护理", "clinical": "骨健康支持包括均衡饮食及充足钙和维生素D；补充剂应结合专业建议。", "patient": "可与团队核对饮食中的钙和维生素D，不自行增加补充剂。", "question": "你是否正在使用钙或维生素补充剂？"}
+      ]
+    },
+    {
+      "id": "amputation-nhs", "disease": "截肢后康复", "publisher": "NHS", "title": "截肢后的康复与照护", "edition": "页面复核 2023-02-17", "source_review_due": "2026-02-17", "url": "https://www.nhs.uk/tests-and-treatments/amputation/",
+      "topics": [
+        {"id": "goals", "title": "截肢后个体康复目标", "impairment": "肢体缺失与活动受限", "category": "康复评估", "clinical": "截肢康复应由物理及作业治疗人员与患者共同讨论现实、个体化的活动目标。", "patient": "请把希望恢复的生活活动告诉康复团队，一起商定目标。", "question": "你最希望先恢复哪项日常活动？"},
+        {"id": "transfer", "title": "截肢后床椅转移教学", "impairment": "转移功能障碍", "category": "康复训练", "clinical": "截肢康复可包括床与轮椅之间的转移技巧教学。", "patient": "床和轮椅之间怎样移动，需要由团队示教并协助练习。", "question": "转移时目前需要几人协助或哪些工具？"},
+        {"id": "skin", "title": "截肢残肢皮肤观察", "impairment": "残肢皮肤保护受限", "category": "日常护理", "clinical": "残肢应观察红热、疼痛、渗液及肿胀加重等感染表现，怀疑感染应联系照护团队。", "patient": "留意残肢皮肤变化，有红热、渗液或肿胀加重时联系团队。", "question": "你是否已学会检查残肢皮肤并知道联系谁？"}
+      ]
+    },
+    {
+      "id": "cardiac-nhs", "disease": "心肌梗死后康复", "publisher": "NHS", "title": "心肌梗死后的恢复与预防", "edition": "页面复核 2026-03-31", "source_review_due": "2029-03-31", "url": "https://www.nhs.uk/conditions/heart-attack/",
+      "topics": [
+        {"id": "rehab", "title": "心梗后心脏康复衔接", "impairment": "心肺耐力下降", "category": "康复训练", "clinical": "心肌梗死后通常会转介心脏康复，可采用到场或居家远程参与方式。", "patient": "出院后可询问心脏康复转介和参加方式。", "question": "你是否已知道后续心脏康复如何预约和参加？"},
+        {"id": "mood", "title": "心梗后情绪支持", "impairment": "情绪与社会参与受限", "category": "日常护理", "clinical": "心梗后恢复日常生活或工作时可能出现焦虑、低落，需向医疗团队寻求支持。", "patient": "如果担心恢复活动或工作，可以把情绪困扰告诉医生。", "question": "对恢复生活或工作，你最担心什么？"},
+        {"id": "prevention", "title": "心梗后危险因素管理", "impairment": "心血管健康风险", "category": "疾病预防", "clinical": "心梗后风险管理包括戒烟、血压血脂管理、健康饮食、体重与适当活动支持。", "patient": "可以与团队一起核对戒烟、饮食、血压血脂及活动管理计划。", "question": "你最希望团队帮助改变哪项生活习惯？"}
+      ]
+    }
+  ]
+}
