@@ -515,7 +515,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
                               render: () =>
                                 content.clinical_review
                                   ? `${content.clinical_review.actor_name} / ${content.clinical_review.at} / ${content.clinical_review.reason}`
-                                  : '尚未完成',
+                                  : content.category === 'TCM' ? '尚未完成' : '不适用',
                             },
                             {
                               title: '收费审核',

@@ -14,7 +14,8 @@ from rehab.screening_rules import screening_operation
 KINDS = ['InsuranceCode', 'InsuranceRule', 'InsuranceTrial', 'InsuranceDisposition', 'InsuranceRetirement', 'ExceptionReview', 'ExceptionRecheck','InsuranceEvidence']
 ACTIONS = {'insurance.code.save', 'insurance.code.submit', 'insurance.code.review', 'insurance.rule.save',
  'insurance.rule.trial', 'insurance.trial.disposition', 'insurance.disposition.review', 'insurance.rule.submit',
- 'insurance.rule.review', 'insurance.rule.retire', 'insurance.retirement.review', 'insurance.exception.review', 'insurance.exception.recheck'}
+ 'insurance.rule.review', 'insurance.rule.retire', 'insurance.retirement.review', 'insurance.exception.review', 'insurance.exception.recheck',
+ 'insurance.code.discard', 'insurance.rule.discard'}
 
 
 def require(capability, company):
@@ -183,6 +184,10 @@ def detail(name):
     if d.kind=='InsuranceRule':
         trials=S.records(['InsuranceTrial','InsuranceDisposition','InsuranceRetirement'], {'company':d.company},1,1000)['rows']
         result['related']=[r for r in trials if r['content'].get('rule')==d.name]
+    result['can_edit']=d.kind in ('InsuranceCode','InsuranceRule') and d.author==frappe.session.user and d.status in ('Draft','Returned') and S.policy.can('insurance',d.company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'})
+    result['can_review']=d.status=='PendingReview' and d.reviewer==frappe.session.user and d.author!=frappe.session.user and S.policy.can('insurance_review',d.company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'})
+    result['versions']=[S.public(S.read(row.name)) for row in frappe.get_all(S.RECORD,filters={'root_record':d.root_record},fields=['name'],order_by='revision desc',limit_page_length=101)]
+    if len(result['versions'])>100:frappe.throw('本业务版本超出完整在线范围，请按原编号申请审计。')
     return result
 
 
@@ -212,7 +217,7 @@ def preview(action, data):
         rows=[]
         for name in frappe.get_all('Rehab Insurance Check',filters={'company':company},pluck='name',limit_page_length=101):
             try:
-                d,v,_=read_check(name); rows.append(dict(value=d.name,label=f'{d.name} · {d.patient} · {d.status}'))
+                d,v,_=read_check(name); rows.append(dict(value=d.name,label=f'{frappe.db.get_value("Patient",d.patient,"patient_name")} · {d.name} · {d.status}'))
             except frappe.PermissionError:continue
         return dict(rows=rows[:100],has_more=len(rows)>100)
     frappe.throw('医保预览操作无效。')
@@ -290,7 +295,7 @@ def command(action, data, request):
         with insurance_sources(d.company),current_sources() as proof:
             if digest(sources(v['policy_content'],True))!=v['policy']['source_digest']:frappe.throw('原规则编码来源已改变，请先核对原始依据，不能推定通过。')
             collected=collect(d.source_kind,d.source_name);actors={};actor_evidence=[]
-            roles=sorted({role for r in v['policy_content']['rules'] if r['kind']=='qualification' and v['stage'] in r['stages'] for role in r['params']['roles']})
+            roles=sorted({role for r in v['policy_content']['rules'] if r.get('enabled',True) and r['kind']=='qualification' and v['stage'] in r['stages'] for role in r['params']['roles']})
             for service in current_services(collected):
                 occurrence=('task:' if d.source_kind=='task' else 'session:')+service['source_name']
                 actors[occurrence]={role:qualification(d.company,service,role,actor_evidence) for role in roles}
@@ -305,6 +310,15 @@ def command(action, data, request):
     if action.endswith('.review'):allowed(doc,True)
     else:allowed(doc)
     value=S.value(doc)
+    if action in ('insurance.code.discard','insurance.rule.discard'):
+        expected_kind='InsuranceCode' if '.code.' in action else 'InsuranceRule'
+        if doc.kind!=expected_kind or doc.status not in ('Draft','Returned') or doc.author!=frappe.session.user:S.deny('只能作废本人未发布的编码或规则草稿。')
+        reason=checked(text,data.get('reason'),'作废依据',2000)
+        # The backing native policy is an unpublished draft/rejection retained
+        # as evidence. It never enters current reviewed version selection.
+        if doc.kind=='InsuranceRule' and frappe.db.get_value(POLICY,value['native_policy'],'status') not in ('Draft','Rejected'):frappe.throw('原生规则已提交或发布，不能作废此草稿。')
+        update_state(doc,'Cancelled','DraftDiscarded',reason)
+        return finish(doc,'草稿已作废，原始内容、未发布的原生草稿及操作历史全部保留。')
     if action=='insurance.rule.trial':
         if doc.kind!='InsuranceRule' or doc.status not in ('Draft','Returned'):frappe.throw('仅可试算未发布规则草稿。')
         checks=data.get('checks',[])

@@ -112,7 +112,7 @@ def strings(value,label,minimum=1,maximum=100,allowed=None):
 
 
 def period_params(value,version2=False):
-    if not isinstance(value,dict) or value.get('period') not in (*PERIODS,*(['RollingCalendarDays'] if version2 else [])):raise ValueError('须明确统计周期。')
+    if not isinstance(value,dict) or value.get('period') not in (*PERIODS,*(['RollingCalendarDays','CalendarYear'] if version2 else [])):raise ValueError('须明确统计周期。')
     fields={'period','time_basis','include_planned'}
     if value['period']=='CalendarWeek':fields.add('week_starts_on')
     if value['period'] in ('RollingDays','RollingCalendarDays'):fields.add('days')
@@ -154,7 +154,8 @@ def normalize_policy(value):
     if not isinstance(value['rules'],list) or not 1<=len(value['rules'])<=200:raise ValueError('每版本须明确配置1至200条规则。')
     rules=[];used=set()
     for row in value['rules']:
-        obj(row,('key','title','kind','entries','stages','severity','params'))
+        optional=set(row)&{'enabled','ahead'} if isinstance(row,dict) and version2 else set()
+        obj(row,('key','title','kind','entries','stages','severity','params',*optional))
         k=key(row['key']);kind=row['kind']
         if k in used or kind not in (*KINDS,*(['order_total','max_days'] if version2 else [])):raise ValueError('规则标识重复或条件类型不受支持。')
         used.add(k);entries=strings(row['entries'],'规则目录项',maximum=1000)
@@ -215,7 +216,15 @@ def normalize_policy(value):
         if version2:
             if kind in ('max_units','min_gap','combination') and 'Order' in stages:raise ValueError('医嘱尚无实际排程时刻，次数周期、间隔及组合应在排程、执行或计费环节核对；开立总次数另设医嘱总量条件。')
             if kind in ('max_units','order_total') and len({x['unit'] for x in catalog if x['key'] in entries})!=1:raise ValueError('同一数量上限须使用同一种明确的医保计量单位。')
-        rules.append(dict(key=k,title=text(row['title'],'规则名称',300),kind=kind,entries=entries,stages=stages,severity=row['severity'],params=q))
+        normalized=dict(key=k,title=text(row['title'],'规则名称',300),kind=kind,entries=entries,stages=stages,severity=row['severity'],params=q)
+        if 'enabled' in optional:normalized['enabled']=boolean(row['enabled'])
+        if 'ahead' in optional:
+            if kind not in ('max_units','max_amount','max_days','order_total'):raise ValueError('仅数量、金额、医嘱次数或治疗天数上限可设置提前提醒。')
+            ahead=obj(row['ahead'],('remaining',));remaining=decimal(ahead['remaining'])
+            if remaining>decimal(q['maximum'],True):raise ValueError('提前提醒余量不能超过本条件的上限。')
+            if kind=='max_days' and remaining!=remaining.to_integral_value():raise ValueError('治疗天数的提前提醒余量须为整数。')
+            normalized['ahead']=dict(remaining=number(remaining))
+        rules.append(normalized)
     result.update(catalog=catalog,rules=rules)
     if version2:
         result['excluded_items']=strings(value['excluded_items'],'经独立审核的非康复费用物料',minimum=0,maximum=1000)
@@ -236,6 +245,7 @@ def normalize_credential(value):
 
 def period_window(params,point):
     point=instant(point);start=datetime.combine(point.date(),time.min)
+    if params['period']=='CalendarYear':return start.replace(month=1,day=1),start.replace(year=start.year+1,month=1,day=1),False
     if params['period']=='CalendarDay':return start,start+timedelta(days=1),False
     if params['period']=='CalendarWeek':
         start-=timedelta(days=(start.weekday()-params['week_starts_on'])%7)

@@ -82,7 +82,7 @@ def collect_check(kind,name,expected_history_digest=None):
         policy=next(iter(policies.values()));p=checked(normalize_policy,policy.content_json)
         if p['schema']!='rehab-insurance-policy-v2':frappe.throw('当前适用规则仍为一版。请先按明确统计口径建立并独立审核二版替代规则。')
         stage={'task':'Schedule','session':'Execution','invoice':'Billing'}[kind]
-        roles=sorted({role for r in p['rules'] if r['kind']=='qualification' and stage in r['stages'] for role in r['params']['roles']})
+        roles=sorted({role for r in p['rules'] if r.get('enabled',True) and r['kind']=='qualification' and stage in r['stages'] for role in r['params']['roles']})
         actor_facts={};actor_evidence=[]
         for s in services:
             occurrence=('task:' if kind=='task' else 'session:')+s['source_name'];actor_facts[occurrence]={role:qualification(p['company'],s,role,actor_evidence) for role in roles}

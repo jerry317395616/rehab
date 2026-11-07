@@ -98,7 +98,7 @@ def evaluate_v2(policy,facts,target_ids=None):
             if stage in ('Execution','Billing') and isinstance(e['service_at'],datetime) and e['service_at']>clock:unknown('执行或计费不得使用尚未开始的未来实际服务。','source',e['id'])
             if stage=='Execution' and e['planned']:unknown('执行核验须使用实际治疗，不能把排程计划当作已执行来源。','source',e['id'])
             if stage=='Billing' and (e['planned'] or e['domain']=='Service' and e['ends_at']>clock):unknown('计费须有已发生的实际服务，不能用计划或尚未结束的记录代替。','source',e['id'])
-        relevant_rules=[r for r in p['rules'] if stage in r['stages']]
+        relevant_rules=[r for r in p['rules'] if r.get('enabled',True) and stage in r['stages']]
         if len(target_current)*(len(current)+len(history))*len(relevant_rules)>500000:raise ValueError('规则集合超过完整在线计算预算，不能抽样判定通过。')
         for r in relevant_rules:
             kind=r['kind'];q=r['params'];entries=set(r['entries']);base=[e for e in target_current if mapping(e) and mapping(e)['key'] in entries]
@@ -198,7 +198,15 @@ def evaluate_v2(policy,facts,target_ids=None):
                             display=Decimal(total.numerator)/Decimal(total.denominator) if isinstance(total,Fraction) else total
                             values=dict(observed=str(display.normalize()),maximum=q['maximum'])
                 if issue:unknown(issue,r['key'],e['id'])
-                else:add(r['key'],e['id'],'Risk' if failed else 'Pass',r['title']+('：触发明确配置的条件。' if failed else '：本次未触发配置条件。'),r['severity'],**values)
+                else:
+                    ahead=False
+                    if r.get('ahead') and 'observed' in values:
+                        measure=total if kind in ('max_units','max_amount') else Fraction(values['observed'])
+                        remaining=Fraction(decimal(values['maximum'],True))-Fraction(measure)
+                        values['remaining']=str((Decimal(remaining.numerator)/Decimal(remaining.denominator)).normalize())
+                        ahead=not failed and remaining<=Fraction(decimal(r['ahead']['remaining']))
+                    message='：触发明确配置的条件。' if failed else '：已达到配置的提前提醒余量。' if ahead else '：本次未触发配置条件。'
+                    add(r['key'],e['id'],'Risk' if failed or ahead else 'Pass',r['title']+message,'Warn' if ahead else r['severity'],**values)
     except (ValueError,TypeError,KeyError,OverflowError) as ex:unknown(str(ex) if isinstance(ex,ValueError) else '实际规则事实结构无效，不能按默认值判定通过。')
     blocked=any(x['status']=='Unknown' or x['status']=='Risk' and x['severity']=='Block' for x in findings)
     status='Blocked' if blocked else 'Risk' if any(x['status']=='Risk' for x in findings) else 'Pass' if applied else 'NotAssessed'

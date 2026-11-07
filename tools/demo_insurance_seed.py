@@ -1,0 +1,253 @@
+"""Persist native software-only insurance cases, source captures and V11 workflows.
+
+No clinical execution, real payer approval, CA receipt, invoice or payment is
+created. All samples belong exclusively to the explicitly named demo company.
+"""
+import argparse
+from contextlib import contextmanager
+from datetime import timedelta
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import secrets
+from types import SimpleNamespace
+from uuid import NAMESPACE_URL,uuid5
+
+import frappe
+from frappe.utils import add_days,get_datetime,now_datetime,nowdate
+
+COMPANY='【演示】康复业务中心'
+DEPARTMENT='【演示】康复医学科'
+DATASET='REHAB_DEMO_INSURANCE_20261108_V1'
+NOTE='【演示】虚构的软件规则、支付方及患者场景；不是医院政策、参保待遇或医保结算批准，不授权临床治疗或收费。'
+PEOPLE={'officer':('杨清月',['Rehab Insurance Officer']),
+        'reviewer':('赵敬文',['Rehab Insurance Reviewer']),
+        'governance':('任书衡',['Rehab Manager','Rehab Insurance Reviewer','Rehab Clinical Reviewer'])}
+
+
+def key(value):return str(uuid5(NAMESPACE_URL,DATASET+':'+value))
+
+
+@contextmanager
+def acting(user):
+    original=frappe.session.user;frappe.set_user(user)
+    try:yield
+    finally:frappe.set_user(original)
+
+
+class Seed:
+    def __init__(self):
+        assert frappe.local.site in ('rehab.myyr.top','test_rehab_adminv11_20261106')
+        assert frappe.db.exists('Company',COMPANY) and frappe.db.exists('Medical Department',DEPARTMENT)
+        root=Path(frappe.get_site_path('private','files')).resolve();self.folder=root/'rehab-demo-insurance'
+        assert not self.folder.is_symlink();self.folder.mkdir(mode=0o700,exist_ok=True);self.folder.chmod(0o700)
+        self.path=self.folder/(DATASET+'-state.json');assert not self.path.is_symlink()
+        self.state=json.loads(self.path.read_text()) if self.path.exists() else dict(dataset=DATASET,site=frappe.local.site,date=nowdate(),objects={},users={})
+        assert (self.state['dataset'],self.state['site'])==(DATASET,frappe.local.site)
+        self.first=self.state['date'];self.last=add_days(self.first,365);self.due=add_days(self.first,180)
+    def save(self):
+        frappe.db.commit();tmp=self.path.with_suffix('.tmp');assert not tmp.is_symlink()
+        tmp.write_text(json.dumps(self.state,ensure_ascii=False,indent=2),encoding='utf-8');tmp.chmod(0o600);tmp.replace(self.path)
+    def name(self,k):
+        value=self.state['objects'].get(k)
+        if value:assert frappe.db.exists(value['doctype'],value['name']),'Original demo source is missing: '+k
+        return value['name'] if value else None
+    def remember(self,k,dt,name):self.state['objects'][k]=dict(doctype=dt,name=name);self.save();return name
+    def insert(self,k,dt,**values):
+        if self.name(k):return self.name(k)
+        return self.remember(k,dt,frappe.get_doc(dict(doctype=dt,**values)).insert(ignore_permissions=True).name)
+    def permit(self,user,dt,name):
+        if not frappe.db.exists('User Permission',dict(user=user,allow=dt,for_value=name)):
+            frappe.get_doc(dict(doctype='User Permission',user=user,allow=dt,for_value=name,apply_to_all_doctypes=1)).insert(ignore_permissions=True)
+    def provision(self):
+        from frappe.permissions import add_permission
+        role='Rehab Demo Insurance Source Reader'
+        if not frappe.db.exists('Role',role):frappe.get_doc(dict(doctype='Role',role_name=role,desk_access=1)).insert(ignore_permissions=True)
+        sources=['Company','Medical Department','Patient','Inpatient Record','Patient Insurance Policy',
+          'Insurance Payor','Insurance Payor Eligibility Plan','Insurance Payor Contract','Code System','Code Value',
+          'Therapy Type','Item','UOM','Currency','Healthcare Practitioner','Rehab Order','Rehab Treatment Task',
+          'Therapy Session','Sales Invoice','Sales Invoice Item','Rehab Clinical Record','Rehab Nursing Task',
+          'Rehab Treatment Execution','Rehab Execution Observation','Rehab Treatment Check']
+        for dt in sources:
+            meta=frappe.get_meta(dt)
+            for level in {0}|{f.permlevel or 0 for f in meta.fields}:
+                if not frappe.db.exists('Custom DocPerm',dict(parent=dt,role=role,permlevel=level)):add_permission(dt,role,level,'read')
+        secret=self.folder/(DATASET+'-credentials.json');assert not secret.is_symlink()
+        credentials=json.loads(secret.read_text()) if secret.exists() else {}
+        for actor,(name,roles) in PEOPLE.items():
+            account='rehab.demo.insurance.'+actor+'.20261108@example.invalid'
+            if not frappe.db.exists('User',account):
+                password=secrets.token_urlsafe(32)
+                frappe.get_doc(dict(doctype='User',email=account,first_name='【演示】'+name,enabled=1,user_type='System User',
+                    send_welcome_email=0,new_password=password,roles=[dict(role=r) for r in [role,*roles]])).insert(ignore_permissions=True)
+                credentials[actor]=dict(user=account,password=password)
+            else:
+                user=frappe.get_doc('User',account);assert user.enabled and user.full_name.startswith('【演示】');user.add_roles(role,*roles)
+            self.state['users'][actor]=account;self.permit(account,'Company',COMPANY)
+        secret.write_text(json.dumps(credentials),encoding='utf-8');secret.chmod(0o600);self.save()
+        person=self.insert('demo-person','Healthcare Practitioner',first_name='【演示】任书衡（医保软件目录身份）',
+            user_id=self.state['users']['governance'],department=DEPARTMENT,status='Active')
+        for user in self.state['users'].values():self.permit(user,'Healthcare Practitioner',person)
+        self.system=self.insert('system','Code System',code_system='【演示】康复软件虚构医保编码系统',uri='https://example.invalid/rehab/demo-insurance/v1')
+        customer=self.insert('payer-customer','Customer',customer_name='【演示】软件测试支付方',customer_type='Company',
+            customer_group=frappe.db.get_value('Customer Group',{'is_group':0},'name'),territory=frappe.db.get_value('Territory',{'is_group':0},'name'))
+        company=frappe.get_doc('Company',COMPANY)
+        receivable=company.default_receivable_account or frappe.db.get_value('Account',{'company':COMPANY,'is_group':0,'account_type':'Receivable'},'name')
+        expense=company.default_expense_account or frappe.db.get_value('Account',{'company':COMPANY,'is_group':0,'root_type':'Expense'},'name')
+        assert receivable and expense
+        self.payor=self.insert('payor','Insurance Payor',insurance_payor_name='【演示】康复规则软件测试支付方',customer=customer,code_system=self.system,
+            claims_receivable_accounts=[dict(company=COMPANY,account=receivable)],rejected_claims_expense_accounts=[dict(company=COMPANY,account=expense)])
+        self.contract=self.insert('contract','Insurance Payor Contract',insurance_payor=self.payor,company=COMPANY,is_active=1,
+            start_date=self.first,end_date=self.last,posting_date=self.first)
+        contract=frappe.get_doc('Insurance Payor Contract',self.contract)
+        if contract.docstatus==0:contract.submit();self.save()
+    def catalog(self,index):
+        rows=[]
+        for category in ('REHAB','TCM'):
+            code=f'DEMO-BILL-{category}-{index+1:03}';therapy=frappe.db.get_value('Therapy Type',{'item':code},'name');assert therapy and therapy.startswith('【演示】')
+            native=self.insert(f'code-{category}-{index}','Code Value',code_system=self.system,code_value=f'DEMO-INS-{category}-{index+1:03}',
+                display=f'【演示】软件编码 {category} {index+1:03}',definition=NOTE,official_url='https://example.invalid/rehab/demo-insurance')
+            for user in self.state['users'].values():
+                for dt,name in [('Therapy Type',therapy),('Item',code),('Code System',self.system),('Code Value',native),('Insurance Payor',self.payor)]:self.permit(user,dt,name)
+            rows.append(dict(key=category.lower()+'_'+str(index+1),therapy_type=therapy,item_code=code,code_system=self.system,code_value=native,
+                unit='次',source_uom='次',unit_basis='Session',units_per_basis='1',care_settings=['Inpatient','Outpatient','Bedside']))
+        return rows
+    def policy(self,index):
+        rows=self.catalog(index);entries=[r['key'] for r in rows]
+        def rule(k,kind,params,stages=None,enabled=True,**other):
+            return dict(key=k,title='【演示】'+k,kind=kind,entries=entries,stages=stages or ['Schedule'],severity='Warn',params=params,enabled=enabled,**other)
+        period=dict(period='CalendarDay',time_basis='Service',include_planned=True)
+        rules=[rule('daily_units','max_units',dict(period,maximum='0.5',financial_basis='NotApplicable')),
+          rule('yearly_units','max_units',dict(period,period='CalendarYear',maximum='100',financial_basis='NotApplicable'),ahead=dict(remaining='2')),
+          rule('treatment_days','max_days',dict(period,period='RollingCalendarDays',days=30,maximum=20),ahead=dict(remaining='2')),
+          rule('interval','min_gap',dict(minutes=60,include_planned=True,gap_basis='StartToStart')),
+          rule('exclusive_group','combination',dict(period,mode='AnyPair',presence_basis='PerformedServices')),
+          rule('department','department',dict(departments=[DEPARTMENT])),
+          rule('order_limit','order_total',dict(maximum='10'),['Order']),
+          rule('yearly_amount','max_amount',dict(period='CalendarYear',time_basis='Posting',include_planned=False,maximum='1000',currency=frappe.db.get_value('Company',COMPANY,'default_currency'),financial_basis='NetCharges',amount_basis='InsuranceAmount'),['Billing']),
+          rule('qualification','qualification',dict(roles=['therapist'],codes=['DEMO_SOFTWARE_CREDENTIAL'],match='All'),['Execution'],enabled=False)]
+        return dict(schema='rehab-insurance-policy-v2',title=f'【演示】医保软件规则 {index+1:03}',company=COMPANY,payor=self.payor,
+            jurisdiction=f'【演示】虚构统筹区 {index+1:03}',source_reference=NOTE,valid_from=self.first,valid_to=self.last,review_due_on=self.due,catalog=rows,rules=rules,excluded_items=[])
+    def approve(self,api,kind,value,k):
+        if self.name(k):return self.name(k)
+        frappe.set_user('Administrator');result=getattr(api,'create_'+kind)(value,key(k));document=result['document'];name=document['name']
+        dt={'policy':'Rehab Insurance Policy','scope':'Rehab Insurance Scope','case':'Rehab Insurance Case'}[kind]
+        doc=frappe.get_doc(dt,name)
+        if doc.status=='Draft':getattr(api,'submit_'+kind)(name,str(doc.modified),self.state['users']['governance'],True);self.save()
+        doc.reload()
+        if doc.status=='Pending Review':
+            with acting(self.state['users']['governance']):getattr(api,'review_'+kind)(name,str(doc.modified),'approve',NOTE,True)
+        return self.remember(k,dt,name)
+    def foundations(self):
+        from rehab import insurance_api as policies,insurance_case_api as cases,funding_api as funding
+        from rehab.scheduling_rules import scheduling_operation
+        from rehab.patient_portal_rules import canonical,digest
+        if not self.name('scope'):
+            existing=frappe.get_all('Rehab Insurance Scope',filters={'company':COMPANY,'status':'Published'},pluck='name')
+            assert not existing,'An existing published demo scope must be reconciled before adding a new source scope.'
+        definitions=[]
+        for index in range(60):
+            value=self.policy(index);definitions.append(value)
+            self.approve(policies,'policy',value,f'anchor-{index}')
+            if index%10==9:print(json.dumps(dict(stage='policy_sources',completed=index+1)),flush=True)
+        scope=dict(schema='rehab-insurance-scope-v1',company=COMPANY,title='【演示】康复医保软件适用范围',source_reference=NOTE,
+            valid_from=self.first,valid_to=self.last,review_due_on=self.due,bindings=[dict(payor=self.payor,jurisdiction=v['jurisdiction'],policy_anchor=self.name(f'anchor-{i}')) for i,v in enumerate(definitions)])
+        self.approve(cases,'scope',scope,'scope')
+        for index,value in enumerate(definitions):
+            patient=self.insert(f'patient-{index}','Patient',first_name=f'【演示】医保软件患者 {index+1:03}',sex='Male' if index%2 else 'Female')
+            for user in self.state['users'].values():self.permit(user,'Patient',patient)
+            admission=self.insert(f'admission-{index}','Inpatient Record',patient=patient,company=COMPANY,medical_department=DEPARTMENT,
+                status='Admitted',scheduled_date=self.first,admitted_datetime=self.first+' 00:00:00')
+            if frappe.db.get_value('Patient',patient,'inpatient_record')!=admission:frappe.db.set_value('Patient',patient,'inpatient_record',admission)
+            insurance=self.insert(f'patient-policy-{index}','Patient Insurance Policy',patient=patient,insurance_payor=self.payor,
+                policy_number=f'DEMO-SOFTWARE-{index+1:03}',policy_expiry_date=self.last,date=self.first)
+            policy=frappe.get_doc('Patient Insurance Policy',insurance)
+            if policy.docstatus==0:policy.submit();self.save()
+            self.approve(cases,'case',dict(schema='rehab-insurance-case-v1',company=COMPANY,patient=patient,episode_type='Inpatient Record',episode=admission,
+                mode='Insured',jurisdiction=value['jurisdiction'],scope=self.name('scope'),insurance_policy=insurance,contract=self.contract,
+                valid_from=self.first,valid_to=self.last,reference=NOTE),f'case-{index}')
+            room=self.insert(f'room-{index}','Rehab Resource',resource_name=f'【演示】医保规则软件计划区 {index+1:03}',resource_type='Room',company=COMPANY,department=DEPARTMENT,enabled=1)
+            for offset,entry in enumerate(value['catalog']):
+                suffix=f'{index}-{offset}'
+                order=self.insert('order-'+suffix,'Rehab Order',patient=patient,company=COMPANY,care_setting='Inpatient',inpatient_record=admission,
+                    therapy_type=entry['therapy_type'],clinical_department=DEPARTMENT,clinical_reviewer=self.state['users']['governance'],sessions_planned=2,
+                    start_date=self.first,end_date=self.last,frequency='【演示】仅软件排程及规则核验',clinical_notes=NOTE)
+                binding_key='binding-'+suffix
+                if not self.name(binding_key):
+                    result=funding.create('binding',dict(schema='rehab-funding-binding-v1',company=COMPANY,patient=patient,rehab_order=order,
+                        insurance_case=self.name(f'case-{index}'),valid_from=self.first,valid_to=self.last,reference=NOTE),key(binding_key))
+                    doc=frappe.get_doc('Rehab Funding Binding',result['document']['name'])
+                    if doc.status=='Draft':funding.submit('binding',doc.name,str(doc.modified),self.state['users']['governance'],True);self.save()
+                    doc.reload()
+                    if doc.status=='Pending Review':
+                        with acting(self.state['users']['governance']):funding.review('binding',doc.name,str(doc.modified),'approve',NOTE,True)
+                    self.remember(binding_key,'Rehab Funding Binding',doc.name)
+                task_key='task-'+suffix
+                if not self.name(task_key):
+                    start=get_datetime(self.first+' 10:00:00')+timedelta(minutes=30*offset)
+                    with scheduling_operation('schedule'):
+                        task=frappe.get_doc(dict(doctype='Rehab Treatment Task',rehab_order=order,patient=patient,patient_name=frappe.db.get_value('Patient',patient,'patient_name'),
+                            company=COMPANY,department=DEPARTMENT,therapy_type=entry['therapy_type'],room=room,assigned_to=self.state['users']['governance'],
+                            scheduled_by=frappe.session.user,status='Scheduled',starts_at=str(start),ends_at=str(start+timedelta(minutes=20)),clinical_notes_snapshot=NOTE,
+                            request_key=key(task_key),request_payload_digest=digest([task_key,order]))).insert(ignore_permissions=True)
+                    self.remember(task_key,'Rehab Treatment Task',task.name)
+            if index%10==9:print(json.dumps(dict(stage='patient_source_cases',completed=index+1)),flush=True)
+        self.save()
+    def check(self,index,suffix):
+        from rehab import insurance_history_api as history,insurance_check_api as checks
+        label=f'check-{suffix}-{index}'
+        if self.name(label):return self.name(label)
+        with acting('Administrator'):
+            captured=history.capture('task',self.name(f'task-{index}-0'),key('history-'+label),True)['document']['name']
+            result=checks.run(captured,key(label),True)
+            assert result['document']['status']=='Risk',result
+            return self.remember(label,'Rehab Insurance Check',result['document']['name'])
+    def command(self,action,data,label):
+        from rehab import billing_v11_api as A
+        return A.command(action,key(label),dict(company=COMPANY,**data))
+    def business(self):
+        from rehab import billing_v11_store as S
+        def fresh(name):return dict(name=name,expected=str(S.read(name).modified))
+        for index in range(60):
+            value=self.policy(index);check=self.check(index,'baseline')
+            with acting(self.state['users']['officer']):
+                code_key=f'workspace-code-{index}'
+                if not self.name(code_key):
+                    content={k:value[k] for k in ('title','payor','jurisdiction','source_reference','valid_from','valid_to','catalog')};content['source_version']=DATASET
+                    result=self.command('insurance.code.save',dict(content=content),code_key)
+                    self.remember(code_key,S.RECORD,result['name'])
+                code=S.read(self.name(code_key))
+                if code.status=='Draft':self.command('insurance.code.submit',dict(fresh(code.name),reviewer=self.state['users']['reviewer']),code_key+'-submit');self.save()
+            with acting(self.state['users']['reviewer']):
+                code=S.read(self.name(code_key))
+                if code.status=='PendingReview':self.command('insurance.code.review',dict(fresh(code.name),decision='approve',confirmed=True,reason=NOTE),code_key+'-review');self.save()
+            with acting(self.state['users']['officer']):
+                rule_key=f'workspace-rule-{index}'
+                if not self.name(rule_key):
+                    content={k:v for k,v in value.items() if k not in ('schema','catalog','company','excluded_items')};content.update(codes=[self.name(code_key)],scope_anchor=self.name('scope'),excluded_items=[])
+                    result=self.command('insurance.rule.save',dict(content=content),rule_key)
+                    self.remember(rule_key,S.RECORD,result['name'])
+                trial_key=rule_key+'-trial'
+                if not self.name(trial_key):
+                    result=self.command('insurance.rule.trial',dict(fresh(self.name(rule_key)),checks=[check]),trial_key)
+                    assert not result['content']['rows'][0]['changed'] and not result['content']['rows'][0]['missing'],result
+                    self.remember(trial_key,S.RECORD,result['name'])
+                rule=S.read(self.name(rule_key))
+                if rule.status=='Draft':self.command('insurance.rule.submit',dict(fresh(rule.name),reviewer=self.state['users']['reviewer'],trial=self.name(trial_key)),rule_key+'-submit');self.save()
+            with acting(self.state['users']['reviewer']):
+                rule=S.read(self.name(rule_key))
+                if rule.status=='PendingReview':self.command('insurance.rule.review',dict(fresh(rule.name),decision='approve',confirmed=True,reason=NOTE),rule_key+'-review');self.save()
+            self.check(index,'current')
+            if index%10==9:print(json.dumps(dict(stage='native_rule_publication',completed=index+1)),flush=True)
+        print(json.dumps(dict(passed=True,site=frappe.local.site,institution=COMPANY,codes=60,rules=60,trials=60,
+            known_risk_checks=120,planned_services=120,physical_executions=0,real_payer_approval=False),ensure_ascii=False),flush=True)
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['rehab.myyr.top','test_rehab_adminv11_20261106']);parser.add_argument('--apply',action='store_true');args=parser.parse_args()
+    if (args.site=='rehab.myyr.top')!=args.apply:raise RuntimeError('正式站须明确使用 --apply')
+    frappe.init(args.site);frappe.connect()
+    try:
+        frappe.set_user('Administrator');seed=Seed();seed.provision();seed.foundations();seed.business()
+    finally:frappe.db.rollback();frappe.destroy()

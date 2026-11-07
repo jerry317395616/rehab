@@ -43,7 +43,7 @@ def collect_clinical(doc,cfg):
             context=scope_context(c,doc.patient,doc.company,base['clock'])
             h,projected_raw,service=checked(project_clinical,checked(assemble,context,raw),raw,intent['data'])
             projected=dict(anchor=dict(kind='clinical',name=service['source_name'],patient=doc.patient,company=doc.company),history=h,evidence=dict(records={dt:projected_raw[group] for dt,group in RECORD_GROUPS.items()}))
-            roles=sorted({role for r in payload['rules'] if 'Execution' in r['stages'] and r['kind']=='qualification' for role in r['params']['roles']});qualifications=[];actors={service_occurrence(service):_qualifications(doc.company,order,service,roles,qualifications)}
+            roles=sorted({role for r in payload['rules'] if r.get('enabled',True) and 'Execution' in r['stages'] and r['kind']=='qualification' for role in r['params']['roles']});qualifications=[];actors={service_occurrence(service):_qualifications(doc.company,order,service,roles,qualifications)}
             built=checked(assemble_facts,payload,projected,actors);result=checked(evaluate,payload,built['facts'])
             base.update(result=result,facts=built['facts'],evidence=c['evidence'],policy_content=payload,policies=[dict(name=p.name,content_digest=p.content_digest,source_digest=p.source_digest)],qualifications=qualifications,resolved_exclusions=built['resolved_exclusions'],unresolved_issues=built['unresolved_issues'],clinical_source=dict(kind=doc.kind,record=doc.name,task=task.name,native_session_created=False))
         return dict(value=base,fingerprint=fingerprint(base))

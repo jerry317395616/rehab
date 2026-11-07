@@ -54,7 +54,7 @@ def main():
     filters=dict(company=company,date=nowdate()) if company else dict(date=nowdate())
     from rehab import clinical_v8_api, treatment_v9_api, document_v10_api, billing_v11_api, operations_v13_api, specialty_v14_api
     def billing_page(menu):
-        value=billing_v11_api.queue(menu,filters,1)
+        value=billing_v11_api.queue(menu,{'company':company} if menu in ('03','04') else filters,1)
         if not value.get('total'):
             sources=billing_v11_api.readiness(menu,company)
             sources.update(business_total=value.get('total',0),readiness_only=True)
