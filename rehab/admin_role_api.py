@@ -25,7 +25,7 @@ MENUS = {
     "09": ("运营分析", "工作量与绩效", "报表中心", "学科运营"),
     "10": ("设备台账", "设备运维", "设备接入"),
     "12": ("组织与人员", "角色与权限", "基础字典", "流程与排程规则", "接口与数据", "安全与审计", "运行维护",
-           "治疗组管理", "医嘱项目管理", "治疗项目管理", "专项字段模板", "穴位字典", "人员项目对照", "病历模板管理"),
+           "治疗组管理", "医嘱项目管理", "治疗项目管理", "专项字段模板", "穴位字典", "人员项目对照", "病历模板管理", "排班计划管理"),
 }
 GROUPS = {"01": "工作台", "02": "患者中心", "03": "诊疗与评估", "04": "治疗管理", "05": "专科与科研",
           "07": "文书与质控", "08": "费用与医保", "09": "科室运营", "10": "设备管理", "12": "系统管理"}
@@ -84,6 +84,21 @@ def configuration(role):
     return frappe.get_doc(RECORD, name, for_update=True) if name else None
 
 
+def restricted_menu_paths():
+    if frappe.session.user == "Administrator":
+        return None
+    roles = sorted(live_roles() - SYSTEM_ROLES)
+    if not roles:
+        return None
+    rows = frappe.get_all(
+        RECORD, filters={"module_code": "02", "kind": KIND, "status": "Active", "title": ["in", roles]},
+        fields=["data_json"], limit_page_length=0,
+    )
+    policies = [admin.parsed(row.data_json, {}) for row in rows]
+    restricted = [policy for policy in policies if policy.get("restricted") is True]
+    return {path for policy in restricted for path in policy.get("menus", []) if path in MENU_PATHS} if restricted else None
+
+
 def apply_visibility(boot):
     from rehab.acupoint_dictionary_api import can_access as can_access_dictionary
     from rehab.care_template_api import can_access as can_access_templates
@@ -100,20 +115,10 @@ def apply_visibility(boot):
     caps["acupoint_dictionary_management"] = can_access_dictionary()
     caps["staff_project_management"] = is_manager() or "01" in caps.get("modules", [])
     caps["medical_template_management"] = can_access_medical_templates()
-    if boot["user"] == "Administrator":
+    caps["roster_plan_management"] = is_manager()
+    visible = restricted_menu_paths()
+    if visible is None:
         return boot
-    roles = sorted(live_roles() - SYSTEM_ROLES)
-    if not roles:
-        return boot
-    rows = frappe.get_all(
-        RECORD, filters={"module_code": "02", "kind": KIND, "status": "Active", "title": ["in", roles]},
-        fields=["data_json"], limit_page_length=0,
-    )
-    policies = [admin.parsed(row.data_json, {}) for row in rows]
-    policies = [policy for policy in policies if policy.get("restricted") is True]
-    if not policies:
-        return boot
-    visible = {path for policy in policies for path in policy.get("menus", []) if path in MENU_PATHS}
     caps["visible_desk_paths"] = sorted(path for path in visible if path.startswith("/desk/"))
     caps["team_management"] = caps["team_management"] and "/12/08" in visible
     caps["order_item_management"] = caps["order_item_management"] and "/12/09" in visible
@@ -122,6 +127,7 @@ def apply_visibility(boot):
     caps["acupoint_dictionary_management"] = caps["acupoint_dictionary_management"] and "/12/12" in visible
     caps["staff_project_management"] = caps["staff_project_management"] and "/12/13" in visible
     caps["medical_template_management"] = caps["medical_template_management"] and "/12/14" in visible
+    caps["roster_plan_management"] = caps["roster_plan_management"] and "/12/15" in visible
     for group, capability in CAPABILITIES.items():
         caps[capability] = [code for code in caps.get(capability, []) if f"/{group}/{code}" in visible]
     return boot

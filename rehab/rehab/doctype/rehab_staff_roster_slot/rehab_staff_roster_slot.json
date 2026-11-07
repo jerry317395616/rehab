@@ -1,0 +1,102 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Staff Roster Slot",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "field_order": [
+  "plan",
+  "plan_title",
+  "plan_revision",
+  "company",
+  "department",
+  "therapist",
+  "work_date",
+  "starts_at",
+  "ends_at",
+  "work_kind",
+  "projects_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "plan",
+   "label": "排班模板",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "options": "Rehab Staff Roster Plan"
+  },
+  {
+   "fieldname": "plan_title",
+   "label": "原模板名称",
+   "fieldtype": "Data",
+   "reqd": 1
+  },
+  {
+   "fieldname": "plan_revision",
+   "label": "原模板版本",
+   "fieldtype": "Int",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "department",
+   "label": "科室",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "options": "Medical Department"
+  },
+  {
+   "fieldname": "therapist",
+   "label": "治疗师",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "work_date",
+   "label": "班次日期",
+   "fieldtype": "Date",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "starts_at",
+   "label": "开始时间",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "ends_at",
+   "label": "结束时间",
+   "fieldtype": "Datetime",
+   "reqd": 1
+  },
+  {
+   "fieldname": "work_kind",
+   "label": "工作类型",
+   "fieldtype": "Select",
+   "reqd": 1,
+   "in_list_view": 1,
+   "options": "Work\nDuty\nLeave\nRest\nTravel"
+  },
+  {
+   "fieldname": "projects_json",
+   "label": "原治疗项目",
+   "fieldtype": "Long Text",
+   "reqd": 1
+  }
+ ],
+ "permissions": []
+}

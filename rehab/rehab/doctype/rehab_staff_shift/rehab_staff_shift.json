@@ -17,6 +17,7 @@
   "starts_at",
   "ends_at",
   "credential_reference",
+  "roster_slot",
   "verified_by",
   "enabled"
  ],
@@ -71,6 +72,14 @@
    "label": "资质核验依据",
    "fieldtype": "Data",
    "reqd": 1
+  },
+  {
+   "fieldname": "roster_slot",
+   "label": "排班明细来源",
+   "fieldtype": "Link",
+   "options": "Rehab Staff Roster Slot",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "verified_by",

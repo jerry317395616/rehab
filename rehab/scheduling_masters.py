@@ -57,6 +57,8 @@ def validate_master(doc):
             frappe.throw(str(error))
         if not (doc.credential_reference or "").strip():
             frappe.throw("请填写由医院核验的资质依据。")
+        from rehab.roster_api import guard_native_shift
+        guard_native_shift(doc, old)
         if old and frappe.db.sql("select name from `tabRehab Treatment Task` where assigned_to=%s "
             "and status in ('Scheduled','Accepted') and starts_at < %s and ends_at > %s limit 1 for update",
             (old.therapist, get_datetime(old.ends_at), get_datetime(old.starts_at))):

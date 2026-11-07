@@ -1,0 +1,91 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Staff Roster Plan",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "field_order": [
+  "plan_title",
+  "company",
+  "department",
+  "starts_on",
+  "ends_on",
+  "enabled",
+  "revision",
+  "people_json",
+  "slots_json",
+  "status_reason"
+ ],
+ "fields": [
+  {
+   "fieldname": "plan_title",
+   "label": "模板名称",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "options": "Company"
+  },
+  {
+   "fieldname": "department",
+   "label": "科室",
+   "fieldtype": "Link",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "options": "Medical Department"
+  },
+  {
+   "fieldname": "starts_on",
+   "label": "生效日期",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "ends_on",
+   "label": "结束日期",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "revision",
+   "label": "模板版本",
+   "fieldtype": "Int",
+   "read_only": 1
+  },
+  {
+   "fieldname": "people_json",
+   "label": "适用人员及资质依据",
+   "fieldtype": "Long Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "slots_json",
+   "label": "每周班次",
+   "fieldtype": "Long Text",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status_reason",
+   "label": "启停原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}
