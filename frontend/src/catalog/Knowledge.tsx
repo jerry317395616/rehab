@@ -16,7 +16,7 @@ import {
   ProFormUploadButton,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Drawer, Empty, Form, Image, List, Modal, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Form, Image, List, Modal, Result, Select, Space, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, newRequestID } from '../services/api';
 import type { Row } from '../services/types';
@@ -81,13 +81,14 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
   const personSequence = useRef(0);
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState<Row[]>([]);
+  const [revoked, setRevoked] = useState(false);
   const [form] = Form.useForm();
   const [opForm] = Form.useForm();
   const [uploadForm] = Form.useForm();
   const [tab, setTab] = useState('content');
   const selected = detail?.article;
   const notice = (error: unknown) => {
-    if (error instanceof ApiError && error.status === 403) { setDetail(undefined); setEditor(undefined); setMaterials([]); setOperation(undefined); setPreview(undefined); setUploading(undefined); action.current?.reload(); }
+    if (error instanceof ApiError && error.status === 403) { setDetail(undefined); setEditor(undefined); setMaterials([]); setOperation(undefined); setPreview(undefined); setUploading(undefined); setSelection([]); setRevoked(true); }
     message.error(error instanceof Error ? error.message : '操作未完成，请重试');
   };
   useEffect(() => {
@@ -96,7 +97,7 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
     return () => { current = false; };
   }, [audience, message]);
   useEffect(() => {
-    const clear = () => { setDetail(undefined); setEditor(undefined); setMaterials([]); setPreview(undefined); setOperation(undefined); setUploading(undefined); action.current?.reload(); };
+    const clear = () => { setDetail(undefined); setEditor(undefined); setMaterials([]); setPreview(undefined); setOperation(undefined); setUploading(undefined); setSelection([]); setRevoked(true); };
     window.addEventListener('rehab-authority-changed', clear);
     return () => window.removeEventListener('rehab-authority-changed', clear);
   }, []);
@@ -154,6 +155,7 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
     { title: '仅本人待审核', dataIndex: 'only_my_reviews', valueType: 'switch', hideInTable: true },
     { title: '操作', valueType: 'option', render: (_, row) => [<Button key="view" type="link" loading={busy} onClick={() => void open(row)}>查看</Button>] },
   ];
+  if (revoked) return <Result status="403" title="当前读取或操作权限已变化，页面内容已清除" extra={<Button onClick={() => window.location.reload()}>重新核对权限</Button>} />;
   return <>
     <ProTable<Row> actionRef={action} rowKey="name" columns={columns} search={{ defaultCollapsed: false }}
       rowSelection={{ selectedRowKeys: selection.map(row => row.name), onChange: (_, rows) => setSelection(rows), getCheckboxProps: row => ({ disabled: !row.can_submit || busy }) }}
