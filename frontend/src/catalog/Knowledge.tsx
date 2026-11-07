@@ -604,13 +604,17 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
                     search={false}
                     actionRef={materialAction}
                     params={{ article: selected.name }}
-                    request={async params => {
+                    request={async (params) => {
                       try {
                         const value = await call('get_materials', { name: selected.name });
                         const rows: Row[] = value.media || [];
                         setMaterials(rows);
                         const start = ((params.current || 1) - 1) * (params.pageSize || 10);
-                        return { data: rows.slice(start, start + (params.pageSize || 10)), total: rows.length, success: true };
+                        return {
+                          data: rows.slice(start, start + (params.pageSize || 10)),
+                          total: rows.length,
+                          success: true,
+                        };
                       } catch (error) {
                         notice(error);
                         return { data: [], total: 0, success: false };
@@ -673,7 +677,11 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
                     rowKey="name"
                     search={false}
                     pagination={{ pageSize: 50, showSizeChanger: false }}
-                    params={{ article: selected.name, revision: selected.modified, media_count: materials.length }}
+                    params={{
+                      article: selected.name,
+                      revision: selected.modified,
+                      media_count: materials.length,
+                    }}
                     request={async (params) => {
                       try {
                         const value = await call('get_history', {
