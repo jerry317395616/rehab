@@ -46,6 +46,11 @@ def run():
         frappe.db.rollback()
         check(tab + ': at least 50 real rows and native page 3', first['total'] >= 50 and len(third['rows']) == 20 and not ({r['name'] for r in first['rows']} & {r['name'] for r in third['rows']}))
         totals[tab], seconds[tab] = first['total'], round((perf_counter()-start)/2, 3)
+    detail=A.detail('04',name('workspace-rule-0'))
+    check('rule detail authorizes only records tied to that exact version',detail['related'] and all(row['content']['rule']==detail['name'] for row in detail['related']))
+    original_detail=A.detail('04',name('check-baseline-0'))
+    check('original check history includes its current-policy recapture',any(row['name']==name('current-recheck-0') for row in original_detail['reviews']))
+    frappe.db.rollback()
     original = name('workspace-code-59')
     definition = json.loads(json.dumps(S.value(S.read(original))['definition']))
     definition['title'] = '【演示】原生医保编辑与独立审核回归'
