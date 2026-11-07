@@ -78,7 +78,7 @@ def clinical(seed):
     teaching therapists/resources avoid collisions with the hospital roster.
     """
     from frappe import share
-    from rehab import workflow,scheduling_api,nursing_api,assessment_api,patient_episode_api as episodes
+    from rehab import workflow,scheduling_api,nursing_api,patient_episode_api as episodes
     m=seed.runtime;anchor=get_datetime(seed.data['schedule_anchor'])
     reviewer='rehab_demo_reviewer_20261025@example.invalid';nurse='rehab_demo_nurse_20261025@example.invalid'
     for index in range(60):
@@ -110,20 +110,24 @@ def clinical(seed):
             value=nursing_api.assign(seed.name(key+'-task'),nurse,request_id=m.stable(key+'-nursing'))
             seed.remember(key+'-nursing','Rehab Nursing Task',value['task']['name'])
         episodes.add_source(episode,'orders',order,m.stable(key+'-link-order'),m.NOTE,True)
-        for suffix,complete in (('assessment-report',True),('assessment-pending',False)):
-            if not seed.name(key+'-'+suffix):
-                value=assessment_api.assign_assessments(patient,m.COMPANY,original.care_setting,m.DEPARTMENT,'Initial',nowdate(),
-                    [dict(template=seed.name('assessment-template'),assignee=actor,role='Rehab Therapist')],remarks=m.NOTE,
-                    request_id=m.stable(key+'-'+suffix),inpatient_record=entry[3:] if entry.startswith('ip:') else None,
-                    patient_encounter=entry[3:] if entry.startswith('pe:') else None)
-                name=value['tasks'][0]['name'];seed.remember(key+'-'+suffix,'Rehab Assessment Task',name)
-                if complete:
-                    task=frappe.get_doc('Rehab Assessment Task',name)
-                    with m.acting(actor):assessment_api.submit_assessment(name,[dict(idx=row.idx,answered=1,score=2+index%3) for row in task.responses],
-                        m.NOTE,'【演示】原创软件评分场景，不作为临床诊断。',str(task.modified),assessed_at=str(now_datetime()-timedelta(minutes=1)))
-            episodes.add_source(episode,'assessments',seed.name(key+'-'+suffix),m.stable(key+'-link-'+suffix),m.NOTE,True)
         if index%10==9:seed.commit('daily-clinical-'+str(index+1))
     seed.commit('daily_clinical')
+
+
+def workbench(seed):
+    """Remind the original open tasks; never clone overdue pending assessments."""
+    from rehab import workbench_v15_api as W
+    m=seed.runtime
+    for index in range(60):
+        key=f'patient-{index}-personal-message'
+        if not seed.name(key):
+            name=seed.original_data['objects'][f'patient-{index}-personal-task']['name']
+            task=frappe.get_doc('Rehab Assessment Task',name)
+            assert task.assigned_to=='Administrator' and task.status not in ('Completed','Cancelled')
+            result=W.command('nudge',m.stable(key),dict(kind='assessment',name=name,version=str(task.modified),confirmed=True))
+            seed.remember(key,'Rehab Workbench Entry',result['name'])
+        if index%10==9:seed.commit('daily-workbench-'+str(index+1))
+    seed.commit('daily_workbench')
 
 
 def main():
@@ -135,8 +139,8 @@ def main():
     frappe.init(args.site);frappe.connect()
     try:
         frappe.set_user('Administrator');seed=prepare(args.site)
-        seed.patients();clinical(seed)
-        for method in ('workbench','teaching_actors','specialty_tasks'):
+        seed.patients();clinical(seed);workbench(seed)
+        for method in ('teaching_actors','specialty_tasks'):
             getattr(seed,method)()
         print(json.dumps(dict(passed=True,business_date=seed.data['business_date'],manifest=str(seed.path),
                               original_history_untouched=True,signature_and_execution_guards_preserved=True),ensure_ascii=False))
