@@ -61,10 +61,12 @@ const company='【演示】康复业务中心';fs.mkdirSync(output,{recursive:tr
       await drawer().getByRole('tab',{name:'操作历史',exact:true}).click();
       await drawer().locator('.ant-table-tbody .ant-table-row').first().waitFor();
       await drawer().getByRole('tab',{name:'素材',exact:true}).click();
+      const refreshed=page.waitForResponse(r=>r.url().includes('knowledge_api.get_materials'));
+      await drawer().getByRole('img',{name:'reload',exact:true}).click();assert.ok((await refreshed).ok());
       await drawer().getByRole('button',{name:'预览',exact:true}).first().click();await modal().waitFor();
       await modal().getByRole('button',{name:/Close|关闭/}).click();
       await drawer().getByRole('button',{name:/Close|关闭/}).click();await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
-      report.interactions.push({audience,page_three:true,image_bytes:true,video_playback:true,materials_preview:true,native_history:true});
+      report.interactions.push({audience,page_three:true,image_bytes:true,video_playback:true,materials_preview:true,materials_reload_from_server:true,native_history:true});
       if(audience==='Education')sample=value;
     }
     report.stage='create';await page.getByRole('button',{name:/新建资料/}).click();await editorField('title').waitFor();

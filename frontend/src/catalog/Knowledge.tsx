@@ -155,6 +155,7 @@ async function upload(file: File, args: Row) {
 export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Education' }) {
   const { message } = App.useApp();
   const action = useRef<ActionType>(undefined);
+  const materialAction = useRef<ActionType>(undefined);
   const [catalog, setCatalog] = useState<Row>({});
   const [detail, setDetail] = useState<Row>();
   const [materials, setMaterials] = useState<Row[]>([]);
@@ -291,7 +292,7 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
     !item ? (
       <Empty description="素材不可用" />
     ) : item.media_kind === 'Image' ? (
-      <Image src={item.url} alt={item.title} width={480} />
+      <Image src={item.url} alt={item.title} width="100%" style={{ maxWidth: 480 }} />
     ) : item.media_kind === 'Video' ? (
       <video controls preload="metadata" src={item.url} style={{ maxWidth: '100%', width: 640 }}>
         <track kind="captions" />
@@ -601,7 +602,20 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
                   <ProTable<Row>
                     rowKey="name"
                     search={false}
-                    dataSource={materials}
+                    actionRef={materialAction}
+                    params={{ article: selected.name }}
+                    request={async params => {
+                      try {
+                        const value = await call('get_materials', { name: selected.name });
+                        const rows: Row[] = value.media || [];
+                        setMaterials(rows);
+                        const start = ((params.current || 1) - 1) * (params.pageSize || 10);
+                        return { data: rows.slice(start, start + (params.pageSize || 10)), total: rows.length, success: true };
+                      } catch (error) {
+                        notice(error);
+                        return { data: [], total: 0, success: false };
+                      }
+                    }}
                     pagination={{ defaultPageSize: 10 }}
                     toolBarRender={() =>
                       detail?.can_edit
@@ -659,6 +673,7 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
                     rowKey="name"
                     search={false}
                     pagination={{ pageSize: 50, showSizeChanger: false }}
+                    params={{ article: selected.name, revision: selected.modified, media_count: materials.length }}
                     request={async (params) => {
                       try {
                         const value = await call('get_history', {
@@ -1083,6 +1098,7 @@ export function KnowledgeCatalog({ audience }: { audience: 'Professional' | 'Edu
                 consent_reference: '',
               });
               await loadMaterials(selected.name);
+              materialAction.current?.reload();
               setUploading(undefined);
               message.success('素材已保存；请编辑正文引用素材后保存草稿。');
             })
