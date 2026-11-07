@@ -19,7 +19,8 @@ try:
     else:
         assert frappe.conf.db_name == args.site and frappe.conf.pause_scheduler and frappe.conf.mute_emails
     from rehab import operations_v13_store as op, specialty_v14_models as sp, workbench_v15_store as wb
-    expected = (op.RECORD, op.EVENT, op.RECEIPT, *sp.PRIVATE_TYPES, wb.ENTRY)
+    from rehab.education_rules import ASSIGNMENT,CONSENT,EVENT
+    expected = (op.RECORD, op.EVENT, op.RECEIPT, *sp.PRIVATE_TYPES, wb.ENTRY,ASSIGNMENT,CONSENT,EVENT)
     assert all(frappe.db.table_exists(dt) for dt in expected)
     from rehab.specialty_v14_install import RESEARCH_ROLES, SPECIALTY_ROLES
     assert all(frappe.db.exists('Role', r) for r in (*RESEARCH_ROLES, *SPECIALTY_ROLES,
