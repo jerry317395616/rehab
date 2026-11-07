@@ -16,7 +16,7 @@ const company = '【演示】康复业务中心';
 const safe = value => {
   let text = String(value);
   for (const user of Object.values(credentials)) text = text.replaceAll(user.password, '[SECRET]');
-  return text.split('Call log:')[0].slice(0, 800);
+  return text.slice(0, 1600);
 };
 const progress = setInterval(() => fs.writeFileSync(path.join(output, `catalog-native-${suffix}-progress.json`), JSON.stringify(report)), 3000);
 (async () => {
@@ -67,7 +67,7 @@ const progress = setInterval(() => fs.writeFileSync(path.join(output, `catalog-n
       await drawer().getByRole('button', { name: '提交独立审核', exact: true }).click();
       await choose(modal(), '独立收费审核人', '【演示】周明澈');
       if (tcm) await choose(modal(), '独立中医专业审核人', '【演示】林雨晴');
-      const pending = wait('command');await modal().getByRole('button', { name: /提\s*交|确\s*认/ }).click();
+      const pending = wait('command');await modal().getByRole('button', { name: /提\s*交|确\s*[认定]/ }).click();
       const saved = await result(pending);await page.locator('.ant-modal:visible').waitFor({ state: 'hidden' });return saved;
     };
     const review = async (button, decision = '同意') => {
@@ -75,7 +75,7 @@ const progress = setInterval(() => fs.writeFileSync(path.join(output, `catalog-n
       await choose(modal(), '审核结论', decision);
       await modal().getByRole('textbox', { name: /审核依据/ }).fill('【演示】原生界面独立审核核验，不代表医院正式价格或临床签章。');
       await modal().getByRole('checkbox').check();
-      const pending = wait('command');await modal().getByRole('button', { name: /提\s*交|确\s*认/ }).click();
+      const pending = wait('command');await modal().getByRole('button', { name: /提\s*交|确\s*[认定]/ }).click();
       const saved = await result(pending);await page.locator('.ant-modal:visible').waitFor({ state: 'hidden' });return saved;
     };
     const project = '【演示】收费样本·运动治疗 001';
@@ -125,7 +125,7 @@ const progress = setInterval(() => fs.writeFileSync(path.join(output, `catalog-n
     await page.getByRole('button', { name: '作废草稿', exact: true }).waitFor();await drawer().getByRole('button', { name: '作废草稿', exact: true }).click();
     pending = wait('command');await page.locator('.ant-popconfirm').getByRole('button', { name: /确\s*定|确\s*认/ }).click();value = await result(pending);assert.equal(value.status, 'Cancelled');
     report.checks.push('Original directory snapshot and next-version deletion retain history');
-    assert.equal(report.errors.length, 0);report.passed = true;report.stage = 'complete';
+    assert.equal(report.errors.length, 0);report.checks = [...new Set(report.checks)];report.passed = true;report.stage = 'complete';
   } catch (error) {
     report.errors.push(safe(error.message));
     if (page) { await page.screenshot({ path: path.join(output, `catalog-native-${suffix}-error.png`) }).catch(() => {});report.body = (await page.locator('body').innerText()).slice(-5500); }
