@@ -170,8 +170,11 @@ fs.mkdirSync(output,{recursive:true});
         try{
           const result=await page.evaluate(async name=>{
             const url='/api/method/rehab.protocol_api.';
-            const value=await (await fetch(url+'get_protocol?name='+encodeURIComponent(name),{credentials:'same-origin'})).json();
-            if(value.message?.protocol.status!=='Draft')return true;
+            const original=await fetch(url+'get_protocol?name='+encodeURIComponent(name),{credentials:'same-origin'});
+            const value=await original.json();
+            if(!original.ok||value.exc||!value.message?.protocol)return false;
+            if(value.message.protocol.status==='Deleted')return true;
+            if(value.message.protocol.status!=='Draft')return false;
             const response=await fetch(url+'change_protocol',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Frappe-CSRF-Token':document.querySelector('meta[name="frappe-csrf-token"]').content},body:JSON.stringify({name,expected_modified:value.message.protocol.modified,action:'delete',reason:'【演示】界面核验结束，撤销测试草稿并保留历史。'})});
             const result=await response.json();return response.ok&&!result.exc&&result.message?.protocol.status==='Deleted';
           },name);
