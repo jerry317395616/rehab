@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react';
 import { Billing } from './Billing';
 import { Catalog } from './Catalog';
 import { Insurance } from './Insurance';
-import { Reconciliation } from './Reconciliation';
 import { Readiness } from './Readiness';
+import { Reconciliation } from './Reconciliation';
 import { Button, C, Connection, Loading, useBilling, useRemote } from './shared';
 import './billing.css';
 
@@ -37,7 +37,8 @@ export function BillingModule({
   useEffect(() => {
     if (!company) {
       const requested = requestedCompany;
-      if (requested && companies.some((row: any) => (row.value || row.name) === requested)) setCompany(requested);
+      if (requested && companies.some((row: any) => (row.value || row.name) === requested))
+        setCompany(requested);
       else if (companies.length === 1) setCompany(companies[0].value || companies[0].name);
     }
   }, [companies, company, requestedCompany]);
@@ -103,7 +104,9 @@ export function BillingModule({
                         <>
                           {menu === '01' && <Billing company={company} refresh={refresh} />}
                           {menu === '02' && <Reconciliation company={company} refresh={refresh} />}
-                          {menu === '03' && <Catalog key={`${company}:${refresh}`} company={company} refresh={refresh} />}
+                          {menu === '03' && (
+                            <Catalog key={`${company}:${refresh}`} company={company} refresh={refresh} />
+                          )}
                           {menu === '04' && <Insurance company={company} refresh={refresh} />}
                         </>
                       ),
