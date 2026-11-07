@@ -10,6 +10,7 @@ from rehab.protocol_api import checked, version
 from rehab.insurance_rules import POLICY
 from rehab.insurance_current import current_sources
 from rehab.screening_rules import screening_operation
+from rehab.billing_v11_readcache import cached
 
 KINDS = ['InsuranceCode', 'InsuranceRule', 'InsuranceTrial', 'InsuranceDisposition', 'InsuranceRetirement', 'ExceptionReview', 'ExceptionRecheck','InsuranceEvidence']
 ACTIONS = {'insurance.code.save', 'insurance.code.submit', 'insurance.code.review', 'insurance.rule.save',
@@ -46,7 +47,9 @@ def activation(definition,active=True):
     from rehab.insurance_case_api import read
     from rehab.insurance_case_sources import current_scope,directory
     name=checked(text,definition.get('scope_anchor'),'原生已审核医保适用范围')
-    scope=read(SCOPE,name);value=json.loads(scope.content_json)
+    # Request/actor-bound UI read cache. Commands and receipt recovery do not
+    # enter this cache; publication always reads current source authority.
+    scope=cached('insurance_scope_read',name,lambda:read(SCOPE,name));value=json.loads(scope.content_json)
     if scope.company!=definition['company'] or digest(value)!=scope.content_digest:frappe.throw('所选医保适用范围与机构或原摘要不一致。')
     bindings=[b for b in value['bindings'] if (b['payor'],b['jurisdiction'])==(definition['payor'],definition['jurisdiction'])]
     if len(bindings)!=1:frappe.throw('所选适用范围未明确绑定本地区、支付方和原规则系列。')
