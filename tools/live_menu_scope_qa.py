@@ -21,9 +21,19 @@ try:
     personal=W.personal("Rehab Physician",nowdate(),COMPANY)
     messages=W.inbox(nowdate())
     assert len(personal["rows"])>=50 and len(messages)>=50
-    documents=D.queue("01",dict(company=COMPANY))
-    assert documents["total"]>=50
     manifest=json.loads(Path("/tmp/REHAB_MENU_DATA_20261107_V1-"+SITE+".json").read_text())["objects"]
+    source_count=frappe.db.count("Rehab Assessment Task",dict(company=COMPANY))
+    if source_count>2000:
+        try:D.queue("01",dict(company=COMPANY))
+        except frappe.ValidationError as error:
+            assert "超过2000" in str(error)
+            frappe.clear_messages()
+        else:raise AssertionError("Large-source query did not request a narrower scope")
+        documents=D.queue("01",dict(company=COMPANY,patient=manifest["patient-0"]["name"]))
+        assert documents["total"]>0
+    else:
+        documents=D.queue("01",dict(company=COMPANY))
+        assert source_count>500 and documents["total"]>=50
     orders=[manifest[f"patient-{index}-order"]["name"] for index in range(60)]
     docs=frappe.get_all("Rehab Order",filters={"name":["in",orders]},fields=["status","signature_verified"])
     assert len(docs)==60 and all(row.status=="Awaiting Signature" and not row.signature_verified for row in docs)
