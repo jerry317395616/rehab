@@ -23,7 +23,7 @@ def all_tasks(filters):
     if 'scope' not in args and S.manager():args['scope']='visible'
     args.update(date=args.get('date') or nowdate(),tab='',encounter_key=filters.get('encounter') or filters.get('encounter_key') or '',episode=filters.get('patient_episode') or filters.get('episode') or '')
     for page in range(1,102):
-        last=W.get_tasks(**args,page=page);result.extend(last['rows'])
+        last=W.get_tasks(**args,page=page,page_size=100);result.extend(last['rows'])
         if not last['has_more']:break
     else:frappe.throw('任务过多，请按患者或项目缩小范围。')
     return result,last

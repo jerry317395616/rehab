@@ -125,7 +125,7 @@ function Workspace() {
       scope: params.get('scope') || undefined,
       domain: params.get('domain') || undefined, category: params.get('category') || undefined,
       project: params.get('project') || id || undefined, kind: state === '04' && researcher ? 'Subject' : undefined,
-      stage: state === '01' && researcher ? params.get('stage') || 'active' : params.get('stage') || undefined };
+      stage: state === '01' && researcher ? params.get('stage') || 'pending' : params.get('stage') || undefined };
     const items = tableMode ? rpc('queue', { menu, filters, page: params.get('page') || 1, page_size: params.get('size') || 20 })
       : Promise.resolve(emptyList);
     const actual = taskId && !researcher && menu !== '04'
@@ -633,7 +633,7 @@ function Workspace() {
         <Spin spinning={loading}>
           {tableMode ? <>
             {page.tabs.length > 0 && <Tabs items={page.tabs.map((tab, i) => ({ key: String(i), label: tab }))}
-              activeKey={params.get('tab') || '0'} onChange={(key) => {
+              activeKey={params.get('tab') || (researcher && state === '01' ? '1' : '0')} onChange={(key) => {
                 const category = menu === '01' && key !== '0' ? options.categories?.find((item: Row) => item.label.includes(page.tabs[Number(key)] || ''))?.name : '';
                 const domains: Row = { '02': ['', 'PT', 'Hand', 'OT'], '03': ['', 'Speech', 'TonguePressure', 'Swallowing'] };
                 const stages: Row = { '04': ['', 'PendingAssessment', 'In Progress', 'PendingReview', 'Scheduled'],

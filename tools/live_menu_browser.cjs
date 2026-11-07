@@ -29,10 +29,15 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
     page.setDefaultTimeout(30000);
     page.on('pageerror', error => report.errors.push(safe(error.message)));
     const routes = [
+      ['01/01'], ['01/02','院区'], ['01/03'],
       ['02/01'], ['02/04'], ['02/05'], ['03/01'], ['03/02'], ['03/03', '方案模板所属机构'],
       ['03/05', '临床路径所属机构'], ['03/06', '多学科协作所属机构'],
-      ['04/01'], ['04/02'], ['04/03'], ['04/04'], ['04/05'],
-      ['07/01'], ['07/02'], ['07/03'], ['07/04'], ['07/05'], ['05/04'], ['12/09'], ['12/10'], ['12/11'], ['12/12'],
+      ['04/01'], ['04/02'], ['04/03'], ['04/04'], ['04/05'], ['04/06'],
+      ['07/01'], ['07/02'], ['07/03'], ['07/04'], ['07/05'],
+      ['05/01'], ['05/02'], ['05/03'], ['05/04'], ['05/05'], ['05/06'],
+      ['09/01','业务机构'], ['09/02','业务机构'], ['09/03','业务机构'], ['09/04','业务机构'],
+      ['10/01','业务机构'], ['10/02','业务机构'], ['10/03','业务机构'],
+      ['12/09'], ['12/10'], ['12/11'], ['12/12'],
       ['12/14'], ['12/15'], ['12/16'], ['12/17'],
     ];
     for (const [route, label] of routes) {
@@ -43,6 +48,11 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await select.click();
         await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').getByText(company, { exact: true }).click();
       }
+      if(route==='01/02'){
+        await page.getByRole('combobox',{name:'科室',exact:true}).click();
+        await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').getByText('【演示】康复医学科',{exact:true}).click();
+        await page.getByRole('button',{name:'在治患者明细',exact:true}).click();
+      }
       try {
         const dataRows=route==='04/01'?page.locator('.v9-calendar .v9-task'):page.locator('.ant-table-tbody .ant-table-row');
         await dataRows.first().waitFor({ timeout: 30000 });
@@ -52,7 +62,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         report.routes.push({ route, visible_rows: 0, has_data: false,
           feedback: safe((await page.locator('.ant-alert-message,.ant-empty-description').allTextContents()).join(' / ')) });
       }
-      if (['03/03', '04/03', '12/17'].includes(route)) {
+      if (['01/01','03/03', '04/03','04/06','05/01','05/02','05/03','05/04','05/05','05/06','09/02','10/02','12/17'].includes(route)) {
         const filename = route.replace('/', '-') + '.png';
         await page.screenshot({ path: path.join(output, filename), fullPage: false });
         report.screenshots.push(filename);

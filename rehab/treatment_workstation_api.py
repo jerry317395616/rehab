@@ -72,8 +72,10 @@ def linked_episodes(order, patient, encounter):
 
 
 @frappe.whitelist(methods=['POST'])
-def get_tasks(date=None,tab='',therapy_type='',scope='',patient='',encounter_key='',episode='',care_setting='',page=1):
+def get_tasks(date=None,tab='',therapy_type='',scope='',patient='',encounter_key='',episode='',care_setting='',page=1,page_size=20):
     access();day=board.day_value(date or nowdate());page=pc._page(page)
+    if str(page_size) not in ('20','50','100'):frappe.throw('请选择有效的每页任务数。')
+    page_size=int(page_size)
     if tab not in TABS or care_setting not in ('','Bedside'):frappe.throw('治疗任务视图无效。')
     roles=set(frappe.get_roles());scope=scope or ('mine' if 'Rehab Therapist' in roles else 'visible')
     if scope not in ('mine','visible'):frappe.throw('任务责任范围无效。')
@@ -120,8 +122,8 @@ def get_tasks(date=None,tab='',therapy_type='',scope='',patient='',encounter_key
             claim_notice='仅当前责任治疗师可领取。' if not own else ready.get('reason') or ''))
     totals={key:sum(tab_matches(r['status'],key,(r['actual_execution'] or {}).get('status')) for r in rows) for key in TABS}
     matching=[r for r in rows if tab_matches(r['status'],tab,(r['actual_execution'] or {}).get('status'))]
-    start=(page-1)*20
-    return dict(rows=matching[start:start+20],total=len(matching),counts=totals,page=page,has_more=start+20<len(matching),
+    start=(page-1)*page_size
+    return dict(rows=matching[start:start+page_size],total=len(matching),counts=totals,page=page,page_size=page_size,has_more=start+page_size<len(matching),
         date=day,now=str(now_datetime()),timezone=get_system_timezone(),scope=scope,
         current_user_name=staff_name(frappe.session.user),can_execute='Rehab Therapist' in roles,
         source_context=context,episode=episode or None,

@@ -774,6 +774,87 @@ class Seed:
             if index%10==9:self.commit(f"cancellation-history-{index+1}")
         self.commit("cancellation_history")
 
+    def discharged_followup(self):
+        from frappe import share
+        from rehab import patient_episode_api,followup_api
+        customer_group=frappe.db.get_value("Customer Group",{"is_group":0},"name")
+        territory=frappe.db.get_value("Territory",{"is_group":0},"name")
+        nurse="rehab_demo_nurse_20261025@example.invalid"
+        bed_type=self.name("bed-type");ward=self.name("ward")
+        rules=dict(schema="rehab-followup-v1",mode="Nodes",interval_days=None,repeat_count=None,
+            nodes=[dict(key="n_demo",offset_days=3,label="【演示】出院后软件随访节点")],
+            questions=[dict(key="q_demo",label="【演示】登记本次教学沟通内容，不作临床结论",kind="Text",required=True,choices=[])])
+        for index in range(60):
+            key=f"discharged-patient-{index}"
+            label=f"【演示】{NAMES[(index+11)%len(NAMES)]}（出院教学{index+1:02}）"
+            customer=self.insert(key+"-customer","Customer",customer_name=label,customer_type="Individual",customer_group=customer_group,territory=territory)
+            patient=self.insert(key,"Patient",first_name=label,sex="Female" if index%2 else "Male",dob=f"{1955+index%35}-04-18",
+                customer=customer,invite_user=0,patient_details=NOTE,medical_history=NOTE)
+            self.permit(key+"-nurse",nurse,"Patient",patient)
+            bed=self.insert(key+"-bed","Healthcare Service Unit",healthcare_service_unit_name=f"{MARK}出院教学床位 {index+1:02}",
+                company=COMPANY,is_group=0,parent_healthcare_service_unit=ward,service_unit_type=bed_type)
+            name=self.insert(key+"-admission","Inpatient Record",patient=patient,company=COMPANY,scheduled_date=nowdate(),
+                medical_department=DEPARTMENT,expected_length_of_stay=1,expected_discharge=nowdate(),admission_service_unit_type=bed_type,
+                primary_practitioner=self.name("staff-0-practitioner"))
+            admission=frappe.get_doc("Inpatient Record",name)
+            if admission.status=="Admission Scheduled":admission.admit(bed,str(now_datetime()-timedelta(hours=2)))
+            share.add("Inpatient Record",name,user=nurse,read=1,write=0,share=0,notify=0)
+            if not self.name(key+"-episode"):
+                result=patient_episode_api.create_episode(patient,"ip:"+name,f"{MARK}出院教学疗程 {index+1:02}",stable(key+"-episode"))
+                self.remember(key+"-episode","Rehab Patient Episode",result["episode"]["name"])
+            admission.reload()
+            if admission.status!="Discharged":admission.discharge()
+            admission.reload()
+            assert admission.status=="Discharged" and admission.discharge_datetime
+            if not self.name(key+"-followup"):
+                result=followup_api.create_plan(name,f"{MARK}出院随访草稿 {index+1:02}","【演示】出院后康复沟通教学",nowdate(),nurse,"Rehab Nurse",rules,
+                    NOTE,"【演示】尚未取得实际联系授权，仅保留软件教学草稿，不发起电话或站外消息。",request_id=stable(key+"-followup"))
+                self.remember(key+"-followup","Rehab Followup Plan",result["plan"]["name"])
+            if index%10==9:self.commit(f"discharged-followup-{index+1}")
+        self.commit("discharged_followup")
+
+    def portal_authorizations(self):
+        import csv
+        from frappe.core.doctype.data_import.exporter import Exporter
+        from frappe.core.doctype.data_import.importer import Importer
+        from frappe.utils.file_manager import save_file
+        from rehab import patient_portal_api
+        from rehab.patient_portal_rules import ROLE
+        accounts={index:f"rehab.portal.teaching.{index+1:03}.20261107@example.invalid" for index in range(60)}
+        missing=[index for index,account in accounts.items() if not frappe.db.exists("User",account)]
+        if missing:
+            exporter=Exporter("User",export_fields={"User":["email","first_name","user_type","enabled","send_welcome_email"],"roles":["role"]})
+            rows=list(exporter.get_csv_array())
+            for index in missing:
+                values=dict(email=accounts[index],first_name=f"【演示】{NAMES[(index+7)%len(NAMES)]}（患者本人教学{index+1:02}）",
+                    user_type="Website User",enabled=1,send_welcome_email=0,role=ROLE)
+                rows.append([values.get(field.fieldname,"") for field in exporter.fields])
+            import io
+            buffer=io.StringIO();csv.writer(buffer).writerows(rows)
+            job=frappe.get_doc(dict(doctype="Data Import",reference_doctype="User",import_type="Insert New Records",mute_emails=1)).insert()
+            attachment=save_file("rehab-labelled-portal-users-20261107.csv",buffer.getvalue().encode("utf-8"),"Data Import",job.name,is_private=1)
+            job.import_file=attachment.file_url;job.save()
+            self.commit("portal-user-import-created")
+            Importer("User",data_import=job).import_data()
+            assert all(frappe.db.exists("User",account) for account in accounts.values()),"请核对原生数据导入日志，患者本人教学账号尚未全部建立"
+            self.commit("portal-users-imported")
+        nurse="rehab_demo_nurse_20261025@example.invalid"
+        for index,account in accounts.items():
+            key=f"patient-{index}";patient=frappe.get_doc("Patient",self.name(key))
+            assert patient.first_name.startswith("【演示】")
+            assert not patient.user_id or patient.user_id==account
+            if not patient.user_id:
+                patient.user_id=account;patient.save(ignore_permissions=True)
+            self.remember(key+"-portal-user","User",account)
+            if not self.name(key+"-portal-access"):
+                result=patient_portal_api.create_access(patient.name,COMPANY,account,nurse,str(frappe.utils.add_days(nowdate(),90)),
+                    NOTE+" 原生患者与专用教学账号唯一关联；保留待本人同意状态。",stable(key+"-portal-access"),identity_confirmed=True)
+                self.remember(key+"-portal-access","Rehab Patient Access",result["access"]["name"])
+            grant=frappe.get_doc("Rehab Patient Access",self.name(key+"-portal-access"))
+            assert grant.status=="Pending Consent" and not grant.get("consented_at")
+            if index%10==9:self.commit(f"portal-authorizations-{index+1}")
+        self.commit("portal_authorizations")
+
     def libraries(self):
         from rehab import assessment_profile_api as profiles,protocol_api,knowledge_api
         from rehab.protocol_rules import empty_defaults
@@ -906,7 +987,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","teaching_actors","specialty_tasks","cancellation_history"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")
