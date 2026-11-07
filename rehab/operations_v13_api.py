@@ -71,7 +71,7 @@ def queue(section, company, department='', search='', page=1, device=''):
     if section == '10/01':
         return E.device_queue(company, department, dict(page=page, search=search))
     if section == '09/04':
-        return discipline.get_projects(company, page)
+        return discipline.get_projects(company, page, search)
     source = (E.RESOURCE, device) if device and section in ('10/02','10/03') else None
     if source:
         source_doc = E.device(device, section)

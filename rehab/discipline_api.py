@@ -43,15 +43,17 @@ def get_options(company=None):
     return dict(can_create=is_manager(),kinds=KINDS,team_roles=TEAM_ROLES,server_date=today(),self=frappe.session.user)
 
 @frappe.whitelist()
-def get_projects(company,page_number=1):
+def get_projects(company,page_number=1,search=''):
     staff_scope(company);access_fields(PROJECT);n=checked(page,page_number)
+    term=checked(text,search or '','检索词',100,True).casefold()
     filters={'company':company};rows=frappe.get_all(PROJECT,filters=filters,fields=['name','content_json'],order_by='modified desc,name desc',limit_page_length=201)
     if len(rows)>200:frappe.throw('单机构运营项目超过在线完整范围，请分期归档并联系管理员。')
     visible=[]
     for r in rows:
         try:p=read_project(r.name)
         except frappe.PermissionError:continue
-        visible.append({k:p.get(k) for k in ('name','title','status','starts_on','ends_on','modified')})
+        row={k:p.get(k) for k in ('name','title','status','starts_on','ends_on','modified')}
+        if not term or term in ((row['name'] or '')+' '+(row['title'] or '')).casefold():visible.append(row)
     return dict(rows=visible[(n-1)*20:n*20],page=n,has_more=len(visible)>n*20,can_create=is_manager())
 
 @frappe.whitelist(methods=['POST'])

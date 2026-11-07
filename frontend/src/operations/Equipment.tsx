@@ -11,6 +11,7 @@ import {
   Grid,
   Head,
   Loading,
+  loadCompleteQueue,
   RecordList,
   reviewFields,
   SheetForm,
@@ -83,7 +84,7 @@ export function Equipment({
     () =>
       main === 'ledger'
         ? Promise.resolve(undefined)
-        : V13('queue', { ...ctx.scope, device, search: ctx.search, page }),
+        : loadCompleteQueue({ ...ctx.scope, device, search: ctx.search }),
     [main, ctx.company, ctx.department, device, ctx.search, page, ctx.refresh],
   );
   const detail = useRemote(

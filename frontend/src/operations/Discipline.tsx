@@ -49,8 +49,8 @@ export function Discipline({ ctx }: { ctx: Context }) {
   const [sheet, setSheet] = useState<Sheet>();
   const [page, setPage] = useState(1);
   const q = useRemote(
-    () => V13('queue', { ...ctx.scope, page }),
-    [ctx.company, ctx.department, page, ctx.refresh],
+    () => V13('queue', { ...ctx.scope, page, search: ctx.search }),
+    [ctx.company, ctx.department, page, ctx.search, ctx.refresh],
   );
   const p = useRemote(
     () =>

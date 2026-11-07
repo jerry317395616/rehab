@@ -25,6 +25,21 @@ export { Loading, useRemote } from '../patient/shared';
 export type { Row } from '../services/types';
 export const V13 = <T = Row>(method: string, args: Row, write = false) =>
   api<T>(`operations_v13_api.${method}`, args, write);
+export async function loadCompleteQueue(args: Row): Promise<Row> {
+  const rows: Row[] = [];
+  let first: Row | undefined;
+  for (let page = 1; page <= 100; page += 1) {
+    const value = await V13('queue', { ...args, page });
+    first ||= value;
+    if (typeof first.total === 'number' && typeof value.total === 'number' && first.total !== value.total)
+      throw new Error('业务列表已变化，请刷新后重新查询。');
+    rows.push(...(value.rows || []));
+    if (new Set(rows.map(row => row.name)).size !== rows.length)
+      throw new Error('业务列表顺序已变化，请刷新后重新查询。');
+    if (!value.has_more) return { ...first, rows, total: rows.length, page: 1, has_more: false };
+  }
+  throw new Error('业务记录超过完整在线范围，请缩小机构或查询条件。');
+}
 export const OperationsHeading = createContext<((title: string) => void) | undefined>(undefined);
 
 export type Context = {

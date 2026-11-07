@@ -409,7 +409,8 @@ def workload(company, department, args):
             if row.submitted_by and start <= str(row.submitted_at)[:10] <= end and (
                 not row.department or S.in_scope(frappe.session.user,'Medical Department',row.department)):
                 assessments[row.submitted_by] += 1
-    summaries = [dict(name=user, staff=user, performance=str(scores[user]), nursing=nursing[user], assessments=assessments[user])
+    from rehab.treatment_workstation_api import staff_name
+    summaries = [dict(name=user, staff=staff_name(user), performance=str(scores[user]), nursing=nursing[user], assessments=assessments[user])
                  for user in sorted(scores.keys() | nursing.keys() | assessments.keys())]
     return dict(start=start, end=end, runs=runs, summaries=summaries, metrics=summarize(runs),
                 nursing_available=frappe.has_permission('Rehab Nursing Task', 'read'), rule='V13-绩效归属-1')

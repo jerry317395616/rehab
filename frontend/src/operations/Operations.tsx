@@ -11,6 +11,7 @@ import {
   Grid,
   Head,
   Loading,
+  loadCompleteQueue,
   RecordList,
   reviewFields,
   SheetForm,
@@ -115,7 +116,7 @@ export function Analytics({ ctx }: { ctx: Context }) {
     () => V13('preview', { ...ctx.scope, action: 'overview', data: span(ctx) }, true),
     [ctx.company, ctx.department, ctx.start, ctx.end, ctx.refresh],
   );
-  const records = useRemote(() => V13('queue', ctx.scope), [ctx.company, ctx.department, ctx.refresh]);
+  const records = useRemote(() => loadCompleteQueue({ ...ctx.scope, search: ctx.search }), [ctx.company, ctx.department, ctx.search, ctx.refresh]);
   const details = useRemote(
     () =>
       overview.data?.source_digest && view === 'drill'
@@ -187,6 +188,9 @@ export function Analytics({ ctx }: { ctx: Context }) {
       <Head title={titles[view]} detail={`${ctx.start} 至 ${ctx.end}`} />
       {(view === 'real' || view === 'screen') && (
         <Loading busy={overview.busy} error={overview.error} retry={overview.reload}>
+          {view === 'real' && overview.data?.metrics?.executions === 0 && <Alert type="info" showIcon
+            title="当前期间尚无已核对的实际治疗执行"
+            description="预约和待签章医嘱不计入已完成工作量。可在治疗排程查看计划任务，或切换主任大屏查看已保存的运营视图。" />}
           {view === 'screen' && (
             <Alert
               type="info"

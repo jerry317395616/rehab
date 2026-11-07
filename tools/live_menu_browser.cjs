@@ -60,6 +60,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').getByText('【演示】康复医学科',{exact:true}).click();
         await page.getByRole('button',{name:'在治患者明细',exact:true}).click();
       }
+      if(route==='09/01')await page.getByRole('button',{name:'主任大屏',exact:true}).click();
       try {
         const dataRows=route==='04/01'?page.locator('.v9-calendar .v9-task'):page.locator('.ant-table-tbody .ant-table-row');
         await dataRows.first().waitFor({ timeout: 30000 });

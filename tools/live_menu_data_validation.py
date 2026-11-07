@@ -20,6 +20,16 @@ try:
     assert all(total>=50 for total in specialty.values()),specialty
     workload=O.preview('09/02','workload',company,data=dict(start=nowdate(),end=nowdate()))
     assert len(workload['summaries'])>=60
+    for row in workload['summaries']:
+        expected=frappe.db.get_value('User',row['name'],'full_name') or '工作人员姓名未登记'
+        assert row['staff']==expected
+    project=frappe.get_doc('Rehab Discipline Project',manifest['operations-project-59']['name'])
+    matched=O.queue('09/04',company,search=project.title)
+    assert len(matched['rows'])==1 and matched['rows'][0]['name']==project.name
+    for section in ('09/01','10/02','10/03'):
+        first=O.queue(section,company,page=1);third=O.queue(section,company,page=3)
+        assert first['total']>=50 and third['rows']
+        assert not {row['name'] for row in first['rows']}.intersection(row['name'] for row in third['rows'])
     def count_pages(fn,key):
         count=0;page=1
         while True:
