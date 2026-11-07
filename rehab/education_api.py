@@ -59,6 +59,9 @@ def consent_for(grant,lock=False):
     if not name:frappe.throw('患者尚未本人开启宣教服务，请先由本人在患者入口确认。')
     if lock:frappe.db.sql(f'select name from `tab{CONSENT}` where name=%s for update nowait',(name,))
     doc=frappe.get_doc(CONSENT,name,for_update=lock)
+    if K.staff():
+        S.require_fields(CONSENT,CONSENT_FIELDS);doc.check_permission('read')
+        if not W.permission(doc,'read'):deny()
     if (doc.patient,doc.company,doc.portal_user)!=(grant.patient,grant.company,grant.portal_user) or doc.policy_json!=canonical(POLICY) or doc.policy_digest!=digest(POLICY):deny('宣教服务确认来源或范围不一致。')
     return doc
 def row(name,lock=False):
@@ -195,12 +198,12 @@ def change_assignment(name,expected_modified,action,reason,confirmed=False):
         if doc.status!='Draft':frappe.throw('只能发送未发送草稿。')
         P.live(grant,True);enrollment=consent_for(grant,True);origin,content=frozen(doc);K.family_lock(origin)
         source(doc.article,doc.company);K.assign_content_check(origin,content)
-        doc.update(status='Available',sent_by=frappe.session.user,sent_at=now_datetime(),consent=enrollment.name,consent_digest=enrollment.policy_digest)
+        doc.update(dict(status='Available',sent_by=frappe.session.user,sent_at=now_datetime(),consent=enrollment.name,consent_digest=enrollment.policy_digest))
         save(doc,'send');event(doc,'sent',reason);fresh_staff(doc,True,True)
     elif action in ('withdraw','delete'):
         expected='Available' if action=='withdraw' else 'Draft'
         if doc.status!=expected:frappe.throw('宣教状态已变化，请刷新后重试。')
-        doc.update(status='Withdrawn' if action=='withdraw' else 'Deleted',active_key=None,closed_by=frappe.session.user,closed_at=now_datetime(),close_reason=reason)
+        doc.update(dict(status='Withdrawn' if action=='withdraw' else 'Deleted',active_key=None,closed_by=frappe.session.user,closed_at=now_datetime(),close_reason=reason))
         save(doc,action);event(doc,action,reason)
         with K.fresh_authority():access(True);grant_staff(doc.access);source(doc.article,doc.company,False)
     else:frappe.throw('宣教操作无效。')
@@ -260,7 +263,7 @@ def unenroll(name,reason):
     if grant.portal_user!=frappe.session.user:deny()
     frappe.db.sql(f'select name from `tab{CONSENT}` where name=%s for update nowait',(name,));doc=frappe.get_doc(CONSENT,name,for_update=True)
     if doc.status=='Active':
-        doc.update(status='Revoked',active_key=None,revoked_at=now_datetime(),revoke_reason=checked(K.text,reason,'关闭说明',1000));save(doc,'unenroll');event(doc,'unenrolled',doc.revoke_reason)
+        doc.update(dict(status='Revoked',active_key=None,revoked_at=now_datetime(),revoke_reason=checked(K.text,reason,'关闭说明',1000)));save(doc,'unenroll');event(doc,'unenrolled',doc.revoke_reason)
     return dict(name=doc.name,status=doc.status)
 
 def patient_source(name,grant_name=None,lock=False):
