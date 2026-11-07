@@ -206,6 +206,21 @@ class Seed:
     def command(self,action,data,label):
         from rehab import billing_v11_api as A
         return A.command(action,key(label),dict(company=COMPANY,**data))
+    def renew_bindings(self,index):
+        from rehab import funding_api as funding
+        for offset in range(2):
+            label=f'published-policy-binding-{index}-{offset}'
+            if self.name(label):continue
+            with acting('Administrator'):
+                value=dict(schema='rehab-funding-binding-v1',company=COMPANY,patient=self.name(f'patient-{index}'),
+                    rehab_order=self.name(f'order-{index}-{offset}'),insurance_case=self.name(f'case-{index}'),
+                    valid_from=self.first,valid_to=self.last,reference=NOTE+' 规则发布后重新独立核对支付来源。')
+                result=funding.create('binding',value,key(label));doc=frappe.get_doc('Rehab Funding Binding',result['document']['name'])
+                if doc.status=='Draft':funding.submit('binding',doc.name,str(doc.modified),self.state['users']['governance'],True);self.save()
+                doc.reload()
+                if doc.status=='Pending Review':
+                    with acting(self.state['users']['governance']):funding.review('binding',doc.name,str(doc.modified),'approve',NOTE,True)
+                self.remember(label,'Rehab Funding Binding',doc.name)
     def business(self):
         from rehab import billing_v11_store as S
         def fresh(name):return dict(name=name,expected=str(S.read(name).modified))
@@ -238,6 +253,7 @@ class Seed:
             with acting(self.state['users']['reviewer']):
                 rule=S.read(self.name(rule_key))
                 if rule.status=='PendingReview':self.command('insurance.rule.review',dict(fresh(rule.name),decision='approve',confirmed=True,reason=NOTE),rule_key+'-review');self.save()
+            self.renew_bindings(index)
             self.check(index,'current')
             if index%10==9:print(json.dumps(dict(stage='native_rule_publication',completed=index+1)),flush=True)
         print(json.dumps(dict(passed=True,site=frappe.local.site,institution=COMPANY,codes=60,rules=60,trials=60,

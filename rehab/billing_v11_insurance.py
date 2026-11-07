@@ -199,7 +199,11 @@ def preview(action, data):
         if dt not in FIELDS: frappe.throw('不支持该来源。')
         filters={'name':['like','%'+str(search)[:100]+'%']} if search else {}
         if dt=='Code Value' and data.get('code_system'): filters['code_system']=data['code_system']
+        if dt=='Item' and data.get('therapy_type'):filters['name']=native('Therapy Type',data['therapy_type'])['item']
         rows=frappe.get_list(dt,filters=filters,pluck='name',limit_page_length=50)
+        if data.get('selected') and data['selected'] not in rows and not (dt=='Item' and data.get('therapy_type') and data['selected']!=filters['name']):
+            selected=frappe.get_list(dt,filters={**filters,'name':data['selected']},pluck='name',limit_page_length=1)
+            rows.extend(selected)
         return dict(rows=[dict(value=n,label=(native(dt,n).get('display') or n)) for n in rows])
     if action=='insurance.options':
         from rehab.insurance_case_rules import SCOPE
