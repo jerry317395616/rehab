@@ -22,6 +22,7 @@ function Assignments() {
   const row=detail?.record;
   const fail=(error:unknown)=>{if(error instanceof ApiError&&error.status===403){setDetail(undefined);setEdit(undefined);setOperation(undefined);setDirectory({recipients:[],articles:[]});setRevoked(true);}message.error(error instanceof Error?error.message:'操作未完成');};
   useEffect(()=>{let active=true;call('get_options').then(value=>{if(active)setOptions(value);}).catch(error=>{if(active)message.error(error instanceof Error?error.message:'目录读取失败');});return()=>{active=false;};},[message]);
+  useEffect(()=>{const clear=()=>{setDetail(undefined);setEdit(undefined);setOperation(undefined);setDirectory({recipients:[],articles:[]});setRevoked(true);};window.addEventListener('rehab-authority-changed',clear);return()=>window.removeEventListener('rehab-authority-changed',clear);},[]);
   const run=async(work:()=>Promise<void>)=>{if(busy)return false;setBusy(true);try{await work();return true;}catch(error){fail(error);return false;}finally{setBusy(false);}};
   const loadPeople=async(value:string,search='',page=1,append=false)=>{
     const sequence=++personSequence.current;

@@ -37,10 +37,15 @@ class EducationDocument(Document):
                 if action not in allowed:frappe.throw('宣教业务操作无效。')
                 same(self,old,allowed[action])
                 if action in ('edit','send','delete') and old.status!='Draft':frappe.throw('只能修改、发送或删除未发送草稿。')
+                target={'send':'Available','delete':'Deleted','withdraw':'Withdrawn'}
+                if action in target and self.status!=target[action]:frappe.throw('宣教状态与办理操作不一致。')
                 if action in ('withdraw','open','acknowledge') and old.status!='Available':frappe.throw('当前宣教记录状态已变化。')
                 if action in ('open','acknowledge') and self.portal_user!=frappe.session.user:frappe.throw('回执仅可由当前患者本人提交。')
                 if action=='open' and (old.opened_at or not self.opened_at) or action=='acknowledge' and (old.acknowledged_at or not self.acknowledged_at):frappe.throw('首次查阅和确认时间不能改写。')
             if self.status=='Available' and not all((self.sent_at,self.sent_by,self.consent,self.consent_digest)):frappe.throw('宣教发送须有有效的本人服务确认及真实发送记录。')
+            if action=='send':
+                enrollment=frappe.get_doc(CONSENT,self.consent)
+                if self.sent_by!=frappe.session.user or grant.status!='Active' or enrollment.status!='Active' or (enrollment.access,enrollment.patient,enrollment.company,enrollment.portal_user)!=(self.access,self.patient,self.company,self.portal_user) or enrollment.policy_digest!=self.consent_digest:frappe.throw('发送时的本人服务确认或实际发送人不一致。')
             if self.status in ('Withdrawn','Deleted') and not all((self.closed_by,self.closed_at,self.close_reason)):frappe.throw('撤回或删除须留痕。')
             if self.acknowledged_at and not self.opened_at:frappe.throw('须先打开资料，再确认收到。')
             expected=digest([self.access,self.article]) if self.status in ('Draft','Available') else None

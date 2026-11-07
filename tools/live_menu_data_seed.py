@@ -1017,32 +1017,38 @@ class Seed:
                 self.commit(f"knowledge-media-{prefix}-{index+1}")
         self.commit("knowledge_media_samples")
 
-    def education_assignments(self):
-        """Reviewed software-only education and unsent drafts; never consents on a patient's behalf."""
-        import copy
-        from rehab import knowledge_api as K,education_api as E,patient_portal_api as P
+    def education_actor(self,number):
+        from rehab import patient_portal_api as P
         from rehab.patient_portal_rules import ROLE
         from frappe.utils.password import update_password
-        portal_key='education-portal-user';portal_user='rehab.portal.education.20261107@example.invalid'
-        credential=Path('/tmp')/(DATASET+'-education-browser-'+frappe.local.site+'.json')
+        key='education-portal' if number==1 else 'education-portal2'
+        suffix='' if number==1 else '2'
+        portal_user=f'rehab.portal.education{suffix}.20261107@example.invalid'
+        credential=Path('/tmp')/(DATASET+f'-education-browser{suffix}-'+frappe.local.site+'.json')
         if not frappe.db.exists('User',portal_user):
             password=secrets.token_urlsafe(32)
-            user=frappe.get_doc(dict(doctype='User',email=portal_user,first_name='【演示】宣教患者本人（交互演练）',user_type='Website User',enabled=1,send_welcome_email=0,
+            user=frappe.get_doc(dict(doctype='User',email=portal_user,first_name=f'【演示】宣教患者本人{suffix}（交互演练）',user_type='Website User',enabled=1,send_welcome_email=0,
                 roles=[dict(role=ROLE)])).insert()
             update_password(user.name,password,logout_all_sessions=False)
             credential.write_text(json.dumps(dict(user=portal_user,password=password),ensure_ascii=False),encoding='utf-8');credential.chmod(0o600)
-            self.commit('education-portal-user')
+            self.commit(key+'-user')
         if not credential.exists():raise RuntimeError('专用虚构患者已有账号但无本次演练凭据；不会重设已有密码。')
-        self.remember(portal_key,'User',portal_user)
+        self.remember(key+'-user','User',portal_user)
         customer_group=frappe.db.get_value('Customer Group',{'is_group':0},'name');territory=frappe.db.get_value('Territory',{'is_group':0},'name')
-        customer=self.insert('education-portal-customer','Customer',customer_name='【演示】宣教闭环专用患者',customer_type='Individual',customer_group=customer_group,territory=territory)
-        patient=self.insert('education-portal-patient','Patient',first_name='【演示】宣教闭环专用患者',sex='Male',dob='1980-01-01',customer=customer,invite_user=0,user_id=portal_user,patient_details=NOTE)
+        customer=self.insert(key+'-customer','Customer',customer_name=f'【演示】宣教闭环专用患者{suffix}',customer_type='Individual',customer_group=customer_group,territory=territory)
+        patient=self.insert(key+'-patient','Patient',first_name=f'【演示】宣教闭环专用患者{suffix}',sex='Male',dob='1980-01-01',customer=customer,invite_user=0,user_id=portal_user,patient_details=NOTE)
         nurse='rehab_demo_nurse_20261025@example.invalid'
-        self.permit('education-portal-nurse',nurse,'Patient',patient)
-        if not self.name('education-portal-access'):
-            access=P.create_access(patient,COMPANY,portal_user,nurse,str(frappe.utils.add_days(nowdate(),90)),NOTE+' 虚构专用账号与虚构档案的唯一关联；仅用于患者入口自动化交互演练，非真实患者授权凭证。',stable('education-portal-access'),identity_confirmed=True)
-            self.remember('education-portal-access','Rehab Patient Access',access['access']['name'])
-        self.commit('education-portal-ready')
+        self.permit(key+'-nurse',nurse,'Patient',patient)
+        if not self.name(key+'-access'):
+            access=P.create_access(patient,COMPANY,portal_user,nurse,str(frappe.utils.add_days(nowdate(),90)),NOTE+' 虚构专用账号与虚构档案的唯一关联；仅用于患者入口自动化交互演练，非真实患者授权凭证。',stable(key+'-access'),identity_confirmed=True)
+            self.remember(key+'-access','Rehab Patient Access',access['access']['name'])
+        self.commit(key+'-ready')
+
+    def education_assignments(self):
+        """Reviewed software-only education and unsent drafts; never consents on a patient's behalf."""
+        import copy
+        from rehab import knowledge_api as K,education_api as E
+        self.education_actor(1);self.education_actor(2)
         for index in range(60):
             key=f'education-reviewed-{index}'
             if not self.name(key):
@@ -1066,6 +1072,18 @@ class Seed:
                 self.remember(f'education-assignment-{index}','Rehab Patient Education',result['record']['name'])
             self.commit(f'education-assignments-{index+1}')
         self.commit('education_assignments')
+        key='education-batch-reference'
+        if not self.name(key):
+            content=copy.deepcopy(K.get_article(self.name('education-reviewed-0'))['content'])
+            content.update(title='【演示】批量宣教发送交互核验',blocks=[dict(key='software',kind='Paragraph',text=NOTE+' 原创软件批量发送操作示例；不包含患者资料、临床处方或治疗建议。')])
+            result=K.create_article(COMPANY,content,stable(key));self.remember(key,'Rehab Knowledge Article',result['article']['name']);self.commit(key+'-created')
+        article=K.get_article(self.name(key))['article']
+        if article['status']=='Draft':
+            K.change_article(article['name'],str(article['modified']),'submit',NOTE+' 原创软件示例独立审核。',assigned_reviewer='rehab_demo_reviewer_20261025@example.invalid');self.commit(key+'-submitted')
+            article=K.get_article(article['name'])['article']
+        if article['status']=='In Review':
+            with acting('rehab_demo_reviewer_20261025@example.invalid'):K.change_article(article['name'],str(article['modified']),'publish',NOTE+' 已核对仅为软件批量操作示例，不作为临床规范。',rights_confirmed=True,clinical_confirmed=True)
+            self.commit(key+'-reviewed')
 
     def education_sends(self):
         """Requires an actual prior patient-portal interaction; never creates or edits consent."""
