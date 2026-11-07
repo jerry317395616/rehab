@@ -20,6 +20,7 @@ def all_tasks(filters):
     # Filter the complete authorized day before pagination; never silently lose a row.
     result=[];last={}
     args={k:filters[k] for k in ('date','scope','patient') if filters.get(k)}
+    if 'scope' not in args and S.manager():args['scope']='visible'
     args.update(date=args.get('date') or nowdate(),tab='',encounter_key=filters.get('encounter') or filters.get('encounter_key') or '',episode=filters.get('patient_episode') or filters.get('episode') or '')
     for page in range(1,102):
         last=W.get_tasks(**args,page=page);result.extend(last['rows'])
@@ -28,7 +29,7 @@ def all_tasks(filters):
     return result,last
 
 def queue(filters,page):
-    rows,meta=all_tasks(filters);view=filters.get('view') or filters.get('tab') or 'mine'
+    rows,meta=all_tasks(filters);view=filters.get('view') or filters.get('tab') or ('visible' if S.manager() else 'mine')
     if view=='mine':rows=[r for r in rows if r['assigned_to']==frappe.session.user]
     elif view in ('pending','scheduled'):rows=[r for r in rows if r['status']=='Scheduled']
     elif view in ('accepted','ready'):rows=[r for r in rows if r['status']=='Accepted' and not r['actual_execution']]

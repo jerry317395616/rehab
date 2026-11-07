@@ -47,7 +47,9 @@ export function Treatment(ctx: Context) {
   const selected = query.get('record') || query.get('task') || '';
   const [date, setDate] = useState(ctx.options?.date || dayjs().format('YYYY-MM-DD'));
   const [tab, setTab] = useState('');
-  const [scope, setScope] = useState('mine');
+  const [scope, setScope] = useState(() =>
+    actor === 'Administrator' || (initialState as Bootstrap)?.roles?.includes('Rehab Manager') ? 'visible' : 'mine',
+  );
   const [project, setProject] = useState<string>();
   const [page, setPage] = useState(1);
   const [bedside, setBedside] = useState(false);

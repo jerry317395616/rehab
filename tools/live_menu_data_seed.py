@@ -1,0 +1,499 @@
+"""Idempotent, labelled teaching data through the deployed application APIs."""
+import argparse
+import json
+import secrets
+from contextlib import contextmanager
+from datetime import datetime, time, timedelta
+from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
+
+import frappe
+from frappe.utils import getdate, now_datetime, nowdate
+
+DATASET="REHAB_MENU_DATA_20261107_V1"
+COMPANY="【演示】康复业务中心"
+DEPARTMENT="【演示】康复医学科"
+MARK="【演示】全菜单业务样例"
+NOTE="【演示】所有人员、患者、病情、资质与业务记录均为虚构，仅用于软件教学和交互测试。"
+NAMES=("林知远","陈书宁","王予安","李清禾","周亦辰","赵沐言","许望舒","吴景和","郑雨桐","孙明澈",
+       "何星遥","宋安然","梁云舟","唐映雪","高知夏","谢听澜","冯晚晴","蔡时雨","程予宁","苏远山")
+
+
+def stable(key):
+    return str(uuid5(NAMESPACE_URL,DATASET+":"+key))
+
+
+@contextmanager
+def acting(user):
+    previous=frappe.session.user
+    frappe.set_user(user)
+    try:yield
+    finally:frappe.set_user(previous)
+
+
+class Seed:
+    def __init__(self,site):
+        self.path=Path("/tmp")/(DATASET+"-"+site+".json")
+        self.secret_path=Path("/tmp")/(DATASET+"-browser-"+site+".json")
+        self.data=json.loads(self.path.read_text()) if self.path.exists() else dict(dataset=DATASET,site=site,objects={},stages=[])
+        assert self.data["dataset"]==DATASET and self.data["site"]==site
+        assert frappe.db.exists("Company",COMPANY) and frappe.db.exists("Medical Department",DEPARTMENT)
+
+    def name(self,key):
+        value=self.data["objects"].get(key)
+        return value["name"] if value and frappe.db.exists(value["doctype"],value["name"]) else None
+
+    def remember(self,key,doctype,name):
+        self.data["objects"][key]=dict(doctype=doctype,name=name)
+        return name
+
+    def insert(self,key,doctype,**values):
+        if self.name(key):return self.name(key)
+        unique={
+            "User":"email","Healthcare Practitioner":"user_id","Therapy Type":"therapy_type","Patient":"first_name",
+            "Customer":"customer_name","Healthcare Service Unit":"healthcare_service_unit_name",
+            "Healthcare Service Unit Type":"service_unit_type","Rehab Resource":"resource_name",
+            "Patient Assessment Parameter":"assessment_parameter","Patient Assessment Template":"assessment_name",
+            "Inpatient Record":"patient",
+        }.get(doctype)
+        if unique and values.get(unique):
+            filters={unique:values[unique]}
+            if values.get("company"):filters["company"]=values["company"]
+            existing=frappe.db.get_value(doctype,filters,"name")
+            if existing:return self.remember(key,doctype,existing)
+        doc=frappe.get_doc(dict(doctype=doctype,**values)).insert(ignore_permissions=True)
+        return self.remember(key,doctype,doc.name)
+
+    def commit(self,stage):
+        frappe.db.commit()
+        if stage not in self.data["stages"]:self.data["stages"].append(stage)
+        self.path.write_text(frappe.as_json(self.data,indent=2),encoding="utf-8")
+        self.path.chmod(0o600)
+        print("MENU_DATA_STAGE",stage,flush=True)
+
+    def permit(self,key,user,doctype,name):
+        if not frappe.db.exists("User Permission",dict(user=user,allow=doctype,for_value=name)):
+            self.insert(key,"User Permission",user=user,allow=doctype,for_value=name,apply_to_all_doctypes=1)
+
+    def staff(self):
+        therapists=[f"rehab_demo_t{number}_20261025@example.invalid" for number in (1,2,3)]
+        nurse="rehab_demo_nurse_20261025@example.invalid"
+        assert all(frappe.db.get_value("User",account,"enabled") for account in [*therapists,nurse])
+        for index in range(60):
+            key=f"staff-{index}"
+            label=f"【演示】{NAMES[index%len(NAMES)]}（教学{index+1:02}）"
+            account=therapists[index%3] if index<50 else nurse
+            self.remember(key,"User",account)
+            self.permit(key+"-company",account,"Company",COMPANY)
+            self.permit(key+"-department",account,"Medical Department",DEPARTMENT)
+            self.insert(key+"-practitioner","Healthcare Practitioner",first_name=label,user_id=account if index<3 else None,
+                        department=DEPARTMENT,status="Active")
+        group=frappe.db.get_value("Item Group",{"is_group":0},"name")
+        categories=("运动治疗","作业治疗","言语训练","吞咽训练","针灸","推拿","平衡训练","步态训练","认知训练","康复护理")
+        for index in range(60):
+            self.insert(f"therapy-{index}","Therapy Type",therapy_type=f"{MARK}{categories[index%10]} {index+1:02}",
+                item_code=f"DEMO-MENU-{index+1:03}",item_name=f"{MARK}{categories[index%10]} {index+1:02}",
+                item_group=group,description=NOTE,is_billable=0,default_duration=20)
+        for index in range(12):
+            self.insert(f"room-{index}","Rehab Resource",resource_name=f"{MARK}治疗室 {index+1:02}",display_label=f"演示室{index+1:02}",
+                        resource_type="Room",company=COMPANY,department=DEPARTMENT,enabled=1,notes=NOTE)
+        for index in range(60):
+            from rehab.admin_team_api import save_team
+            key=f"team-{index}"
+            if not self.name(key):
+                result=save_team(dict(team_name=f"{MARK}治疗组 {index+1:02}",company=COMPANY,department=DEPARTMENT,
+                                     team_lead=self.name(f"staff-{index%50}")))
+                self.remember(key,"Rehab Therapy Team",result["name"])
+        self.commit("masters")
+
+    def patients(self):
+        customer_group=frappe.db.get_value("Customer Group",{"is_group":0},"name")
+        territory=frappe.db.get_value("Territory",{"is_group":0},"name")
+        provider=self.name("staff-0-practitioner")
+        ward=self.insert("ward","Healthcare Service Unit",healthcare_service_unit_name=MARK+"病区",company=COMPANY,is_group=1)
+        bed_type=self.insert("bed-type","Healthcare Service Unit Type",service_unit_type=MARK+"住院床位",inpatient_occupancy=1,is_billable=0)
+        appointment_type=frappe.db.get_value("Appointment Type",{},"name")
+        for index in range(60):
+            key=f"patient-{index}"
+            label=f"【演示】{NAMES[(index+7)%len(NAMES)]}（患者{index+1:02}）"
+            customer=self.insert(key+"-customer","Customer",customer_name=label,customer_type="Individual",
+                                 customer_group=customer_group,territory=territory)
+            patient=self.insert(key,"Patient",first_name=label,sex="Female" if index%2 else "Male",
+                                dob=f"{1950+index%40}-06-15",customer=customer,invite_user=0,patient_details=NOTE,medical_history=NOTE)
+            therapist=self.name(f"staff-{index%3}")
+            for account in (therapist,self.name(f"staff-{index}")):
+                self.permit(key+"-"+account,account,"Patient",patient)
+            for role in ("manager","doctor","reviewer","nurse"):
+                account=f"rehab_demo_{role}_20261025@example.invalid"
+                if frappe.db.exists("User",account):self.permit(key+"-"+role,account,"Patient",patient)
+            if index%3==0:
+                visit=self.insert(key+"-visit","Patient Encounter",patient=patient,company=COMPANY,practitioner=provider,
+                    medical_department=DEPARTMENT,appointment_type=appointment_type,encounter_date=nowdate(),encounter_time="08:00:00")
+                encounter="pe:"+visit
+            else:
+                bed=self.insert(key+"-bed","Healthcare Service Unit",healthcare_service_unit_name=f"{MARK}床位 {index+1:02}",
+                    company=COMPANY,is_group=0,parent_healthcare_service_unit=ward,service_unit_type=bed_type)
+                visit=self.insert(key+"-admission","Inpatient Record",patient=patient,company=COMPANY,scheduled_date=nowdate(),
+                    medical_department=DEPARTMENT,expected_length_of_stay=14,expected_discharge=frappe.utils.add_days(nowdate(),14),
+                    admission_service_unit_type=bed_type,primary_practitioner=provider)
+                admission=frappe.get_doc("Inpatient Record",visit)
+                if admission.status=="Admission Scheduled":admission.admit(bed,str(now_datetime()-timedelta(hours=2)))
+                encounter="ip:"+visit
+            self.data["objects"][key]["encounter"]=encounter
+            # Native visit permission remains independent of the Patient grant.
+            # Grant the specific synthetic visit to its assigned care team only.
+            from frappe import share
+            for account in {therapist,"rehab_demo_nurse_20261025@example.invalid"}:
+                share.add("Patient Encounter" if encounter.startswith("pe:") else "Inpatient Record",visit,
+                                 user=account,read=1,write=0,share=0,notify=0)
+            from rehab.patient_episode_api import create_episode
+            if not self.name(key+"-episode"):
+                result=create_episode(patient,encounter,f"{MARK}疗程 {index+1:02}",stable(key+"-episode"))
+                self.remember(key+"-episode","Rehab Patient Episode",result["episode"]["name"])
+            if index%10==9:self.commit(f"patients-{index+1}")
+        self.commit("patients")
+
+    def clinical(self):
+        from rehab import assessment_api, nursing_api, scheduling_api, workflow, patient_episode_api as episodes
+        from rehab.clinical_v8_api import command
+        group=frappe.db.get_value("Item Group",{"is_group":0},"name")
+        parameter=self.insert("parameter","Patient Assessment Parameter",assessment_parameter=MARK+"活动能力评分项")
+        template=self.insert("assessment-template","Patient Assessment Template",assessment_name=MARK+"原创活动能力评估",
+            assessment_description=NOTE+" 原创软件示例量表。",scale_min=0,scale_max=5,parameters=[dict(assessment_parameter=parameter)])
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        nurse="rehab_demo_nurse_20261025@example.invalid"
+        assert frappe.db.get_value("User",reviewer,"enabled") and frappe.db.get_value("User",nurse,"enabled")
+        clock=now_datetime().replace(second=0,microsecond=0)+timedelta(minutes=10)
+        self.data.setdefault("schedule_anchor",str(clock))
+        anchor=frappe.utils.get_datetime(self.data["schedule_anchor"])
+        for index in range(60):
+            key=f"patient-{index}"
+            patient=self.name(key)
+            encounter=self.data["objects"][key]["encounter"]
+            episode=self.name(key+"-episode")
+            therapist=self.name(f"staff-{index%3}")
+            project=self.name(f"therapy-{index}")
+            care="Outpatient" if encounter.startswith("pe:") else "Bedside" if index%3==2 else "Inpatient"
+            if not self.name(key+"-order"):
+                order=frappe.get_doc(dict(doctype="Rehab Order",patient=patient,company=COMPANY,clinical_department=DEPARTMENT,
+                    therapy_type=project,clinical_reviewer=reviewer,care_setting=care,
+                    patient_encounter=encounter[3:] if encounter.startswith("pe:") else None,
+                    inpatient_record=encounter[3:] if encounter.startswith("ip:") else None,
+                    start_date=nowdate(),end_date=frappe.utils.add_days(nowdate(),30),sessions_planned=30,
+                    frequency="【演示】每日一次，供软件教学",clinical_notes=NOTE,
+                    prescription_json=json.dumps(dict(schema="rehab-prescription-v1",duration_min=20,duration_max=20,
+                        period_kind="Calendar",period_days=1,period_limit=2,gap_minutes=0,weekdays=list(range(7)),equipment="Optional",
+                        risk=dict(disposition="Clear",assessed_at=str(now_datetime()),checks=[
+                            dict(key="demo_only",label="【演示】虚构病例软件核对",result="Clear",finding="软件教学")],precautions=NOTE)),ensure_ascii=False))).insert()
+                workflow.submit_order(order.name)
+                with acting(reviewer):workflow.review_order(order.name,"accept",NOTE)
+                self.remember(key+"-order","Rehab Order",order.name)
+            order=self.name(key+"-order")
+            episodes.add_source(episode,"orders",order,stable(key+"-link-order"),NOTE,True)
+            start=anchor+timedelta(minutes=(index//3)*22)
+            shift_start=start-timedelta(minutes=30)
+            self.insert(key+"-shift","Rehab Staff Shift",therapist=therapist,company=COMPANY,department=DEPARTMENT,therapy_type=project,
+                starts_at=shift_start,ends_at=start+timedelta(minutes=50),credential_reference=NOTE,enabled=1)
+            if not self.name(key+"-task"):
+                task=scheduling_api.schedule(order,therapist,str(start),str(start+timedelta(minutes=20)),self.name(f"room-{index%10}"),
+                    notes=NOTE,risk_acknowledged=1,request_id=stable(key+"-task"))["task"]
+                self.remember(key+"-task","Rehab Treatment Task",task["name"])
+            if not self.name(key+"-nursing"):
+                result=nursing_api.assign(self.name(key+"-task"),nurse,request_id=stable(key+"-nursing"))
+                self.remember(key+"-nursing","Rehab Nursing Task",result["task"]["name"])
+            for suffix,submit in (("assessment-report",True),("assessment-pending",False)):
+                if not self.name(key+"-"+suffix):
+                    result=assessment_api.assign_assessments(patient,COMPANY,care,DEPARTMENT,"Initial",nowdate(),
+                        [dict(template=template,assignee=therapist,role="Rehab Therapist")],remarks=NOTE,
+                        request_id=stable(key+"-"+suffix),inpatient_record=encounter[3:] if encounter.startswith("ip:") else None,
+                        patient_encounter=encounter[3:] if encounter.startswith("pe:") else None)
+                    task_name=result["tasks"][0]["name"]
+                    self.remember(key+"-"+suffix,"Rehab Assessment Task",task_name)
+                    if submit:
+                        doc=frappe.get_doc("Rehab Assessment Task",task_name)
+                        with acting(therapist):
+                            assessment_api.submit_assessment(task_name,[dict(idx=row.idx,answered=1,score=2+index%3) for row in doc.responses],
+                                NOTE+" 本记录用于演示报告查询。","【演示】根据示例功能状态安排训练，需临床审核。",str(doc.modified),
+                                assessed_at=str(now_datetime()-timedelta(minutes=1)))
+                episodes.add_source(episode,"assessments",self.name(key+"-"+suffix),stable(key+"-link-"+suffix),NOTE,True)
+            if not self.name(key+"-plan"):
+                result=command("plan_save",stable(key+"-plan"),dict(patient=patient,encounter=encounter,episode=episode,
+                    content=dict(title=f"{MARK}治疗方案 {index+1:02}",starts_on=nowdate(),ends_on=frappe.utils.add_days(nowdate(),14),
+                        physician=reviewer,review_on=frappe.utils.add_days(nowdate(),7),clinical_note=NOTE,goals=[],
+                        items=[dict(therapy_type=project,frequency="【演示】每日一次",sessions=14,starts_on=nowdate(),
+                            ends_on=frappe.utils.add_days(nowdate(),14),responsible_role="Rehab Therapist",
+                            team=self.name(f"team-{index%50}"),resource="【演示】由本机构已核验人员执行",purpose=NOTE)])))
+                self.remember(key+"-plan","Rehab Clinical Workspace",result["name"])
+            if index%10==9:self.commit(f"clinical-{index+1}")
+        self.commit("clinical")
+
+    def collaboration(self):
+        from rehab.clinical_v8_api import command
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        for index in range(60):
+            key=f"patient-{index}"
+            if not self.name(key+"-mdt"):
+                result=command("mdt_save",stable(key+"-mdt"),dict(patient=self.name(key),
+                    encounter=self.data["objects"][key]["encounter"],episode=self.name(key+"-episode"),save_as_draft=True,
+                    content=dict(title=f"{MARK}多学科讨论 {index+1:02}",host=reviewer,
+                        starts_at=str(now_datetime()+timedelta(days=1,minutes=index*5)),
+                        ends_at=str(now_datetime()+timedelta(days=1,minutes=index*5+30)),
+                        location="【演示】康复病例教学室",objectives="【演示】核对功能目标、治疗协作及护理计划",
+                        clinical_summary=NOTE,case_pack=[],disagreements="【演示】待各专业本人补充意见",
+                        participants=[dict(user=reviewer,role="Rehab Physician",discipline="康复医学",required=True),
+                                      dict(user=self.name(f"staff-{index%3}"),role="Rehab Therapist",discipline="治疗",required=True)])))
+                self.remember(key+"-mdt","Rehab Clinical Workspace",result["name"])
+            if index%10==9:self.commit(f"collaboration-{index+1}")
+        self.commit("collaboration")
+
+    def paths(self):
+        from rehab.clinical_v8_api import command,preview
+        from rehab.clinical_v8_paths import setting
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        state=setting(COMPANY)
+        if not state.get("path_enabled"):
+            command("path_setting",stable("path-setting"),dict(company=COMPANY,enabled=True,reason=NOTE,
+                **(dict(expected_modified=state["modified"]) if state.get("name") else {})))
+        if not self.name("path-template"):
+            result=command("template_save",stable("path-template"),dict(kind="PathTemplate",company=COMPANY,
+                content=dict(title=MARK+"康复教学路径",starts_on=nowdate(),ends_on=frappe.utils.add_days(nowdate(),60),
+                    clinical_note=NOTE,items=[dict(therapy_type=self.name("therapy-0"),frequency="【演示】每日一次",sessions=14,
+                        starts_on=nowdate(),ends_on=frappe.utils.add_days(nowdate(),14),responsible_role="Rehab Therapist",
+                        team=self.name("team-0"),resource="【演示】核验人员与可用治疗室",purpose=NOTE)],
+                    admission_conditions=[dict(condition="【演示】仅用于虚构病例教学，临床开展仍须实际评估及签章")],
+                    stages=[dict(title="【演示】初始评估与方案",tasks=[dict(title="【演示】医嘱核对",kind="order",required=True,offset_days=0),
+                            dict(title="【演示】初始功能评估",kind="assessment",required=True,offset_days=0)])])))
+            self.remember("path-template","Rehab Clinical Workspace",result["name"])
+            self.commit("path-template-draft")
+        doc=frappe.get_doc("Rehab Clinical Workspace",self.name("path-template"))
+        if doc.status=="Draft":
+            command("template_submit",stable("path-template-submit"),dict(name=doc.name,expected_modified=str(doc.modified),reviewer=reviewer,note=NOTE))
+        doc.reload()
+        if doc.status=="Pending Review":
+            with acting(reviewer):command("template_review",stable("path-template-review"),dict(name=doc.name,expected_modified=str(doc.modified),decision="approve",note=NOTE))
+        for index in range(60):
+            key=f"patient-{index}"
+            if not self.name(key+"-path"):
+                data=dict(patient=self.name(key),encounter=self.data["objects"][key]["encounter"],episode=self.name(key+"-episode"),
+                    template=doc.name,starts_on=nowdate(),physician=reviewer,clinical_opinion=NOTE,
+                    checks=[dict(condition="【演示】仅用于虚构病例教学，临床开展仍须实际评估及签章",confirmed=True,finding=NOTE)],
+                    references=[dict(task_key="1:1",reference=dict(doctype="Rehab Order",name=self.name(key+"-order"))),
+                                dict(task_key="1:2",reference=dict(doctype="Rehab Assessment Task",name=self.name(key+"-assessment-report")))])
+                check=preview("05","admission",data)
+                result=command("path_enroll",stable(key+"-path"),dict(data,token=check["token"]))
+                self.remember(key+"-path","Rehab Clinical Workspace",result["name"])
+            if index%10==9:self.commit(f"paths-{index+1}")
+        self.commit("paths")
+
+    def operations(self):
+        from rehab.operations_v13_api import command
+        from rehab.discipline_api import create_project
+        for index in range(60):
+            key=f"operations-screen-{index}"
+            if not self.name(key):
+                result=command("09/01","screen",stable(key),COMPANY,DEPARTMENT,
+                    dict(title=f"{MARK}运营视图 {index+1:02}",reason=NOTE,seconds=30+index))
+                self.remember(key,"Rehab Operations Workspace",result["name"])
+            key=f"operations-project-{index}"
+            if not self.name(key):
+                result=create_project(dict(title=f"{MARK}学科教学项目 {index+1:02}",company=COMPANY,starts_on=nowdate(),
+                    ends_on=frappe.utils.add_days(nowdate(),30),objective=NOTE,native_project="",
+                    team=[dict(user="Administrator",role="Coordinator",responsibility="【演示】软件教学统筹")]),stable(key))
+                self.remember(key,"Rehab Discipline Project",result["project"]["name"])
+            key=f"operations-report-{index}"
+            if not self.name(key):
+                result=command("09/03","report",stable(key),COMPANY,DEPARTMENT,
+                    dict(category="patient",start=frappe.utils.add_days(nowdate(),-index),end=nowdate(),group="day"))
+                self.remember(key,"Rehab Operations Workspace",result["name"])
+            if index%10==9:self.commit(f"operations-{index+1}")
+        self.commit("operations")
+
+    def documents(self):
+        from rehab.document_v10_api import command
+        for index in range(60):
+            key=f"patient-{index}"
+            for suffix,submit in (("communication-draft",False),("communication-signing",True)):
+                item=key+"-"+suffix
+                if not self.name(item):
+                    result=command("document_save",stable(item),dict(kind="Communication",patient=self.name(key),
+                        encounter=self.data["objects"][key]["encounter"],episode=self.name(key+"-episode"),
+                        content=dict(occurred_at=str(now_datetime()-timedelta(minutes=5)),
+                            participants="【演示】医师、治疗师及虚构患者",communication_target="【演示】患者本人（软件教学）",
+                            body=f"{NOTE} 样例{index+1:02}：讲解评估安排、训练目标、预约与后续事项。",
+                            notice="【演示】本记录不产生真实诊疗指令",risks="【演示】按实际评估核对风险",
+                            response="【演示】虚构病例用于测试沟通记录字段")))
+                    self.remember(item,"Rehab Document Workspace",result["name"])
+                doc=frappe.get_doc("Rehab Document Workspace",self.name(item))
+                if submit and doc.status=="Draft":
+                    command("document_submit",stable(item+"-submit"),dict(name=doc.name,expected_modified=str(doc.modified),
+                        confirmed=True,signers=[dict(user="Administrator",role="Clinician")],patient_required=False))
+            if index%10==9:self.commit(f"documents-{index+1}")
+        self.commit("documents")
+
+    def quality_rules(self):
+        from rehab.document_v10_api import command
+        for index in range(60):
+            key=f"quality-rule-{index}"
+            if not self.name(key):
+                result=command("metric_save",stable(key),dict(company=COMPANY,title=f"{MARK}评估时限规则 {index+1:02}",
+                    rule_code=f"DEMO-MENU-ASSESS-{index+1:03}",rule_type="assessment_timeliness",
+                    numerator="【演示】本次期限内已提交评估数",denominator="【演示】当前科室到期评估任务数",
+                    exclusions="【演示】撤销、无效及非本机构任务",deduplication="【演示】按评估任务编号去重",
+                    responsible="Administrator",time_basis="due_date",threshold_hours=24+index,
+                    department=DEPARTMENT,warning=dict(mode="提示",channel="站内通知",recipient="Administrator",threshold=80,dedupe_hours=24)))
+                self.remember(key,"Rehab Document Workspace",result["name"])
+            if index%10==9:self.commit(f"quality-rules-{index+1}")
+        self.commit("quality_rules")
+
+    def administration(self):
+        from rehab import admin_api,admin_policy
+        company="【演示】V11系统管理演练机构"
+        department="【演示】V11演练科"
+        for index in range(60):
+            self.insert(f"admin-staff-{index}","Healthcare Practitioner",first_name=f"【演示】{NAMES[index%20]}（管理教学{index+1:02}）",
+                        department=department,status="Disabled")
+        samples=[("04","rule",dict(domain="医嘱",configuration=dict(approval_mode="ClinicalAndCA",require_clinical_review=True,
+                      require_verified_signature=True),test_cases=[dict(name="未签章阻断",input=dict(clinical_reviewed=True,signature_valid=False),expected="Block")])),
+                 ("05","connection",dict(system="HIS",provider="【演示】待接入的患者档案数据源",authority="【演示】仅本机构登记，尚未建立外部连接",protocol_version="DEMO-LOCAL-1")),
+                 ("05","interface_mapping",dict(system="HIS",business_type="【演示】患者主索引字段转换",authority="【演示】仅本地字段转换，不代表已连接HIS",
+                      protocol_version="DEMO-LOCAL-1",mapping=[dict(source="patient_code",target="external_id",required=True)],
+                      test_cases=[dict(input=dict(patient_code="DEMO-001"),expected=dict(external_id="DEMO-001"))])),
+                 ("06","security_check",dict(scope=NOTE,responsible="v11-training-ops@rehab-demo.invalid",
+                      reviewer="v11-training-review@rehab-demo.invalid",scheduled_on=nowdate())),
+                 ("07","incident",dict(scope=NOTE,responsible="v11-training-ops@rehab-demo.invalid",
+                      reviewer="v11-training-review@rehab-demo.invalid",severity="低",channel="院内工单",
+                      occurred_at=str(now_datetime()),reason="【演示】页面交互核对工单，无正式故障"))]
+        for menu,kind,fields in samples:
+            for index in range(60):
+                key=f"admin-{menu}-connection-{index}" if kind=="connection" else f"admin-{menu}-{index}"
+                if not self.name(key):
+                    data=dict(fields,title=f"{MARK}{admin_policy.MODULES[menu]} {index+1:02}",company=company,department=department)
+                    result=admin_api.command(menu,kind,"save",stable(key),data=data)
+                    self.remember(key,admin_policy.RECORD,result["name"])
+                if index%20==19:self.commit(f"admin-{menu}-{index+1}")
+        self.commit("administration")
+
+    def directories(self):
+        from rehab import admin_project_api,acupoint_dictionary_api,medical_templates,optimization_profile_api,roster_api
+        if not self.name("medical-category"):
+            result=medical_templates.save_category(dict(company=COMPANY,category_title=MARK+"教学沟通模板",enabled=1))
+            self.remember("medical-category","Rehab Medical Template Category",result["name"])
+        for index in range(60):
+            key=f"order-template-{index}"
+            if not self.name(key):
+                result=admin_project_api.save_item("order",dict(label=f"{MARK}医嘱项目 {index+1:02}",enabled=True,
+                    code=f"DEMO-MENU-ORDER-{index+1:03}",therapy_type=self.name(f"therapy-{index}"),order_term="Long Term",
+                    sessions=14,description=NOTE))
+                self.remember(key,"Rehab Admin Record",result["name"])
+            key=f"medical-template-{index}"
+            if not self.name(key):
+                result=medical_templates.save(dict(company=COMPANY,scope="Department",department=DEPARTMENT,
+                    category=self.name("medical-category"),document_kind="Communication",template_title=f"{MARK}沟通模板 {index+1:02}",
+                    body=NOTE+" {{patient_name}} 本次评估、预约与训练安排沟通，实际情况请由经办人逐项确认。"))
+                self.remember(key,"Rehab Medical Template",result["name"])
+            key=f"dictionary-point-{index}"
+            if not self.name(key):
+                result=acupoint_dictionary_api.save(dict(company=COMPANY,entry_kind="Body",standard_code=f"DEMO-POINT-{index+1:03}",
+                    entry_name=f"{MARK}定位字段样例 {index+1:02}",source_reference=NOTE,source_version="DEMO-1",
+                    location="【演示】原创软件录入字段样例，不是临床穴位定位资料",clinical_effects="【演示】仅检查字典维护、查询及版本流程"))
+                self.remember(key,"Rehab Acupoint",result["name"])
+            key=f"optimizer-rule-{index}"
+            if not self.name(key):
+                result=optimization_profile_api.save(dict(company=COMPANY,department=DEPARTMENT,rule_title=f"{MARK}智能排程规则 {index+1:02}",
+                    configuration=dict(daily_start="08:00",daily_end="18:00",weekdays=list(range(7)),grid=5,mode="Balanced",seconds=5,
+                        staff=[self.name(f"staff-{i}") for i in range(3)],rooms=[self.name(f"room-{index%12}")],equipment=[],
+                        min_duration=5,max_duration=120,assignment_mode="Individual")))
+                self.remember(key,"Rehab Optimization Rule",result["name"])
+            key=f"roster-plan-{index}"
+            if not self.name(key):
+                result=roster_api.save(dict(company=COMPANY,department=DEPARTMENT,plan_title=f"{MARK}排班计划 {index+1:02}",
+                    starts_on=frappe.utils.add_days(nowdate(),1),ends_on=frappe.utils.add_days(nowdate(),30),
+                    slots=[dict(weekday=day,start="08:00",end="16:00",kind="Work",projects=[self.name(f"therapy-{index}")]) for day in range(7)],
+                    people=[dict(therapist=self.name(f"staff-{i}"),evidence=NOTE) for i in range(3)]))
+                self.remember(key,"Rehab Staff Roster Plan",result["name"])
+            if index%10==9:self.commit(f"directories-{index+1}")
+        if "roster-details" not in self.data["stages"]:
+            doc=frappe.get_doc("Rehab Staff Roster Plan",self.name("roster-plan-0"))
+            roster_api.generate(doc.name,str(doc.modified),str(frappe.utils.add_days(nowdate(),1)),str(frappe.utils.add_days(nowdate(),20)),
+                                [self.name(f"staff-{i}") for i in range(3)])
+            self.commit("roster-details")
+        self.commit("directories")
+
+    def specialty_foundation(self):
+        from rehab import care_template_api,care_catalog
+        from rehab.specialty_v14_api import command
+        from rehab.specialty_v14_models import RECORD
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        category=self.insert("tcm-teaching-category","Rehab TCM Category",company=COMPANY,
+            category_name=MARK+"中医记录教学",category_code="DEMO-MENU-TCM",enabled=1,description=NOTE)
+        for index in range(60):
+            key=f"tcm-template-{index}"
+            project=self.insert(f"tcm-project-{index}","Therapy Type",therapy_type=f"{MARK}中医记录教学项目 {index+1:02}",
+                item_code=f"DEMO-MENU-TCM-{index+1:03}",item_name=f"{MARK}中医记录教学项目 {index+1:02}",
+                item_group=frappe.db.get_value("Item Group",{"is_group":0},"name"),description=NOTE,is_billable=0,default_duration=20)
+            if not self.name(key):
+                result=care_template_api.save(dict(company=COMPANY,therapy_type=project,category=category,
+                    template_title=f"{MARK}中医字段表 {index+1:02}",clinical_reference=NOTE,
+                    form_fields=[dict(field_key="teaching_observation",field_label="【演示】治疗观察记录",value_type="Text",is_required=1),
+                                 dict(field_key="teaching_response",field_label="【演示】患者反应",value_type="Text",is_required=1)]))
+                self.remember(key,"Rehab Clinical Template",result["name"])
+            if index%10==9:self.commit(f"tcm-teaching-{index+1}")
+        from rehab.specialty_v14_configuration import CGA_DOMAINS
+        dimensions={}
+        for key,title in CGA_DOMAINS.items():
+            parameter=self.insert("cga-parameter-"+key,"Patient Assessment Parameter",assessment_parameter=MARK+title+"观察项")
+            dimensions[key]=self.insert("cga-template-"+key,"Patient Assessment Template",assessment_name=MARK+title+"原创教学量表",
+                assessment_description=NOTE+" 此为原创录入示例，不是临床标准量表。",scale_min=0,scale_max=5,parameters=[dict(assessment_parameter=parameter)])
+        if not self.name("cga-bundle"):
+            result=command("config_save",stable("cga-bundle"),dict(menu="04",kind="CGABundle",company=COMPANY,title=MARK+"六维教学评估组合",
+                values=dict(version="DEMO-1",dimensions=dimensions,partial_allowed=True,conditions=NOTE,interval_days=7,approval=NOTE)))
+            self.remember("cga-bundle",RECORD,result["name"])
+            self.commit("cga-bundle-draft")
+        bundle=frappe.get_doc(RECORD,self.name("cga-bundle"))
+        if bundle.status=="Draft":
+            with acting("rehab_demo_manager_20261025@example.invalid"):
+                command("config_review",stable("cga-bundle-review"),dict(name=bundle.name,modified=str(bundle.modified),confirmed=True,reason=NOTE))
+        for index in range(50):
+            key=f"patient-{index}"
+            if not self.name(key+"-cga"):
+                assignees={domain:("rehab_demo_nurse_20261025@example.invalid" if domain in ("frailty","fall") else reviewer if domain=="nutrition" else self.name(f"staff-{index%3}")) for domain in dimensions}
+                result=command("cga_assign",stable(key+"-cga"),dict(patient=self.name(key),encounter=self.data["objects"][key]["encounter"],
+                    episode=self.name(key+"-episode"),bundle=bundle.name,due=str(frappe.utils.add_days(nowdate(),2)),confirmed=True,assignees=assignees))
+                self.remember(key+"-cga",RECORD,result["name"])
+            if index%10==9:self.commit(f"cga-teaching-{index+1}")
+        self.commit("specialty_foundation")
+
+    def referrals(self):
+        from rehab.referral_api import submit
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        for index in range(60):
+            key=f"patient-{index}"
+            if not self.name(key+"-referral"):
+                result=submit(self.name(key),self.data["objects"][key]["encounter"],reviewer,DEPARTMENT,
+                    dict(reason=NOTE,clinical_question=f"【演示】病例{index+1:02}功能评估、康复目标与后续安排的站内转介",
+                        contact="【演示】通过站内消息联系，不含真实电话",expected_at=str(now_datetime()+timedelta(days=1))),stable(key+"-referral"))
+                self.remember(key+"-referral","Rehab Referral",result["name"])
+            if index%10==9:self.commit(f"referrals-{index+1}")
+        self.commit("referrals")
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","administration","operations","directories","specialty_foundation","referrals"],required=True)
+    parser.add_argument("--apply",action="store_true")
+    args=parser.parse_args()
+    if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")
+    frappe.init(args.site)
+    frappe.connect()
+    try:
+        frappe.set_user("Administrator")
+        seed=Seed(args.site)
+        if args.section=="operations":
+            with acting("rehab_demo_manager_20261025@example.invalid"):seed.operations()
+        else:getattr(seed,{"masters":"staff"}.get(args.section,args.section))()
+        print("LIVE_MENU_SEED_SECTION_OK",args.site,args.section,str(seed.path),flush=True)
+    finally:frappe.destroy()
+
+
+if __name__=="__main__":main()

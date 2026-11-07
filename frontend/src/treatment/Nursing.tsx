@@ -390,7 +390,7 @@ export function Nursing(ctx: Props) {
               aria-label="护理责任范围"
               placeholder="本人责任"
               style={{ width: 150 }}
-              value={p.filters.scope || 'mine'}
+              value={p.filters.scope || (ctx.options?.capabilities?.manager ? 'visible' : 'mine')}
               onChange={(scope) => p.change({ scope })}
               options={[
                 { value: 'mine', label: '本人责任' },

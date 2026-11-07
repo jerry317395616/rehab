@@ -140,6 +140,7 @@ def queue(filters, page):
     if view == 'workload':
         return workload(filters)
     args = {k: v for k, v in filters.items() if k in ('date','scope','search','company','department','patient','therapy_type','assigned_to','care_setting')}
+    if not args.get('scope') and S.manager():args['scope']='visible'
     args['date'] = filters.get('starts_on') or args.get('date') or nowdate()
     args['end_date'] = filters.get('ends_on') or args['date']
     args['view'] = view
