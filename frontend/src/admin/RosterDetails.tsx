@@ -36,6 +36,8 @@ type Slot = {
   modified: string;
   operator: string;
   projects: string[];
+  available_minutes: number;
+  hr_impacts: { kind: string; start: string; end: string; uncertain: boolean }[];
 };
 type Event = {
   name: string;
@@ -124,6 +126,18 @@ export default function RosterDetails({ today, canGenerate }: { today: string; c
       render: (_, row) => (
         <Tag color={row.enabled ? 'success' : 'default'}>{row.enabled ? '启用' : '停用'}</Tag>
       ),
+    },
+    {
+      title: '可约分钟',
+      dataIndex: 'available_minutes',
+      search: false,
+      width: 100,
+      render: (_, row) =>
+        row.hr_impacts.length ? (
+          <Tag color="warning">{row.available_minutes} · 人事缺勤</Tag>
+        ) : (
+          row.available_minutes
+        ),
     },
     {
       title: '操作',
@@ -323,6 +337,26 @@ export default function RosterDetails({ today, canGenerate }: { today: string; c
               { title: '最近操作人', dataIndex: 'operator' },
             ]}
           />
+          {detail.slot.hr_impacts.length > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              title={`人事缺勤影响班次，剩余可约 ${detail.slot.available_minutes} 分钟`}
+              description={detail.slot.hr_impacts
+                .map(
+                  (item) =>
+                    `${item.kind} ${time(item.start)} 至 ${time(item.end)}${item.uncertain ? '（具体时段待核对）' : ''}`,
+                )
+                .join('、')}
+              action={
+                <Button
+                  href={`/rehab/04/01?${new URLSearchParams({ date: detail.slot.work_date, company: detail.slot.company, view: 'hr', scope: 'visible' })}`}
+                >
+                  查看待改派
+                </Button>
+              }
+            />
+          )}
           <ProTable<Event>
             headerTitle="变更记录"
             rowKey="name"

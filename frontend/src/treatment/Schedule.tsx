@@ -11,6 +11,7 @@ import {
   Select,
   Space,
   Tabs,
+  Tag,
   Timeline,
   Typography,
 } from 'antd';
@@ -39,6 +40,7 @@ const views = [
   ['resource', '场地设备'],
   ['outpatient', '门诊当日'],
   ['events', '出院与停嘱事件'],
+  ['hr', '缺勤待改派'],
   ['dispatch', '待分派'],
 ];
 const options = (rows: any, key = 'name', label = 'full_name') =>
@@ -52,7 +54,9 @@ export function Schedule(ctx: Context) {
   const query = new URLSearchParams(location.search);
   const selected = query.get('record') || '';
   const [date, setDate] = useState(query.get('date') || ctx.options?.date || dayjs().format('YYYY-MM-DD'));
-  const [view, setView] = useState(query.get('view') === 'dispatch' ? 'dispatch' : 'therapist');
+  const initialView = views.find(([key]) => key === query.get('view'))?.[0];
+  const institutionScope = query.get('scope') === 'visible';
+  const [view, setView] = useState(initialView || 'therapist');
   const [dispatchOrder, setDispatchOrder] = useState<Row>();
   const [resourceKind, setResourceKind] = useState('room');
   const [scope, setScope] = useState('visible');
@@ -99,10 +103,10 @@ export function Schedule(ctx: Context) {
     if (preferenceLoaded.current || !list.data) return;
     preferenceLoaded.current = true;
     if (list.data.preferences?.content) {
-      setView(list.data.preferences.content.view);
-      setScope(list.data.preferences.content.scope);
+      if (!initialView) setView(list.data.preferences.content.view);
+      if (!institutionScope) setScope(list.data.preferences.content.scope);
     }
-  }, [list.data]);
+  }, [list.data, initialView, institutionScope]);
   const detail = useRemote(
     () => (selected ? T('detail', { menu: '01', name: selected }) : Promise.resolve(undefined)),
     [selected],
@@ -251,7 +255,15 @@ export function Schedule(ctx: Context) {
       render: (_: any, r: Row) => `${r.starts_at || '待安排'} — ${r.ends_at?.slice(11, 16) || ''}`,
     },
     { title: '责任人', dataIndex: 'assigned_to_name' },
-    { title: '状态', render: (_: any, r: Row) => <StateTag value={r.status} /> },
+    {
+      title: '状态',
+      render: (_: any, r: Row) => (
+        <Space wrap>
+          <StateTag value={r.status} />
+          {r.hr_replan && <Tag color="warning">人员缺勤待改派</Tag>}
+        </Space>
+      ),
+    },
     {
       title: '操作',
       render: (_: any, r: Row) => (
@@ -424,7 +436,7 @@ export function Schedule(ctx: Context) {
             size="small"
             extra={<Button onClick={() => list.reload()}>刷新</Button>}
           >
-            {['outpatient', 'events'].includes(view) ? (
+            {['outpatient', 'events', 'hr'].includes(view) ? (
               <CompactTable
                 rows={rows}
                 columns={rowColumns}
@@ -511,6 +523,7 @@ export function Schedule(ctx: Context) {
                                   {r.starts_at.slice(11, 16)}–{r.ends_at.slice(11, 16)} · {r.room_label || ''}
                                 </small>
                                 <StateTag value={r.status} />
+                                {r.hr_replan && <Tag color="warning">人员缺勤待改派</Tag>}
                               </button>
                             ))}
                         </fieldset>
