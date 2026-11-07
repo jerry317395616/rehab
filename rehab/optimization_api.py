@@ -7,6 +7,7 @@ from rehab.assessment_api import _visible_link
 from rehab.assessment_rules import digest,integer,validate_note
 from rehab.care_catalog import require_access,rule,check_version
 from rehab.optimization_rules import requests as normalize_requests,policy as normalize_policy,decode
+from rehab import optimization_profile_rules
 from rehab.optimization_input import InputBuilder,risk_digest
 from rehab.optimization_models import optimization_operation,run_digest
 from rehab.optimization_permissions import RUN,permission
@@ -72,8 +73,10 @@ def public(doc):
         value['equipment_label']=frappe.db.get_value('Rehab Resource',row['equipment'],'resource_name') if row.get('equipment') else None
         assignments.append(value)
     solver=data.get('solver',{})
+    snapshot=json.loads(doc.input_snapshot).get('rule') if doc.get('optimization_rule') else None
+    profile={key:snapshot[key] for key in ('name','rule_title','revision')} if snapshot else None
     return {'run':{key:doc.get(key) for key in ('name','company','operator','status','plan_kind','starts_on','ends_on','created_at','modified','applied_by','applied_at','close_reason')},
-        'policy':policy,'assignments':assignments,'diagnostics':data.get('diagnostics',[]),'solver':solver,
+        'policy':policy,'rule':profile,'assignments':assignments,'diagnostics':data.get('diagnostics',[]),'solver':solver,
         'current_plan_optimal':doc.plan_kind=='Optimized' and bool(solver.get('optimal')),
         'tasks':json.loads(doc.task_names or '[]'),'history':public_history(data.get('manual_history',[])),
         'can_edit':_planner() and doc.status=='Ready' and (is_manager() or doc.operator==frappe.session.user),
@@ -116,13 +119,15 @@ def decode_assignments(result,payload,mapping):
     return answer
 
 
-def validate_plan(assignments,requests,policy,orders,lock=False):
+def validate_plan(assignments,requests,policy,orders,lock=False,profile=None):
     by_order={};previous=[];unit_proposals={};selected=set();required={name for r in requests for name in r.get('native_appointments',[])}
     for row in assignments:
         if row['rehab_order'] not in orders:frappe.throw('方案包含原申请之外的医嘱。')
         order=orders[row['rehab_order']]
         if row['patient']!=order.patient:frappe.throw('方案患者与医嘱不一致。')
         source=next(r for r in requests if r['rehab_order']==order.name)
+        if profile:
+            rule(optimization_profile_rules.assert_assignment,row,profile['configuration'])
         appointment=row.get('native_appointment')
         if appointment:
             if appointment not in source.get('native_appointments',[]) or appointment in selected:frappe.throw('方案包含重复或未由本医嘱明确选择的原生预约。')
@@ -170,23 +175,34 @@ def validate_plan(assignments,requests,policy,orders,lock=False):
 
 @frappe.whitelist(methods=['POST'])
 @controlled_write
-def preview(requests,policy,request_id):
+def preview(requests,policy,request_id,rule_name=None,rule_version=None):
     planner();rows=rule(normalize_requests,requests);p=rule(normalize_policy,policy,getdate(now_datetime()))
     if not isinstance(request_id,str) or not re.fullmatch('[A-Za-z0-9_-]{8,128}',request_id):frappe.throw('排程请求编号无效。')
-    key=digest({'actor':frappe.session.user,'request_id':request_id});fingerprint=digest({'requests':rows,'policy':p})
+    key=digest({'actor':frappe.session.user,'request_id':request_id});basis={'requests':rows,'policy':p}
+    if rule_name or rule_version:
+        from rehab.optimization_rules import identifier
+        basis.update(rule_name=rule(identifier,rule_name,'排程规则'),rule_version=rule(identifier,rule_version,'排程规则版本'))
+    fingerprint=digest(basis)
     old=frappe.db.get_value(RUN,{'request_key':key},'name')
     if old:
         doc=read_run(old)
         if doc.request_payload_digest!=fingerprint:frappe.throw('请求编号已用于其他内容，请重新计算。')
         return {**public(doc),'reused':True}
-    builder=InputBuilder(rows,p);payload,mapping=builder.build();result=run_solver(payload)
+    profile=None
+    if rule_name:
+        from rehab.optimization_profile_api import resolve
+        profile=resolve(rule_name,rule_version,rows)
+        rows,p=rule(optimization_profile_rules.narrow,rows,p,profile['configuration'])
+    builder=InputBuilder(rows,p,profile['configuration'] if profile else None)
+    payload,mapping=builder.build();result=run_solver(payload)
     assignments=decode_assignments(result,payload,mapping)
-    if assignments:validate_plan(assignments,rows,p,builder.orders)
+    if assignments:validate_plan(assignments,rows,p,builder.orders,profile=profile)
     snapshot={'schema':'rehab-planning-input-v1','requests':rows,'model':payload,'mapping':mapping}
+    if profile:snapshot['rule']=profile
     output={'solver':result,'assignments':assignments,'original_assignments':copy.deepcopy(assignments),'diagnostics':mapping['diagnostics'],'manual_history':[]}
     status='Ready' if assignments else ('Infeasible' if result['status']=='INFEASIBLE' else 'Unsolved')
     doc=frappe.get_doc(dict(doctype=RUN,company=builder.company,operator=frappe.session.user,status=status,plan_kind='Optimized',requests=builder.versions,
-        starts_on=p['starts_on'],ends_on=p['ends_on'],policy_json=json.dumps(p,ensure_ascii=False,sort_keys=True),request_payload_digest=fingerprint,request_key=key,
+        starts_on=p['starts_on'],ends_on=p['ends_on'],optimization_rule=rule_name,policy_json=json.dumps(p,ensure_ascii=False,sort_keys=True),request_payload_digest=fingerprint,request_key=key,
         input_snapshot=json.dumps(snapshot,ensure_ascii=False,sort_keys=True),result_json=json.dumps(output,ensure_ascii=False,sort_keys=True),created_at=now_datetime(),task_names='[]'))
     try:save(doc,'preview')
     except frappe.DuplicateEntryError:
@@ -241,7 +257,7 @@ def adjust_run(name,expected_modified,changes,reason):
         if key not in values or key in seen:frappe.throw('调整任务无效或重复。')
         seen.add(key);old=copy.deepcopy(values[key]);values[key].update({k:v for k,v in change.items() if k!='job'})
         history.append({'job':key,'before':old,'after':copy.deepcopy(values[key])})
-    snapshot=json.loads(doc.input_snapshot);validate_plan(list(values.values()),snapshot['requests'],json.loads(doc.policy_json),orders)
+    snapshot=json.loads(doc.input_snapshot);validate_plan(list(values.values()),snapshot['requests'],json.loads(doc.policy_json),orders,profile=snapshot.get('rule'))
     output['assignments']=list(values.values());output['manual_history'].append({'actor':frappe.session.user,'at':str(now_datetime()),'reason':reason,'changes':history})
     doc.plan_kind='Manual adjusted';doc.close_reason=reason;doc.result_json=json.dumps(output,ensure_ascii=False,sort_keys=True);save(doc,'adjust')
     return public(doc)
@@ -283,7 +299,7 @@ def _prepare_apply(name,expected_modified,risk_acknowledged=0,accept_feasible=0)
         frappe.db.sql('select name from tabUser where name=%s for update',(user,))
     for resource in sorted({r[key] for r in assignments for key in ('room','equipment') if r.get(key)}):
         frappe.db.sql('select name from `tabRehab Resource` where name=%s for update',(resource,))
-    validate_plan(assignments,snapshot['requests'],json.loads(doc.policy_json),orders,True)
+    validate_plan(assignments,snapshot['requests'],json.loads(doc.policy_json),orders,True,profile=snapshot.get('rule'))
     return doc,assignments
 
 

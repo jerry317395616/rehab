@@ -82,8 +82,9 @@ def merged_domains(values,grid):
 
 
 class InputBuilder:
-    def __init__(self,requests,policy):
+    def __init__(self,requests,policy,configuration=None):
         self.requests=requests;self.policy=policy;self.anchor=get_datetime(policy['starts_on'])
+        self.configuration=configuration or {}
         self.end=get_datetime(policy['ends_on'])+timedelta(days=1);self.now=now_datetime();self.clock=time.monotonic()
         self.orders={r['rehab_order']:_order(r['rehab_order'],planning=True) for r in requests}
         from rehab.team_dispatch import assert_no_pending
@@ -117,8 +118,10 @@ class InputBuilder:
         }
         self.device_types = resource_categories(self.resources.values())
         self.areas={r.name:r for r in listed('Rehab Treatment Area',{'company':self.company,'department':['in',list(departments)]},['name','area_name','enabled','company','department'])}
-        self.shifts=listed('Rehab Staff Shift',{'company':self.company,'department':['in',list(departments)],'enabled':1,
-            'starts_at':['<',self.end],'ends_at':['>',self.anchor]},['name','therapist','company','department','therapy_type','starts_at','ends_at','credential_reference','verified_by'],10000)
+        shift_filters={'company':self.company,'department':['in',list(departments)],'enabled':1,
+                       'starts_at':['<',self.end],'ends_at':['>',self.anchor]}
+        if self.configuration.get('staff'):shift_filters['therapist']=['in',self.configuration['staff']]
+        self.shifts=listed('Rehab Staff Shift',shift_filters,['name','therapist','company','department','therapy_type','starts_at','ends_at','credential_reference','verified_by'],10000)
         from rehab.roster_absence import effective_shifts
         self.shifts=effective_shifts(self.shifts,self.anchor,self.end)
         users={r.therapist for r in self.shifts};self.users={r.name:r for r in fetch('User','name,enabled,user_type,full_name','name',users)}
@@ -187,11 +190,14 @@ class InputBuilder:
     def resource_pool(self,row,order):
         rooms=[];equipment=[]
         allowed = self.project_device_types[order.therapy_type]
+        room_scope=self.configuration.get('rooms')
+        device_scope=self.configuration.get('equipment')
         for value in self.resources.values():
             if value.department!=order.clinical_department:continue
             if value.area and (value.area not in self.areas or not self.areas[value.area].enabled) and (value.resource_type=='Room' or not value.portable):continue
-            if value.resource_type=='Room' and (not row['rooms'] or value.name in row['rooms']):rooms.append(value)
+            if value.resource_type=='Room' and (not row['rooms'] or value.name in row['rooms']) and (not room_scope or value.name in room_scope):rooms.append(value)
             if (value.resource_type=='Equipment' and (not row['equipment'] or value.name in row['equipment'])
+                    and (not device_scope or value.name in device_scope)
                     and (not allowed or self.device_types.get(value.name) in allowed)):
                 equipment.append(value)
         for key,kind in (('rooms','Room'),('equipment','Equipment')):

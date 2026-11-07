@@ -17,6 +17,7 @@
   "requests",
   "starts_on",
   "ends_on",
+  "optimization_rule",
   "policy_json",
   "request_payload_digest",
   "request_key",
@@ -30,6 +31,14 @@
   "close_reason"
  ],
  "fields": [
+  {
+   "fieldname": "optimization_rule",
+   "label": "智能排程规则",
+   "fieldtype": "Link",
+   "options": "Rehab Optimization Rule",
+   "search_index": 1,
+   "read_only": 1
+  },
   {
    "fieldname": "company",
    "label": "所属机构",

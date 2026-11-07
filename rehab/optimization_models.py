@@ -22,6 +22,7 @@ def request_values(doc):
 
 def run_digest(doc):
     keys=('company','operator','status','plan_kind','starts_on','ends_on','policy_json','request_payload_digest','input_snapshot','result_json','task_names','close_reason')
+    if doc.get('optimization_rule'):keys+=('optimization_rule',)
     return digest({'fields':{key:str(doc.get(key) or '') for key in keys},'orders':request_values(doc)})
 
 

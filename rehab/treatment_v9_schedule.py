@@ -267,8 +267,8 @@ def command(action, data, request):
         if len(companies) != 1:
             frappe.throw('同一候选批次只能包含同机构医嘱。')
         # Whole-plan solver retains all hard native constraints and makes no reservations.
-        result = generate(requests, data.get('policy'), request)
-        value = dict(native_refs=native_refs, optimizer=result, requests=requests, policy=data.get('policy'),
+        result = generate(requests, data.get('policy'), request, data.get('rule_name'), data.get('rule_version'))
+        value = dict(native_refs=native_refs, optimizer=result, requests=requests, policy=result['policy'],
                      rows=result.get('assignments', []), reservation_created=False)
         doc = S.create('ScheduleBatch', '智能排程候选', S.plain(value), next(iter(companies)), status='Ready' if result.get('assignments') else 'Failed')
         return dict(S.public(doc), **result, name=doc.name, reservation_created=False), S.refs_for(doc), {}
