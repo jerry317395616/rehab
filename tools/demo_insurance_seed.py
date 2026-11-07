@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import time
 from types import SimpleNamespace
 from uuid import NAMESPACE_URL,uuid5
 
@@ -340,13 +341,49 @@ class Seed:
         print(json.dumps(dict(passed=True,phase='exercises',editable_codes=60,editable_rules=60,difference_trials=60,private_trial_pdfs=60,
             independently_reviewed_dispositions=60,pending_retirement_requests=60,current_source_rechecks=60,clinical_or_financial_release=False)),flush=True)
 
+    def reviews(self):
+        """Actual private, source-bound review annotations; no risk downgrade."""
+        from werkzeug.datastructures import FileStorage
+        from rehab import billing_v11_files as files,billing_v11_store as S
+        for index in range(60):
+            record=self.name(f'check-current-{index}');assert record
+            with acting(self.state['users']['reviewer']):
+                label=f'exception-evidence-{index}'
+                if not self.name(label):
+                    path=self.folder/'evidence'/f'{DATASET}-{index+1:03}.pdf'
+                    assert path.is_file() and not path.is_symlink()
+                    previous=getattr(frappe.local,'request',None)
+                    try:
+                        frappe.local.request=SimpleNamespace(files={'file':FileStorage(stream=BytesIO(path.read_bytes()),filename=f'【演示】异常复核软件证据_{index+1:03}.pdf')},path='/api/method/rehab.billing_v11_files.upload')
+                        result=files.upload(record,str(frappe.db.get_value('Rehab Insurance Check',record,'checked_at')),key(label))
+                    finally:frappe.local.request=previous
+                    self.remember(label,'File',result['file'])
+                label=f'exception-review-{index}'
+                if not self.name(label):
+                    result=self.command('insurance.exception.review',dict(check=record,conclusion='MaintainBlock',reason=NOTE+' 保留原封存风险，继续核对原始业务；本意见不解除任何阻断。',file=self.name(f'exception-evidence-{index}')),label)
+                    assert result['content']['billing_authorized'] is False
+                    self.remember(label,S.RECORD,result['name'])
+            if index%10==9:print(json.dumps(dict(stage='source_bound_exception_reviews',completed=index+1)),flush=True)
+        print(json.dumps(dict(passed=True,phase='reviews',private_source_bound_review_files=60,actual_review_annotations=60,original_risks_preserved=True)),flush=True)
+
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['rehab.myyr.top','test_rehab_adminv11_20261106']);parser.add_argument('--apply',action='store_true');parser.add_argument('--phase',choices=['baseline','exercises'],default='baseline');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['rehab.myyr.top','test_rehab_adminv11_20261106']);parser.add_argument('--apply',action='store_true');parser.add_argument('--phase',choices=['baseline','exercises','reviews'],default='baseline');args=parser.parse_args()
     if (args.site=='rehab.myyr.top')!=args.apply:raise RuntimeError('正式站须明确使用 --apply')
     frappe.init(args.site);frappe.connect()
     try:
-        frappe.set_user('Administrator');seed=Seed()
-        if args.phase=='baseline':seed.provision();seed.foundations();seed.business()
-        else:seed.exercises()
+        from rehab.billing_v11_api import BillingRetryError
+        for attempt in range(5):
+            try:
+                frappe.set_user('Administrator');seed=Seed()
+                if args.phase=='baseline':seed.provision();seed.foundations();seed.business()
+                elif args.phase=='exercises':seed.exercises()
+                else:seed.reviews()
+                break
+            except Exception as error:
+                retryable=isinstance(error,(frappe.QueryDeadlockError,frappe.QueryTimeoutError,BillingRetryError)) or str(error)=='当前记录正被其他操作处理，本次操作已回滚，请刷新后重试。'
+                if not retryable or attempt==4:raise
+                frappe.db.rollback();frappe.clear_messages()
+                print(json.dumps(dict(stage='resume_after_transaction_conflict',attempt=attempt+1,phase=args.phase)),flush=True)
+                time.sleep(1)
     finally:frappe.db.rollback();frappe.destroy()
