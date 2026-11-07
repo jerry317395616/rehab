@@ -417,14 +417,14 @@ function Assignments() {
           title={edit.batch ? '批量创建并发送' : edit.record ? '编辑宣教草稿' : '新建患者宣教'}
           form={form}
           open
-          modalProps={{ destroyOnHidden: true, maskClosable: false,closable:!busy,keyboard:!busy }}
+          modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !busy, keyboard: !busy }}
           onOpenChange={(value) => {
             if (!value && !busy) setEdit(undefined);
           }}
           submitter={{
             searchConfig: { submitText: edit.batch ? '确认批量发送' : '保存宣教草稿' },
             submitButtonProps: { loading: busy },
-            resetButtonProps:{disabled:busy},
+            resetButtonProps: { disabled: busy },
           }}
           onFinish={async (values) =>
             run(async () => {
@@ -590,12 +590,12 @@ function Assignments() {
           title={operation === 'send' ? '发送到患者服务' : operation === 'delete' ? '删除草稿' : '撤回发送'}
           form={opForm}
           open
-          modalProps={{ destroyOnHidden: true, maskClosable: false,closable:!busy,keyboard:!busy }}
+          modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !busy, keyboard: !busy }}
           onOpenChange={(value) => {
             if (!value && !busy) setOperation(undefined);
           }}
           submitter={{
-            resetButtonProps:{disabled:busy},
+            resetButtonProps: { disabled: busy },
             submitButtonProps: { loading: busy, disabled: operation === 'send' && !detail?.can_send },
           }}
           onFinish={async (values) =>
