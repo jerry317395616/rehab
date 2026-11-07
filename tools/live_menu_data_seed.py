@@ -606,7 +606,7 @@ class Seed:
         template=self.insert("personal-template","Patient Assessment Template",assessment_name=MARK+"个人评估操作教学表",
             assessment_description=NOTE+" 原创软件操作示例，不是临床标准量表。",scale_min=0,scale_max=5,
             parameters=[dict(assessment_parameter=parameter)])
-        for index in range(50):
+        for index in range(60):
             key=f"patient-{index}"
             encounter=self.data["objects"][key]["encounter"]
             if not self.name(key+"-personal-task"):

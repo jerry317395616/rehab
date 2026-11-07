@@ -161,8 +161,8 @@ def _queue(filters,page,page_size=20):
                 if filters.get(key):criteria[key]=filters[key]
             if dt=='Rehab Clinical Workspace':criteria['kind']=['in',['Summary','ReportChange']]
             if filters.get('starts_on') or filters.get('date'):criteria['modified']=['between',[(filters.get('starts_on') or filters['date'])+' 00:00:00',(filters.get('ends_on') or filters.get('date') or nowdate())+' 23:59:59.999999']]
-            names=frappe.get_all(dt,filters=criteria,pluck='name',order_by='modified desc',limit_page_length=501)
-            if len(names)>500:frappe.throw('原始文书超过500份，请按患者或日期缩小范围。')
+            names=frappe.get_all(dt,filters=criteria,pluck='name',order_by='modified desc',limit_page_length=2001)
+            if len(names)>2000:frappe.throw('原始文书超过2000份，请按患者或日期缩小范围。')
             for name in names:
                 item=quiet(lambda:read_source(dt,name))
                 if item:sources.append(item)
