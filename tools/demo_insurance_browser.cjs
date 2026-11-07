@@ -160,11 +160,12 @@ const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','
       report.checks.push('Native Upload confirms private PDF, controlled download and guest denial');await shot('evidence');
       await modal().getByRole('button',{name:/取\s*消/}).click();
       await page.locator('.ant-modal-confirm-title').getByText('放弃尚未提交的医保办理内容？',{exact:true}).waitFor();
-      await modal().getByRole('button',{name:/确\s*定/}).click();await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
+      const recovered=await action(modal().getByRole('button',{name:/确\s*定/}),'detail');await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
       await drawer().getByRole('button',{name:'登记复核意见',exact:true}).click();
       await choose(modal(),'本次复核处置','保留原阻断或风险');
       await modal().getByRole('textbox',{name:/本次办理依据/}).fill('【演示】继续使用原业务已保存的私有证据，保留风险及阻断。');
-      await choose(modal(),'本业务私有证据','insurance-qa-source-evidence.pdf');
+      const originalFile=recovered.attachments.find(row=>row.file===file.file);assert.ok(originalFile);
+      await choose(modal(),'本业务私有证据',`${originalFile.file_name} · ${originalFile.author_name} · ${String(originalFile.creation).slice(0,19)}`);
       report.checks.push('Dirty cancel confirms unsent notes and restores the original private attachment on reopen');
       const review=await action(confirm());report.created.push(review.name);assert.equal(review.kind,'ExceptionReview');assert.equal(review.content.billing_authorized,false);
       report.checks.push('Real manual review preserves original risk and never authorizes billing');

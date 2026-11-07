@@ -1011,7 +1011,7 @@ export default function Insurance({ company, refresh }: { company: string; refre
                     options={[
                       ...(detail.attachments || []).map((row: Row) => ({
                         value: row.file,
-                        label: row.file_name,
+                        label: `${row.file_name} · ${row.author_name} · ${String(row.creation).slice(0, 19)}`,
                       })),
                       ...(file && !(detail.attachments || []).some((row: Row) => row.file === file)
                         ? [{ value: file, label: '本次已确认的上传证据' }]
