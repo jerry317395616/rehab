@@ -70,7 +70,9 @@ export function Equipment({
   const main = ctx.section === '10/01' ? 'ledger' : ctx.section === '10/02' ? 'maintenance' : 'connection';
   const [view, setView] = useState(titles[initialView] ? initialView : main);
   const [device, setDevice] = useState(initialDevice);
-  const [selected, select] = useState<Row | undefined>(initialRecord ? {name:initialRecord,kind:'WorkOrder'} : undefined);
+  const [selected, select] = useState<Row | undefined>(
+    initialRecord ? { name: initialRecord, kind: 'WorkOrder' } : undefined,
+  );
   const [receipt, setReceipt] = useState<Row>();
   const [sheet, setSheet] = useState<Sheet>();
   const [page, setPage] = useState(1);

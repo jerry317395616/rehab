@@ -34,7 +34,7 @@ export async function loadCompleteQueue(args: Row): Promise<Row> {
     if (typeof first.total === 'number' && typeof value.total === 'number' && first.total !== value.total)
       throw new Error('业务列表已变化，请刷新后重新查询。');
     rows.push(...(value.rows || []));
-    if (new Set(rows.map(row => row.name)).size !== rows.length)
+    if (new Set(rows.map((row) => row.name)).size !== rows.length)
       throw new Error('业务列表顺序已变化，请刷新后重新查询。');
     if (!value.has_more) return { ...first, rows, total: rows.length, page: 1, has_more: false };
   }

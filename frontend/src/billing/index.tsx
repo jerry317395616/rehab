@@ -20,7 +20,7 @@ export function BillingModule({
 }) {
   const location = useLocation();
   const query = new URLSearchParams(location.search);
-  const businessContext = ['record', 'therapy_type', 'state'].some(key => !!query.get(key));
+  const businessContext = ['record', 'therapy_type', 'state'].some((key) => !!query.get(key));
   const options = useRemote(() => C('options'), []);
   const [company, setCompany] = useState('');
   const [refresh, setRefresh] = useState(0);
