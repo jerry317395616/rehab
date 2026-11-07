@@ -600,11 +600,105 @@ class Seed:
             if index%10==9:self.commit(f"equipment-{index+1}")
         self.commit("equipment")
 
+    def workbench(self):
+        from rehab import assessment_api,workbench_v15_api,patient_episode_api
+        parameter=self.insert("personal-parameter","Patient Assessment Parameter",assessment_parameter=MARK+"个人待办教学项")
+        template=self.insert("personal-template","Patient Assessment Template",assessment_name=MARK+"个人评估操作教学表",
+            assessment_description=NOTE+" 原创软件操作示例，不是临床标准量表。",scale_min=0,scale_max=5,
+            parameters=[dict(assessment_parameter=parameter)])
+        for index in range(50):
+            key=f"patient-{index}"
+            encounter=self.data["objects"][key]["encounter"]
+            if not self.name(key+"-personal-task"):
+                result=assessment_api.assign_assessments(self.name(key),COMPANY,"Outpatient" if encounter.startswith("pe:") else "Inpatient",
+                    DEPARTMENT,"Interim",nowdate(),[dict(template=template,assignee="Administrator",role="Rehab Physician")],remarks=NOTE,
+                    request_id=stable(key+"-personal-task"),inpatient_record=encounter[3:] if encounter.startswith("ip:") else None,
+                    patient_encounter=encounter[3:] if encounter.startswith("pe:") else None)
+                self.remember(key+"-personal-task","Rehab Assessment Task",result["tasks"][0]["name"])
+            name=self.name(key+"-personal-task")
+            patient_episode_api.add_source(self.name(key+"-episode"),"assessments",name,stable(key+"-link-personal"),NOTE,True)
+            if not self.name(key+"-personal-message"):
+                doc=frappe.get_doc("Rehab Assessment Task",name)
+                result=workbench_v15_api.command("nudge",stable(key+"-personal-message"),dict(kind="assessment",name=name,
+                    version=str(doc.modified),confirmed=True))
+                self.remember(key+"-personal-message","Rehab Workbench Entry",result["name"])
+            if index%10==9:self.commit(f"workbench-{index+1}")
+        self.commit("workbench")
+
+    def goals(self):
+        from rehab.clinical_v8_api import command
+        for index in range(60):
+            key=f"patient-{index}"
+            if not self.name(key+"-goal"):
+                result=command("goal_save",stable(key+"-goal"),dict(patient=self.name(key),encounter=self.data["objects"][key]["encounter"],
+                    episode=self.name(key+"-episode"),content=dict(title=f"{MARK}功能目标 {index+1:02}",goal_type="Short Term",
+                        description=NOTE,baseline=self.name(key+"-assessment-report"),method="【演示】比较原创教学量表与观察记录",
+                        due_on=str(frappe.utils.add_days(nowdate(),7)),responsible=self.name(f"staff-{index%3}"),
+                        baseline_observation=f"【演示】虚构评分 {2+index%3}/5，供软件操作教学",
+                        target=f"【演示】教学目标评分 {min(5,3+index%3)}/5，用于目标登记及评估反馈测试")))
+                self.remember(key+"-goal","Rehab Clinical Workspace",result["name"])
+            if "goal-linked-"+str(index) not in self.data["stages"]:
+                doc=frappe.get_doc("Rehab Clinical Workspace",self.name(key+"-plan"))
+                content=json.loads(doc.content_json)
+                if self.name(key+"-goal") not in content["goals"]:
+                    content["goals"].append(self.name(key+"-goal"))
+                    command("plan_save",stable(key+"-link-goal"),dict(name=doc.name,expected_modified=str(doc.modified),content=content))
+                self.data["stages"].append("goal-linked-"+str(index))
+            if index%10==9:self.commit(f"goals-{index+1}")
+        self.commit("goals")
+
+    def screening(self):
+        from rehab import screening_api
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        admissions=frappe.get_list("Inpatient Record",user=reviewer,
+            filters=dict(company=COMPANY,status=["in",["Admitted","Discharge Scheduled"]]),
+            fields=["name","patient"],order_by="name",limit_page_length=100)
+        candidates=[row for row in admissions if frappe.db.get_value("Patient",row.patient,"first_name").startswith("【演示】")]
+        diagnoses=sorted({row.diagnosis for admission in candidates for row in frappe.get_doc("Inpatient Record",admission.name).diagnosis
+                          if str(row.diagnosis).startswith("【演示】")})
+        assert diagnoses,"须先具备明确标记的虚构诊断字典"
+        assert len(diagnoses)<=30
+        for index in range(60):
+            key=f"patient-{index}"
+            encounter=self.data["objects"][key]["encounter"]
+            if not encounter.startswith("ip:"):continue
+            doc=frappe.get_doc("Inpatient Record",encounter[3:])
+            assert doc.company==COMPANY and doc.patient==self.name(key)
+            assert frappe.db.get_value("Patient",doc.patient,"first_name").startswith("【演示】")
+            if not doc.diagnosis:
+                doc.append("diagnosis",dict(diagnosis=diagnoses[index%len(diagnoses)]))
+                doc.save(ignore_permissions=True)
+        self.commit("screening-synthetic-source-diagnoses")
+        if not self.name("screening-rule"):
+            content=dict(schema="rehab-screening-v1",title=MARK+"康复接诊复核教学规则",diagnoses=diagnoses,diagnosis_mode="Any",
+                age_min=None,age_max=None,admission_hours_max=None,vitals=[],vital_max_age_hours=None,risk="Review",region="Other",
+                disease_group="【演示】虚构病例接诊复核",suggestion="【演示】仅产生待专业复核线索，须由经办医护核对本次来源。",
+                reference=NOTE,review_due_on=str(frappe.utils.add_days(nowdate(),90)),recipient=reviewer,automatic=False)
+            result=screening_api.create_rule(COMPANY,content,stable("screening-rule"))
+            self.remember("screening-rule","Rehab Screening Rule",result["rule"]["name"])
+            self.commit("screening-rule-draft")
+        rule=frappe.get_doc("Rehab Screening Rule",self.name("screening-rule"))
+        if rule.status=="Draft":
+            screening_api.change_rule(rule.name,str(rule.modified),"submit",NOTE,assigned_reviewer=reviewer)
+            self.commit("screening-rule-submitted")
+        rule.reload()
+        if rule.status=="In Review":
+            with acting(reviewer):screening_api.change_rule(rule.name,str(rule.modified),"publish",NOTE,confirmed=True)
+            self.commit("screening-rule-published")
+        assert len(candidates)>=50,"至少需要50次明确标记的虚构在院就诊"
+        for index,row in enumerate(candidates[:50]):
+            key="screening-case-"+row.name
+            if not self.name(key):
+                result=screening_api.screen_admission(row.name,rule.name)
+                self.remember(key,"Rehab Screening Case",result["case"]["name"])
+            if index%10==9:self.commit(f"screening-{index+1}")
+        self.commit("screening")
+
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

@@ -14,7 +14,7 @@ import {
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Row } from '../services/types';
 import {
   Assignments,
@@ -58,13 +58,9 @@ export function Screening() {
   const [payload, setPayload] = useState<Row>();
   const [receipt, setReceipt] = useState<Row>();
   const options = useRemote(() => call('options'), []);
-  useEffect(() => {
-    if (!company && options.data?.companies.length) setCompany(options.data.companies[0].name);
-  }, [options.data, company]);
   const result = useRemote(
     () =>
-      company
-        ? call('screening_queue', {
+      call('screening_queue', {
             company,
             department,
             kind,
@@ -73,8 +69,7 @@ export function Screening() {
             [dimension]: axis,
             starts_on: dates[0] || '',
             ends_on: dates[1] || '',
-          })
-        : Promise.resolve(undefined),
+          }),
     [company, department, kind, page, dates, dimension, axis],
   );
   const reports = useRemote(
@@ -194,6 +189,7 @@ export function Screening() {
         </>
       ),
     },
+    { title: '机构', dataIndex: 'company' },
     { title: '来源科室', dataIndex: 'department' },
     { title: '就诊号', render: (_: any, r: Row) => r.encounter_key?.slice(3) },
     { title: '风险维度', render: (_: any, r: Row) => text(r.risk) },
@@ -218,11 +214,12 @@ export function Screening() {
       <div className="patient-searchbar">
         <Select
           aria-label="筛查机构"
-          placeholder="选择院区 / 机构"
+          placeholder="全部授权机构"
+          allowClear
           value={company || undefined}
           options={options.data?.companies.map((r: Row) => ({ value: r.name, label: r.name }))}
           onChange={(value) => {
-            setCompany(value);
+            setCompany(value || '');
             setPage(1);
             setSelected([]);
           }}

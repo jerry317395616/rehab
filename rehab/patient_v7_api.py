@@ -441,16 +441,16 @@ def screening_evidence(kind, name):
 
 
 @frappe.whitelist(methods=['POST'])
-def screening_queue(company, department='', kind='inpatient', page=1, status='', starts_on='', ends_on='',dimension='risk',region='',disease_group='',risk='',search=''):
+def screening_queue(company='', department='', kind='inpatient', page=1, status='', starts_on='', ends_on='',dimension='risk',region='',disease_group='',risk='',search=''):
     return _screening_queue(company,department,kind,page,status,starts_on,ends_on,dimension,region,disease_group,risk,search)
 
 
 def _screening_queue(company, department='', kind='inpatient', page=1, status='', starts_on='', ends_on='',dimension='risk',region='',disease_group='',risk='',search='',all_rows=False):
-    guard('04'); company = ident(company, '机构'); department = ident(department, '科室', True)
-    if not _visible_link('Company', company) or department and not _visible_link('Medical Department', department): P.access(); frappe.throw('未获当前机构或科室授权。', frappe.PermissionError)
+    guard('04'); company = ident(company, '机构', True); department = ident(department, '科室', True)
+    if company and not _visible_link('Company', company) or department and not _visible_link('Medical Department', department): P.access(); frappe.throw('未获当前机构或科室授权。', frappe.PermissionError)
     api = case_api(kind);page=P._page(page)
     if dimension not in ('risk','region','disease_group'):frappe.throw('筛查统计维度无效。')
-    filters={'company':company}
+    filters={'company':company} if company else {}
     if starts_on and ends_on:
         if getdate(starts_on)>getdate(ends_on):frappe.throw('筛查开始日期不得晚于结束日期。')
         filters['creation']=['between',[str(getdate(starts_on))+' 00:00:00',str(getdate(ends_on))+' 23:59:59.999999']]
@@ -479,13 +479,15 @@ def _screening_queue(company, department='', kind='inpatient', page=1, status=''
         deferred=latest_extra(case['name'],'screen_defer')
         if deferred and deferred.get('version')!=str(case['modified']):deferred=None
         if deferred:labels(deferred)
-        rows.append(dict(name=case['name'], kind=kind, patient=person.name, patient_name=person.patient_name,
+        rows.append(dict(name=case['name'], kind=kind, company=case['company'], patient=person.name, patient_name=person.patient_name,
             encounter_key=('ip:'+case['inpatient_record']) if kind=='inpatient' else ('pe:'+case['patient_encounter']),
             department=source.get('department'), risk=risk_value,region=region_value,disease_group=disease_value,
             deferred=deferred,needs_review=case['status']=='New' or value.get('review_stale',False),status=case['status'], modified=str(case['modified']),
             rule=case['rule'], rule_title=value['rule'].get('title'), rule_version=value['rule'].get('version'),
             can_review=value.get('can_review'), can_assign=value.get('can_assign'), source_digest=current['source_digest']))
-    radar = {} if all_rows else S.get_radar(company, department or None, page) if kind=='inpatient' else O.radar(company, department or None, page)
+    radar = ({} if all_rows else
+             dict(available=False,rows=[],scope='请选择机构后读取实时原始来源；当前已登记线索仍按原记录权限展示。') if not company else
+             S.get_radar(company, department or None, page) if kind=='inpatient' else O.radar(company, department or None, page))
     total=len(rows);patients=len({r['patient'] for r in rows});pending=sum(r['needs_review'] for r in rows)
     return dict(rows=rows if all_rows else rows[(page-1)*20:page*20],total=total,patients=patients,pending=pending,has_more=page*20<total, page=int(page), radar=radar,
                 dimensions=[dict(label=k, count=len(v)) for k,v in dimensions.items()],
