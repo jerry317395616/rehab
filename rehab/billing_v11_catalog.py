@@ -1,5 +1,6 @@
 """V11 authoritative charge catalogue import and independently approved mappings."""
 import json
+import re
 import frappe
 from frappe.utils import now_datetime
 from rehab import billing_v11_store as S
@@ -43,7 +44,11 @@ def all_docs(company,kinds):
     return [doc for item in internal_docs(company,kinds) if (doc:=S.V.quietly(lambda:S.read(item.name)))]
 
 
-def provider():
+def provider(company=None):
+    from rehab.demo_catalog import provider as demo_provider
+    try:demo=demo_provider(company)
+    except ValueError as error:frappe.throw(str(error))
+    if demo:return demo
     paths=frappe.get_hooks('rehab_billing_catalog_provider') or []
     if len(paths)>1:frappe.throw('收费目录适配来源不唯一，请核对配置。')
     return frappe.get_attr(paths[0]) if paths else None
@@ -57,18 +62,24 @@ def row_source(row,active=True):
 
 def fetch_delta(company):
     S.policy.require('catalog',company)
-    adapter=provider()
+    adapter=provider(company)
     if not adapter:frappe.throw('HIS收费目录接口未接通，请先在接口与数据配置已验证的目录适配。')
     # Only installed server code supplies prices; browser requests cannot inject source rows.
-    response=adapter(company=company)
+    try:response=adapter(company=company)
+    except ValueError as error:frappe.throw(str(error))
     if not isinstance(response,dict):frappe.throw('目录适配未返回可验证来源。')
     source={key:checked(R.text,response.get(key),label,200) for key,label in
             [('source_system','来源系统'),('source_receipt','来源回执'),('version','目录批次版本')]}
     source['received_at']=str(now_datetime())
+    if response.get('source_hash'):
+        if not isinstance(response['source_hash'],str) or not re.fullmatch('[a-f0-9]{64}',response['source_hash']):frappe.throw('目录来源摘要格式无效。')
+        source['source_hash']=response['source_hash']
     old={}
     for doc in internal_docs(company,['CatalogItem']):
         row=S.value(doc)['row'];old[(row['code'],row['source_version'])]=row
-    items=checked(R.classify_import,response.get('rows'),old)
+    empty=response.get('no_changes') is True and response.get('rows')==[]
+    items=[] if empty else checked(R.classify_import,response.get('rows'),old)
+    source['mode']='Demonstration' if response.get('mode')=='Demonstration' else 'Hospital'
     for item in items:
         if item['status'] not in ('Ready','Duplicate'):continue
         try:row_source(item['row'],item['status']=='Ready' and not item['row']['disabled'])
@@ -76,13 +87,16 @@ def fetch_delta(company):
         except frappe.PermissionError:item.update(status='Failed',reason='缺少该行原生项目、单位或币种权限。')
         if item['status']=='Failed':
             item['code']=item['row']['code'];item.pop('row')
-    body=dict(source=source,rows=items,source_digest=digest([source['source_system'],source['source_receipt'],source['version'],response.get('rows')]))
+    seal=[source['source_system'],source['source_receipt'],source['version'],response.get('rows')]
+    if source.get('source_hash'):seal.append(source['source_hash'])
+    body=dict(source=source,rows=items,source_digest=digest(seal))
     source_refs=set()
     for item in items:
         if item['status'] not in ('Ready','Duplicate'):continue
         row=item['row'];source_refs.update([('Item',row['native_item']),('UOM',row['uom']),('Currency',row['currency'])])
     body['source_refs']=[dict(doctype=dt,name=name) for dt,name in sorted(source_refs)]
     body['counts']={key:sum(item['status']==key for item in items) for key in ('Ready','Failed','Duplicate')}
+    body['no_changes']=empty
     changed={item['row']['code']:item['row'] for item in items if item['status']=='Ready'}
     body['impacts']=[]
     for mapping in all_docs(company,['Mapping']):
@@ -193,7 +207,11 @@ def queue(filters,page):
             original=body['row'];at=checked(R.time,filters.get('effective_on') or str(now_datetime()))
             row['effective_status']='Scheduled' if R.time(original['effective_from'])>at else 'Superseded' if latest.get(original['code']) and latest[original['code']].name!=doc.name else 'Suspended' if original['disabled'] or original['effective_to'] and R.time(original['effective_to'])<=at else 'Effective'
         rows.append(row)
-    return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),connected=bool(provider()),server_now=str(now_datetime()),
+    from rehab.demo_catalog import settings as demo_settings,SYSTEM as demo_label
+    try:demo=bool(demo_settings(company))
+    except ValueError as error:frappe.throw(str(error))
+    return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),connected=bool(provider(company)),server_now=str(now_datetime()),
+        source_mode='Demonstration' if demo else 'Hospital',source_label=demo_label if demo else '医院HIS收费目录',
         can_manage=S.policy.can('catalog',company),can_review=S.policy.can('catalog_review',company))
 
 
@@ -255,7 +273,7 @@ def preview(action,data):
     if action=='catalog.snapshot':
         doc,row=catalog(data['name'])
         return dict(record=S.public(doc),row=row)
-    if action=='catalog.sync':return dict(connected=bool(provider()),notice='使用已接入的HIS权威目录增量，价格不可在本页面修改。')
+    if action=='catalog.sync':return dict(connected=bool(provider(data['company'])),notice='来源目录价格通过版本化导入维护，价格不可在本页面修改。')
     if action=='catalog.quantity':
         value=mapping_value(data,data['company']) if not data.get('name') else S.value(S.read(data['name'],kind='Mapping'))
         _,row=catalog(value['catalog_record'])
@@ -270,7 +288,10 @@ def command(action,data,request):
     lock(company)
     if action=='catalog.import_preview':
         body=fetch_delta(company)
-        doc=S.create('CatalogSync','HIS目录增量预览 '+body['source']['version'],body,company,status='Prepared')
+        if body['no_changes']:
+            return dict(no_changes=True,status='No Changes',content=body,message='没有新的目录变更，已保留原导入历史。'),[dict(kind='company',name=company)],{}
+        title=('【演示】本地目录增量预览 ' if body['source']['mode']=='Demonstration' else 'HIS目录增量预览 ')+body['source']['version']
+        doc=S.create('CatalogSync',title,body,company,status='Prepared')
     elif action=='catalog.import_confirm':
         doc=S.read(data['name'],True,'CatalogSync');S.policy.require('catalog',doc.company);version(doc,data.get('expected_modified'))
         if doc.status!='Prepared':frappe.throw('该目录批次已处理，请查看原回执。')

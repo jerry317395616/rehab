@@ -1,1119 +1,289 @@
-import { type ProColumns, ProTable } from '@ant-design/pro-components';
-import { useLocation } from '@umijs/max';
+import { PlusOutlined, SyncOutlined } from '@ant-design/icons';
 import {
-  Alert,
-  Card,
-  Checkbox,
-  Empty,
-  Form,
-  Input,
-  InputNumber,
-  Popconfirm,
-  Select,
-  Space,
-  Tabs,
-  Tag,
-  Typography,
-} from 'antd';
+  type ActionType, DrawerForm, ModalForm, type ProColumns, ProDescriptions,
+  ProFormCheckbox, ProFormDateTimePicker, ProFormDependency, ProFormDigit,
+  ProFormSelect, ProFormSwitch, ProFormTextArea, ProTable,
+} from '@ant-design/pro-components';
+import { Alert, App, Button, Drawer, Empty, Form, Popconfirm, Result, Space, Tabs, Tag } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError } from '../services/api';
 import type { Row } from './shared';
-import {
-  ActionBar,
-  AuditTrail,
-  Button,
-  C,
-  ClinicalDate,
-  ClinicalDrawer,
-  CompactTable,
-  Facts,
-  Loading,
-  money,
-  ReviewFields,
-  required,
-  StaffPicker,
-  State,
-  useBilling,
-  useRemote,
-} from './shared';
-import './catalog.css';
-import { SourceEvidence } from './SourceEvidence';
+import { C, useBilling } from './shared';
 
-function SourceSelect({
-  company,
-  kind,
-  value,
-  therapyType,
-  billableOnly,
-  onChange,
-  ...props
-}: {
-  company: string;
-  kind: string;
-  value?: string;
-  therapyType?: string;
-  billableOnly?: boolean;
-  onChange?: (v: string | undefined) => void;
-  [key: string]: any;
-}) {
-  const [search, setSearch] = useState('');
-  const remote = useRemote(
-    () =>
-      kind === 'catalog' && !therapyType
-        ? Promise.resolve([])
-        : C<Row[]>('preview', {
-            menu: '03',
-            action: 'catalog.options',
-            data: {
-              company,
-              kind,
-              search,
-              selected: value,
-              therapy_type: therapyType,
-              billable_only: billableOnly,
-            },
-          }),
-    [company, kind, search, value, therapyType, billableOnly],
-  );
-  return (
-    <Select
-      {...props}
-      showSearch
-      filterOption={false}
-      onSearch={setSearch}
-      loading={remote.busy}
-      value={value}
-      onChange={onChange}
-      options={remote.data || []}
-      placeholder={remote.error || props.placeholder || '检索真实来源记录'}
-    />
-  );
-}
+const required = [{ required: true, message: '请填写或选择' }];
+const confirm = [{ validator: (_: unknown, v: boolean) => v ? Promise.resolve() : Promise.reject(new Error('请核对并明确确认')) }];
+const states: Record<string, string> = {
+  Draft: '草稿', Returned: '退回修改', 'Pending Review': '待独立审核', Published: '已发布', Cancelled: '已作废',
+  Prepared: '待确认导入', Completed: '已导入', Partial: '部分成功', Effective: '已生效', Scheduled: '待生效', Suspended: '已停用', Superseded: '历史版本',
+};
+const body = (row?: Row): Row => row?.content?.row || row?.content || {};
+const status = (v: string) => <Tag>{states[v] || v || '—'}</Tag>;
+const operationTitles: Record<string, string> = { import: '核对并导入目录', submit: '提交独立审核', review: '收费审核', 'clinical-review': '中医专业审核' };
 
-function MappingImpacts({ rows = [] }: { rows?: Row[] }) {
-  return (
-    <Card size="small" title="受影响映射与历史边界">
-      <CompactTable
-        rows={Array.isArray(rows) ? rows : []}
-        columns={[
-          { title: '项目', dataIndex: 'therapy_type' },
-          { title: '原目录版本', dataIndex: 'previous_catalog' },
-          { title: '新目录版本', dataIndex: 'next_catalog' },
-          { title: '生效时间', dataIndex: 'effective_from' },
-          { title: '待处理原因', dataIndex: 'reason' },
-          { title: '历史费用', dataIndex: 'history' },
-        ]}
-      />
-    </Card>
-  );
-}
-
+/** Financial catalogue business composition; every UI control is official Ant. */
 export function Catalog({ company, refresh }: { company: string; refresh: number }) {
-  const ui = useBilling();
-  const location = useLocation();
-  const initialTherapy = new URLSearchParams(location.search).get('therapy_type') || undefined;
-  const [tab, setTab] = useState(initialTherapy ? 'rehab' : 'catalog');
-  const [therapyType, setTherapyType] = useState(initialTherapy);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [effectiveOn, setEffectiveOn] = useState('');
-  const [versionScope, setVersionScope] = useState('current');
-  const [page, setPage] = useState(1);
-  const [revision, setRevision] = useState(0);
-  const [selected, setSelected] = useState('');
-  const [mode, setMode] = useState('');
-  const [editing, setEditing] = useState<Row>();
+  const ui = useBilling();const { message, modal } = App.useApp();
+  const table = useRef<ActionType>(undefined);
+  const [tab, setTab] = useState('catalog');
+  const [meta, setMeta] = useState<Row>({});
+  const [detail, setDetail] = useState<Row>();
+  const [editor, setEditor] = useState<Row>();
+  const [operation, setOperation] = useState<string>();
   const [trial, setTrial] = useState<Row>();
-  const [trialError, setTrialError] = useState('');
-  const [sourceReference, setSourceReference] = useState<Row>();
-  const [form] = Form.useForm();
-  const [reviewForm] = Form.useForm();
-  const [submitForm] = Form.useForm();
-  const [quantityForm] = Form.useForm();
-  const reviewDecision = Form.useWatch('decision', reviewForm);
-  const reviewReason = Form.useWatch('reason', reviewForm);
-  const reviewConfirmed = Form.useWatch('confirmed', reviewForm);
-  const selectedCatalogue = Form.useWatch('catalog_record', form);
-  const selectedTherapy = Form.useWatch('therapy_type', form);
-  const previousMapping = Form.useWatch('previous', form);
-  const catalogSnapshot = useRemote(
-    () =>
-      selectedCatalogue && ['edit', 'edit-trial'].includes(mode)
-        ? C<Row>('preview', { menu: '03', action: 'catalog.snapshot', data: { name: selectedCatalogue } })
-        : Promise.resolve(undefined),
-    [selectedCatalogue, mode, revision],
-  );
-  const queue = useRemote(
-    () =>
-      C<Row>('queue', {
-        menu: '03',
-        filters: {
-          company,
-          tab,
-          search,
-          status,
-          therapy_type: therapyType,
-          effective_on: effectiveOn,
-          version_scope: versionScope,
-        },
-        page,
-      }),
-    [company, tab, search, status, therapyType, effectiveOn, versionScope, page, refresh, revision],
-  );
-  const detail = useRemote(
-    () => (selected ? C<Row>('detail', { menu: '03', name: selected }) : Promise.resolve(undefined)),
-    [selected, refresh, revision],
-  );
+  const [quote, setQuote] = useState<Row>();
+  const [snapshot, setSnapshot] = useState<Row>();
+  const [busy, setBusy] = useState(false);
+  const [revoked, setRevoked] = useState(false);
+  const [form] = Form.useForm();const [opForm] = Form.useForm();const [trialForm] = Form.useForm();
+  const record = detail?.record;const content = body(record);
+  const locked = busy || ui.writing || !!ui.pending;
+  const mapping = tab === 'rehab' || tab === 'tcm';
+  const clear = useCallback(() => { setDetail(undefined);setEditor(undefined);setOperation(undefined);setTrial(undefined);setQuote(undefined);setSnapshot(undefined); }, []);
+  const failure = (error: unknown) => {
+    if (error instanceof ApiError && error.status === 403) { clear();setRevoked(true); }
+    message.error(error instanceof Error ? error.message : '操作未完成，请重试');
+  };
+  useEffect(() => { clear();table.current?.reload(); }, [company, refresh, clear]);
   useEffect(() => {
-    if (!effectiveOn && queue.data?.server_now) setEffectiveOn(queue.data.server_now);
-  }, [effectiveOn, queue.data?.server_now]);
-  const nextEffective = () =>
-    queue.data?.server_now ? dayjs(queue.data.server_now).add(1, 'hour').format('YYYY-MM-DD HH:mm:ss') : '';
-  const record = detail.data?.record?.name === selected ? detail.data.record : undefined;
-  const body = record?.content || {};
-  const row = body.row || {};
-  const syncRows = Array.isArray(body.rows) ? body.rows : [];
-  const sourceRow = catalogSnapshot.data?.row || {};
-  const trialQuote = trial?.quote || {};
-  const trialCatalogue = trial?.catalog || {};
-  const canManage = queue.data?.can_manage;
-  const mappingView = tab === 'rehab' || tab === 'tcm';
-  const reviewReady = !ui.writing && !ui.pending && !!String(reviewReason || '').trim() && !!reviewConfirmed;
-  const approveReady =
-    reviewReady &&
-    reviewDecision === 'approve' &&
-    !(mode === 'review' && body.category === 'TCM' && !body.clinical_review);
-  const approveText =
-    mode === 'clinical-review' ? '确认专业审核' : body.category === 'TCM' ? '发布中医映射' : '审核并发布';
-  const returnText = body.category === 'TCM' ? '退回中医映射' : '退回修改';
-  const changed = () => ui.setDirty(true);
-  const close = () => {
-    setMode('');
-    ui.setDirty(false);
+    const revoke = () => { clear();setRevoked(true); };
+    window.addEventListener('rehab-authority-changed', revoke);
+    return () => window.removeEventListener('rehab-authority-changed', revoke);
+  }, [clear]);
+  const read = async (name: string) => {
+    const value = await C('detail', { menu: '03', name });setDetail(value);return value;
   };
-  const reload = (name?: string) => {
-    setRevision((v) => v + 1);
-    if (name) setSelected(name);
+  const run = async (work: () => Promise<void>) => {
+    if (locked) return false;
+    setBusy(true);
+    try { await work();return true; } catch (error) { failure(error);return false; } finally { setBusy(false); }
   };
-  const act = async (action: string, data: Row) => {
-    const result = await ui.perform(action, { company, ...data });
-    if (result) {
-      ui.setDirty(false);
-      reload(result.name);
-    }
-    return result;
+  const write = async (action: string, data: Row) => {
+    const value = await ui.perform(action, { company, ...data });
+    ui.setDirty(false);table.current?.reload();return value;
   };
-  const openEdit = (value?: Row, next = false, category?: string) => {
-    setEditing(next ? undefined : value);
-    setTrial(undefined);
-    setTrialError('');
-    form.resetFields();
-    form.setFieldsValue({
-      category: category || (tab === 'tcm' ? 'TCM' : 'Rehab'),
-      therapy_type: therapyType,
-      units_per_charge: '1',
-      valid_from: nextEffective(),
-      ...(value?.content || {}),
-      ...(next ? { valid_from: nextEffective(), valid_to: '' } : {}),
-      previous: next ? value?.name : undefined,
+  const choices = async (kind: string, search = '', selected = '', therapy_type = '', billable_only = false) =>
+    C<Row[]>('preview', { menu: '03', action: 'catalog.options', data: { company, kind, search, selected, therapy_type, billable_only } });
+  const people = async (capability: string, search = '', department = '') =>
+    (await C('directory', { company, capability, search, department })).options;
+  const edit = (row?: Row, next = false) => {
+    const v = body(row);form.resetFields();setQuote(undefined);setSnapshot(undefined);
+    const now = dayjs(meta.server_now).add(2, 'hour');
+    const nextStart = next && v.valid_from && dayjs(v.valid_from).isAfter(now) ? dayjs(v.valid_from).add(1, 'hour') : now;
+    form.setFieldsValue({ category: tab === 'tcm' ? 'TCM' : 'Rehab', units_per_charge: 1,
+      valid_from: nextStart.format('YYYY-MM-DD HH:mm:ss'), disabled: false, ...v,
+      ...(next ? { valid_from: nextStart.format('YYYY-MM-DD HH:mm:ss'), valid_to: '' } : {}),
     });
-    setMode('edit');
+    setEditor({ record: next ? undefined : row, previous: next ? row : undefined });
   };
-  const save = async () => {
-    const values = await form.validateFields();
-    const result = await act('catalog.mapping_save', {
-      ...values,
-      ...(editing ? { name: editing.name, expected_modified: String(editing.modified || '') } : {}),
-    });
-    if (result) {
-      setEditing(result);
-      setTab(result.content?.category === 'TCM' ? 'tcm' : 'rehab');
-      if (therapyType) setTherapyType(result.content?.therapy_type);
-      form.setFieldsValue(result.content || values);
-    }
-    return result;
+  const begin = (action: string) => { opForm.resetFields();setOperation(action); };
+  const closeEditor = () => {
+    if (locked) return;
+    if (ui.dirty) modal.confirm({ title: '放弃尚未保存的映射修改？', onOk: () => { ui.setDirty(false);setEditor(undefined); } });
+    else setEditor(undefined);
   };
-  const openTrial = async () => {
-    const values = mode === 'edit' ? await form.validateFields() : undefined;
-    setTrial(undefined);
-    setTrialError('');
-    quantityForm.resetFields();
-    quantityForm.setFieldsValue({ unit: values?.source_unit || body.source_unit });
-    setMode(mode === 'edit' ? 'edit-trial' : 'trial');
-  };
-  const calculate = async () => {
-    const facts = await quantityForm.validateFields();
+  const openTrial = async (editing = false) => {
     try {
-      const data =
-        mode === 'edit-trial'
-          ? { ...form.getFieldsValue(true), ...facts, company }
-          : { name: record?.name, ...facts, company };
-      setTrial(await C('preview', { menu: '03', action: 'catalog.quantity', data }));
-      setTrialError('');
-    } catch (error) {
-      setTrial(undefined);
-      setTrialError((error as Error).message);
-    }
+      const values = editing ? await form.validateFields() : undefined;
+      trialForm.resetFields();trialForm.setFieldsValue({ amount: undefined, unit: values?.source_unit || content.source_unit });
+      setTrial({ values, name: editing ? undefined : record?.name });setQuote(undefined);
+    } catch (error) { failure(error); }
   };
-  const submit = async () => {
-    const values = await submitForm.validateFields();
-    const result = await act('catalog.mapping_submit', {
-      ...values,
-      name: record?.name,
-      expected_modified: String(record?.modified || ''),
-    });
-    if (result) close();
-  };
-  const review = async () => {
-    const values = await reviewForm.validateFields();
-    const result = await act(
-      mode === 'clinical-review' ? 'catalog.mapping_clinical_review' : 'catalog.mapping_review',
-      { ...values, name: record?.name, expected_modified: String(record?.modified || '') },
-    );
-    if (result) close();
-  };
-  const importPreview = async () => {
-    const result = await act('catalog.import_preview', {});
-    if (result) {
-      reviewForm.resetFields();
-      setTab('sync');
-      setMode('import');
-    }
-  };
-  const cols: ProColumns<Row>[] =
-    tab === 'catalog'
-      ? [
-          {
-            title: 'HIS编码',
-            render: (_: any, r: Row) => (
-              <Button type="link" onClick={() => setSelected(r.name)}>
-                {r.content?.row?.code || '目录资料待核对'}
-              </Button>
-            ),
-          },
-          { title: '收费名称', render: (_: any, r: Row) => r.content?.row?.label },
-          { title: '单位', render: (_: any, r: Row) => r.content?.row?.uom },
-          {
-            title: '目录单价',
-            render: (_: any, r: Row) => `${money(r.content?.row?.rate)} ${r.content?.row?.currency || ''}`,
-          },
-          { title: '来源版本', render: (_: any, r: Row) => r.content?.row?.source_version },
-          { title: '生效时间', render: (_: any, r: Row) => r.content?.row?.effective_from },
-          {
-            title: '状态',
-            render: (_: any, r: Row) => <State value={r.effective_status} />,
-          },
-        ]
-      : tab === 'sync'
-        ? [
-            {
-              title: '同步批次',
-              dataIndex: 'title',
-              render: (_, r) => (
-                <Button type="link" onClick={() => setSelected(r.name)}>
-                  {r.title}
-                </Button>
-              ),
-            },
-            {
-              title: '来源系统',
-              render: (_: any, r: Row) => r.content?.source?.source_system || '来源待核对',
-            },
-            { title: '接收时间', render: (_: any, r: Row) => r.content?.source?.received_at || r.creation },
-            {
-              title: '成功 / 异常 / 去重',
-              render: (_: any, r: Row) =>
-                r.content?.counts
-                  ? `${r.content.counts.Completed || 0} / ${r.content.counts.Failed || 0} / ${r.content.counts.Duplicate || 0}`
-                  : '待核对',
-            },
-            {
-              title: '状态',
-              dataIndex: 'status',
-              render: (_, r) => <State value={r.effective_status || r.status} />,
-            },
-          ]
-        : [
-            {
-              title: '康复项目',
-              render: (_: any, r: Row) => (
-                <Button type="link" onClick={() => setSelected(r.name)}>
-                  {r.content?.therapy_type || '映射资料待核对'}
-                </Button>
-              ),
-            },
-            {
-              title: 'HIS收费项目',
-              render: (_: any, r: Row) => `${r.content?.code || '待核对'} · ${r.content?.label || ''}`,
-            },
-            {
-              title: '实际量 / 计费单位',
-              render: (_: any, r: Row) =>
-                `${r.content?.units_per_charge || '待核对'} ${r.content?.source_unit || ''} → 1 ${r.content?.billing_unit || '待核对'}`,
-            },
-            { title: '科室范围', dataIndex: 'department', render: (_, r) => r.department || '全机构' },
-            { title: '版本', dataIndex: 'revision' },
-            { title: '生效时间', render: (_: any, r: Row) => r.content?.valid_from },
-            {
-              title: '状态',
-              dataIndex: 'status',
-              render: (_, r) => <State value={r.effective_status || r.status} />,
-            },
-          ];
-  const mappingFacts = (
-    <Facts
-      items={[
-        { label: '康复项目', value: body.therapy_type },
-        { label: 'HIS收费项目', value: `${body.code || ''} ${body.label || ''}` },
-        { label: '来源目录', value: body.catalog_version },
-        {
-          label: '权威单价',
-          value: `${money(body.price)} ${body.currency || ''} / ${body.billing_unit || ''}`,
-        },
-        {
-          label: '实际量换算',
-          value: `${body.units_per_charge || ''} ${body.source_unit || ''} → 1 ${body.billing_unit || ''}`,
-        },
-        { label: '生效时点', value: body.valid_from },
-        { label: '适用范围', value: record?.department || '全机构' },
-        { label: '后续使用', value: body.disabled ? '申请停用后续选择与计费' : '按审核范围参与计费' },
-        { label: '变更依据', value: body.reason },
-        { label: '收费审核人', value: record?.reviewer_name },
-        {
-          label: '专业审核',
-          value: body.clinical_review
-            ? `${body.clinical_review.actor_name || body.clinical_reviewer_name || '姓名待核对'} · ${body.clinical_review.at} · ${body.clinical_review.reason}`
-            : body.category === 'TCM'
-              ? '待独立专业审核'
-              : '康复项目收费审核',
-        },
-        {
-          label: '收费审核依据',
-          value: body.price_review
-            ? `${body.price_review.actor_name || record?.reviewer_name || '姓名待核对'} · ${body.price_review.at} · ${body.price_review.reason}`
-            : '待独立收费审核',
-        },
-      ]}
-    />
-  );
-
-  return (
-    <div className="billing-catalog">
-      <div className="catalog-heading">
-        <div>
-          <Typography.Title level={4}>收费目录与有效版本</Typography.Title>
-          <Typography.Text type="secondary">HIS 权威目录 · 实际执行量 · 独立审核映射</Typography.Text>
-        </div>
-        <Tag>08-03</Tag>
-      </div>
-      <Tabs
-        activeKey={tab}
-        onChange={(v) => {
-          setTab(v);
-          setStatus('');
-          setPage(1);
-          setSelected('');
-        }}
-        items={[
-          { key: 'catalog', label: '全部目录' },
-          { key: 'rehab', label: '康复映射' },
-          { key: 'tcm', label: '中医映射' },
-          { key: 'sync', label: '同步记录' },
-        ]}
-      />
-      {queue.data?.connected === false && (
-        <Alert
-          type="info"
-          showIcon
-          title="HIS 收费目录接口尚未接通"
-          description="接入后可预览真实目录增量；已保存的历史版本持续保留。"
-        />
-      )}
-      <Card size="small">
-        <Space wrap>
-          {mappingView && (
-            <SourceSelect
-              aria-label="按治疗项目筛选"
-              placeholder="按治疗项目筛选"
-              style={{ width: 240 }}
-              allowClear
-              company={company}
-              kind="therapy"
-              value={therapyType}
-              onChange={(value) => {
-                setTherapyType(value);
-                setPage(1);
-                setSelected('');
-              }}
-            />
-          )}
-          <Input.Search
-            placeholder="收费项目 / HIS编码 / 版本"
-            allowClear
-            onSearch={(v) => {
-              setSearch(v);
-              setPage(1);
-            }}
-            style={{ width: 280 }}
-          />
-          <Select
-            aria-label="目录状态"
-            style={{ width: 180 }}
-            value={status}
-            onChange={(v) => {
-              setStatus(v);
-              setPage(1);
-            }}
-            options={[
-              { value: '', label: '全部状态' },
-              ...(tab === 'sync'
-                ? ['Prepared', 'Completed', 'Partial']
-                : tab === 'catalog'
-                  ? ['Published']
-                  : ['Draft', 'Pending Review', 'Returned', 'Published', 'Cancelled']
-              ).map((value) => ({
-                value,
-                label: (
-                  {
-                    Draft: '草稿',
-                    'Pending Review': '待审核',
-                    Returned: '退回',
-                    Published: '已发布',
-                    Cancelled: '已作废',
-                    Prepared: '待导入',
-                    Completed: '同步完成',
-                    Partial: '部分成功',
-                  } as Row
-                )[value],
-              })),
-            ]}
-          />
-          <Button onClick={() => reload()}>刷新</Button>
-          {tab === 'catalog' && (
-            <>
-              <Select
-                aria-label="目录版本范围"
-                value={versionScope}
-                onChange={(v) => {
-                  setVersionScope(v);
-                  setPage(1);
-                }}
-                options={[
-                  { value: 'current', label: '指定时点有效版本' },
-                  { value: 'all', label: '全部历史与未来版本' },
-                ]}
-              />
-              <ClinicalDate
-                time
-                value={effectiveOn}
-                onChange={(v) => {
-                  setEffectiveOn(v);
-                  setPage(1);
-                }}
-              />
-            </>
-          )}
-        </Space>
-      </Card>
-      <Loading busy={queue.busy} error={queue.error} retry={queue.reload}>
-        <ProTable<Row>
-          headerTitle={
-            tab === 'catalog'
-              ? 'HIS收费目录'
-              : tab === 'sync'
-                ? '目录增量与异常回执'
-                : tab === 'tcm'
-                  ? '中医实际量映射'
-                  : '康复项目收费映射'
-          }
-          size="small"
-          rowKey="name"
-          dataSource={queue.data?.rows || []}
-          columns={cols}
-          search={false}
-          options={false}
-          scroll={{ x: mappingView ? 1000 : 'max-content' }}
-          pagination={{
-            current: page,
-            pageSize: 20,
-            total: queue.data?.total || 0,
-            onChange: setPage,
-            showSizeChanger: false,
-          }}
-        />
-      </Loading>
-      {selected && (
-        <Loading busy={detail.busy} error={detail.error} retry={detail.reload}>
-          {record && (
-            <div className="catalog-details">
-              <Card
-                size="small"
-                title={
-                  <Space>
-                    {record.title}
-                    <State value={record.effective_status || record.status} />
-                  </Space>
-                }
-                extra={
-                  <Button type="link" onClick={() => setSelected('')}>
-                    收起详情
-                  </Button>
-                }
-              >
-                {record.kind === 'Mapping' ? (
-                  <>
-                    {mappingFacts}
-                    <Space wrap className="catalog-inline-actions">
-                      {record.can_edit && <Button onClick={() => openEdit(record)}>编辑映射</Button>}
-                      {record.can_edit && (
-                        <Button
-                          type="primary"
-                          onClick={() => {
-                            submitForm.resetFields();
-                            setMode('submit');
-                          }}
-                        >
-                          提交审核
-                        </Button>
-                      )}
-                      {record.can_edit && (
-                        <Popconfirm
-                          title="作废这条未发布映射？"
-                          description="该草稿将退出默认列表，作废记录可供查询。"
-                          okText="确认作废"
-                          cancelText="返回"
-                          okButtonProps={{ danger: true }}
-                          disabled={ui.writing || !!ui.pending}
-                          onConfirm={async () => {
-                            await act('catalog.mapping_discard', {
-                              name: record.name,
-                              expected_modified: String(record.modified || ''),
-                            });
-                          }}
-                        >
-                          <Button danger disabled={ui.writing || !!ui.pending}>
-                            作废草稿
-                          </Button>
-                        </Popconfirm>
-                      )}
-                      {record.can_review && (
-                        <Button
-                          type="primary"
-                          onClick={() => {
-                            reviewForm.resetFields();
-                            setMode('review');
-                          }}
-                        >
-                          收费审核
-                        </Button>
-                      )}
-                      {record.can_clinical_review && (
-                        <Button
-                          type="primary"
-                          onClick={() => {
-                            reviewForm.resetFields();
-                            setMode('clinical-review');
-                          }}
-                        >
-                          专业审核
-                        </Button>
-                      )}
-                      {record.status !== 'Cancelled' && <Button onClick={openTrial}>预览计费量</Button>}
-                      {record.status === 'Published' && canManage && (
-                        <Button onClick={() => openEdit(record, true)}>创建下一版本</Button>
-                      )}
-                      <Button onClick={() => setMode('history')}>版本与历史引用</Button>
-                      {body.category === 'TCM' && record.status === 'Published' && (
-                        <Button onClick={() => setMode('history')}>查看执行量来源</Button>
-                      )}
-                    </Space>
-                  </>
-                ) : record.kind === 'CatalogItem' ? (
-                  <Facts
-                    items={[
-                      { label: 'HIS编码', value: row.code },
-                      { label: '收费名称', value: row.label },
-                      { label: '来源系统', value: body.source?.source_system },
-                      { label: '原始回执', value: body.source?.source_receipt },
-                      { label: '目录版本', value: row.source_version },
-                      { label: '计费单位', value: row.uom },
-                      { label: '权威单价', value: `${money(row.rate)} ${row.currency}` },
-                      { label: '生效时间', value: row.effective_from },
-                      { label: '原生收费项目', value: row.native_item },
-                    ]}
-                  />
-                ) : (
-                  <>
-                    <Alert
-                      type={record.status === 'Partial' ? 'warning' : 'info'}
-                      showIcon
-                      title={
-                        record.status === 'Prepared'
-                          ? '请核对目录增量和异常清单后确认导入'
-                          : '目录同步完成，异常行保留并隔离'
-                      }
-                    />
-                    <CompactTable
-                      rows={syncRows}
-                      rowKey="index"
-                      columns={[
-                        { title: '行号', dataIndex: 'index' },
-                        { title: 'HIS编码', render: (_: any, r: Row) => r.row?.code || r.code },
-                        { title: '变更', dataIndex: 'change' },
-                        { title: '结果', dataIndex: 'status', render: (v: string) => <State value={v} /> },
-                        { title: '异常原因', dataIndex: 'reason' },
-                      ]}
-                    />
-                    <MappingImpacts rows={body.impacts} />
-                    {record.status === 'Prepared' && canManage && (
-                      <Button
-                        type="primary"
-                        onClick={() => {
-                          reviewForm.resetFields();
-                          setMode('import');
-                        }}
-                      >
-                        核对并导入目录
-                      </Button>
-                    )}
-                    <Space wrap>
-                      <Button
-                        onClick={() => {
-                          setTab('rehab');
-                          setSelected('');
-                        }}
-                      >
-                        处理受影响映射
-                      </Button>
-                      <Button onClick={() => setMode('sync-log')}>查看接口日志</Button>
-                    </Space>
-                  </>
-                )}
-              </Card>
-              <Card size="small" title="版本与操作留痕">
-                <AuditTrail rows={detail.data?.events || []} />
-              </Card>
-            </div>
-          )}
-        </Loading>
-      )}
-      <ActionBar>
-        <Button
-          type="primary"
-          disabled={!company || !canManage || queue.data?.connected === false || ui.writing || !!ui.pending}
-          onClick={importPreview}
-        >
-          同步预览
-        </Button>
-        <Button
-          disabled={!canManage}
-          onClick={() => {
-            setTab('rehab');
-            setStatus('');
-            setPage(1);
-            openEdit(undefined, false, 'Rehab');
-          }}
-        >
-          新建康复映射
-        </Button>
-        <Button
-          disabled={!canManage}
-          onClick={() => {
-            setTab('tcm');
-            setStatus('');
-            setPage(1);
-            openEdit(undefined, false, 'TCM');
-          }}
-        >
-          新建中医映射
-        </Button>
-      </ActionBar>
-
-      <ClinicalDrawer
-        title={form.getFieldValue('category') === 'TCM' ? '中医项目实际量与收费映射' : '康复项目收费映射编辑'}
-        open={mode === 'edit'}
-        onClose={close}
-        form={form}
-        draft={async () => {
-          await save();
-        }}
-        footer={
-          <>
-            <Button onClick={openTrial}>预览计费量</Button>
-            <Button
-              type="primary"
-              disabled={ui.writing || !!ui.pending}
-              onClick={async () => {
-                if (await save()) close();
-              }}
-            >
-              保存映射草稿
-            </Button>
-          </>
-        }
-      >
-        <Alert
-          type="info"
-          showIcon
-          title="来源目录单价只读；本页维护实际量与收费单位的对应关系"
-          description="同一范围不能发布冲突映射；已入账费用始终保留原版本。"
-        />
-        <Form
-          form={form}
-          layout="vertical"
-          onValuesChange={(values) => {
-            if ('therapy_type' in values) form.setFieldValue('catalog_record', undefined);
-            changed();
-          }}
-          preserve
-        >
-          <Form.Item name="previous" hidden>
-            <Input />
-          </Form.Item>
-          <div className="catalog-form-grid">
-            <Form.Item name="category" label="项目类别" rules={required}>
-              <Select
-                options={[
-                  { value: 'Rehab', label: '康复项目' },
-                  { value: 'TCM', label: '中医项目' },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="therapy_type" label="原生康复项目" rules={required}>
-              <SourceSelect
-                company={company}
-                kind="therapy"
-                billableOnly
-                disabled={!!editing || !!previousMapping}
-              />
-            </Form.Item>
-            <Form.Item name="catalog_record" label="HIS收费目录版本" rules={required}>
-              <SourceSelect
-                company={company}
-                kind="catalog"
-                therapyType={selectedTherapy}
-                disabled={!selectedTherapy}
-              />
-            </Form.Item>
-            <Form.Item name="department" label="适用科室（空为全机构）">
-              <SourceSelect
-                company={company}
-                kind="department"
-                allowClear
-                disabled={!!editing || !!previousMapping}
-              />
-            </Form.Item>
-            <Form.Item name="source_unit" label="实际记录量单位" rules={required}>
-              <SourceSelect company={company} kind="unit" />
-            </Form.Item>
-            <Form.Item name="units_per_charge" label="每1个计费单位对应的实际量" rules={required}>
-              <InputNumber stringMode min="0.000001" max="1000000000" style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item name="valid_from" label="生效时间" rules={required}>
-              <ClinicalDate time />
-            </Form.Item>
-            <Form.Item name="valid_to" label="结束时间（可选）">
-              <ClinicalDate time />
-            </Form.Item>
-          </div>
-          <Form.Item name="disabled" valuePropName="checked">
-            <Checkbox>申请停用后续使用（仍需审核，历史费用保留）</Checkbox>
-          </Form.Item>
-          <Form.Item name="reason" label="变更依据与数量来源" rules={required}>
-            <Input.TextArea
-              rows={4}
-              placeholder="说明真实执行记录字段、部位或时长依据及单位转换，不从模板默认量推算"
-            />
-          </Form.Item>
-        </Form>
-        {catalogSnapshot.error && <Alert type="error" title={catalogSnapshot.error} />}
-        {catalogSnapshot.data && (
-          <Card size="small" title="来源目录与本次映射核对">
-            <Facts
-              items={[
-                { label: 'HIS编码', value: sourceRow.code },
-                { label: '目录版本', value: sourceRow.source_version },
-                {
-                  label: '目录单价',
-                  value: `${money(sourceRow.rate)} ${sourceRow.currency || ''}`,
-                },
-                { label: '目录单位', value: sourceRow.uom },
-                { label: '来源回执', value: catalogSnapshot.data.record?.content?.source?.source_receipt },
-                { label: '历史费用影响', value: '仅新生效范围参与核对，历史费用不重算' },
-              ]}
-            />
-          </Card>
-        )}
-      </ClinicalDrawer>
-      <ClinicalDrawer
-        title="映射换算预览与单位核对"
-        open={['trial', 'edit-trial'].includes(mode)}
-        onClose={() => {
-          setMode(mode === 'edit-trial' ? 'edit' : '');
-        }}
-        footer={
-          <>
-            <Button type="primary" onClick={calculate}>
-              核对单位并重算
-            </Button>
-            <Button onClick={() => setMode(mode === 'edit-trial' ? 'edit' : '')}>返回映射</Button>
-          </>
-        }
-      >
-        <Alert type="info" showIcon title="试算仅验证规则，不生成治疗执行或费用事实" />
-        <Form
-          form={quantityForm}
-          layout="vertical"
-          onValuesChange={() => {
-            setTrial(undefined);
-            setTrialError('');
-          }}
-        >
-          <div className="catalog-form-grid">
-            <Form.Item name="amount" label="试算实际量" rules={required}>
-              <InputNumber stringMode min="0.000001" />
-            </Form.Item>
-            <Form.Item name="unit" label="实际量单位" rules={required}>
-              <SourceSelect company={company} kind="unit" />
-            </Form.Item>
-          </div>
-        </Form>
-        {trialError && <Alert type="error" showIcon title="单位或来源核对未通过" description={trialError} />}
-        {trial && (
-          <Card size="small" title="实际量与收费量对应">
-            <Facts
-              items={[
-                {
-                  label: '实际量',
-                  value: `${trialQuote.actual_quantity || '待核对'} ${trialQuote.actual_unit || ''}`,
-                },
-                { label: '计费量', value: `${trialQuote.quantity || '待核对'} ${trialQuote.unit || ''}` },
-                { label: '目录单价', value: `${money(trialQuote.price)} ${trialQuote.currency || ''}` },
-                { label: '试算金额', value: `${money(trialQuote.amount)} ${trialQuote.currency || ''}` },
-                {
-                  label: '目录来源',
-                  value: `${trialCatalogue.code || '待核对'} · ${trialCatalogue.source_version || '待核对'}`,
-                },
-                { label: '正式费用', value: '未生成，仍需真实执行和费用前置核验' },
-              ]}
-            />
-          </Card>
-        )}
-      </ClinicalDrawer>
-      <ClinicalDrawer
-        title="指定独立审核人"
-        open={mode === 'submit'}
-        onClose={close}
-        form={submitForm}
-        footer={
-          <Button type="primary" onClick={submit} disabled={ui.writing || !!ui.pending}>
-            提交审核
-          </Button>
-        }
-      >
-        <Form form={submitForm} layout="vertical" onValuesChange={changed}>
-          <Form.Item name="reviewer" label="收费审核人" rules={required}>
-            <StaffPicker company={company} capability="catalog_review" />
-          </Form.Item>
-          {body.category === 'TCM' && (
-            <Form.Item name="clinical_reviewer" label="独立中医专业审核人" rules={required}>
-              <StaffPicker company={company} capability="catalog_clinical" />
-            </Form.Item>
-          )}
-        </Form>
-        {mappingFacts}
-      </ClinicalDrawer>
-      <ClinicalDrawer
-        title={mode === 'clinical-review' ? '中医实际量专业审核' : '映射审核与定时生效'}
-        open={['review', 'clinical-review'].includes(mode)}
-        onClose={close}
-        form={reviewForm}
-        footer={
-          <>
-            <Button danger onClick={review} disabled={!reviewReady || reviewDecision !== 'return'}>
-              {returnText}
-            </Button>
-            <Button type="primary" onClick={review} disabled={!approveReady}>
-              {approveText}
-            </Button>
-          </>
-        }
-      >
-        {mappingFacts}
-        <Alert showIcon type="info" title="专业意见与收费审核分别留存，发布后按指定时点生效" />
-        <Form form={reviewForm} layout="vertical" onValuesChange={changed}>
-          <ReviewFields
-            form={reviewForm}
-            approveLabel={mode === 'clinical-review' ? '同意实际量和单位依据' : '同意按范围发布'}
-          />
-        </Form>
-      </ClinicalDrawer>
-      <ClinicalDrawer
-        title="HIS目录增量预览与确认"
-        open={mode === 'import'}
-        onClose={close}
-        form={reviewForm}
-        footer={
-          <Button
-            type="primary"
-            disabled={ui.writing || !!ui.pending || record?.status !== 'Prepared' || !reviewConfirmed}
-            onClick={async () => {
-              const values = await reviewForm.validateFields();
-              if (
-                await act('catalog.import_confirm', {
-                  name: record?.name,
-                  expected_modified: String(record?.modified || ''),
-                  ...values,
-                })
-              )
-                close();
-            }}
-          >
-            确认导入目录
-          </Button>
-        }
-      >
-        <Facts
-          items={[
-            { label: '来源系统', value: body.source?.source_system },
-            { label: '来源版本', value: body.source?.version },
-            { label: '来源回执', value: body.source?.source_receipt },
-            {
-              label: '待导入 / 异常 / 去重',
-              value: `${body.counts?.Ready || 0} / ${body.counts?.Failed || 0} / ${body.counts?.Duplicate || 0}`,
-            },
-          ]}
-        />
-        <CompactTable
-          rows={syncRows}
-          rowKey="index"
-          columns={[
-            { title: '来源编码', render: (_: any, r: Row) => r.row?.code || r.code },
-            { title: '变更', dataIndex: 'change' },
-            { title: '收费名称', render: (_: any, r: Row) => r.row?.label || '待核实' },
-            {
-              title: '单位 / 单价',
-              render: (_: any, r: Row) => (r.row ? `${r.row.uom} / ${money(r.row.rate)}` : '—'),
-            },
-            { title: '异常', dataIndex: 'reason' },
-          ]}
-        />
-        <Form form={reviewForm} onValuesChange={changed}>
-          <Form.Item
-            name="confirmed"
-            valuePropName="checked"
-            rules={[
-              {
-                validator: (_, v) =>
-                  v ? Promise.resolve() : Promise.reject(new Error('请核对增量及异常影响')),
-              },
-            ]}
-          >
-            <Checkbox>已核对新增、修改、停用及异常行；仅导入有效行，历史费用不重算</Checkbox>
-          </Form.Item>
-        </Form>
-        <MappingImpacts rows={body.impacts} />
-      </ClinicalDrawer>
-      <ClinicalDrawer title="本次目录同步回执" open={mode === 'sync-log'} onClose={close}>
-        <Alert
-          type="info"
-          showIcon
-          title="本次同步的来源与异常证据"
-          description="完整接口运维日志仍按接口岗位权限管理。本页仅显示当前目录批次已授权的回执与留痕。"
-        />
-        <Facts
-          items={[
-            { label: '来源系统', value: body.source?.source_system },
-            { label: '来源版本', value: body.source?.version },
-            { label: '原始回执标识', value: body.source?.source_receipt },
-            { label: '接收时间', value: body.source?.received_at },
-            {
-              label: '成功 / 异常 / 去重',
-              value: `${body.counts?.Completed || 0} / ${body.counts?.Failed || 0} / ${body.counts?.Duplicate || 0}`,
-            },
-            { label: '当前处理状态', value: record?.status },
-          ]}
-        />
-        <CompactTable
-          rows={syncRows}
-          rowKey="index"
-          columns={[
-            { title: '行号', dataIndex: 'index' },
-            { title: 'HIS编码', render: (_: any, r: Row) => r.row?.code || r.code },
-            { title: '变更', dataIndex: 'change' },
-            { title: '处理结果', dataIndex: 'status', render: (v: string) => <State value={v} /> },
-            { title: '异常原因', dataIndex: 'reason' },
-          ]}
-        />
-        <Card size="small" title="本次同步操作留痕">
-          <AuditTrail rows={detail.data?.events || []} />
-        </Card>
-      </ClinicalDrawer>
-      <ClinicalDrawer title="映射版本与历史引用" open={mode === 'history'} onClose={close}>
-        <Alert type="info" showIcon title="历史映射只读，已入账费用继续引用原版本" />
-        <CompactTable
-          rows={detail.data?.versions || []}
-          columns={[
-            { title: '版本', dataIndex: 'revision' },
-            { title: '来源目录', render: (_: any, r: Row) => r.content?.catalog_version },
-            {
-              title: '计量关系',
-              render: (_: any, r: Row) =>
-                `${r.content?.units_per_charge || '待核对'} ${r.content?.source_unit || ''} → 1 ${r.content?.billing_unit || '待核对'}`,
-            },
-            { title: '生效时间', render: (_: any, r: Row) => r.content?.valid_from },
-            { title: '结束时间', render: (_: any, r: Row) => r.content?.valid_to || '持续有效至下一版本' },
-            { title: '适用科室', dataIndex: 'department', render: (v: string) => v || '全机构' },
-            { title: '收费审核人', dataIndex: 'reviewer_name' },
-            {
-              title: '专业审核人',
-              render: (_: any, r: Row) => r.content?.clinical_review?.actor_name || '—',
-            },
-            {
-              title: '状态',
-              dataIndex: 'status',
-              render: (v: string, r: Row) => <State value={r.effective_status || v} />,
-            },
-          ]}
-        />
-        <Card size="small" title="本版本费用引用与执行量来源">
-          <Typography.Paragraph type="secondary">
-            按真实费用逐条回看原治疗执行记录；尚未使用的版本不产生执行量来源。
-          </Typography.Paragraph>
-          {detail.data?.references?.limited ? (
-            <Alert type="warning" title={detail.data.references.notice} />
-          ) : (
-            <CompactTable
-              rows={detail.data?.references?.rows || []}
-              columns={[
-                { title: '原费用', dataIndex: 'name' },
-                { title: '患者', dataIndex: 'patient_name' },
-                {
-                  title: '实际量来源',
-                  render: (_: any, r: Row) => (
-                    <Button type="link" disabled={!r.task} onClick={() => setSourceReference(r)}>
-                      查看原执行
-                    </Button>
-                  ),
-                },
-                {
-                  title: '状态',
-                  dataIndex: 'status',
-                  render: (v: string, r: Row) => <State value={r.effective_status || v} />,
-                },
-              ]}
-            />
-          )}
-        </Card>
-        {!detail.data?.versions?.length && <Empty description="暂无可读取版本" />}
-      </ClinicalDrawer>
-      <SourceEvidence
-        open={!!sourceReference}
-        onClose={() => setSourceReference(undefined)}
-        fee={sourceReference?.name}
-        task={sourceReference?.task}
-      />
-    </div>
-  );
+  const sourceColumns: ProColumns<Row>[] = [
+    { title: '行号', dataIndex: 'index', width: 70 },
+    { title: '来源编码', render: (_, row) => row.row?.code || row.code },
+    { title: '收费名称', render: (_, row) => row.row?.label || '—' },
+    { title: '变更', dataIndex: 'change' },
+    { title: '单位', render: (_, row) => row.row?.uom || '—' },
+    { title: '单价', render: (_, row) => row.row ? `${row.row.rate} ${row.row.currency}` : '—' },
+    { title: '处理状态', dataIndex: 'status', render: (_, row) => status(row.status) },
+    { title: '异常原因', dataIndex: 'reason' },
+  ];
+  const columns: ProColumns<Row>[] = [
+    { title: '检索', dataIndex: 'search', hideInTable: true, fieldProps: { placeholder: '来源编码、名称或版本' } },
+    { title: tab === 'sync' ? '同步批次' : '名称', dataIndex: 'title', search: false, ellipsis: true },
+    { title: '来源编码', search: false, hideInTable: tab === 'sync', render: (_, row) => body(row).code },
+    { title: '治疗项目', dataIndex: 'therapy_type', hideInTable: !mapping, hideInSearch: !mapping,
+      params: { company }, request: async ({ keyWords }) => choices('therapy', keyWords, '', '', true),
+      fieldProps: { showSearch: { filterOption: false } }, render: (_, row) => body(row).therapy_type },
+    { title: '状态', dataIndex: 'status', valueEnum: Object.fromEntries(Object.entries(states).map(([value, text]) => [value, { text }])),
+      render: (_, row) => <Space>{status(row.status)}{row.effective_status && status(row.effective_status)}</Space> },
+    { title: '版本范围', dataIndex: 'version_scope', valueType: 'select', initialValue: 'current', hideInTable: true, hideInSearch: tab !== 'catalog',
+      valueEnum: { current: { text: '当前版本' }, all: { text: '全部版本' } } },
+    { title: '目录时点', dataIndex: 'effective_on', valueType: 'dateTime', hideInTable: true, hideInSearch: tab !== 'catalog' },
+    { title: '目录版本', search: false, render: (_, row) => body(row).source_version || body(row).catalog_version || body(row).source?.version },
+    { title: '计费单位 / 单价', search: false, hideInTable: tab === 'sync',
+      render: (_, row) => `${body(row).billing_unit || body(row).uom || '—'} / ${body(row).price ?? body(row).rate ?? '—'} ${body(row).currency || ''}` },
+    { title: '生效时间', search: false, hideInTable: tab === 'sync', render: (_, row) => body(row).valid_from || body(row).effective_from },
+    { title: '操作', valueType: 'option', render: (_, row) => [
+      <Button key="view" type="link" loading={busy} onClick={() => void run(async () => { await read(row.name); })}>查看</Button>,
+    ] },
+  ];
+  if (revoked) return <Result status="403" title="当前授权已变化，目录内容已清除" extra={<Button onClick={() => window.location.reload()}>重新核对权限</Button>} />;
+  return <>
+    {meta.source_mode === 'Demonstration' && <Alert type="info" showIcon title={meta.source_label} description="仅供独立演示机构的软件操作与审核演练；不代表医院HIS价格或医保支付依据。" />}
+    {meta.connected === false && <Alert type="info" showIcon title="当前机构的收费目录来源尚未配置" description="已导入的历史目录和映射仍可查询。" />}
+    <Tabs activeKey={tab} onChange={value => { setTab(value);clear(); }} items={[
+      { key: 'catalog', label: '全部目录' }, { key: 'rehab', label: '康复映射' }, { key: 'tcm', label: '中医映射' }, { key: 'sync', label: '同步记录' },
+    ]} />
+    <ProTable<Row> key={tab} actionRef={table} rowKey="name" columns={columns} params={{ company, tab, refresh }}
+      search={{ defaultCollapsed: false }} pagination={{ pageSize: 20, showSizeChanger: false }}
+      request={async params => {
+        try {
+          const value = await C('queue', { menu: '03', filters: { company, tab, search: params.search || '', status: params.status || '',
+            therapy_type: params.therapy_type || '', effective_on: params.effective_on || '', version_scope: params.version_scope || 'current' }, page: params.current || 1 });
+          setMeta(value);return { data: value.rows, total: value.total, success: true };
+        } catch (error) { failure(error);return { data: [], total: 0, success: false }; }
+      }}
+      toolBarRender={() => [
+        <Button key="import" icon={<SyncOutlined />} disabled={locked || !meta.can_manage || meta.connected === false}
+          onClick={() => void run(async () => {
+            const result = await write('catalog.import_preview', {});
+            if (result.no_changes) { message.info(result.message);return; }
+            await read(result.name);begin('import');
+          })}>同步预览</Button>,
+        <Button key="rehab" icon={<PlusOutlined />} disabled={locked || !meta.can_manage} onClick={() => { setTab('rehab');form.resetFields();edit();form.setFieldValue('category', 'Rehab'); }}>新建康复映射</Button>,
+        <Button key="tcm" icon={<PlusOutlined />} disabled={locked || !meta.can_manage} onClick={() => { setTab('tcm');form.resetFields();edit();form.setFieldValue('category', 'TCM'); }}>新建中医映射</Button>,
+      ]} />
+    <Drawer title={record?.title || '目录详情'} open={!!detail} width="80%" destroyOnHidden closable={!locked} maskClosable={!locked} keyboard={!locked}
+      onClose={() => setDetail(undefined)} extra={<Space wrap>
+        {record?.kind === 'Mapping' && <>
+          {record.can_edit && <Button disabled={locked} onClick={() => edit(record)}>编辑映射</Button>}
+          {meta.can_manage && <Button disabled={locked} onClick={() => edit(record, true)}>新建下一版本</Button>}
+          <Button disabled={locked} onClick={() => void openTrial()}>单位与金额试算</Button>
+          {record.can_edit && <Button disabled={locked} onClick={() => begin('submit')}>提交独立审核</Button>}
+          {record.can_clinical_review && <Button disabled={locked} onClick={() => begin('clinical-review')}>中医专业审核</Button>}
+          {record.can_review && <Button disabled={locked} onClick={() => begin('review')}>收费审核</Button>}
+          {record.can_edit && <Popconfirm title="作废未发布映射并保留全部历史？" disabled={locked} onConfirm={() => run(async () => {
+            await write('catalog.mapping_discard', { name: record.name, expected_modified: record.modified });await read(record.name);
+          })}><Button danger disabled={locked}>作废草稿</Button></Popconfirm>}
+        </>}
+        {record?.kind === 'CatalogSync' && record.status === 'Prepared' && meta.can_manage && <Button disabled={locked} onClick={() => begin('import')}>核对并导入目录</Button>}
+      </Space>}>
+      {record && <Tabs items={[
+        { key: 'content', label: '内容与来源', children: <>
+          <ProDescriptions column={3} dataSource={record} columns={[
+            { title: '机构', dataIndex: 'company' }, { title: '状态', render: () => status(record.status) },
+            { title: '版本', dataIndex: 'revision' }, { title: '作者', dataIndex: 'author_name' }, { title: '审核人', dataIndex: 'reviewer_name' },
+            { title: '科室范围', render: () => record.department || '全机构' },
+          ]} />
+          {record.kind === 'Mapping' ? <>
+            <ProDescriptions column={2} dataSource={content} columns={[
+              { title: '治疗项目', dataIndex: 'therapy_type' }, { title: '类别', render: () => content.category === 'TCM' ? '中医' : '康复' },
+              { title: '收费编码', dataIndex: 'code' }, { title: '收费名称', dataIndex: 'label' },
+              { title: '来源目录版本', dataIndex: 'catalog_version' }, { title: '单价', render: () => `${content.price} ${content.currency}` },
+              { title: '来源单位', dataIndex: 'source_unit' }, { title: '计费单位', dataIndex: 'billing_unit' },
+              { title: '每计费单位对应实际量', dataIndex: 'units_per_charge' }, { title: '生效状态', render: () => status(record.effective_status) },
+              { title: '生效时间', dataIndex: 'valid_from', valueType: 'dateTime' }, { title: '结束时间', dataIndex: 'valid_to', valueType: 'dateTime' },
+              { title: '变更依据', dataIndex: 'reason', span: 2 },
+              { title: '中医审核', render: () => content.clinical_review ? `${content.clinical_review.actor_name} / ${content.clinical_review.at} / ${content.clinical_review.reason}` : '尚未完成' },
+              { title: '收费审核', render: () => content.price_review ? `${content.price_review.actor_name} / ${content.price_review.at} / ${content.price_review.reason}` : '尚未完成' },
+            ]} />
+            <Button onClick={() => void run(async () => { setSnapshot(await C('preview', { menu: '03', action: 'catalog.snapshot', data: { name: content.catalog_record } })); })}>查看原始目录版本</Button>
+          </> : record.kind === 'CatalogItem' ? <ProDescriptions column={3} dataSource={content} columns={[
+            { title: '来源编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'label' }, { title: '原生收费物料', dataIndex: 'native_item' },
+            { title: '单位', dataIndex: 'uom' }, { title: '单价', dataIndex: 'rate' }, { title: '币种', dataIndex: 'currency' },
+            { title: '金额精度', dataIndex: 'amount_precision' }, { title: '舍入规则', dataIndex: 'rounding' },
+            { title: '来源版本', dataIndex: 'source_version' }, { title: '生效时间', dataIndex: 'effective_from' }, { title: '结束时间', dataIndex: 'effective_to' },
+          ]} /> : <ProTable<Row> rowKey="index" search={false} options={false} dataSource={content.rows || []} columns={sourceColumns} pagination={{ pageSize: 20 }} />}
+          <ProDescriptions column={2} dataSource={record.content?.source || {}} columns={[
+            { title: '来源系统', dataIndex: 'source_system' }, { title: '来源版本', dataIndex: 'version' },
+            { title: '来源回执', dataIndex: 'source_receipt' }, { title: '接收时间', dataIndex: 'received_at' },
+            { title: '来源摘要', dataIndex: 'source_hash', copyable: true },
+          ]} />
+          {record.kind === 'CatalogSync' && <ProTable<Row> headerTitle="受影响映射" rowKey="name" search={false} options={false} dataSource={content.impacts || []}
+            columns={[{ title: '项目', dataIndex: 'therapy_type' }, { title: '原版本', dataIndex: 'previous_catalog' }, { title: '新版本', dataIndex: 'next_catalog' },
+              { title: '生效时间', dataIndex: 'effective_from' }, { title: '影响', dataIndex: 'reason' }, { title: '历史费用', dataIndex: 'history' }]} />}
+        </> },
+        { key: 'history', label: '版本与操作历史', children: <>
+          {record.kind === 'Mapping' && <ProTable<Row> rowKey="name" search={false} options={false} dataSource={detail.versions || []} columns={[
+            { title: '版本', dataIndex: 'revision' }, { title: '状态', render: (_, row) => status(row.status) },
+            { title: '来源版本', render: (_, row) => body(row).catalog_version }, { title: '生效时间', render: (_, row) => body(row).valid_from },
+            { title: '审核人', dataIndex: 'reviewer_name' }, { title: '操作', valueType: 'option', render: (_, row) => <Button type="link" onClick={() => void run(async () => { await read(row.name); })}>查看版本</Button> },
+          ]} />}
+          <ProTable<Row> rowKey="name" search={false} options={false} dataSource={detail.events || []} pagination={{ pageSize: 20 }} columns={[
+            { title: '操作', render: (_, row) => row.action_label || row.action }, { title: '操作人', render: (_, row) => row.actor_name || row.actor },
+            { title: '时间', dataIndex: 'creation', valueType: 'dateTime' }, { title: '依据', dataIndex: 'note' },
+          ]} />
+        </> },
+        ...(record.kind === 'Mapping' ? [{ key: 'references', label: '历史费用引用', children: <>
+          {detail.references?.limited && <Alert type="info" showIcon title={detail.references.notice} />}
+          <ProTable<Row> rowKey="name" search={false} options={false} dataSource={detail.references?.rows || []} columns={[
+            { title: '原费用', dataIndex: 'name' }, { title: '患者', dataIndex: 'patient_name' }, { title: '状态', render: (_, row) => status(row.status) },
+            { title: '原任务', dataIndex: 'task' }, { title: '就诊', dataIndex: 'encounter' },
+            { title: '操作', valueType: 'option', render: (_, row) => <Button type="link" onClick={() => ui.go(`/08/01?${new URLSearchParams({ company, record: row.name })}`)}>查看原费用</Button> },
+          ]} />
+        </> }] : []),
+      ]} />}
+    </Drawer>
+    {editor && <DrawerForm name="price_mapping_editor" title={editor.previous ? '新建映射下一版本' : editor.record ? '编辑映射' : '新建映射'}
+      open form={form} width={800} drawerProps={{ destroyOnHidden: true, maskClosable: false, closable: !locked, keyboard: !locked }}
+      onOpenChange={value => { if (!value) closeEditor(); }} onValuesChange={() => ui.setDirty(true)}
+      submitter={{ searchConfig: { submitText: '保存映射草稿' }, submitButtonProps: { loading: locked }, resetButtonProps: { disabled: locked } }}
+      onFinish={values => run(async () => {
+        const saved = await write('catalog.mapping_save', { ...values, units_per_charge: String(values.units_per_charge),
+          ...(editor.record ? { name: editor.record.name, expected_modified: editor.record.modified } : {}), ...(editor.previous ? { previous: editor.previous.name } : {}) });
+        setEditor(undefined);setTab(saved.content.category === 'TCM' ? 'tcm' : 'rehab');await read(saved.name);
+      })}>
+      <ProFormSelect name="category" label="映射类别" rules={required} options={[{ value: 'Rehab', label: '康复' }, { value: 'TCM', label: '中医' }]} />
+      <ProFormSelect name="therapy_type" label="治疗项目" rules={required} disabled={!!editor.record || !!editor.previous} params={{ company }}
+        request={async ({ keyWords }) => choices('therapy', keyWords, form.getFieldValue('therapy_type'), '', true)} fieldProps={{ showSearch: { filterOption: false } }} />
+      <ProFormDependency name={['therapy_type']}>{({ therapy_type }) => <ProFormSelect name="catalog_record" label="来源目录版本" rules={required}
+        params={{ company, therapy_type }} request={async ({ keyWords }) => therapy_type ? choices('catalog', keyWords, form.getFieldValue('catalog_record'), therapy_type) : []}
+        fieldProps={{ showSearch: { filterOption: false } }} />}</ProFormDependency>
+      <ProFormSelect name="department" label="科室范围（留空为全机构）" disabled={!!editor.record || !!editor.previous}
+        params={{ company }} request={async ({ keyWords }) => choices('department', keyWords, form.getFieldValue('department'))} fieldProps={{ showSearch: { filterOption: false } }} />
+      <ProFormSelect name="source_unit" label="实际量单位" rules={required} params={{ company }}
+        request={async ({ keyWords }) => choices('unit', keyWords, form.getFieldValue('source_unit'))} fieldProps={{ showSearch: { filterOption: false } }} />
+      <ProFormDigit name="units_per_charge" label="每一个计费单位对应的实际量" rules={required} min={0.000001} fieldProps={{ precision: 6 }} />
+      <ProFormDateTimePicker name="valid_from" label="生效时间（院内时区）" rules={required} />
+      <ProFormDateTimePicker name="valid_to" label="结束时间（留空为持续有效）" />
+      <ProFormSwitch name="disabled" label="本版停用" />
+      <ProFormTextArea name="reason" label="变更依据" rules={required} fieldProps={{ maxLength: 4000 }} />
+      <Button disabled={locked} onClick={() => void openTrial(true)}>保存前试算单位与金额</Button>
+    </DrawerForm>}
+    {operation && record && <ModalForm name="price_mapping_operation" title={operationTitles[operation]}
+      open form={opForm} width={operation === 'import' ? 1000 : 640} modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !locked, keyboard: !locked }}
+      onOpenChange={value => { if (!value && !locked) setOperation(undefined); }}
+      submitter={{ submitButtonProps: { loading: locked }, resetButtonProps: { disabled: locked } }}
+      onFinish={values => run(async () => {
+        const action = operation === 'import' ? 'catalog.import_confirm' : operation === 'submit' ? 'catalog.mapping_submit' : operation === 'clinical-review' ? 'catalog.mapping_clinical_review' : 'catalog.mapping_review';
+        const saved = await write(action, { name: record.name, expected_modified: record.modified, ...values });setOperation(undefined);await read(saved.name);
+      })}>
+      {operation === 'import' ? <>
+        <ProDescriptions column={2} dataSource={content.source || {}} columns={[{ title: '来源系统', dataIndex: 'source_system' }, { title: '来源版本', dataIndex: 'version' }, { title: '来源回执', dataIndex: 'source_receipt' }]} />
+        <ProTable<Row> rowKey="index" dataSource={content.rows || []} search={false} options={false} columns={sourceColumns} pagination={{ pageSize: 20 }} />
+        <ProFormCheckbox name="confirmed" rules={confirm}>已核对新增、修改、停用及异常行；仅导入有效行</ProFormCheckbox>
+      </> : operation === 'submit' ? <>
+        <ProFormSelect name="reviewer" label="独立收费审核人" rules={required} params={{ company, department: record.department }}
+          request={async ({ keyWords }) => people('catalog_review', keyWords, record.department)} fieldProps={{ showSearch: { filterOption: false } }} />
+        {content.category === 'TCM' && <ProFormSelect name="clinical_reviewer" label="独立中医专业审核人" rules={required} params={{ company, department: record.department }}
+          request={async ({ keyWords }) => people('catalog_clinical', keyWords, record.department)} fieldProps={{ showSearch: { filterOption: false } }} />}
+      </> : <>
+        <ProDescriptions column={2} dataSource={content} columns={[{ title: '项目', dataIndex: 'therapy_type' }, { title: '实际单位', dataIndex: 'source_unit' }, { title: '计费单位', dataIndex: 'billing_unit' }, { title: '计量关系', dataIndex: 'units_per_charge' }, { title: '生效时间', dataIndex: 'valid_from' }, { title: '依据', dataIndex: 'reason' }]} />
+        <ProFormSelect name="decision" label="审核结论" rules={required} options={[{ value: 'approve', label: '同意' }, { value: 'return', label: '退回修改' }]} />
+        <ProFormTextArea name="reason" label="审核依据" rules={required} fieldProps={{ maxLength: 4000 }} />
+        <ProFormCheckbox name="confirmed" rules={confirm}>已核对来源、单位、范围及本次审核结论</ProFormCheckbox>
+      </>}
+    </ModalForm>}
+    {trial && <ModalForm name="price_mapping_trial" title="单位与金额试算" open form={trialForm} width={720}
+      modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !locked, keyboard: !locked }}
+      onOpenChange={value => { if (!value && !locked) setTrial(undefined); }}
+      submitter={{ searchConfig: { submitText: '试算' }, submitButtonProps: { loading: busy }, resetButtonProps: { disabled: locked } }}
+      onFinish={values => run(async () => {
+        setQuote(undefined);
+        setQuote(await C('preview', { menu: '03', action: 'catalog.quantity', data: { company, ...(trial.values || { name: trial.name }),
+          amount: String(values.amount), unit: values.unit, units_per_charge: trial.values ? String(trial.values.units_per_charge) : undefined } }));
+      }).then(() => false)}>
+      <ProFormDigit name="amount" label="实际完成量" rules={required} min={0.000001} />
+      <ProFormSelect name="unit" label="实际量单位" rules={required} params={{ company }} request={async ({ keyWords }) => choices('unit', keyWords, trialForm.getFieldValue('unit'))} fieldProps={{ showSearch: { filterOption: false } }} />
+      {quote && <>
+        <ProDescriptions column={2} dataSource={quote.quote} columns={[{ title: '实际量', dataIndex: 'actual_quantity' }, { title: '实际单位', dataIndex: 'actual_unit' }, { title: '计费量', dataIndex: 'quantity' }, { title: '计费单位', dataIndex: 'unit' }, { title: '单价', dataIndex: 'price' }, { title: '金额', dataIndex: 'amount' }, { title: '币种', dataIndex: 'currency' }]} />
+        <Alert type="info" showIcon title={quote.notice} />
+      </>}
+    </ModalForm>}
+    <Drawer title="原始收费目录版本" open={!!snapshot} width={640} destroyOnHidden onClose={() => setSnapshot(undefined)}>
+      {snapshot ? <ProDescriptions column={1} dataSource={snapshot.row} columns={[{ title: '来源编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'label' }, { title: '原生收费物料', dataIndex: 'native_item' }, { title: '单位', dataIndex: 'uom' }, { title: '单价', dataIndex: 'rate' }, { title: '币种', dataIndex: 'currency' }, { title: '来源版本', dataIndex: 'source_version' }, { title: '生效时间', dataIndex: 'effective_from' }, { title: '结束时间', dataIndex: 'effective_to' }]} /> : <Empty />}
+    </Drawer>
+  </>;
 }
-export default Catalog;

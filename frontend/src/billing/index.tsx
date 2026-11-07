@@ -21,6 +21,7 @@ export function BillingModule({
   const location = useLocation();
   const query = new URLSearchParams(location.search);
   const businessContext = ['record', 'therapy_type', 'state'].some((key) => !!query.get(key));
+  const requestedCompany = query.get('company');
   const options = useRemote(() => C('options'), []);
   const [company, setCompany] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -33,12 +34,16 @@ export function BillingModule({
   const [tab, setTab] = useState<string>();
   useEffect(() => setTab(undefined), [menu, company]);
   useEffect(() => {
-    if (companies.length === 1 && !company) setCompany(companies[0].value || companies[0].name);
-  }, [companies, company]);
+    if (!company) {
+      const requested = requestedCompany;
+      if (requested && companies.some((row: any) => (row.value || row.name) === requested)) setCompany(requested);
+      else if (companies.length === 1) setCompany(companies[0].value || companies[0].name);
+    }
+  }, [companies, company, requestedCompany]);
   return (
-    <div className="billing-workspace">
+    <div className={menu === '03' ? undefined : 'billing-workspace'}>
       <Loading busy={options.busy} error={options.error} retry={options.reload}>
-        <div className="billing-toolbar">
+        <Space wrap>
           <Typography.Text>授权机构</Typography.Text>
           <Select
             aria-label="授权机构"
@@ -68,7 +73,7 @@ export function BillingModule({
               刷新
             </Button>
           </Space>
-        </div>
+        </Space>
         {!company && <Empty description="请选择授权机构后查询费用与医保业务" />}
         {company && (
           <div key={`${company}:${menu}`}>
