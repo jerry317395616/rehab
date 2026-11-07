@@ -55,7 +55,8 @@ def prepare(site):
             for domain in ('TCM','PT','Speech','VR'):
                 for suffix in ('order','shift','task'):
                     data['objects'].pop(f'specialty-{domain}-{index}-{suffix}',None)
-    source.path=daily_path;source.data=data
+    source.original_data=copy.deepcopy(source.data)
+    source.path=daily_path;source.data=data;source.runtime=seed_module
     stable=seed_module.stable
     seed_module.stable=lambda key:stable('business-date:'+day+':'+key)
     seed_module.NOTE+=' 业务日期 '+day+'；系统生成的虚构软件业务演练，不表示真实诊疗或人工工作量。'
@@ -70,6 +71,61 @@ def prepare(site):
     return source
 
 
+def clinical(seed):
+    """Each fictitious therapist keeps their original one-patient native scope.
+
+    Existing roster slots are not overwritten or bypassed. Sixty independent
+    teaching therapists/resources avoid collisions with the hospital roster.
+    """
+    from frappe import share
+    from rehab import workflow,scheduling_api,nursing_api,assessment_api,patient_episode_api as episodes
+    m=seed.runtime;anchor=get_datetime(seed.data['schedule_anchor'])
+    reviewer='rehab_demo_reviewer_20261025@example.invalid';nurse='rehab_demo_nurse_20261025@example.invalid'
+    for index in range(60):
+        key=f'patient-{index}';patient=seed.name(key);entry=seed.data['objects'][key]['encounter']
+        actor=seed.name(f'teaching-actor-{index}');episode=seed.name(key+'-episode')
+        original=frappe.get_doc('Rehab Order',seed.original_data['objects'][key+'-order']['name'])
+        assert original.company==m.COMPANY and original.patient==patient
+        share.add('Patient Encounter' if entry.startswith('pe:') else 'Inpatient Record',entry[3:],user=actor,read=1,write=0,share=0,notify=0)
+        if not seed.name(key+'-order'):
+            prescription=json.loads(original.prescription_json)
+            prescription['risk']['assessed_at']=str(now_datetime())
+            prescription['risk']['precautions']=m.NOTE
+            order=frappe.get_doc(dict(doctype='Rehab Order',patient=patient,company=m.COMPANY,clinical_department=m.DEPARTMENT,
+                therapy_type=original.therapy_type,clinical_reviewer=reviewer,care_setting=original.care_setting,
+                patient_encounter=entry[3:] if entry.startswith('pe:') else None,inpatient_record=entry[3:] if entry.startswith('ip:') else None,
+                start_date=nowdate(),end_date=frappe.utils.add_days(nowdate(),30),sessions_planned=30,
+                frequency='【演示】当日独立软件场景',clinical_notes=m.NOTE,prescription_json=json.dumps(prescription,ensure_ascii=False))).insert()
+            workflow.submit_order(order.name)
+            with m.acting(reviewer):workflow.review_order(order.name,'accept',m.NOTE)
+            seed.remember(key+'-order','Rehab Order',order.name)
+        order=seed.name(key+'-order');start=anchor+timedelta(minutes=(index//20)*5)
+        seed.insert(key+'-shift','Rehab Staff Shift',therapist=actor,company=m.COMPANY,department=m.DEPARTMENT,
+                    therapy_type=original.therapy_type,starts_at=start-timedelta(minutes=30),ends_at=start+timedelta(minutes=50),credential_reference=m.NOTE,enabled=1)
+        if not seed.name(key+'-task'):
+            value=scheduling_api.schedule(order,actor,str(start),str(start+timedelta(minutes=20)),seed.name(f'specialty-room-{index}'),
+                       notes=m.NOTE,risk_acknowledged=1,request_id=m.stable(key+'-task'))
+            seed.remember(key+'-task','Rehab Treatment Task',value['task']['name'])
+        if not seed.name(key+'-nursing'):
+            value=nursing_api.assign(seed.name(key+'-task'),nurse,request_id=m.stable(key+'-nursing'))
+            seed.remember(key+'-nursing','Rehab Nursing Task',value['task']['name'])
+        episodes.add_source(episode,'orders',order,m.stable(key+'-link-order'),m.NOTE,True)
+        for suffix,complete in (('assessment-report',True),('assessment-pending',False)):
+            if not seed.name(key+'-'+suffix):
+                value=assessment_api.assign_assessments(patient,m.COMPANY,original.care_setting,m.DEPARTMENT,'Initial',nowdate(),
+                    [dict(template=seed.name('assessment-template'),assignee=actor,role='Rehab Therapist')],remarks=m.NOTE,
+                    request_id=m.stable(key+'-'+suffix),inpatient_record=entry[3:] if entry.startswith('ip:') else None,
+                    patient_encounter=entry[3:] if entry.startswith('pe:') else None)
+                name=value['tasks'][0]['name'];seed.remember(key+'-'+suffix,'Rehab Assessment Task',name)
+                if complete:
+                    task=frappe.get_doc('Rehab Assessment Task',name)
+                    with m.acting(actor):assessment_api.submit_assessment(name,[dict(idx=row.idx,answered=1,score=2+index%3) for row in task.responses],
+                        m.NOTE,'【演示】原创软件评分场景，不作为临床诊断。',str(task.modified),assessed_at=str(now_datetime()-timedelta(minutes=1)))
+            episodes.add_source(episode,'assessments',seed.name(key+'-'+suffix),m.stable(key+'-link-'+suffix),m.NOTE,True)
+        if index%10==9:seed.commit('daily-clinical-'+str(index+1))
+    seed.commit('daily_clinical')
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--site',choices=['rehab.myyr.top','test_rehab_adminv11_20261106'],required=True)
@@ -79,7 +135,8 @@ def main():
     frappe.init(args.site);frappe.connect()
     try:
         frappe.set_user('Administrator');seed=prepare(args.site)
-        for method in ('patients','clinical','workbench','teaching_actors','specialty_tasks'):
+        seed.patients();clinical(seed)
+        for method in ('workbench','teaching_actors','specialty_tasks'):
             getattr(seed,method)()
         print(json.dumps(dict(passed=True,business_date=seed.data['business_date'],manifest=str(seed.path),
                               original_history_untouched=True,signature_and_execution_guards_preserved=True),ensure_ascii=False))
