@@ -32,10 +32,12 @@ try:
         for domain in ('TCM','PT','Speech','VR'):
             task=frappe.get_doc('Rehab Treatment Task',daily[f'specialty-{domain}-{index}-task']['name']);tasks.append(task.name)
             assert str(task.starts_at)[:10]==day and task.status=='Scheduled' and not task.therapy_session
+        cancelled=frappe.get_doc('Rehab Treatment Task',daily[f'cancellation-history-{index}-task']['name'])
+        assert str(cancelled.starts_at)[:10]==day and cancelled.status=='Cancelled' and not cancelled.therapy_session
     assert len(set(tasks))==300
     assert not frappe.db.count('Rehab Treatment Execution',{'treatment_task':['in',tasks]})
     for menu in ('01','02','03','04','05','06'):
-        value=T.queue(menu,dict(company=company,date=day),1);assert value['total']>=50
+        value=T.queue(menu,dict(company=company,date=day),1);assert value['total']>=50,('04/'+menu,value['total'])
         checked['04/'+menu]=value['total']
     for menu in ('01','02','03','05'):
         value=P.queue(menu,dict(company=company,date=day),1);assert value['total']>=50
@@ -49,5 +51,5 @@ try:
     print(json.dumps(dict(passed=True,business_date=day,current_queues=checked,scheduled_demo_tasks=300,
                           no_treatment_execution_fabricated=True,old_task_dates_preserved=True,
                           outpatient_visits_and_episodes_separate=True,inpatient_episode_preserved=True,
-                          actual_software_assessment_submissions=60),ensure_ascii=False))
+                          actual_software_assessment_submissions=60,actual_cancellations_without_treatment=60),ensure_ascii=False))
 finally:frappe.db.rollback();frappe.destroy()

@@ -55,6 +55,12 @@ def prepare(site):
             for domain in ('TCM','PT','Speech','VR'):
                 for suffix in ('order','shift','task'):
                     data['objects'].pop(f'specialty-{domain}-{index}-{suffix}',None)
+    for index in range(60):
+        key=f'cancellation-history-{index}'
+        value=data['objects'].get(key+'-task')
+        actual=frappe.db.get_value('Rehab Treatment Task',value['name'],'starts_at') if value else None
+        if not actual or str(actual)[:10]!=day:
+            for suffix in ('order','shift','task'):data['objects'].pop(key+'-'+suffix,None)
     source.original_data=copy.deepcopy(source.data)
     source.path=daily_path;source.data=data;source.runtime=seed_module
     stable=seed_module.stable
@@ -140,7 +146,7 @@ def main():
     try:
         frappe.set_user('Administrator');seed=prepare(args.site)
         seed.patients();clinical(seed);workbench(seed)
-        for method in ('teaching_actors','specialty_tasks'):
+        for method in ('teaching_actors','specialty_tasks','cancellation_history'):
             getattr(seed,method)()
         print(json.dumps(dict(passed=True,business_date=seed.data['business_date'],manifest=str(seed.path),
                               original_history_untouched=True,signature_and_execution_guards_preserved=True),ensure_ascii=False))
