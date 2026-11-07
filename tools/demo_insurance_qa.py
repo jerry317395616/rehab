@@ -53,8 +53,10 @@ def run():
     created = command('insurance.code.save', dict(content=definition, previous=original), request)
     check('durable same-content retry reuses the business record', command('insurance.code.save', dict(content=definition, previous=original), request)['name'] == created['name'])
     draft = created['name']
+    definition['title']+='（已修改）'
     definition['source_reference'] += '【演示】已核对来源关联。'
     command('insurance.code.save', dict(content=definition, **fresh(draft)))
+    check('edited version name updates the list header and frozen content together',S.read(draft).title==definition['title'])
     rejected('stale edit cannot overwrite a newer version', lambda: command('insurance.code.save', dict(content=definition, name=draft, expected=created['modified'])))
     rejected('officer cannot approve their own coding', lambda: command('insurance.code.submit', dict(**fresh(draft), reviewer=users['officer'])))
     command('insurance.code.submit', dict(**fresh(draft), reviewer=users['reviewer']))

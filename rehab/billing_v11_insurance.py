@@ -318,7 +318,8 @@ def command(action, data, request):
                 with screening_operation('insurance-config'):nd.save(ignore_permissions=True)
             else:nd=native_create(p,request,S.value(doc)['native_policy'] if doc else prior_native or binding['replaces'])
             value=dict(definition=definition,policy=p,native_policy=nd.name,codes=[d.name for d in code_docs],sources=sources(p,True),activation=binding)
-        if doc:S.edit(doc,data['expected'],value);doc=S.read(doc.name)
+        if doc:
+            doc.title=title;S.edit(doc,data['expected'],value);doc=S.read(doc.name)
         else:doc=S.create(kind,title,value,company=company,previous=previous.name if previous else None)
         return finish(doc,'医保草稿已保存。')
     if action=='insurance.exception.current_check':
