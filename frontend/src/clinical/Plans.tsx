@@ -187,14 +187,20 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
           allowClear
           disabled={!!ctx.options?.context?.company}
           value={institution || undefined}
-          onChange={(value) => { setCompany(value || ''); setPage(1); }}
+          onChange={(value) => {
+            setCompany(value || '');
+            setPage(1);
+          }}
           options={ctx.options?.companies?.map((r: Row) => ({ value: r.name, label: r.name }))}
         />
         <Button
           type="primary"
           disabled={!ctx.options?.capabilities.doctor || (!template && !canPatient)}
           onClick={() => {
-            if (template && !institution) { message.info('请先选择所属机构，再维护方案模板。'); return; }
+            if (template && !institution) {
+              message.info('请先选择所属机构，再维护方案模板。');
+              return;
+            }
             create(template ? 'PlanTemplate' : view === 'summaries' ? 'Summary' : 'Plan');
           }}
         >

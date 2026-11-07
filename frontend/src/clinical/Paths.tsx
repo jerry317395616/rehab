@@ -150,7 +150,10 @@ export function Paths(ctx: ClinicalContext & { options?: Row }) {
           allowClear
           disabled={!!ctx.options?.context?.company}
           value={institution || undefined}
-          onChange={(value) => { setCompany(value || ''); setPage(1); }}
+          onChange={(value) => {
+            setCompany(value || '');
+            setPage(1);
+          }}
           options={ctx.options?.companies?.map((r: Row) => ({ value: r.name, label: r.name }))}
         />
         <Button
