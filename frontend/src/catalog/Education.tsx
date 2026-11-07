@@ -55,8 +55,8 @@ function Assignments() {
   const [company, setCompany] = useState<string>();
   const [patientSearch, setPatientSearch] = useState('');
   const [articleSearch, setArticleSearch] = useState('');
-  const [articleCategory,setArticleCategory]=useState('');
-  const [articleImpairment,setArticleImpairment]=useState('');
+  const [articleCategory, setArticleCategory] = useState('');
+  const [articleImpairment, setArticleImpairment] = useState('');
   const personSequence = useRef(0);
   const articleSequence = useRef(0);
   const [form] = Form.useForm();
@@ -124,7 +124,14 @@ function Assignments() {
       fail(error);
     }
   };
-  const loadArticles = async (value: string, search = '', page = 1, append = false, category=articleCategory, impairment=articleImpairment) => {
+  const loadArticles = async (
+    value: string,
+    search = '',
+    page = 1,
+    append = false,
+    category = articleCategory,
+    impairment = articleImpairment,
+  ) => {
     const sequence = ++articleSequence.current;
     try {
       const next = await call('get_articles', { company: value, search, page, category, impairment });
@@ -134,7 +141,8 @@ function Assignments() {
           articles: append ? [...previous.articles, ...next.articles] : next.articles,
           article_page: page,
           article_more: next.has_more,
-          categories:next.categories,impairments:next.impairments,
+          categories: next.categories,
+          impairments: next.impairments,
         }));
     } catch (error) {
       fail(error);
@@ -150,7 +158,8 @@ function Assignments() {
     setDirectory({ recipients: [], articles: [] });
     setPatientSearch('');
     setArticleSearch('');
-    setArticleCategory('');setArticleImpairment('');
+    setArticleCategory('');
+    setArticleImpairment('');
     setEdit({ batch, request_id: newRequestID() });
   };
   const columns: ProColumns<Row>[] = [
@@ -261,13 +270,14 @@ function Assignments() {
                       staff_note: row.staff_note,
                     });
                     setCompany(row.company);
-                    setArticleCategory('');setArticleImpairment('');
+                    setArticleCategory('');
+                    setArticleImpairment('');
                     setDirectory({
                       recipients: [{ name: row.access, patient_name: row.patient_name }],
                       articles: [{ name: row.article, title: row.title }],
                     });
                     setEdit({ record: row, request_id: newRequestID() });
-                    void loadArticles(row.company,'',1,false,'','');
+                    void loadArticles(row.company, '', 1, false, '', '');
                   }}
                 >
                   编辑草稿
@@ -463,11 +473,18 @@ function Assignments() {
               options={(options.companies || []).map((item: Row) => ({ value: item.name, label: item.name }))}
               onChange={(value) => {
                 setCompany(value);
-                setArticleCategory('');setArticleImpairment('');
-                form.setFieldsValue({ access_name: undefined, accesses: [], article: undefined,source_category:undefined,source_impairment:undefined });
+                setArticleCategory('');
+                setArticleImpairment('');
+                form.setFieldsValue({
+                  access_name: undefined,
+                  accesses: [],
+                  article: undefined,
+                  source_category: undefined,
+                  source_impairment: undefined,
+                });
                 setDirectory({ recipients: [], articles: [] });
                 void loadPeople(value);
-                void loadArticles(value,'',1,false,'','');
+                void loadArticles(value, '', 1, false, '', '');
               }}
             />
           </Form.Item>
@@ -502,8 +519,32 @@ function Assignments() {
               }}
             />
           </Form.Item>
-          <Form.Item name="source_category" label="病种 / 主题分类（可选）"><Select allowClear disabled={!company} options={(directory.categories||[]).map((value:string)=>({value,label:value}))} onChange={value=>{setArticleCategory(value||'');form.setFieldValue('article',undefined);if(company)void loadArticles(company,articleSearch,1,false,value||'',articleImpairment);}}/></Form.Item>
-          <Form.Item name="source_impairment" label="功能障碍分类（可选）"><Select allowClear disabled={!company} options={(directory.impairments||[]).map((value:string)=>({value,label:value}))} onChange={value=>{setArticleImpairment(value||'');form.setFieldValue('article',undefined);if(company)void loadArticles(company,articleSearch,1,false,articleCategory,value||'');}}/></Form.Item>
+          <Form.Item name="source_category" label="病种 / 主题分类（可选）">
+            <Select
+              allowClear
+              disabled={!company}
+              options={(directory.categories || []).map((value: string) => ({ value, label: value }))}
+              onChange={(value) => {
+                setArticleCategory(value || '');
+                form.setFieldValue('article', undefined);
+                if (company)
+                  void loadArticles(company, articleSearch, 1, false, value || '', articleImpairment);
+              }}
+            />
+          </Form.Item>
+          <Form.Item name="source_impairment" label="功能障碍分类（可选）">
+            <Select
+              allowClear
+              disabled={!company}
+              options={(directory.impairments || []).map((value: string) => ({ value, label: value }))}
+              onChange={(value) => {
+                setArticleImpairment(value || '');
+                form.setFieldValue('article', undefined);
+                if (company)
+                  void loadArticles(company, articleSearch, 1, false, articleCategory, value || '');
+              }}
+            />
+          </Form.Item>
           <Form.Item name="article" label="已审核的宣教资料" rules={required}>
             <Select
               disabled={!company}
