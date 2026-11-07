@@ -672,6 +672,7 @@ export function ProtocolCatalog() {
       </Drawer>
       {editor && (
         <DrawerForm
+          name="protocol_editor"
           form={form}
           open
           title={editor.copy ? '复制为新版本' : editor.source ? '编辑诊疗模板' : '新建诊疗模板'}
@@ -1042,6 +1043,7 @@ export function ProtocolCatalog() {
       )}
       {operation && (
         <ModalForm
+          name="protocol_operation"
           form={operationForm}
           open
           title={titles[operation.action]}
