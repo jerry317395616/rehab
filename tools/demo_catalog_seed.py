@@ -1,5 +1,6 @@
 """Provision and exercise the demo price book with the real financial APIs."""
 import argparse
+from collections import Counter
 from contextlib import contextmanager
 from datetime import timedelta
 import hashlib
@@ -129,6 +130,7 @@ def seed():
             result=cmd('catalog.import_confirm',dict(name=doc.name,expected_modified=str(doc.modified),confirmed=True),'source-confirm-'+str(index))
             assert result['status']=='Completed' and result['content']['counts']['Completed']==1
             save(path,state)
+            if (index+1)%20==0:print(json.dumps(dict(stage='catalogue_import',completed_batches=index+1)),flush=True)
         else:raise AssertionError('演示目录来源未在完整上限内结束')
         # Returned/draft/review/published examples are persisted through the same
         # public commands used by the UI; no native workflow flags are forced.
@@ -158,8 +160,12 @@ def seed():
                         cmd('catalog.mapping_review',dict(name=doc.name,expected_modified=str(doc.modified),decision='approve',confirmed=True,
                             reason=NOTE+' 独立核对演示来源、计量及范围；不代表医院正式价格批准。'),'mapping-review-'+key)
                     save(path,state)
-        print(json.dumps(dict(passed=True,institution=DC.COMPANY,local_source_only=True,catalog_items=120,mappings=120,source_batches=120,
-                              draft_mappings=20,pending_review_mappings=20,reviewed_demo_mappings=80,real_his_connected=False),ensure_ascii=False))
+        statuses=Counter(S.read(name).status for name in state['mappings'].values())
+        print(json.dumps(dict(passed=True,institution=DC.COMPANY,local_source_only=True,
+                              catalog_items=len(C.internal_docs(DC.COMPANY,['CatalogItem'])),mappings=len(state['mappings']),
+                              source_batches=len(C.internal_docs(DC.COMPANY,['CatalogSync'])),draft_mappings=statuses['Draft'],
+                              pending_review_mappings=statuses['Pending Review'],reviewed_demo_mappings=statuses['Published'],
+                              real_his_authority_claimed=False),ensure_ascii=False))
 
 
 if __name__=='__main__':
