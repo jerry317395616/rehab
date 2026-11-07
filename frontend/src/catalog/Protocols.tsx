@@ -205,6 +205,7 @@ export function ProtocolCatalog() {
   const [form] = Form.useForm();
   const [operationForm] = Form.useForm();
   const [matchForm] = Form.useForm();
+  const sourceCompany = Form.useWatch('company',matchForm);
   const sourceSequence = useRef(0);
   const sourcePage = useRef({ company: '', search: '', page: 0, hasMore: false, loading: false });
   const showError = (error: unknown) => {
@@ -675,6 +676,7 @@ export function ProtocolCatalog() {
           open
           title={editor.copy ? '复制为新版本' : editor.source ? '编辑诊疗模板' : '新建诊疗模板'}
           width={1000}
+          onValuesChange={(changed)=>{if(changed.recommend_enabled===false)form.setFieldValue('recommend_default',false);}}
           drawerProps={{ destroyOnHidden: true, maskClosable: false, closable: !busy, keyboard: !busy }}
           onOpenChange={(open) => {
             if (!open && !busy) setEditor(undefined);
@@ -1006,11 +1008,6 @@ export function ProtocolCatalog() {
                               <ProFormSwitch
                                 name="recommend_enabled"
                                 label="启用推荐"
-                                fieldProps={{
-                                  onChange: (enabled) => {
-                                    if (!enabled) form.setFieldValue('recommend_default', false);
-                                  },
-                                }}
                               />
                               <ProFormDependency name={['recommend_enabled']}>
                                 {({ recommend_enabled }) => (
@@ -1121,19 +1118,27 @@ export function ProtocolCatalog() {
           title="按已归档评估匹配治疗方案"
           width={900}
           modalProps={{ destroyOnHidden: true, maskClosable: false }}
-          onValuesChange={() => setMatches(undefined)}
+          onValuesChange={(changed,values)=>{
+            setMatches(undefined);
+            if(Object.hasOwn(changed,'company')){
+              matchForm.setFieldValue('source_assessment',undefined);
+              setSources([]);
+              if(values.company)void reloadSources(String(values.company));
+            }
+          }}
           onOpenChange={(open) => {
             if (!open) {
               sourceSequence.current += 1;
               setMatching(false);
               setMatches(undefined);
               setSources([]);
+              setSourceLoading(false);
             }
           }}
           submitter={{ searchConfig: { submitText: '匹配治疗方案' } }}
           onFinish={async (values) => {
             try {
-              setMatches(await call('get_recommendations', values));
+              setMatches(await call('get_recommendations', {source_assessment:values.source_assessment,category:values.category,impairment:values.impairment}));
               message.success('已按当前有效版本完成匹配');
             } catch (error) {
               showError(error);
@@ -1146,18 +1151,11 @@ export function ProtocolCatalog() {
             label="评估所属机构"
             options={optionRows(options.companies)}
             rules={required}
-            fieldProps={{
-              onChange: (company) => {
-                matchForm.setFieldValue('source_assessment', undefined);
-                setMatches(undefined);
-                setSources([]);
-                void reloadSources(String(company));
-              },
-            }}
           />
           <ProFormSelect
             name="source_assessment"
             label="已归档评估"
+            disabled={!sourceCompany}
             showSearch
             rules={required}
             options={sources.map((row) => ({
@@ -1171,7 +1169,6 @@ export function ProtocolCatalog() {
                 const company = matchForm.getFieldValue('company');
                 if (company) void reloadSources(company, search);
               },
-              onChange: () => setMatches(undefined),
               onPopupScroll: (event) => {
                 const node = event.currentTarget;
                 const state = sourcePage.current;

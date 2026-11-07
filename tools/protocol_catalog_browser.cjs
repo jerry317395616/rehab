@@ -57,7 +57,9 @@ fs.mkdirSync(output,{recursive:true});
     };
     const drawer=()=>page.locator('.ant-drawer:visible').last();
     const modal=()=>page.locator('.ant-modal:visible').last();
-    await page.getByRole('button',{name:'新建模板',exact:true}).click();
+    if(!process.env.PROTOCOL_MATCH_ONLY){
+    report.stage='create_template';
+    await page.getByRole('button',{name:/新建模板/}).click();
     await drawer().locator('input[id="title"]').waitFor();
     const title='【演示】原生模板操作核验 '+Date.now();
     await choose(drawer(),'company',company);
@@ -88,6 +90,7 @@ fs.mkdirSync(output,{recursive:true});
     assert.equal(result.content.items[0].defaults.duration_min,20);
     assert.equal(result.content.items[0].defaults.duration_max,30);
     report.interactions.push({create_persisted:true,zero_and_duration_defaults_preserved:true});
+    console.log('PROTOCOL_BROWSER_CREATE_OK');report.stage='edit_template';
     await page.getByRole('button',{name:'编辑模板',exact:true}).click();
     await drawer().locator('input[id="title"]').fill(title+'（已编辑）');
     response=page.waitForResponse(r=>r.url().includes('protocol_api.update_protocol')&&r.request().method()==='POST');
@@ -101,6 +104,7 @@ fs.mkdirSync(output,{recursive:true});
     const copy=(await (await response).json()).message;
     assert.equal(copy.protocol.family,result.protocol.family);assert.equal(copy.protocol.version,result.protocol.version+1);created.push(copy.protocol.name);
     report.interactions.push({edit_persisted:true,copy_created_next_family_version:true});
+    console.log('PROTOCOL_BROWSER_COPY_OK');report.stage='delete_template';
     await page.getByRole('button',{name:'删除版本',exact:true}).click();
     await modal().locator('textarea[id="reason"]').fill('【演示】完成原生界面核验，删除测试草稿并保留历史。');
     response=page.waitForResponse(r=>r.url().includes('protocol_api.change_protocol')&&r.request().method()==='POST');
@@ -110,9 +114,13 @@ fs.mkdirSync(output,{recursive:true});
     const history=await get('get_history',{name:copy.protocol.name});assert.ok(history.total>=2);
     assert.ok(!(await get('get_catalog',{company,search:copy.protocol.title,include_deleted:false})).protocols.some(row=>row.name===copy.protocol.name));
     report.interactions.push({delete_removed_from_available_list:true,history_retained:true});
+    console.log('PROTOCOL_BROWSER_DELETE_OK');report.stage='match_assessment';
     await page.keyboard.press('Escape');
+    }
     await page.getByRole('button',{name:'按评估结果匹配',exact:true}).click();
+    report.stage='match_company';
     await choose(modal(),'company',company);
+    report.stage='match_source';
     const sourceInput=modal().locator('input[id="source_assessment"]');
     await sourceInput.click();await sourceInput.fill(source.name);
     await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').filter({hasText:source.name}).first().click();
@@ -126,7 +134,7 @@ fs.mkdirSync(output,{recursive:true});
     await page.screenshot({path:path.join(output,'protocol-result-matching.png'),fullPage:false});report.screenshots.push('protocol-result-matching.png');
     report.interactions.push({real_archived_assessment_matched_published_protocol:true,default_recommendation_verified:true});
     report.passed=report.errors.length===0;
-  }catch(error){report.errors.push(safe(error.message));if(page){await page.screenshot({path:path.join(output,'protocol-browser-error.png')}).catch(()=>{});report.feedback=safe(await page.locator('body').innerText());}}
+  }catch(error){report.errors.push(safe(error.message));report.call_log=String(error.message).replaceAll(password,'[SECRET]').replaceAll(user,'[USER]').slice(-1600);if(page){await page.screenshot({path:path.join(output,'protocol-browser-error.png')}).catch(()=>{});report.feedback=safe(await page.locator('body').innerText());}}
   finally{
     if(page&&created.length){
       for(const name of created){
