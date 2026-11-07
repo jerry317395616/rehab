@@ -89,9 +89,7 @@ def submission_digest(run_name,amount,unit,result,reaction,interrupted,mode='Now
     return digest(values)
 
 
-def bind(row,run):
-    fields=(('execution','name'),('treatment_task','treatment_task'),('patient','patient'),('company','company'),('rehab_order','rehab_order'),('episode','episode'),('encounter_key','encounter_key'),('actor','actor'),('context_digest','context_digest'))
-    if any(row.get(a)!=run.get(b) for a,b in fields):raise ValueError('草稿与原执行的患者、就诊、疗程或执行人不一致。')
+def stored_content(row):
     try:stored=json.loads(row.get('content_json') or '')
     except (TypeError,ValueError):raise ValueError('草稿结构无效。') from None
     if not isinstance(stored,dict):raise ValueError('草稿结构无效。')
@@ -102,6 +100,13 @@ def bind(row,run):
     elif frozen is not None:
         raise ValueError('未选择治疗模板的草稿不能保留模板快照。')
     if canonical(raw)!=row.get('content_json') or digest(raw)!=row.get('content_digest'):raise ValueError('草稿内容摘要不一致。')
+    return raw
+
+
+def bind(row,run):
+    fields=(('execution','name'),('treatment_task','treatment_task'),('patient','patient'),('company','company'),('rehab_order','rehab_order'),('episode','episode'),('encounter_key','encounter_key'),('actor','actor'),('context_digest','context_digest'))
+    if any(row.get(a)!=run.get(b) for a,b in fields):raise ValueError('草稿与原执行的患者、就诊、疗程或执行人不一致。')
+    raw=stored_content(row)
     if row.get('status')=='Consumed':
         flag=row.get('form_kind')=='Interrupt'
         values=end_values(raw['amount'],raw['unit'],raw['result'],raw['reaction'],flag)
