@@ -212,7 +212,14 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
     {
       title: '状态',
       dataIndex: 'status',
-      valueEnum: Object.fromEntries(Object.entries(states).map(([value, text]) => [value, { text }])),
+      valueEnum: Object.fromEntries(
+        (tab === 'catalog'
+          ? ['Published']
+          : tab === 'sync'
+            ? ['Prepared', 'Completed', 'Partial']
+            : ['Draft', 'Returned', 'Pending Review', 'Published', 'Cancelled']
+        ).map((value) => [value, { text: states[value] }]),
+      ),
       render: (_, row) => (
         <Space>
           {status(row.status)}
