@@ -1,5 +1,5 @@
 import { Alert, App, Button, Card, Input, Select, Space, Tabs } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, newRequestID } from '../services/api';
 import {
   Cards,
@@ -48,6 +48,7 @@ export function Discipline({ ctx }: { ctx: Context }) {
   const [acceptance, setAcceptance] = useState<Row>();
   const [sheet, setSheet] = useState<Sheet>();
   const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [ctx.search, ctx.company, ctx.department]);
   const q = useRemote(
     () => V13('queue', { ...ctx.scope, page, search: ctx.search }),
     [ctx.company, ctx.department, page, ctx.search, ctx.refresh],

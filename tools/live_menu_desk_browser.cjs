@@ -32,6 +32,9 @@ const safe=text=>String(text).replaceAll(password,'[SECRET]').replaceAll(user,'[
     await page.getByRole('button',{name:'我的会话',exact:true}).click();
     const rows=page.locator('.layout-main-section:visible button').filter({hasText:'【演示】全菜单业务样例病例'});
     await rows.first().waitFor();report.pages.push({route,visible_demo_records:await rows.count()});
+   }else if(route==='rehab-followups'){
+    const rows=page.locator('.layout-main-section:visible .rc-panel-head h3').filter({hasText:'【演示】全菜单业务样例出院随访草稿'});
+    await rows.first().waitFor();report.pages.push({route,visible_demo_records:await rows.count()});
    }else{
     const rows=page.locator('.layout-main-section:visible table tr').filter({hasText:'【演示】'});
     await rows.first().waitFor();report.pages.push({route,visible_demo_records:await rows.count()});
