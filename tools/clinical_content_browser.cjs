@@ -14,6 +14,7 @@ assert.ok(user && password);
 const safe = value => String(value).replaceAll(password, '[SECRET]').replaceAll(user, '[USER]').split('Call log:')[0].slice(0, 650);
 const report = { passed: false, stage: 'login', checks: [], created: [], errors: [] };
 fs.mkdirSync(output, { recursive: true });
+const progress = setInterval(() => fs.writeFileSync(path.join(output, 'clinical-content-progress.json'), JSON.stringify(report)), 3000);
 (async () => {
   let browser, page;
   try {
@@ -25,7 +26,10 @@ fs.mkdirSync(output, { recursive: true });
     const rows = () => page.locator('.ant-table-tbody .ant-table-row:visible');
     const drawer = () => page.locator('.ant-drawer-open').last();
     const modal = () => page.locator('.ant-modal:visible').last();
-    const response = method => page.waitForResponse(r => r.url().includes('knowledge_api.' + method) && r.request().method() === 'POST');
+    const response = method => {
+      const pending = page.waitForResponse(r => r.url().includes('knowledge_api.' + method) && r.request().method() === 'POST');
+      pending.catch(() => {});return pending;
+    };
     const result = async pending => {
       const r = await pending;const v = await r.json();
       assert.ok(r.ok() && !v.exc, 'Native API failed with HTTP ' + r.status());return v.message;
@@ -34,7 +38,12 @@ fs.mkdirSync(output, { recursive: true });
       const input = page.locator(`input[id="${name}"],input[id$="_${name}"]`).first();await input.click();
       const owner = await input.getAttribute('aria-controls');assert.ok(owner);
       const popup = page.locator('.ant-select-dropdown:visible').filter({ has: page.locator(`[id=${JSON.stringify(owner)}]`) });
-      await popup.locator('.ant-select-item-option-content').getByText(text, { exact: true }).click();
+      const option = popup.locator('.ant-select-item-option-content').getByText(text, { exact: true });
+      // Native Ant virtual lists only mount their visible options. Keyboard
+      // navigation scrolls the actual control, rather than assuming every row exists.
+      for (let step = 0; step < 100 && !await option.isVisible(); step++) await input.press('ArrowDown');
+      assert.ok(await option.isVisible(), 'Native option not found: ' + text);
+      await option.click();
     };
     const search = async () => {
       const pending = response('get_catalog');await page.getByRole('button', { name: /查\s*询/, exact: true }).click();return result(pending);
@@ -49,8 +58,10 @@ fs.mkdirSync(output, { recursive: true });
       assert.equal(third.total, 60);assert.equal(third.articles.length, 20);
       await page.waitForFunction(text => document.querySelector('.ant-table-tbody .ant-table-row')?.innerText !== text, old);
       await page.screenshot({ path: path.join(output, 'clinical-content-' + audience + '-list.png') });
+      report.stage = 'filters_' + audience;
       await choose('category', '帕金森病');await choose('impairment', '日常活动受限');
       const filtered = await search();assert.equal(filtered.total, 1);assert.equal(filtered.articles[0].category, '帕金森病');
+      await page.waitForFunction(() => document.querySelectorAll('.ant-table-tbody .ant-table-row').length === 1);
       await rows().first().getByRole('button', { name: '查看', exact: true }).click();
       await drawer().getByRole('button', { name: '复制新版本', exact: true }).waitFor({ state: 'visible' });
       await drawer().getByText(/NICE；NG71/).first().waitFor();
@@ -85,6 +96,7 @@ fs.mkdirSync(output, { recursive: true });
     if (page) await page.screenshot({ path: path.join(output, 'clinical-content-browser-error.png') }).catch(() => {});
   } finally {
     if (browser) await browser.close();
+    clearInterval(progress);
     fs.writeFileSync(path.join(output, 'clinical-content-browser.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report));if (!report.passed) process.exitCode = 1;
   }
