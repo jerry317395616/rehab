@@ -240,6 +240,7 @@ os.replace(path,p)
         manifest(A)
         exact(A,args.commit)
         print('Schema migration and active feature metadata verified',flush=True)
+        proxy_buffers=json.loads(command('python3',C/'tools/nginx_private_buffers.py'))
         command('systemctl','start',*SERVICES)
         active(SERVICES)
         maintenance(False)
@@ -248,7 +249,7 @@ os.replace(path,p)
         resume_timers()
         exact(A,args.commit)
         result(dict(stage='deployed',commit=args.commit,previous=args.base,backup_files=len(checksums),
-                    dispatch_timers_restored=True,metadata=metadata,**live))
+                    dispatch_timers_restored=True,proxy_buffers=proxy_buffers,metadata=metadata,**live))
     except Exception as error:
         with log.open('a',encoding='utf-8') as stream:
             traceback.print_exc(file=stream)

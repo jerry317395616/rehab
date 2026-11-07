@@ -73,7 +73,22 @@ try:
     assert not K.get_catalog(audience='Education',company=company,search=value['title'],status='',include_discarded=False)['articles']
     assert K.get_catalog(audience='Education',company=company,search=value['title'],status='Discarded')['articles']
     history=K.get_history(name);assert history['total']==5 and len(history['events'])==5
+    assert len({row['name'] for row in history['events']})==5
     assert history['people'].get('Administrator')
+    # Independently publish only internal, fictitious software QA content, then withdraw it.
+    published_copy=K.create_article(company,value,uuid4().hex,copy_from=name);frappe.db.commit()
+    copy_name=published_copy['article']['name']
+    pending_copy=K.change_article(copy_name,str(published_copy['article']['modified']),'submit','【演示】独立核验原创软件说明的发布流程；不开放公众访问。',assigned_reviewer=reviewer);frappe.db.commit()
+    frappe.set_user(reviewer)
+    published=K.change_article(copy_name,str(pending_copy['article']['modified']),'publish','【演示】仅核验原创软件教学内容，不含临床处方或治疗事实。',rights_confirmed=True,clinical_confirmed=True);frappe.db.commit()
+    assert published['article']['status']=='Published' and not published['can_edit']
+    frappe.set_user('Guest')
+    try:K.public_article_detail(copy_name)
+    except frappe.PermissionError:frappe.clear_messages()
+    else:raise AssertionError('Internal publication became public')
+    frappe.set_user('Administrator')
+    withdrawn=K.change_article(copy_name,str(published['article']['modified']),'withdraw','【演示】结束发布流程核验，撤回并保留全部版本。');frappe.db.commit()
+    assert withdrawn['article']['status']=='Withdrawn' and K.get_history(copy_name)['total']==4
     # Current native scope controls both metadata and private bytes.
     frappe.set_user(manifest['teaching-actor-0']['name'])
     try:K.get_article(manifest['library-0-knowledge']['name'])
@@ -85,6 +100,7 @@ try:
         except (frappe.PermissionError,frappe.AuthenticationError):frappe.clear_messages()
         else:raise AssertionError('Guest read internal draft or media')
     print(json.dumps(dict(passed=True,samples=checks,range_stream=True,lifecycle_retained=True,history_total=history['total'],
-        stale_update_blocked=True,cross_family_media_blocked=True,self_review_blocked=True,foreign_author_blocked=True,guest_metadata_and_bytes_blocked=True),ensure_ascii=False))
+        stale_update_blocked=True,cross_family_media_blocked=True,self_review_blocked=True,independent_publish_and_withdraw=True,
+        internal_publication_not_public=True,foreign_author_blocked=True,guest_metadata_and_bytes_blocked=True),ensure_ascii=False))
 finally:
     frappe.db.rollback();frappe.destroy()

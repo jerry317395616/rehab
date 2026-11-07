@@ -47,9 +47,14 @@ const company='【演示】康复业务中心';fs.mkdirSync(output,{recursive:tr
       await page.locator('.ant-table-tbody .ant-table-row').first().getByRole('button',{name:'查看',exact:true}).click();
       const value=(await(await response).json()).message;assert.ok(value.media.length>=2);
       await drawer().locator('video').waitFor();
-      await drawer().locator('video').evaluate(async video=>{if(video.readyState<1)await new Promise((resolve,reject)=>{video.addEventListener('loadedmetadata',resolve,{once:true});video.addEventListener('error',()=>reject(new Error('Video bytes not playable')),{once:true});});});
+      await drawer().locator('video').evaluate(async video=>{if(video.readyState<1)await new Promise((resolve,reject)=>{
+        if(video.error)return reject(new Error('Video bytes not playable'));
+        const timer=setTimeout(()=>reject(new Error('Video metadata unavailable')),20000);
+        video.addEventListener('loadedmetadata',()=>{clearTimeout(timer);resolve();},{once:true});
+        video.addEventListener('error',()=>{clearTimeout(timer);reject(new Error('Video bytes not playable'));},{once:true});
+      });});
       assert.ok(await drawer().locator('video').evaluate(video=>video.duration>0&&video.videoWidth>0));
-      assert.ok(await drawer().locator('img').first().evaluate(image=>image.complete&&image.naturalWidth>0));
+      await page.waitForFunction(()=>[...document.querySelectorAll('.ant-drawer-open img')].some(image=>image.complete&&image.naturalWidth>0));
       await drawer().locator('video').evaluate(async video=>{await video.play();});
       await page.waitForFunction(()=>[...document.querySelectorAll('.ant-drawer-open video')].some(video=>video.currentTime>0));
       await drawer().locator('video').evaluate(video=>video.pause());
@@ -57,8 +62,8 @@ const company='【演示】康复业务中心';fs.mkdirSync(output,{recursive:tr
       await drawer().locator('.ant-table-tbody .ant-table-row').first().waitFor();
       await drawer().getByRole('tab',{name:'素材',exact:true}).click();
       await drawer().getByRole('button',{name:'预览',exact:true}).first().click();await modal().waitFor();
-      await modal().getByRole('button',{name:'Close',exact:true}).click();
-      await drawer().getByRole('button',{name:'Close',exact:true}).click();await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
+      await modal().getByRole('button',{name:/Close|关闭/}).click();
+      await drawer().getByRole('button',{name:/Close|关闭/}).click();await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
       report.interactions.push({audience,page_three:true,image_bytes:true,video_playback:true,materials_preview:true,native_history:true});
       if(audience==='Education')sample=value;
     }
@@ -79,7 +84,9 @@ const company='【演示】康复业务中心';fs.mkdirSync(output,{recursive:tr
     await choose(modal(),'rights_basis','原创');await modal().locator('[id="knowledge_upload_Education_rights_note"]').fill('【演示】原创软件测试色板，不含患者资料。');
     await modal().getByText('已核对并去除可识别患者信息',{exact:true}).click();
     response=page.waitForResponse(r=>r.url().includes('knowledge_api.upload_media')&&r.request().method()==='POST');
-    await modal().getByRole('button',{name:'上传并保存素材',exact:true}).click();result=(await(await response).json()).message;assert.ok(result?.media?.name);
+    await modal().getByRole('button',{name:'上传并保存素材',exact:true}).click();const uploadResponse=await response;
+    assert.ok(uploadResponse.ok(),`Multipart upload HTTP ${uploadResponse.status()} (${uploadResponse.headers()['content-type']||'unknown'})`);
+    result=(await uploadResponse.json()).message;assert.ok(result?.media?.name);
     await page.locator('.ant-modal:visible').waitFor({state:'hidden'});await drawer().getByText('DEMO-native-upload.png',{exact:true}).waitFor();
     report.stage='reference_image';await drawer().getByRole('button',{name:'编辑草稿',exact:true}).click();await editorField('title').waitFor();
     await drawer().getByRole('tab',{name:'正文与图文视频',exact:true}).click();await drawer().getByRole('button',{name:/添加内容/}).click();
@@ -100,7 +107,7 @@ const company='【演示】康复业务中心';fs.mkdirSync(output,{recursive:tr
     await drawer().getByRole('tab',{name:'操作历史',exact:true}).click();await drawer().getByText('【演示】结束版本复制核验，保留历史。',{exact:true}).waitFor();
     report.interactions.push({native_create:true,private_file_upload:true,body_reference_saved:true,copy_retains_family:true,discard_retains_history:true});
     // Open an independent reviewer selector and submit the original real draft.
-    report.stage='submit';await drawer().getByRole('button',{name:'Close',exact:true}).click();await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
+    report.stage='submit';await drawer().getByRole('button',{name:/Close|关闭/}).click();await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
     const input=page.getByPlaceholder('标题、正文、要点、标签或素材说明');await input.fill(title);await page.getByRole('button',{name:'查 询',exact:true}).click();
     await page.locator('.ant-table-tbody .ant-table-row').filter({hasText:title}).getByRole('button',{name:'查看',exact:true}).click();
     await drawer().getByRole('button',{name:'提交审核',exact:true}).click();
@@ -109,7 +116,26 @@ const company='【演示】康复业务中心';fs.mkdirSync(output,{recursive:tr
     await choose(modal(),'assigned_reviewer',reviewer.full_name);await modal().locator('[id="knowledge_operation_Education_reason"]').fill('【演示】交由独立审核人核验原创软件演示内容。');
     response=page.waitForResponse(r=>r.url().includes('knowledge_api.change_article')&&r.request().method()==='POST');await modal().getByRole('button',{name:'提交审核',exact:true}).click();
     assert.equal((await(await response).json()).message.article.status,'In Review');
-    report.interactions.push({independent_review_submission:true});assert.deepEqual(report.errors,[]);report.passed=true;
+    report.interactions.push({independent_review_submission:true});
+    report.stage='batch_submit';
+    await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
+    await drawer().getByRole('button',{name:/Close|关闭/}).click();await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
+    const batchTitle='【演示】知识库批量交互核验 '+Date.now();
+    const token=await page.locator('meta[name="frappe-csrf-token"]').getAttribute('content');
+    for(let index=0;index<2;index++){
+      const content={...sample.content,title:batchTitle+' '+index,blocks:[{key:'test',kind:'Paragraph',text:'【演示】原创软件批量送审核验，不含患者资料。'}]};
+      const reply=await context.request.post('/api/method/rehab.knowledge_api.create_article',{headers:{'X-Frappe-CSRF-Token':token},data:{company,content,request_id:crypto.randomUUID()}});
+      const value=(await reply.json()).message;assert.ok(reply.ok()&&value?.article?.name);report.created.push(value.article.name);
+    }
+    await input.fill(batchTitle);await page.getByRole('button',{name:'查 询',exact:true}).click();
+    const batchRows=page.locator('.ant-table-tbody .ant-table-row').filter({hasText:batchTitle});await batchRows.first().waitFor();assert.equal(await batchRows.count(),2);
+    await batchRows.nth(0).getByRole('checkbox').check();await batchRows.nth(1).getByRole('checkbox').check();
+    await page.getByRole('button',{name:'批量提交审核',exact:true}).click();await choose(modal(),'assigned_reviewer',reviewer.full_name);
+    await modal().getByText('已核对所选 2 条草稿及独立审核人',{exact:true}).click();
+    await modal().locator('[id="knowledge_operation_Education_reason"]').fill('【演示】批量交由独立审核人，保持未发布状态。');
+    response=page.waitForResponse(r=>r.url().includes('knowledge_api.submit_for_review_batch')&&r.request().method()==='POST');
+    await modal().getByRole('button',{name:'批量提交审核',exact:true}).click();const batch=(await(await response).json()).message;assert.equal(batch.count,2);assert.ok(batch.articles.every(row=>row.status==='In Review'));
+    report.interactions.push({native_batch_selection:true,batch_independent_review:true});assert.deepEqual(report.errors,[]);report.passed=true;
   } catch(error) { report.failure=safe(error.message);if(page)await page.screenshot({path:path.join(output,'knowledge-browser-failure.png'),fullPage:false}).catch(()=>{}); }
   finally {
     if(context)await context.request.get('/api/method/logout').catch(()=>{});if(browser)await browser.close();
