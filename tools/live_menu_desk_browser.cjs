@@ -25,10 +25,11 @@ const safe=text=>String(text).replaceAll(password,'[SECRET]').replaceAll(user,'[
   page=await context.newPage();page.setDefaultTimeout(60000);
   page.on('pageerror',error=>report.errors.push(safe(error.message)));
   for(const route of ['rehab-followups','rehab-patient-services','rehab-assessment-library','rehab-knowledge','rehab-assistant']){
+   if(process.env.DESK_ONLY&&!process.env.DESK_ONLY.split(',').includes(route))continue;
    await page.goto('/desk/'+route,{waitUntil:'domcontentloaded',timeout:60000});
    if(route==='rehab-assistant'){
     await page.waitForFunction(()=>{const app=[...document.querySelectorAll('div')].find(node=>node.rehab_assistant)?.rehab_assistant;return !!app?.options&&!app.busy;});
-    const scope=page.getByRole('textbox',{name:'助手机构',exact:true});
+    const scope=page.locator('input[aria-label="助手机构"]');
     await scope.fill(company);await scope.press('Tab');
     await page.waitForFunction(company=>{const app=[...document.querySelectorAll('div')].find(node=>node.rehab_assistant)?.rehab_assistant;return !!app?.options&&!app.busy&&app.company.get_value()===company;},company);
     await page.getByRole('button',{name:'我的会话',exact:true}).click();
@@ -44,7 +45,7 @@ const safe=text=>String(text).replaceAll(password,'[SECRET]').replaceAll(user,'[
    await page.screenshot({path:path.join(output,route+'.png'),fullPage:false});
    console.log('DESK_MENU_DATA',route,report.pages.at(-1).visible_demo_records);
   }
-  report.passed=report.pages.length===5&&report.pages.every(row=>row.visible_demo_records>0)&&report.errors.length===0;
+  report.passed=report.pages.length===(process.env.DESK_ONLY?process.env.DESK_ONLY.split(',').length:5)&&report.pages.every(row=>row.visible_demo_records>0)&&report.errors.length===0;
  }catch(error){report.errors.push(safe(error.message));if(page){await page.screenshot({path:path.join(output,'desk-browser-error.png'),fullPage:false}).catch(()=>{});report.feedback=safe((await page.locator('body').innerText()).slice(-2200));}}
  finally{if(context){await context.request.post('/api/method/logout').catch(()=>{});await context.close();}if(browser)await browser.close();fs.writeFileSync(path.join(output,'desk-results.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));if(!report.passed)process.exitCode=1;}
 })();
