@@ -31,7 +31,7 @@ def queue(menu,company,page):
             rows.append(dict(name=task['name'],label=task['therapy_type'],patient_name=task['patient_name'],
                 source_doctype='Rehab Treatment Task',source_name=task['name'],status=task['status'],starts_at=task['starts_at'],
                 readiness='待费用来源核对' if menu=='01' else '待账务来源核对',reason=reason,
-                source_url='/rehab/04/03?task='+quote(task['name'])))
+                source_url='/rehab/04/03?task='+quote(task['name'],safe='')))
         basis='当前授权范围内的当日原生治疗任务；计划、取消及待核对来源均不计作完成治疗或正式账务。'
     else:
         fields={'therapy_type','item','is_billable','disabled'}
@@ -46,7 +46,7 @@ def queue(menu,company,page):
                 readiness='待收费目录关联' if menu=='03' else '待医保编码及规则关联',
                 reason=('请核对本机构已导入的有效收费目录及项目映射；此共享项目字典不提供价格。' if menu=='03' else
                     '请核对本机构支付方、适用范围、编码和独立审核版本；此清单不表示医保待遇或结算授权。'),
-                source_url='/desk/therapy-type/'+quote(project.name)))
+                source_url='/desk/therapy-type/'+quote(project.name,safe='')))
         basis='当前原生读取权限内的共享治疗项目字典；不是已发布收费目录或医保规则，不提供单价和报销结论。'
     return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=page*20<len(rows),
         readiness_only=True,basis=basis,date=nowdate())
