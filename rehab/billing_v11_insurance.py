@@ -174,7 +174,7 @@ def detail(name):
             patient_name=frappe.db.get_value('Patient', d.patient, 'patient_name'),status=d.status,modified=str(d.checked_at),
             content=dict(check=d.name,policy=v['policy'],policy_content=v['policy_content'],result=v['result'],source_kind=d.source_kind,source_name=d.source_name,
                 input_snapshot=v['facts']['current'],history_count=len(v['facts']['history']),original_digest=d.payload_digest),
-            reviews=[r for r in history if r.get('content',{}).get('check')==d.name])
+            reviews=[r for r in history if r.get('content',{}).get('check')==d.name],attachments=attachments(d.name,d.company,True))
     d=S.read(name); authorize_record(d)
     result=S.public(d); result['events']=S.history(d)
     if d.kind in ('ExceptionReview','ExceptionRecheck','InsuranceDisposition'):
@@ -188,7 +188,26 @@ def detail(name):
     result['can_review']=d.status=='PendingReview' and d.reviewer==frappe.session.user and d.author!=frappe.session.user and S.policy.can('insurance_review',d.company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'})
     result['versions']=[S.public(S.read(row.name)) for row in frappe.get_all(S.RECORD,filters={'root_record':d.root_record},fields=['name'],order_by='revision desc',limit_page_length=101)]
     if len(result['versions'])>100:frappe.throw('本业务版本超出完整在线范围，请按原编号申请审计。')
+    result['attachments']=attachments(d.name,d.company)
     return result
+
+
+def attachments(name,company,check=False):
+    criteria={'company':company,'kind':['in',['Evidence','InsuranceEvidence']]}
+    if check:criteria['content_json']=['like','%'+name+'%']
+    else:criteria['source_name']=name
+    names=frappe.get_all(S.RECORD,filters=criteria,pluck='name',limit_page_length=1001)
+    if len(names)>1000:frappe.throw('原业务附件超出完整在线范围，请按原编号审计。')
+    from rehab.billing_v11_files import location
+    rows=[]
+    for reference in names:
+        doc=S.V.quietly(lambda:S.read(reference))
+        if not doc:continue
+        value=S.value(doc)
+        if value.get('record')!=name or not value.get('file'):continue
+        rows.append(dict(name=doc.name,file=value['file'],file_name=value['file_name'],sha256=value['sha256'],url=location(value['file']),
+            author_name=frappe.db.get_value('User',doc.author,'full_name') or '姓名未登记',creation=str(doc.creation)))
+    return rows
 
 
 def preview(action, data):
@@ -248,6 +267,12 @@ def trial_approvals(rule, trial):
 
 
 def command(action, data, request):
+    if data.get('company'):
+        for ref in ('name','check'):
+            if not data.get(ref):continue
+            if frappe.db.exists(S.RECORD,data[ref]):target=S.read(data[ref])
+            else:target=read_check(data[ref])[0]
+            if target.company!=data['company']:frappe.throw('当前机构与所选医保业务不一致，请切换机构后重新核对。')
     if action in ('insurance.code.save','insurance.rule.save'):
         company=data.get('company');S.policy.require_global_scope('insurance',company);company_lock(company)
         previous=S.read(data['previous'],True) if data.get('previous') else None

@@ -43,7 +43,7 @@ export function BillingModule({
     }
   }, [companies, company, requestedCompany]);
   return (
-    <div className={menu === '03' ? undefined : 'billing-workspace'}>
+    <div className={['03','04'].includes(menu) ? undefined : 'billing-workspace'}>
       <Loading busy={options.busy} error={options.error} retry={options.reload}>
         <Space wrap>
           <Typography.Text>授权机构</Typography.Text>
@@ -107,7 +107,7 @@ export function BillingModule({
                           {menu === '03' && (
                             <Catalog key={`${company}:${refresh}`} company={company} refresh={refresh} />
                           )}
-                          {menu === '04' && <Insurance company={company} refresh={refresh} />}
+                          {menu === '04' && <Insurance key={`${company}:${refresh}`} company={company} refresh={refresh} />}
                         </>
                       ),
                     },

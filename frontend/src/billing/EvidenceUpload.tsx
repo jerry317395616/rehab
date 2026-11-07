@@ -1,18 +1,21 @@
-import { Alert, Space, Typography } from 'antd';
+import { UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Space, Typography, Upload } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
-import { Button, type Row, useBilling } from './shared';
+import { type Row, useBilling } from './shared';
 
 export default function EvidenceUpload({
   record,
   expectedModified,
   value,
   onChange,
+  onBusyChange,
 }: {
   record: string;
   expectedModified: string;
   value?: string;
   onChange?: (v: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const ui = useBilling();
   const [busy, setBusy] = useState(false);
@@ -28,6 +31,7 @@ export default function EvidenceUpload({
     }
   });
   useEffect(() => {
+    activeRecord.current = record;
     setBusy(false);
     setError('');
     setResult(undefined);
@@ -36,7 +40,10 @@ export default function EvidenceUpload({
     } catch {
       setPending(null);
     }
+    return () => { activeRecord.current = ''; };
   }, [record]);
+  useEffect(() => { onBusyChange?.(busy || !!pending); }, [busy,pending,onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const remember = (r: Row | null, target = record) => {
     if (activeRecord.current === target) setPending(r);
     if (r) sessionStorage.setItem(`billing-upload-${target}`, JSON.stringify(r));
@@ -104,17 +111,12 @@ export default function EvidenceUpload({
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
       {!pending && (
-        <input
-          aria-label="选择私有PDF证据"
-          type="file"
+        <Upload
           accept="application/pdf,.pdf"
+          showUploadList={false}
           disabled={!record || busy || ui.writing || !!ui.pending}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) void upload(file);
-            e.target.value = '';
-          }}
-        />
+          beforeUpload={(file) => { void upload(file);return Upload.LIST_IGNORE; }}
+        ><Button aria-label="选择私有PDF证据" icon={<UploadOutlined />} loading={busy} disabled={!record || busy || ui.writing || !!ui.pending}>上传PDF证据</Button></Upload>
       )}
       {pending && (
         <Button loading={busy} onClick={recover}>

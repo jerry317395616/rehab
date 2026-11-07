@@ -3,7 +3,7 @@ import {
   ProFormSelect, ProFormSwitch, ProFormText,
 } from '@ant-design/pro-components';
 import { Button, Form, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormInstance } from 'antd';
 import { C, type Row } from './shared';
 
@@ -25,11 +25,12 @@ export function InsuranceRows({form,company,field,entries=[],locked,onDirty}:{fo
   const [selected,setSelected]=useState<Row>();
   const [modalForm]=Form.useForm();
   const code=field==='catalog';
+  const previousKinds=useRef<Record<string,string>>({});
+  useEffect(()=>{previousKinds.current=Object.fromEntries(rows.map(row=>[row._row,row.kind]));},[rows]);
   const update=(next:readonly Row[])=>{
-    const old:Row[]=form.getFieldValue(field)||[];
     form.setFieldValue(field,next.map(row=>{
-      const previous=old.find(value=>value._row===row._row);
-      return !code&&previous&&previous.kind!==row.kind?{...row,params:{},ahead:undefined}:row;
+      const previous=previousKinds.current[row._row];
+      return !code&&previous&&previous!==row.kind?{...row,params:{},ahead:undefined}:row;
     }));onDirty();
   };
   const open=(row:Row)=>{modalForm.resetFields();modalForm.setFieldsValue(code?row:{...row.params,ahead_enabled:!!row.ahead,ahead_remaining:row.ahead?.remaining});setSelected(row);};

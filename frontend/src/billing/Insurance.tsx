@@ -1,1093 +1,120 @@
-import {
-  Alert,
-  Card,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Pagination,
-  Select,
-  Space,
-  Tabs,
-  Tag,
-  Typography,
-} from 'antd';
-import { useEffect, useState } from 'react';
-import {
-  ActionBar,
-  AuditTrail,
-  Button,
-  C,
-  ClinicalDate,
-  ClinicalDrawer,
-  CompactTable,
-  Facts,
-  ReviewFields,
-  type Row,
-  required,
-  StaffPicker,
-  State,
-  Summary,
-  stamp,
-  useBilling,
-  useRemote,
-} from './shared';
-import './insurance.css';
+import { PlusOutlined } from '@ant-design/icons';
+import { type ActionType, DrawerForm, ModalForm, type ProColumns, ProDescriptions, ProFormCheckbox, ProFormDatePicker, ProFormDependency, ProFormSelect, ProFormText, ProFormTextArea, ProTable } from '@ant-design/pro-components';
+import { useLocation } from '@umijs/max';
+import { Alert, App, Button, Drawer, Form, Popconfirm, Result, Space, Tabs, Tag, Typography } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError } from '../services/api';
 import EvidenceUpload from './EvidenceUpload';
+import { cleanRows, editorRows, InsuranceRows, kinds, required, sourceChoices } from './InsuranceEditors';
+import { C, type Row, useBilling } from './shared';
 
-const labels: Record<string, string> = {
-  qualification: '人员资质',
-  department: '科室范围',
-  max_units: '周期数量',
-  max_amount: '周期金额',
-  min_gap: '治疗间隔',
-  combination: '组合限制',
-  order_total: '医嘱总次数',
-  max_days: '治疗日期数',
-};
-const settingOptions = [
-  { value: 'Inpatient', label: '住院' },
-  { value: 'Outpatient', label: '门诊' },
-  { value: 'Bedside', label: '床旁' },
-];
-function NativePick({
-  company,
-  doctype,
-  value,
-  onChange,
-  multiple = false,
-  ...rest
-}: {
-  company: string;
-  doctype: string;
-  value?: any;
-  onChange?: (v: any) => void;
-  multiple?: boolean;
-  [key: string]: any;
-}) {
-  const [search, setSearch] = useState('');
-  const q = useRemote(
-    () => C('preview', { menu: '04', action: 'insurance.sources', data: { company, doctype, search } }),
-    [company, doctype, search],
-  );
-  return (
-    <Select
-      {...rest}
-      mode={multiple ? 'multiple' : undefined}
-      value={value}
-      onChange={onChange}
-      showSearch
-      filterOption={false}
-      onSearch={setSearch}
-      loading={q.busy}
-      options={q.data?.rows || []}
-      placeholder={q.error || '查询并选择原始资料'}
-    />
-  );
-}
-function Field({ name, label, children }: { name: any; label: string; children?: any }) {
-  return (
-    <Form.Item name={name} label={label} rules={required}>
-      {children || <Input />}
-    </Form.Item>
-  );
-}
-function ScopeFields({ company }: { company: string }) {
-  return (
-    <>
-      <Field name="title" label="版本名称" />
-      <Field name="payor" label="险种 / 支付方">
-        <NativePick company={company} doctype="Insurance Payor" />
-      </Field>
-      <Field name="jurisdiction" label="统筹地区" />
-      <Field name="source_reference" label="实际政策来源及文件版本">
-        <Input.TextArea rows={2} />
-      </Field>
-      <Field name="valid_from" label="适用开始日期">
-        <ClinicalDate />
-      </Field>
-      <Field name="valid_to" label="适用结束日期">
-        <ClinicalDate />
-      </Field>
-    </>
-  );
-}
-function CodeRows({ company }: { company: string }) {
-  return (
-    <Form.List
-      name="catalog"
-      rules={[
-        {
-          validator: (_, v) =>
-            v?.length ? Promise.resolve() : Promise.reject(new Error('请添加实际编码映射')),
-        },
-      ]}
-    >
-      {(fields, { add, remove }) => (
-        <>
-          <div className="insurance-code-rows">
-            {fields.map((f) => (
-              <Card
-                size="small"
-                key={f.key}
-                title={`编码映射 ${f.name + 1}`}
-                extra={
-                  <Button danger type="text" onClick={() => remove(f.name)}>
-                    移除
-                  </Button>
-                }
-              >
-                <div className="insurance-form-grid">
-                  <Field name={[f.name, 'key']} label="映射标识" />
-                  <Field name={[f.name, 'therapy_type']} label="康复项目">
-                    <NativePick company={company} doctype="Therapy Type" />
-                  </Field>
-                  <Field name={[f.name, 'item_code']} label="原始收费项目">
-                    <NativePick company={company} doctype="Item" />
-                  </Field>
-                  <Field name={[f.name, 'code_system']} label="医保编码系统">
-                    <NativePick company={company} doctype="Code System" />
-                  </Field>
-                  <Field name={[f.name, 'code_value']} label="正式医保编码">
-                    <NativePick company={company} doctype="Code Value" />
-                  </Field>
-                  <Field name={[f.name, 'source_uom']} label="原生收费单位">
-                    <NativePick company={company} doctype="UOM" />
-                  </Field>
-                  <Field name={[f.name, 'unit']} label="医保计量单位" />
-                  <Field name={[f.name, 'unit_basis']} label="实际量依据">
-                    <Select
-                      options={[
-                        { value: 'Session', label: '治疗次数' },
-                        { value: 'Minute', label: '实际分钟' },
-                        { value: 'InvoiceQuantity', label: '原始收费数量' },
-                      ]}
-                    />
-                  </Field>
-                  <Field name={[f.name, 'units_per_basis']} label="每单位换算量">
-                    <Input placeholder="明确十进制换算量" />
-                  </Field>
-                  <Field name={[f.name, 'care_settings']} label="适用场景">
-                    <Select mode="multiple" options={settingOptions} />
-                  </Field>
-                </div>
-              </Card>
-            ))}
-          </div>
-          <Button onClick={() => add({})}>添加编码映射</Button>
-        </>
-      )}
-    </Form.List>
-  );
-}
-function Condition({
-  index,
-  form,
-  company,
-  entries,
-}: {
-  index: number;
-  form: any;
-  company: string;
-  entries: Row[];
-}) {
-  const kind = Form.useWatch(['rules', index, 'kind'], form);
-  const period = Form.useWatch(['rules', index, 'params', 'period'], form);
-  const n = (k: string) => [index, 'params', k];
-  return (
-    <div className="insurance-form-grid">
-      <Field name={[index, 'key']} label="条件标识" />
-      <Field name={[index, 'title']} label="条件名称" />
-      <Field name={[index, 'kind']} label="结构化条件">
-        <Select
-          options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
-          onChange={() => form.setFieldValue(['rules', index, 'params'], {})}
-        />
-      </Field>
-      <Field name={[index, 'entries']} label="适用编码项">
-        <Select mode="multiple" options={entries} />
-      </Field>
-      <Field name={[index, 'stages']} label="核验环节">
-        <Select
-          mode="multiple"
-          options={[
-            { value: 'Order', label: '医嘱开立' },
-            { value: 'Schedule', label: '排程' },
-            { value: 'Execution', label: '实际执行' },
-            { value: 'Billing', label: '计费' },
-          ]}
-        />
-      </Field>
-      <Field name={[index, 'severity']} label="级别">
-        <Select
-          options={[
-            { value: 'Block', label: '阻断' },
-            { value: 'Warn', label: '提示' },
-          ]}
-        />
-      </Field>
-      {kind === 'qualification' && (
-        <>
-          <Field name={n('roles')} label="核验岗位">
-            <Select
-              mode="multiple"
-              options={[
-                { value: 'requester', label: '开立医师' },
-                { value: 'reviewer', label: '审核医师' },
-                { value: 'therapist', label: '实际治疗师' },
-              ]}
-            />
-          </Field>
-          <Field name={n('codes')} label="院方资质类型">
-            <Select mode="tags" tokenSeparators={[',', '，']} />
-          </Field>
-          <Field name={n('match')} label="匹配方式">
-            <Select
-              options={[
-                { value: 'All', label: '全部具备' },
-                { value: 'Any', label: '至少一项' },
-              ]}
-            />
-          </Field>
-        </>
-      )}
-      {kind === 'department' && (
-        <Field name={n('departments')} label="允许科室">
-          <NativePick company={company} doctype="Medical Department" multiple />
-        </Field>
-      )}
-      {['max_units', 'max_amount', 'max_days', 'order_total'].includes(kind) && (
-        <Field name={n('maximum')} label="上限">
-          {kind === 'max_days' ? <InputNumber min={1} max={10000} /> : <Input />}
-        </Field>
-      )}
-      {kind === 'min_gap' && (
-        <>
-          <Field name={n('minutes')} label="最小间隔分钟">
-            <InputNumber min={1} max={527040} />
-          </Field>
-          <Field name={n('gap_basis')} label="间隔口径">
-            <Select
-              options={[
-                { value: 'StartToStart', label: '开始到开始' },
-                { value: 'EndToStart', label: '结束到下次开始' },
-              ]}
-            />
-          </Field>
-        </>
-      )}
-      {['max_units', 'max_amount', 'max_days', 'combination'].includes(kind) && (
-        <>
-          <Field name={n('period')} label="统计周期">
-            <Select
-              onChange={() => {
-                const params = { ...form.getFieldValue(['rules', index, 'params']) };
-                delete params.days;
-                delete params.week_starts_on;
-                form.setFieldValue(['rules', index, 'params'], params);
-              }}
-              options={[
-                { value: 'CalendarDay', label: '自然日' },
-                { value: 'CalendarWeek', label: '自然周' },
-                { value: 'CalendarMonth', label: '自然月' },
+const states:Record<string,string>={Draft:'草稿',Returned:'退回修改',PendingReview:'待独立审核',Published:'已发布',Suspended:'已停用',Cancelled:'已作废',Completed:'已完成',Risk:'风险提醒',Blocked:'已阻断',Unknown:'来源待核对',Pass:'通过',NotAssessed:'未评估'};
+const tag=(v:string)=><Tag>{states[v]||v||'—'}</Tag>;
+const confirm=[{validator:(_:unknown,v:boolean)=>v?Promise.resolve():Promise.reject(new Error('请核对并明确确认'))}];
+const definition=(row?:Row):Row=>row?.content?.definition||{};
+const titles:Record<string,string>={submit:'提交独立医保审核',review:'独立医保审核',trial:'按封存样本试算',disposition:'试算差异处理方案',retire:'申请停止后续使用',exception:'医保异常复核',discard:'作废未发布草稿'};
 
-                { value: 'RollingDays', label: '滚动时长' },
-                { value: 'RollingCalendarDays', label: '滚动自然日' },
-              ]}
-            />
-          </Field>
-          <Field name={n('time_basis')} label="时间口径">
-            <Select
-              options={[
-                { value: 'Service', label: '实际服务时间' },
-                { value: 'Posting', label: '实际过账时间' },
-              ]}
-            />
-          </Field>
-          {period === 'CalendarWeek' && (
-            <Field name={n('week_starts_on')} label="每周开始日">
-              <Select
-                options={['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map((label, value) => ({
-                  label,
-                  value,
-                }))}
-              />
-            </Field>
-          )}
-          {['RollingDays', 'RollingCalendarDays'].includes(period) && (
-            <Field name={n('days')} label="滚动天数">
-              <InputNumber min={1} max={366} />
-            </Field>
-          )}
-        </>
-      )}
-      {['max_units', 'max_amount', 'max_days', 'min_gap', 'combination'].includes(kind) && (
-        <Field name={n('include_planned')} label="是否纳入未执行安排">
-          <Select
-            options={[
-              { value: false, label: '仅实际发生' },
-              { value: true, label: '包含已计划安排' },
-            ]}
-          />
-        </Field>
-      )}
-      {['max_units', 'max_amount'].includes(kind) && (
-        <Field name={n('financial_basis')} label="财务数量口径">
-          <Select
-            options={[
-              { value: 'NotApplicable', label: '不涉及财务' },
-              { value: 'GrossDebits', label: '原始正向发生额' },
-              { value: 'NetCharges', label: '扣除有效冲正的净额' },
-            ]}
-          />
-        </Field>
-      )}
-      {kind === 'max_amount' && (
-        <>
-          <Field name={n('currency')} label="币种">
-            <NativePick company={company} doctype="Currency" />
-          </Field>
-          <Field name={n('amount_basis')} label="金额口径">
-            <Select
-              options={[
-                { value: 'LineNetAmount', label: '原始行净额' },
-                { value: 'InsuranceAmount', label: '医保支付额' },
-              ]}
-            />
-          </Field>
-        </>
-      )}
-      {kind === 'combination' && (
-        <>
-          <Field name={n('mode')} label="组合要求">
-            <Select
-              options={[
-                { value: 'AnyPair', label: '任意两项组合' },
-                { value: 'AllTogether', label: '全部项目组合' },
-              ]}
-            />
-          </Field>
-          <Field name={n('presence_basis')} label="发生口径">
-            <Select
-              options={[
-                { value: 'PerformedServices', label: '实际服务' },
-                { value: 'GrossBilled', label: '正向收费' },
-                { value: 'NetBilled', label: '净收费' },
-              ]}
-            />
-          </Field>
-        </>
-      )}
-    </div>
-  );
-}
-
-export default function Insurance({ company, refresh }: { company: string; refresh: number }) {
-  const ui = useBilling();
-  const [tab, setTab] = useState('rules');
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [revision, setRevision] = useState(0);
-  const [selected, setSelected] = useState('');
-  const [mode, setMode] = useState('');
-  const [form] = Form.useForm();
-  const list = useRemote(
-    () => C('queue', { menu: '04', filters: { company, tab, search }, page }),
-    [company, tab, search, page, refresh, revision],
-  );
-  const current = useRemote(
-    () => (selected ? C('detail', { menu: '04', name: selected }) : Promise.resolve(undefined)),
-    [selected, revision, refresh],
-  );
-  const opts = useRemote(
-    () => C('preview', { menu: '04', action: 'insurance.options', data: { company } }),
-    [company, revision],
-  );
-  const checks = useRemote(
-    () =>
-      mode === 'trial'
-        ? C('preview', { menu: '04', action: 'insurance.checks', data: { company } })
-        : Promise.resolve({ rows: [] }),
-    [mode, company],
-  );
-  const d = current.data;
-  const value = d?.content || {};
-  const definition = value.definition || {};
-  const selectedCodes = Form.useWatch('codes', form) || [];
-  const reviewDecision = Form.useWatch('decision', form);
-  const reviewReason = Form.useWatch('reason', form);
-  const reviewConfirmed = Form.useWatch('confirmed', form);
-  const selectedTrial = Form.useWatch('trial', form);
-  const trialReady = (trial?: Row) => {
-    const data = trial?.content;
-    if (!data || data.rule_digest !== d?.content_digest || !data.rows?.length) return false;
-    const approved = new Set(
-      (d?.related || [])
-        .filter(
-          (r: Row) =>
-            r.kind === 'InsuranceDisposition' && r.status === 'Published' && r.content.trial === trial?.name,
-        )
-        .map((r: Row) => r.content.check),
-    );
-    return data.rows.every(
-      (r: Row) => !r.missing && r.after.status !== 'Unknown' && (!r.changed || approved.has(r.check)),
-    );
-  };
-  const readyToSubmit =
-    d?.kind !== 'InsuranceRule' ||
-    (d.related || []).some((r: Row) => r.kind === 'InsuranceTrial' && trialReady(r));
-  const entries = (opts.data?.codes || [])
-    .filter((c: Row) => selectedCodes.includes(c.name))
-    .flatMap((c: Row) =>
-      (c.content.definition.catalog || []).map((x: Row) => ({
-        value: x.key,
-        label: `${x.key} · ${x.therapy_type}`,
-      })),
-    );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: changing institution clears selected business context.
-  useEffect(() => {
-    setSelected('');
-    setPage(1);
-    setMode('');
-  }, [company]);
-  const reload = () => {
-    setRevision((x) => x + 1);
-    ui.setDirty(false);
-  };
-  const open = (next: string, initial: Row = {}) => {
-    form.resetFields();
-    form.setFieldsValue(initial);
-    setMode(next);
-    ui.setDirty(false);
-  };
-  const edit = (kind: string, previous = false) =>
-    open(kind, {
-      ...(d?.kind === kind ? definition : {}),
-      ...(previous
-        ? { previous: d?.name, name: undefined }
-        : { name: d?.kind === kind ? d?.name : undefined, previous: undefined }),
-      company,
-    });
-  const close = () => {
-    if (ui.writing || ui.pending) return;
-    if (!ui.dirty) {
-      setMode('');
-      return;
-    }
-    Modal.confirm({
-      title: '有尚未保存的内容',
-      content: '可以继续填写，或放弃本次修改后返回列表。',
-      okText: '放弃修改',
-      cancelText: '继续填写',
-      onOk: () => {
-        form.resetFields();
-        ui.setDirty(false);
-        setMode('');
-      },
-    });
-  };
-  const perform = async (action: string, data: Row) => {
-    const result = await ui.perform(action, data);
-    reload();
-    setMode('');
-    setSelected(result.name || selected);
-    return result;
-  };
-  const save = async () => {
-    const v = await form.validateFields();
-    const kind = mode === 'InsuranceCode' ? 'code' : 'rule';
-    await perform(`insurance.${kind}.save`, {
-      company,
-      name: v.name,
-      expected: d?.modified,
-      previous: v.previous,
-      content: v,
-    });
-  };
-  const submit = async () => {
-    const v = await form.validateFields();
-    let action = '';
-    let data: Row = { ...v, name: d?.name, expected: d?.modified, company };
-    if (mode === 'submit')
-      action = d?.kind === 'InsuranceCode' ? 'insurance.code.submit' : 'insurance.rule.submit';
-    if (mode === 'review')
-      action = (
-        {
-          InsuranceCode: 'insurance.code.review',
-          InsuranceRule: 'insurance.rule.review',
-          InsuranceDisposition: 'insurance.disposition.review',
-          InsuranceRetirement: 'insurance.retirement.review',
-        } as Row
-      )[d?.kind || ''];
-    if (mode === 'trial') action = 'insurance.rule.trial';
-    if (mode === 'disposition') action = 'insurance.trial.disposition';
-    if (mode === 'retire') action = 'insurance.rule.retire';
-    if (mode === 'exception') {
-      action = 'insurance.exception.review';
-      data = { ...data, check: d?.name };
-    }
-    await perform(action, data);
-  };
-  const rowColumns = [
-    {
-      title: '业务编号',
-      dataIndex: 'name',
-      render: (v: string) => (
-        <Button type="link" onClick={() => setSelected(v)}>
-          {v}
-        </Button>
-      ),
-    },
-    { title: '名称', dataIndex: 'title' },
-    {
-      title: '地区 / 险种',
-      render: (_: any, r: Row) =>
-        `${r.content?.definition?.jurisdiction || '—'} / ${r.content?.definition?.payor || '—'}`,
-    },
-    { title: '版本', dataIndex: 'revision' },
-    { title: '状态', dataIndex: 'status', render: (v: any) => <State value={v} /> },
-    { title: '生效日期', render: (_: any, r: Row) => r.content?.definition?.valid_from || stamp(r.modified) },
+/** Native official UI; permissions and all durable transitions remain server-side. */
+export default function Insurance({company,refresh}:{company:string;refresh:number}) {
+  const ui=useBilling();const {message,modal}=App.useApp();const location=useLocation();
+  const linked=new URLSearchParams(location.search).get('record');const table=useRef<ActionType>(undefined);
+  const [tab,setTab]=useState('rules');const [meta,setMeta]=useState<Row>({});const [detail,setDetail]=useState<Row>();
+  const [editor,setEditor]=useState<Row>();const [operation,setOperation]=useState<string>();
+  const [busy,setBusy]=useState(false);const [evidenceBusy,setEvidenceBusy]=useState(false);const [revoked,setRevoked]=useState(false);
+  const [form]=Form.useForm();const [opForm]=Form.useForm();
+  const locked=busy||evidenceBusy||ui.writing||!!ui.pending;const value=detail?.content||{};const d=definition(detail);
+  const clear=useCallback(()=>{setDetail(undefined);setEditor(undefined);setOperation(undefined);},[]);
+  const failure=useCallback((error:unknown)=>{if(error instanceof ApiError&&error.status===403){clear();setRevoked(true);}message.error(error instanceof Error?error.message:'操作未完成，请重新核对。');},[clear,message]);
+  useEffect(()=>{const cancel=()=>{clear();setRevoked(true);};window.addEventListener('rehab-authority-changed',cancel);return()=>window.removeEventListener('rehab-authority-changed',cancel);},[clear]);
+  useEffect(()=>{if(!linked)return;let active=true;C('detail',{menu:'04',name:linked}).then(row=>{if(row.company!==company)throw new Error('链接记录不属于当前机构，请切换机构。');if(active)setDetail(row);}).catch(error=>{if(active)failure(error);});return()=>{active=false;};},[linked,company,failure]);
+  const read=async(name:string)=>{const row=await C('detail',{menu:'04',name});if(row.company!==company)throw new Error('当前机构与记录不同，请切换机构后重新核对。');setDetail(row);return row;};
+  const run=async(work:()=>Promise<void>)=>{if(locked)return false;setBusy(true);try{await work();return true;}catch(error){failure(error);return false;}finally{setBusy(false);}};
+  const write=async(action:string,data:Row)=>{const saved=await ui.perform(action,{company,...data});ui.setDirty(false);table.current?.reload();return saved;};
+  const loadOptions=async()=>{const result=await C('preview',{menu:'04',action:'insurance.options',data:{company}});setMeta(result);return result;};
+  const open=(kind:string,row?:Row,next=false)=>{form.resetFields();const body=definition(row);form.setFieldsValue({...body,...(kind==='InsuranceCode'?{catalog:editorRows(body.catalog)}:{rules:editorRows(body.rules),excluded_items:[]})});setEditor({kind,record:next?undefined:row,previous:next?row:undefined});};
+  const closeEditor=()=>{if(locked)return;if(ui.dirty)modal.confirm({title:'放弃尚未保存的医保草稿修改？',onOk:()=>{ui.setDirty(false);setEditor(undefined);}});else setEditor(undefined);};
+  const begin=(action:string)=>{opForm.resetFields();setOperation(action);};
+  const people=async(search='')=>(await C('directory',{company,capability:'insurance_review',search})).options;
+  const ready=(trial:Row)=>{const body=trial.content;const approved=new Set((detail?.related||[]).filter((row:Row)=>row.kind==='InsuranceDisposition'&&row.status==='Published'&&row.content.trial===trial.name).map((row:Row)=>row.content.check));return body.rule_digest===detail?.content_digest&&body.rows?.length&&body.rows.every((row:Row)=>!row.missing&&row.after.status!=='Unknown'&&(!row.changed||approved.has(row.check)));};
+  const trialOptions=(detail?.related||[]).filter((row:Row)=>row.kind==='InsuranceTrial'&&ready(row)).map((row:Row)=>({value:row.name,label:row.name+' · '+row.content.rows.length+' 个样本'}));
+  const columns:ProColumns<Row>[]=[
+    {title:'检索',dataIndex:'search',hideInTable:true,fieldProps:{placeholder:'名称或业务编号'}},
+    {title:'名称',dataIndex:'title',search:false,ellipsis:true},{title:'版本',dataIndex:'revision',search:false,width:70},
+    {title:'状态',dataIndex:'status',valueType:'select',valueEnum:Object.fromEntries((tab==='exceptions'?['Risk','Blocked','Unknown']:['Draft','Returned','PendingReview','Published','Suspended','Cancelled','Completed']).map(key=>[key,{text:states[key]}])),render:(_,row)=>tag(row.status)},
+    {title:'统筹地区',search:false,render:(_,row)=>definition(row).jurisdiction||row.policy?.jurisdiction||'—'},
+    {title:'登记人',dataIndex:'author_name',search:false},{title:'审核人',dataIndex:'reviewer_name',search:false},
+    {title:'患者',dataIndex:'patient_name',search:false,hideInTable:tab!=='exceptions'},
+    {title:'操作',valueType:'option',render:(_,row)=><Button type="link" disabled={locked} onClick={()=>void run(async()=>{await read(row.name);})}>查看</Button>},
   ];
-  return (
-    <div className="insurance-workspace">
-      <Tabs
-        activeKey={tab}
-        onChange={(v) => {
-          setTab(v);
-          setPage(1);
-          setSelected('');
-        }}
-        items={[
-          { key: 'rules', label: '规则库' },
-          { key: 'codes', label: '项目编码' },
-          { key: 'exceptions', label: '校验异常' },
-          { key: 'history', label: '发布历史' },
-          { key: 'trials', label: '试算与处置' },
-        ]}
-      />
-      <div className="insurance-filter">
-        <Input.Search
-          placeholder="规则名称 / 业务编号"
-          allowClear
-          onSearch={(v) => {
-            setSearch(v);
-            setPage(1);
-          }}
-        />
-        <Button
-          onClick={() => {
-            setSearch('');
-            setPage(1);
-            reload();
-          }}
-        >
-          重置
-        </Button>
-        <Button onClick={() => list.reload()}>刷新</Button>
-      </div>
-      {list.error && <Alert type="error" showIcon title={list.error} />}
-      <Card
-        size="small"
-        title={tab === 'exceptions' ? '异常清单 · 按发生时规则版本复核' : '已审核院内配置 · 规则版本分开管理'}
-        loading={list.busy}
-      >
-        <CompactTable
-          rows={list.data?.rows || []}
-          columns={
-            tab === 'exceptions'
-              ? [
-                  ...rowColumns.slice(0, 2),
-                  { title: '患者', dataIndex: 'patient_name' },
-                  { title: '原执行 / 费用', dataIndex: 'source_name' },
-                  ...rowColumns.slice(4),
-                ]
-              : rowColumns
-          }
-          rowSelection={{
-            type: 'radio',
-            selectedRowKeys: selected ? [selected] : [],
-            onChange: (keys: any) => setSelected(keys[0]),
-          }}
-        />
-        <Pagination current={page} total={list.data?.total || 0} pageSize={20} onChange={setPage} />
-      </Card>
-      <Typography.Paragraph type="secondary" className="insurance-footnote">
-        规则来源、适用范围及生效时间须经院方确认。缺失资料单独显示；试算、复核和规则发布均不会直接产生费用。
-      </Typography.Paragraph>
-      {current.error && <Alert type="error" showIcon title={current.error} />}{' '}
-      {d && (
-        <Card
-          size="small"
-          title={`${d.title || '医保异常'} · ${d.revision ? `V${d.revision}` : d.name}`}
-          extra={<State value={d.status} />}
-        >
-          <Facts
-            items={[
-              { label: '当前业务号', value: d.name },
-              { label: '患者', value: d.patient_name || d.patient },
-              {
-                label: '来源与版本',
-                value: definition.source_reference || value.policy_content?.source_reference,
-              },
-              {
-                label: '适用期间',
-                value: definition.valid_from ? `${definition.valid_from} 至 ${definition.valid_to}` : '—',
-              },
-              { label: '申请人', value: d.author_name },
-              { label: '专业审核人', value: d.reviewer_name },
-              { label: '原生医保适用范围', value: value.activation?.scope },
-              { label: '将替换原规则版本', value: value.activation?.replaces },
-              { label: '原规则系列', value: value.activation?.family },
-              ...(value.check
-                ? [
-                    { label: '原校验记录', value: value.check },
-                    { label: '原校验规则版本', value: value.policy?.name },
-                    { label: '原业务来源', value: value.source_name },
-                  ]
-                : []),
-            ]}
-          />
-          {definition.catalog && (
-            <CompactTable
-              rows={definition.catalog}
-              rowKey="key"
-              columns={[
-                { title: '项目', dataIndex: 'therapy_type' },
-                { title: '收费项目', dataIndex: 'item_code' },
-                { title: '医保编码', dataIndex: 'code_value' },
-                { title: '单位', dataIndex: 'unit' },
-                { title: '实际量换算', dataIndex: 'units_per_basis' },
-              ]}
-            />
-          )}
-          {value.policy?.rules && (
-            <CompactTable
-              rows={value.policy.rules}
-              rowKey="key"
-              columns={[
-                { title: '条件', dataIndex: 'title' },
-                { title: '结构化来源', dataIndex: 'kind', render: (v: string) => labels[v] },
-                {
-                  title: '级别',
-                  dataIndex: 'severity',
-                  render: (v: string) => (
-                    <Tag color={v === 'Block' ? 'red' : 'gold'}>{v === 'Block' ? '阻断' : '提示'}</Tag>
-                  ),
-                },
-                { title: '适用环节', dataIndex: 'stages', render: (v: any) => v.join(' / ') },
-              ]}
-            />
-          )}
-          {d.kind === 'InsuranceTrial' && (
-            <>
-              <Summary
-                items={[
-                  { title: '测试样本', value: value.rows.length },
-                  { title: '存在差异', value: value.rows.filter((r: Row) => r.changed).length },
-                  { title: '资料待核实', value: value.rows.filter((r: Row) => r.missing).length },
-                ]}
-              />
-              <CompactTable
-                rows={value.rows}
-                rowKey="check"
-                columns={[
-                  { title: '测试样本', dataIndex: 'check' },
-                  { title: '原版结论', render: (_: any, r: Row) => <State value={r.before.status} /> },
-                  { title: '新版结论', render: (_: any, r: Row) => <State value={r.after.status} /> },
-                  {
-                    title: '变化',
-                    dataIndex: 'changed',
-                    render: (v: boolean) => (v ? '须核对处置' : '一致'),
-                  },
-                ]}
-              />
-            </>
-          )}
-          {value.result?.findings && (
-            <CompactTable
-              rows={value.result.findings}
-              rowKey={(r: Row, i: number) => `${r.rule}-${i}`}
-              columns={[
-                { title: '核验条件', dataIndex: 'rule' },
-                { title: '原始依据与结论', dataIndex: 'message' },
-                { title: '状态', dataIndex: 'status', render: (v: any) => <State value={v} /> },
-              ]}
-            />
-          )}
-          {value.input_snapshot && (
-            <>
-              <Typography.Paragraph type="secondary">
-                原始输入快照 · 历史来源 {value.history_count} 条 · 摘要 {value.original_digest}
-              </Typography.Paragraph>
-              <CompactTable
-                rows={value.input_snapshot}
-                rowKey="id"
-                columns={[
-                  { title: '原服务', dataIndex: 'id' },
-                  { title: '原项目', dataIndex: 'therapy_type' },
-                  { title: '服务时间', dataIndex: 'service_at' },
-                  { title: '实际数量', dataIndex: 'quantity' },
-                  {
-                    title: '分钟 / 次数',
-                    render: (_: any, r: Row) => `${r.minutes ?? '—'} / ${r.sessions ?? '—'}`,
-                  },
-                ]}
-              />
-            </>
-          )}
-          {(d.reviews || []).map((r: Row) => (
-            <Card
-              key={r.name}
-              size="small"
-              title={`${r.title} · ${stamp(r.modified)}`}
-              extra={
-                <Button type="link" onClick={() => setSelected(r.name)}>
-                  {r.kind === 'ExceptionRecheck' ? '查看重检详情' : '查看复核详情'}
-                </Button>
-              }
-            >
-              <Facts
-                items={[
-                  { label: '办理人', value: r.author_name },
-                  { label: '结论 / 依据', value: r.content.reason || r.content.result?.status },
-                ]}
-              />
-              {r.content.file?.url && (
-                <Typography.Link href={r.content.file.url} target="_blank">
-                  查看原私有证据
-                </Typography.Link>
-              )}
-            </Card>
-          ))}
-          {value.reason && (
-            <Facts
-              items={[
-                { label: '原因', value: value.reason },
-                { label: '处理方案', value: value.plan || value.impact },
-                { label: '证据文件', value: value.file?.file_name },
-              ]}
-            />
-          )}
-          {value.file?.url && (
-            <Typography.Link href={value.file.url} target="_blank">
-              查看原私有证据
-            </Typography.Link>
-          )}
-          <AuditTrail rows={d.events || []} />
-          <Space wrap>
-            {['InsuranceCode', 'InsuranceRule'].includes(d.kind) &&
-              ['Draft', 'Returned'].includes(d.status) && (
-                <>
-                  <Button disabled={!opts.data?.can_edit} onClick={() => edit(d.kind)}>
-                    编辑草稿
-                  </Button>
-                  {d.kind === 'InsuranceRule' && <Button onClick={() => open('trial')}>规则试算</Button>}
-                  <Button
-                    type="primary"
-                    disabled={!opts.data?.can_edit || !readyToSubmit}
-                    onClick={() => open('submit')}
-                  >
-                    提交专业审核
-                  </Button>
-                </>
-              )}
-            {d.status === 'PendingReview' && (
-              <Button disabled={!opts.data?.can_review_config} type="primary" onClick={() => open('review')}>
-                核对证据并审核
-              </Button>
-            )}
-            {['InsuranceCode', 'InsuranceRule'].includes(d.kind) &&
-              ['Published', 'Suspended'].includes(d.status) && (
-                <Button disabled={!opts.data?.can_edit} onClick={() => edit(d.kind, true)}>
-                  申请下一版本
-                </Button>
-              )}
-            {d.kind === 'InsuranceRule' && d.status === 'Published' && (
-              <Button disabled={!opts.data?.can_edit} onClick={() => open('retire')}>
-                申请停用
-              </Button>
-            )}
-            {d.kind === 'InsuranceTrial' && <Button onClick={() => open('disposition')}>试算差异处置</Button>}
-            {d.kind === 'Exception' && (
-              <>
-                <Button disabled={!opts.data?.can_review} onClick={() => open('exception')}>
-                  人工复核
-                </Button>
-                <Button
-                  disabled={!opts.data?.can_review}
-                  onClick={() => perform('insurance.exception.recheck', { check: d.name })}
-                >
-                  按原规则重新校验
-                </Button>
-                <Button onClick={() => ui.go('/12/01')}>查看人员资质</Button>
-              </>
-            )}
-            {d.kind === 'ExceptionRecheck' && (
-              <Button
-                disabled={value.result?.status !== 'Pass'}
-                onClick={() =>
-                  ui.go(
-                    `/08/01?source=${encodeURIComponent(value.source_name || '')}&source_kind=${encodeURIComponent(value.source_kind || '')}&check=${encodeURIComponent(value.check)}`,
-                  )
-                }
-              >
-                进入计费核对
-              </Button>
-            )}
-            {(d.related || []).map((r: Row) => (
-              <Button key={r.name} type="link" onClick={() => setSelected(r.name)}>
-                {r.title} · <State value={r.status} />
-              </Button>
-            ))}
-          </Space>
-        </Card>
-      )}
-      <ActionBar>
-        <Button
-          disabled={!opts.data?.can_edit}
-          onClick={() => {
-            setSelected('');
-            open('InsuranceCode');
-          }}
-        >
-          维护项目编码
-        </Button>
-        <Button
-          disabled={!opts.data?.can_edit}
-          onClick={() => {
-            setSelected('');
-            open('InsuranceRule', { rules: [{ key: 'condition-1', params: {} }] });
-          }}
-        >
-          新建规则版本
-        </Button>
-        <Button onClick={() => setTab('exceptions')}>处理校验异常</Button>
-      </ActionBar>
-      <ClinicalDrawer
-        title={
-          mode === 'InsuranceCode'
-            ? '医保项目编码映射'
-            : mode === 'InsuranceRule'
-              ? '医保规则条件编辑'
-              : (
-                  {
-                    submit: '提交专业审核',
-                    review: '规则与证据专业审核',
-                    trial: '升级规则试算与差异评估',
-                    disposition: '试算差异处置与提交限制',
-                    retire: '规则停用及影响确认',
-                    exception: '医保人工复核与证据',
-                  } as Row
-                )[mode] || ''
-        }
-        open={!!mode}
-        onClose={() => setMode('')}
-        form={form}
-        draft={['InsuranceCode', 'InsuranceRule'].includes(mode) ? save : undefined}
-        footer={
-          <Space>
-            <Button onClick={close}>返回列表</Button>
-            <Button
-              type="primary"
-              disabled={
-                ui.writing ||
-                !!ui.pending ||
-                (mode === 'review' && (!reviewDecision || !reviewReason?.trim() || !reviewConfirmed)) ||
-                (mode === 'submit' &&
-                  d?.kind === 'InsuranceRule' &&
-                  !trialReady((d.related || []).find((r: Row) => r.name === selectedTrial)))
-              }
-              onClick={['InsuranceCode', 'InsuranceRule'].includes(mode) ? save : submit}
-            >
-              {mode === 'review'
-                ? '提交本次审核结论'
-                : mode === 'trial'
-                  ? '执行规则试算'
-                  : mode === 'InsuranceCode'
-                    ? '保存编码草稿'
-                    : mode === 'InsuranceRule'
-                      ? '保存规则草稿'
-                      : '确认提交'}
-            </Button>
-          </Space>
-        }
-      >
-        <Alert
-          showIcon
-          type="info"
-          title="以实际来源与本次版本为准"
-          description="编码复核与规则发布分别办理；专业审核不替代医保源系统回执。"
-        />
-        <Form form={form} layout="vertical" onValuesChange={() => ui.setDirty(true)}>
-          <Form.Item name="name" hidden>
-            <Input />
-          </Form.Item>
-          <Form.Item name="previous" hidden>
-            <Input />
-          </Form.Item>
-          {['InsuranceCode', 'InsuranceRule'].includes(mode) && (
-            <>
-              <div className="insurance-form-grid">
-                <ScopeFields company={company} />
-                {mode === 'InsuranceCode' ? (
-                  <Field name="source_version" label="医保目录来源版本" />
-                ) : (
-                  <>
-                    <Field name="review_due_on" label="院方复核截止日">
-                      <ClinicalDate />
-                    </Field>
-                    <Field name="scope_anchor" label="原生已审核医保适用范围">
-                      <Select
-                        options={opts.data?.scopes || []}
-                        placeholder="明确选择机构、地区、险种所绑定的原规则系列"
-                      />
-                    </Field>
-                    <Field name="codes" label="已专业复核的编码版本">
-                      <Select
-                        mode="multiple"
-                        options={(opts.data?.codes || []).map((c: Row) => ({
-                          value: c.name,
-                          label: `${c.title} · V${c.revision}`,
-                        }))}
-                      />
-                    </Field>
-                  </>
-                )}
-              </div>
-              {mode === 'InsuranceRule' && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  title="本次建立该明确适用系列的下一版本"
-                  description="审核会复核所选原生机构范围、支付方、地区、生效期间及原规则系列；发布后在该范围选择新版。已有费用与原校验保留，受影响支付关联仍须重新核对。"
-                />
-              )}
-              {mode === 'InsuranceCode' ? (
-                <CodeRows company={company} />
-              ) : (
-                <Form.List name="rules">
-                  {(fields, { add, remove }) => (
-                    <>
-                      {fields.map((f) => (
-                        <Card
-                          size="small"
-                          key={f.key}
-                          title={`规则条件 ${f.name + 1}`}
-                          extra={<Button onClick={() => remove(f.name)}>移除</Button>}
-                        >
-                          <Condition index={f.name} form={form} company={company} entries={entries} />
-                        </Card>
-                      ))}
-                      <Button onClick={() => add({ params: {} })}>添加结构化条件</Button>
-                    </>
-                  )}
-                </Form.List>
-              )}
-            </>
-          )}
-          {mode === 'submit' && (
-            <>
-              <Field name="reviewer" label="独立医保专业审核人">
-                <StaffPicker company={company} capability="insurance_review" />
-              </Field>
-              {d?.kind === 'InsuranceRule' && (
-                <Field name="trial" label="本次规则试算批次">
-                  <Select
-                    options={(d.related || [])
-                      .filter((r: Row) => r.kind === 'InsuranceTrial')
-                      .map((r: Row) => ({ value: r.name, label: `${r.title} · ${stamp(r.modified)}` }))}
-                  />
-                </Field>
-              )}
-            </>
-          )}
-          {mode === 'review' && (
-            <>
-              <Facts
-                items={[
-                  { label: '原对象', value: d?.name },
-                  { label: '版本', value: d?.revision },
-                  { label: '申请人', value: d?.author_name },
-                  { label: '实际适用日期', value: definition.valid_from },
-                  { label: '明确原生适用范围', value: value.activation?.scope },
-                  { label: '将替换原规则', value: value.activation?.replaces },
-                  { label: '原规则系列', value: value.activation?.family },
-                ]}
-              />
-              <ReviewFields form={form} approveLabel="同意按范围生效" />
-            </>
-          )}
-          {mode === 'trial' && (
-            <>
-              <Field name="checks" label="已封存业务样本">
-                <Select mode="multiple" options={checks.data?.rows || []} />
-              </Field>
-              <Alert type="warning" showIcon title="仅对比原版与新版结果，不更改原执行、费用或患者记录。" />
-            </>
-          )}
-          {mode === 'disposition' && (
-            <>
-              <Field name="check" label="存在差异的测试样本">
-                <Select
-                  options={(value.rows || [])
-                    .filter((r: Row) => r.changed)
-                    .map((r: Row) => ({ value: r.check, label: r.check }))}
-                />
-              </Field>
-              <Field name="reason" label="差异原因">
-                <Input.TextArea rows={3} />
-              </Field>
-              <Field name="plan" label="处理方案及责任范围">
-                <Input.TextArea rows={4} />
-              </Field>
-              <Field name="file" label="私有证据附件">
-                <EvidenceUpload record={d?.name || ''} expectedModified={d?.modified || ''} />
-              </Field>
-              <Field name="reviewer" label="方案独立审核人">
-                <StaffPicker company={company} capability="insurance_review" />
-              </Field>
-            </>
-          )}
-          {mode === 'retire' && (
-            <>
-              <Field name="reason" label="停用依据">
-                <Input.TextArea />
-              </Field>
-              <Field name="impact" label="业务影响与替代安排">
-                <Input.TextArea rows={4} />
-              </Field>
-              <Field name="reviewer" label="独立审核人">
-                <StaffPicker company={company} capability="insurance_review" />
-              </Field>
-            </>
-          )}
-          {mode === 'exception' && (
-            <>
-              <Field name="conclusion" label="处置方式">
-                <Select
-                  onChange={() => form.setFieldsValue({ reason: undefined, approved_plan: undefined })}
-                  options={[
-                    { value: 'CorrectData', label: '补齐数据后按原规则重检' },
-                    { value: 'MaintainBlock', label: '保留阻断并交责任人核对' },
-                    { value: 'PolicyException', label: '引用已审批的院方例外方案' },
-                  ]}
-                />
-              </Field>
-              <Field name="reason" label="实际复核依据">
-                <Input.TextArea rows={4} />
-              </Field>
-              <Field name="file" label="私有证据附件">
-                <EvidenceUpload record={d?.name || ''} expectedModified={d?.modified || ''} />
-              </Field>
-              <Form.Item name="approved_plan" label="已审核例外方案编号（采用例外时必填）">
-                <Input />
-              </Form.Item>
-              <Alert type="warning" title="复核意见不能直接忽略阻断，原校验快照和实际治疗保留。" />
-            </>
-          )}
-        </Form>
-      </ClinicalDrawer>
-    </div>
-  );
+  const codes:ProColumns<Row>[]=[{title:'标识',dataIndex:'key'},{title:'治疗项目',dataIndex:'therapy_type'},{title:'原生收费项目',dataIndex:'item_code'},{title:'医保编码',dataIndex:'code_value'},{title:'医保单位',dataIndex:'unit'},{title:'换算量',dataIndex:'units_per_basis'},{title:'计量依据',dataIndex:'unit_basis'}];
+  const rules:ProColumns<Row>[]=[{title:'条件',dataIndex:'title'},{title:'类型',render:(_,row)=>kinds[row.kind]},{title:'启用',render:(_,row)=>row.enabled===false?'停用':'启用'},{title:'核验环节',render:(_,row)=>(row.stages||[]).join(' / ')},{title:'上限或间隔',render:(_,row)=>row.params?.maximum??row.params?.minutes??'—'},{title:'提前提醒余量',render:(_,row)=>row.ahead?.remaining??'未启用'},{title:'级别',render:(_,row)=>row.severity==='Block'?'阻断':'提醒'}];
+  const related:ProColumns<Row>[]=[{title:'业务',dataIndex:'title'},{title:'状态',render:(_,row)=>tag(row.status)},{title:'办理人',dataIndex:'author_name'},{title:'审核人',dataIndex:'reviewer_name'},{title:'操作',valueType:'option',render:(_,row)=><Button type="link" disabled={locked} onClick={()=>void run(async()=>{await read(row.name);})}>查看</Button>}];
+  if(revoked)return <Result status="403" title="当前授权已变化，医保内容已清除" extra={<Button onClick={()=>window.location.reload()}>重新核对权限</Button>}/>;
+  return <>
+    <Tabs activeKey={tab} onChange={next=>{setTab(next);clear();}} items={[{key:'rules',label:'规则库'},{key:'codes',label:'项目编码'},{key:'exceptions',label:'校验异常'},{key:'history',label:'发布历史'},{key:'trials',label:'试算与处置'}]}/>
+    <ProTable<Row> key={tab} actionRef={table} rowKey="name" columns={columns} params={{company,tab,refresh}} pagination={{pageSize:20,showSizeChanger:false}} search={{defaultCollapsed:false}}
+      request={async params=>{try{await loadOptions();const result=await C('queue',{menu:'04',filters:{company,tab,search:params.search||'',status:params.status||''},page:params.current||1});return {data:result.rows,total:result.total,success:true};}catch(error){failure(error);return {data:[],total:0,success:false};}}}
+      toolBarRender={()=>meta.can_edit?[
+        <Button key="rule" type="primary" icon={<PlusOutlined/>} disabled={locked} onClick={()=>open('InsuranceRule')}>新建规则版本</Button>,
+        <Button key="code" icon={<PlusOutlined/>} disabled={locked} onClick={()=>open('InsuranceCode')}>新建编码映射</Button>,
+      ]:[]}/>
+    <Drawer title={detail?.title||'医保业务详情'} open={!!detail} width="85%" destroyOnHidden closable={!locked} maskClosable={!locked} keyboard={!locked} onClose={()=>setDetail(undefined)} extra={<Space wrap>
+      {detail?.can_edit&&<><Button disabled={locked} onClick={()=>open(detail.kind,detail)}>编辑草稿</Button><Button disabled={locked} onClick={()=>begin('submit')}>提交独立审核</Button><Button danger disabled={locked} onClick={()=>begin('discard')}>作废草稿</Button></>}
+      {detail?.can_edit&&detail.kind==='InsuranceRule'&&<Button disabled={locked} onClick={()=>begin('trial')}>按样本试算</Button>}
+      {meta.can_edit&&['InsuranceCode','InsuranceRule'].includes(detail?.kind)&&detail?.status==='Published'&&<Button disabled={locked} onClick={()=>open(detail.kind,detail,true)}>新建下一版本</Button>}
+      {detail?.can_review&&<Button type="primary" disabled={locked} onClick={()=>begin('review')}>独立医保审核</Button>}
+      {meta.can_edit&&detail?.kind==='InsuranceRule'&&detail.status==='Published'&&<Button disabled={locked} onClick={()=>begin('retire')}>申请停用</Button>}
+      {meta.can_edit&&detail?.kind==='InsuranceTrial'&&value.rows?.some((row:Row)=>row.changed)&&<Button disabled={locked} onClick={()=>begin('disposition')}>登记差异处理方案</Button>}
+      {value.rule&&<Button disabled={locked} onClick={()=>void run(async()=>{await read(value.rule);})}>查看关联规则</Button>}
+      {detail?.kind==='Exception'&&meta.can_review&&<><Button disabled={locked} onClick={()=>begin('exception')}>登记复核意见</Button><Popconfirm title="按原规则重新采集来源并保存新结论？" disabled={locked} onConfirm={()=>run(async()=>{const saved=await write('insurance.exception.recheck',{check:detail.name});await read(saved.name);})}><Button disabled={locked}>按原规则重检</Button></Popconfirm></>}
+    </Space>}>
+      {detail&&<Tabs items={[
+        {key:'content',label:'内容与来源',children:<>
+          <ProDescriptions column={3} dataSource={detail} columns={[{title:'机构',dataIndex:'company'},{title:'状态',render:()=>tag(detail.status)},{title:'版本',dataIndex:'revision'},{title:'登记人',dataIndex:'author_name'},{title:'独立审核人',dataIndex:'reviewer_name'},{title:'患者',dataIndex:'patient_name'}]}/>
+          {d.title&&<ProDescriptions column={2} dataSource={d} columns={[{title:'支付方',dataIndex:'payor'},{title:'统筹地区',dataIndex:'jurisdiction'},{title:'开始日期',dataIndex:'valid_from'},{title:'结束日期',dataIndex:'valid_to'},{title:'复核截止',dataIndex:'review_due_on'},{title:'来源版本',dataIndex:'source_version'},{title:'政策或编码来源',dataIndex:'source_reference',span:2}]}/>}
+          {value.activation&&<ProDescriptions column={2} dataSource={value.activation} columns={[{title:'已审核机构适用范围',dataIndex:'scope'},{title:'原规则系列',dataIndex:'family'},{title:'替换的原生版本',dataIndex:'replaces'}]}/>}
+          {d.catalog&&<ProTable<Row> rowKey="key" headerTitle="原生项目与编码" search={false} options={false} dataSource={d.catalog} columns={codes} pagination={{pageSize:10}}/>}
+          {value.policy?.rules&&<ProTable<Row> rowKey="key" headerTitle="本版明确条件" search={false} options={false} dataSource={value.policy.rules} columns={rules} pagination={{pageSize:10}}/>}
+          {value.rows&&<ProTable<Row> rowKey="check" headerTitle="试算样本与差异" search={false} options={false} dataSource={value.rows} pagination={{pageSize:20}} columns={[{title:'封存样本',dataIndex:'check'},{title:'原版结果',render:(_,row)=>tag(row.before.status)},{title:'本版结果',render:(_,row)=>tag(row.after.status)},{title:'差异',render:(_,row)=>row.changed?'须独立处理':'一致'},{title:'来源',render:(_,row)=>row.missing?'资料不完整':'已核对'}]}/>}
+          {value.result?.findings&&<ProTable<Row> rowKey={(row,index)=>`${row.rule}:${row.entry}:${index}`} headerTitle="逐项核验结果" search={false} options={false} dataSource={value.result.findings} pagination={{pageSize:20}} columns={[{title:'条件',dataIndex:'rule'},{title:'结论',dataIndex:'message'},{title:'状态',render:(_,row)=>tag(row.status)},{title:'已用数量',dataIndex:'observed'},{title:'上限',dataIndex:'maximum'},{title:'剩余',dataIndex:'remaining'}]}/>}
+          {value.input_snapshot&&<ProTable<Row> rowKey="id" headerTitle="原始输入快照" search={false} options={false} dataSource={value.input_snapshot} pagination={{pageSize:20}} columns={[{title:'原来源',dataIndex:'id'},{title:'项目',dataIndex:'therapy_type'},{title:'服务时间',dataIndex:'service_at'},{title:'分钟',dataIndex:'minutes'},{title:'次数',dataIndex:'sessions'}]}/>}
+          {(value.reason||value.plan||value.impact||value.conclusion)&&<ProDescriptions column={1} dataSource={value} columns={[{title:'依据',dataIndex:'reason'},{title:'处理方案',dataIndex:'plan'},{title:'影响与替代安排',dataIndex:'impact'},{title:'复核结论',dataIndex:'conclusion'}]}/>}
+          {value.file?.url&&<Typography.Link href={value.file.url} target="_blank">查看本次原始私有证据</Typography.Link>}
+          {(detail.related||detail.reviews)&&<ProTable<Row> rowKey="name" headerTitle="关联试算、处置与复核" search={false} options={false} dataSource={detail.related||detail.reviews} columns={related} pagination={{pageSize:20}}/>}
+          <Typography.Paragraph type="secondary">按本系统可核对的完整来源计算。规则发布、试算和复核均不直接产生治疗执行或收费。</Typography.Paragraph>
+        </>},
+        {key:'history',label:'版本与操作历史',children:<><ProTable<Row> rowKey="name" search={false} options={false} dataSource={detail.versions||[]} columns={[{title:'版本',dataIndex:'revision'},...related]} pagination={{pageSize:20}}/><ProTable<Row> rowKey="name" search={false} options={false} dataSource={detail.events||[]} columns={[{title:'操作',dataIndex:'action'},{title:'办理人',dataIndex:'actor_name'},{title:'时间',dataIndex:'creation',valueType:'dateTime'},{title:'依据',dataIndex:'note'}]} pagination={{pageSize:20}}/></>},
+        {key:'attachments',label:'私有证据附件',children:<ProTable<Row> rowKey="name" search={false} options={false} dataSource={detail.attachments||[]} pagination={{pageSize:20}} columns={[{title:'文件',dataIndex:'file_name'},{title:'上传人',dataIndex:'author_name'},{title:'摘要',dataIndex:'sha256',copyable:true,ellipsis:true},{title:'时间',dataIndex:'creation',valueType:'dateTime'},{title:'操作',valueType:'option',render:(_,row)=><Typography.Link href={row.url} target="_blank">查看原始文件</Typography.Link>}]}/>},
+      ]}/>}
+    </Drawer>
+    {editor&&<DrawerForm name="insurance_editor" title={`${editor.record?'编辑':editor.previous?'新建下一版本':'新建'}${editor.kind==='InsuranceCode'?'编码映射':'医保规则'}`} form={form} open width="90%" drawerProps={{destroyOnHidden:true,maskClosable:false,closable:!locked,keyboard:!locked}} onOpenChange={open=>{if(!open)closeEditor();}} onValuesChange={()=>ui.setDirty(true)} submitter={{searchConfig:{submitText:'保存医保草稿'},submitButtonProps:{loading:locked},resetButtonProps:{disabled:locked}}}
+      onFinish={values=>run(async()=>{const body={...values};if(editor.kind==='InsuranceCode')body.catalog=cleanRows(values.catalog);else{body.rules=cleanRows(values.rules);body.excluded_items=[];}const saved=await write(editor.kind==='InsuranceCode'?'insurance.code.save':'insurance.rule.save',{content:body,...(editor.record?{name:editor.record.name,expected:editor.record.modified}:{}),...(editor.previous?{previous:editor.previous.name}:{})});setEditor(undefined);setTab(editor.kind==='InsuranceCode'?'codes':'rules');await loadOptions();await read(saved.name);})}>
+      <ProFormText name="title" label="版本名称" rules={required} fieldProps={{maxLength:160}}/>
+      <ProFormSelect name="payor" label="医保类型或支付方" rules={required} params={{company}} request={async({keyWords})=>sourceChoices(company,'Insurance Payor',keyWords,{selected:form.getFieldValue('payor')})} fieldProps={{showSearch:{filterOption:false}}}/>
+      <ProFormText name="jurisdiction" label="统筹地区" rules={required} fieldProps={{maxLength:200}}/>
+      <ProFormTextArea name="source_reference" label="政策或编码的原始来源与依据" rules={required} fieldProps={{maxLength:2000}}/>
+      <ProFormDatePicker name="valid_from" label="适用开始日期" rules={required}/><ProFormDatePicker name="valid_to" label="适用结束日期" rules={required}/>
+      {editor.kind==='InsuranceCode'?<><ProFormText name="source_version" label="原始编码来源版本" rules={required}/><InsuranceRows form={form} company={company} field="catalog" locked={locked} onDirty={()=>ui.setDirty(true)}/></>:<>
+        <ProFormDatePicker name="review_due_on" label="院方复核截止日期" rules={required}/>
+        <ProFormSelect name="scope_anchor" label="已独立审核的机构适用范围" rules={required} options={meta.scopes||[]} fieldProps={{showSearch:true}}/>
+        <ProFormSelect name="codes" label="已独立审核的编码版本" mode="multiple" rules={required} options={(meta.codes||[]).map((row:Row)=>({value:row.name,label:`${row.title} · ${definition(row).jurisdiction} · V${row.revision}`}))} fieldProps={{showSearch:true}}/>
+        <ProFormDependency name={['codes']}>{({codes:chosen=[]})=><InsuranceRows form={form} company={company} field="rules" locked={locked} onDirty={()=>ui.setDirty(true)} entries={(meta.codes||[]).filter((row:Row)=>chosen.includes(row.name)).flatMap((row:Row)=>(definition(row).catalog||[]).map((item:Row)=>({value:item.key,label:item.key+' · '+item.therapy_type})))}/>}</ProFormDependency>
+      </>}
+    </DrawerForm>}
+    {operation&&detail&&<ModalForm name="insurance_operation" title={titles[operation]} form={opForm} open width={760} modalProps={{destroyOnHidden:true,maskClosable:false,closable:!locked,keyboard:!locked}} onOpenChange={open=>{if(!open&&!locked)setOperation(undefined);}} submitter={{submitButtonProps:{loading:locked},resetButtonProps:{disabled:locked}}}
+      onFinish={values=>run(async()=>{const action=operation==='submit'?(detail.kind==='InsuranceCode'?'insurance.code.submit':'insurance.rule.submit'):operation==='trial'?'insurance.rule.trial':operation==='disposition'?'insurance.trial.disposition':operation==='retire'?'insurance.rule.retire':operation==='discard'?(detail.kind==='InsuranceCode'?'insurance.code.discard':'insurance.rule.discard'):operation==='exception'?'insurance.exception.review':({InsuranceCode:'insurance.code.review',InsuranceRule:'insurance.rule.review',InsuranceDisposition:'insurance.disposition.review',InsuranceRetirement:'insurance.retirement.review'} as Record<string,string>)[detail.kind];const saved=await write(action,{name:detail.name,expected:detail.modified,...values,...(operation==='exception'?{check:detail.name}:{})});setOperation(undefined);await loadOptions();await read(saved.name);})}>
+      {['submit','disposition','retire'].includes(operation)&&<ProFormSelect name="reviewer" label="独立医保专业审核人" rules={required} params={{company}} request={async({keyWords})=>people(keyWords)} fieldProps={{showSearch:{filterOption:false}}}/>}
+      {operation==='submit'&&detail.kind==='InsuranceRule'&&<>{!trialOptions.length&&<Alert type="warning" showIcon title="本版尚无可提交的完整试算" description="先试算；差异须提交处理方案并独立审核。规则修改后需重新试算。"/>}<ProFormSelect name="trial" label="本版完整试算及已审核差异" rules={required} options={trialOptions}/></>}
+      {operation==='trial'&&<ProFormSelect name="checks" label="本机构封存的原生校验样本" mode="multiple" rules={required} params={{company}} request={async()=>(await C('preview',{menu:'04',action:'insurance.checks',data:{company}})).rows} fieldProps={{showSearch:true}}/>}
+      {operation==='disposition'&&<><ProFormSelect name="check" label="本批存在差异的样本" rules={required} options={(value.rows||[]).filter((row:Row)=>row.changed).map((row:Row)=>({value:row.check,label:row.check}))}/><ProFormTextArea name="plan" label="差异处理方案" rules={required} fieldProps={{maxLength:4000}}/></>}
+      {operation==='retire'&&<ProFormTextArea name="impact" label="影响与替代安排" rules={required} fieldProps={{maxLength:4000}}/>}
+      {operation==='review'&&<><ProFormSelect name="decision" label="独立审核结论" rules={required} options={[{value:'approve',label:'同意'},{value:'return',label:'退回修改'}]}/><ProFormCheckbox name="confirmed" rules={confirm}>已核对原始来源、试算、差异及本次结论</ProFormCheckbox></>}
+      {operation==='exception'&&<><ProFormSelect name="conclusion" label="本次复核处置" rules={required} options={[{value:'CorrectData',label:'补正原始数据'},{value:'MaintainBlock',label:'保留原阻断或风险'},{value:'PolicyException',label:'引用已独立审核的例外方案'}]}/><ProFormDependency name={['conclusion']}>{({conclusion})=>conclusion==='PolicyException'&&<ProFormText name="approved_plan" label="针对本次校验的已审核处理方案编号" rules={required}/>}</ProFormDependency></>}
+      {['review','disposition','retire','exception','discard'].includes(operation)&&<ProFormTextArea name="reason" label="本次办理依据" rules={required} fieldProps={{maxLength:2000}}/>}
+      {['disposition','exception'].includes(operation)&&<ProFormDependency name={['file']}>{({file})=><>
+        <ProFormSelect name="file" label="本业务私有证据" rules={required} options={[...(detail.attachments||[]).map((row:Row)=>({value:row.file,label:row.file_name})),...(file&&!(detail.attachments||[]).some((row:Row)=>row.file===file)?[{value:file,label:'本次已确认的上传证据'}]:[])]}/>
+        <EvidenceUpload record={detail.name} expectedModified={detail.modified} value={file} onChange={next=>opForm.setFieldValue('file',next)} onBusyChange={setEvidenceBusy}/>
+      </>}</ProFormDependency>}
+    </ModalForm>}
+  </>;
 }
-export { Insurance };
