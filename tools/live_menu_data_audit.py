@@ -18,7 +18,8 @@ def main():
            "Rehab Operations Workspace","Rehab Specialty Record","Rehab Staff Roster Plan",
            "Rehab Staff Roster Slot","Rehab Optimization Rule","Rehab Therapy Team","Rehab Resource",
            "Rehab Clinical Template","Rehab Acupoint","Rehab Patient Episode","Rehab Referral",
-           "Rehab Screening Case","Rehab Followup Task","Rehab Knowledge","Rehab Admin Record"]
+           "Rehab Screening Case","Rehab Followup Task","Rehab Knowledge Article","Rehab Admin Record",
+           "Rehab Assessment Profile","Rehab Protocol","Rehab Home Training Plan","Rehab AI Session","Rehab Patient Access"]
     for dt in types:
         if not frappe.db.table_exists(dt):continue
         meta=frappe.get_meta(dt)
@@ -29,6 +30,15 @@ def main():
     ranked=sorted(demos,key=lambda name:frappe.db.count("Rehab Order",{"company":name}),reverse=True)
     company=ranked[0] if ranked else None
     data["clinical_company"]=company
+    def paged(fn,key='rows'):
+        value=fn(1)
+        if value.get('total') is not None:return value
+        rows=list(value.get(key) or []);page=1
+        while value.get('has_more'):
+            page+=1
+            if page>200:raise RuntimeError('Audit pagination exceeded the supported range')
+            value=fn(page);rows.extend(value.get(key) or [])
+        return dict(total=len(rows),rows=rows)
     def check(route,label,fn):
         savepoint="menu_audit_"+route.replace("/","_")
         frappe.db.savepoint(savepoint)
@@ -45,17 +55,26 @@ def main():
     from rehab import clinical_v8_api, treatment_v9_api, document_v10_api, billing_v11_api, operations_v13_api, specialty_v14_api
     for group,api in (("03",clinical_v8_api),("04",treatment_v9_api),("07",document_v10_api),("08",billing_v11_api)):
         for menu,label in api.MODULES.items():
-            check(f"{group}/{menu}",label,lambda api=api,menu=menu:api.queue(menu,filters,1))
+            check(f"{group}/{menu}",label,lambda api=api,menu=menu:paged(lambda page:api.queue(menu,filters,page)))
     for group,count in (("09",4),("10",3)):
         for number in range(1,count+1):
             route=f"{group}/{number:02}"
-            check(route,route,lambda route=route:operations_v13_api.queue(route,company))
+            if route=='09/02':
+                check(route,'工作量与绩效',lambda:operations_v13_api.preview(route,'workload',company,data=dict(start=nowdate(),end=nowdate())))
+            else:check(route,route,lambda route=route:paged(lambda page:operations_v13_api.queue(route,company,page=page)))
     for number in range(1,7):
         menu=f"{number:02}"
         check(f"05/{menu}",f"specialty {menu}",lambda menu=menu:specialty_v14_api.queue(menu,dict(company=company),1))
     from rehab import patient_v7_api, admin_api
     check("02/01","患者列表",lambda:patient_v7_api.patients(values={"company":company},page=1))
+    check("02/02","全景档案患者目录",lambda:patient_v7_api.patients(values={"company":company},page=1))
+    check("02/03","疗程患者目录",lambda:patient_v7_api.patients(values={"company":company},page=1))
+    check("02/04","风险筛查",lambda:patient_v7_api.screening_queue(company=company))
     check("02/05","临床转介",lambda:patient_v7_api.referrals())
+    from rehab import workbench_v15_api as W
+    check('01/01','我的工作台',lambda:W.personal('Rehab Physician',nowdate(),company))
+    check('01/02','科室工作台',lambda:W.department(company,'【演示】康复医学科',nowdate()))
+    check('01/03','消息中心',lambda:dict(rows=W.inbox(nowdate())))
     for module,label in admin_policy.MODULES.items():
         check(f"12/{module}",label,lambda module=module:admin_api.list_records(module,company="【演示】V11系统管理演练机构",
             **(dict(mode="records",kinds=[{"04":"rule","05":"connection","07":"incident"}[module]]) if module in ('04','05','07') else {})))
@@ -65,10 +84,21 @@ def main():
         check('12/'+('09' if catalog=='order' else '10'),catalog,lambda catalog=catalog:admin_project_api.directory(catalog))
     check('12/11','专项字段模板',lambda:care_template_api.directory(company=company))
     check('12/12','穴位字典',lambda:acupoint_dictionary_api.directory('Body',company=company))
+    from rehab import staff_project_api
+    check('12/13','人员项目对照',lambda:staff_project_api.directory(company=company))
     check('12/14','病历模板管理',lambda:medical_templates.directory(company=company))
     check('12/15','排班计划管理',lambda:roster_api.directory(company=company))
     check('12/16','排班明细管理',lambda:roster_detail_api.directory(company=company,starts_on=nowdate(),ends_on=frappe.utils.add_days(nowdate(),14)))
     check('12/17','智能排程规则',lambda:optimization_profile_api.directory(company=company))
+    from rehab import assessment_profile_api,knowledge_api,assistant_api,followup_api,patient_portal_api
+    check('11/01','量表管理',lambda:paged(lambda page:assessment_profile_api.get_profiles(page_number=page),'profiles'))
+    check('11/03','专业知识库',lambda:paged(lambda page:knowledge_api.get_catalog(company=company,status='',page=page),'articles'))
+    check('11/04','AI辅助私有会话',lambda:paged(lambda page:assistant_api.get_sessions(company,page_number=page),'sessions'))
+    check('06/01','随访管理',lambda:followup_api.get_board(company=company,page=1))
+    check('06/04','服务与授权',lambda:paged(lambda page:patient_portal_api.get_accesses(company=company,page_number=page),'accesses'))
+    for route,label in (('06/02','家庭训练'),('06/03','宣教管理'),('11/02','诊疗模板')):
+        data['menus'].append(dict(route=route,label=label,ok=False,error_type='NavigationPlaceholder',
+            error='导航仍指向功能说明页，不能将关联模块的已有数据计作此独立页面完成。'))
     output=Path("/tmp")/('live-menu-data-audit-'+frappe.local.site+'.json')
     output.write_text(frappe.as_json(data,indent=2),encoding="utf-8")
     print(json.dumps(dict(clinical_company=company,companies=demos,menus=data["menus"],output=str(output)),ensure_ascii=False))

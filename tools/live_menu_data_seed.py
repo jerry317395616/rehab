@@ -647,6 +647,96 @@ class Seed:
             if index%10==9:self.commit(f"goals-{index+1}")
         self.commit("goals")
 
+    def teaching_actors(self):
+        from frappe import share
+        from rehab import assessment_api,patient_episode_api
+        for index in range(60):
+            key=f"teaching-actor-{index}"
+            account=self.insert(key,"User",email=f"rehab.menu.teaching.{index+1:03}.20261107@example.invalid",
+                first_name=f"【演示】{NAMES[index%len(NAMES)]}（教学治疗师{index+1:02}）",enabled=1,user_type="System User",
+                send_welcome_email=0,new_password=secrets.token_urlsafe(32),roles=[dict(role="Rehab Therapist")])
+            self.permit(key+"-company",account,"Company",COMPANY)
+            self.permit(key+"-department",account,"Medical Department",DEPARTMENT)
+            patient=self.name(f"patient-{index}")
+            self.permit(key+"-patient",account,"Patient",patient)
+            self.insert(key+"-practitioner","Healthcare Practitioner",first_name=f"【演示】{NAMES[index%len(NAMES)]}（教学治疗师{index+1:02}）",
+                user_id=account,department=DEPARTMENT,status="Active")
+            encounter=self.data["objects"][f"patient-{index}"]["encounter"]
+            share.add("Patient Encounter" if encounter.startswith("pe:") else "Inpatient Record",encounter[3:],user=account,read=1,write=0,share=0,notify=0)
+            if not self.name(key+"-assessment"):
+                result=assessment_api.assign_assessments(patient,COMPANY,"Outpatient" if encounter.startswith("pe:") else "Inpatient",DEPARTMENT,
+                    "Interim",nowdate(),[dict(template=self.name("assessment-template"),assignee=account,role="Rehab Therapist")],remarks=NOTE,
+                    request_id=stable(key+"-assessment"),inpatient_record=encounter[3:] if encounter.startswith("ip:") else None,
+                    patient_encounter=encounter[3:] if encounter.startswith("pe:") else None)
+                self.remember(key+"-assessment","Rehab Assessment Task",result["tasks"][0]["name"])
+            task=frappe.get_doc("Rehab Assessment Task",self.name(key+"-assessment"))
+            if task.status!="Completed":
+                with acting(account):
+                    assessment_api.submit_assessment(task.name,[dict(idx=row.idx,answered=1,score=index%4+1) for row in task.responses],
+                        NOTE+" 原创软件教学评估结果，不作诊断依据。","【演示】用于测试按实际提交人汇总评估工作量。",str(task.modified),
+                        assessed_at=str(now_datetime()-timedelta(minutes=1)))
+            patient_episode_api.add_source(self.name(f"patient-{index}-episode"),"assessments",task.name,stable(key+"-link-assessment"),NOTE,True)
+            if index%5==4:self.commit(f"teaching-actors-{index+1}")
+        self.commit("teaching_actors")
+
+    def specialty_tasks(self):
+        from rehab import scheduling_api,workflow,patient_episode_api,care_template_api
+        from rehab.specialty_v14_api import command
+        reviewer="rehab_demo_reviewer_20261025@example.invalid"
+        manager="rehab_demo_manager_20261025@example.invalid"
+        group=frappe.db.get_value("Item Group",{"is_group":0},"name")
+        domains=(("01","TCM","中医记录教学"),("02","PT","运动与作业治疗教学"),("03","Speech","言语与吞咽记录教学"),("05","VR","VR认知训练安排教学"))
+        for index in range(60):
+            patient_key=f"patient-{index}";actor=self.name(f"teaching-actor-{index}")
+            assert actor,"请先建立有原生权限的教学治疗师"
+            old=frappe.get_doc("Rehab Treatment Task",self.name(patient_key+"-task"))
+            clock_key=f"specialty-anchor-{index}"
+            if clock_key not in self.data:
+                self.data[clock_key]=str(max(now_datetime().replace(second=0,microsecond=0)+timedelta(minutes=60),frappe.utils.get_datetime(old.ends_at)+timedelta(minutes=5)))
+            anchor=frappe.utils.get_datetime(self.data[clock_key])
+            room=self.insert(f"specialty-room-{index}","Rehab Resource",resource_name=f"{MARK}专科教学室 {index+1:02}",display_label=f"专科演示室{index+1:02}",
+                resource_type="Room",company=COMPANY,department=DEPARTMENT,enabled=1,notes=NOTE)
+            encounter=self.data["objects"][patient_key]["encounter"]
+            for offset,(menu,domain,title) in enumerate(domains):
+                key=f"specialty-{domain}-{index}"
+                project=self.name(f"tcm-project-{index}") if domain=="TCM" else self.insert(key+"-project","Therapy Type",
+                    therapy_type=f"{MARK}{title} {index+1:02}",item_code=f"DEMO-MENU-{domain}-{index+1:03}",item_name=f"{MARK}{title} {index+1:02}",
+                    item_group=group,description=NOTE,is_billable=0,default_duration=20)
+                if domain=="TCM":
+                    template=frappe.get_doc("Rehab Clinical Template",self.name(f"tcm-template-{index}"))
+                    if template.status=="Draft":
+                        with acting(reviewer):care_template_api.transition(template.name,str(template.modified),"publish",NOTE+" 仅审核软件教学字段，不作为临床规范。")
+                else:
+                    if not self.name(key+"-config"):
+                        result=command("config_save",stable(key+"-config"),dict(menu=menu,kind="ClinicalConfiguration",company=COMPANY,
+                            title=f"{MARK}{title}配置 {index+1:02}",values=dict(version="DEMO-1",therapy_type=project,assessment_template=None,
+                                domain=domain,methods=[],instructions=NOTE+" 仅配置演示任务分类，不代表设备已接入或临床方法已授权。")))
+                        self.remember(key+"-config","Rehab Specialty Record",result["name"])
+                    config=frappe.get_doc("Rehab Specialty Record",self.name(key+"-config"))
+                    if config.status=="Draft":
+                        with acting(manager):command("config_review",stable(key+"-config-review"),dict(name=config.name,modified=str(config.modified),confirmed=True,reason=NOTE))
+                if not self.name(key+"-order"):
+                    order=frappe.get_doc(dict(doctype="Rehab Order",patient=self.name(patient_key),company=COMPANY,clinical_department=DEPARTMENT,
+                        therapy_type=project,clinical_reviewer=reviewer,care_setting="Outpatient" if encounter.startswith("pe:") else "Inpatient",
+                        patient_encounter=encounter[3:] if encounter.startswith("pe:") else None,inpatient_record=encounter[3:] if encounter.startswith("ip:") else None,
+                        start_date=nowdate(),end_date=frappe.utils.add_days(nowdate(),30),sessions_planned=1,frequency="【演示】一次软件操作教学",clinical_notes=NOTE,
+                        prescription_json=json.dumps(dict(schema="rehab-prescription-v1",duration_min=20,duration_max=20,period_kind="Calendar",period_days=1,
+                            period_limit=1,gap_minutes=0,weekdays=list(range(7)),equipment="Optional",risk=dict(disposition="Clear",assessed_at=str(now_datetime()),
+                                checks=[dict(key="demo_only",label="【演示】虚构病例教学核对",result="Clear",finding="软件教学")],precautions=NOTE)),ensure_ascii=False))).insert()
+                    workflow.submit_order(order.name)
+                    with acting(reviewer):workflow.review_order(order.name,"accept",NOTE)
+                    self.remember(key+"-order","Rehab Order",order.name)
+                order=self.name(key+"-order")
+                patient_episode_api.add_source(self.name(patient_key+"-episode"),"orders",order,stable(key+"-link-order"),NOTE,True)
+                start=anchor+timedelta(minutes=offset*25)
+                self.insert(key+"-shift","Rehab Staff Shift",therapist=actor,company=COMPANY,department=DEPARTMENT,therapy_type=project,
+                    starts_at=anchor-timedelta(minutes=30),ends_at=anchor+timedelta(minutes=120),credential_reference=NOTE,enabled=1)
+                if not self.name(key+"-task"):
+                    result=scheduling_api.schedule(order,actor,str(start),str(start+timedelta(minutes=20)),room,notes=NOTE,risk_acknowledged=1,request_id=stable(key+"-task"))
+                    self.remember(key+"-task","Rehab Treatment Task",result["task"]["name"])
+            if index%5==4:self.commit(f"specialty-tasks-{index+1}")
+        self.commit("specialty_tasks")
+
     def libraries(self):
         from rehab import assessment_profile_api as profiles,protocol_api,knowledge_api
         from rehab.protocol_rules import empty_defaults
@@ -779,7 +869,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","teaching_actors","specialty_tasks"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")

@@ -1,5 +1,5 @@
 import { ReloadOutlined } from '@ant-design/icons';
-import { Select, Space, Typography } from 'antd';
+import { Empty, Select, Space, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Billing } from './Billing';
 import { Catalog } from './Catalog';
@@ -58,6 +58,7 @@ export function BillingModule({
             </Button>
           </Space>
         </div>
+        {!company && <Empty description="请选择授权机构后查询费用与医保业务" />}
         {company && (
           <div key={`${company}:${menu}`}>
             {menu === '01' && <Billing company={company} refresh={refresh} />}{' '}

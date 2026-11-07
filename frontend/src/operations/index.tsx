@@ -1,4 +1,4 @@
-import { Button, Input, Select, Space } from 'antd';
+import { Button, Empty, Input, Select, Space } from 'antd';
 import { useLocation } from '@umijs/max';
 import { useEffect, useState } from 'react';
 import { useClinical } from '../patient/shared';
@@ -134,6 +134,7 @@ export function OperationsModule({ section }: { section: string }) {
             重置
           </Button>
         </div>
+        {!company && <Empty description="请选择业务机构后查询该机构的数据" />}
         {company && today && (
           <section className="v13-view" key={section + ':' + company + ':' + department}>
             {section === '09/01' && <Analytics ctx={ctx} />}

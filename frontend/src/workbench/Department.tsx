@@ -65,8 +65,8 @@ export function Department({user,options}:{user:string;options:Row}) {
   const nav=useNav('02');
   const {message}=App.useApp();
   const now=options.now.slice(0,10);
-  const company=nav.q.get('company')||options.companies?.[0]||'';
-  const dept=nav.q.get('department')||options.departments?.[0]||'';
+  const company=nav.q.get('company')||(options.companies?.length===1?options.companies[0]:'')||'';
+  const dept=nav.q.get('department')||(options.departments?.length===1?options.departments[0]:'')||'';
   const day=nav.q.get('day')||now;
   const at=nav.q.get('cutoff')||'';
   const snapshot=nav.q.get('snapshot')||'';
