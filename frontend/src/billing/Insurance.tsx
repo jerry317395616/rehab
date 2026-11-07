@@ -168,6 +168,24 @@ export default function Insurance({ company, refresh }: { company: string; refre
     opForm.resetFields();
     setOperation(action);
   };
+  const closeOperation = () => {
+    if (locked) return;
+    if (!ui.dirty) {
+      setOperation(undefined);
+      return;
+    }
+    modal.confirm({
+      title: '放弃尚未提交的医保办理内容？',
+      content: '已上传的私有证据保留，可在原业务继续选择。',
+      onOk: async () => {
+        await run(async () => {
+          ui.setDirty(false);
+          setOperation(undefined);
+          if (detail) await read(detail.name);
+        });
+      },
+    });
+  };
   const people = async (search = '') =>
     (await C('directory', { company, capability: 'insurance_review', search })).options;
   const ready = (trial: Row) => {
@@ -813,8 +831,9 @@ export default function Insurance({ company, refresh }: { company: string; refre
           width={760}
           modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !locked, keyboard: !locked }}
           onOpenChange={(open) => {
-            if (!open && !locked) setOperation(undefined);
+            if (!open) closeOperation();
           }}
+          onValuesChange={() => ui.setDirty(true)}
           submitter={{ submitButtonProps: { loading: locked }, resetButtonProps: { disabled: locked } }}
           onFinish={(values) =>
             run(async () => {
