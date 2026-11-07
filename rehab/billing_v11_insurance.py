@@ -24,6 +24,10 @@ def require(capability, company):
 
 
 def read_check(name,recompute=False):
+    return cached('insurance_check_read',(name,recompute),lambda:_read_check(name,recompute))
+
+
+def _read_check(name,recompute=False):
     from rehab.insurance_check_api import read
     from rehab.billing_v11_sources import insurance_sources
     company=frappe.db.get_value('Rehab Insurance Check',name,'company')
@@ -247,11 +251,17 @@ def preview(action, data):
             can_review=S.policy.can('insurance_review',company),can_review_config=S.policy.can('insurance_review',company) and not frappe.db.exists('User Permission',{'user':frappe.session.user,'allow':'Medical Department'}))
     if action=='insurance.checks':
         rows=[]
-        for name in frappe.get_all('Rehab Insurance Check',filters={'company':company},pluck='name',limit_page_length=101):
+        query={};search=data.get('search') or ''
+        if search:
+            term=checked(text,search,'样本检索词',100);pattern='%'+term+'%'
+            patients=frappe.get_list('Patient',or_filters={'name':['like',pattern],'patient_name':['like',pattern]},pluck='name',limit_page_length=1001)
+            if len(patients)>1000:frappe.throw('患者匹配范围过大，请补充姓名或校验编号。')
+            query['or_filters']=[['name','like',pattern]]+([['patient','in',patients]] if patients else [])
+        for name in frappe.get_all('Rehab Insurance Check',filters={'company':company},pluck='name',order_by='creation desc,name',limit_page_length=21,**query):
             try:
                 d,v,_=read_check(name); rows.append(dict(value=d.name,label=f'{frappe.db.get_value("Patient",d.patient,"patient_name")} · {d.name} · {d.status}'))
             except frappe.PermissionError:continue
-        return dict(rows=rows[:100],has_more=len(rows)>100)
+        return dict(rows=rows[:20],has_more=len(rows)>20)
     frappe.throw('医保预览操作无效。')
 
 

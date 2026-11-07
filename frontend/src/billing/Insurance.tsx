@@ -891,10 +891,10 @@ export default function Insurance({ company, refresh }: { company: string; refre
               mode="multiple"
               rules={required}
               params={{ company }}
-              request={async () =>
-                (await C('preview', { menu: '04', action: 'insurance.checks', data: { company } })).rows
+              request={async ({ keyWords }) =>
+                (await C('preview', { menu: '04', action: 'insurance.checks', data: { company, search: keyWords || '' } })).rows
               }
-              fieldProps={{ showSearch: true }}
+              fieldProps={{ showSearch: { filterOption: false }, placeholder: '按患者姓名或校验编号检索，默认最近20条' }}
             />
           )}
           {operation === 'disposition' && (

@@ -33,6 +33,8 @@ def run():
             frappe.db.rollback(save_point=point); frappe.clear_messages(); check(label)
         else: raise AssertionError('Expected rejection: ' + label)
     switch(users['officer'])
+    searched=A.preview('04','insurance.checks',dict(company=company,search=name('check-current-59')))
+    check('remote sample search reaches original records outside the first page', any(row['value']==name('check-current-59') for row in searched['rows']))
     for tab in ('rules', 'codes', 'exceptions', 'history', 'trials'):
         start = perf_counter()
         first = A.queue('04', dict(company=company, tab=tab), 1)
@@ -47,8 +49,8 @@ def run():
     definition = json.loads(json.dumps(S.value(S.read(original))['definition']))
     definition['title'] = '【演示】原生医保编辑与独立审核回归'
     request = str(uuid4())
-    created = command('insurance.code.save', dict(content=definition), request)
-    check('durable same-content retry reuses the business record', command('insurance.code.save', dict(content=definition), request)['name'] == created['name'])
+    created = command('insurance.code.save', dict(content=definition, previous=original), request)
+    check('durable same-content retry reuses the business record', command('insurance.code.save', dict(content=definition, previous=original), request)['name'] == created['name'])
     draft = created['name']
     definition['source_reference'] += '【演示】已核对来源关联。'
     command('insurance.code.save', dict(content=definition, **fresh(draft)))
