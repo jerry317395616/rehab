@@ -34,6 +34,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
       ['03/05', '临床路径所属机构'], ['03/06', '多学科协作所属机构'],
       ['04/01'], ['04/02'], ['04/03'], ['04/04'], ['04/05'], ['04/06'],
       ['07/01'], ['07/02'], ['07/03'], ['07/04'], ['07/05'],
+      ['08/01','授权机构'], ['08/02','授权机构'], ['08/03','授权机构'], ['08/04','授权机构'],
       ['05/01'], ['05/02'], ['05/03'], ['05/04'], ['05/05'], ['05/06'],
       ['09/01','业务机构'], ['09/02','业务机构'], ['09/03','业务机构'], ['09/04','业务机构'],
       ['10/01','业务机构'], ['10/02','业务机构'], ['10/03','业务机构'],
@@ -43,10 +44,16 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
     for (const [route, label] of routes) {
       if (process.env.MENU_ONLY && !process.env.MENU_ONLY.split(',').includes(route)) continue;
       await page.goto('/rehab/' + route, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      const financial=route.startsWith('08/')?page.waitForResponse(r=>r.url().includes('billing_v11_api.readiness')&&r.ok(),{timeout:60000}):null;
       if (label) {
         const select = page.getByRole('combobox', { name: label, exact: true });
-        await select.click();
+        await select.click({timeout:60000});
         await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').getByText(company, { exact: true }).click();
+      }
+      if(financial){
+        const value=(await (await financial).json()).message;
+        assert.ok(value.readiness_only&&value.total>=50,'Financial source list is not populated');
+        report.interactions.push({route,readiness_sources_total:value.total,financial_receipts_fabricated:false});
       }
       if(route==='01/02'){
         await page.getByRole('combobox',{name:'科室',exact:true}).click();
@@ -62,7 +69,21 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         report.routes.push({ route, visible_rows: 0, has_data: false,
           feedback: safe((await page.locator('.ant-alert-message,.ant-empty-description').allTextContents()).join(' / ')) });
       }
-      if (['01/01','03/03', '04/03','04/06','05/01','05/02','05/03','05/04','05/05','05/06','09/02','10/02','12/17'].includes(route)) {
+      if(route==='08/03'){
+        await page.getByRole('button',{name:'查看条件',exact:true}).first().click();
+        const dialog=page.getByRole('dialog');
+        await dialog.getByText('需核对条件',{exact:true}).waitFor();
+        await dialog.getByRole('button').last().click();
+        report.interactions.push({route,conditions_dialog_opened_and_closed:true});
+        const before=await page.locator('.ant-table-tbody .ant-table-row').first().innerText();
+        const next=page.waitForResponse(r=>r.url().includes('billing_v11_api.readiness')&&r.ok());
+        await page.locator('.ant-pagination-next button').click();
+        const value=(await (await next).json()).message;
+        assert.equal(value.page,2);
+        await page.waitForFunction(old=>document.querySelector('.ant-table-tbody .ant-table-row')?.innerText!==old,before);
+        report.interactions.push({route,native_pagination_page:2});
+      }
+      if (['01/01','03/03', '04/03','04/06','05/01','05/02','05/03','05/04','05/05','05/06','08/03','09/02','10/02','12/17'].includes(route)) {
         const filename = route.replace('/', '-') + '.png';
         await page.screenshot({ path: path.join(output, filename), fullPage: false });
         report.screenshots.push(filename);

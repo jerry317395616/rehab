@@ -1,4 +1,5 @@
 import { ReloadOutlined } from '@ant-design/icons';
+import { useLocation } from '@umijs/max';
 import { Empty, Select, Space, Tabs, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Billing } from './Billing';
@@ -17,6 +18,9 @@ export function BillingModule({
   encounter?: string;
   episode?: string;
 }) {
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  const businessContext = ['record', 'therapy_type', 'state'].some(key => !!query.get(key));
   const options = useRemote(() => C('options'), []);
   const [company, setCompany] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -71,7 +75,7 @@ export function BillingModule({
             <Loading busy={records.busy} error={records.error} retry={records.reload}>
               {records.data && (
                 <Tabs
-                  activeKey={tab || (records.data.total ? 'records' : 'readiness')}
+                  activeKey={tab || (businessContext || records.data.total ? 'records' : 'readiness')}
                   onChange={setTab}
                   items={[
                     {
