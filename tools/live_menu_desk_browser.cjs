@@ -27,8 +27,10 @@ const safe=text=>String(text).replaceAll(password,'[SECRET]').replaceAll(user,'[
   for(const route of ['rehab-followups','rehab-patient-services','rehab-assessment-library','rehab-knowledge','rehab-assistant']){
    await page.goto('/desk/'+route,{waitUntil:'domcontentloaded',timeout:60000});
    if(route==='rehab-assistant'){
+    await page.waitForFunction(()=>{const app=[...document.querySelectorAll('div')].find(node=>node.rehab_assistant)?.rehab_assistant;return !!app?.options&&!app.busy;});
     const scope=page.getByRole('textbox',{name:'助手机构',exact:true});
     await scope.fill(company);await scope.press('Tab');
+    await page.waitForFunction(company=>{const app=[...document.querySelectorAll('div')].find(node=>node.rehab_assistant)?.rehab_assistant;return !!app?.options&&!app.busy&&app.company.get_value()===company;},company);
     await page.getByRole('button',{name:'我的会话',exact:true}).click();
     const rows=page.locator('.layout-main-section:visible button').filter({hasText:'【演示】全菜单业务样例病例'});
     await rows.first().waitFor();report.pages.push({route,visible_demo_records:await rows.count()});
