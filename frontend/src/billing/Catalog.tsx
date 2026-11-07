@@ -557,7 +557,7 @@ export function Catalog({ company, refresh }: { company: string; refresh: number
                     )}
                     <ProDescriptions
                       column={2}
-                      dataSource={record.content?.source || {}}
+                      dataSource={record.content?.source || detail.catalog?.content?.source || {}}
                       columns={[
                         { title: '来源系统', dataIndex: 'source_system' },
                         { title: '来源版本', dataIndex: 'version' },
