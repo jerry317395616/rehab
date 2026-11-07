@@ -55,6 +55,33 @@ const phase=process.env.EDUCATION_PHASE||'enroll',report={passed:false,phase,sta
   };
   if(phase==='enroll'){
    for(let index=0;index<actors.length;index++){report.stage='consent_'+(index+1);const actor=await consent(index);await actor.page.getByRole('tab',{name:'服务授权',exact:true}).click();await actor.page.screenshot({path:path.join(root,`education-patient-${index+1}-consent.png`),fullPage:false});}
+  }else if(phase==='renewal'){
+   report.stage='receipt_close_and_renewal';const patient=await consent(0);const {page,context,grant}=patient;
+   const initial=await request(context,page,'education_api.get_patient_queue',{name:grant.name,state:'Acknowledged'});assert.ok(initial.total>=60);
+   await page.locator('.ant-table-tbody .ant-table-row').first().getByRole('button',{name:'查看资料',exact:true}).click();
+   const received=drawer(page).getByRole('button',{name:'确认收到资料',exact:true});
+   if(await received.isVisible()){
+    await received.click();await popup(page).getByText('本人已收到这份宣教资料',{exact:true}).click();
+    const receipt=page.waitForResponse(r=>r.url().includes('education_api.acknowledge')&&r.request().method()==='POST');
+    await popup(page).getByRole('button',{name:/确\s*[认定]/}).click();assert.ok((await(await receipt).json()).message.record.acknowledged_at);
+    await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
+   }
+   await drawer(page).getByRole('button',{name:/Close|关闭/}).click();await page.locator('.ant-drawer-open').waitFor({state:'hidden'});
+   const queue=await request(context,page,'education_api.get_patient_queue',{name:grant.name,search:'审核版'});
+   const body=await request(context,page,'education_api.open_patient_assignment',{name:queue.rows[0].name});const url=body.media[0].url;
+   assert.equal((await context.request.get(url,{headers:{Range:'bytes=0-31'}})).status(),206);
+   await page.getByRole('tab',{name:'服务授权',exact:true}).click();await page.getByRole('button',{name:'关闭宣教服务',exact:true}).click();
+   await popup(page).locator('#patient_education_operation_reason').fill('【演示】本人实际关闭，核验停止访问及历史保留。');
+   let response=page.waitForResponse(r=>r.url().includes('education_api.unenroll')&&r.request().method()==='POST');
+   await popup(page).getByRole('button',{name:/确\s*[认定]/}).click();assert.equal((await(await response).json()).message.status,'Revoked');
+   await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
+   assert.ok([400,403].includes((await context.request.get(url)).status()));
+   await page.getByRole('button',{name:'开启宣教服务',exact:true}).waitFor();await page.getByRole('button',{name:'开启宣教服务',exact:true}).click();
+   await popup(page).getByText('本人已阅读，并同意上述服务范围',{exact:true}).click();response=page.waitForResponse(r=>r.url().includes('education_api.enroll')&&r.request().method()==='POST');
+   await popup(page).getByRole('button',{name:/确\s*[认定]/}).click();assert.equal((await(await response).json()).message.status,'Active');await page.locator('.ant-modal:visible').waitFor({state:'hidden'});
+   const restored=await request(context,page,'education_api.get_patient_queue',{name:grant.name,state:'Acknowledged'});assert.ok(restored.total>=60);
+   await page.screenshot({path:path.join(root,'education-patient-renewal.png'),fullPage:false});
+   report.checks.push({receipt_save_then_close:true,patient_revoke_blocks_bytes:true,renewal_preserves_history:true,persisted_received_receipts:restored.total});
   }else{
    report.stage='staff_list';const staff=await session(administrator);const {page,context}=staff;
    await page.goto('/rehab/06/03',{waitUntil:'domcontentloaded'});await page.getByRole('tab',{name:'患者宣教与回执',exact:true}).click();

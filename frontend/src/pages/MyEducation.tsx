@@ -55,9 +55,11 @@ function PatientPage() {
         value.accesses.some((item: Row) => item.name === previous) ? previous : value.accesses[0]?.name,
       );
       setFailure(undefined);
+      return true;
     } catch (error) {
       setFailure(error instanceof Error ? error.message : '服务暂不可用');
       setPortal(undefined);
+      return false;
     }
   }, []);
   useEffect(() => {
@@ -96,7 +98,7 @@ function PatientPage() {
         <Button key="home" href="/rehab-patient">
           我的康复
         </Button>,
-        <Button key="refresh" loading={busy} onClick={() => void load()}>
+        <Button key="refresh" loading={busy} onClick={() => void run(async()=>{if(await load())message.success('已更新本人服务状态');else message.error('服务状态刷新未完成，请重新核对');})}>
           刷新授权
         </Button>,
       ]}
@@ -261,6 +263,9 @@ function PatientPage() {
         </>
       )}
       <Drawer
+        closable={!busy}
+        maskClosable={!busy}
+        keyboard={!busy}
         open={Boolean(detail)}
         title={record?.title || '宣教资料'}
         width="85%"
@@ -312,11 +317,11 @@ function PatientPage() {
                   ? '关闭宣教服务'
                   : '确认收到资料'
           }
-          modalProps={{ destroyOnHidden: true, maskClosable: false }}
+          modalProps={{ destroyOnHidden: true, maskClosable: false,closable:!busy,keyboard:!busy }}
           onOpenChange={(value) => {
             if (!value && !busy) setOperation(undefined);
           }}
-          submitter={{ submitButtonProps: { loading: busy } }}
+          submitter={{ submitButtonProps: { loading: busy },resetButtonProps:{disabled:busy} }}
           onFinish={async (values) =>
             run(async () => {
               if (operation === 'portal')
@@ -345,8 +350,8 @@ function PatientPage() {
                 action.current?.reload();
               }
               setOperation(undefined);
-              await load();
-              message.success(operation === 'acknowledge' ? '已保存本人确认收到的回执' : '服务状态已更新');
+              if(await load())message.success(operation === 'acknowledge' ? '已保存本人确认收到的回执' : '服务状态已更新');
+              else message.warning('办理已保存，服务状态待重新核对');
             })
           }
         >
