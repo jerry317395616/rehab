@@ -32,7 +32,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
       ['02/01'], ['03/01'], ['03/02'], ['03/03', '方案模板所属机构'],
       ['03/05', '临床路径所属机构'], ['03/06', '多学科协作所属机构'],
       ['04/01'], ['04/02'], ['04/03'], ['04/04'], ['04/05'],
-      ['07/01'], ['07/02'], ['07/05'], ['12/09'], ['12/10'], ['12/11'], ['12/12'],
+      ['07/01'], ['07/02'], ['07/03'], ['07/04'], ['07/05'], ['05/04'], ['12/09'], ['12/10'], ['12/11'], ['12/12'],
       ['12/14'], ['12/15'], ['12/16'], ['12/17'],
     ];
     for (const [route, label] of routes) {
@@ -44,8 +44,9 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').getByText(company, { exact: true }).click();
       }
       try {
-        await page.locator('.ant-table-tbody .ant-table-row').first().waitFor({ timeout: 30000 });
-        const count = await page.locator('.ant-table-tbody .ant-table-row').count();
+        const dataRows=route==='04/01'?page.locator('.v9-calendar .v9-task'):page.locator('.ant-table-tbody .ant-table-row');
+        await dataRows.first().waitFor({ timeout: 30000 });
+        const count = await dataRows.count();
         report.routes.push({ route, visible_rows: count, has_data: count > 0 });
       } catch {
         report.routes.push({ route, visible_rows: 0, has_data: false,
@@ -65,7 +66,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
     const row = page.locator('.ant-table-row').filter({ hasText: '【演示】全菜单业务样例智能排程规则' }).first();
     await row.getByRole('button', { name: '编辑', exact: true }).click();
     let drawer = page.locator('.ant-drawer-content:visible');
-    let title = drawer.getByRole('textbox', { name: '规则名称', exact: true });
+    let title = drawer.locator('input[id="rule_title"]');
     const original = await title.inputValue();
     await title.fill(original + '（交互核验）');
     let saved = page.waitForResponse(r => r.url().endsWith('rehab.optimization_profile_api.save') && r.request().method() === 'POST');
@@ -75,7 +76,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
     report.interactions.push({ action: 'edit_rule', saved_and_reloaded: true });
     await page.locator('.ant-table-row').filter({ hasText: original + '（交互核验）' }).getByRole('button', { name: '编辑', exact: true }).click();
     drawer = page.locator('.ant-drawer-content:visible');
-    title = drawer.getByRole('textbox', { name: '规则名称', exact: true });
+    title = drawer.locator('input[id="rule_title"]');
     await title.fill(original);
     saved = page.waitForResponse(r => r.url().endsWith('rehab.optimization_profile_api.save') && r.request().method() === 'POST');
     await drawer.getByRole('button', { name: '保存规则', exact: true }).click();

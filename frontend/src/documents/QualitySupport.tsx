@@ -367,9 +367,10 @@ export function QCFilter({
         <Select
           aria-label="质控所属机构"
           value={company || undefined}
-          placeholder="所属机构"
+          placeholder="全部授权机构"
+          allowClear
           style={{ minWidth: 180 }}
-          onChange={onCompany}
+          onChange={(value) => onCompany(value || '')}
           options={options?.companies?.map((r: Row) => ({ value: r.name, label: r.name }))}
         />
         <Select
@@ -441,7 +442,7 @@ export function useQC(menu: string, ctx: ClinicalContext & { options?: Row }, ki
   const q = new URLSearchParams(loc.search);
   const selected = q.get('record') || '';
   const [company, setCompany] = useState('');
-  const institution = ctx.options?.context?.company || company || ctx.options?.companies?.[0]?.name || '';
+  const institution = ctx.options?.context?.company || company || '';
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');

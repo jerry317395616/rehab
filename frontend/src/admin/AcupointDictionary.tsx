@@ -59,7 +59,7 @@ function entryStatus(row: Entry) {
 }
 
 export default function AcupointDictionary({ refresh }: { refresh: number }) {
-  const [kind, setKind] = useState<Kind>('Meridian');
+  const [kind, setKind] = useState<Kind>('Body');
   const [editing, setEditing] = useState<Entry | null>();
   const [review, setReview] = useState<Command>();
   const [dirty, setDirty] = useState(false);
