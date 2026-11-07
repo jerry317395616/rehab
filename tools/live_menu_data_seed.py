@@ -1044,6 +1044,22 @@ class Seed:
             self.remember(key+'-access','Rehab Patient Access',access['access']['name'])
         self.commit(key+'-ready')
 
+    def staff_project_mappings(self):
+        """Explicit personnel/project pairs, independent of credentials and shifts."""
+        from rehab import staff_project_api as S,staff_project_scope as scope
+        for index in range(60):
+            key=f'staff-project-mapping-{index}'
+            if not self.name(key):
+                therapist=self.name(f'teaching-actor-{index}')
+                project=self.name(f'therapy-{index}')
+                assert therapist and project,'请先建立独立教学治疗师和演示治疗项目'
+                current=scope.profile(COMPANY,therapist)
+                S.change_project(COMPANY,therapist,project,'allow',NOTE+' 仅演示人员项目范围维护，不代表专业资质、排班覆盖、医嘱签章或执行授权。',
+                                 expected=str(current.modified) if current else None)
+                self.remember(key,scope.SCOPE,scope.key(COMPANY,therapist))
+            if index%10==9:self.commit('staff-project-mappings-'+str(index+1))
+        self.commit('staff_project_mappings')
+
     def clinical_content(self):
         """Create clinical reference drafts, without approving or sending them."""
         from rehab import knowledge_api as K
@@ -1200,7 +1216,7 @@ class Seed:
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--site",choices=["test_rehab_adminv11_20261106","rehab.myyr.top"],required=True)
-    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","education_assignments","education_sends","clinical_content","knowledge_media_samples","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
+    parser.add_argument("--section",choices=["masters","patients","clinical","collaboration","paths","documents","quality_rules","quality_checks","administration","operations","directories","roster_supplement","specialty_foundation","referrals","equipment","workbench","goals","screening","libraries","research","patient_services","education","education_assignments","education_sends","clinical_content","staff_project_mappings","knowledge_media_samples","protocol_scenarios","teaching_actors","specialty_tasks","cancellation_history","discharged_followup","portal_authorizations"],required=True)
     parser.add_argument("--apply",action="store_true")
     args=parser.parse_args()
     if (args.site=="rehab.myyr.top")!=args.apply:raise RuntimeError("正式站须明确使用 --apply")
