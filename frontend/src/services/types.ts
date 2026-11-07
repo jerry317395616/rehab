@@ -18,6 +18,7 @@ export type Bootstrap = {
     clinical_template_management?: boolean;
     medical_template_management?: boolean;
     roster_plan_management?: boolean;
+    roster_detail_management?: boolean;
     acupoint_dictionary_management?: boolean;
     staff_project_management?: boolean;
     create_kinds: string[];

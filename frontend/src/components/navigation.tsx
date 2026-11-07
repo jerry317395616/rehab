@@ -137,6 +137,8 @@ export function navigation(boot: Bootstrap) {
     adminChildren.push({ path: '/12/14', name: '病历模板管理', icon: <FileSearchOutlined />, code: '14' });
   if (boot.capabilities.roster_plan_management)
     adminChildren.push({ path: '/12/15', name: '排班计划管理', icon: <CalendarOutlined />, code: '15' });
+  if (boot.capabilities.roster_detail_management)
+    adminChildren.push({ path: '/12/16', name: '排班明细管理', icon: <SwapOutlined />, code: '16' });
   const deskGroup = (path: string, name: string, icon: ReactNode, entries: typeof patientServiceLinks) => {
     const routes = entries
       .filter((entry) => boot.capabilities.desk_pages?.includes(entry.page))
