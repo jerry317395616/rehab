@@ -310,11 +310,15 @@ def command(action, data, request):
     if action=='insurance.exception.current_check':
         from rehab import insurance_history_api as history,insurance_check_api as checks
         from rehab.billing_v11_sources import insurance_sources
+        from rehab.billing_v11_readcache import request as source_read_request
         original,_,_=read_check(data['check']);require('insurance_review',original.company)
-        with insurance_sources(original.company):
+        # Only the non-mutating source graph is reused. These APIs append new
+        # immutable captures/checks, never modify governing source records.
+        with insurance_sources(original.company),source_read_request():
             captured=history.capture(original.source_kind,original.source_name,str(uuid.uuid5(uuid.NAMESPACE_URL,request+':history')),True)
             updated=checks.run(captured['document']['name'],str(uuid.uuid5(uuid.NAMESPACE_URL,request+':check')),True)
             checked_doc,current,_=read_check(updated['document']['name'])
+        require('insurance_review',original.company)
         doc=S.create('ExceptionRecheck','按当前适用规则重新核验',dict(check=checked_doc.name,original_check=original.name,mode='CurrentPolicy',
             policy=current['policy'],facts=current['facts'],result=current['result'],source_kind=checked_doc.source_kind,source_name=checked_doc.source_name,
             original_digest=original.payload_digest,billing_authorized=False),company=original.company,status='Completed')

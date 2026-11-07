@@ -196,9 +196,10 @@ class Seed:
         self.save()
     def check(self,index,suffix):
         from rehab import insurance_history_api as history,insurance_check_api as checks
+        from rehab.billing_v11_readcache import request as source_read_request
         label=f'check-{suffix}-{index}'
         if self.name(label):return self.name(label)
-        with acting('Administrator'):
+        with acting('Administrator'),source_read_request():
             captured=history.capture('task',self.name(f'task-{index}-0'),key('history-'+label),True)['document']['name']
             result=checks.run(captured,key(label),True)
             assert result['document']['status']=='Risk',result
