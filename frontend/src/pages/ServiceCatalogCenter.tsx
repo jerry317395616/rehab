@@ -1,17 +1,17 @@
 import {
-  PageContainer,
-  ProLayout,
-  ProTable,
-  ProDescriptions,
+  type ActionType,
   ModalForm,
+  PageContainer,
+  type ProColumns,
+  ProDescriptions,
+  ProFormDatePicker,
   ProFormText,
   ProFormTextArea,
-  ProFormDatePicker,
-  type ActionType,
-  type ProColumns,
+  ProLayout,
+  ProTable,
 } from '@ant-design/pro-components';
-import { history, useModel, useLocation } from '@umijs/max';
-import { App, Alert, Button, Drawer, Form, Result, Skeleton, Space, Tag, Tabs, Typography } from 'antd';
+import { history, useLocation, useModel } from '@umijs/max';
+import { Alert, App, Button, Drawer, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useRef, useState } from 'react';
 import { navigation, navigationHref } from '../components/navigation';
 import { api } from '../services/api';
@@ -65,8 +65,8 @@ const definitions: Record<string, Row> = {
 function Workspace() {
   const { initialState, loading, error } = useModel('@@initialState');
   const location = useLocation();
-  const pathname = '/rehab' + location.pathname.replace(/^\/rehab/, '').replace(/\/$/, '');
-  const definition = definitions[pathname]!;
+  const pathname = `/rehab${location.pathname.replace(/^\/rehab/, '').replace(/\/$/, '')}`;
+  const definition = definitions[pathname] || {};
   const boot = initialState as Bootstrap;
   const { message } = App.useApp();
   const action = useRef<ActionType>(undefined);
@@ -94,7 +94,7 @@ function Workspace() {
       <Skeleton active />
     );
   const allowed =
-    definition &&
+    Boolean(definition.permission) &&
     boot.capabilities.desk_pages?.includes('rehab-menu-guide') &&
     (!boot.capabilities.visible_desk_paths ||
       boot.capabilities.visible_desk_paths.includes(definition.permission));
@@ -243,7 +243,7 @@ function Workspace() {
         <Drawer
           open={Boolean(detail)}
           width={960}
-          title={definition?.title + '详情'}
+          title={`${definition.title}详情`}
           onClose={() => setDetail(undefined)}
           extra={
             <Space>
@@ -395,7 +395,7 @@ function Workspace() {
         </Drawer>
         <ModalForm
           form={form}
-          title={'编辑' + definition?.title + '草稿'}
+          title={`编辑${definition.title}草稿`}
           open={Boolean(editor)}
           onOpenChange={(open) => {
             if (!open && !busy) setEditor(undefined);

@@ -106,8 +106,19 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         report.interactions.push({route,staff_search_returns_exact_person:true,reset_restores_full_queue:true});
       }
       if(['06/02','06/03','11/02'].includes(route)){
+        await page.locator('input[id="status"]').click();
+        const states=await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').allTextContents();
+        if(route==='06/02')assert.deepEqual(states,['草稿','进行中','已结束']);
+        else assert.ok(!states.includes('进行中')&&!states.includes('已结束'));
+        await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content').getByText('草稿',{exact:true}).click();
+        await page.getByRole('button',{name:/^查\s*询$/}).click();
+        const before=await page.locator('.ant-table-row').first().innerText();
         await page.locator('.ant-pagination-item[title="3"]').last().click();
         await page.locator('.ant-pagination-item-active[title="3"]').waitFor();
+        await page.waitForFunction(old=>document.querySelector('.ant-table-tbody .ant-table-row')?.innerText!==old,before);
+        const screenshot=route.replace('/','-')+'.png';
+        await page.screenshot({path:path.join(output,screenshot),fullPage:false});
+        report.screenshots.push(screenshot);
         const row=page.locator('.ant-table-row').filter({hasText:'【演示】全菜单业务样例'}).first();
         await row.getByRole('button',{name:'查看',exact:true}).click();
         await page.getByRole('button',{name:'编辑草稿',exact:true}).waitFor();
@@ -128,7 +139,7 @@ const safe = text => String(text).replaceAll(password, '[SECRET]').replaceAll(us
         saved=page.waitForResponse(r=>r.url().includes(endpoint)&&r.request().method()==='POST');
         await page.getByRole('button',{name:'保存草稿',exact:true}).click();
         assert.ok(!(await (await saved).json()).exc,'Draft restore failed');
-        report.interactions.push({route,native_pagination_page:3,actual_draft_edit_saved_and_restored:true});
+        report.interactions.push({route,native_pagination_page:3,valid_status_filter_applied:true,actual_draft_edit_saved_and_restored:true});
       }
       if (['01/01','03/03', '04/03','04/06','05/01','05/02','05/03','05/04','05/05','05/06','08/03','09/02','10/02','12/17'].includes(route)) {
         const filename = route.replace('/', '-') + '.png';
