@@ -153,6 +153,7 @@ def verify_refs(refs):
         if kind=='record':read(ref['name'])
         elif kind in ('task','order','nursing','execution'):
             source({'task':'Rehab Treatment Task','order':'Rehab Order','nursing':'Rehab Nursing Task','execution':'Rehab Treatment Execution'}[kind],ref['name'])
+        elif kind=='record_source':source('Rehab Clinical Record',ref['name'])
         elif kind=='visit':context(ref['patient'],ref['name'])
         elif kind=='company':
             if not _visible_link('Company',ref['name']):deny()

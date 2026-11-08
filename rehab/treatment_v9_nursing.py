@@ -16,7 +16,9 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.treatment_v9_nursing_rules import observation, handover_step, unique_workload
 
 ACTIONS = {'nursing_check', 'nursing_observation_save', 'nursing_observation_submit', 'nursing_handover',
-           'nursing_handover_accept', 'nursing_handover_review', 'nursing_handover_recheck', 'nursing_print'}
+           'nursing_handover_accept', 'nursing_handover_review', 'nursing_handover_recheck', 'nursing_print',
+           'nursing_observation_delete','nursing_assign','nursing_replace','nursing_close',
+           'nursing_record_create','nursing_record_save','nursing_record_submit','nursing_record_cancel'}
 
 
 def _person(user):
@@ -117,6 +119,12 @@ def _list_private(kinds, filters, page):
     selected = []
     episode_orders = _episode_orders(filters)
     for row in values:
+        if filters.get('department') and frappe.db.get_value(N.TASK,row['source_name'],'department')!=filters['department']:
+            continue
+        if filters.get('status') and row['status']!=filters['status']:
+            continue
+        if row['kind']=='NursingObservation' and row['status']=='Cancelled' and not filters.get('status'):
+            continue
         if episode_orders is not None and frappe.db.get_value(N.TASK,row['source_name'],'rehab_order') not in episode_orders:
             continue
         at = row['content'].get('observed_at') or row['content'].get('occurred_at') or row['creation']
@@ -166,6 +174,7 @@ def detail(name):
     try:
         task, parent, order, encounter = _scope(name)
         value = W.get_workspace(name)
+        for record in value.get('records',[]):record['recorded_by_name']=_person(record.get('recorded_by'))
         value['events'] = W.get_events(name)['events']
         for row in value['events']:
             row['actor_name'] = _person(row['actor'])
@@ -285,6 +294,40 @@ def preview(action,data):
 
 
 def command(action,data,request):
+    if action in ('nursing_assign','nursing_replace'):
+        if not N.can_assign():S.deny('仅当前康复医师或管理者可维护护理派工。')
+        parent,_=T._locked_task(data.get('treatment_task'),data.get('parent_modified'))
+        if action=='nursing_replace':
+            old,_,_,_= _scope(data.get('nursing_task'),True)
+            if old.treatment_task!=parent.name:S.deny('原护理任务与所选预约不一致。')
+            if old.assigned_to==data.get('assigned_to'):frappe.throw('请明确选择另一位护理责任人。')
+            N.close_task(old.name,data.get('expected_modified'),'cancel',S.rule(S.text,data.get('reason'),'改派原因',True,2000))
+        result=N.assign(parent.name,data.get('assigned_to'),data.get('requires_execution'),request_id=request)
+        name=result['task']['name'];_,_,_,encounter=_scope(name)
+        return dict(result,name=name),[dict(kind='nursing',name=name)],dict(patient=parent.patient,encounter=encounter)
+    if action=='nursing_close':
+        task,_,_,encounter=_scope(data.get('task'),True)
+        value=N.close_task(task.name,data.get('expected_modified'),data.get('mode'),data.get('reason'))
+        return dict(value,name=task.name),[dict(kind='nursing',name=task.name)],dict(patient=task.patient,encounter=encounter)
+    if action.startswith('nursing_record_'):
+        task,_,_,encounter=_scope(data.get('task'),True)
+        if action!='nursing_record_cancel' or not S.manager():_own(task)
+        if action=='nursing_record_create':value=W.create_record(task.name)
+        else:
+            args=dict(nursing_task=task.name,name=data.get('name'),expected_modified=data.get('expected_modified'))
+            if action=='nursing_record_cancel':value=W.cancel_record(**args,reason=data.get('reason'))
+            else:
+                args.update({key:data.get(key) for key in ('answers','outcome','adverse_event','adverse_notes','actual_start','actual_end')})
+                value=(W.submit_record if action=='nursing_record_submit' else W.save_record)(**args)
+        record=value['record'];return dict(value,name=record['name']),[dict(kind='record_source',name=record['name'])],dict(patient=task.patient,encounter=encounter)
+    if action=='nursing_observation_delete':
+        doc=S.read(data.get('name'),True,'NursingObservation');task,_,_,encounter=_scope(doc.source_name,True);_own(task)
+        S.version(doc,data.get('expected_modified'))
+        if doc.author!=frappe.session.user or doc.status!='Draft':S.deny('仅原护士本人可删除尚未提交的观察草稿。')
+        reason=S.rule(S.text,data.get('reason'),'删除草稿原因',True,2000)
+        value=json.loads(doc.content_json);value.update(deleted_at=str(now_datetime()),deleted_by=frappe.session.user,delete_reason=reason)
+        doc.content_json=canonical(value);doc.content_digest=digest(value);doc.status='Cancelled';S.save(doc,'Nursing Observation Draft Deleted',reason)
+        return dict(S.public(doc),deleted=True),S.refs_for(doc),dict(patient=task.patient,encounter=encounter)
     if action == 'nursing_check':
         task,_,_,encounter = _scope(data.get('nursing_task'),True)
         _own(task)
@@ -295,6 +338,10 @@ def command(action,data,request):
         _own(task)
         complete = action.endswith('_submit')
         value = S.rule(observation,data,now_datetime(),complete)
+        if complete and task.status in ('Cancelled','Not Completed'):
+            if not task.closed_at or get_datetime(value['observed_at'])>get_datetime(task.closed_at):
+                frappe.throw('护理任务已关闭，只能补录关闭前实际发生的观察事实。')
+            if not value['late_reason']:frappe.throw('关闭后补录须说明原观察依据与补录原因。')
         if value.get('observed_at'):
             visit=S.context(task.patient,encounter)
             if visit.doctype=='Inpatient Record' and visit.status=='Discharged':

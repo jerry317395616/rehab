@@ -71,10 +71,13 @@ def get_queue(date=None,end_date=None,scope='mine',view='all',search='',company=
     if len(rows)>2000:frappe.throw('护理任务超过2000项，请限定日期、患者、机构或科室。')
     records,complete=record_rows([r.name for r in rows]);group={}
     for r in records:group.setdefault(r.nursing_task,[]).append(r)
+    people={};executions={}
     for row in rows:
-        person=readable_document('Patient',row.patient);row['patient_name']=person.patient_name if person else '患者身份不可读取'
+        if row.patient not in people:people[row.patient]=readable_document('Patient',row.patient)
+        person=people[row.patient];row['patient_name']=person.patient_name if person else '患者身份不可读取'
         row['view_state']=task_state(row,group.get(row.name,[]),complete[row.name]);row['record']=next((r.name for r in group.get(row.name,[]) if r.status in ('Draft','Submitted')),None) if complete[row.name] else None
-        row['execution']=W.execution(W.read_order(row.rehab_order))
+        if row.rehab_order not in executions:executions[row.rehab_order]=W.execution(W.read_order(row.rehab_order))
+        row['execution']=executions[row.rehab_order]
     counts=Counter(r.view_state for r in rows);counts['all']=len(rows);counts['closed']=counts['cancelled']+counts['not_completed']
     selected=[r for r in rows if view=='all' or (r.view_state in ('cancelled','not_completed') if view=='closed' else r.view_state==view)]
     return dict(tasks=selected[(page-1)*20:page*20],total=len(rows),matched=len(selected),counts=dict(counts),page=page,has_more=page*20<len(selected),date=day,timezone=get_system_timezone(),basis='按计划护理日期和完整授权查询范围统计；仅核对完成不计实际护理工作量。')
