@@ -3,6 +3,7 @@ from rehab.read_projection import read_view
 from rehab import workflow
 from rehab.integrations import integration_status, request_ca_signature
 from rehab.permissions import has_app_permission, is_manager
+from rehab.screening_api import atomic
 
 
 def _require_access():
@@ -44,6 +45,7 @@ def cancel_order(name, reason):
 
 
 @frappe.whitelist(methods=["POST"])
+@atomic
 def request_signature(name):
     _require_access()
     doc = workflow.locked_order(name)

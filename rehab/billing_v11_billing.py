@@ -22,7 +22,7 @@ def mapping(source,name=''):
 def check(task,mapping_name='',strict=False):
     source=dict(execution(task));blockers=[];price=None
     try:
-        billable(source);source['signature_status']='Verified';source['signature_message']='原生医嘱、执行文书及收费签署前置核验通过。'
+        billable(source);demo=source.get('order_signature_status')=='Demo Verified';source['signature_status']='Demo Verified' if demo else 'Verified';source['signature_message']='【演示】原医嘱与各方执行文书已通过本地软件验证，不是医院 CA 签章。' if demo else '原生医嘱、执行文书及收费签署前置核验通过。'
     except frappe.ValidationError as e:
         blockers.append(str(e));source['signature_status']='Not Configured' if source.get('signature_status')=='Not Configured' else 'Unverified';source['signature_message']=str(e)
     try:price=mapping(source,mapping_name)
@@ -30,7 +30,7 @@ def check(task,mapping_name='',strict=False):
     if strict and blockers:frappe.throw('；'.join(blockers))
     mappings=[]
     if price:mappings=[dict(value=price['mapping'],label=price['name']+' · '+price['code'])]
-    result=dict(source=source,mapping=price,mappings=mappings,blockers=blockers,provider=H.status(),**source)
+    result=dict(source=source,mapping=price,mappings=mappings,blockers=blockers,provider=H.status(source['company']),**source)
     result['checks']=[dict(label='实际执行',title='实际执行',passed=source['execution_status']=='Ended',status=source['execution_status']),dict(label='医嘱确认',title='医嘱确认',status=source['order_status']),dict(label='收费映射',title='收费映射',passed=bool(price),status='Ready' if price else 'Missing')]+[dict(label='前置阻断',title='前置阻断',passed=False,status='Blocked',message=x) for x in blockers]
     if price:result.update(amount=price['amount'],price=price['price'],currency=price['currency'],billing_quantity=price['quantity'])
     result['expected_digest']=digest([source,price]);result['eligible']=not blockers
@@ -82,11 +82,11 @@ def queue(filters,page):
             except frappe.PermissionError:continue
             except frappe.ValidationError:continue
     stats=dict(prepared=sum(r['status'] in ('Prepared','Not Configured','Eligible') for r in rows),unknown=sum(r['status']=='Unknown' for r in rows),failed=sum(r['kind']=='Fee' and r['status'] in ('Failed','Not Posted') and bool(r['content'].get('result',{}).get('final')) for r in rows),blocked=sum(r['status']=='Blocked' for r in rows))
-    return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=len(rows)>page*20,provider=H.status(),stats=stats)
+    return dict(rows=rows[(page-1)*20:page*20],total=len(rows),page=page,has_more=len(rows)>page*20,provider=H.status(filters.get('company')),stats=stats)
 def detail(name):
     if not frappe.db.exists(S.RECORD,name):
-        value=check(name);return dict(record=dict(name=name,kind='Execution',content=value,**value['source']),checks=value,history=[],provider=H.status(),permissions=dict(prepare=S.policy.can('billing',value['source']['company'],value['source']['department'])))
-    doc=S.read(name);body=S.value(doc);result=dict(record=S.public(doc),history=S.history(doc),provider=H.status(),permissions={k:S.policy.can(k,doc.company,doc.department or '') for k in ('billing','compensation')})
+        value=check(name);return dict(record=dict(name=name,kind='Execution',content=value,**value['source']),checks=value,history=[],provider=H.status(value['source']['company']),permissions=dict(prepare=S.policy.can('billing',value['source']['company'],value['source']['department'])))
+    doc=S.read(name);body=S.value(doc);result=dict(record=S.public(doc),history=S.history(doc),provider=H.status(doc.company),permissions={k:S.policy.can(k,doc.company,doc.department or '') for k in ('billing','compensation')})
     result['permissions']['can_review']=doc.kind=='FeeCorrection' and doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.author!=frappe.session.user and S.policy.can('compensation',doc.company,doc.department or '')
     if doc.kind=='Fee':
         result['checks']=check(body['task'],body['mapping'].get('mapping',''))
@@ -119,7 +119,7 @@ def preview(action,data):
             except frappe.ValidationError:continue
             if data.get('department') and item['source']['department']!=data['department']:continue
             if item['eligible']:rows.append(dict(task=name,**item))
-        return dict(rows=rows,provider=H.status(),generated_at=str(now_datetime()),candidate_only=True)
+        return dict(rows=rows,provider=H.status(data['company']),generated_at=str(now_datetime()),candidate_only=True)
     frappe.throw('费用预览类型无效。')
 def command(action,data,request):
     if action=='billing.prepare':

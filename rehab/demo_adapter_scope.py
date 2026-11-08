@@ -5,6 +5,7 @@ software identities must be individually registered; a company prefix alone
 cannot select the demonstration adapter. Nothing here configures a real CA/HIS.
 """
 import hashlib,json,os,stat
+from uuid import uuid4
 from pathlib import Path
 import frappe
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -49,8 +50,13 @@ def actor_key(actor,create=False):
     if not path.exists():
         if not create or actor!=frappe.session.user:frappe.throw('原演示签署身份密钥不可读取。')
         value=Ed25519PrivateKey.generate().private_bytes_raw()
+        temporary=folder/(path.name+'.'+uuid4().hex+'.tmp')
         try:
-            fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-            with os.fdopen(fd,'wb') as stream:stream.write(value)
-        except FileExistsError:pass
+            fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            with os.fdopen(fd,'wb') as stream:
+                stream.write(value);stream.flush();os.fsync(stream.fileno())
+            try:os.link(temporary,path)
+            except FileExistsError:pass
+        finally:
+            if temporary.exists():temporary.unlink()
     return Ed25519PrivateKey.from_private_bytes(private(path).read_bytes())

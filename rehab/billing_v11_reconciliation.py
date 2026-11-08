@@ -11,10 +11,25 @@ from rehab.protocol_api import version
 
 ACTIONS={'reconciliation.start','difference.manual','difference.assign','difference.conclude','difference.review','refund.save','refund.submit','refund.review','refund.query','reconciliation.close','reconciliation.export'}
 KINDS=['Reconciliation','Difference','DifferenceReview','Refund','ReconciliationReport']
+
+def statement_scope(data):
+    value=dict(data)
+    if not data.get('scope_fee'):
+        if data.get('patient') or data.get('encounter'):frappe.throw('请从原费用选择明确的患者就诊范围。')
+        return value
+    original=S.read(data['scope_fee'],kind='Fee')
+    if original.company!=data['company'] or data.get('department') and original.department!=data['department']:S.deny('范围来源不属于当前机构科室。')
+    if not original.patient or not original.encounter_key:frappe.throw('范围来源须保留明确的患者及原就诊。')
+    for key,actual in (('patient',original.patient),('encounter',original.encounter_key)):
+        if data.get(key) and data[key]!=actual:S.deny('所选就诊范围与原费用不一致。')
+        value[key]=actual
+    return value
 def local_rows(data):
     result=[]
     criteria={'company':data['company']}
     if data.get('department'):criteria['department']=data['department']
+    if data.get('patient'):criteria['patient']=data['patient']
+    if data.get('encounter'):criteria['encounter_key']=data['encounter']
     for row in S.complete(['Fee','Refund'],criteria):
         body=row['content'];response=body.get('result',{});on=str(response.get('occurred_at') or body.get('business_date',''))[:10]
         if row['kind']=='Refund' and row['status'] not in ('Reversed','Pending Receipt','Unknown'):continue
@@ -22,18 +37,24 @@ def local_rows(data):
             result.append(dict(fee=row['name'],kind=row['kind'],original_fee=row['source_name'] if row['kind']=='Refund' else None,execution=body['execution'],quantity=body['quantity'],amount=body['amount'],currency=body['currency'],status=row['status'],content_digest=row['content_digest'],modified=str(row['modified']),request=body.get('request_name')))
     return result
 def statement(data):
+    data=statement_scope(data)
     S.policy.require('reconcile',data['company'],data.get('department',''));S.rule(dates,data['starts_on'],data['ends_on'])
     if data.get('basis','Posting Date')!='Posting Date':frappe.throw('本次对账须采用双方已确认的过账日期口径。')
-    service=H.provider()
+    service=H.provider(data['company'])
     if not service:return dict(status='Not Configured',message='HIS账单接口未接通，不能把缺少账单视为零笔。')
-    result=service.statement(dict(company=data['company'],department=data.get('department',''),starts_on=data['starts_on'],ends_on=data['ends_on'],basis='Posting Date',statement=data['statement']))
+    parameters=dict(company=data['company'],department=data.get('department',''),starts_on=data['starts_on'],ends_on=data['ends_on'],basis='Posting Date',statement=data['statement'])
+    for key in ('patient','encounter'):
+        if data.get(key):parameters[key]=data[key]
+    result=service.statement(parameters)
     if not isinstance(result,dict) or result.get('complete') is not True or not result.get('version') or not result.get('source') or not result.get('received_at') or result.get('basis')!='Posting Date':frappe.throw('HIS账单缺少完整期间、版本或来源证明。')
     for k in ('company','starts_on','ends_on'):
         if result.get(k)!=data[k]:frappe.throw('HIS账单机构或期间与本次对账不一致。')
     if (result.get('department') or '')!=(data.get('department') or ''):frappe.throw('HIS账单科室范围不一致。')
+    if any(result.get(key)!=data[key] for key in ('patient','encounter') if data.get(key)):frappe.throw('接口账单没有证明所选患者及原就诊范围完整，不能按零笔处理。')
     if not isinstance(result.get('rows'),list) or len(result['rows'])>5000:frappe.throw('完整账单超出本次在线范围，不能截断核对。')
     local=local_rows(data);comparison=S.rule(compare,local,result['rows'])
     refs=[dict(doctype=S.RECORD,name=row['fee']) for row in local]
+    if data.get('scope_fee'):refs.append(dict(doctype=S.RECORD,name=data['scope_fee']))
     for row in result['rows']:
         if frappe.db.exists(S.RECORD,row['fee']):
             origin=S.read(row['fee'])
@@ -46,7 +67,7 @@ def statement(data):
             S.policy.require('reconcile',data['company'],visit.get('medical_department') or '')
             refs.extend([dict(doctype='Patient',name=row['patient']),dict(doctype=visit.doctype,name=visit.name)])
     unique={(r['doctype'],r['name']):r for r in refs}
-    return dict(status='Ready',local=local,statement=result,comparison=comparison,source_refs=list(unique.values()),expected_digest=digest([local,result]))
+    return dict(status='Ready',local=local,statement=result,comparison=comparison,source_refs=list(unique.values()),expected_digest=digest([local,result]),parameters=parameters)
 def balances(fee,exclude=''):
     doc=S.read(fee,True,'Fee');body=S.value(doc)
     if doc.status!='Posted' or not body.get('result',{}).get('provider_receipt'):frappe.throw('退费须选择具有最终HIS入账回执的原费用。')
@@ -85,7 +106,7 @@ def evidence(refs,company,independent=False,subject=None):
     return refs
 def queue(filters,page):
     kinds={'batches':['Reconciliation'],'differences':['Difference','DifferenceReview'],'refunds':['Refund'],'reports':['ReconciliationReport']}.get(filters.get('view'),KINDS)
-    return dict(S.records(kinds,filters,page),provider=H.status())
+    return dict(S.records(kinds,filters,page),provider=H.status(filters.get('company')))
 def can_export(report):
     if report.kind!='ReconciliationReport' or not S.policy.can('report',report.company,report.department or ''):return False
     for row in S.value(report)['current']:
@@ -93,7 +114,7 @@ def can_export(report):
         if fee.patient and not frappe.has_permission('Patient','export',doc=fee.patient):return False
     return True
 def detail(name):
-    doc=S.read(name);result=dict(record=S.public(doc),history=S.history(doc),provider=H.status(),permissions={k:S.policy.can(k,doc.company,doc.department or '') for k in ('billing','reconcile','refund_review','report')})
+    doc=S.read(name);result=dict(record=S.public(doc),history=S.history(doc),provider=H.status(doc.company),permissions={k:S.policy.can(k,doc.company,doc.department or '') for k in ('billing','reconcile','refund_review','report')})
     review_cap='refund_review' if doc.kind=='Refund' else 'reconcile' if doc.kind=='DifferenceReview' else None
     result['permissions']['can_review']=bool(review_cap and doc.status in ('Pending Review','Approved') and doc.reviewer==frappe.session.user and doc.author!=frappe.session.user and S.policy.can(review_cap,doc.company,doc.department or ''))
     result['permissions']['export']=can_export(doc) if doc.kind=='ReconciliationReport' else False
@@ -109,8 +130,16 @@ def detail(name):
 def preview(action,data):
     if action=='reconciliation.start':return statement(data)
     if action=='reconciliation.options':
-        S.policy.require('reconcile',data['company'],data.get('department',''));service=H.provider()
-        return dict(provider=H.status(),statements=service.statements(data) if service else [])
+        S.policy.require('reconcile',data['company'],data.get('department',''));service=H.provider(data['company'])
+        return dict(provider=H.status(data['company']),statements=service.statements(data) if service else [])
+    if action=='reconciliation.scope_options':
+        S.policy.require('reconcile',data['company'],data.get('department',''))
+        rows=S.records(['Fee'],dict(company=data['company'],status='Posted',search=data.get('search') or '',**({'department':data['department']} if data.get('department') else {})),1,20)['rows']
+        choices=[dict(value=r['name'],label=f"{r.get('patient_name') or r['patient']} · {r['encounter_key']} · {r['name']}") for r in rows]
+        if data.get('selected') and data['selected'] not in {r['value'] for r in choices}:
+            selected=S.read(data['selected'],kind='Fee')
+            if selected.company==data['company'] and selected.status=='Posted' and (not data.get('department') or selected.department==data['department']):choices.append(dict(value=selected.name,label=f'{selected.patient} · {selected.encounter_key} · {selected.name}'))
+        return dict(options=choices)
     if action=='refund.options':return dict(fees=[dict(value=r['name'],label=r['title']+' · '+r['name'],quantity=r['content']['quantity'],amount=r['content']['amount']) for r in S.records(['Fee'],dict(data,status='Posted'),1,2000)['rows']])
     if action=='refund.check':
         fee,values=refund_values(data,data.get('name',''));return dict(values,fee=S.public(fee))
@@ -149,11 +178,14 @@ def command(action,data,request):
             doc=S.child(fee,'Difference','费用人工核查',dict(fee=fee.name,kinds=['Manual Investigation'],local=[dict(execution=body.get('execution'),status=fee.status,request=body.get('request_name'))],external=[],reason=reason,query_result=query_result),status='Open',responsible=responsible)
             result=dict(name=doc.name,status=doc.status)
     elif action=='reconciliation.start':
-        checked(data);value=statement(data)
+        checked(data);data=statement_scope(data);value=statement(data)
         if value['status']!='Ready':return value,[dict(kind='company',name=data['company'])],{}
         if data.get('expected_digest') and data['expected_digest']!=value['expected_digest']:frappe.throw('账单或本地流水已变化，请重新预览。')
-        body=dict(parameters={k:data.get(k,'') for k in ('company','department','starts_on','ends_on','basis','statement')},starts_on=data['starts_on'],ends_on=data['ends_on'],local_count=value['comparison']['local_count'],external_count=value['comparison']['external_count'],difference_count=len(value['comparison']['differences']),**value)
-        doc=S.create('Reconciliation','日终对账批次',body,data['company'],status='Open',department=data.get('department',''))
+        parameters={k:data.get(k,'') for k in ('company','department','starts_on','ends_on','basis','statement')}
+        if data.get('scope_fee'):parameters.update({k:data[k] for k in ('scope_fee','patient','encounter')})
+        body=dict(starts_on=data['starts_on'],ends_on=data['ends_on'],local_count=value['comparison']['local_count'],external_count=value['comparison']['external_count'],difference_count=len(value['comparison']['differences']),**value)
+        body['parameters']=parameters
+        doc=S.create('Reconciliation','日终对账批次',body,data['company'],patient=data.get('patient',''),encounter=data.get('encounter',''),status='Open',department=data.get('department',''))
         for item in value['comparison']['differences']:
             S.child(doc,'Difference','对账差异 · '+','.join(item['kinds']),item,status='Open',responsible=frappe.session.user)
         result=dict(name=doc.name,status='Open',difference_count=len(value['comparison']['differences']))
@@ -264,10 +296,12 @@ def download(name):
     out=S.read(name,kind='Output');report=S.read(out.source_name,kind='ReconciliationReport');S.policy.require('report',report.company,report.department or '')
     if S.value(out)['report_digest']!=report.content_digest:frappe.throw('导出报告版本已变化。')
     if not can_export(report):S.deny('当前原患者导出权限不足。')
-    data=S.value(report);buffer=io.StringIO(newline='');writer=csv.writer(buffer);writer.writerow(['费用','执行','状态','数量','金额','币种'])
+    data=S.value(report);buffer=io.StringIO(newline='');writer=csv.writer(buffer)
+    demo=any(S.value(S.read(row['fee'])).get('result',{}).get('scope')=='Demonstration' for row in data['current'])
+    writer.writerow((['数据范围'] if demo else [])+['费用','执行','状态','数量','金额','币种'])
     for row in data['current']:
         fee=S.read(row['fee'])
         if fee.patient:S.policy.native('Patient',fee.patient,{'name'})
-        cells=[str(row.get(k,'')) for k in ('fee','execution','status','quantity','amount','currency')]
+        cells=([('【演示】本地沙盒，非医院结算' if S.value(fee).get('result',{}).get('scope')=='Demonstration' else '医院接口')] if demo else [])+[str(row.get(k,'')) for k in ('fee','execution','status','quantity','amount','currency')]
         writer.writerow(["'"+v if v.startswith(('=','+','-','@','\t','\r')) else v for v in cells])
-    S.log(out,'Downloaded','当前权限重新核验通过。');frappe.local.response.update(type='download',filename='reconciliation-'+report.name+'.csv',filecontent=('\ufeff'+buffer.getvalue()).encode('utf-8'),content_type='text/csv; charset=utf-8',display_content_as='attachment')
+    S.log(out,'Downloaded','当前权限重新核验通过。');frappe.local.response.update(type='download',filename=('demonstration-' if demo else '')+'reconciliation-'+report.name+'.csv',filecontent=('\ufeff'+buffer.getvalue()).encode('utf-8'),content_type='text/csv; charset=utf-8',display_content_as='attachment')

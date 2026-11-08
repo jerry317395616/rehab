@@ -392,6 +392,8 @@ after_request.append('rehab.session_init.initialize_csrf')
 
 permission_query_conditions['Rehab Adapter Proof']='rehab.adapter_proof_models.no_query'
 has_permission['Rehab Adapter Proof']='rehab.adapter_proof_models.no_permission'
+permission_query_conditions['Rehab Demo HIS Entry']='rehab.adapter_proof_models.no_query'
+has_permission['Rehab Demo HIS Entry']='rehab.adapter_proof_models.no_permission'
 
 for _operations_type in ('Rehab Operations Workspace', 'Rehab Operations Workspace Event', 'Rehab Operations Workspace Request'):
     permission_query_conditions[_operations_type] = 'rehab.operations_v13_store.no_query'

@@ -1,0 +1,173 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Demo HIS Entry",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "field:identity_key",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "company",
+  "patient",
+  "encounter_key",
+  "department",
+  "actor",
+  "request_name",
+  "source_name",
+  "execution",
+  "operation",
+  "occurred_at",
+  "request_json",
+  "response_json",
+  "signed_payload",
+  "payload_digest",
+  "algorithm",
+  "key_id",
+  "signature",
+  "identity_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "company",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Company",
+   "search_index": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "patient",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Patient",
+   "search_index": 1
+  },
+  {
+   "fieldname": "encounter_key",
+   "label": "原就诊标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "department",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 0,
+   "search_index": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "actor",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "request_name",
+   "label": "request_name",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Billing Workspace",
+   "unique": 1
+  },
+  {
+   "fieldname": "source_name",
+   "label": "source_name",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Billing Workspace",
+   "search_index": 1
+  },
+  {
+   "fieldname": "execution",
+   "label": "execution",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "Rehab Treatment Execution"
+  },
+  {
+   "fieldname": "operation",
+   "label": "operation",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "occurred_at",
+   "label": "occurred_at",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "request_json",
+   "label": "request_json",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "response_json",
+   "label": "response_json",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "signed_payload",
+   "label": "signed_payload",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "payload_digest",
+   "label": "payload_digest",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "algorithm",
+   "label": "algorithm",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "key_id",
+   "label": "key_id",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "signature",
+   "label": "signature",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "identity_key",
+   "label": "identity_key",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  }
+ ],
+ "permissions": []
+}

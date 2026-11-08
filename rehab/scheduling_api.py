@@ -542,10 +542,10 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
         doc.accepted_by, doc.accepted_at = frappe.session.user, now_datetime()
     elif action == "complete":
         from rehab.execution_api import require_run
-        require_run(doc,ended=True)
+        actual_run=require_run(doc,ended=True)
         from rehab.care_api import assert_clinical_completion
         assert_clinical_completion(doc)
-        if get_datetime(doc.ends_at) > now_datetime():
+        if not actual_run and get_datetime(doc.ends_at) > now_datetime():
             frappe.throw("计划治疗时段尚未结束，不能提前完成。")
         if not therapy_session:
             frappe.throw("请关联已提交的原生治疗记录。")

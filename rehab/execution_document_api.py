@@ -7,6 +7,7 @@ from rehab.consent_sources import source, filtered_read
 from rehab.consent_rules import CASE, SIGNATURE, PARTIES
 from rehab.execution_document_rules import capture_rows, binding_state
 from rehab.protocol_permissions import fields_allowed
+from rehab.screening_api import atomic
 
 
 def native_records(task, run):
@@ -125,3 +126,51 @@ def get_state(name):
             his_receipt=None),
         provider_status=current.get('provider_status','NotConfigured') if current else 'NotConfigured',
         note='实际结束、本人采集、验签、归档及收费回执分别核对；打开页面不新增执行或费用。')
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def register_native(name,expected_modified,therapy_plan=None,confirmed=False):
+    """Materialize the signed actual run, never a second or planned execution."""
+    from decimal import Decimal
+    from frappe.utils import get_datetime
+    from rehab.execution_api import _own,require_run
+    from rehab.integrations import assert_execution_document
+    from rehab.protocol_api import actor_lock,checked
+    from rehab.patient_portal_rules import consent
+    from rehab.execution_history_rules import native_interval,match_native,run_period
+    from rehab import scheduling_api
+    actor_lock();checked(consent,confirmed)
+    task,order,run=_read(name,True);_own(task,run)
+    if task.status!='Completed' and str(task.modified)!=str(get_datetime(expected_modified)):frappe.throw('原任务已变化，请先刷新。',frappe.TimestampMismatchError)
+    run=require_run(task,ended=True,writer=True)
+    verification=assert_execution_document(task,run)
+    from rehab.prescription_policy import assert_task
+    assert_task(task,start=run.actual_start,end=run.actual_end,lock=True)
+    people=frappe.get_all('Healthcare Practitioner',filters={'user_id':run.actor,'status':'Active'},pluck='name',limit_page_length=2)
+    visible=frappe.get_list('Healthcare Practitioner',filters={'user_id':run.actor,'status':'Active'},pluck='name',limit_page_length=2)
+    if len(people)!=1 or people!=visible:frappe.throw('须核对唯一且当前可读取的实际执行医务人员。')
+    plans=frappe.get_list('Therapy Plan',filters={'rehab_order':order.name,'patient':task.patient,'company':task.company,'docstatus':1},pluck='name',limit_page_length=101)
+    if therapy_plan:
+        if therapy_plan not in plans:frappe.throw('请选择本医嘱本患者的已提交治疗计划。')
+    elif len(plans)==1:therapy_plan=plans[0]
+    else:frappe.throw('须明确选择本医嘱本患者的一份已提交治疗计划。')
+    rows=frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 order by name limit 2 for update',(task.name,),pluck=True)
+    if len(rows)>1:frappe.throw('本次执行已有多份原生记录，须先核查，不能重复归集。')
+    if rows:
+        session=frappe.get_doc('Therapy Session',rows[0]);session.check_permission('read')
+        if session.docstatus!=1:frappe.throw('本次执行已有原生草稿，请先核对该原记录。')
+    else:
+        start,end=get_datetime(run.actual_start),get_datetime(run.actual_end)
+        delta=end-start;microseconds=delta.days*86400000000+delta.seconds*1000000+delta.microseconds
+        session=frappe.get_doc(dict(doctype='Therapy Session',patient=task.patient,company=task.company,rehab_order=order.name,rehab_treatment_task=task.name,
+            therapy_plan=therapy_plan,therapy_type=task.therapy_type,practitioner=people[0],start_date=str(start.date()),start_time=str(start.time()),duration=Decimal(microseconds)/Decimal(60000000)))
+        session.insert();session.submit()
+    if (session.patient,session.company,session.rehab_order,session.rehab_treatment_task,session.therapy_type,session.practitioner,session.therapy_plan)!=(task.patient,task.company,order.name,task.name,task.therapy_type,people[0],therapy_plan):frappe.throw('原生记录与本次执行的患者、项目、人员、计划或原医嘱不一致。')
+    period=run_period(task,run,frappe.utils.now_datetime())
+    checked(native_interval,session);checked(match_native,period,session)
+    task.reload()
+    if task.status!='Completed':scheduling_api.change_task(task.name,'complete',str(task.modified),therapy_session=session.name)
+    elif task.therapy_session!=session.name:frappe.throw('已完成任务的原生记录关联不一致。')
+    return dict(name=task.name,therapy_session=session.name,status='Completed',verification_scope=verification['scope'],billing_created=False,
+        message='【演示】已按原执行、本人采集及本地软件证明归集原生记录；未新增费用。' if verification['scope']=='Demonstration' else '已按原执行及有效签署归集原生治疗记录；未新增费用。')

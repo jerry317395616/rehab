@@ -5,12 +5,24 @@ from rehab import billing_v11_store as S
 from rehab.billing_v11_rules import receipt as validate_receipt,TERMINAL
 from rehab.assessment_rules import digest
 
-def provider():
+def provider(company=None):
+    from rehab.demo_adapter_scope import configuration
+    if configuration(company):
+        from rehab.demo_his_provider import DemoHISProvider,ENTRY
+        if not frappe.db.table_exists(ENTRY):frappe.throw('本地演示流水结构尚未迁移完成。')
+        return DemoHISProvider(company)
     names=frappe.get_hooks('rehab_billing_provider') or []
     if len(names)>1:frappe.throw('费用接口存在多个适配器，须先明确唯一业务来源。')
     return frappe.get_attr(names[0])() if names else None
 
-def status():return dict(his='Ready' if provider() else 'Not Configured',message='' if provider() else '医院HIS费用接口尚未接通；未发送请求。')
+def status(company=None):
+    service=provider(company);scope=getattr(service,'scope','Clinical') if service else 'Unconfigured'
+    return dict(his='Ready' if service else 'Not Configured',scope=scope,message='【演示】本地沙盒流水，不代表医院 HIS 入账。' if scope=='Demonstration' else '' if service else '医院HIS费用接口尚未接通；未发送请求。')
+
+def queue_name(company):
+    from rehab.demo_adapter_scope import configuration
+    if configuration(company) and frappe.conf.get('rehab_demo_billing_queue'):return frappe.conf.rehab_demo_billing_queue
+    return frappe.conf.get('rehab_billing_queue') or 'default'
 
 def lock_business(name):
     identity=frappe.db.get_value(S.RECORD,name,['kind','source_name'],as_dict=True)
@@ -57,16 +69,16 @@ def resume(doc):
         if payload.get('fee')!=doc.source_name or payload.get('refund')!=doc.name or payload.get('original_receipt')!=value.get('original_receipt'):frappe.throw('原冲正请求与原费用、原审批回执不一致。')
         from rehab.billing_v11_reconciliation import check_refund
         check_refund(doc)
-    if not provider():return dict(name=doc.name,request_name=req.name,status='Blocked',sent=False,unsent_request=proof,message='已确认原请求从未发送；HIS仍未接通，保留原阻断及原审批。')
+    if not provider(doc.company):return dict(name=doc.name,request_name=req.name,status='Blocked',sent=False,unsent_request=proof,message='已确认原请求从未发送；HIS仍未接通，保留原阻断及原审批。')
     # Only statuses change. Blocked body/payload remains frozen, including its
     # original blocker. The original actor and audit ancestry remain intact.
     req.status='Prepared';S.save(req,'Unsent Request Resumed','原阻断：'+proof['reason']+'；重新核对原封存来源后恢复同一从未发送的请求。')
     doc.status='Pending Receipt';S.save(doc,'Unsent Business Resumed','原阻断：'+proof['reason']+'；原请求标识与正文不变，等待后台再次逐项核对。')
-    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=req.name,actor=actor,queue=frappe.conf.get('rehab_billing_queue') or 'default',enqueue_after_commit=True,job_id='rehab-bill-'+req.name+'-resume-'+frappe.generate_hash(length=8))
+    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=req.name,actor=actor,queue=queue_name(doc.company),enqueue_after_commit=True,job_id='rehab-bill-'+req.name+'-resume-'+frappe.generate_hash(length=8))
     return dict(name=doc.name,request_name=req.name,status='Prepared',sent=False,resumed=True,message='同一未发送请求已恢复排队；原阻断证据、正文及审批均保留。')
 
 def prepare(doc,operation,payload,request):
-    service=provider()
+    service=provider(doc.company)
     if not service:return dict(name=doc.name,status='Not Configured',sent=False,message='HIS费用接口尚未接通，本次未发送费用或冲正。')
     kind='FeeRequest' if operation=='charge' else 'RefundRequest'
     existing=[r['name'] for r in S.complete([kind],{'source_name':doc.name})]
@@ -78,7 +90,7 @@ def prepare(doc,operation,payload,request):
     value=S.value(child);value['payload']['request']=child.name
     S.update(child,value,'Prepared','Request Prepared')
     S.update(doc,dict(S.value(doc),request_name=child.name),'Pending Receipt','Request Queued')
-    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=child.name,actor=frappe.session.user,queue=frappe.conf.get('rehab_billing_queue') or 'default',enqueue_after_commit=True,job_id='rehab-bill-'+child.name)
+    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=child.name,actor=frappe.session.user,queue=queue_name(doc.company),enqueue_after_commit=True,job_id='rehab-bill-'+child.name)
     return dict(name=doc.name,request_name=child.name,status='Prepared',sent=False,message='原请求已登记；后台发送后等待HIS最终业务回执。')
 
 def apply(req,response):
@@ -111,7 +123,7 @@ def dispatch(request_name,actor):
     if req.status!='Prepared':return
     capability='refund_review' if body['operation']=='refund' else 'compensation' if S.value(doc).get('correction') else 'billing'
     S.policy.require(capability,doc.company,doc.department or '')
-    service=provider()
+    service=provider(doc.company)
     if not service:S.log(req,'Adapter Unavailable','保持未发送请求，待接口恢复后由原作业重试。');frappe.db.commit();return
     try:
         if body['operation']=='charge':
@@ -133,9 +145,9 @@ def dispatch(request_name,actor):
 def recover_prepared():
     """Recover only durable, never-attempted outbox entries after an enqueue outage."""
     if frappe.conf.get('maintenance_mode') or frappe.conf.get('pause_scheduler') or not frappe.db.table_exists(S.RECORD):return
-    rows=frappe.get_all(S.RECORD,filters={'kind':['in',['FeeRequest','RefundRequest']],'status':'Prepared'},fields=['name','author'],limit_page_length=1000,order_by='creation')
+    rows=frappe.get_all(S.RECORD,filters={'kind':['in',['FeeRequest','RefundRequest']],'status':'Prepared'},fields=['name','author','company'],limit_page_length=1000,order_by='creation')
     for row in rows:
-        frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=row.name,actor=row.author,queue=frappe.conf.get('rehab_billing_queue') or 'default',enqueue_after_commit=True,job_id='rehab-bill-'+row.name)
+        frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=row.name,actor=row.author,queue=queue_name(row.company),enqueue_after_commit=True,job_id='rehab-bill-'+row.name)
 
 def query(doc):
     doc=lock_business(doc.name)
@@ -147,7 +159,7 @@ def query(doc):
         return dict(name=doc.name,request_name=name,status='Blocked',verified=False,sent=False if proof['verified'] else None,unsent_request=proof,message=('已核实原请求从未发送；' if proof['verified'] else '无法证明原请求从未发送，禁止恢复；')+proof['reason'])
     if req.status in ('Posted','Reversed'):S.log(req,'Final Result Read');return dict(name=doc.name,request_name=name,status=req.status,verified=True)
     if req.status=='Prepared':return dict(name=doc.name,request_name=name,status='Prepared',message='请求尚未发送，请等待原后台任务。')
-    service=provider()
+    service=provider(doc.company)
     if not service:return dict(name=doc.name,status='Not Configured',verified=False,message='HIS未接通，原请求结果仍待核实。')
     try:response=service.query(body['payload'])
     except Exception:response=dict(status='Unknown',message='查询结果未知，保留原请求。')

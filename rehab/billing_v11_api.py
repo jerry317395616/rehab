@@ -52,8 +52,9 @@ def options(patient='',encounter='',episode='',company=''):
     companies=frappe.get_list('Company',fields=['name'],limit_page_length=1001)
     departments=frappe.get_list('Medical Department',fields=['name'],limit_page_length=1001)
     if len(companies)>1000 or len(departments)>1000:frappe.throw('授权主数据超出在线选项范围。')
+    service=status(company)
     return dict(companies=[dict(value=x.name,label=x.name) for x in companies],departments=[dict(value=x.name,label=x.name) for x in departments],
-        capabilities={k:S.policy.can(k,company) for k in S.policy.ROLES},provider=status(),connected=status()['his']=='Ready',now=str(now_datetime()),date=nowdate(),timezone=get_system_timezone())
+        capabilities={k:S.policy.can(k,company) for k in S.policy.ROLES},provider=service,connected=service['his']=='Ready',connection_message=service['message'],connection_scope=service['scope'],now=str(now_datetime()),date=nowdate(),timezone=get_system_timezone())
 
 @frappe.whitelist(methods=['POST'])
 @read_endpoint
