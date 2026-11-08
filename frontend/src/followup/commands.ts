@@ -53,7 +53,7 @@ export function useFollowupCommands(module = 'followup_workspace_api') {
     setBusy(true);
     try {
       const reply = await api<Row>(
-        module+'.command',
+        module + '.command',
         { action: request.action, request_id: request.request_id, data: request.data },
         true,
       );
@@ -90,8 +90,11 @@ export function useFollowupCommands(module = 'followup_workspace_api') {
       setBusy(true);
       try {
         const reply = await api<Row>(
-          module+'.receipt',
-          { request_id: request.request_id,...(module==='workbench_workspace_api' ? {action:request.action} : {}) },
+          module + '.receipt',
+          {
+            request_id: request.request_id,
+            ...(module === 'workbench_workspace_api' ? { action: request.action } : {}),
+          },
           true,
         );
         if (reply.found) await accept(reply, request);
