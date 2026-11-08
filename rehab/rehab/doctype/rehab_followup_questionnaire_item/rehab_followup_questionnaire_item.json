@@ -1,0 +1,51 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Followup Questionnaire Item",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "field_order": [
+  "question",
+  "question_digest",
+  "required",
+  "snapshot_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "question",
+   "label": "题目版本",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Followup Question",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "question_digest",
+   "label": "原题摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "required",
+   "label": "必答",
+   "fieldtype": "Check",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "snapshot_json",
+   "label": "问卷内题目快照",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [],
+ "istable": 1
+}

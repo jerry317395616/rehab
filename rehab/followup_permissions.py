@@ -76,6 +76,8 @@ def template_query(user=None):
         return '1=0'
     if not is_manager(user) and 'Rehab Clinical Reviewer' not in frappe.get_roles(user) and 'Rehab Auditor' not in frappe.get_roles(user):
         clause += f" and (`tab{TEMPLATE}`.status!='Draft' or `tab{TEMPLATE}`.created_by={frappe.db.escape(user)})"
+    from rehab.followup_bank_permissions import template_sources_query
+    clause += ' and '+template_sources_query(user)
     return clause
 
 
@@ -107,8 +109,9 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if (ptype or permission_type or 'read') not in ('read', 'select', 'report', 'print') or user == 'Guest':
         return False
     if doc.doctype == TEMPLATE:
+        from rehab.followup_bank_permissions import template_sources_visible
         return bool((is_manager(user) or ROLES.intersection(frappe.get_roles(user))) and _visible_link('Company', doc.company, user) and
-                    (doc.status != 'Draft' or broad(user) or 'Rehab Clinical Reviewer' in frappe.get_roles(user) or doc.created_by == user))
+                    (doc.status != 'Draft' or broad(user) or 'Rehab Clinical Reviewer' in frappe.get_roles(user) or doc.created_by == user) and template_sources_visible(doc,user))
     if doc.doctype == PLAN:
         if not source_fields_allowed(user) or not all(_visible_link(dt, doc.get(key), user) for dt, key in
                                                      (('Patient', 'patient'), ('Company', 'company'), ('Inpatient Record', 'inpatient_record'))):

@@ -3,23 +3,24 @@ import {
   ProFormDigit,
   ProFormList,
   ProFormSelect,
-  ProFormSwitch,
   ProFormText,
-  ProFormTextArea,
 } from '@ant-design/pro-components';
+import { App, Form } from 'antd';
 import type { Row } from '../services/types';
+import { QuestionFields, questionForAPI, questionForForm } from './QuestionFields';
+import { BankPicker } from './BankPicker';
 
 const required = [{ required: true, message: '请填写或选择' }];
 const id = (prefix: string) => prefix + crypto.randomUUID().replaceAll('-', '').slice(0, 16);
 
 export function rulesForForm(rules?: Row) {
   return rules
-    ? { ...rules, questions: rules.questions.map((q: Row) => ({ ...q, choice_text: q.choices.join('\n') })) }
+    ? { ...rules, questions: rules.questions.map(questionForForm) }
     : { schema: 'rehab-followup-v1', nodes: [], questions: [] };
 }
 export function rulesForAPI(rules: Row) {
   return {
-    schema: 'rehab-followup-v1',
+    schema: rules.schema === 'rehab-followup-v2' || rules.questions?.some((q: Row) => q.source || q.source_json || ['MultiChoice', 'Scale'].includes(q.kind)) ? 'rehab-followup-v2' : 'rehab-followup-v1',
     mode: rules.mode,
     interval_days: rules.mode === 'Nodes' ? null : rules.interval_days,
     repeat_count: rules.mode === 'Nodes' ? null : rules.repeat_count,
@@ -27,25 +28,16 @@ export function rulesForAPI(rules: Row) {
       rules.mode === 'Fixed'
         ? []
         : (rules.nodes || []).map((r: Row) => ({ key: r.key, offset_days: r.offset_days, label: r.label })),
-    questions: (rules.questions || []).map((q: Row) => ({
-      key: q.key,
-      label: q.label,
-      kind: q.kind,
-      required: Boolean(q.required),
-      choices:
-        q.kind === 'Choice'
-          ? String(q.choice_text || '')
-              .split('\n')
-              .map((v) => v.trim())
-              .filter(Boolean)
-          : [],
-    })),
+    questions: (rules.questions || []).map((q: Row) => questionForAPI(q)),
   };
 }
 
-export function FollowupRules() {
+export function FollowupRules({ onRulesChange }: { onRulesChange?: () => void }) {
+  const form = Form.useFormInstance();
+  const { message } = App.useApp();
   return (
     <>
+      <ProFormText name={['rules', 'schema']} hidden />
       <ProFormSelect
         name={['rules', 'mode']}
         label="节点模式"
@@ -100,6 +92,7 @@ export function FollowupRules() {
           </>
         )}
       </ProFormDependency>
+      <BankPicker onApplied={onRulesChange} />
       <ProFormList
         name={['rules', 'questions']}
         label="本版随访问题"
@@ -109,21 +102,16 @@ export function FollowupRules() {
         creatorButtonProps={{ creatorButtonText: '增加问题' }}
       >
         <ProFormText name="key" hidden />
-        <ProFormText name="label" label="问题内容" rules={required} />
-        <ProFormSelect
-          name="kind"
-          label="题型"
-          rules={required}
-          valueEnum={{ Text: '填空', Choice: '单选', YesNo: '是 / 否' }}
-        />
-        <ProFormSwitch name="required" label="必答" />
-        <ProFormDependency name={['kind']}>
-          {({ kind }) =>
-            kind === 'Choice' ? (
-              <ProFormTextArea name="choice_text" label="选项（每行一项）" rules={required} />
-            ) : null
-          }
-        </ProFormDependency>
+        <QuestionFields onDetach={key => {
+          const rows: Row[] = form.getFieldValue(['rules', 'questions']) || [];
+          form.setFieldValue(['rules', 'questions'], rows.map(q => {
+            if (q.key !== key) return q;
+            const { source: _source, source_json: _sourceJson, ...rest } = q;
+            return { ...rest, key: id('q') };
+          }));
+          onRulesChange?.();
+          message.info('已在当前表单转为自定义问题，原题库与既有记录不受影响；保存后入库。');
+        }} />
       </ProFormList>
     </>
   );

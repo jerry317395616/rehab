@@ -2,12 +2,14 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 import json
 import re
 
 from rehab.assessment_rules import digest, integer, validate_note
 
 SCHEMA = 'rehab-followup-v1'
+SCHEMA_V2 = 'rehab-followup-v2'
 ROLES = ('Rehab Physician', 'Rehab Therapist', 'Rehab Nurse')
 CLINICAL_ROLES = ('Rehab Physician', 'Rehab Nurse', 'Rehab Clinical Reviewer')
 MAX_NODES = 100
@@ -77,37 +79,103 @@ def timestamp(value):
     return result
 
 
-def questions(value):
+def decimal_value(value, label):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(label + '须为数值。')
+    try:
+        result = Decimal(str(value))
+    except InvalidOperation:
+        raise ValueError(label + '无效。') from None
+    if not result.is_finite() or abs(result) > 100000 or result.as_tuple().exponent < -3:
+        raise ValueError(label + '须为有限数值，最多三位小数且绝对值不超过100000。')
+    return result
+
+
+def json_number(value):
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
+def scale_definition(value):
+    exact(value, ('minimum', 'maximum', 'step', 'unit', 'lower_label', 'upper_label'), '评分规则')
+    low, high, step = (decimal_value(value[k], label) for k, label in (
+        ('minimum', '最低分'), ('maximum', '最高分'), ('step', '评分步长')))
+    if not low < high or step <= 0 or step > high-low or (high-low) % step:
+        raise ValueError('评分须有有效上下限与正步长，上下限差值须为步长的整数倍。')
+    return dict(minimum=json_number(low), maximum=json_number(high), step=json_number(step),
+                unit=text(value['unit'], '评分单位', 20),
+                lower_label=text(value['lower_label'], '最低分含义', 200),
+                upper_label=text(value['upper_label'], '最高分含义', 200))
+
+
+def question_source(value):
+    exact(value, ('question', 'digest', 'direct', 'questionnaires'), '题库版本来源')
+    name = text(value['question'], '题库题目版本', 140)
+    fingerprint = value['digest']
+    if not isinstance(fingerprint, str) or not re.fullmatch('[a-f0-9]{64}', fingerprint):
+        raise ValueError('题库题目版本摘要无效。')
+    rows = value['questionnaires']
+    if not isinstance(value['direct'], bool) or not value['direct'] and not rows:
+        raise ValueError('题目须保留直接选择或原问卷来源。')
+    if not isinstance(rows, list) or len(rows) > 10:
+        raise ValueError('一个题目最多组合十份问卷。')
+    seen, result = set(), []
+    for row in rows:
+        exact(row, ('name', 'digest'), '问卷版本来源')
+        item = text(row['name'], '问卷版本', 140)
+        if item in seen or not isinstance(row['digest'], str) or not re.fullmatch('[a-f0-9]{64}', row['digest']):
+            raise ValueError('问卷版本重复或摘要无效。')
+        seen.add(item);result.append(dict(name=item, digest=row['digest']))
+    return dict(question=name, digest=fingerprint, direct=value['direct'], questionnaires=sorted(result, key=lambda r: r['name']))
+
+
+def bank_question_key(name):
+    return 'q' + digest([name])[:32]
+
+
+def questions(value, schema=SCHEMA):
     if not isinstance(value, list) or not 1 <= len(value) <= 40:
         raise ValueError('随访内容须包含 1 至 40 项问题。')
     result, seen = [], set()
     for row in value:
-        exact(row, ('key', 'label', 'kind', 'required', 'choices'), '随访问题')
+        if not isinstance(row, dict):
+            raise ValueError('随访问题格式无效。')
+        fields = ('key', 'label', 'kind', 'required', 'choices')
+        if schema == SCHEMA_V2:
+            if row.get('kind') == 'Scale':fields += ('scale',)
+            if 'source' in row:fields += ('source',)
+        exact(row, fields, '随访问题')
         key = row['key']
         if not isinstance(key, str) or not re.fullmatch(r'q[a-z0-9_]{1,39}', key) or key in seen:
             raise ValueError('随访问题标识须有效且唯一。')
         seen.add(key)
-        if row['kind'] not in ('Text', 'Choice', 'YesNo') or not isinstance(row['required'], bool):
+        kinds = ('Text', 'Choice', 'YesNo', 'MultiChoice', 'Scale') if schema == SCHEMA_V2 else ('Text', 'Choice', 'YesNo')
+        if row['kind'] not in kinds or not isinstance(row['required'], bool):
             raise ValueError('随访问题类型及必填标记无效。')
         choices = row['choices']
-        if not isinstance(choices, list) or (row['kind'] != 'Choice' and choices):
-            raise ValueError('只有单选问题可以配置选项。')
-        if row['kind'] == 'Choice':
+        if not isinstance(choices, list) or (row['kind'] not in ('Choice', 'MultiChoice') and choices):
+            raise ValueError('只有单选或多选问题可以配置选项。')
+        if row['kind'] in ('Choice', 'MultiChoice'):
             if not 2 <= len(choices) <= 20:
-                raise ValueError('单选问题须配置 2 至 20 个选项。')
+                raise ValueError('单选或多选问题须配置 2 至 20 个选项。')
             choices = [text(v, '随访选项', 100) for v in choices]
             if len(set(choices)) != len(choices):
                 raise ValueError('随访选项不能重复。')
-        result.append(dict(key=key, label=text(row['label'], '随访问题'), kind=row['kind'], required=row['required'], choices=choices))
+        item = dict(key=key, label=text(row['label'], '随访问题'), kind=row['kind'], required=row['required'], choices=choices)
+        if row['kind'] == 'Scale':item['scale'] = scale_definition(row['scale'])
+        if 'source' in row:
+            item['source'] = question_source(row['source'])
+            if key != bank_question_key(item['source']['question']):
+                raise ValueError('题库问题标识与原版本不一致。')
+        result.append(item)
     return result
 
 
 def normalize(value):
     value = parsed(value)
     exact(value, ('schema', 'mode', 'interval_days', 'repeat_count', 'nodes', 'questions'), '随访规则')
-    if value['schema'] != SCHEMA or value['mode'] not in ('Fixed', 'Nodes', 'Combined'):
+    if value['schema'] not in (SCHEMA, SCHEMA_V2) or value['mode'] not in ('Fixed', 'Nodes', 'Combined'):
         raise ValueError('随访规则版本或模式无效。')
-    result = dict(schema=SCHEMA, mode=value['mode'], interval_days=None, repeat_count=None, nodes=[], questions=questions(value['questions']))
+    result = dict(schema=value['schema'], mode=value['mode'], interval_days=None, repeat_count=None, nodes=[], questions=questions(value['questions'], value['schema']))
     if value['mode'] in ('Fixed', 'Combined'):
         result['interval_days'] = number(value['interval_days'], '固定间隔天数', 1, 3660)
         result['repeat_count'] = number(value['repeat_count'], '固定节点次数', 1, MAX_NODES)
@@ -184,6 +252,16 @@ def answers(value, schema, complete=False):
                 raise ValueError('是/否问题须明确选择，不能把空值当作否。')
             elif row['kind'] == 'Choice' and current not in row['choices']:
                 raise ValueError('随访回答不是当前版本的有效选项。')
+            elif row['kind'] == 'MultiChoice':
+                if not isinstance(current, list) or any(not isinstance(v, str) for v in current) or len(set(current)) != len(current) or set(current)-set(row['choices']):
+                    raise ValueError('多选回答须从当前版本选择，不能重复或包含未知选项。')
+                current = [v for v in row['choices'] if v in current] or None
+            elif row['kind'] == 'Scale':
+                rule = row['scale'];score = decimal_value(current, '评分')
+                low, high, step = (Decimal(str(rule[k])) for k in ('minimum', 'maximum', 'step'))
+                if not low <= score <= high or (score-low) % step:
+                    raise ValueError('评分须在当前量表上下限及步长范围内。')
+                current = json_number(score)
         if complete and row['required'] and (current is None or current == ''):
             raise ValueError('请填写所有必答随访问题。')
         result[row['key']] = current

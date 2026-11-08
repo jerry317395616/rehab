@@ -1,0 +1,24 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Followup Disease",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "field_order": [
+  "diagnosis"
+ ],
+ "fields": [
+  {
+   "fieldname": "diagnosis",
+   "label": "病种",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Diagnosis",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "istable": 1
+}

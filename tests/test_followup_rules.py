@@ -1,7 +1,7 @@
 import copy
 from datetime import date, datetime
 import unittest
-from rehab.followup_rules import (normalize, expand, revision_nodes, record, canonical, day, timestamp, followup_operation, operation)
+from rehab.followup_rules import (normalize, expand, revision_nodes, record, canonical, day, timestamp, followup_operation, operation, bank_question_key)
 
 
 def rules(mode='Combined'):
@@ -99,6 +99,54 @@ class FollowupRulesTests(unittest.TestCase):
     def test_canonical_round_trip_preserves_schedule_and_answers(self):
         value = normalize(rules()); self.assertEqual(normalize(canonical(value)), value)
         with self.assertRaises(ValueError): record(values(answers={'q01': 'false', 'q03': '第二项'}), value['questions'], complete=True)
+
+    def structured(self):
+        value = rules('Fixed');value['schema'] = 'rehab-followup-v2'
+        value['questions'] = [
+            dict(key='qmultiple', label='实际选项', kind='MultiChoice', required=True, choices=['甲', '乙', '丙']),
+            dict(key='qscore', label='实际自评', kind='Scale', required=True, choices=[],
+                 scale=dict(minimum=0, maximum=10, step=0.5, unit='分', lower_label='最低', upper_label='最高')),
+        ]
+        return value
+
+    def test_new_types_do_not_change_original_v1_bytes_or_digest_inputs(self):
+        original = rules('Fixed')
+        self.assertEqual(canonical(normalize(original)), canonical(original))
+        value = self.structured();value['schema'] = 'rehab-followup-v1'
+        with self.assertRaises(ValueError):normalize(value)
+
+    def test_multiple_answers_are_checked_deduplicated_by_rejection_and_stably_ordered(self):
+        schema = normalize(self.structured())['questions']
+        result = record(values(answers={'qmultiple':['丙','甲'],'qscore':0}), schema, complete=True)
+        self.assertEqual(result['answers'], {'qmultiple':['甲','丙'],'qscore':0})
+        for answer in (['甲','甲'], ['未知'], '甲', [True], []):
+            with self.subTest(answer=answer),self.assertRaises(ValueError):
+                record(values(answers={'qmultiple':answer,'qscore':1}), schema, complete=True)
+
+    def test_score_zero_is_answer_and_bad_range_step_bool_nonfinite_are_rejected(self):
+        schema = normalize(self.structured())['questions']
+        self.assertEqual(record(values(answers={'qmultiple':['乙'],'qscore':0}), schema, complete=True)['answers']['qscore'], 0)
+        for score in (None, -1, 11, 0.3, True, float('nan'), float('inf'), '0'):
+            with self.subTest(score=score),self.assertRaises(ValueError):
+                record(values(answers={'qmultiple':['乙'],'qscore':score}), schema, complete=True)
+
+    def test_unanswered_multi_and_score_stay_unanswered_and_cannot_be_fabricated_after_no_answer(self):
+        schema = normalize(self.structured())['questions']
+        value = values(outcome='NoAnswer', identity_confirmed=False, respondent='NotReached', needs_action='NotAssessed', answers={'qmultiple':[]})
+        result = record(value, schema, complete=True)
+        self.assertIsNone(result['answers']['qmultiple']);self.assertIsNone(result['answers']['qscore'])
+        with self.assertRaises(ValueError):record(value | {'answers':{'qscore':0}}, schema, complete=True)
+
+    def test_score_definition_and_source_provenance_cannot_be_malformed(self):
+        for change in ({'minimum':10}, {'step':0}, {'step':0.3}, {'minimum':False}):
+            value = self.structured();value['questions'][1]['scale'].update(change)
+            with self.subTest(change=change),self.assertRaises(ValueError):normalize(value)
+        value = self.structured();question = value['questions'][0]
+        question['key'] = bank_question_key('source-question-version')
+        question['source'] = dict(question='source-question-version', digest='a'*64, direct=False, questionnaires=[dict(name='original-questionnaire',digest='b'*64)])
+        self.assertEqual(normalize(canonical(normalize(value))), normalize(value))
+        question['key'] = 'qforged'
+        with self.assertRaises(ValueError):normalize(value)
 
 
 if __name__ == '__main__':

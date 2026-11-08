@@ -1,0 +1,183 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Followup Bank Event",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "field_order": [
+  "title",
+  "company",
+  "department",
+  "diagnoses",
+  "created_by",
+  "status",
+  "target_doctype",
+  "target_name",
+  "action",
+  "actor",
+  "reason",
+  "event_time",
+  "before_json",
+  "after_json",
+  "event_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "原对象名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "维护科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "diagnoses",
+   "label": "关联病种",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "options": "Rehab Followup Disease"
+  },
+  {
+   "fieldname": "created_by",
+   "label": "原维护人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "原对象状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nPublished\nRetired",
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_doctype",
+   "label": "原对象类型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Rehab Followup Question\nRehab Followup Questionnaire",
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_name",
+   "label": "原版本号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "操作",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Created\nUpdated\nPublished\nRetired\nDeleted",
+   "reqd": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "reason",
+   "label": "操作依据",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "event_time",
+   "label": "操作时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "before_json",
+   "label": "原内容",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "after_json",
+   "label": "操作后内容",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "event_digest",
+   "label": "事件摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "autoname": "hash",
+ "track_changes": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

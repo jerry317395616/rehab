@@ -182,6 +182,8 @@ def configure(doc, title, starts_on, assigned_to, assigned_role, rules, referenc
         if not previous or previous.get('name') != template:
             frappe.throw('已停用模板仅供原计划追溯，不能用于新计划或改绑。')
     value = policy(rules, starts_on, reference, template)
+    from rehab.followup_bank_api import validate_sources
+    validate_sources(value['rules'],doc.company,json.loads(doc.policy_json)['rules'] if doc.get('policy_json') else None)
     if rule(day, starts_on) < getdate(source['discharged_at']):
         frappe.throw('随访起始日不能早于实际出院日期。')
     if template and frappe.db.get_value(TEMPLATE, template, 'company') != doc.company:
@@ -306,6 +308,8 @@ def activate_plan(name, expected_modified, confirmation, contact_confirmed=0):
     if not manages(doc) or doc.status != 'Draft':
         deny()
     clinical()
+    from rehab.followup_bank_api import validate_sources
+    validate_sources(check_policy(doc)['rules'],doc.company)
     if str(contact_confirmed) not in ('1', 'true', 'True') or not doc.contact_basis:
         frappe.throw('请核实允许联系并填写联系依据及授权记录；系统不自动推定患者同意。')
     eligible(doc.assigned_to, doc.assigned_role, check_source(doc))
@@ -568,6 +572,8 @@ def create_template(company, title, followup_type, rules, reference, request_id,
         if previous[0].request_payload_digest != payload_digest:
             frappe.throw('相同模板请求不能用于不同内容。')
         return dict(**public_template(read(TEMPLATE, previous[0].name)), reused=True)
+    from rehab.followup_bank_api import validate_sources
+    validate_sources(value,company)
     family, version_number = uuid.uuid4().hex, 1
     if copy_from:
         source = read(TEMPLATE, copy_from, lock=True)
@@ -590,6 +596,8 @@ def update_template(name, expected_modified, title, followup_type, rules, refere
         deny()
     check_version(doc, expected_modified)
     value = rule(normalize, rules)
+    from rehab.followup_bank_api import validate_sources
+    validate_sources(value,doc.company,rule(normalize,doc.rules_json))
     doc.update(dict(title=rule(text, title, '模板名称', 140), followup_type=rule(text, followup_type, '随访类型', 100), rules_json=canonical(value), rules_digest=digest(value), reference=rule(text, reference, '模板依据', 4000)))
     save(doc, 'template_save')
     return public_template(doc)
@@ -610,6 +618,8 @@ def change_template(name, expected_modified, action, reason):
         clinical()
         if doc.status != 'Draft':
             frappe.throw('只能审核发布草稿模板。')
+        from rehab.followup_bank_api import validate_sources
+        validate_sources(rule(normalize,doc.rules_json),doc.company)
         prior = frappe.db.sql(f"select name from `tab{TEMPLATE}` where company=%s and family=%s and status='Published' for update", (doc.company, doc.family), as_dict=True)
         for row in prior:
             old = frappe.get_doc(TEMPLATE, row.name)

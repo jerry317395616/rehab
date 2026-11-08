@@ -5,6 +5,7 @@ import re
 
 import frappe
 from rehab import followup_api as F
+from rehab import followup_bank_api as B
 from rehab.assessment_rules import digest
 from rehab.followup_rules import canonical, followup_operation, parsed
 from rehab.protocol_api import actor_lock
@@ -19,9 +20,17 @@ ACTIONS={
     'create_template':('template',F.TEMPLATE),'update_template':('template',F.TEMPLATE),
     'change_template':('template',F.TEMPLATE),
 }
-READERS={F.PLAN:F.get_plan,F.TASK:F.get_task,F.RECORD:F.get_record,F.TEMPLATE:F.get_template}
+BANK_ACTIONS={
+    'create_question':('question',B.QUESTION),'update_question':('question',B.QUESTION),
+    'change_question':('question',B.QUESTION),'delete_question':('event',B.EVENT),
+    'create_questionnaire':('questionnaire',B.QUESTIONNAIRE),'update_questionnaire':('questionnaire',B.QUESTIONNAIRE),
+    'change_questionnaire':('questionnaire',B.QUESTIONNAIRE),'delete_questionnaire':('event',B.EVENT),
+}
+ACTIONS.update(BANK_ACTIONS)
+READERS={F.PLAN:F.get_plan,F.TASK:F.get_task,F.RECORD:F.get_record,F.TEMPLATE:F.get_template,
+         B.QUESTION:B.get_question,B.QUESTIONNAIRE:B.get_questionnaire,B.EVENT:B.get_event}
 PEOPLE={'assigned_to','created_by','recorded_by','reviewed_by','retired_by',
-        'activated_by','closed_by','discarded_by','actor','changed_by'}
+        'activated_by','closed_by','discarded_by','actor','changed_by','published_by'}
 
 
 def decorate(value):
@@ -45,7 +54,7 @@ def decorate(value):
 def target(doctype,name):
     if doctype not in READERS:F.deny()
     value=READERS[doctype](name)
-    if doctype!=F.TEMPLATE:
+    if doctype in (F.PLAN,F.TASK,F.RECORD):
         row=value[{F.PLAN:'plan',F.TASK:'task',F.RECORD:'record'}[doctype]]
         patient=frappe.get_doc('Patient',row['patient']);patient.check_permission('read');patient.apply_fieldlevel_read_permissions()
         value['current_patient_name']=patient.get('patient_name') or patient.name
@@ -82,7 +91,7 @@ def command(action,request_id,data):
     if previous:
         if previous[0].request_digest!=fingerprint:frappe.throw('同一请求号不能用于不同的随访内容。')
         return result(frappe.get_doc(COMMAND,identity))
-    function=getattr(F,action);arguments=dict(data)
+    function=getattr(B if action in BANK_ACTIONS else F,action);arguments=dict(data)
     signature=inspect.signature(function)
     if 'request_id' in signature.parameters:arguments['request_id']=request_id
     try:signature.bind(**arguments)
@@ -117,6 +126,21 @@ def detail(doctype,name):
 @frappe.whitelist()
 def history(name,kind='events',page=1):
     return decorate(F.get_history(name,kind,page))
+
+
+@frappe.whitelist()
+def bank_queue(view='questions',values=None,page=1):
+    return decorate(B.queue(view,values,page))
+
+
+@frappe.whitelist()
+def bank_options(company=None,department=None,entity=None,search='',diagnosis=None):
+    return decorate(B.options(company,department,entity,search,diagnosis))
+
+
+@frappe.whitelist()
+def bank_history(doctype,name,page=1):
+    return decorate(B.history(doctype,name,page))
 
 
 @frappe.whitelist()

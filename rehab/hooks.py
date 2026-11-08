@@ -396,6 +396,16 @@ permission_query_conditions['Rehab Demo HIS Entry']='rehab.adapter_proof_models.
 has_permission['Rehab Demo HIS Entry']='rehab.adapter_proof_models.no_permission'
 permission_query_conditions['Rehab Followup Command']='rehab.adapter_proof_models.no_query'
 has_permission['Rehab Followup Command']='rehab.adapter_proof_models.no_permission'
+permission_query_conditions.update({
+    'Rehab Followup Question':'rehab.followup_bank_permissions.question_query',
+    'Rehab Followup Questionnaire':'rehab.followup_bank_permissions.questionnaire_query',
+    'Rehab Followup Bank Event':'rehab.followup_bank_permissions.event_query',
+    **{name:'rehab.adapter_proof_models.no_query' for name in ('Rehab Followup Disease','Rehab Followup Questionnaire Item')},
+})
+has_permission.update({
+    **{name:'rehab.followup_bank_permissions.permission' for name in ('Rehab Followup Question','Rehab Followup Questionnaire','Rehab Followup Bank Event')},
+    **{name:'rehab.adapter_proof_models.no_permission' for name in ('Rehab Followup Disease','Rehab Followup Questionnaire Item')},
+})
 
 for _operations_type in ('Rehab Operations Workspace', 'Rehab Operations Workspace Event', 'Rehab Operations Workspace Request'):
     permission_query_conditions[_operations_type] = 'rehab.operations_v13_store.no_query'

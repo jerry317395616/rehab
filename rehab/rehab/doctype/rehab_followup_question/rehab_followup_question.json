@@ -1,0 +1,222 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Followup Question",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "allow_rename": 0,
+ "field_order": [
+  "title",
+  "company",
+  "department",
+  "diagnoses",
+  "created_by",
+  "family",
+  "version",
+  "version_key",
+  "status",
+  "reference",
+  "content_digest",
+  "published_by",
+  "published_at",
+  "review_note",
+  "retired_by",
+  "retired_at",
+  "retirement_reason",
+  "copied_from",
+  "kind",
+  "definition_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "label": "名称",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Company",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "维护科室",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Medical Department",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "diagnoses",
+   "label": "关联病种",
+   "fieldtype": "Table",
+   "read_only": 1,
+   "options": "Rehab Followup Disease"
+  },
+  {
+   "fieldname": "created_by",
+   "label": "维护人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "family",
+   "label": "系列标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Draft\nPublished\nRetired",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "reference",
+   "label": "内容依据",
+   "fieldtype": "Small Text",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "published_by",
+   "label": "发布人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "published_at",
+   "label": "发布时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "label": "发布依据",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retired_by",
+   "label": "停用人",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "retired_at",
+   "label": "停用时间",
+   "fieldtype": "Datetime",
+   "read_only": 1
+  },
+  {
+   "fieldname": "retirement_reason",
+   "label": "停用原因",
+   "fieldtype": "Small Text",
+   "read_only": 1
+  },
+  {
+   "fieldname": "copied_from",
+   "label": "复制来源",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "options": "Rehab Followup Question"
+  },
+  {
+   "fieldname": "kind",
+   "label": "题型",
+   "fieldtype": "Select",
+   "read_only": 1,
+   "options": "Text\nChoice\nYesNo\nMultiChoice\nScale",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "definition_json",
+   "label": "结构化题目",
+   "fieldtype": "Code",
+   "read_only": 1,
+   "options": "JSON",
+   "reqd": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Nurse",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1
+  }
+ ],
+ "autoname": "hash",
+ "track_changes": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

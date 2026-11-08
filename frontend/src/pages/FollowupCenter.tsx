@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { navigation, navigationHref } from '../components/navigation';
 import { useFollowupCommands } from '../followup/commands';
 import { FollowupRules, rulesForAPI, rulesForForm } from '../followup/Rules';
+import { answerText, QuestionAnswer, questionKinds } from '../followup/QuestionFields';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 
@@ -227,6 +228,10 @@ function Workspace() {
       message.info('请先完成当前办理');
       return;
     }
+    if (['Rehab Followup Question', 'Rehab Followup Questionnaire', 'Rehab Followup Bank Event'].includes(doctype)) {
+      window.location.assign('/rehab/06/05?' + new URLSearchParams({ doctype, record: name }));
+      return;
+    }
     readingRef.current = true;
     setReading(true);
     try {
@@ -308,7 +313,7 @@ function Workspace() {
         const rules = kind === 'plan' ? original?.policy?.rules : original?.rules;
         const initialValues = {
           ...row,
-          company: row?.company || scope || undefined,
+          company: row?.company || admission?.company || scope || undefined,
           title: row?.title,
           reference: original?.policy?.reference || row?.reference,
           assignment: row?.assigned_to ? `${row.assigned_to}\t${row.assigned_role}` : undefined,
@@ -1138,12 +1143,7 @@ function Workspace() {
                     columns={current.snapshot.questions.map((q: Row) => ({
                       title: q.label,
                       dataIndex: q.key,
-                      render: () =>
-                        current.values.answers[q.key] === true
-                          ? '是'
-                          : current.values.answers[q.key] === false
-                            ? '否'
-                            : (current.values.answers[q.key] ?? '未答'),
+                      render: () => answerText(q, current.values.answers[q.key]),
                     }))}
                   />
                 </>
@@ -1294,25 +1294,7 @@ function Workspace() {
                 {({ values }) =>
                   values?.outcome === 'Completed' ? (
                     <>
-                      {editor.task.snapshot.questions.map((q: Row) =>
-                        q.kind === 'Text' ? (
-                          <ProFormTextArea key={q.key} name={['values', 'answers', q.key]} label={q.label} />
-                        ) : (
-                          <ProFormSelect
-                            key={q.key}
-                            name={['values', 'answers', q.key]}
-                            label={q.label}
-                            options={
-                              q.kind === 'YesNo'
-                                ? [
-                                    { label: '是', value: 'Yes' },
-                                    { label: '否', value: 'No' },
-                                  ]
-                                : q.choices.map((s: string) => ({ label: s, value: s }))
-                            }
-                          />
-                        ),
-                      )}
+                      {editor.task.snapshot.questions.map((q: Row) => <QuestionAnswer key={q.key} question={q} />)}
                     </>
                   ) : (
                     <Alert
@@ -1439,7 +1421,7 @@ function Workspace() {
                 rules={required}
                 disabled={editor?.kind === 'plan' && Boolean(editor.original)}
               />
-              <FollowupRules />
+              <FollowupRules onRulesChange={() => setDirty(true)} />
               <ProFormTextArea name="reference" label="规则及问题内容依据" rules={required} />
               {editor?.kind === 'plan' && editor.original?.plan.status === 'Active' && (
                 <ProFormTextArea name="reason" label="本次修订原因" rules={required} />
@@ -1669,10 +1651,11 @@ function RuleDetails({ value, reference }: { value: Row; reference: string }) {
           {
             title: '题型',
             dataIndex: 'kind',
-            render: (_, r) => (({ Text: '填空', Choice: '单选', YesNo: '是 / 否' }) as Row)[r.kind],
+            render: (_, r) => (questionKinds as Row)[r.kind],
           },
           { title: '必答', dataIndex: 'required', render: (_, r) => (r.required ? '是' : '否') },
           { title: '单选选项', dataIndex: 'choices', render: (_, r) => r.choices.join(' / ') },
+          { title: '评分范围', dataIndex: 'scale', render: (_, r) => r.scale ? `${r.scale.minimum} 至 ${r.scale.maximum} ${r.scale.unit} · 步长 ${r.scale.step}` : '—' },
         ]}
         pagination={false}
       />
