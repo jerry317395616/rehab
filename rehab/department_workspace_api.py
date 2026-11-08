@@ -8,6 +8,11 @@ from rehab import operations_v13_metrics as M
 PERIODS={'day':1,'week':7,'month':30}
 
 
+def workload_digest(value,company,department,cutoff):
+    return S.key(company,department,cutoff,value['start'],value['end'],[(r['name'],r['end'],r['modified'],r['allocations']) for r in value['runs']],
+        value['assessment_facts'],value['nursing_facts'],[(r['name'],r['performance'],r['assessments'],r['nursing']) for r in value['summaries']])
+
+
 @frappe.whitelist(methods=['GET'])
 def options():return W.options('02')
 
@@ -19,13 +24,14 @@ def overview(company,department,day,period='week',cutoff=None,snapshot=None):
     sources={};value=D.overview(company,department,day,cutoff,queue_projection=True,source_data=sources)
     if snapshot:S.exact_version(value['snapshot'],snapshot)
     start=str(getdate(day)-timedelta(days=PERIODS[period]-1))
-    value.update(period=period,period_start=start,period_end=day,ranking=[],workload_rule='V13-绩效归属-1')
+    value.update(period=period,period_start=start,period_end=day,ranking=[],ranking_snapshot='',workload_rule='V13-绩效归属-1')
     if value['can_detail']:
         try:
             runs=sources['runs']
             if runs is None:raise frappe.ValidationError('实际治疗执行来源不可用。')
             if PERIODS[period]>7:runs=[*M.actual(company,department,start,str(getdate(day)-timedelta(days=7))),*runs]
             result=M.workload(company,department,dict(start=start,end=day,cutoff=value['cutoff']),_runs=runs)
+            value['ranking_snapshot']=workload_digest(result,company,department,value['cutoff'])
             for row in result['summaries']:
                 roles=S.roles(row['name']) if row['name']!='Administrator' else set()
                 row['roles']=[W.ROLE_NAMES[r] for r in ('Rehab Physician','Rehab Therapist','Rehab Nurse') if r in roles]
@@ -38,7 +44,7 @@ def overview(company,department,day,period='week',cutoff=None,snapshot=None):
 
 
 @frappe.whitelist(methods=['GET'])
-def facts(company,department,day,period='week',cutoff=None,actor='',metric='assessments'):
+def facts(company,department,day,period='week',cutoff=None,actor='',metric='assessments',ranking_snapshot=None):
     S.require('02')
     if 'Rehab Workbench Summary' in S.roles() and not S.roles() & (S.DEPARTMENT-{'Rehab Workbench Summary'}):S.deny()
     if not S.scope(company,department):S.deny()
@@ -46,6 +52,7 @@ def facts(company,department,day,period='week',cutoff=None,actor='',metric='asse
     _,_,at=D.window(day,cutoff);actor=S.text(actor,'人员',140,False)
     start=str(getdate(day)-timedelta(days=PERIODS[period]-1))
     value=M.workload(company,department,dict(start=start,end=day,cutoff=str(at)))
+    S.exact_version(workload_digest(value,company,department,str(at)),ranking_snapshot)
     rows=[]
     if metric=='performance':
         for run in value['runs']:

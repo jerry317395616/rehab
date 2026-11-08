@@ -122,7 +122,8 @@ class Seed:
             for label,role,owner_kind in [('physician-completed','Rehab Physician','physician'),('therapist-completed','Rehab Therapist','therapist'),('in-progress','Rehab Physician','physician'),('assigned','Rehab Physician','physician')]:
                 key='template-'+label+'-'+str(i)
                 if not self.name(key):
-                    title=f'【演示】科室{label}软件条目 {i+1:03}（{DAY}）'
+                    caption={'physician-completed':'医师已完成','therapist-completed':'治疗师已完成','in-progress':'待评分','assigned':'待办理'}[label]
+                    title=f'【演示】科室{caption}软件条目 {i+1:03}（{DAY}）'
                     p=frappe.get_doc(dict(doctype='Patient Assessment Parameter',assessment_parameter=title)).insert()
                     doc=frappe.get_doc(dict(doctype='Patient Assessment Template',assessment_name=title,assessment_description=NOTE+' 自定义0至1测试，不是标准临床量表。',
                         scale_min=0,scale_max=1,parameters=[dict(assessment_parameter=p.name)])).insert();self.remember(key,doc.name)

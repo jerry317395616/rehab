@@ -217,6 +217,7 @@ export function NativeDepartment() {
         cutoff: data.cutoff,
         actor: row?.name || '',
         metric: filter.metric || 'assessments',
+        ranking_snapshot: data.ranking_snapshot,
       });
       setFacts({ ...value, staff: row?.staff || '全部人员' });
     } catch (e) {
