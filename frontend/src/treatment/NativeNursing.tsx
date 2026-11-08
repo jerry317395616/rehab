@@ -1019,24 +1019,26 @@ export function NativeNursing() {
                 rowKey="name"
                 search={false}
                 options={false}
+                scroll={{ x: 1150 }}
                 dataSource={schedule.outputs || []}
                 columns={[
-                  ...fields([
-                    ['name', '输出号'],
-                    ['created_at', '生成时间'],
-                    ['copies', '份数'],
-                  ]),
-                  { title: '用途', dataIndex: 'purpose', ellipsis: true },
-                  { title: '重打原因', dataIndex: 'reason', ellipsis: true },
+                  { title: '输出号', dataIndex: 'name', width: 140 },
+                  { title: '生成时间', dataIndex: 'created_at', valueType: 'dateTime', width: 170 },
+                  { title: '份数', dataIndex: 'copies', width: 60 },
+                  { title: '用途', dataIndex: 'purpose', ellipsis: true, width: 140 },
+                  { title: '重打原因', dataIndex: 'reason', ellipsis: true, width: 140 },
                   {
                     title: '状态',
                     dataIndex: 'status',
+                    width: 80,
                     render: (_, row) => <Tag>{row.status === 'Cancelled' ? '已作废' : '已生成'}</Tag>,
                   },
-                  { title: '作废原因', dataIndex: 'void_reason', ellipsis: true },
+                  { title: '作废原因', dataIndex: 'void_reason', ellipsis: true, width: 140 },
                   {
                     title: '操作',
                     valueType: 'option',
+                    fixed: 'right',
+                    width: 280,
                     render: (_, row) => [
                       <Button
                         key="preview"
