@@ -1155,13 +1155,20 @@ function Workspace() {
                       render: () => labels[current.values[c.dataIndex]] || current.values[c.dataIndex] || '—',
                     }))}
                   />
-                  <ProDescriptions
-                    dataSource={current.values.answers}
-                    columns={current.snapshot.questions.map((q: Row) => ({
-                      title: q.label,
-                      dataIndex: q.key,
-                      render: () => answerText(q, current.values.answers[q.key]),
-                    }))}
+                  <ProTable<Row>
+                    headerTitle="本次随访回答"
+                    rowKey="key"
+                    dataSource={current.snapshot.questions}
+                    search={false}
+                    options={false}
+                    pagination={false}
+                    tableLayout="fixed"
+                    columns={[
+                      {title:'序号',valueType:'index',width:60},
+                      {title:'随访问题',dataIndex:'label',width:350},
+                      {title:'题型',dataIndex:'kind',width:100,render:(_,q) => (questionKinds as Row)[q.kind]},
+                      {title:'回答',render:(_,q) => answerText(q,current.values.answers[q.key])},
+                    ]}
                   />
                 </>
               )}
