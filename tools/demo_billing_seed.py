@@ -364,7 +364,7 @@ class Seed:
         for i in range(self.count):
             with acting(self.state['users']['clerk']):
                 fee=S.read(self.name(f'fee-{i}'))
-                if fee.status=='Unknown':self.command('billing.query',dict(name=fee.name),f'fee-query-original-{i}');self.save();fee=S.read(fee.name)
+                if fee.status in ('Unknown','Pending Receipt'):self.command('billing.query',dict(name=fee.name),f'fee-query-original-{i}');self.save();fee=S.read(fee.name)
                 if fee.status in ('Not Posted','Failed') and not self.name(f'correction-{i}'):
                     fresh=B.check(self.name(f'task-{i}'),strict=True)
                     result=self.command('billing.correct',dict(name=fee.name,expected_modified=str(fee.modified),mapping=fresh['mapping']['mapping'],
@@ -375,6 +375,25 @@ class Seed:
                     doc=S.read(self.name(f'correction-{i}'))
                     if doc.status=='Pending Review':
                         self.command('billing.correction_review',dict(name=doc.name,expected_modified=str(doc.modified),decision='Approve',confirmed=True,reason=NOTE+' 已独立核对原未入账凭据及当前收费映射，允许一次后续沙盒补偿请求。'),f'correction-approve-{i}');self.save()
+    def recover_outbox(self):
+        """Paused QA scheduler: queue only original never-attempted requests."""
+        from rehab import billing_v11_store as S,billing_v11_provider as H
+        for i in range(self.count):
+            for label in (f'fee-{i}',f'refund-{i}'):
+                if not self.name(label):continue
+                with acting(self.state['users']['clerk']):
+                    doc=S.read(self.name(label));request=S.value(doc).get('request_name')
+                    if not request:continue
+                    req=S.read(request);body=S.value(req)
+                if req.status!='Prepared':continue
+                with acting(req.author):
+                    req=S.read(req.name,True);doc=S.read(doc.name,True)
+                    if req.status!='Prepared':continue
+                    assert req.source_name==doc.name and body['actor']==req.author
+                    assert not frappe.db.exists(S.EVENT,{'record':req.name,'action':'Dispatch Started'})
+                    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=req.name,actor=req.author,queue=H.queue_name(COMPANY),enqueue_after_commit=True,
+                        job_id='rehab-bill-'+req.name+'-demo-recovery',deduplicate=True)
+                    self.save();print(json.dumps(dict(stage='original_unattempted_outbox_requeued',kind=doc.kind,index=i)),flush=True)
     def refunds(self):
         from rehab import billing_v11_store as S
         for i in range(self.count):
@@ -445,7 +464,7 @@ class Seed:
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--site',required=True,choices=['test_rehab_adminv11_20261106','rehab.myyr.top'])
-    p.add_argument('--phase',required=True,choices=['foundations','prices','orders','start','end','fees','recover_fee','refunds','investigations','reports']);p.add_argument('--count',type=int,default=60);p.add_argument('--apply',action='store_true');args=p.parse_args()
+    p.add_argument('--phase',required=True,choices=['foundations','prices','orders','start','end','fees','recover_fee','recover_outbox','refunds','investigations','reports']);p.add_argument('--count',type=int,default=60);p.add_argument('--apply',action='store_true');args=p.parse_args()
     if not 1<=args.count<=60:raise ValueError('Count must be 1..60')
     if (args.site=='rehab.myyr.top')!=args.apply:raise RuntimeError('Formal site requires explicit --apply')
     frappe.init(args.site);frappe.connect()

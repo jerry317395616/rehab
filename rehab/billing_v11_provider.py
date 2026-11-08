@@ -24,6 +24,12 @@ def queue_name(company):
     if configuration(company) and frappe.conf.get('rehab_demo_billing_queue'):return frappe.conf.rehab_demo_billing_queue
     return frappe.conf.get('rehab_billing_queue') or 'default'
 
+def outbox_retry():
+    from rq import Retry
+    # dispatch checks Prepared before doing any I/O. An attempted/unknown or
+    # terminal request is never resent by a retried worker job.
+    return Retry(max=3,interval=[1,3,5])
+
 def lock_business(name):
     identity=frappe.db.get_value(S.RECORD,name,['kind','source_name'],as_dict=True)
     if identity and identity.kind=='Refund':S.read(identity.source_name,True,'Fee')
@@ -74,7 +80,7 @@ def resume(doc):
     # original blocker. The original actor and audit ancestry remain intact.
     req.status='Prepared';S.save(req,'Unsent Request Resumed','原阻断：'+proof['reason']+'；重新核对原封存来源后恢复同一从未发送的请求。')
     doc.status='Pending Receipt';S.save(doc,'Unsent Business Resumed','原阻断：'+proof['reason']+'；原请求标识与正文不变，等待后台再次逐项核对。')
-    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=req.name,actor=actor,queue=queue_name(doc.company),enqueue_after_commit=True,job_id='rehab-bill-'+req.name+'-resume-'+frappe.generate_hash(length=8))
+    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=req.name,actor=actor,queue=queue_name(doc.company),enqueue_after_commit=True,job_id='rehab-bill-'+req.name+'-resume-'+frappe.generate_hash(length=8),rq_retry=outbox_retry())
     return dict(name=doc.name,request_name=req.name,status='Prepared',sent=False,resumed=True,message='同一未发送请求已恢复排队；原阻断证据、正文及审批均保留。')
 
 def prepare(doc,operation,payload,request):
@@ -90,7 +96,7 @@ def prepare(doc,operation,payload,request):
     value=S.value(child);value['payload']['request']=child.name
     S.update(child,value,'Prepared','Request Prepared')
     S.update(doc,dict(S.value(doc),request_name=child.name),'Pending Receipt','Request Queued')
-    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=child.name,actor=frappe.session.user,queue=queue_name(doc.company),enqueue_after_commit=True,job_id='rehab-bill-'+child.name)
+    frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=child.name,actor=frappe.session.user,queue=queue_name(doc.company),enqueue_after_commit=True,job_id='rehab-bill-'+child.name,rq_retry=outbox_retry())
     return dict(name=doc.name,request_name=child.name,status='Prepared',sent=False,message='原请求已登记；后台发送后等待HIS最终业务回执。')
 
 def apply(req,response):
@@ -147,7 +153,7 @@ def recover_prepared():
     if frappe.conf.get('maintenance_mode') or frappe.conf.get('pause_scheduler') or not frappe.db.table_exists(S.RECORD):return
     rows=frappe.get_all(S.RECORD,filters={'kind':['in',['FeeRequest','RefundRequest']],'status':'Prepared'},fields=['name','author','company'],limit_page_length=1000,order_by='creation')
     for row in rows:
-        frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=row.name,actor=row.author,queue=queue_name(row.company),enqueue_after_commit=True,job_id='rehab-bill-'+row.name)
+        frappe.enqueue('rehab.billing_v11_provider.dispatch',request_name=row.name,actor=row.author,queue=queue_name(row.company),enqueue_after_commit=True,job_id='rehab-bill-'+row.name,rq_retry=outbox_retry())
 
 def query(doc):
     doc=lock_business(doc.name)

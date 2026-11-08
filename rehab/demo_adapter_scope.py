@@ -49,12 +49,12 @@ def actor_key(actor,create=False):
     folder=private(root());path=folder/(hashlib.sha256(actor.encode()).hexdigest()+'.ed25519')
     if not path.exists():
         if not create or actor!=frappe.session.user:frappe.throw('原演示签署身份密钥不可读取。')
-        value=Ed25519PrivateKey.generate().private_bytes_raw()
+        private_key_bytes=Ed25519PrivateKey.generate().private_bytes_raw()
         temporary=folder/(path.name+'.'+uuid4().hex+'.tmp')
         try:
             fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
             with os.fdopen(fd,'wb') as stream:
-                stream.write(value);stream.flush();os.fsync(stream.fileno())
+                stream.write(private_key_bytes);stream.flush();os.fsync(stream.fileno())
             try:os.link(temporary,path)
             except FileExistsError:pass
         finally:
