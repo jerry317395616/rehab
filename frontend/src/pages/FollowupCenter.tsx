@@ -37,8 +37,8 @@ const labels: Record<string, string> = {
   create_template: '新建模板版本', update_template: '修改模板草稿', change_template: '发布 / 停用模板',
 };
 const tag = (value: string) => <Tag color={['Completed', 'Submitted', 'Published'].includes(value) ? 'success' : ['Pending', 'Active'].includes(value) ? 'processing' : 'default'}>{labels[value] || value}</Tag>;
-const fields = (pairs: string[][]) => pairs.map(([dataIndex, title]) => ({ dataIndex, title }));
-const views = [['plans', '随访计划'], ['admissions', '出院患者'], ['tasks', '随访任务'], ['records', '随访记录'], ['templates', '规则与问题模板'], ['commands', '我的操作回执']];
+const fields = (pairs: [string, string][]) => pairs.map(([dataIndex, title]) => ({ dataIndex, title }));
+const views: [string, string][] = [['plans', '随访计划'], ['admissions', '出院患者'], ['tasks', '随访任务'], ['records', '随访记录'], ['templates', '规则与问题模板'], ['commands', '我的操作回执']];
 const valuesForAPI = (value: Row) => Object.fromEntries([
   'performed_at', 'method', 'outcome', 'respondent', 'relationship', 'identity_confirmed',
   'answers', 'summary', 'needs_action', 'action_plan', 'early_reason',
@@ -211,12 +211,12 @@ function Workspace() {
       const path = navigationHref(item.path || '/'); if (path.startsWith('/desk/')) window.location.assign(path); else history.push(path.replace(/^\/rehab/, ''));
     }}>{dom}</a>}>
     <PageContainer title="随访管理" breadcrumb={{ items: [{ title: '患者服务' }, { title: '随访管理' }] }}>
-      {!allowed || fatal ? <Result status="403" title={fatal || '当前岗位没有此菜单权限'} extra={<Button onClick={() => window.location.reload()}>重新核对权限</Button>} /> : !options ? <Skeleton active /> : <>
+      {!allowed || fatal ? <Result status="403" title={fatal || '当前岗位没有此菜单权限'} extra={<Space><Button onClick={() => window.location.reload()}>重新核对权限</Button><Button onClick={() => window.location.assign('/rehab/06/01')}>返回列表重新选择范围</Button></Space>} /> : !options ? <Skeleton active /> : <>
         {pendingFeedback}
         {tableError && <Alert type="error" showIcon title="本次查询未完成" description={tableError} />}
         <ProTable<Row> key={view} actionRef={action} rowKey={view === 'commands' ? 'request_id' : 'name'} columns={rowColumns}
           pagination={tableError ? false : { defaultPageSize: 30, showSizeChanger: false }} scroll={{ x: 'max-content' }}
-          toolbar={{ menu: { type: 'tab', activeKey: view, items: views.filter(([key]) => options.source_read_allowed || ['templates', 'commands'].includes(key)).map(([key, label]) => ({ key, label })), onChange: key => changeView(key || 'plans') } }}
+          toolbar={{ menu: { type: 'tab', activeKey: view, items: views.filter(([key]) => options.source_read_allowed || ['templates', 'commands'].includes(key)).map(([key, label]) => ({ key, label })), onChange: key => changeView(String(key || 'plans')) } }}
           toolBarRender={() => view === 'templates' && options.can_plan ? [<Button key="new" type="primary" disabled={disabled} onClick={() => edit('template')}>新建模板</Button>] : view === 'plans' && options.can_plan ? [<Button key="new" type="primary" disabled={disabled} onClick={() => changeView('admissions')}>选择出院患者建计划</Button>] : []}
           request={async params => {
             try {
@@ -242,14 +242,14 @@ function Workspace() {
             ...fields([['contact_basis', '联系依据'], ['activation_note', '启用依据'], ['close_reason', '闭环 / 终止原因'], ['reference', '来源依据'], ['review_note', '审核依据'], ['retirement_reason', '停用原因']]).filter(c => doc[c.dataIndex]),
           ]} />
           <Space wrap>
-            {detail.doctype === PLAN && ['Draft', 'Active'].includes(doc.status) && <>
+            {detail?.doctype === PLAN && ['Draft', 'Active'].includes(doc.status) && <>
               {current.capabilities.can_manage && current.source_valid && <Button disabled={disabled} onClick={() => edit('plan', current)}>{doc.status === 'Draft' ? '编辑草稿' : '修订计划'}</Button>}
               {doc.status === 'Draft' && current.capabilities.can_confirm && current.source_valid && <Button type="primary" disabled={disabled} onClick={() => op('临床确认并启用', 'activate_plan', { name: doc.name, expected_modified: doc.modified })}>临床确认并启用</Button>}
               {doc.status === 'Active' && current.capabilities.can_confirm && current.source_valid && <Button disabled={disabled} onClick={() => op('随访总结闭环', 'close_plan', { name: doc.name, expected_modified: doc.modified, action: 'close' })}>总结闭环</Button>}
               {current.capabilities.can_manage && <Button danger disabled={disabled} onClick={() => op(doc.status === 'Draft' ? '作废计划草稿' : '终止当前计划', 'close_plan', { name: doc.name, expected_modified: doc.modified, action: 'terminate' })}>{doc.status === 'Draft' ? '作废草稿' : '终止计划'}</Button>}
               {current.capabilities.can_stop_contact && <Button danger disabled={disabled} onClick={() => op('停止当前计划联系', 'close_plan', { name: doc.name, expected_modified: doc.modified, action: 'withdraw' })}>停止本计划联系</Button>}
             </>}
-            {detail.doctype === TASK && <>
+            {detail?.doctype === TASK && <>
               {current.capabilities.can_record && <Button type="primary" disabled={disabled} onClick={() => edit('record', current)}>{current.draft ? '继续填写草稿' : '填写随访记录'}</Button>}
               {doc.status === 'Pending' && current.source_valid && (current.capabilities.can_manage || doc.assigned_to === options?.actor) && <>
                 <Button disabled={disabled} onClick={() => op('随访延期', 'change_task', { name: doc.name, expected_modified: doc.modified, action: 'reschedule' }, current)}>延期</Button>
@@ -258,29 +258,29 @@ function Workspace() {
               </>}
               {doc.status === 'Not Completed' && current.capabilities.can_manage && current.source_valid && <Button disabled={disabled} onClick={() => op('重新安排补访', 'change_task', { name: doc.name, expected_modified: doc.modified, action: 'reopen' }, current)}>安排补访</Button>}
             </>}
-            {detail.doctype === RECORD && doc.status === 'Draft' && doc.recorded_by === options?.actor && <>
+            {detail?.doctype === RECORD && doc.status === 'Draft' && doc.recorded_by === options?.actor && <>
               <Button disabled={disabled} onClick={() => edit('record', current)}>编辑草稿</Button>
               <Button danger disabled={disabled} onClick={() => op('弃用未归档草稿', 'discard_record', { name: doc.name, expected_modified: doc.modified })}>弃用草稿</Button>
             </>}
-            {detail.doctype === TEMPLATE && <>
+            {detail?.doctype === TEMPLATE && <>
               {current.can_edit && <Button disabled={disabled} onClick={() => edit('template', current)}>编辑模板草稿</Button>}
               {options?.can_plan && <Button disabled={disabled} onClick={() => edit('template', current, undefined, true)}>复制新版本</Button>}
               {current.can_publish && <Button type="primary" disabled={disabled} onClick={() => op('审核发布模板', 'change_template', { name: doc.name, expected_modified: doc.modified, action: 'publish' })}>审核发布</Button>}
               {current.can_change && <Button danger disabled={disabled} onClick={() => op('停用模板', 'change_template', { name: doc.name, expected_modified: doc.modified, action: 'retire' })}>停用模板</Button>}
             </>}
           </Space>
-          {detail.doctype === PLAN && <Tabs items={[
+          {detail?.doctype === PLAN && <Tabs items={[
             { key: 'tasks', label: '现行节点', children: <ProTable<Row> rowKey="name" search={false} options={false} dataSource={current.tasks.map((r: Row) => ({ ...r, people: current.people }))} columns={historyColumns('tasks')} pagination={{ defaultPageSize: 20 }} /> },
             { key: 'rules', label: '本版规则与问题', children: <RuleDetails value={current.policy.rules} reference={current.policy.reference} /> },
-            ...[['events', '办理历史'], ['records', '全部记录'], ['revisions', '历次规则'], ['tasks', '全部节点']].map(([kind, label]) => ({ key: 'history-' + kind, label, children: <ProTable<Row> rowKey="name" search={false} options={false} columns={historyColumns(kind)} pagination={{ defaultPageSize: 30, showSizeChanger: false }} request={async p => { const r = await call('history', { name: doc.name, kind, page: p.current || 1 }); return { data: r.rows.map((row: Row) => ({ ...row, people: r.people })), total: r.total, success: true }; }} /> })),
+            ...([['events', '办理历史'], ['records', '全部记录'], ['revisions', '历次规则'], ['tasks', '全部节点']] as [string, string][]).map(([kind, label]) => ({ key: 'history-' + kind, label, children: <ProTable<Row> rowKey="name" search={false} options={false} columns={historyColumns(kind)} pagination={{ defaultPageSize: 30, showSizeChanger: false }} request={async p => { const r = await call('history', { name: doc.name, kind, page: p.current || 1 }); return { data: r.rows.map((row: Row) => ({ ...row, people: r.people })), total: r.total, success: true }; }} /> })),
           ]} />}
-          {detail.doctype === TEMPLATE && <RuleDetails value={current.rules} reference={doc.reference} />}
-          {detail.doctype === TASK && <>
+          {detail?.doctype === TEMPLATE && <RuleDetails value={current.rules} reference={doc.reference} />}
+          {detail?.doctype === TASK && <>
             <ProDescriptions dataSource={current.contact} columns={fields([['mobile', '当前获准读取的手机'], ['phone', '电话'], ['email', '邮箱']])} />
             <ProTable<Row> headerTitle="本节点联系记录" search={false} options={false} rowKey="name" dataSource={current.history.map((r: Row) => ({ ...r, people: current.people }))} columns={historyColumns('records')} pagination={false} />
             {current.history_has_more && <Alert type="info" title="更多记录请到随访记录清单，使用本任务号检索。" />}
           </>}
-          {detail.doctype === RECORD && <>
+          {detail?.doctype === RECORD && <>
             <Alert type="info" title="人工登记的联系记录，未连接医院 CA 验签" />
             <ProDescriptions dataSource={current.values} columns={fields([['performed_at', '实际联系时间'], ['method', '方式'], ['outcome', '联系结果'], ['respondent', '联系对象'], ['relationship', '与患者关系'], ['summary', '结论 / 未完成原因'], ['needs_action', '后续处置'], ['action_plan', '处置安排'], ['early_reason', '提前联系原因']]).map(c => ({ ...c, render: () => labels[current.values[c.dataIndex]] || current.values[c.dataIndex] || '—' }))} />
             <ProDescriptions dataSource={current.values.answers} columns={current.snapshot.questions.map((q: Row) => ({ title: q.label, dataIndex: q.key, render: () => current.values.answers[q.key] === true ? '是' : current.values.answers[q.key] === false ? '否' : current.values.answers[q.key] ?? '未答' }))} />

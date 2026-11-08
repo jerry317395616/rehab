@@ -11,7 +11,7 @@ export function useFollowupCommands() {
   const [pending, setPending] = useState<Pending>();
   const [retryAllowed, setRetryAllowed] = useState(false);
   const locked = useRef(false);
-  const uncertain = useRef<Pending>();
+  const uncertain = useRef<Pending | undefined>(undefined);
   useEffect(() => {
     const leave = (event: BeforeUnloadEvent) => {
       if (locked.current || uncertain.current) { event.preventDefault(); event.returnValue = ''; }
