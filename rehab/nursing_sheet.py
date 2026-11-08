@@ -28,7 +28,7 @@ def decode(code):
         if any(not isinstance(value[k],str) or len(value[k])>500 for k in FIELDS-{'v'}):raise ValueError()
         if not re.fullmatch('[A-Za-z0-9_-]{1,140}',value['output']) or value['output']=='PREVIEW':raise ValueError()
         return value
-    except (ValueError,TypeError,UnicodeError,KeyError,binascii.Error):raise ValueError('治疗单二维码格式无效，预览编码不能用于办理。') from None
+    except (ValueError,TypeError,UnicodeError,KeyError,binascii.Error,RecursionError):raise ValueError('治疗单二维码格式无效，预览编码不能用于办理。') from None
 
 
 def scope(name,printing=False):
@@ -75,6 +75,7 @@ def snapshot(task,order,printing=False):
 
 
 def basis(data):
+    if not isinstance(data,dict):frappe.throw('治疗单输出数据格式无效。')
     task,order,encounter=scope(data.get('treatment_task'),True)
     if not S.can_write():S.deny('当前只读岗位不能申请治疗单输出。')
     copies=data.get('copies',1)
@@ -91,7 +92,7 @@ def basis(data):
 def preview(data):
     task,order,encounter,value=basis(data)
     return dict(token=digest(value),sheet=value['sheet'],copies=value['copies'],preview_code=encode('PREVIEW',value['sheet']),
-        task=task.name,encounter=encounter,order=order.name,order_status=order.status,
+        task=task.name,task_status=task.status,encounter=encounter,order=order.name,order_status=order.status,
         message='预览编码不用于执行；确认生成后提供绑定原输出的正式编码。扫码只识别来源，实际执行及计费继续走原流程。')
 
 
@@ -122,9 +123,11 @@ def command(data):
     import pyqrcode
     stream=io.BytesIO();pyqrcode.create(code,error='M',mode='binary',encoding='utf-8').svg(stream,scale=4,quiet_zone=4,xmldecl=False)
     svg=stream.getvalue().decode();sheet=value['sheet'];demo=sheet['patient_name'].startswith('【演示】')
-    pairs=[('患者姓名',sheet['patient_name']),('患者号',sheet['patient']),('住院号',sheet['inpatient_record'] or '门诊，不适用'),('床号',sheet['bed_name'] or '门诊，不适用'),('治疗项目',sheet['therapy_type']),('医嘱频次',sheet['frequency']),('治疗开始',sheet['starts_at']),('治疗结束',sheet['ends_at']),('治疗任务',task.name),('科室',sheet['department']),('原医嘱',order.name),('输出号',doc.name)]
+    order_states={'Draft':'草稿','Pending Review':'待临床审核','Awaiting Signature':'待签章','Authorized':'已授权','Held':'已暂停','Stopped':'已停止','Completed':'已完成','Cancelled':'已取消'}
+    task_states={'Scheduled':'待治疗','Accepted':'已接单','Completed':'治疗已完成','Not Completed':'治疗未完成','Cancelled':'已取消'}
+    pairs=[('机构',sheet['company']),('患者姓名',sheet['patient_name']),('患者号',sheet['patient']),('住院号',sheet['inpatient_record'] or '门诊，不适用'),('床号',sheet['bed_name'] or '门诊，不适用'),('治疗项目',sheet['therapy_type']),('医嘱频次',sheet['frequency']),('医嘱状态',order_states.get(order.status,order.status)),('治疗状态',task_states.get(task.status,task.status)),('治疗开始',sheet['starts_at']),('治疗结束',sheet['ends_at']),('治疗任务',task.name),('科室',sheet['department']),('原医嘱',order.name),('输出号',doc.name),('生成时间',str(doc.creation)),('输出人',frappe.db.get_value('User',doc.author,'full_name') or '姓名未登记')]
     rows=''.join('<tr><th>'+escape(k)+'</th><td>'+escape(str(v))+'</td></tr>' for k,v in pairs)
-    body='<html><meta charset="utf-8"><title>康复患者治疗单</title><style>body{font-family:sans-serif}section{page-break-after:always}table{border-collapse:collapse;width:100%}th,td{border:1px solid #aaa;padding:6px;text-align:left}svg{width:95mm;height:95mm}</style><body>'
+    body='<html><meta charset="utf-8"><title>康复患者治疗单</title><style>body{font-family:sans-serif;font-size:12px}h1{font-size:20px}section{page-break-after:always}table{border-collapse:collapse;width:100%}th,td{border:1px solid #aaa;padding:4px;text-align:left}svg{width:95mm;height:95mm}</style><body>'
     content='<h1>康复患者治疗单'+('（演示）' if demo else '')+'</h1>'+('<p>【演示】虚构软件业务样本，不表示实际医疗、签章、计费或医院资质。</p>' if demo else '')+'<table>'+rows+'</table>'+svg+'<p>编码包含患者姓名、住院号、床号、项目及频次；按医院患者资料使用权限保管。本单保存生成时的来源快照，扫码后重新核验当前业务；打印不代表执行或收费完成。</p>'
     body+=''.join('<section>'+content+'</section>' for _ in range(value['copies']))+'</body></html>'
     from rehab.treatment_v9_records import prepare_output
@@ -132,11 +135,27 @@ def command(data):
     return dict(result,barcode=code,sheet=value['sheet']),refs,extra
 
 
+def void(data):
+    doc=S.read(data.get('name'),True,'Output');task,_,encounter=read_output(doc)
+    S.version(doc,data.get('expected_modified'))
+    if doc.status!='Prepared':frappe.throw('仅已生成且尚未作废的治疗单支持作废。')
+    reason=S.rule(S.text,data.get('reason'),'作废原因',True,2000)
+    doc.status='Cancelled';S.save(doc,'Nursing Sheet Voided',reason)
+    return dict(name=doc.name,status=doc.status,voided=True,message='治疗单已作废，原文件及操作历史保留；原治疗和费用状态不变。'),S.refs_for(doc),dict(patient=task.patient,encounter=encounter)
+
+
 def resolve(code):
     value=S.rule(decode,code);doc=frappe.get_doc(S.RECORD,value['output']);task,order,encounter=read_output(doc)
     body=json.loads(doc.content_json);original=body['basis']
     if code!=encode(doc.name,original['sheet']):frappe.throw('条码内容与原输出不一致，不能用于核验。')
-    current=original['order_digest']==order.order_digest and original['order_modified']==str(order.modified) and original['task_modified']==str(task.modified)
-    try:latest=snapshot(task,order);current=current and latest==original['sheet']
+    if doc.status!='Prepared':return dict(treatment_task=task.name,task_status=task.status,current=False,message='本次治疗单尚未生成或已经作废，请核对保留的输出历史并重新预览。')
+    current=original['order_digest']==order.order_digest and original['order_modified']==str(order.modified)
+    try:
+        latest=snapshot(task,order)
+        # Accepting/completing a task and unrelated source metadata updates do
+        # not change the printed clinical identity. Rescheduling, patient name,
+        # admission, bed, project and frequency changes still invalidate it.
+        facts=lambda value:{k:v for k,v in value.items() if k!='source_versions'}
+        current=current and facts(latest)==facts(original['sheet'])
     except frappe.ValidationError:frappe.clear_messages();current=False
-    return dict(treatment_task=task.name,current=bool(current),message='治疗单来源与当前患者、床位和医嘱一致；仍须完成现场核验。' if current else '历史治疗单，患者、床位、医嘱或排程来源已更新；请重新预览并打印。')
+    return dict(treatment_task=task.name,task_status=task.status,current=bool(current),message='治疗单来源与当前患者、床位和医嘱一致；仍须完成现场核验并按当前任务状态办理。' if current else '历史治疗单，患者、床位、医嘱或排程来源已更新；请重新预览并打印。')

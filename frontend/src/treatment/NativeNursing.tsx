@@ -38,7 +38,24 @@ const views: Row = {
   workload: '独立工作量',
   closed: '已关闭任务',
 };
-const treatmentStates: Row = {Scheduled:'待治疗',Accepted:'已接单',Completed:'治疗已完成','Not Completed':'治疗未完成',Cancelled:'治疗已取消',Unavailable:'治疗来源不可读'};
+const treatmentStates: Row = {
+  Scheduled: '待治疗',
+  Accepted: '已接单',
+  Completed: '治疗已完成',
+  'Not Completed': '治疗未完成',
+  Cancelled: '治疗已取消',
+  Unavailable: '治疗来源不可读',
+};
+const orderStates: Row = {
+  Draft: '草稿',
+  'Pending Review': '待临床审核',
+  'Awaiting Signature': '待签章',
+  Authorized: '已授权',
+  Held: '已暂停',
+  Stopped: '已停止',
+  Completed: '已完成',
+  Cancelled: '已取消',
+};
 const names: Row = {
   Assigned: '待核对',
   Mismatch: '核对不符',
@@ -81,7 +98,7 @@ export function NativeNursing() {
     { message } = App.useApp();
   const [options, setOptions] = useState<Row>(),
     [scope, setScope] = useState<Row>(),
-    [view, setView] = useState((query.get('view') || '') in views ? query.get('view')! : 'all');
+    [view, setView] = useState((query.get('view') || '') in views ? query.get('view') || 'all' : 'all');
   const [detail, setDetail] = useState<Row>(),
     [detailTab, setDetailTab] = useState('check'),
     [care, setCare] = useState<Row>(),
@@ -100,6 +117,14 @@ export function NativeNursing() {
     sequence = useRef(0),
     workload = useRef<Row | undefined>(undefined);
   const commands = useFollowupCommands('nursing_workspace_api');
+  useEffect(() => {
+    if (!commands.busy && !commands.pending && !operation) return;
+    return history.block(() => {
+      message.warning(
+        commands.busy || commands.pending ? '请先核对当前操作的原始回执' : '请先完成或关闭当前办理表单',
+      );
+    });
+  }, [commands.busy, commands.pending, operation, message]);
   const allowed = boot?.capabilities.treatment_modules?.includes('05'),
     locked = reading || commands.busy || Boolean(commands.pending);
   const fail = useCallback(
@@ -125,11 +150,25 @@ export function NativeNursing() {
     },
     [fail],
   );
-  const loadTherapy=useCallback(async(name:string)=>{
-    const id=++sequence.current;setReading(true);
-    try{const value=await call('therapy',{name});if(id===sequence.current){setSchedule(value);setDetail(undefined);setCare(undefined);}}
-    catch(e){fail(e);}finally{if(id===sequence.current)setReading(false);}
-  },[fail]);
+  const loadTherapy = useCallback(
+    async (name: string) => {
+      const id = ++sequence.current;
+      setReading(true);
+      try {
+        const value = await call('therapy', { name });
+        if (id === sequence.current) {
+          setSchedule(value);
+          setDetail(undefined);
+          setCare(undefined);
+        }
+      } catch (e) {
+        fail(e);
+      } finally {
+        if (id === sequence.current) setReading(false);
+      }
+    },
+    [fail],
+  );
   useEffect(() => {
     if (!allowed) return;
     let active = true;
@@ -138,26 +177,29 @@ export function NativeNursing() {
         if (!active) return;
         setOptions(value);
         const q = new URLSearchParams(location.search);
-        const selectedView=q.get('view')||(value.can_view_treatments?'treatments':'all');
-        if(!q.get('view'))setView(selectedView);
+        const selectedView = q.get('view') || (value.can_view_treatments ? 'treatments' : 'all');
+        if (!q.get('view')) setView(selectedView);
         setScope({
           company: q.get('company') || (value.companies.length === 1 ? value.companies[0] : ''),
           department: q.get('department') || (value.departments.length === 1 ? value.departments[0] : ''),
           starts_on: q.get('date') || value.now.slice(0, 10),
           ends_on: q.get('date') || value.now.slice(0, 10),
-          scope: selectedView==='treatments'?'visible':value.default_scope,
+          scope: selectedView === 'treatments' ? 'visible' : value.default_scope,
           ...(q.get('p')
             ? { patient: q.get('p'), encounter: q.get('enc') || '', patient_episode: q.get('ep') || '' }
             : {}),
         });
-        if (q.get('task') || q.get('record')) void load(q.get('task') || q.get('record')!);
-        if(q.get('treatment'))void loadTherapy(q.get('treatment')||'');
+        const nursingTarget = q.get('task') || q.get('record');
+        if (nursingTarget) void load(nursingTarget);
+        if (q.get('treatment')) void loadTherapy(q.get('treatment') || '');
       })
       .catch((e) => active && setProblem(e.message));
     const revoke = () => {
       sequence.current++;
       setDetail(undefined);
-      setSchedule(undefined);setSheetDraft(undefined);setSheetPreview(undefined);
+      setSchedule(undefined);
+      setSheetDraft(undefined);
+      setSheetPreview(undefined);
       setCare(undefined);
       setOperation(undefined);
       workload.current = undefined;
@@ -169,7 +211,7 @@ export function NativeNursing() {
       sequence.current++;
       window.removeEventListener('rehab-authority-changed', revoke);
     };
-  }, [allowed, location.search, load,loadTherapy]);
+  }, [allowed, location.search, load, loadTherapy]);
   const reload = () => {
     workload.current = undefined;
     action.current?.reload();
@@ -177,12 +219,15 @@ export function NativeNursing() {
   const refresh = async () => {
     reload();
     if (detail) await load(detail.nursing.name);
-    else if(schedule)await loadTherapy(schedule.task.name);
+    else if (schedule) await loadTherapy(schedule.task.name);
   };
   const open = (kind: string, target?: Row) => {
     setOperation({ kind, target });
     setSource(undefined);
-    if(kind==='sheet'){setSheetDraft(undefined);setSheetPreview(undefined);}
+    if (kind === 'sheet') {
+      setSheetDraft(undefined);
+      setSheetPreview(undefined);
+    }
     form.current?.resetFields();
   };
   const clock = async (field: string) => {
@@ -195,11 +240,13 @@ export function NativeNursing() {
   };
   const execute = async (actionName: string, data: Row, keep = false) =>
     commands.execute(actionName, data, async (value) => {
-      if (value.download_url) setOutput(value);
+      if (value.download_url)
+        setOutput({ ...value, treatment_task: data.treatment_task, nursing_task: data.task });
+      if (actionName === 'nursing_sheet_void' && output?.name === data.name) setOutput(undefined);
       if (value.task?.name && ['nursing_assign', 'nursing_replace'].includes(actionName))
         await load(value.task.name);
       else if (detail) await load(detail.nursing.name);
-      else if(schedule)await loadTherapy(schedule.task.name);
+      else if (schedule) await loadTherapy(schedule.task.name);
       reload();
       if (keep && detail) {
         const next = await call('record', {
@@ -304,10 +351,31 @@ export function NativeNursing() {
       ],
     },
   ];
-  const therapyColumns:ProColumns<Row>[]=[
-    ...fields([['patient_name','患者'],['patient','患者号'],['therapy_type','治疗项目'],['starts_at','开始时间'],['ends_at','结束时间'],['assigned_name','治疗师']]).map(c=>({...c,search:false})),
-    {title:'治疗状态',dataIndex:'status',search:false,render:(_,row)=><Tag>{treatmentStates[row.status]||row.status}</Tag>},
-    {title:'操作',valueType:'option',fixed:'right',render:(_,row)=>[<Button key="detail" type="link" disabled={locked} onClick={()=>void loadTherapy(row.name)}>安排与治疗单</Button>]},
+  const therapyColumns: ProColumns<Row>[] = [
+    ...fields([
+      ['patient_name', '患者'],
+      ['patient', '患者号'],
+      ['therapy_type', '治疗项目'],
+      ['starts_at', '开始时间'],
+      ['ends_at', '结束时间'],
+      ['assigned_name', '治疗师'],
+    ]).map((c) => ({ ...c, search: false })),
+    {
+      title: '治疗状态',
+      dataIndex: 'status',
+      search: false,
+      render: (_, row) => <Tag>{treatmentStates[row.status] || row.status}</Tag>,
+    },
+    {
+      title: '操作',
+      valueType: 'option',
+      fixed: 'right',
+      render: (_, row) => [
+        <Button key="detail" type="link" disabled={locked} onClick={() => void loadTherapy(row.name)}>
+          安排与治疗单
+        </Button>,
+      ],
+    },
   ];
   const observationColumns: ProColumns<Row>[] = [
     { title: '记录号', dataIndex: 'name' },
@@ -428,20 +496,44 @@ export function NativeNursing() {
     record_cancel: '删除未提交执行草稿',
     care: '护理执行记录',
     resolve: '扫描或输入护理条码',
-    sheet:'治疗单输出设置',sheet_preview:'治疗单预览与确认',
+    sheet_void: '作废本次治疗单',
+    sheet: '治疗单输出设置',
+    sheet_preview: '治疗单预览与确认',
   };
   const submit = async (values: Row) => {
     const kind = operation?.kind,
       target = operation?.target;
-    if(kind==='sheet'){
-      try{setReading(true);const body={treatment_task:schedule?.task.name,...values};
-      const result=await api<Row>('nursing_workspace_api.sheet_preview',{data:body},true);
-      setSheetDraft(body);setSheetPreview(result);setOperation({kind:'sheet_preview'});return false;}finally{setReading(false);}
+    if (kind === 'sheet') {
+      try {
+        setReading(true);
+        const body = { ...values, treatment_task: schedule?.task.name };
+        const result = await api<Row>('nursing_workspace_api.sheet_preview', { data: body }, true);
+        setSheetDraft(body);
+        setSheetPreview(result);
+        setOperation({ kind: 'sheet_preview' });
+        return false;
+      } finally {
+        setReading(false);
+      }
     }
-    if(kind==='sheet_preview'){
-      if(!sheetDraft||!sheetPreview)return false;
-      return execute('nursing_sheet_print',{...sheetDraft,token:sheetPreview.token,confirmed:values.confirmed});
+    if (kind === 'sheet_preview') {
+      if (!sheetDraft || !sheetPreview) return false;
+      if (sheetDraft.treatment_task !== schedule?.task.name) {
+        message.warning('当前患者或治疗安排已变化，请重新打开治疗单预览。');
+        return false;
+      }
+      return execute('nursing_sheet_print', {
+        ...sheetDraft,
+        token: sheetPreview.token,
+        confirmed: values.confirmed,
+      });
     }
+    if (kind === 'sheet_void')
+      return execute('nursing_sheet_void', {
+        name: target.name,
+        expected_modified: target.modified,
+        reason: values.reason,
+      });
     if (kind === 'check')
       return execute('nursing_check', {
         nursing_task: nursing.name,
@@ -509,7 +601,13 @@ export function NativeNursing() {
       const value = await call('resolve', { code: values.code });
       setBarcode(value);
       if (value.current) {
-        if(value.source_kind==='treatment'){setSchedule(value.detail);setDetail(undefined);}else{setDetail(value.detail);setSchedule(undefined);}
+        if (value.source_kind === 'treatment') {
+          setSchedule(value.detail);
+          setDetail(undefined);
+        } else {
+          setDetail(value.detail);
+          setSchedule(undefined);
+        }
         setOperation(undefined);
       }
       return false;
@@ -523,11 +621,42 @@ export function NativeNursing() {
         ? { observation: operation.target?.name }
         : operation?.kind === 'care'
           ? { ...care?.record, answers: care?.answers, intent: 'Draft' }
-          : operation?.kind==='sheet'?{copies:1,...sheetDraft}:operation?.kind==='sheet_preview'?{confirmed:false}:operation?.kind === 'print'
-            ? { copies: 1, mask: 'code_only' }
-            : operation?.kind === 'replace'
-              ? { requires_execution: Number(nursing.requires_execution) }
-              : {};
+          : operation?.kind === 'sheet'
+            ? { copies: 1, ...sheetDraft }
+            : operation?.kind === 'sheet_preview'
+              ? { confirmed: false }
+              : operation?.kind === 'print'
+                ? { copies: 1, mask: 'code_only' }
+                : operation?.kind === 'replace'
+                  ? { requires_execution: Number(nursing.requires_execution) }
+                  : {};
+  const outputNotice = output && (
+    <Alert
+      showIcon
+      type="success"
+      title={output.barcode?.startsWith('RHB-SHEET:') ? '本次患者治疗单已生成' : '本次护理核对单已生成'}
+      description={
+        <Space wrap>
+          <Typography.Text copyable={{ text: output.barcode || 'RHB-NURSE:' + output.name }}>
+            {output.barcode?.startsWith('RHB-SHEET:') ? '治疗单二维码编码' : 'RHB-NURSE:' + output.name}
+          </Typography.Text>
+          <Button type="link" href={output.download_url}>
+            下载受控打印文件
+          </Button>
+          {output.barcode?.startsWith('RHB-SHEET:') && (
+            <Button
+              type="link"
+              href={output.download_url + '&display=inline'}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              打开治疗单打印预览
+            </Button>
+          )}
+        </Space>
+      }
+    />
+  );
   if (!boot)
     return error && !loading ? (
       <Result
@@ -575,7 +704,16 @@ export function NativeNursing() {
             extra={<Button onClick={() => window.location.reload()}>重新核对权限</Button>}
           />
         ) : !options || !scope ? (
-          problem?<Result status="error" title="护理查询配置读取失败" subTitle={problem} extra={<Button onClick={()=>window.location.reload()}>重新读取</Button>}/>:<Skeleton active />
+          problem ? (
+            <Result
+              status="error"
+              title="护理查询配置读取失败"
+              subTitle={problem}
+              extra={<Button onClick={() => window.location.reload()}>重新读取</Button>}
+            />
+          ) : (
+            <Skeleton active />
+          )
         ) : (
           <>
             {pending}
@@ -589,7 +727,13 @@ export function NativeNursing() {
                 action={
                   <Button
                     onClick={() => {
-                      if(barcode.source_kind==='treatment'){setSchedule(barcode.detail);setDetail(undefined);}else{setDetail(barcode.detail);setSchedule(undefined);}
+                      if (barcode.source_kind === 'treatment') {
+                        setSchedule(barcode.detail);
+                        setDetail(undefined);
+                      } else {
+                        setDetail(barcode.detail);
+                        setSchedule(undefined);
+                      }
                       setBarcode(undefined);
                       setOperation(undefined);
                     }}
@@ -599,22 +743,7 @@ export function NativeNursing() {
                 }
               />
             )}
-            {output && (
-              <Alert
-                showIcon
-                type="success"
-                title={output.barcode?.startsWith('RHB-SHEET:')?'本次患者治疗单已生成':'本次护理核对单已生成'}
-                description={
-                  <Space>
-                    <Typography.Text copyable ellipsis>{output.barcode||('RHB-NURSE:' + output.name)}</Typography.Text>
-                    <Button type="link" href={output.download_url}>
-                      下载受控打印文件
-                    </Button>
-                    {output.barcode?.startsWith('RHB-SHEET:')&&<Button type="link" href={output.download_url+'&display=inline'} target="_blank" rel="noopener noreferrer">打开治疗单打印预览</Button>}
-                  </Space>
-                }
-              />
-            )}
+            {!schedule && !detail && outputNotice}
             <ProTable<Row>
               key={view}
               actionRef={action}
@@ -622,15 +751,37 @@ export function NativeNursing() {
               scroll={{ x: 'max-content' }}
               pagination={{ defaultPageSize: 20, showSizeChanger: false }}
               params={{ view, ...scope }}
+              onSubmit={(values) => {
+                workload.current = undefined;
+                setScope((previous) => ({ ...previous, ...values }));
+              }}
+              onReset={() => {
+                workload.current = undefined;
+                setScope((previous) => ({
+                  ...previous,
+                  search: '',
+                  status: '',
+                  treatment_status: '',
+                }));
+              }}
               toolbar={{
                 menu: {
                   type: 'tab',
                   activeKey: view,
-                  items: Object.entries(views).map(([key, label]) => ({ key, label,disabled:key==='treatments'&&!options.can_view_treatments })),
+                  items: Object.entries(views).map(([key, label]) => ({
+                    key,
+                    label,
+                    disabled: key === 'treatments' && !options.can_view_treatments,
+                  })),
                   onChange: (key) => {
                     if (!locked) {
                       setView(String(key));
-                      if(key==='treatments')setScope(previous=>({...previous,scope:'visible'}));
+                      setScope((previous) => ({
+                        ...previous,
+                        scope: key === 'treatments' ? 'visible' : previous?.scope,
+                        status: '',
+                        treatment_status: '',
+                      }));
                       workload.current = undefined;
                     }
                   },
@@ -751,7 +902,22 @@ export function NativeNursing() {
                       },
                     ]
                   : []),
-                ...(!['observations','handovers','workload'].includes(view)?[{title:'治疗任务状态',dataIndex:'treatment_status',hideInTable:true,valueType:'select' as const,valueEnum:view==='treatments'?Object.fromEntries(Object.entries(treatmentStates).filter(([key])=>key!=='Unavailable')):treatmentStates}]:[]),
+                ...(!['observations', 'handovers', 'workload'].includes(view)
+                  ? [
+                      {
+                        title: '治疗任务状态',
+                        dataIndex: 'treatment_status',
+                        hideInTable: true,
+                        valueType: 'select' as const,
+                        valueEnum:
+                          view === 'treatments'
+                            ? Object.fromEntries(
+                                Object.entries(treatmentStates).filter(([key]) => key !== 'Unavailable'),
+                              )
+                            : treatmentStates,
+                      },
+                    ]
+                  : []),
                 ...(view === 'workload'
                   ? [
                       ...fields([
@@ -761,11 +927,25 @@ export function NativeNursing() {
                         ['occurred_at', '实际业务时间'],
                       ]),
                     ]
-                  : view==='treatments'?therapyColumns:[...headers,...(!['observations','handovers'].includes(view)?[
-                    {title:'治疗开始',dataIndex:'treatment_starts_at',search:false},
-                    {title:'治疗结束',dataIndex:'treatment_ends_at',search:false},
-                    {title:'治疗任务状态',key:'treatment_task_status',search:false,render:(_:unknown,row:Row)=><Tag>{treatmentStates[row.treatment_task_status]||'来源不可读'}</Tag>},
-                  ]:[])]),
+                  : view === 'treatments'
+                    ? therapyColumns
+                    : [
+                        ...headers,
+                        ...(!['observations', 'handovers'].includes(view)
+                          ? [
+                              { title: '治疗开始', dataIndex: 'treatment_starts_at', search: false },
+                              { title: '治疗结束', dataIndex: 'treatment_ends_at', search: false },
+                              {
+                                title: '治疗任务状态',
+                                key: 'treatment_task_status',
+                                search: false,
+                                render: (_: unknown, row: Row) => (
+                                  <Tag>{treatmentStates[row.treatment_task_status] || '来源不可读'}</Tag>
+                                ),
+                              },
+                            ]
+                          : []),
+                      ]),
               ]}
             />
             <Typography.Paragraph type="secondary">
@@ -774,17 +954,147 @@ export function NativeNursing() {
             </Typography.Paragraph>
           </>
         )}
-        <Drawer open={Boolean(schedule)} title="本科患者治疗安排" width={1050} onClose={()=>!locked&&setSchedule(undefined)} extra={<Button disabled={locked} onClick={()=>schedule&&void loadTherapy(schedule.task.name)}>刷新治疗安排</Button>}>
-          {schedule&&<>
-            <ProDescriptions dataSource={{...schedule.task,patient_name:schedule.patient_name,encounter:schedule.encounter,episode:schedule.episode,frequency:schedule.frequency,bed:schedule.admission?.bed_name||schedule.admission?.message||'门诊，不适用'}} columns={fields([['patient_name','患者'],['patient','患者号'],['encounter','本次就诊'],['episode','康复疗程'],['bed','当前床位'],['therapy_type','治疗项目'],['frequency','医嘱频次'],['starts_at','治疗开始'],['ends_at','治疗结束'],['assigned_name','治疗师']])}/>
-            <Tag>{treatmentStates[schedule.task.status]||schedule.task.status}</Tag>
-            <Space wrap>
-              <Button type="primary" disabled={locked||!schedule.can_print} onClick={()=>open('sheet')}>治疗单预览与打印</Button>
-              <Button disabled={locked} onClick={()=>history.push('/02/02?'+new URLSearchParams({p:schedule.task.patient,enc:schedule.encounter,ep:schedule.episode||''}))}>查看康复档案</Button>
-            </Space>
-            <Typography.Paragraph type="secondary">治疗安排和护理责任分别保留；以下仅显示本人当前获授权读取的护理责任记录。</Typography.Paragraph>
-            <ProTable<Row> rowKey="name" search={false} options={false} dataSource={schedule.nursing||[]} columns={[...fields([['name','护理任务'],['assigned_name','责任护士']]),{title:'护理状态',key:'status',render:(_,row)=>badge(row.status)},{title:'操作',valueType:'option',render:(_,row)=>[<Button key="nursing" type="link" disabled={locked} onClick={()=>void load(row.name)}>查看护理职责</Button>]}]}/>
-          </>}
+        <Drawer
+          open={Boolean(schedule)}
+          title="本科患者治疗安排"
+          width={1050}
+          onClose={() => !locked && setSchedule(undefined)}
+          extra={
+            <Button disabled={locked} onClick={() => schedule && void loadTherapy(schedule.task.name)}>
+              刷新治疗安排
+            </Button>
+          }
+        >
+          {schedule && (
+            <>
+              {output?.treatment_task === schedule.task.name && outputNotice}
+              <ProDescriptions
+                dataSource={{
+                  ...schedule.task,
+                  patient_name: schedule.patient_name,
+                  encounter: schedule.encounter,
+                  episode: schedule.episode,
+                  frequency: schedule.frequency,
+                  bed: schedule.admission?.bed_name || schedule.admission?.message || '门诊，不适用',
+                }}
+                columns={fields([
+                  ['patient_name', '患者'],
+                  ['patient', '患者号'],
+                  ['encounter', '本次就诊'],
+                  ['episode', '康复疗程'],
+                  ['bed', '当前床位'],
+                  ['therapy_type', '治疗项目'],
+                  ['frequency', '医嘱频次'],
+                  ['starts_at', '治疗开始'],
+                  ['ends_at', '治疗结束'],
+                  ['assigned_name', '治疗师'],
+                ])}
+              />
+              <Tag>{treatmentStates[schedule.task.status] || schedule.task.status}</Tag>
+              {schedule.admission?.procedure_in_progress && (
+                <Alert showIcon type="warning" title={schedule.admission.message} />
+              )}
+              <Space wrap>
+                <Button type="primary" disabled={locked || !schedule.can_print} onClick={() => open('sheet')}>
+                  治疗单预览与打印
+                </Button>
+                <Button
+                  disabled={locked}
+                  onClick={() =>
+                    history.push(
+                      '/02/02?' +
+                        new URLSearchParams({
+                          p: schedule.task.patient,
+                          enc: schedule.encounter,
+                          ep: schedule.episode || '',
+                        }),
+                    )
+                  }
+                >
+                  查看康复档案
+                </Button>
+              </Space>
+              <ProTable<Row>
+                headerTitle="本人治疗单输出历史"
+                rowKey="name"
+                search={false}
+                options={false}
+                dataSource={schedule.outputs || []}
+                columns={[
+                  ...fields([
+                    ['name', '输出号'],
+                    ['created_at', '生成时间'],
+                    ['copies', '份数'],
+                  ]),
+                  { title: '用途', dataIndex: 'purpose', ellipsis: true },
+                  { title: '重打原因', dataIndex: 'reason', ellipsis: true },
+                  {
+                    title: '状态',
+                    dataIndex: 'status',
+                    render: (_, row) => <Tag>{row.status === 'Cancelled' ? '已作废' : '已生成'}</Tag>,
+                  },
+                  { title: '作废原因', dataIndex: 'void_reason', ellipsis: true },
+                  {
+                    title: '操作',
+                    valueType: 'option',
+                    render: (_, row) => [
+                      <Button
+                        key="preview"
+                        type="link"
+                        href={row.download_url + '&display=inline'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {row.status === 'Cancelled' ? '查看作废原件' : '预览原文件'}
+                      </Button>,
+                      <Button key="download" type="link" href={row.download_url}>
+                        {' '}
+                        {row.status === 'Cancelled' ? '下载作废原件' : '下载原文件'}
+                      </Button>,
+                      ...(row.status === 'Prepared'
+                        ? [
+                            <Button
+                              key="void"
+                              type="link"
+                              danger
+                              disabled={locked}
+                              onClick={() => open('sheet_void', row)}
+                            >
+                              作废
+                            </Button>,
+                          ]
+                        : []),
+                    ],
+                  },
+                ]}
+              />
+              <Typography.Paragraph type="secondary">
+                治疗安排和护理责任分别保留；以下仅显示本人当前获授权读取的护理责任记录。
+              </Typography.Paragraph>
+              <ProTable<Row>
+                rowKey="name"
+                search={false}
+                options={false}
+                dataSource={schedule.nursing || []}
+                columns={[
+                  ...fields([
+                    ['name', '护理任务'],
+                    ['assigned_name', '责任护士'],
+                  ]),
+                  { title: '护理状态', key: 'status', render: (_, row) => badge(row.status) },
+                  {
+                    title: '操作',
+                    valueType: 'option',
+                    render: (_, row) => [
+                      <Button key="nursing" type="link" disabled={locked} onClick={() => void load(row.name)}>
+                        查看护理职责
+                      </Button>,
+                    ],
+                  },
+                ]}
+              />
+            </>
+          )}
         </Drawer>
         <Drawer
           open={Boolean(detail)}
@@ -799,6 +1109,7 @@ export function NativeNursing() {
         >
           {detail && (
             <>
+              {output?.nursing_task === detail.nursing.name && outputNotice}
               <ProDescriptions
                 dataSource={{
                   ...nursing,
@@ -1040,12 +1351,9 @@ export function NativeNursing() {
           formRef={form}
           open={Boolean(operation)}
           initialValues={initial}
-          disabled={
-            locked ||
-            (operation?.kind === 'care' && !care?.capabilities?.can_edit)
-          }
+          disabled={locked || (operation?.kind === 'care' && !care?.capabilities?.can_edit)}
           width={900}
-          modalProps={{ destroyOnHidden: true, maskClosable: false,closable:!locked }}
+          modalProps={{ destroyOnHidden: true, maskClosable: false, closable: !locked }}
           onOpenChange={(value) => {
             if (!value && !locked) setOperation(undefined);
           }}
@@ -1061,7 +1369,13 @@ export function NativeNursing() {
             ['observation_view', 'handover_view'].includes(operation?.kind || '') ||
             (operation?.kind === 'care' && !care?.capabilities?.can_edit)
               ? false
-              : ['sheet','sheet_preview'].includes(operation?.kind||'')?{searchConfig:{submitText:operation?.kind==='sheet'?'预览治疗单':'确认生成治疗单'}}:undefined
+              : ['sheet', 'sheet_preview'].includes(operation?.kind || '')
+                ? {
+                    searchConfig: {
+                      submitText: operation?.kind === 'sheet' ? '预览治疗单' : '确认生成治疗单',
+                    },
+                  }
+                : undefined
           }
         >
           {pending}
@@ -1425,26 +1739,103 @@ export function NativeNursing() {
               </ProFormCheckbox>
             </>
           )}
-          {operation?.kind==='sheet'&&<>
-            <Alert showIcon type="info" title="完整治疗单包含患者姓名、住院号、床号、治疗项目及频次" description="预览和生成时核验原始资料；住院患者没有可核对的有效床位时，请先按医院床位流程处理。"/>
-            <ProFormDigit name="copies" label="治疗单份数" min={1} max={10} rules={required}/>
-            <ProFormTextArea name="purpose" label="治疗单用途" rules={required}/>
-            <ProFormTextArea name="reprint_reason" label="治疗单重打原因（已有输出时必填）"/>
-          </>}
-          {operation?.kind==='sheet_preview'&&<>
-            <Alert showIcon type="info" title="请核对以下实际治疗单内容" description={sheetPreview?.message}/>
-            <ProDescriptions dataSource={sheetPreview?.sheet||{}} columns={fields([['patient_name','患者姓名'],['patient','患者号'],['inpatient_record','住院号'],['bed_name','床号'],['therapy_type','治疗项目'],['frequency','医嘱频次'],['starts_at','治疗开始'],['ends_at','治疗结束']])}/>
-            {sheetPreview?.preview_code&&<QRCode value={sheetPreview.preview_code} type="svg"/>}
-            <Typography.Paragraph type="secondary">当前为预览编码；确认后生成绑定原始输出的正式二维码。使用支持二维码的扫描设备录入，原一维护理条码仍可使用。</Typography.Paragraph>
-            <Space><Button disabled={locked} onClick={()=>setOperation({kind:'sheet'})}>返回修改输出设置</Button><Button disabled={locked} onClick={async()=>{try{setReading(true);setSheetPreview(await api<Row>('nursing_workspace_api.sheet_preview',{data:sheetDraft},true));form.current?.setFieldsValue({confirmed:false});}catch(e){fail(e);}finally{setReading(false);}}}>刷新治疗单预览</Button></Space>
-            <ProFormCheckbox name="confirmed" rules={consent}>本人已核对患者、住院、床位、项目、频次和输出用途，确认生成治疗单</ProFormCheckbox>
-          </>}
+          {operation?.kind === 'sheet' && (
+            <>
+              <Alert
+                showIcon
+                type="info"
+                title="完整治疗单包含患者姓名、住院号、床号、治疗项目及频次"
+                description="预览和生成时核验原始资料；住院患者没有可核对的有效床位时，请先按医院床位流程处理。"
+              />
+              <ProFormDigit name="copies" label="治疗单份数" min={1} max={10} rules={required} />
+              <ProFormTextArea name="purpose" label="治疗单用途" rules={required} />
+              <ProFormTextArea name="reprint_reason" label="治疗单重打原因（已有输出时必填）" />
+            </>
+          )}
+          {operation?.kind === 'sheet_void' && (
+            <>
+              <Alert
+                showIcon
+                type="warning"
+                title="作废本次输出，原文件与操作历史继续保留"
+                description="作废后的二维码不能作为当前核验依据；原治疗安排、执行、签名和费用不因作废输出而改变。"
+              />
+              <ProFormTextArea name="reason" label="治疗单作废原因" rules={required} />
+            </>
+          )}
+          {operation?.kind === 'sheet_preview' && (
+            <>
+              <Alert
+                showIcon
+                type="info"
+                title="请核对以下实际治疗单内容"
+                description={sheetPreview?.message}
+              />
+              <ProDescriptions
+                dataSource={{
+                  ...sheetPreview?.sheet,
+                  copies: sheetDraft?.copies,
+                  purpose: sheetDraft?.purpose,
+                  reprint_reason: sheetDraft?.reprint_reason,
+                  order: sheetPreview?.order,
+                  order_state: orderStates[sheetPreview?.order_status] || sheetPreview?.order_status,
+                  task_state: treatmentStates[sheetPreview?.task_status] || sheetPreview?.task_status,
+                }}
+                columns={fields([
+                  ['patient_name', '患者姓名'],
+                  ['patient', '患者号'],
+                  ['inpatient_record', '住院号'],
+                  ['bed_name', '床号'],
+                  ['therapy_type', '治疗项目'],
+                  ['frequency', '医嘱频次'],
+                  ['starts_at', '治疗开始'],
+                  ['ends_at', '治疗结束'],
+                  ['order', '原医嘱'],
+                  ['order_state', '医嘱状态'],
+                  ['task_state', '治疗状态'],
+                  ['copies', '份数'],
+                  ['purpose', '输出用途'],
+                  ['reprint_reason', '重打原因'],
+                ])}
+              />
+              {sheetPreview?.preview_code && <QRCode value={sheetPreview.preview_code} type="svg" />}
+              <Typography.Paragraph type="secondary">
+                当前为预览编码；确认后生成绑定原始输出的正式二维码。使用支持二维码的扫描设备录入，原一维护理条码仍可使用。
+              </Typography.Paragraph>
+              <Space>
+                <Button disabled={locked} onClick={() => setOperation({ kind: 'sheet' })}>
+                  返回修改输出设置
+                </Button>
+                <Button
+                  disabled={locked}
+                  onClick={async () => {
+                    try {
+                      setReading(true);
+                      setSheetPreview(
+                        await api<Row>('nursing_workspace_api.sheet_preview', { data: sheetDraft }, true),
+                      );
+                      form.current?.setFieldsValue({ confirmed: false });
+                    } catch (e) {
+                      fail(e);
+                    } finally {
+                      setReading(false);
+                    }
+                  }}
+                >
+                  刷新治疗单预览
+                </Button>
+              </Space>
+              <ProFormCheckbox name="confirmed" rules={consent}>
+                本人已核对患者、住院、床位、项目、频次和输出用途，确认生成治疗单
+              </ProFormCheckbox>
+            </>
+          )}
           {operation?.kind === 'resolve' && (
             <>
               <ProFormText
                 name="code"
                 label="护理任务号或护理条码"
-                fieldProps={{ placeholder: '输入护理任务、RHB-NURSE: 或 RHB-SHEET: 编码',maxLength:4096 }}
+                fieldProps={{ placeholder: '输入护理任务、RHB-NURSE: 或 RHB-SHEET: 编码', maxLength: 4096 }}
                 rules={required}
               />
               {barcode && !barcode.current && <Alert showIcon type="warning" title={barcode.message} />}

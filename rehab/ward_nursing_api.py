@@ -91,6 +91,15 @@ def detail(name):
     current=frappe.get_list(N.TASK,filters={'treatment_task':doc.name},fields=['name','status','assigned_to'],order_by='creation desc',limit_page_length=101)
     if len(current)>100:frappe.throw('护理责任历史过多，请按原编号查询。')
     for row in current:row['assigned_name']=frappe.db.get_value('User',row.assigned_to,'full_name') or '姓名未登记'
+    from urllib.parse import quote
+    previous=S.records(['Output'],{'source_doctype':T.TASK,'source_name':doc.name,'author':frappe.session.user},limit=100)
+    if previous['has_more']:frappe.throw('本人治疗单历史超过100份，请按原输出编号查询。')
+    outputs=[dict(name=row['name'],created_at=row['creation'],status=row['status'],modified=row['modified'],purpose=row['content']['basis']['purpose'],copies=row['content']['basis']['copies'],reason=row['content']['basis']['reprint_reason'],download_url='/api/method/rehab.treatment_v9_records.download?name='+quote(row['name'])) for row in previous['rows'] if row['content'].get('mode')=='nursing_sheet_print']
+    events=frappe.get_all(S.EVENT,filters={'record':['in',[row['name'] for row in outputs] or ['__none__']],'action':'Nursing Sheet Voided'},fields=['record','note','creation'],limit_page_length=101)
+    if len(events)>100:frappe.throw('治疗单作废历史超过在线范围，请按原输出编号查询。')
+    voided={row.record:row for row in events}
+    for row in outputs:
+        event=voided.get(row['name']);row.update(void_reason=event.note if event else '',voided_at=str(event.creation) if event else '')
     return dict(task=S.plain({**{k:doc.get(k) for k in FIELDS|{'name'}},'assigned_name':frappe.db.get_value('User',doc.assigned_to,'full_name') or '姓名未登记'}),patient_name=person.patient_name,encounter=encounter,
-        episode=B.checked(episode,doc,encounter) or '',nursing=S.plain(current),admission=current_admission(doc.patient,doc.company,order.inpatient_record) if order.care_setting in ('Inpatient','Bedside') else None,
+        episode=B.checked(episode,doc,encounter) or '',nursing=S.plain(current),outputs=outputs,admission=current_admission(doc.patient,doc.company,order.inpatient_record) if order.care_setting in ('Inpatient','Bedside') else None,
         can_print=bool(B.roles()&{'Rehab Manager','Rehab Nurse'}),frequency=order.frequency)

@@ -23,7 +23,7 @@ KINDS = {
     'incident': '07', 'inspection': '07', 'backup_policy': '07', 'restore_drill': '07', 'release': '07', 'knowledge': '07', 'handover': '07',
 }
 STATUSES = ('Draft', 'Pending Review', 'Approved', 'Returned', 'Active', 'In Progress', 'Pending Verification', 'Completed', 'Revoked')
-SAFE_ROLES = {'Rehab Manager', 'Rehab Physician', 'Rehab Clinical Reviewer', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Auditor', 'Rehab System Administrator', 'Rehab Security Reviewer', 'Rehab Operations Engineer', 'Rehab Business Approver','Rehab Security Responsible'}
+SAFE_ROLES = {'Rehab Manager', 'Rehab Physician', 'Rehab Clinical Reviewer', 'Rehab Therapist', 'Rehab Nurse', 'Rehab Ward Nurse', 'Rehab Auditor', 'Rehab System Administrator', 'Rehab Security Reviewer', 'Rehab Operations Engineer', 'Rehab Business Approver','Rehab Security Responsible'}
 SECRET = re.compile(r'(password|passwd|secret|token|private.?key|authorization|cookie|credential_value)', re.I)
 _writing = ContextVar('rehab_admin_writing', default=False)
 

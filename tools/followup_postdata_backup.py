@@ -69,6 +69,13 @@ if nursing_dataset:
     nursing=json.loads(nursing_path.read_text())
     assert nursing['site']==SITE and nursing['dataset']==nursing_dataset
     assert all(k in nursing['objects'] for k in ('nursing-verify-59','record-completed-59','record-draft-59','handover-Rechecked-59','output-59','treatment-unassigned-59'))
+sheet_dataset=sys.argv[6] if len(sys.argv)>6 else None
+sheet_path=None
+if sheet_dataset:
+    assert re.fullmatch(r'REHAB_DEMO_NURSING_SHEET_\d{8}_V1',sheet_dataset)
+    sheet_path=B/'sites'/SITE/'private/files/rehab-demo-nursing-sheet'/(sheet_dataset+'-state.json')
+    sheets=json.loads(sheet_path.read_text());assert sheets['site']==SITE and sheets['dataset']==sheet_dataset
+    assert all(k in sheets['objects'] for k in ('bed-59','sheet-59'))
 try:
     started=True;maintenance(True);run(['systemctl','stop',*timers,*dispatch,*services])
     print('All formal writers stopped; producing consistent database and file backup',flush=True)
@@ -115,6 +122,15 @@ try:
                     assert len(members)==1 and archive.extractfile(members[0]).read()==nursing_path.read_bytes()
                     included=True
         assert included,'The private nursing dataset state must be present in the consistent file archive'
+    if sheet_path:
+        suffix='rehab-demo-nursing-sheet/'+sheet_dataset+'-state.json';included=False
+        for path in archives:
+            with tarfile.open(path) as archive:
+                members=[entry for entry in archive.getmembers() if entry.isfile() and entry.name.endswith(suffix)]
+                if members:
+                    assert len(members)==1 and archive.extractfile(members[0]).read()==sheet_path.read_bytes()
+                    included=True
+        assert included,'The private ward treatment sheet dataset must be included in the consistent archive'
     source=B/'sites'/SITE/'private/rehab-demo-adapters';assert source.is_dir() and not source.is_symlink()
     members=list(source.iterdir());assert all(p.is_file() and not p.is_symlink() and p.stat().st_size<=2_000_000 for p in members)
     registry=output/'rehab-demo-adapters.tar.gz'
@@ -133,6 +149,6 @@ finally:
         previous=[t for t,v in timer_states.items() if v=='active']
         if previous:run(['systemctl','start',*previous])
         assert all(run(['systemctl','show',t,'-p','ActiveState','--value'])==v for t,v in timer_states.items())
-verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,structured_bank_dataset_included=True,personal_workbench_dataset_included=bool(personal_dataset),message_dataset_included=bool(message_dataset),department_workbench_dataset_included=bool(department_dataset),nursing_workbench_dataset_included=bool(nursing_dataset),dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
+verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,structured_bank_dataset_included=True,personal_workbench_dataset_included=bool(personal_dataset),message_dataset_included=bool(message_dataset),department_workbench_dataset_included=bool(department_dataset),nursing_workbench_dataset_included=bool(nursing_dataset),ward_treatment_sheet_dataset_included=bool(sheet_dataset),dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
 (output/'verification.json').write_text(json.dumps(verification,indent=2))
 print(json.dumps(dict(location=str(output),**verification)),flush=True)
