@@ -58,7 +58,7 @@ def queue(view='inbox',company='',department='',values=None,page=1):
 def current(action,result):
     S.require('03')
     if action=='read':
-        return dict(items=[dict(item,message=S.checked(M.message,item['name'])) for item in result['items']])
+        return dict(items=[dict(item,message=S.checked(M.message,item['name'],compact=len(result['items'])>1)) for item in result['items']])
     if action=='retry':
         if not S.authorized(S.OPS):S.deny()
         attempt=S.find(result['name'],'attempt')

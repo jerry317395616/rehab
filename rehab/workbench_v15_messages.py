@@ -150,7 +150,7 @@ def read_many(ids):
     user = frappe.session.user
     result = []
     for identifier in ids:
-        row = S.checked(message,identifier)
+        row = S.checked(message,identifier,compact=True)
         if not row:
             result.append(dict(name=identifier,status='Skipped', reason='当前无权读取此消息'))
         elif row['read_at']:
