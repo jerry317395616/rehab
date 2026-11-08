@@ -1,8 +1,8 @@
 import { useLocation } from '@umijs/max';
 import { App, Skeleton } from 'antd';
 import { lazy, Suspense } from 'react';
-import { NativePersonal } from '../workbench/NativePersonal';
 import { NativeMessages } from '../workbench/NativeMessages';
+import { NativePersonal } from '../workbench/NativePersonal';
 
 const LegacyWorkspace = lazy(() => import('../workbench/LegacyWorkspace'));
 
