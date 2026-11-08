@@ -154,12 +154,75 @@ class Seed:
             with acting(self.state['users']['manager']):E.add_source(source['episode'],'orders',self.name(key),self.token('link-'+key),NOTE,True)
             self.save()
             if i%5==4:print(json.dumps(dict(stage='department_assessments_reviews',cases=i+1)),flush=True)
+    def create_appointment_order(self,i):
+        """Create a fresh native plan when an older demonstration plan is full.
+
+        No commit occurs here, so the same path can be exercised and rolled
+        back by QA. Only the existing individually registered local-demo
+        patient and signing actor are used; no CA/HIS settings are changed.
+        """
+        from rehab import workflow,api,patient_episode_api as E
+        from rehab.demo_adapter_scope import assert_subject,PROVIDER
+        from rehab.eligibility import assert_authorized_order
+        manager=self.state['users']['manager'];assert frappe.session.user==manager
+        patient=self.billing_name('patient-'+str(i));admission=self.billing_name('admission-'+str(i))
+        old=frappe.get_doc('Rehab Order',self.billing_name('order-'+str(i)))
+        assert old.company==COMPANY and old.patient==patient and old.inpatient_record==admission
+        assert_subject(COMPANY,patient,manager,signing=True)
+        note=NOTE+' '+DATASET+f' 独立预约计划 {i+1:03}；既有计划和历史执行不变。'
+        found=frappe.get_all('Rehab Order',filters={'company':COMPANY,'patient':patient,'clinical_notes':note},pluck='name',limit_page_length=2)
+        assert len(found)<=1
+        if found:doc=frappe.get_doc('Rehab Order',found[0])
+        else:
+            assert nowdate()==DAY
+            prescription=json.loads(old.prescription_json);prescription['risk']['assessed_at']=str(now_datetime());prescription['risk']['precautions']=NOTE
+            doc=frappe.get_doc(dict(doctype='Rehab Order',patient=patient,company=COMPANY,clinical_department=DEPARTMENT,
+                clinical_reviewer=manager,therapy_type=old.therapy_type,care_setting='Inpatient',inpatient_record=admission,
+                start_date=DAY,end_date=add_days(DAY,30),sessions_planned=1,frequency='【演示】独立预约与停机观察',clinical_notes=note,
+                prescription_json=json.dumps(prescription,ensure_ascii=False))).insert()
+        assert (doc.patient,doc.company,doc.clinical_department,doc.inpatient_record,doc.therapy_type,doc.sessions_planned,doc.requested_by,doc.clinical_reviewer)==(
+            patient,COMPANY,DEPARTMENT,admission,old.therapy_type,1,manager,manager)
+        if doc.status=='Draft':workflow.submit_order(doc.name);doc.reload()
+        if doc.status=='Pending Review':workflow.review_order(doc.name,'accept',NOTE+' 本地软件身份核对，不是医院CA签章。');doc.reload()
+        if doc.status=='Awaiting Signature':api.request_signature(doc.name);doc.reload()
+        checked=assert_authorized_order(doc.name);assert checked.signature_provider==PROVIDER and checked.status=='Authorized'
+        plans=frappe.get_all('Therapy Plan',filters={'rehab_order':doc.name},pluck='name',limit_page_length=2);assert len(plans)<=1
+        plan=frappe.get_doc('Therapy Plan',plans[0]) if plans else frappe.get_doc(dict(doctype='Therapy Plan',patient=patient,company=COMPANY,
+            rehab_order=doc.name,start_date=DAY,practitioner=self.billing_name('doctor-person'),
+            therapy_plan_details=[dict(therapy_type=doc.therapy_type,no_of_sessions=1)])).insert()
+        assert plan.patient==patient and plan.company==COMPANY and len(plan.therapy_plan_details)==1 and plan.therapy_plan_details[0].no_of_sessions==1
+        if frappe.get_meta('Therapy Plan').is_submittable and plan.docstatus==0:plan.submit()
+        assert plan.docstatus!=2
+        E.add_source(self.billing_name('episode-'+str(i)),'orders',doc.name,self.token('appointment-order-link-'+str(i)),NOTE,True)
+        return doc.name,plan.name
+
+    def treatment_order(self,i):
+        task=self.name('treatment-'+str(i))
+        if not task:
+            from rehab.assessment_rules import digest
+            original=frappe.db.get_value('Rehab Treatment Task',{'request_key':digest({'actor':frappe.session.user,'request_id':self.token('treatment-'+str(i))})},
+                ['name','rehab_order','company','patient','scheduled_by','assigned_to','starts_at','equipment','status'],as_dict=True)
+            if original:
+                assert (original.company,original.patient,original.scheduled_by,original.assigned_to,original.equipment,original.status)==(
+                    COMPANY,self.billing_name('patient-'+str(i)),self.state['users']['manager'],self.billing['users'][f'therapist-{i+1:03}'],self.name('equipment-'+str(i)),'Scheduled')
+                assert str(original.starts_at)[:10]==DAY
+                task=self.remember('treatment-'+str(i),original.name)
+        if task:return frappe.db.get_value('Rehab Treatment Task',task,'rehab_order')
+        old=self.billing_name('order-'+str(i));doc=frappe.get_doc('Rehab Order',old)
+        used=frappe.db.count('Rehab Treatment Task',{'rehab_order':old,'status':['in',['Scheduled','Accepted','Completed']]})
+        assert doc.company==COMPANY and doc.clinical_department==DEPARTMENT and doc.status=='Authorized' and used<=doc.sessions_planned
+        if used<doc.sessions_planned:return old
+        order,plan=self.create_appointment_order(i)
+        self.state['objects']['appointment-plan-'+str(i)]=plan
+        self.remember('appointment-order-'+str(i),order)
+        return order
+
     def treatment_impacts(self):
         from rehab import scheduling_api as A,operations_v13_api as O,operations_v13_equipment as E
         for i in range(60):
             with acting(self.state['users']['manager']):
-                order=self.billing_name('order-'+str(i));old=frappe.get_doc('Rehab Order',order)
-                assert old.company==COMPANY and old.clinical_department==DEPARTMENT and old.status=='Authorized' and old.sessions_planned==2
+                order=self.treatment_order(i);old=frappe.get_doc('Rehab Order',order)
+                assert old.company==COMPANY and old.clinical_department==DEPARTMENT and old.status=='Authorized'
                 actor=self.billing['users'][f'therapist-{i+1:03}'];room=self.billing_name('room-'+str(i))
                 key='equipment-'+str(i)
                 if not self.name(key):self.remember(key,frappe.get_doc(dict(doctype='Rehab Resource',resource_name=f'【演示】科室停机观测设备 {i+1:03}',resource_type='Equipment',company=COMPANY,department=DEPARTMENT,enabled=1)).insert().name)
@@ -170,10 +233,10 @@ class Seed:
                         starts_at=DAY+' 08:00:00',ends_at=DAY+' 18:00:00',credential_reference=NOTE+' 独立软件角色排班，不是自然人执业资质。',enabled=1)).insert().name)
                 key='treatment-'+str(i)
                 if not self.name(key):
-                    assert nowdate()==DAY and frappe.db.count('Rehab Treatment Task',{'rehab_order':order,'status':['!=','Cancelled']})==1
+                    assert nowdate()==DAY and frappe.db.count('Rehab Treatment Task',{'rehab_order':order,'status':['!=','Cancelled']})<old.sessions_planned
                     start=max(get_datetime(DAY+' 09:00:00'),now_datetime()+timedelta(minutes=30));end=start+timedelta(minutes=30)
                     assert str(end)[:10]==DAY and end<=get_datetime(DAY+' 18:00:00')
-                    result=A.schedule(order,actor,str(start),str(end),room,self.name('equipment-'+str(i)),notes=NOTE+' 预约原计划第二次软件时段；尚未执行、无收费。',risk_acknowledged=1,request_id=self.token(key))
+                    result=A.schedule(order,actor,str(start),str(end),room,self.name('equipment-'+str(i)),notes=NOTE+' 预约原计划剩余时段或独立新演示计划；尚未执行、无收费。',risk_acknowledged=1,request_id=self.token(key))
                     self.remember(key,result['task']['name'])
                 key='work-order-'+str(i)
                 if not self.name(key):

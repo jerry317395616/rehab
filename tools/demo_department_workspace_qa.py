@@ -43,14 +43,17 @@ def run():
         reject('outdated source versions cannot enter a task detail',lambda:W.detail('assessment',detail['name'],'old-version'))
         impact=W.detail('treatment',seed.name('treatment-0'))
         check('impacted schedule retains its native device hold and work order',impact['issue']['work_order']==seed.name('work-order-0') and not frappe.db.exists('Rehab Treatment Execution',dict(treatment_task=impact['name'])))
-        from rehab import equipment_availability as E
-        native_rows=E.rows;reads=[]
-        def observed_rows(*args,**kwargs):
-            reads.append(kwargs.get('lock',args[4] if len(args)>4 else False));return native_rows(*args,**kwargs)
-        E.rows=observed_rows
-        try:T.device_issue(T.source('treatment',seed.name('treatment-0')))
-        finally:E.rows=native_rows
-        check('read-only equipment impact projection never acquires a writer lock',bool(reads) and not any(reads))
+        from rehab import operations_v13_equipment as E
+        native_stopped=E.stopped;reads=[]
+        def observed_stopped(resource,lock=True):
+            reads.append(lock);return native_stopped(resource,lock=lock)
+        E.stopped=observed_stopped
+        try:
+            source=T.source('treatment',seed.name('treatment-0'));T.device_issue(source)
+            check('read-only equipment impact projection never acquires a writer lock',reads==[False])
+            reject('a stopped device still prevents treatment preflight',lambda:T.verify(source,source.assigned_to))
+            check('treatment preflight retains the original device writer lock',reads[-1] is True)
+        finally:E.stopped=native_stopped
         # A source-reader fixture deliberately changes only the current assignee.
         # It is not a production transition and is rolled back immediately.
         point='department_assignee_fixture';frappe.db.savepoint(point)
