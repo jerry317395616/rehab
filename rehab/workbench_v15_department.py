@@ -43,7 +43,8 @@ def patients(company, department, day, only_actor=None):
     result = {}
     def add(row):
         prior=result.get(row['patient'])
-        if prior and (prior['care']=='Inpatient' and row['care']!='Inpatient' or prior['episode'] and not row['episode']):
+        priority=lambda r:(r['care']=='Inpatient',bool(r['episode']),r.get('activity_at') or '',r['encounter'])
+        if prior and priority(prior)>priority(row):
             return
         result[row['patient']]=row
 
@@ -67,14 +68,15 @@ def patients(company, department, day, only_actor=None):
                 'parent':episode.responsible_team,'therapist':only_actor,'valid_from':['<=',str(day)],'valid_to':['>=',str(day)]}):
                 continue
         key=episode.encounter_key
-        if key.startswith('ip:') and frappe.db.get_value('Inpatient Record',key[3:],'status') not in ('Admitted','Discharge Scheduled'):
-            continue
+        if key.startswith('ip:'):
+            admission=frappe.db.get_value('Inpatient Record',key[3:],['status','docstatus','patient','company'],as_dict=True)
+            if not admission or admission.docstatus==2 or admission.status not in ('Admitted','Discharge Scheduled') or (admission.patient,admission.company)!=(person.name,company) or frappe.db.get_value('Patient',person.name,'inpatient_record')!=key[3:]:continue
         if not key.startswith(('ip:','pe:')):
             continue
         add(dict(name=person.name,patient=person.name,patient_name=person.patient_name,
             encounter=key,episode=episode.name,care='Inpatient' if key.startswith('ip:') else 'Outpatient',
             location=T.location(episode,key),actor=episode.responsible_physician,actor_name=T.username(episode.responsible_physician),
-            label=episode.title,company=company,department=department))
+            label=episode.title,company=company,department=department,activity_at=str(episode.opened_at)))
     for order in active:
         if only_actor and order.assigned_therapist != only_actor and order.requested_by != only_actor and order.clinical_reviewer != only_actor:
             continue
@@ -102,7 +104,7 @@ def patients(company, department, day, only_actor=None):
         add(dict(name=order.patient,patient=order.patient,patient_name=order.patient_name,
             encounter=visit,episode=episode,care='Inpatient' if state=='inpatient' else 'Outpatient',
             location=T.location(doc,visit),actor=order.assigned_therapist,actor_name=T.username(order.assigned_therapist),
-            label=order.therapy_type,company=company,department=department))
+            label=order.therapy_type,company=company,department=department,activity_at=str(order.start_date)))
     return sorted(result.values(),key=lambda row:(row['patient_name'] or '',row['name']))
 
 
@@ -128,7 +130,7 @@ def handoffs(company, department, day, cutoff):
     return counts
 
 
-def overview(company, department, day, cutoff=None):
+def overview(company, department, day, cutoff=None, queue_projection=False, source_data=None):
     if not S.scope(company,department):
         S.deny()
     day, now, at = window(day,cutoff)
@@ -136,15 +138,19 @@ def overview(company, department, day, cutoff=None):
     start = day-timedelta(days=6)
     task_range = [str(day)+' 00:00:00',str(day)+' 23:59:59.999999']
     missing = {}
-    def read(label,fn,*args):
-        value = S.checked(fn,*args)
+    def read(label,fn,*args,**kwargs):
+        value = S.checked(fn,*args,**kwargs)
         if value is None:
             missing[label]='该来源暂不可用或缺少当前权限；请核对范围后刷新。'
         return value
 
     active = read('在治患者',patients,company,department,day)
-    assessments = read('评估',T.list_native,'assessment',dict(common,due_date=str(day)))
-    treatments = read('治疗',T.list_native,'treatment',dict(common,starts_at=['between',task_range]))
+    assessments = read('评估',T.list_native,'assessment',dict(common,due_date=str(day)),queue_projection=queue_projection)
+    treatments = read('治疗',T.list_native,'treatment',dict(common,starts_at=['between',task_range]),queue_projection=queue_projection)
+    earlier = read('历史评估逾期',T.list_native,'assessment',dict(common,status=['in',sorted(T.LIVE)],due_date=['<',str(day)]),queue_projection=queue_projection)
+    old_treatments = read('治疗逾期',T.list_native,'treatment',dict(common,status=['in',sorted(T.LIVE)],ends_at=['<',str(at)]),queue_projection=queue_projection)
+    old_nursing = read('护理逾期',T.list_native,'nursing',dict(common,status=['in',sorted(T.LIVE)],due_at=['<',str(at)]),queue_projection=queue_projection)
+    reviews = read('医嘱待确认',T.list_native,'review',dict(company=company,clinical_department=department,status=['in',['Pending Review','Awaiting Signature']],creation=['<=',at]),queue_projection=queue_projection)
     runs = read('实际执行',actual,company,department,str(start),str(day))
     if runs is not None:
         runs = [r for r in runs if get_datetime(r['end']) <= at]
@@ -163,7 +169,7 @@ def overview(company, department, day, cutoff=None):
     for row in todays_runs:
         ranks[row['actor']]['treatment']+=1
     for row in todays_eval:
-        ranks[row.assigned_to]['assessment']+=1
+        ranks[row.submitted_by]['assessment']+=1
     for who,count in (handed or {}).items():
         ranks[who]['handoff']+=count
     by_day_t = Counter(r['end'][:10] for r in runs or [])
@@ -173,23 +179,28 @@ def overview(company, department, day, cutoff=None):
                   partial=d==day and day==now.date())
              for i in range(7) for d in (start+timedelta(days=i),)]
     issues = [row for row in treatments or [] if row['issue']]
-    overdue = [r for r in assessments or [] if r['status'] in T.LIVE and get_datetime(r['due'])<at]
+    overdue = list({(r['kind'],r['name']):r for r in [*(earlier or []),*(old_treatments or []),*(old_nursing or []),
+        *(r for r in assessments or [] if r['status'] in T.LIVE and get_datetime(r['due'])<at)]}.values())
     summary_only = 'Rehab Workbench Summary' in S.roles() and not S.roles() & (S.DEPARTMENT-{'Rehab Workbench Summary'})
     can_export = bool(S.roles() & {'Rehab Manager','Rehab Report Operator'} and frappe.session.user!='Administrator')
     finished_due = ({r.name for r in submitted} if eval_rows is not None else set()) & {r['name'] for r in assessments or []}
     finished_slots = {r['task'] for r in runs or []} & {r['name'] for r in treatments or []}
-    for row in [*(assessments or []),*(treatments or [])]:
+    for row in [*(assessments or []),*(treatments or []),*overdue]:
         row['overdue'] = row['status'] in T.LIVE and get_datetime(row['due'])<at
+    def identities(rows):
+        return sorted((r['kind'],r['name'],r['version'],r['status'],r['actor'] or '',r['due'],S.json_text(r.get('issue'))) for r in rows or [])
     fingerprint = S.key(company,department,str(at), S.json_text([
-        active,assessments,treatments,handed,trend,missing,
+        active,identities(assessments),identities(treatments),identities(overdue),identities(reviews),handed,trend,missing,
         [(r['name'],r['modified']) for r in runs or []],
         [(r.name,str(r.modified)) for r in submitted],
     ]))
+    if source_data is not None:source_data.update(runs=runs,assessments=submitted)
     return dict(company=company,department=department,day=str(day),cutoff=str(at),refreshed=str(now),
         timezone=get_system_timezone(),snapshot=fingerprint,unavailable=missing,
         can_detail=not summary_only,can_export=can_export,partial=day==now.date(),
         patients=[] if summary_only else active, assessments=[] if summary_only else assessments,
         treatments=[] if summary_only else treatments, issues=[] if summary_only else issues,
+        overdue=[] if summary_only else overdue,reviews=[] if summary_only else reviews,
         workload=[] if summary_only else sorted(
             (dict(name=who,label=T.username(who),**counts) for who,counts in ranks.items()),
             key=lambda r:(-r['treatment'],-r['assessment'],r['name'])),
@@ -204,5 +215,6 @@ def overview(company, department, day, cutoff=None):
             assessment_due_finished=len(finished_due) if assessments is not None and eval_rows is not None else None,
             treatment_slots_finished=len(finished_slots) if treatments is not None and runs is not None else None,
             handoff=sum(handed.values()) if handed is not None else None,
-            overdue=len(overdue) if assessments is not None else None,
+            overdue=len(overdue) if all(v is not None for v in (assessments,earlier,old_treatments,old_nursing)) else None,
+            review_pending=len(reviews) if reviews is not None else None,
             impacted=len(issues) if treatments is not None else None))

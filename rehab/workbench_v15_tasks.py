@@ -16,7 +16,7 @@ RF=('patient','patient_name','company','clinical_department','clinical_reviewer'
     'status','therapy_type','inpatient_record','patient_encounter','submitted_at','modified','creation')
 AF = ('patient','patient_name','company','department','assigned_to','assigned_role','assigned_by',
       'due_date','status','stage','care_setting','inpatient_record','patient_encounter',
-      'submitted_at','modified','creation','docstatus','template_name_snapshot')
+      'submitted_at','submitted_by','modified','creation','docstatus','template_name_snapshot')
 TF = ('patient','patient_name','company','department','assigned_to','scheduled_by','starts_at',
       'ends_at','status','therapy_type','equipment','room','rehab_order','modified','creation')
 NF = ('patient','patient_name','company','department','assigned_to','assigned_by','due_at',
@@ -144,14 +144,21 @@ def device_issue(doc, at=None):
     return dict(device=res.name, label=res.resource_name, work_order='', hold='')
 
 
-def serialize(doc, verbose=False, compact=False):
-    if compact:
+def serialize(doc, verbose=False, compact=False, queue_projection=False):
+    if compact or queue_projection:
         kind={ASSESSMENT:'assessment',TREATMENT:'treatment',NURSING:'nursing',REVIEW:'review'}[doc.doctype]
         actor=doc.clinical_reviewer if doc.doctype==REVIEW else doc.assigned_to
-        return dict(kind=kind,name=doc.name,patient=doc.patient,patient_name=doc.patient_name,
+        value=dict(kind=kind,name=doc.name,patient=doc.patient,patient_name=doc.patient_name,
             company=doc.company,department=doc.get('department') or doc.get('clinical_department'),
             actor=actor,actor_name=username(actor),status=doc.status,
             label=doc.get('template_name_snapshot') or doc.get('therapy_type') or kind)
+        if queue_projection:
+            at=str(doc.creation)[:10] if kind=='review' else str(doc.due_date) if kind=='assessment' else str(doc.due_at if kind=='nursing' else doc.starts_at)
+            due='' if kind=='review' else str(doc.due_date)+' 23:59:59' if kind=='assessment' else str(doc.due_at if kind=='nursing' else doc.ends_at)
+            value.update(at=at,due=due,version=str(doc.modified),created=str(doc.creation),
+                route={'review':'/03/04','assessment':'/03/01','nursing':'/04/05','treatment':'/04/03'}[kind],
+                issue=device_issue(doc),care=doc.get('care_setting') or '')
+        return value
     if doc.doctype==REVIEW:
         visit=encounter(doc)
         result=dict(kind='review',name=doc.name,patient=doc.patient,patient_name=doc.patient_name,
@@ -230,7 +237,7 @@ def verify(doc, user, bedside=False):
             frappe.throw('设备停机，未开始预约须先改约。')
 
 
-def list_native(kind, filters):
+def list_native(kind, filters, queue_projection=False):
     dt, fields = SOURCES[kind]
     rows = S.visible_rows(dt, filters, fields)
     result = []
@@ -238,7 +245,7 @@ def list_native(kind, filters):
         doc = S.checked(source, kind, row.name)
         if not doc:
             continue
-        item = S.checked(serialize, doc)
+        item = S.checked(serialize, doc, queue_projection=queue_projection)
         if item:
             result.append(item)
     return result

@@ -1,10 +1,8 @@
 import { useLocation } from '@umijs/max';
-import { App, Skeleton } from 'antd';
-import { lazy, Suspense } from 'react';
+import { App } from 'antd';
+import { NativeDepartment } from '../workbench/NativeDepartment';
 import { NativeMessages } from '../workbench/NativeMessages';
 import { NativePersonal } from '../workbench/NativePersonal';
-
-const LegacyWorkspace = lazy(() => import('../workbench/LegacyWorkspace'));
 
 export default function WorkbenchCenter() {
   const location = useLocation();
@@ -15,9 +13,7 @@ export default function WorkbenchCenter() {
       ) : location.pathname.replace(/\/$/, '') === '/01/03' ? (
         <NativeMessages />
       ) : (
-        <Suspense fallback={<Skeleton active />}>
-          <LegacyWorkspace />
-        </Suspense>
+        <NativeDepartment />
       )}
     </App>
   );

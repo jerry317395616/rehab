@@ -380,16 +380,21 @@ def review_allocation(args):
     return review('09/02', args, PERFORMANCE, 'Approved')
 
 
-def workload(company, department, args):
+def workload(company, department, args, _runs=None):
     start, end = period(args, 92)
-    runs = actual(company, department, start, end)
+    cutoff=get_datetime(args['cutoff']) if args.get('cutoff') else None
+    if cutoff and (cutoff.tzinfo or str(cutoff)[:10]!=end or cutoff>now_datetime()):
+        frappe.throw('工作量截止时点须属于结束日，且不能晚于当前时间。')
+    # _runs is an internal, already-authorized result of actual(), never an API argument.
+    runs = actual(company, department, start, end) if _runs is None else [dict(r) for r in _runs if start<=r['end'][:10]<=end]
+    if cutoff:runs=[r for r in runs if get_datetime(r['end'])<=cutoff]
     scores = defaultdict(lambda: Decimal(0))
     for row in runs:
         run = frappe._dict(name=row['name'], actor=row['actor'])
         row['allocations'] = current_allocation(run)
         for user, share in row['allocations'].items():
             scores[user] += Decimal(share)/100
-    nursing = Counter()
+    nursing = Counter();nursing_facts=[]
     if frappe.has_permission('Rehab Nursing Task', 'read'):
         fields = ('name', 'patient', 'treatment_task', 'completed_by', 'completed_at', 'department')
         filters = {'company': company, 'status': 'Completed',
@@ -397,22 +402,24 @@ def workload(company, department, args):
         if department:
             filters['department'] = department
         for row in bounded('Rehab Nursing Task', filters, fields):
-            if row.completed_by and start <= str(row.completed_at)[:10] <= end:
+            if row.completed_by and start <= str(row.completed_at)[:10] <= end and (not cutoff or get_datetime(row.completed_at)<=cutoff):
                 nursing[row.completed_by] += 1
-    assessments = Counter()
+                nursing_facts.append(dict(name=row.name,actor=row.completed_by,at=str(row.completed_at),department=row.department))
+    assessments = Counter();assessment_facts=[]
     if frappe.has_permission('Rehab Assessment Task','read'):
         filters = {'company': company, 'status': 'Completed',
                    'submitted_at': ['between',[start+' 00:00:00',str(getdate(end)+timedelta(days=1))+' 00:00:00']]}
         if department:
             filters['department'] = department
         for row in bounded('Rehab Assessment Task', filters, ('name','submitted_by','submitted_at','department')):
-            if row.submitted_by and start <= str(row.submitted_at)[:10] <= end and (
+            if row.submitted_by and start <= str(row.submitted_at)[:10] <= end and (not cutoff or get_datetime(row.submitted_at)<=cutoff) and (
                 not row.department or S.in_scope(frappe.session.user,'Medical Department',row.department)):
                 assessments[row.submitted_by] += 1
+                assessment_facts.append(dict(name=row.name,actor=row.submitted_by,at=str(row.submitted_at),department=row.department))
     from rehab.treatment_workstation_api import staff_name
     summaries = [dict(name=user, staff=staff_name(user), performance=str(scores[user]), nursing=nursing[user], assessments=assessments[user])
                  for user in sorted(scores.keys() | nursing.keys() | assessments.keys())]
-    return dict(start=start, end=end, runs=runs, summaries=summaries, metrics=summarize(runs),
+    return dict(start=start, end=end, runs=runs, summaries=summaries, metrics=summarize(runs),assessment_facts=assessment_facts,nursing_facts=nursing_facts,
                 nursing_available=frappe.has_permission('Rehab Nursing Task', 'read'), rule='V13-绩效归属-1')
 
 
