@@ -174,19 +174,19 @@ def _identity(doc):
     return value
 
 
-def collect_action(doc,configuration=None):
+def collect_action(doc,configuration=None,*,encounter_context=False):
     """Called only after native actor/context authorization, never as an API."""
     with current_sources():
         cfg=configuration or control(doc.company)
         if not cfg or cfg.mode!='Required':return None
         if doc.doctype=='Rehab Clinical Record':
             from rehab.insurance_care_sources import collect_clinical
-            return collect_clinical(doc,cfg)
+            return collect_clinical(doc,cfg,encounter_context=encounter_context)
         if doc.doctype=='Rehab Treatment Task' and doc.status=='Completed':
             if not doc.therapy_session:frappe.throw('完成任务须有唯一的原生已提交治疗来源。')
             session=read_doc('Therapy Session',doc.therapy_session)
             if session.docstatus!=1 or session.rehab_treatment_task!=doc.name:frappe.throw('实际治疗与待完成任务的唯一关联不一致。')
-            result=collect_action(session,cfg)
+            result=collect_action(session,cfg,encounter_context=encounter_context)
             if result:
                 result['value']['intent']['completion_target']=_identity(doc);result['fingerprint']=fingerprint(result['value'])
             return result
@@ -238,7 +238,7 @@ def collect_action(doc,configuration=None):
             current=[dict(source_name=doc.name,rehab_order=doc.name,starts_at=str(max(day(str(doc.start_date)),day(today()))),assigned_to=doc.assigned_therapist)] if stage=='Order' else [s for s in h['plans'] if s['source_name']==intent['name']] if stage=='Schedule' else [s for s in h['services'] if s['source_name']==intent['name']] if stage=='Execution' else [s for s in h['services'] if any(r.get('reference_dn')==s['source_name'] for r in proposal['items'])]
             for service in current:
                 occurrence=('order:' if stage=='Order' else 'task:' if stage=='Schedule' else 'session:')+service['source_name'];actors[occurrence]=_qualifications(doc.company,order_map[service['rehab_order']],service,roles,qualifications)
-            built=checked(assemble_facts,payload,projected,actors,clinical=True,orders=orders);result=checked(evaluate,payload,built['facts'])
+            built=checked(assemble_facts,payload,projected,actors,clinical=True,orders=orders,force=encounter_context);result=checked(evaluate,payload,built['facts'])
             base.update(result=result,facts=built['facts'],evidence=c['evidence'],policy_content=payload,policies=[dict(name=p.name,content_digest=p.content_digest,source_digest=p.source_digest)],qualifications=qualifications,resolved_exclusions=built['resolved_exclusions'],unresolved_issues=built['unresolved_issues'])
             if 'encounter_evidence' in built:base['encounter_evidence']=built['encounter_evidence']
         return dict(value=base,fingerprint=fingerprint(base))
@@ -252,9 +252,18 @@ def collect_batch(documents):
     """
     if len(documents)>100:frappe.throw('实时医保批次超过100项完整在线核验范围，不能截断或逐项遗漏后保存。')
     from rehab.insurance_batch_rules import compile_batch
-    collected=[]
+    from rehab.insurance_encounter_sources import required
+    collected=[];by_key={}
     for doc in sorted(documents,key=lambda d:(d.company,d.patient,_identity(d)['name'])):
         result=collect_action(doc)
         if result is None:continue
-        collected.append((digest(_identity(doc)),result))
+        key=digest(_identity(doc));collected.append((key,result));by_key[key]=doc
+    # A peer governed by a calendar policy still needs its real visit identity
+    # when another group's encounter rule counts it. Recollect only those
+    # private same-patient peer graphs; ordinary calendar batches stay intact.
+    scopes={(r['value']['company'],r['value']['patient']) for _,r in collected if r['value']['facts'] is not None and required(r['value']['policy_content'])}
+    for index,(key,result) in enumerate(collected):
+        v=result['value']
+        if (v['company'],v['patient']) in scopes and v['facts'] is not None and 'encounter_evidence' not in v:
+            collected[index]=(key,collect_action(by_key[key],encounter_context=True))
     return checked(compile_batch,collected)

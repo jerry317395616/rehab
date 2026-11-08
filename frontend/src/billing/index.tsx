@@ -27,8 +27,9 @@ export function BillingModule({
   const [refresh, setRefresh] = useState(0);
   const ui = useBilling();
   const companies = options.data?.companies || [];
+  const nativeList = ['03', '04'].includes(menu);
   const records = useRemote(
-    () => (company ? C('queue', { menu, filters: { company } }) : Promise.resolve(undefined)),
+    () => (company && !nativeList ? C('queue', { menu, filters: { company } }) : Promise.resolve(undefined)),
     [menu, company, refresh],
   );
   const context = `${menu}:${company}`;
@@ -79,10 +80,10 @@ export function BillingModule({
         {!company && <Empty description="请选择授权机构后查询费用与医保业务" />}
         {company && (
           <div key={`${company}:${menu}`}>
-            <Loading busy={records.busy} error={records.error} retry={records.reload}>
-              {records.data && (
+            <Loading busy={!nativeList && records.busy} error={nativeList ? undefined : records.error} retry={records.reload}>
+              {(nativeList || records.data) && (
                 <Tabs
-                  activeKey={tab || (businessContext || records.data.total ? 'records' : 'readiness')}
+                  activeKey={tab || (nativeList || businessContext || records.data?.total ? 'records' : 'readiness')}
                   onChange={(value) => setSelection({ context, tab: value })}
                   items={[
                     {

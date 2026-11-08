@@ -20,9 +20,9 @@ def required(policy):
     return any(r.get('enabled',True) and r['params'].get('period')=='Encounter' for r in policy['rules'])
 
 
-def assemble_facts(policy,collected,actors=None,*,clinical=False,orders=None):
+def assemble_facts(policy,collected,actors=None,*,clinical=False,orders=None,force=False):
     p=normalize_policy(policy)
-    if not required(p):return assemble_calendar(p,collected,actors)
+    if not required(p) and not force:return assemble_calendar(p,collected,actors)
     raw=collected['evidence']['records'];order_rows={r['name']:r for r in raw.get('Rehab Order',[])}
     overrides={d.name:d for d in (orders or [])}
     if collected['anchor']['kind']=='order':

@@ -16,6 +16,24 @@ def proposal(name='A',version='P1',on='2026-10-25',edit=None):
 
 
 class BatchVersionContracts(unittest.TestCase):
+    def test_encounter_group_counts_calendar_peer_only_in_same_native_visit(self):
+        def scoped(v,name='VISIT_A'):
+            for e in v['facts']['current']:
+                e['encounter']=dict(doctype='Patient Encounter',name=name,company='TEST_COMPANY',patient='TEST_PATIENT')
+        def encounter(v):
+            scoped(v);v['policy_content']['rules'][0]['params']['period']='Encounter'
+        a=proposal(edit=encounter);b=proposal('B','P2',edit=scoped)
+        result=compile_batch([a,b]);self.assertEqual(result['A']['value']['result']['status'],'Blocked')
+        b=proposal('B','P2',edit=lambda v:scoped(v,'VISIT_B'))
+        result=compile_batch([a,b]);self.assertEqual(result['A']['value']['result']['status'],'Pass')
+        self.assertEqual(result['B']['value']['result']['status'],'Blocked')
+    def test_encounter_batch_does_not_guess_identity_for_a_missing_peer(self):
+        def encounter(v):
+            v['policy_content']['rules'][0]['params']['period']='Encounter'
+            v['facts']['current'][0]['encounter']=dict(doctype='Patient Encounter',name='VISIT_A',company='TEST_COMPANY',patient='TEST_PATIENT')
+        result=compile_batch([proposal(edit=encounter),proposal('B','P2')])
+        self.assertEqual(result['A']['value']['result']['status'],'Blocked')
+        self.assertTrue(any(r['status']=='Unknown' for r in result['A']['value']['result']['findings']))
     def test_every_peer_counts_even_when_plans_are_excluded(self):
         a,b=proposal(),proposal('B',version='P2');before=copy.deepcopy([a,b]);r=compile_batch([a,b]);self.assertEqual([a,b],before)
         for name in ('A','B'):
