@@ -20,7 +20,7 @@ COMPANY='【演示】康复业务中心'
 NOTE='【演示】虚构患者的软件流程演练，无真实患者联系、医疗结论、短信发送或医院CA签章。'
 ROLE='Rehab Demo Followup Source Reader'
 ACTORS={'doctor':('陈明远','Rehab Physician'),'reviewer':('周清和','Rehab Clinical Reviewer'),
-        'nurse':('林静宜','Rehab Nurse'),'second_nurse':('许安宁','Rehab Nurse')}
+        'nurse':('林静宜','Rehab Nurse'),'second_nurse':('许安宁','Rehab Nurse'),'manager':('顾文博','Rehab Manager')}
 
 
 @contextmanager
@@ -76,12 +76,12 @@ class Seed:
                 try:
                     frappe.flags.in_import=True
                     frappe.get_doc(dict(doctype='User',email=user,first_name='【演示】'+name,enabled=1,user_type='System User',send_welcome_email=0,new_password=password,
-                        roles=[dict(role=r) for r in (ROLE,role)])).insert()
+                        roles=[dict(role=r) for r in (ROLE,role,*(['Rehab Physician'] if key=='manager' else []))])).insert()
                 finally:frappe.flags.in_import=prior
                 credentials[key]=dict(user=user,password=password)
                 path.write_text(json.dumps(credentials),encoding='utf-8');path.chmod(0o600)
             else:
-                doc=frappe.get_doc('User',user);assert doc.enabled and doc.full_name=='【演示】'+name;doc.add_roles(ROLE,role)
+                doc=frappe.get_doc('User',user);assert doc.enabled and doc.full_name=='【演示】'+name;doc.add_roles(ROLE,role,*(['Rehab Physician'] if key=='manager' else []))
             self.state['users'][key]=user;self.permission(user,'Company',COMPANY)
             for admission in self.state['admissions']:
                 source=frappe.get_doc('Inpatient Record',admission)
@@ -129,15 +129,26 @@ class Seed:
                 for success in (False,True):
                     label=('completed-record-' if success else 'unanswered-record-')+str(i)
                     if not self.name(label):
-                        values=dict(performed_at=str(now_datetime()),method='Other',outcome='Completed' if success else 'NoAnswer',respondent='Patient' if success else 'NotReached',relationship='',identity_confirmed=True if success else None,
+                        values=dict(performed_at=str(now_datetime()),method='Other',outcome='Completed' if success else 'NoAnswer',respondent='Patient' if success else 'NotReached',relationship='',identity_confirmed=True if success else False,
                             answers=dict(qsoftware_note=NOTE,qsoftware_yes=False,qsoftware_choice='【演示】选项甲') if success else {},summary=NOTE+(' 虚拟对象按脚本应答。' if success else ' 软件模拟未接通，无患者回答。'),needs_action='No' if success else 'NotAssessed',action_plan='',early_reason='')
                         value=self.command('save_record',dict(followup_task=task,values=values),label);self.remember(label,value['record']['name'])
                     doc=F.read(F.RECORD,self.name(label))
+                    if not success and doc.status=='Draft':
+                        current=F.get_record(doc.name)
+                        if current['values']['identity_confirmed'] is None:
+                            self.command('save_record',dict(followup_task=task,name=doc.name,expected_modified=str(doc.modified),values=dict(current['values'],identity_confirmed=False)),label+'-explicit-unverified-identity');self.save();doc.reload()
                     if doc.status=='Draft':self.command('submit_record',dict(name=doc.name,expected_modified=str(doc.modified)),label+'-submit');self.save()
                 label=f'editable-record-{i}'
                 if not self.name(label):
                     values={k:None for k in RECORD_FIELDS};values['answers']={}
+                    for field in ('relationship','summary','action_plan','early_reason'):values[field]=''
                     value=self.command('save_record',dict(followup_task=self.name(f'task-{i}-1'),values=values),label);self.remember(label,value['record']['name'])
+            with acting(self.state['users']['manager']):
+                label=f'manager-review-{i}'
+                if not self.name(label):
+                    doc=F.read(F.TEMPLATE,self.name(f'draft-template-{i}'))
+                    self.command('update_template',dict(name=doc.name,expected_modified=str(doc.modified),title=doc.title,followup_type=doc.followup_type,rules=self.config(i),reference=doc.reference+' '+NOTE+' 管理岗核对演示配置，仍保持草稿。'),label)
+                    self.remember(label,doc.name)
             if i%10==9:print(json.dumps(dict(stage='operational_followup_demo',completed=i+1)),flush=True)
 
 

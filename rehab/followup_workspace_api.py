@@ -31,6 +31,9 @@ def decorate(value):
             for k,v in node.items():
                 if k in PEOPLE and isinstance(v,str) and v:users.add(v)
                 elif isinstance(v,(list,dict)):collect(v)
+                elif k in ('before_snapshot','after_snapshot','policy_json') and isinstance(v,str):
+                    try:collect(json.loads(v))
+                    except ValueError:frappe.throw('随访原版本内容无效，请核对原始记录。')
         elif isinstance(node,list):
             for row in node:collect(row)
     collect(value)
@@ -42,6 +45,10 @@ def decorate(value):
 def target(doctype,name):
     if doctype not in READERS:F.deny()
     value=READERS[doctype](name)
+    if doctype!=F.TEMPLATE:
+        row=value[{F.PLAN:'plan',F.TASK:'task',F.RECORD:'record'}[doctype]]
+        patient=frappe.get_doc('Patient',row['patient']);patient.check_permission('read');patient.apply_fieldlevel_read_permissions()
+        value['current_patient_name']=patient.get('patient_name') or patient.name
     if doctype==F.TASK:value['inpatient_record']=F.read(F.PLAN,value['task']['followup_plan']).inpatient_record
     if doctype==F.TEMPLATE:
         doc=F.read(doctype,name)
@@ -168,6 +175,8 @@ def queue(view='plans',values=None,page=1):
         return q.run(as_dict=True)
     rows=query(fields,(page-1)*F.PAGE_SIZE,F.PAGE_SIZE)
     if dt!=F.TEMPLATE:
-        for row in rows:row['patient_name']=frappe.db.get_value('Patient',row.patient,'patient_name')
+        for row in rows:
+            patient=frappe.get_doc('Patient',row.patient);patient.check_permission('read');patient.apply_fieldlevel_read_permissions()
+            row['patient_name']=patient.get('patient_name') or patient.name
     total=query([{'COUNT':'name','as':'total'}])[0].total
     return decorate(dict(rows=rows,total=int(total),page=page,page_size=F.PAGE_SIZE))

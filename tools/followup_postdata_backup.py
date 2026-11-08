@@ -1,0 +1,64 @@
+"""Final formal data backup, including the private local-demo proof key registry."""
+import fcntl,hashlib,importlib.util,json,os,subprocess,sys,tarfile,time
+from pathlib import Path
+assert os.getuid()==0
+expected=sys.argv[1]
+assert len(expected)==40 and all(c in "0123456789abcdef" for c in expected)
+APP=Path('/home/zyd/frappe/rehab-bench/apps/rehab')
+spec=importlib.util.spec_from_file_location('release',APP/'tools/integrated_v15_release.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+B=m.B;SITE=m.S;services=m.SERVICES;timers=m.TIMERS;dispatch=m.DISPATCH
+os.umask(0o077)
+output=m.O/('data-backup-'+time.strftime('%Y%m%d-%H%M%S')+'-'+expected[:10]);output.mkdir(mode=0o700);os.chown(output,APP.stat().st_uid,APP.stat().st_gid)
+log=output/'steps.log'
+def run(args,owner=False,timeout=300):
+    r=subprocess.run((m.USER if owner else [])+list(map(str,args)),cwd=B,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=timeout)
+    with log.open('a') as stream:stream.write(r.stdout)
+    if r.returncode:raise RuntimeError('Backup step failed: '+str(args[0])+'; see private steps log')
+    return r.stdout.strip()
+def active():assert run(['systemctl','is-active',*services]).splitlines()==['active']*len(services)
+def maintenance(flag):
+    run([m.BENCH,'--site',SITE,'set-maintenance-mode','on' if flag else 'off'],owner=True)
+    config=json.loads(m.CONFIG.read_text());assert config['db_name']=='rehab_20261022' and bool(config.get('maintenance_mode'))==flag
+locks=[]
+for p in (B/'sites/.rehab-release.lock',B.parent/'operations/rehab-discharge-20261102/rehab-production-release.lock'):
+    stream=p.open('a');fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB);locks.append(stream)
+active()
+assert run(['git','-C',APP,'rev-parse','HEAD'],True)==expected
+assert not run(['git','-C',APP,'status','--porcelain'],True)
+config=json.loads(m.CONFIG.read_text());assert config['db_name']=='rehab_20261022' and not config.get('maintenance_mode')
+timer_states={t:run(['systemctl','show',t,'-p','ActiveState','--value']) for t in timers}
+assert set(timer_states.values())<=set(('active','inactive'))
+state=json.loads((B/'sites'/SITE/'private/files/rehab-demo-followup-workspace/REHAB_DEMO_FOLLOWUP_WORKSPACE_20261108_V1-state.json').read_text())
+assert all(k in state['objects'] for k in ('active-plan-59','completed-record-59','editable-record-59','manager-review-59'))
+started=False
+try:
+    started=True;maintenance(True);run(['systemctl','stop',*timers,*dispatch,*services])
+    print('All formal writers stopped; producing consistent database and file backup',flush=True)
+    run([m.BENCH,'--site',SITE,'backup','--with-files','--compress','--ignore-backup-conf','--backup-path',output],True,2700)
+    databases=list(output.glob('*-database.sql.gz'));configs=list(output.glob('*-site_config_backup.json'))
+    archives=[p for p in output.iterdir() if p.name.endswith(('.tgz','.tar.gz','.tar'))]
+    assert len(databases)==1 and databases[0].stat().st_size>10000 and len(configs)==1 and len(archives)==2
+    run(['gzip','-t',databases[0]],timeout=600)
+    for path in archives:
+        with tarfile.open(path) as archive:assert archive.getmembers()
+    source=B/'sites'/SITE/'private/rehab-demo-adapters';assert source.is_dir() and not source.is_symlink()
+    members=list(source.iterdir());assert all(p.is_file() and not p.is_symlink() and p.stat().st_size<=2_000_000 for p in members)
+    registry=output/'rehab-demo-adapters.tar.gz'
+    with tarfile.open(registry,'w:gz') as archive:archive.add(source,arcname='private/rehab-demo-adapters')
+    with tarfile.open(registry) as archive:
+        entries=archive.getmembers();assert len(entries)==len(members)+1
+        assert all(p.name=='private/rehab-demo-adapters' or p.name.startswith('private/rehab-demo-adapters/') and p.isfile() for p in entries)
+    files=[*databases,*configs,*archives,registry]
+    for p in files:p.chmod(0o600)
+    checksums={p.name:m.sha(p) for p in files}
+    (output/'backup-sha256.json').write_text(json.dumps(checksums,indent=2))
+    print('Database, public/private files and private proof registry verified',flush=True)
+finally:
+    if started:
+        run(['systemctl','start',*services]);active();maintenance(False)
+        previous=[t for t,v in timer_states.items() if v=='active']
+        if previous:run(['systemctl','start',*previous])
+        assert all(run(['systemctl','show',t,'-p','ActiveState','--value'])==v for t,v in timer_states.items())
+verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
+(output/'verification.json').write_text(json.dumps(verification,indent=2))
+print(json.dumps(dict(location=str(output),**verification)),flush=True)
