@@ -27,7 +27,7 @@ PEOPLE={
  'clinical_reviewer':('许清和',['Rehab Physician','Rehab Clinical Reviewer']),
  'clerk':('沈嘉宁',['Rehab Billing Clerk','Rehab Auditor']),
  'supervisor':('唐明川',['Rehab Reconciliation Supervisor','Rehab Auditor']),
- 'second_supervisor':('陆静宜',['Rehab Reconciliation Supervisor','Rehab Auditor']),
+ 'second_supervisor':('陆静宜',['Rehab Reconciliation Supervisor','Rehab Billing Compensation Reviewer','Rehab Auditor']),
  'refund_reviewer':('宋文昭',['Rehab Refund Reviewer','Rehab Auditor']),
 }
 
@@ -105,6 +105,13 @@ class Seed:
         for label,(name,roles) in PEOPLE.items():
             account=self.account(label,name,[READER,*roles]);self.permit(account,'Company',COMPANY);self.permit(account,'Medical Department',DEPARTMENT)
         with acting('Administrator'):
+            exporter='Rehab Demo Billing Report Exporter'
+            if not frappe.db.exists('Role',exporter):frappe.get_doc(dict(doctype='Role',role_name=exporter,desk_access=1)).insert()
+            if not frappe.db.exists('Custom DocPerm',dict(parent='Patient',role=exporter,permlevel=0)):add_permission('Patient',exporter,0,'read')
+            permission=frappe.get_doc('Custom DocPerm',frappe.db.get_value('Custom DocPerm',dict(parent='Patient',role=exporter,permlevel=0),'name'))
+            if not permission.get('export'):permission.set('export',1);permission.save()
+            for label in ('supervisor','second_supervisor'):frappe.get_doc('User',self.state['users'][label]).add_roles(exporter)
+        with acting('Administrator'):
             person=self.insert('doctor-person','Healthcare Practitioner',first_name='【演示】郑知远',user_id=self.state['users']['doctor'],department=DEPARTMENT,status='Active')
         for account in self.state['users'].values():self.permit(account,'Healthcare Practitioner',person)
         self.save()
@@ -152,7 +159,8 @@ class Seed:
         self.registry();self.save()
     def command(self,action,data,label):
         from rehab import billing_v11_api as A
-        return A.command(action,key(label),dict(company=COMPANY,**data))
+        assert data.get('company',COMPANY)==COMPANY
+        return A.command(action,key(label),dict(data,company=COMPANY))
     def prices(self):
         from frappe.installer import update_site_config
         from rehab import demo_catalog as DC,billing_v11_catalog as C,billing_v11_store as S
@@ -268,7 +276,7 @@ class Seed:
             therapist=self.state['users'][f'therapist-{i+1:03}'];episode=self.name(f'episode-{i}')
             with acting(doctor):
                 if not self.name(f'shift-{i}'):
-                    now=now_datetime()
+                    now=now_datetime().replace(second=0,microsecond=0)
                     self.insert(f'shift-{i}','Rehab Staff Shift',therapist=therapist,company=COMPANY,department=DEPARTMENT,therapy_type=self.name(f'therapy-{i}'),
                         starts_at=now-timedelta(minutes=30),ends_at=now+timedelta(hours=4),credential_reference=NOTE+' 仅软件演练身份范围登记。',enabled=1)
                 if not self.name(f'task-{i}'):
@@ -316,11 +324,118 @@ class Seed:
                 task.reload();result=D.register_native(task.name,str(task.modified),self.name(f'plan-{i}'),True)
                 assert result['status']=='Completed';self.remember(f'session-{i}','Therapy Session',result['therapy_session'])
             if i%10==9:print(json.dumps(dict(stage='signed_native_sessions_completed',completed=i+1)),flush=True)
+    def fees(self):
+        from rehab import billing_v11_billing as B,billing_v11_store as S
+        if frappe.local.site=='test_rehab_adminv11_20261106':
+            from frappe.installer import update_site_config
+            queue='rehab-demo-sandbox-qa'
+            assert not frappe.conf.get('rehab_demo_billing_queue') or frappe.conf.rehab_demo_billing_queue==queue
+            update_site_config('rehab_demo_billing_queue',queue);frappe.local.conf.rehab_demo_billing_queue=queue
+        with acting(self.state['users']['clerk']):
+            for i in range(self.count):
+                label=f'fee-{i}';name=self.name(label)
+                if not name:
+                    task=self.name(f'task-{i}');fresh=B.check(task,strict=True)
+                    result=self.command('billing.prepare',dict(task=task,expected_digest=fresh['expected_digest'],confirmed=True),label)
+                    name=self.remember(label,S.RECORD,result['name'])
+                doc=S.read(name)
+                if doc.status=='Prepared':
+                    result=self.command('billing.send',dict(name=name,expected_modified=str(doc.modified),expected_digest=S.value(doc)['expected_digest'],confirmed=True),label+'-send')
+                    assert result['status'] in ('Prepared','Pending Receipt');self.save()
+                assert S.read(name).status in ('Pending Receipt','Posted'),S.read(name).status
+                if i%10==9:print(json.dumps(dict(stage='native_charge_outbox_registered',completed=i+1)),flush=True)
+    def recover_fee(self):
+        """Original unknown receipt lookup, then independently reviewed correction.
+
+        Never resends the attempted request or force-sets its terminal state.
+        """
+        from rehab import billing_v11_store as S,billing_v11_billing as B
+        self.provision()
+        for i in range(self.count):
+            with acting(self.state['users']['clerk']):
+                fee=S.read(self.name(f'fee-{i}'))
+                if fee.status=='Unknown':self.command('billing.query',dict(name=fee.name),f'fee-query-original-{i}');self.save();fee=S.read(fee.name)
+                if fee.status in ('Not Posted','Failed') and not self.name(f'correction-{i}'):
+                    fresh=B.check(self.name(f'task-{i}'),strict=True)
+                    result=self.command('billing.correct',dict(name=fee.name,expected_modified=str(fee.modified),mapping=fresh['mapping']['mapping'],
+                        reviewer=self.state['users']['second_supervisor'],confirmed=True,reason=NOTE+' 原沙盒账本确认原请求没有入账；独立审核后创建后续补偿请求，原失败历史保留。'),f'correction-{i}')
+                    self.remember(f'correction-{i}',S.RECORD,result['name'])
+            if self.name(f'correction-{i}'):
+                with acting(self.state['users']['second_supervisor']):
+                    doc=S.read(self.name(f'correction-{i}'))
+                    if doc.status=='Pending Review':
+                        self.command('billing.correction_review',dict(name=doc.name,expected_modified=str(doc.modified),decision='Approve',confirmed=True,reason=NOTE+' 已独立核对原未入账凭据及当前收费映射，允许一次后续沙盒补偿请求。'),f'correction-approve-{i}');self.save()
+    def refunds(self):
+        from rehab import billing_v11_store as S
+        for i in range(self.count):
+            with acting(self.state['users']['clerk']):
+                fee=S.read(self.name(f'fee-{i}'));assert fee.status=='Posted','Original native worker receipt must be Posted first'
+                assert S.value(fee)['result']['scope']=='Demonstration'
+                label=f'refund-{i}';name=self.name(label)
+                if not name:
+                    result=self.command('refund.save',dict(fee=fee.name,quantity='1',reviewer=self.state['users']['refund_reviewer'],reason=NOTE+' 按一整分钟演练原流水部分冲正，保留其余软件计费量。'),label)
+                    name=self.remember(label,S.RECORD,result['name'])
+                doc=S.read(name)
+                if doc.status=='Draft':self.command('refund.submit',dict(name=name,expected_modified=str(doc.modified),confirmed=True),label+'-submit');self.save()
+            with acting(self.state['users']['refund_reviewer']):
+                doc=S.read(name)
+                if doc.status=='Pending Review':
+                    result=self.command('refund.review',dict(name=name,expected_modified=str(doc.modified),decision='Approve',confirmed=True,reason=NOTE+' 独立核对原签名沙盒回执、数量及可退余额。'),label+'-review');self.save()
+                    assert result['status'] in ('Prepared','Pending Receipt')
+                assert S.read(name).status in ('Pending Receipt','Reversed'),S.read(name).status
+            if i%10==9:print(json.dumps(dict(stage='independently_approved_partial_refund_outbox',completed=i+1)),flush=True)
+    def investigations(self):
+        from rehab import billing_v11_store as S,billing_v11_reconciliation as R
+        for i in range(self.count):
+            with acting(self.state['users']['clerk']):
+                fee=S.read(self.name(f'fee-{i}'));refund=S.read(self.name(f'refund-{i}'))
+                assert fee.status=='Posted' and refund.status=='Reversed'
+                label=f'difference-{i}';name=self.name(label)
+                if not name:
+                    result=self.command('difference.manual',dict(name=fee.name,expected_modified=str(fee.modified),responsible=self.state['users']['clerk'],confirmed=True,
+                        reason=NOTE+' 主动核对本次软件原收费与部分冲正的一致性；不宣称医院账单存在差错。'),label)
+                    name=self.remember(label,S.RECORD,result['name'])
+                doc=S.read(name)
+                if doc.status!='Closed' and not self.name(f'difference-review-{i}'):
+                    requests=[S.value(d)['request_name'] for d in (fee,refund)]
+                    receipts=[S.read(n).name for n in frappe.get_all(S.RECORD,filters={'kind':'FeeReceipt','source_name':['in',requests]},pluck='name')]
+                    assert receipts
+                    result=self.command('difference.conclude',dict(name=name,expected_modified=str(doc.modified),conclusion='Resolved',evidence=[dict(doctype=S.RECORD,name=n) for n in receipts],
+                        reviewer=self.state['users']['supervisor'],confirmed=True,reason=NOTE+' 已逐项核对原沙盒收费回执与部分冲正回执，来源、数量、金额及原请求一致。'),f'difference-review-{i}')
+                    self.remember(f'difference-review-{i}',S.RECORD,result['name'])
+            with acting(self.state['users']['supervisor']):
+                review=S.read(self.name(f'difference-review-{i}'))
+                if review.status=='Pending Review':
+                    self.command('difference.review',dict(name=review.name,expected_modified=str(review.modified),decision='Approve',confirmed=True,reason=NOTE+' 已独立复核原始加密沙盒回执及部分冲正证据。'),f'difference-review-approve-{i}');self.save()
+                assert S.read(name).status=='Closed'
+            if i%10==9:print(json.dumps(dict(stage='independently_reviewed_manual_investigations',completed=i+1)),flush=True)
+    def reports(self):
+        from rehab import billing_v11_store as S,billing_v11_reconciliation as R
+        for i in range(self.count):
+            label=f'reconciliation-{i}'
+            with acting(self.state['users']['supervisor']):
+                if not self.name(label):
+                    fee=S.read(self.name(f'fee-{i}'));refund=S.read(self.name(f'refund-{i}'));assert fee.status=='Posted' and refund.status=='Reversed'
+                    dates=[str(S.value(d)['result']['occurred_at'])[:10] for d in (fee,refund)]
+                    params=dict(company=COMPANY,department=DEPARTMENT,scope_fee=fee.name,starts_on=min(dates),ends_on=max(dates),basis='Posting Date',statement='DEMO-LOCAL-LEDGER')
+                    preview=R.statement(params);assert preview['status']=='Ready' and not preview['comparison']['differences'] and preview['comparison']['local_count']==2,preview
+                    result=self.command('reconciliation.start',dict(params,expected_digest=preview['expected_digest'],reason=NOTE+' 仅核对此演示患者同次就诊的收费及部分冲正，范围不为空。',confirmed=True),label)
+                    self.remember(label,S.RECORD,result['name'])
+            with acting(self.state['users']['second_supervisor']):
+                if not self.name(f'report-{i}'):
+                    doc=S.read(self.name(label));result=self.command('reconciliation.close',dict(name=doc.name,expected_modified=str(doc.modified),reason=NOTE+' 另一位主管独立核对非空原流水、加密账单、人工核查及部分退费证据。',confirmed=True),f'report-{i}')
+                    self.remember(f'report-{i}',S.RECORD,result['name'])
+                assert S.read(self.name(f'report-{i}')).status=='Completed'
+            with acting(self.state['users']['clerk']):
+                if not self.name(f'editable-refund-{i}'):
+                    result=self.command('refund.save',dict(fee=self.name(f'fee-{i}'),quantity='1',reviewer=self.state['users']['refund_reviewer'],reason=NOTE+' 供页面编辑、校验及提交测试的未提交草稿，不产生第二笔冲正。'),f'editable-refund-{i}')
+                    self.remember(f'editable-refund-{i}',S.RECORD,result['name'])
+            if i%10==9:print(json.dumps(dict(stage='nonempty_visit_scoped_reconciliations_reports_and_editable_refunds',completed=i+1)),flush=True)
 
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--site',required=True,choices=['test_rehab_adminv11_20261106','rehab.myyr.top'])
-    p.add_argument('--phase',required=True,choices=['foundations','prices','orders','start','end']);p.add_argument('--count',type=int,default=60);p.add_argument('--apply',action='store_true');args=p.parse_args()
+    p.add_argument('--phase',required=True,choices=['foundations','prices','orders','start','end','fees','recover_fee','refunds','investigations','reports']);p.add_argument('--count',type=int,default=60);p.add_argument('--apply',action='store_true');args=p.parse_args()
     if not 1<=args.count<=60:raise ValueError('Count must be 1..60')
     if (args.site=='rehab.myyr.top')!=args.apply:raise RuntimeError('Formal site requires explicit --apply')
     frappe.init(args.site);frappe.connect()

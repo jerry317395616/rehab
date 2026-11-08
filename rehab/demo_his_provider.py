@@ -24,7 +24,8 @@ def request_source(name,expected_payload=None,write=False):
     source=S.read(req.source_name)
     if (source.kind,source.company)!=(('Fee' if body['operation']=='charge' else 'Refund'),req.company):frappe.throw('沙盒请求与原业务范围不一致。')
     assert_subject(source.company,source.patient,req.author,signing=write)
-    S.policy.require(('billing' if body['operation']=='charge' else 'refund_review') if write else 'read',source.company,source.department or '')
+    capability=('compensation' if S.value(source).get('correction') else 'billing') if body['operation']=='charge' else 'refund_review'
+    S.policy.require(capability if write else 'read',source.company,source.department or '')
     if write and req.author!=frappe.session.user:frappe.throw('须沿原办理账号发送本次沙盒请求。',frappe.PermissionError)
     if body['payload'].get('request')!=req.name:frappe.throw('沙盒请求缺少不可替换的原请求身份。')
     return req,source,body

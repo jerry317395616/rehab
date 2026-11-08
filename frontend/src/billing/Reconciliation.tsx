@@ -97,35 +97,52 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
     </Button>
   ) : null;
   const clear = useCallback(() => {
-    serial.current++; setDetail(undefined); setOperation(''); setRefund(undefined); setNewBatch(false); setSource(undefined); setPreview(undefined); setRefundCheck(undefined); setBusy(false);
+    serial.current++;
+    setDetail(undefined);
+    setOperation('');
+    setRefund(undefined);
+    setNewBatch(false);
+    setSource(undefined);
+    setPreview(undefined);
+    setRefundCheck(undefined);
+    setBusy(false);
   }, []);
-  const failure = useCallback((e: unknown) => {
-    const text = e instanceof Error ? e.message : '操作未完成，请重新核对';
-    message.error(text);
-    if (e instanceof ApiError && e.status === 403) clear();
-    return text;
-  }, [clear, message]);
-  const load = useCallback(async (name: string) => {
-    const version = ++serial.current;
-    setBusy(true);
-    setError('');
-    try {
-      const result = await C('detail', { menu: '02', name });
-      if (result.record.company !== company) throw new Error('原记录不属于当前机构');
-      if (version === serial.current) setDetail(result);
-    } catch (e) {
-      if (version === serial.current) setError(failure(e));
-    } finally {
-      if (version === serial.current) setBusy(false);
-    }
-  }, [company, failure]);
+  const failure = useCallback(
+    (e: unknown) => {
+      const text = e instanceof Error ? e.message : '操作未完成，请重新核对';
+      message.error(text);
+      if (e instanceof ApiError && e.status === 403) clear();
+      return text;
+    },
+    [clear, message],
+  );
+  const load = useCallback(
+    async (name: string) => {
+      const version = ++serial.current;
+      setBusy(true);
+      setError('');
+      try {
+        const result = await C('detail', { menu: '02', name });
+        if (result.record.company !== company) throw new Error('原记录不属于当前机构');
+        if (version === serial.current) setDetail(result);
+      } catch (e) {
+        if (version === serial.current) setError(failure(e));
+      } finally {
+        if (version === serial.current) setBusy(false);
+      }
+    },
+    [company, failure],
+  );
   useEffect(() => {
     const name = new URLSearchParams(location.search).get('record');
     if (name) void load(name);
   }, [location.search, load]);
   useEffect(() => {
     window.addEventListener('rehab-authority-changed', clear);
-    return () => { window.removeEventListener('rehab-authority-changed', clear); serial.current++; };
+    return () => {
+      window.removeEventListener('rehab-authority-changed', clear);
+      serial.current++;
+    };
   }, [clear]);
   const close = (fn: () => void) => {
     if (locked) return;
