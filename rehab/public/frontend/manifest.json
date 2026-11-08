@@ -2,8 +2,8 @@
   "schema": 1,
   "version": "v15-integrated-20261106",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.5b1f3d2b.js",
-    "/assets/rehab/frontend/umi.87313121.js"
+    "/assets/rehab/frontend/preload_helper.a3b594b2.js",
+    "/assets/rehab/frontend/umi.dfa47543.js"
   ],
   "styles": [],
   "files": {
@@ -33,7 +33,7 @@
     "admin__Workspace.ced73a3d.chunk.css": "18e65bccf34977cc4337c32de1dfdf74d36048736ba754ae50ec77ebbfc04503",
     "documents__Terminal.50bb3997.async.js": "a465bbefe98d0a5ba173c6efe169eea1fff12744f5906d18ba9d06ec26e5f6f5",
     "documents__Terminal.8aa405fd.chunk.css": "0cc5ef1726d9730a7ceabd4b1bc71ae9d11bef84104e03e3a8e3e9e9b3c039ef",
-    "index.html": "a6fca07d13b1866057c7adf5bef65fe82babc64bb0ef60b24de3c5f5badb339f",
+    "index.html": "1019fd26db0393af8bbf2b1da94f27a30d297a68bf21a51e3189314079ef3957",
     "p__BillingCenter.d156429c.async.js": "75badc4d33d01dfbfc16b6505503cb4f09cae577ea5ed32c657d36e7f225caf0",
     "p__CheckinTerminal.4ca9c385.async.js": "3467d020df1e89093d56d4a32f9f96c7836f909cd50480a8918ffad33b67341a",
     "p__CheckinTerminal.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
@@ -42,7 +42,7 @@
     "p__DocumentCenter.d54587aa.chunk.css": "c5563347ec7f7616d647352dc3b56fe4337b1b2d6e340033847739f84a5f8ead",
     "p__EquipmentCenter.e1476175.async.js": "7c23c0dc167221f08292d67d471ce5cff3bb03043f9a7a4c9cf81398079874ee",
     "p__FollowupBankCenter.f926b90d.async.js": "5589558538d851c5acbf2ba20879437a4f92f8725db519465e301fbf828a66b1",
-    "p__FollowupCenter.02fba876.async.js": "3be8fddaeeddf9e0758c493a88bc90c98145a29bc54a00e56d5e5bc305026f71",
+    "p__FollowupCenter.39c4acfe.async.js": "d75c49a5057b430b96ef23b7455650b1563cb0dd8af723614e4b62b38d7e5471",
     "p__MyEducation.54e36216.async.js": "1f3483057bc1b36a0bbfb08cc79c9b90d90fce9926bde373704b402711be3bdd",
     "p__MyVisit.0143359a.async.js": "19ebd5cbd62b90878dbc8d6520cc465d940c1d6c56866180e99ff4d5775809a6",
     "p__MyVisit.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
@@ -60,7 +60,7 @@
     "p__WaitingDisplay.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
     "p__WorkbenchCenter.6b186ec7.async.js": "f146c79a354b167ff3d65b8c9a1404fc452f98512aceb8b8d048b96e7a3380a2",
     "p__WorkspaceLanding.8a7e7e02.async.js": "d9e902dd4d36d1a80c1848ac01b40b2f08af57367a0d0b94e5c458dde2c1232b",
-    "preload_helper.5b1f3d2b.js": "69a641118e808b57f6b5b87c53025f99dbffcd5083b494bae4f10fb7670bae64",
-    "umi.87313121.js": "f3288438ae1137d17a8be3b969bbc2d25cf2b74365c385bdf07c719f1710fbfc"
+    "preload_helper.a3b594b2.js": "eea8da5c75c7535c7a2902fd9d4ea00146c8f368a13aa9145c79c99cd645956b",
+    "umi.dfa47543.js": "308088f1352ed25a516125afa0a227693a5d2ad63b2647aa1a7c33d017d49ccf"
   }
 }

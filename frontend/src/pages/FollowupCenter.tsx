@@ -1164,10 +1164,15 @@ function Workspace() {
                     pagination={false}
                     tableLayout="fixed"
                     columns={[
-                      {title:'序号',valueType:'index',width:60},
-                      {title:'随访问题',dataIndex:'label',width:350},
-                      {title:'题型',dataIndex:'kind',width:100,render:(_,q) => (questionKinds as Row)[q.kind]},
-                      {title:'回答',render:(_,q) => answerText(q,current.values.answers[q.key])},
+                      { title: '序号', valueType: 'index', width: 60 },
+                      { title: '随访问题', dataIndex: 'label', width: 350 },
+                      {
+                        title: '题型',
+                        dataIndex: 'kind',
+                        width: 100,
+                        render: (_, q) => (questionKinds as Row)[q.kind],
+                      },
+                      { title: '回答', render: (_, q) => answerText(q, current.values.answers[q.key]) },
                     ]}
                   />
                 </>
