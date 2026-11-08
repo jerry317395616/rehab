@@ -22,8 +22,8 @@ import { Alert, App, Button, Drawer, Result, Skeleton, Space, Tabs, Tag, Typogra
 import { useEffect, useRef, useState } from 'react';
 import { navigation, navigationHref } from '../components/navigation';
 import { useFollowupCommands } from '../followup/commands';
-import { FollowupRules, rulesForAPI, rulesForForm } from '../followup/Rules';
 import { answerText, QuestionAnswer, questionKinds } from '../followup/QuestionFields';
+import { FollowupRules, rulesForAPI, rulesForForm } from '../followup/Rules';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 
@@ -234,7 +234,11 @@ function Workspace() {
       message.info('请先完成当前办理');
       return;
     }
-    if (['Rehab Followup Question', 'Rehab Followup Questionnaire', 'Rehab Followup Bank Event'].includes(doctype)) {
+    if (
+      ['Rehab Followup Question', 'Rehab Followup Questionnaire', 'Rehab Followup Bank Event'].includes(
+        doctype,
+      )
+    ) {
       window.location.assign('/rehab/06/05?' + new URLSearchParams({ doctype, record: name }));
       return;
     }
@@ -255,7 +259,11 @@ function Workspace() {
     const query = new URLSearchParams(location.search),
       name = query.get('record');
     if (!name) return;
-    if (['Rehab Followup Question', 'Rehab Followup Questionnaire', 'Rehab Followup Bank Event'].includes(query.get('doctype') || '')) {
+    if (
+      ['Rehab Followup Question', 'Rehab Followup Questionnaire', 'Rehab Followup Bank Event'].includes(
+        query.get('doctype') || '',
+      )
+    ) {
       window.location.replace('/rehab/06/05?' + query.toString());
       return;
     }
@@ -1080,7 +1088,7 @@ function Workspace() {
                       label,
                       children: (
                         <ProTable<Row>
-                          key={doc.name+doc.modified+kind}
+                          key={doc.name + doc.modified + kind}
                           rowKey="name"
                           search={false}
                           options={false}
@@ -1303,7 +1311,9 @@ function Workspace() {
                 {({ values }) =>
                   values?.outcome === 'Completed' ? (
                     <>
-                      {editor.task.snapshot.questions.map((q: Row) => <QuestionAnswer key={q.key} question={q} />)}
+                      {editor.task.snapshot.questions.map((q: Row) => (
+                        <QuestionAnswer key={q.key} question={q} />
+                      ))}
                     </>
                   ) : (
                     <Alert
@@ -1663,7 +1673,14 @@ function RuleDetails({ value, reference }: { value: Row; reference: string }) {
           },
           { title: '必答', dataIndex: 'required', render: (_, r) => (r.required ? '是' : '否') },
           { title: '单选选项', dataIndex: 'choices', render: (_, r) => r.choices.join(' / ') },
-          { title: '评分范围', dataIndex: 'scale', render: (_, r) => r.scale ? `${r.scale.minimum} 至 ${r.scale.maximum} ${r.scale.unit} · 步长 ${r.scale.step}` : '—' },
+          {
+            title: '评分范围',
+            dataIndex: 'scale',
+            render: (_, r) =>
+              r.scale
+                ? `${r.scale.minimum} 至 ${r.scale.maximum} ${r.scale.unit} · 步长 ${r.scale.step}`
+                : '—',
+          },
         ]}
         pagination={false}
       />

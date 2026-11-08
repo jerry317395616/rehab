@@ -33,7 +33,11 @@ export function useFollowupCommands() {
     uncertain.current = undefined;
     setPending(undefined);
     setRetryAllowed(false);
-    message.success(reply.result?.after?.deleted ? '已找到原办理回执；原草稿已删除，已打开保留的操作历史' : '本次办理已保存，已读取当前业务版本');
+    message.success(
+      reply.result?.after?.deleted
+        ? '已找到原办理回执；原草稿已删除，已打开保留的操作历史'
+        : '本次办理已保存，已读取当前业务版本',
+    );
     try {
       await request.applied({ ...reply.result, people: reply.people });
     } catch (error) {

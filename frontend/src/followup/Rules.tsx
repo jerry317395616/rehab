@@ -7,8 +7,8 @@ import {
 } from '@ant-design/pro-components';
 import { App, Form } from 'antd';
 import type { Row } from '../services/types';
-import { QuestionFields, questionForAPI, questionForForm } from './QuestionFields';
 import { BankPicker } from './BankPicker';
+import { QuestionFields, questionForAPI, questionForForm } from './QuestionFields';
 
 const required = [{ required: true, message: '请填写或选择' }];
 const id = (prefix: string) => prefix + crypto.randomUUID().replaceAll('-', '').slice(0, 16);
@@ -20,7 +20,13 @@ export function rulesForForm(rules?: Row) {
 }
 export function rulesForAPI(rules: Row) {
   return {
-    schema: rules.schema === 'rehab-followup-v2' || rules.questions?.some((q: Row) => q.source || q.source_json || ['MultiChoice', 'Scale'].includes(q.kind)) ? 'rehab-followup-v2' : 'rehab-followup-v1',
+    schema:
+      rules.schema === 'rehab-followup-v2' ||
+      rules.questions?.some(
+        (q: Row) => q.source || q.source_json || ['MultiChoice', 'Scale'].includes(q.kind),
+      )
+        ? 'rehab-followup-v2'
+        : 'rehab-followup-v1',
     mode: rules.mode,
     interval_days: rules.mode === 'Nodes' ? null : rules.interval_days,
     repeat_count: rules.mode === 'Nodes' ? null : rules.repeat_count,
@@ -102,16 +108,21 @@ export function FollowupRules({ onRulesChange }: { onRulesChange?: () => void })
         creatorButtonProps={{ creatorButtonText: '增加问题' }}
       >
         <ProFormText name="key" hidden />
-        <QuestionFields onDetach={key => {
-          const rows: Row[] = form.getFieldValue(['rules', 'questions']) || [];
-          form.setFieldValue(['rules', 'questions'], rows.map(q => {
-            if (q.key !== key) return q;
-            const { source: _source, source_json: _sourceJson, ...rest } = q;
-            return { ...rest, key: id('q') };
-          }));
-          onRulesChange?.();
-          message.info('已在当前表单转为自定义问题，原题库与既有记录不受影响；保存后入库。');
-        }} />
+        <QuestionFields
+          onDetach={(key) => {
+            const rows: Row[] = form.getFieldValue(['rules', 'questions']) || [];
+            form.setFieldValue(
+              ['rules', 'questions'],
+              rows.map((q) => {
+                if (q.key !== key) return q;
+                const { source: _source, source_json: _sourceJson, ...rest } = q;
+                return { ...rest, key: id('q') };
+              }),
+            );
+            onRulesChange?.();
+            message.info('已在当前表单转为自定义问题，原题库与既有记录不受影响；保存后入库。');
+          }}
+        />
       </ProFormList>
     </>
   );
