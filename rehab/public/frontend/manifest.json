@@ -2,8 +2,8 @@
   "schema": 1,
   "version": "v15-integrated-20261106",
   "scripts": [
-    "/assets/rehab/frontend/preload_helper.93f68114.js",
-    "/assets/rehab/frontend/umi.7397bcda.js"
+    "/assets/rehab/frontend/preload_helper.e93216f7.js",
+    "/assets/rehab/frontend/umi.4115fd32.js"
   ],
   "styles": [],
   "files": {
@@ -33,7 +33,7 @@
     "admin__Workspace.ced73a3d.chunk.css": "18e65bccf34977cc4337c32de1dfdf74d36048736ba754ae50ec77ebbfc04503",
     "documents__Terminal.50bb3997.async.js": "a465bbefe98d0a5ba173c6efe169eea1fff12744f5906d18ba9d06ec26e5f6f5",
     "documents__Terminal.8aa405fd.chunk.css": "0cc5ef1726d9730a7ceabd4b1bc71ae9d11bef84104e03e3a8e3e9e9b3c039ef",
-    "index.html": "20fad01e57e6686a5efbcede18081ba6494284478e5e83742dc0af9925a84490",
+    "index.html": "c81091ad5c2f01727df6c3581f50749350a0ac9ac1aa920e582d4fd3eb64083d",
     "p__BillingCenter.32ec70a1.async.js": "ec4d20c281443ae6800eb8b1a7848bc6b11652615761c9fd01c07d3663997ca3",
     "p__CheckinTerminal.4ca9c385.async.js": "3467d020df1e89093d56d4a32f9f96c7836f909cd50480a8918ffad33b67341a",
     "p__CheckinTerminal.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
@@ -58,9 +58,9 @@
     "p__VRPreparation.c1aea9b4.async.js": "967952d879977fece090f650ce814fd4bea9732fd72970aab9b7ea957b9c33be",
     "p__WaitingDisplay.b496e431.async.js": "08afcc9907cb9bad607137d36e4467561fed1ab4ad6299a94118e219332e1e2c",
     "p__WaitingDisplay.d47c21b2.chunk.css": "94118ed3c1fd5dd6361f94906901c3990e4e7b1686e451457b504029b3e66453",
-    "p__WorkbenchCenter.97b34b25.async.js": "3b9df249252b702b7778d57fb556e880e4215023ed84aaa0fa15ea469e62ed6b",
+    "p__WorkbenchCenter.affd8da3.async.js": "e960fe86680c454d9977e7b17d73021ff8ef527fcdcc46e17adf01fc091f2616",
     "p__WorkspaceLanding.8a7e7e02.async.js": "d9e902dd4d36d1a80c1848ac01b40b2f08af57367a0d0b94e5c458dde2c1232b",
-    "preload_helper.93f68114.js": "0184e4e4df93ee2b418c4e9bc95f3606a6c1c8add11f00891d67f638fbaa3d21",
-    "umi.7397bcda.js": "358b41df3044fc8958aca272a934f6da1a557379349c62483a7d3855f46c774e"
+    "preload_helper.e93216f7.js": "ebf5c198388d8e3055dd6314fd1dc8f2c6bc537ee4c427068e3c4f61dff03afd",
+    "umi.4115fd32.js": "f1e0678932d8330919a1d68ea7264095c2d1bf28ae64cca64d690efcd4b5472b"
   }
 }

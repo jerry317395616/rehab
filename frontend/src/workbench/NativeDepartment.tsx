@@ -175,6 +175,7 @@ export function NativeDepartment() {
   };
   const openTask = async (row: Row) => {
     if (locked) return;
+    setFacts(undefined);
     setHandling(true);
     try {
       setDetail(await call('detail', { kind: row.kind, name: row.task || row.name, version: row.version }));

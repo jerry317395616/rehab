@@ -235,7 +235,7 @@ def apply(action,data,request_id):
     if action=='retry':
         return M.retry(data.get('name'),data.get('version'),S.text(data.get('reason'),'补发原因',1000))
     if action=='report':
-        v=D.overview(data.get('company'),data.get('department'),data.get('day'),data.get('cutoff'))
+        v=D.overview(data.get('company'),data.get('department'),data.get('day'),data.get('cutoff'),queue_projection=True)
         if not v['can_export']:
             S.deny()
         S.exact_version(v['snapshot'],data.get('snapshot'))

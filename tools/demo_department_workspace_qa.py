@@ -1,5 +1,5 @@
 """Departmental permission, cutoff, source and report regressions; rollback only."""
-import json,secrets
+import json,secrets,sys
 from uuid import uuid4
 import frappe
 from frappe.utils import now_datetime,add_days
@@ -11,12 +11,13 @@ def run():
     from rehab import department_workspace_api as W,workbench_v15_department as D,workbench_v15_api as V,workbench_v15_store as S
     from rehab import operations_v13_metrics as M,assessment_api as A,workbench_v15_tasks as T
     seed=Seed();manager=seed.state['users']['manager'];checks=[];scope=dict(company=COMPANY,department=DEPARTMENT,day=DAY,period='day')
-    def check(label,value):assert value,label;checks.append(label)
+    def check(label,value):
+        assert value,label;checks.append(label);print('PASS '+label,file=sys.stderr,flush=True)
     def reject(label,fn):
         try:fn()
         except (frappe.PermissionError,frappe.ValidationError,frappe.TimestampMismatchError):frappe.clear_messages()
         else:raise AssertionError(label)
-        checks.append(label)
+        checks.append(label);print('PASS '+label,file=sys.stderr,flush=True)
     with acting(manager):
         value=W.overview(**scope);cutoff=value['cutoff']
         check('current operating lists each contain at least fifty actual cases',all(len(value[key])>=50 for key in ('patients','assessments','treatments','overdue','reviews','issues','ranking')))
@@ -42,6 +43,14 @@ def run():
         reject('outdated source versions cannot enter a task detail',lambda:W.detail('assessment',detail['name'],'old-version'))
         impact=W.detail('treatment',seed.name('treatment-0'))
         check('impacted schedule retains its native device hold and work order',impact['issue']['work_order']==seed.name('work-order-0') and not frappe.db.exists('Rehab Treatment Execution',dict(treatment_task=impact['name'])))
+        from rehab import equipment_availability as E
+        native_rows=E.rows;reads=[]
+        def observed_rows(*args,**kwargs):
+            reads.append(kwargs.get('lock',args[4] if len(args)>4 else False));return native_rows(*args,**kwargs)
+        E.rows=observed_rows
+        try:T.device_issue(T.source('treatment',seed.name('treatment-0')))
+        finally:E.rows=native_rows
+        check('read-only equipment impact projection never acquires a writer lock',bool(reads) and not any(reads))
         # A source-reader fixture deliberately changes only the current assignee.
         # It is not a production transition and is rolled back immediately.
         point='department_assignee_fixture';frappe.db.savepoint(point)
@@ -53,6 +62,10 @@ def run():
         frappe.db.rollback(save_point=point)
         native=D.overview(COMPANY,DEPARTMENT,DAY,cutoff)
         check('full and lightweight projections have the same canonical source snapshot',native['snapshot']==value['snapshot'])
+        check('unavailable older linked contexts retain readable tasks without clinical actions',
+              bool([r for r in native['overdue'] if r.get('context_unavailable')]) and
+              all(not r['encounter'] and not r['episode'] and not r['can_start'] and not r['can_transfer']
+                  for r in native['overdue'] if r.get('context_unavailable')))
         key=str(uuid4());body=dict(company=COMPANY,department=DEPARTMENT,day=DAY,cutoff=cutoff,snapshot=value['snapshot'])
         report=W.command('report',key,body)
         check('report creation stores the exact original scope and statistics',report['result']['report']['totals']==value['totals'] and report['result']['report']['definition']=='V15-科室运行-2')

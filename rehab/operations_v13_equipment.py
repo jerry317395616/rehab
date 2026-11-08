@@ -237,11 +237,11 @@ def maintenance_window(args, planned):
     return start, end
 
 
-def stopped(resource):
+def stopped(resource, lock=True):
     now = now_datetime()
     return not resource.enabled or any(get_datetime(row.starts_at) <= now and
         (not row.until_at or get_datetime(row.until_at) > now)
-        for row in E.rows(E.HOLD, 'starts_at,until_at', 'resource=%s and status=%s', (resource.name,'Open'), True))
+        for row in E.rows(E.HOLD, 'starts_at,until_at', 'resource=%s and status=%s', (resource.name,'Open'), lock))
 
 
 def impacts(resource, args, lock=False):

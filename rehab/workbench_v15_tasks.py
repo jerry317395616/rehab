@@ -119,7 +119,7 @@ def active_visit(doc, require_bound=True):
     return visit
 
 
-def device_issue(doc, at=None):
+def device_issue(doc, at=None, lock=False):
     if doc.doctype != TREATMENT or not doc.equipment or doc.status not in ('Scheduled','Accepted'):
         return None
     if frappe.db.exists('Rehab Treatment Execution', {'treatment_task': doc.name}):
@@ -130,7 +130,7 @@ def device_issue(doc, at=None):
     res = frappe.get_doc('Rehab Resource', doc.equipment)
     if (res.company,res.department)!=(doc.company,doc.department):
         return None
-    if not stopped(res):
+    if not stopped(res,lock=lock):
         return None
     work = frappe.get_all('Rehab Operations Workspace', filters=dict(kind='WorkOrder', source_name=res.name,
                         company=doc.company, department=doc.department), fields=['name','status','content_json'],
@@ -233,7 +233,7 @@ def verify(doc, user, bedside=False):
     else:
         from rehab.treatment_hold_api import assert_allowed
         assert_allowed(order_for(doc), user, doc.get('treatment_task') or doc.name, lock=False)
-        if device_issue(doc):
+        if device_issue(doc,lock=True):
             frappe.throw('设备停机，未开始预约须先改约。')
 
 
@@ -246,6 +246,13 @@ def list_native(kind, filters, queue_projection=False):
         if not doc:
             continue
         item = S.checked(serialize, doc, queue_projection=queue_projection)
+        if item is None and not queue_projection:
+            # A readable task remains in the queue when an older linked visit
+            # or order no longer permits clinical-context expansion. Do not
+            # silently change source counts; drilldowns still recheck access.
+            item = serialize(doc, queue_projection=True)
+            item.update(encounter='',episode='',location='待核对',context_unavailable=True,
+                        can_start=False,can_transfer=False)
         if item:
             result.append(item)
     return result
