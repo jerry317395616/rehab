@@ -18,7 +18,15 @@ import { Alert, App, Button, Drawer, Form, Popconfirm, Result, Space, Tabs, Tag,
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../services/api';
 import EvidenceUpload from './EvidenceUpload';
-import { cleanRows, editorRows, InsuranceRows, kinds, periods, required, sourceChoices } from './InsuranceEditors';
+import {
+  cleanRows,
+  editorRows,
+  InsuranceRows,
+  kinds,
+  periods,
+  required,
+  sourceChoices,
+} from './InsuranceEditors';
 import { C, type Row, useBilling } from './shared';
 
 const states: Record<string, string> = {

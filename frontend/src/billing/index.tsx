@@ -80,10 +80,16 @@ export function BillingModule({
         {!company && <Empty description="请选择授权机构后查询费用与医保业务" />}
         {company && (
           <div key={`${company}:${menu}`}>
-            <Loading busy={!nativeList && records.busy} error={nativeList ? undefined : records.error} retry={records.reload}>
+            <Loading
+              busy={!nativeList && records.busy}
+              error={nativeList ? undefined : records.error}
+              retry={records.reload}
+            >
               {(nativeList || records.data) && (
                 <Tabs
-                  activeKey={tab || (nativeList || businessContext || records.data?.total ? 'records' : 'readiness')}
+                  activeKey={
+                    tab || (nativeList || businessContext || records.data?.total ? 'records' : 'readiness')
+                  }
                   onChange={(value) => setSelection({ context, tab: value })}
                   items={[
                     {
