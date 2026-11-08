@@ -210,7 +210,7 @@ def detail(name):
 
 def related_records(kinds,company,refs):
     """Narrow immutable references before full, per-record source authorization."""
-    if not refs or any(field not in ('rule','check','original_check') for field,_ in refs):raise ValueError('Invalid insurance reference')
+    if not refs or any(field not in ('rule','trial','check','original_check') for field,_ in refs):raise ValueError('Invalid insurance reference')
     predicates=' or '.join('JSON_UNQUOTE(JSON_EXTRACT(content_json,%s))=%s' for _ in refs)
     values=[company,tuple(kinds)]
     for field,name in refs:values.extend(['$.'+field,name])
@@ -301,8 +301,8 @@ def native_create(value, request, previous=None):
 
 
 def trial_approvals(rule, trial):
-    rows=S.records(['InsuranceDisposition'], {'company':rule.company,'status':'Published'},1,1000)['rows']
-    return [r['content']['check'] for r in rows if r['content']['trial']==trial.name and r['content']['rule']==rule.name]
+    rows=related_records(['InsuranceDisposition'],rule.company,[('trial',trial.name)])
+    return [r['content']['check'] for r in rows if r['status']=='Published' and r['content']['trial']==trial.name and r['content']['rule']==rule.name]
 
 
 def trial_sample(policy,name):

@@ -2,6 +2,7 @@
 import argparse
 import copy
 import json
+import sys
 from pathlib import Path
 from uuid import uuid4
 import frappe
@@ -27,6 +28,15 @@ def run():
             frappe.db.rollback(save_point=point);frappe.clear_messages();check(label)
         else:raise AssertionError('Expected native rejection: '+label)
     frappe.set_user(user)
+    # Observe real calls, without replacing reads, authorization or responses.
+    rule=S.read(name('rule-draft-0'));trial=S.read(name('difference-trial-0'));read_names=[]
+    def observe(frame,event,arg):
+        if event=='call' and frame.f_code is S.read.__code__:read_names.append(frame.f_locals.get('name'))
+    try:
+        sys.setprofile(observe);approvals=I.trial_approvals(rule,trial)
+    finally:sys.setprofile(None)
+    others={name(f'disposition-{index}') for index in range(1,60)}
+    check('approval lookup reads only the exact trial and retains full source authority',approvals==[name('check-current-0')] and not others.intersection(read_names))
     original=name('check-current-0');definition=S.value(S.read(name('workspace-rule-0')))
     candidate=copy.deepcopy(definition['policy']);daily=next(r for r in candidate['rules'] if r['key']=='daily_units')
     daily['params'].update(period='Encounter',maximum='1');daily['severity']='Block'
