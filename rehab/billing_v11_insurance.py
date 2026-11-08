@@ -312,8 +312,9 @@ def trial_sample(policy,name):
     comparisons; original patient identities stay behind native read authority.
     """
     from rehab.insurance_encounter_sources import required,assemble_facts
-    original,baseline,is_current=read_check(name)
-    if not required(policy):return original,baseline,baseline['facts'],{}
+    needs_context=required(policy)
+    original,baseline,is_current=read_check(name,recompute=needs_context)
+    if not needs_context:return original,baseline,baseline['facts'],{}
     if not is_current:frappe.throw('按次就诊试算须使用与当前来源一致的封存样本，请先重新采集并核验。')
     from rehab.insurance_history_sources import collect
     from rehab.billing_v11_sources import insurance_sources
