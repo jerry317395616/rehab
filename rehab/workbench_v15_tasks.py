@@ -144,7 +144,14 @@ def device_issue(doc, at=None):
     return dict(device=res.name, label=res.resource_name, work_order='', hold='')
 
 
-def serialize(doc, verbose=False):
+def serialize(doc, verbose=False, compact=False):
+    if compact:
+        kind={ASSESSMENT:'assessment',TREATMENT:'treatment',NURSING:'nursing',REVIEW:'review'}[doc.doctype]
+        actor=doc.clinical_reviewer if doc.doctype==REVIEW else doc.assigned_to
+        return dict(kind=kind,name=doc.name,patient=doc.patient,patient_name=doc.patient_name,
+            company=doc.company,department=doc.get('department') or doc.get('clinical_department'),
+            actor=actor,actor_name=username(actor),status=doc.status,
+            label=doc.get('template_name_snapshot') or doc.get('therapy_type') or kind)
     if doc.doctype==REVIEW:
         visit=encounter(doc)
         result=dict(kind='review',name=doc.name,patient=doc.patient,patient_name=doc.patient_name,
@@ -339,7 +346,7 @@ def transfer_preview(name, expected, receiver=None, lock=False, search=''):
     return sorted(result,key=lambda r:r['label'])
 
 
-def transfer_view(name):
+def transfer_view(name,compact=False):
     doc = S.find(name,'assessment_transfer')
     if not doc:
         S.deny()
@@ -356,7 +363,7 @@ def transfer_view(name):
         A._check_links(current.patient,current.company)
         if not fields_allowed(ASSESSMENT,set(AF)):
             S.deny()
-    return dict(name=doc.name, task=serialize(current), state=doc.state, at=str(doc.creation),
+    return dict(name=doc.name, task=serialize(current,compact=compact), state=doc.state, at=str(doc.creation),
                 changed_at=str(doc.modified), sender=username(details['sender']), from_name=username(details['from']),
                 receiver=username(doc.principal), reason=details['reason'], version=details['version'],
                 changed=str(current.modified)!=details['version'], can_receive=user==doc.principal and doc.state=='Pending')

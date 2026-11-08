@@ -45,6 +45,14 @@ if personal_dataset:
     assert all(k in personal['objects'] for k in ('task-pending-59','task-completed-59','task-receiver-59',
         'task-transfer-59','task-extra-0','review-59','review-message-59','transfer-59'))
 started=False
+message_dataset=sys.argv[3] if len(sys.argv)>3 else None
+message_path=None
+if message_dataset:
+    assert re.fullmatch(r'REHAB_DEMO_MESSAGES_\d{8}_V1',message_dataset)
+    message_path=B/'sites'/SITE/'private/files/rehab-demo-messages'/(message_dataset+'-state.json')
+    messages=json.loads(message_path.read_text())
+    assert messages['site']==SITE and messages['dataset']==message_dataset
+    assert all(k in messages['objects'] for k in ('unread-59','read-59'))
 try:
     started=True;maintenance(True);run(['systemctl','stop',*timers,*dispatch,*services])
     print('All formal writers stopped; producing consistent database and file backup',flush=True)
@@ -64,6 +72,15 @@ try:
                     assert len(members)==1 and archive.extractfile(members[0]).read()==personal_path.read_bytes()
                     included=True
         assert included,'The private personal dataset state must be present in the consistent file archive'
+    if message_path:
+        suffix='rehab-demo-messages/'+message_dataset+'-state.json';included=False
+        for path in archives:
+            with tarfile.open(path) as archive:
+                members=[entry for entry in archive.getmembers() if entry.isfile() and entry.name.endswith(suffix)]
+                if members:
+                    assert len(members)==1 and archive.extractfile(members[0]).read()==message_path.read_bytes()
+                    included=True
+        assert included,'The private message dataset state must be present in the consistent file archive'
     source=B/'sites'/SITE/'private/rehab-demo-adapters';assert source.is_dir() and not source.is_symlink()
     members=list(source.iterdir());assert all(p.is_file() and not p.is_symlink() and p.stat().st_size<=2_000_000 for p in members)
     registry=output/'rehab-demo-adapters.tar.gz'
@@ -82,6 +99,6 @@ finally:
         previous=[t for t,v in timer_states.items() if v=='active']
         if previous:run(['systemctl','start',*previous])
         assert all(run(['systemctl','show',t,'-p','ActiveState','--value'])==v for t,v in timer_states.items())
-verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,structured_bank_dataset_included=True,personal_workbench_dataset_included=bool(personal_dataset),dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
+verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,structured_bank_dataset_included=True,personal_workbench_dataset_included=bool(personal_dataset),message_dataset_included=bool(message_dataset),dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
 (output/'verification.json').write_text(json.dumps(verification,indent=2))
 print(json.dumps(dict(location=str(output),**verification)),flush=True)

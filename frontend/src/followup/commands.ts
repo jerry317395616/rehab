@@ -93,7 +93,9 @@ export function useFollowupCommands(module = 'followup_workspace_api') {
           module + '.receipt',
           {
             request_id: request.request_id,
-            ...(module === 'workbench_workspace_api' ? { action: request.action } : {}),
+            ...(['workbench_workspace_api', 'message_workspace_api'].includes(module)
+              ? { action: request.action }
+              : {}),
           },
           true,
         );

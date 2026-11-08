@@ -52,7 +52,7 @@ def attempt_rows(name):
     return [S.public_attempt(row) for row in reversed(S.rows('attempt',{'source':name},limit=100))]
 
 
-def message(identifier, sender=False):
+def message(identifier, sender=False, compact=False):
     S.text(identifier,'消息编号',200)
     user = frappe.session.user
     if identifier.startswith('alert:'):
@@ -67,7 +67,7 @@ def message(identifier, sender=False):
         if not S.in_scope(user,'Company',row.company) or (department and not S.scope(row.company,department)):
             S.deny()
         kind = SOURCE_KIND.get(row.source_doctype)
-        task = S.checked(T.serialize,T.source(kind,src.name)) if kind else None
+        task = S.checked(T.serialize,T.source(kind,src.name),compact=compact) if kind else None
         state = src.get('status') if S.fields_allowed(row.source_doctype,{'status'}) else None
         target = None
         if row.kind=='PreDischarge' and S.fields_allowed(row.source_doctype,{'patient','company'}) and (
@@ -76,18 +76,18 @@ def message(identifier, sender=False):
         elif not task and S._visible_link(row.source_doctype,src.name):
             from urllib.parse import quote
             target = dict(path='/desk/'+row.source_doctype.lower().replace(' ','-')+'/'+quote(src.name,safe=''))
-        result = dict(name=identifier,event=row.name,at=str(row.creation),subject=SOURCES[row.kind][3],
+        result = dict(name=identifier,event=row.name,at=str(row.creation),subject=SOURCES[row.kind][3],company=row.company,department=department,can_mark_read=True,
                       type='业务提醒', recipient=T.username(user), task=task, source=src.name,
                       read_at=read_marker(identifier), delivery='Delivered',status=task['status'] if task else state,
                       patient=task['patient'] if task else (target or {}).get('patient'),
                       patient_name=task['patient_name'] if task else None, target=target)
         result['attempts'] = [dict(name=row.name,status='Delivered',channel='院内消息',at=str(row.creation))]
-        for attempt in frappe.get_all('Rehab Alert Delivery', filters={'alert':row.name,'recipient':user},
+        for attempt in [] if compact else frappe.get_all('Rehab Alert Delivery', filters={'alert':row.name,'recipient':user},
                                       pluck='name',limit_page_length=60):
             value = S.checked(external,attempt,False)
             if value:
                 result['attempts'].append(value)
-        result['attempts'] += attempt_rows(identifier)
+        if not compact:result['attempts'] += attempt_rows(identifier)
         return result
     if identifier.startswith('handoff:'):
         name = identifier[8:]
@@ -101,8 +101,8 @@ def message(identifier, sender=False):
         if not S.scope(src.company,src.department,applicable=T.TREATMENT):
             S.deny()
         current = decision(req)
-        row = dict(name=identifier,event=req.name,at=str(notice.creation),subject='治疗交接通知',
-                   type='交接通知',recipient=T.username(user),task=T.serialize(src),source=src.name,
+        row = dict(name=identifier,event=req.name,at=str(notice.creation),subject='治疗交接通知',company=src.company,department=src.department,can_mark_read=True,
+                   type='交接通知',recipient=T.username(user),task=T.serialize(src,compact=compact),source=src.name,
                    transfer=req.name, read_at=read_marker(identifier),delivery='Delivered',
                    status=current.decision if current else 'Pending',patient=src.patient,patient_name=src.patient_name)
         row['attempts'] = [dict(name=notice.name,status='Delivered',channel='院内消息',at=str(notice.creation))]
@@ -114,33 +114,36 @@ def message(identifier, sender=False):
     if not S.scope(row.company,row.department):
         S.deny()
     if data.get('transfer'):
-        transfer = T.transfer_view(data['transfer'])
+        transfer = T.transfer_view(data['transfer'],compact=compact)
         task, status = transfer['task'], transfer['task']['status']
     else:
-        task = T.serialize(T.source(data['kind'],row.source))
+        task = T.serialize(T.source(data['kind'],row.source),compact=compact)
         status = task['status']
     marker = S.find(S.key('reading',row.principal,row.name),'read')
-    return dict(name=row.name,event=data['event'],at=str(row.creation),type=data['label'],
+    return dict(name=row.name,event=data['event'],at=str(row.creation),type=data['label'],company=row.company,department=row.department,can_mark_read=row.principal==user,
                 subject=task['label']+' · '+data['label'],recipient=T.username(row.principal),
                 task=task,source=row.source,assessment_transfer=data.get('transfer'),
                 patient=task['patient'],patient_name=task['patient_name'],read_at=str(marker.creation) if marker else None,
-                status=status,delivery=row.state,attempts=attempt_rows(row.name))
+                status=status,delivery=row.state,**({} if compact else dict(attempts=attempt_rows(row.name))))
 
 
-def inbox(day=None):
+def inbox(day=None,compact=False):
     user = frappe.session.user
     cutoff = now_datetime()-timedelta(days=30)
     common = {'recipient':user,'creation':['>=',cutoff]}
     if day:
         start = S.day(day)
         common['creation'] = ['between',[str(start)+' 00:00:00',str(start)+' 23:59:59.999999']]
-    names = [r.name for r in S.rows('message',{'principal':user,'creation':common['creation']},limit=301)]
+    native = S.rows('message',{'principal':user,'creation':common['creation']},limit=301)
+    if len(native)>300:frappe.throw('当前消息来源超过300条，请按单日查询。')
+    names = [r.name for r in native]
     for dt,prefix in (('Rehab Alert','alert:'),('Rehab Handoff Notice','handoff:')):
-        names.extend(prefix+n for n in frappe.get_all(dt,filters=common,pluck='name',
-                     order_by='creation desc,name desc',limit_page_length=301))
+        found=frappe.get_all(dt,filters=common,pluck='name',order_by='creation desc,name desc',limit_page_length=301)
+        if len(found)>300:frappe.throw('当前消息来源超过300条，请按单日查询。')
+        names.extend(prefix+n for n in found)
     if len(names)>900:
         frappe.throw('消息较多，请按单日查询。')
-    return sorted(filter(None,(S.checked(message,n) for n in names)),key=lambda r:(r['at'],r['name']),reverse=True)
+    return sorted(filter(None,(S.checked(message,n,compact=compact) for n in names)),key=lambda r:(r['at'],r['name']),reverse=True)
 
 
 def read_many(ids):
@@ -199,7 +202,7 @@ def external(name, operator=True, lock=False):
     binding_ok = (binding.recipient,binding.company,binding.channel)==(row.recipient,row.company,row.channel) and binding_current(binding)
     recipient_ok = bool(binding_ok and S.checked(alert_source,alert,row.recipient) and
                         S.scope(row.company,department,row.recipient,'Rehab Alert Delivery'))
-    return dict(name=row.name,event=alert.name,source=alert.source_name,
+    return dict(name=row.name,event=alert.name,source=alert.source_name,company=row.company,department=department,
                 status='Provider Accepted' if status=='Accepted' else status,
                 channel=row.channel, at=str(row.created_at), changed_at=str(row.changed_at), version=str(row.modified),
                 recipient=T.username(row.recipient) if operator else None,
