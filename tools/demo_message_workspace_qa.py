@@ -58,7 +58,7 @@ def run():
         doc=frappe.get_doc('Rehab Assessment Task',source)
         alert=A.save(frappe.get_doc(dict(doctype='Rehab Alert',rule=native.name,family=native.family,kind=policy['kind'],company=COMPANY,department=DEPARTMENT,patient=doc.patient,
             source_doctype=doc.doctype,source_name=doc.name,recipient=users['doctor'],priority='Normal',status='Open',detected_at=now_datetime(),facts_json=canonical({'demonstration':True}),
-            rule_snapshot=native.rule_json,rule_digest=native.rule_digest,in_app_status='Published')),'detect')
+            rule_snapshot=native.rule_json,rule_digest=native.rule_digest,in_app_status='Created')),'detect')
         binding=D.register(COMPANY,users['doctor'],'WeCom','rehab-demo-rollback-'+uuid4().hex,'【演示】仅回滚核验，不调用提供方',str(uuid4()))['binding']
     with acting(users['doctor']):
         D.confirm(binding['name'],binding['modified'],digest(D.POLICY),True)
