@@ -5,7 +5,7 @@ import {
 } from '@ant-design/pro-components';
 import { history, useLocation, useModel } from '@umijs/max';
 import { Alert, App, Button, Drawer, Empty, Result, Skeleton, Space, Tag, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { navigation, navigationHref } from '../components/navigation';
 import { useFollowupCommands } from '../followup/commands';
 import { api } from '../services/api';
@@ -39,15 +39,15 @@ export function NativePersonal() {
   const allowed=boot?.capabilities.workbench_modules?.includes('01');
   const locked=reading||commands.busy||Boolean(commands.pending);
   const editing=Boolean(operation)||Boolean(layout);const disabled=locked||editing;
-  const fail=(e:unknown)=>message.error(e instanceof Error ? e.message : '本次办理未完成');
-  const refresh=async()=>{
+  const fail=useCallback((e:unknown)=>message.error(e instanceof Error ? e.message : '本次办理未完成'),[message]);
+  const refresh=useCallback(async()=>{
     if(!scope)return;setReading(true);
     try {setSummary(await call('summary',scope));setProblem('');action.current?.reload();}
     catch(e){setSummary(undefined);setProblem(e instanceof Error ? e.message : '查询失败');}
     finally{setReading(false);}
-  };
+  },[scope]);
   useEffect(()=>{
-    if(!boot||!allowed)return;let active=true;
+    if(!boot||!allowed)return;let active=true;const query=new URLSearchParams(location.search);
     call('options').then(o=>{
       if(!active)return;setOptions(o);
       const role=o.roles.find((r:Row)=>r.value===query.get('role'))?.value||o.roles[0]?.value;
@@ -61,14 +61,14 @@ export function NativePersonal() {
     const revoke=()=>{setScope(undefined);setSummary(undefined);setOptions(undefined);setDetail(undefined);setOperation(undefined);setLayout(undefined);setFatal('访问授权已变化，请重新核对当前岗位与范围。');};
     window.addEventListener('rehab-workbench-authority',revoke);window.addEventListener('rehab-authority-changed',revoke);
     return()=>{active=false;window.removeEventListener('rehab-workbench-authority',revoke);window.removeEventListener('rehab-authority-changed',revoke);};
-  },[boot,allowed]);
-  useEffect(()=>{if(scope)void refresh();},[scope]);
+  },[boot,allowed,location.search]);
+  useEffect(()=>{void refresh();},[refresh]);
   useEffect(()=>{
-    if(!scope)return;const name=query.get('task'),transfer=query.get('transfer');let active=true;
+    if(!scope)return;const query=new URLSearchParams(location.search);const name=query.get('task'),transfer=query.get('transfer');let active=true;
     if(!name&&!transfer)return;setReading(true);
     native(transfer ? 'transfer_detail':'task',transfer ? {name:transfer}:{kind:query.get('kind')||'assessment',name}).then(r=>active&&setDetail({kind:transfer?'transfer':'task',data:r}))
       .catch(e=>active&&fail(e)).finally(()=>active&&setReading(false));return()=>{active=false;};
-  },[scope,location.search]);
+  },[scope,location.search,fail]);
   const load=async(kind:string,row:Row)=>{
     if(disabled)return;setReading(true);
     try {const method=kind==='transfer'?'transfer_detail':kind==='message'?'message':'task';
