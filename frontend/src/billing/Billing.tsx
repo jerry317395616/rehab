@@ -515,7 +515,9 @@ export function Billing({ company, refresh }: { company: string; refresh: number
           }[operation]
         }
         open={!!operation}
-        onOpenChange={open => { if (!open) close(() => setOperation('')); }}
+        onOpenChange={(open) => {
+          if (!open) close(() => setOperation(''));
+        }}
         form={form}
         modalProps={{
           destroyOnHidden: true,

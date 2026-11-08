@@ -1,12 +1,21 @@
-import {
-  AppstoreOutlined,
-  ArrowLeftOutlined,
-  MenuOutlined,
-  SearchOutlined,
-} from '@ant-design/icons';
+import { AppstoreOutlined, ArrowLeftOutlined, MenuOutlined, SearchOutlined } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import { Alert, App, Avatar, Badge, Button as AntButton, Drawer, Input, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
+import {
+  Alert,
+  Button as AntButton,
+  App,
+  Avatar,
+  Badge,
+  Drawer,
+  Input,
+  Modal,
+  Result,
+  Skeleton,
+  Space,
+  Tag,
+  Typography,
+} from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BillingModule } from '../billing';
 import { ClinicalModule } from '../clinical';
@@ -23,6 +32,8 @@ import {
   workbenchMenus,
 } from '../components/navigation';
 import { DocumentModule } from '../documents';
+import { OperationsModule } from '../operations';
+import { OperationsHeading } from '../operations/shared';
 import { Courses } from '../patient/Courses';
 import { PatientNotifications } from '../patient/Notifications';
 import { Panorama } from '../patient/Panorama';
@@ -33,16 +44,23 @@ import { SafeButton as Button, Clinical, useCommands } from '../patient/shared';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 import { TreatmentModule } from '../treatment';
-import { OperationsModule } from '../operations';
-import { OperationsHeading } from '../operations/shared';
 import { Workbench } from '../workbench';
 import './admin.css';
 import '../patient/patient.css';
 
-export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | '03' | '04' | '07' | '08' | '09' | '10' } = {}) {
+export function HospitalWorkspace({
+  section = '02',
+}: {
+  section?: '01' | '02' | '03' | '04' | '07' | '08' | '09' | '10';
+} = {}) {
   const { menu = '01' } = useParams<{ menu: string }>();
   const location = useLocation();
-  const { initialState, setInitialState, loading: bootLoading, error: bootError } = useModel('@@initialState');
+  const {
+    initialState,
+    setInitialState,
+    loading: bootLoading,
+    error: bootError,
+  } = useModel('@@initialState');
   const boot = initialState as Bootstrap;
   const { modal, message } = App.useApp();
   const [dirty, setDirtyState] = useState(false);
@@ -59,7 +77,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
   const operations = section === '09' || section === '10';
   const workbench = section === '01';
   const compact = operations || workbench;
-  const [operationsHeading,setOperationsHeading] = useState('');
+  const [operationsHeading, setOperationsHeading] = useState('');
   const commands = useCommands(
     section === '08'
       ? 'billing_v11_api'
@@ -88,48 +106,53 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
     setDirtyState(value);
   }, []);
   const allowed =
-    (workbench ? boot?.capabilities.workbench_modules : section === '09'
-      ? boot?.capabilities.operations_modules
-      : section === '10'
-        ? boot?.capabilities.equipment_modules
-        : section === '08'
-      ? boot?.capabilities.billing_modules
-      : section === '07'
-        ? boot?.capabilities.document_modules
-        : section === '04'
-          ? boot?.capabilities.treatment_modules
-          : section === '03'
-            ? boot?.capabilities.clinical_modules
-            : boot?.capabilities.patient_modules) || [];
+    (workbench
+      ? boot?.capabilities.workbench_modules
+      : section === '09'
+        ? boot?.capabilities.operations_modules
+        : section === '10'
+          ? boot?.capabilities.equipment_modules
+          : section === '08'
+            ? boot?.capabilities.billing_modules
+            : section === '07'
+              ? boot?.capabilities.document_modules
+              : section === '04'
+                ? boot?.capabilities.treatment_modules
+                : section === '03'
+                  ? boot?.capabilities.clinical_modules
+                  : boot?.capabilities.patient_modules) || [];
   const title = (
-    workbench ? workbenchMenus : section === '09'
-      ? operationsMenus
-      : section === '10'
-        ? equipmentMenus
-        : section === '08'
-      ? billingMenus
-      : section === '07'
-        ? documentMenus
-        : section === '04'
-          ? treatmentMenus
-          : section === '03'
-            ? clinicalMenus
-            : patientMenus
+    workbench
+      ? workbenchMenus
+      : section === '09'
+        ? operationsMenus
+        : section === '10'
+          ? equipmentMenus
+          : section === '08'
+            ? billingMenus
+            : section === '07'
+              ? documentMenus
+              : section === '04'
+                ? treatmentMenus
+                : section === '03'
+                  ? clinicalMenus
+                  : patientMenus
   ).find((m) => m.code === menu)?.name;
-  const sectionName =
-    workbench ? '工作台' : section === '09'
+  const sectionName = workbench
+    ? '工作台'
+    : section === '09'
       ? '科室运营'
       : section === '10'
         ? '设备管理'
         : section === '08'
-      ? '费用与医保'
-      : section === '07'
-        ? '文书与质控'
-        : section === '04'
-          ? '治疗管理'
-          : section === '03'
-            ? '诊疗与评估'
-            : '患者中心';
+          ? '费用与医保'
+          : section === '07'
+            ? '文书与质控'
+            : section === '04'
+              ? '治疗管理'
+              : section === '03'
+                ? '诊疗与评估'
+                : '患者中心';
   const registerDraft = useCallback((value?: () => Promise<void>) => {
     saver.current = value;
   }, []);
@@ -214,18 +237,22 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
   }, [menu, allowed, denied, boot, section, workbench]);
   useEffect(() => {
     if (!workbench) return;
-    const refresh = (event:Event) => {
-      const next=(event as CustomEvent<Bootstrap>).detail;
-      if (!next?.capabilities || next.user !== boot?.user || !next.capabilities.workbench_modules?.includes(menu)) {
+    const refresh = (event: Event) => {
+      const next = (event as CustomEvent<Bootstrap>).detail;
+      if (
+        !next?.capabilities ||
+        next.user !== boot?.user ||
+        !next.capabilities.workbench_modules?.includes(menu)
+      ) {
         setDenied(true);
         setDirty(false);
-        saver.current=undefined;
+        saver.current = undefined;
       }
       if (next?.capabilities) void setInitialState(next);
     };
-    window.addEventListener('rehab-workbench-authority',refresh);
-    return ()=>window.removeEventListener('rehab-workbench-authority',refresh);
-  },[boot?.user,menu,setDirty,setInitialState,workbench]);
+    window.addEventListener('rehab-workbench-authority', refresh);
+    return () => window.removeEventListener('rehab-workbench-authority', refresh);
+  }, [boot?.user, menu, setDirty, setInitialState, workbench]);
   useEffect(() => {
     if (!dirty && !commands.writing && !commands.pending) return;
     const unblock = history.block(({ retry }) => {
@@ -284,33 +311,42 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
     });
     return unblock;
   }, [dirty, commands.writing, commands.pending, commands.getState, message, modal, setDirty]);
-  if (!boot) return bootError && !bootLoading ?
-    <Result status="error" title="无法读取工作区授权" extra={<Button onClick={() => window.location.reload()}>重新加载</Button>} /> :
-    <div style={{padding:24}}><Skeleton active paragraph={{rows:5}}/></div>;
+  if (!boot)
+    return bootError && !bootLoading ? (
+      <Result
+        status="error"
+        title="无法读取工作区授权"
+        extra={<Button onClick={() => window.location.reload()}>重新加载</Button>}
+      />
+    ) : (
+      <div style={{ padding: 24 }}>
+        <Skeleton active paragraph={{ rows: 5 }} />
+      </div>
+    );
   const unavailable = denied ? (
-      <Result
-        status="403"
-        title="当前患者或岗位授权已变化"
-        subTitle="已停止显示原患者资料，请按当前授权重新查询。"
-        extra={
-          <Button
-            onClick={async () => {
-              const current = await api<Bootstrap>('workbench_v15_api.bootstrap');
-              await setInitialState(current);
-              setDenied(false);
-            }}
-          >
-            重新核对授权
-          </Button>
-        }
-      />
-    ) : !title || !allowed.includes(menu) ? (
-      <Result
-        status={title ? '403' : '404'}
-        title={title ? `当前岗位未获${sectionName}授权` : '功能不存在'}
-        extra={<Button href="/rehab">返回康复系统</Button>}
-      />
-    ) : null;
+    <Result
+      status="403"
+      title="当前患者或岗位授权已变化"
+      subTitle="已停止显示原患者资料，请按当前授权重新查询。"
+      extra={
+        <Button
+          onClick={async () => {
+            const current = await api<Bootstrap>('workbench_v15_api.bootstrap');
+            await setInitialState(current);
+            setDenied(false);
+          }}
+        >
+          重新核对授权
+        </Button>
+      }
+    />
+  ) : !title || !allowed.includes(menu) ? (
+    <Result
+      status={title ? '403' : '404'}
+      title={title ? `当前岗位未获${sectionName}授权` : '功能不存在'}
+      extra={<Button href="/rehab">返回康复系统</Button>}
+    />
+  ) : null;
   const routes = navigation(boot);
   const q = new URLSearchParams(location.search);
   const patient = q.get('p') || '';
@@ -343,28 +379,92 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
     }
     go(path + (context.size ? `?${context}` : ''));
   };
-  if (section === '08') return (
-    <Clinical.Provider value={{recover:commands.recover,go,dirty,setDirty,registerDraft,pending:commands.pending,writing:commands.writing,perform:commands.perform}}>
-      <ProLayout title="康复诊疗平台" logo={<AppstoreOutlined />} layout="mix" fixedHeader fixSiderbar
-        collapsed={collapsed} onCollapse={setCollapsed} location={{pathname:`/${section}/${menu}`}}
-        menu={{locale:false,defaultOpenAll:false}} route={{routes}}
-        onMenuHeaderClick={() => go('/desk')}
-        avatarProps={{title:boot.full_name || boot.user}}
-        actionsRender={() => [
-          <Input.Search key="patient-search" aria-label="全局患者检索" placeholder="患者号 / 住院号 / 姓名" style={{width:240}} value={globalSearch} onChange={event => setGlobalSearch(event.target.value)} onSearch={value => {go('/02/01',{v7Search:value});setGlobalSearch('');}} />,
-          <PatientNotifications key="notifications" namespace="billing_v11_notifications" />,
-          <AntButton key="desk" type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>应用导航</AntButton>,
-        ]}
-        menuItemRender={(item,dom) => <a href={navigationHref(item.path || '/08/01')} onClick={event => {event.preventDefault();navigateMenu(item.path || '/08/01');}}>{dom}</a>}>
-        {unavailable || <PageContainer title={title} breadcrumb={{items:[{title:sectionName},{title}]}}
-          extra={<AntButton icon={<ArrowLeftOutlined />} onClick={() => go('/desk/rehab-home')}>原康复工作台</AntButton>}>
-          {commands.pending && <Alert type="warning" showIcon title="本次操作回执待确认" description="请先查询原请求，避免重复办理。"
-            action={<AntButton loading={commands.writing} onClick={commands.recover}>查询原请求</AntButton>} />}
-          <BillingModule key={menu} menu={menu} {...selected} />
-        </PageContainer>}
-      </ProLayout>
-    </Clinical.Provider>
-  );
+  if (section === '08')
+    return (
+      <Clinical.Provider
+        value={{
+          recover: commands.recover,
+          go,
+          dirty,
+          setDirty,
+          registerDraft,
+          pending: commands.pending,
+          writing: commands.writing,
+          perform: commands.perform,
+        }}
+      >
+        <ProLayout
+          title="康复诊疗平台"
+          logo={<AppstoreOutlined />}
+          layout="mix"
+          fixedHeader
+          fixSiderbar
+          collapsed={collapsed}
+          onCollapse={setCollapsed}
+          location={{ pathname: `/${section}/${menu}` }}
+          menu={{ locale: false, defaultOpenAll: false }}
+          route={{ routes }}
+          onMenuHeaderClick={() => go('/desk')}
+          avatarProps={{ title: boot.full_name || boot.user }}
+          actionsRender={() => [
+            <Input.Search
+              key="patient-search"
+              aria-label="全局患者检索"
+              placeholder="患者号 / 住院号 / 姓名"
+              style={{ width: 240 }}
+              value={globalSearch}
+              onChange={(event) => setGlobalSearch(event.target.value)}
+              onSearch={(value) => {
+                go('/02/01', { v7Search: value });
+                setGlobalSearch('');
+              }}
+            />,
+            <PatientNotifications key="notifications" namespace="billing_v11_notifications" />,
+            <AntButton key="desk" type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>
+              应用导航
+            </AntButton>,
+          ]}
+          menuItemRender={(item, dom) => (
+            <a
+              href={navigationHref(item.path || '/08/01')}
+              onClick={(event) => {
+                event.preventDefault();
+                navigateMenu(item.path || '/08/01');
+              }}
+            >
+              {dom}
+            </a>
+          )}
+        >
+          {unavailable || (
+            <PageContainer
+              title={title}
+              breadcrumb={{ items: [{ title: sectionName }, { title }] }}
+              extra={
+                <AntButton icon={<ArrowLeftOutlined />} onClick={() => go('/desk/rehab-home')}>
+                  原康复工作台
+                </AntButton>
+              }
+            >
+              {commands.pending && (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="本次操作回执待确认"
+                  description="请先查询原请求，避免重复办理。"
+                  action={
+                    <AntButton loading={commands.writing} onClick={commands.recover}>
+                      查询原请求
+                    </AntButton>
+                  }
+                />
+              )}
+              <BillingModule key={menu} menu={menu} {...selected} />
+            </PageContainer>
+          )}
+        </ProLayout>
+      </Clinical.Provider>
+    );
   return (
     <Clinical.Provider
       value={{
@@ -417,11 +517,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
             </Button>
           )}
           <div className="header-spacer" />
-          {!compact && !documentCenterReference && (
-            <PatientNotifications
-              namespace="patient_v7_api"
-            />
-          )}
+          {!compact && !documentCenterReference && <PatientNotifications namespace="patient_v7_api" />}
           <Input.Search
             className="patient-global-search"
             prefix={<SearchOutlined />}
@@ -498,59 +594,71 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
             },
           }}
         >
-          {unavailable || <PageContainer
-            pageHeaderRender={documentCenterReference || workbench ? false : undefined}
-            title={operations ? <Typography.Title level={3} className="v13-shell-title">{operationsHeading || title}</Typography.Title> : title}
-            breadcrumb={{ items: [{ title: sectionName }, { title }] }}
-            extra={
-              <Space>
-                <Typography.Text type="secondary">{boot.date}</Typography.Text>
-                <Button icon={<ArrowLeftOutlined />} onClick={() => go('/desk/rehab-home')}>
-                  原康复工作台
-                </Button>
-              </Space>
-            }
-          >
-            {commands.pending && (
-              <Alert
-                className="patient-request-alert"
-                type="warning"
-                showIcon
-                title="本次操作回执待确认"
-                description="请先查询原请求，避免重复办理。页面刷新不会创建新的业务请求。"
-                action={
-                  <Button loading={commands.writing} onClick={commands.recover}>
-                    查询原请求
+          {unavailable || (
+            <PageContainer
+              pageHeaderRender={documentCenterReference || workbench ? false : undefined}
+              title={
+                operations ? (
+                  <Typography.Title level={3} className="v13-shell-title">
+                    {operationsHeading || title}
+                  </Typography.Title>
+                ) : (
+                  title
+                )
+              }
+              breadcrumb={{ items: [{ title: sectionName }, { title }] }}
+              extra={
+                <Space>
+                  <Typography.Text type="secondary">{boot.date}</Typography.Text>
+                  <Button icon={<ArrowLeftOutlined />} onClick={() => go('/desk/rehab-home')}>
+                    原康复工作台
                   </Button>
-                }
-              />
-            )}
-            <div key={`${menu}:${patient}:${encounter}:${episode}`}>
-              {workbench ? <Workbench menu={menu} boot={boot} /> : operations ? (
-                <OperationsHeading.Provider value={setOperationsHeading}>
-                  <OperationsModule section={`${section}/${menu}`} />
-                </OperationsHeading.Provider>
-              ) : section === '07' ? (
-                <DocumentModule
-                  menu={menu}
-                  {...selected}
-                  onScopeChange={documentCenterReference ? updateDocumentScope : undefined}
+                </Space>
+              }
+            >
+              {commands.pending && (
+                <Alert
+                  className="patient-request-alert"
+                  type="warning"
+                  showIcon
+                  title="本次操作回执待确认"
+                  description="请先查询原请求，避免重复办理。页面刷新不会创建新的业务请求。"
+                  action={
+                    <Button loading={commands.writing} onClick={commands.recover}>
+                      查询原请求
+                    </Button>
+                  }
                 />
-              ) : section === '04' ? (
-                <TreatmentModule menu={menu} {...selected} />
-              ) : section === '03' ? (
-                <ClinicalModule menu={menu} {...selected} />
-              ) : (
-                <>
-                  {menu === '01' && <PatientList />}
-                  {menu === '02' && <Panorama {...selected} />}
-                  {menu === '03' && <Courses {...selected} />}
-                  {menu === '04' && <Screening />}
-                  {menu === '05' && <Referrals {...selected} />}
-                </>
               )}
-            </div>
-          </PageContainer>}
+              <div key={`${menu}:${patient}:${encounter}:${episode}`}>
+                {workbench ? (
+                  <Workbench menu={menu} boot={boot} />
+                ) : operations ? (
+                  <OperationsHeading.Provider value={setOperationsHeading}>
+                    <OperationsModule section={`${section}/${menu}`} />
+                  </OperationsHeading.Provider>
+                ) : section === '07' ? (
+                  <DocumentModule
+                    menu={menu}
+                    {...selected}
+                    onScopeChange={documentCenterReference ? updateDocumentScope : undefined}
+                  />
+                ) : section === '04' ? (
+                  <TreatmentModule menu={menu} {...selected} />
+                ) : section === '03' ? (
+                  <ClinicalModule menu={menu} {...selected} />
+                ) : (
+                  <>
+                    {menu === '01' && <PatientList />}
+                    {menu === '02' && <Panorama {...selected} />}
+                    {menu === '03' && <Courses {...selected} />}
+                    {menu === '04' && <Screening />}
+                    {menu === '05' && <Referrals {...selected} />}
+                  </>
+                )}
+              </div>
+            </PageContainer>
+          )}
         </ProLayout>
         <Drawer title="康复系统" open={mobile} onClose={() => setMobile(false)} placement="left" width={280}>
           {documentCenterReference && (

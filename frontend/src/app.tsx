@@ -24,9 +24,5 @@ export async function getInitialState(): Promise<Bootstrap | undefined> {
 }
 
 export function rootContainer(container: React.ReactNode) {
-  return (
-    <ConfigProvider locale={zhCN}>
-      {container}
-    </ConfigProvider>
-  );
+  return <ConfigProvider locale={zhCN}>{container}</ConfigProvider>;
 }

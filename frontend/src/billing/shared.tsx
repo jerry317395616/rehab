@@ -201,7 +201,11 @@ export function ActionBar({ children }: { children: ReactNode }) {
     </div>
   );
 }
-export function Summary({ items }: { items: { title: string; value: any; suffix?: string; hint?: string }[] }) {
+export function Summary({
+  items,
+}: {
+  items: { title: string; value: any; suffix?: string; hint?: string }[];
+}) {
   return (
     <div className="billing-summary">
       {items.map((x) => (

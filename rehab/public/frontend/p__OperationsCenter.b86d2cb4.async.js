@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkrehab_ant_design_pro=self.webpackChunkrehab_ant_design_pro||[]).push([[70],{71335:(function(u,t,n){n.r(t),n.d(t,{default:function(){return r}});var a=n(87372),e=n(31953),s=n(36500);function r(){return(0,s.jsx)(a.A,{children:(0,s.jsx)(e.HospitalWorkspace,{section:"09"})})}})}]);
