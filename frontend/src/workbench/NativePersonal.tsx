@@ -1,20 +1,22 @@
 import {
   type ActionType, ModalForm, PageContainer, type ProColumns, ProDescriptions,
-  ProFormCheckbox, ProFormCheckboxGroup, ProFormDatePicker, ProFormList, ProFormSelect,
+  ProFormCheckbox, ProFormDatePicker, ProFormList, ProFormSelect,
   ProFormTextArea, ProLayout, ProTable, QueryFilter,
 } from '@ant-design/pro-components';
 import { history, useLocation, useModel } from '@umijs/max';
 import { Alert, App, Button, Drawer, Empty, Result, Skeleton, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Dayjs } from 'dayjs';
 import { navigation, navigationHref } from '../components/navigation';
 import { useFollowupCommands } from '../followup/commands';
 import { api } from '../services/api';
 import type { Bootstrap, Row } from '../services/types';
 
 const names:Row={Assigned:'未开始','In Progress':'进行中',Scheduled:'待执行',Accepted:'已接收',Completed:'已完成',
+  'Pending Review':'待临床签收','Awaiting Signature':'待医院签章',Authorized:'已授权',Rejected:'已退回',
   Cancelled:'已取消',Verified:'已核验',Mismatch:'核验不符',Pending:'待接收',Superseded:'原版本已失效',
   Read:'已读',Unread:'未读',Delivered:'已送达',Inpatient:'住院',Outpatient:'门诊'};
-const kinds:Row={assessment:'评估',treatment:'治疗',nursing:'护理'};
+const kinds:Row={assessment:'评估',treatment:'治疗',nursing:'护理',review:'临床签收'};
 const tabs:Row={tasks:'待办任务',overdue:'逾期事项',ledger:'工作台账',patients:'我的患者',transfers:'转交确认',handoffs:'治疗交接',reminders:'近期提醒',efficiency:'个人效能'};
 const cards:Row={tasks:'责任任务',unfinished:'逾期事项',patients:'我的患者',workload:'个人效能'};
 const required=[{required:true,message:'请填写或选择'}];
@@ -80,13 +82,15 @@ export function NativePersonal() {
     if(disabled)return;
     const q=new URLSearchParams({p:row.patient,enc:row.encounter||'',ep:row.episode||''});
     if(path!=='/02/02')q.set('task',row.task||row.name);
+    if(row.kind==='review')q.set('order',row.name);
     if(path==='/04/04')q.set('transfer',row.name);
     history.push(path+'?'+q.toString());
   };
   const start=async(bedside=false)=>{
     if(disabled||!detail?.data)return;setReading(true);
     try {const doc=detail.data;const result=await native('verify',{kind:doc.kind,name:doc.name,version:doc.version,bedside:bedside?1:0,confirmed:bedside?1:0});
-      const q=new URLSearchParams({p:result.patient,enc:result.encounter||'',ep:result.episode||'',task:result.name});history.push(result.route+'?'+q.toString());
+      const q=new URLSearchParams({p:result.patient,enc:result.encounter||'',ep:result.episode||'',task:result.name});
+      if(result.kind==='review')q.set('order',result.name);history.push(result.route+'?'+q.toString());
     }catch(e){fail(e);}finally{setReading(false);}
   };
   const applied=async(value:Row)=>{setOperation(undefined);setLayout(undefined);
@@ -132,7 +136,7 @@ export function NativePersonal() {
           <QueryFilter<Row> key={scope.role} initialValues={scope} disabled={disabled} onFinish={async values=>{setDetail(undefined);setEfficiency(undefined);setScope({role:values.role,day:values.day,company:values.company||'',department:values.department||''});}}
             onReset={()=>{setDetail(undefined);setScope({...scope,day:options.now.slice(0,10),company:'',department:''});}}>
             <ProFormSelect name="role" label="当前岗位" options={options.roles} allowClear={false} rules={required}/>
-            <ProFormDatePicker name="day" label="业务日期" rules={required} fieldProps={{disabledDate:d=>d.format('YYYY-MM-DD')>options.now.slice(0,10)}}/>
+            <ProFormDatePicker name="day" label="业务日期" rules={required} fieldProps={{disabledDate:(d:Dayjs)=>d.format('YYYY-MM-DD')>options.now.slice(0,10)}}/>
             <ProFormSelect name="company" label="机构" options={options.companies.map((v:string)=>({label:v,value:v}))}/>
             <ProFormSelect name="department" label="科室" options={options.departments.map((v:string)=>({label:v,value:v}))}/>
           </QueryFilter>
@@ -165,7 +169,7 @@ export function NativePersonal() {
             <Space wrap>
               <Button type="primary" disabled={disabled||!doc.can_start||!!doc.issue} onClick={()=>start()}>进入原业务办理</Button>
               <Button disabled={disabled} onClick={()=>go(doc,'/02/02')}>康复档案</Button>
-              <Button disabled={disabled||!doc.can_start||!doc.episode||!doc.encounter?.startsWith('ip:')} onClick={()=>modal.confirm({title:'床旁身份核对',content:'已核对患者身份、当前住院和康复疗程，并确认由本人承担本项责任。',onOk:()=>start(true)})}>床旁核对后办理</Button>
+              <Button disabled={disabled||doc.kind==='review'||!doc.can_start||!doc.episode||!doc.encounter?.startsWith('ip:')} onClick={()=>modal.confirm({title:'床旁身份核对',content:'已核对患者身份、当前住院和康复疗程，并确认由本人承担本项责任。',onOk:()=>start(true)})}>床旁核对后办理</Button>
               <Button disabled={disabled||!doc.can_transfer} onClick={()=>setOperation({action:'transfer',doc,openKey:crypto.randomUUID()})}>转交任务</Button>
               <Button disabled={disabled||!['Assigned','In Progress','Scheduled','Accepted','Verified','Mismatch'].includes(doc.status)} onClick={()=>setOperation({action:'nudge',doc,openKey:crypto.randomUUID()})}>发送催办</Button>
             </Space>
@@ -206,7 +210,7 @@ export function NativePersonal() {
         <ProFormList name="ordered" label="展示顺序" min={4} max={4} copyIconProps={false} deleteIconProps={false} creatorButtonProps={false}>
           <ProFormSelect name="key" label="展示项" valueEnum={cards} rules={required}/>
         </ProFormList>
-        <ProFormCheckboxGroup name="hidden" label="默认收起" options={[{label:'我的患者',value:'patients'},{label:'个人效能',value:'workload'}]}/>
+        <ProFormCheckbox.Group name="hidden" label="默认收起" options={[{label:'我的患者',value:'patients'},{label:'个人效能',value:'workload'}]}/>
         <ProFormSelect name="company" label="默认机构" options={options?.companies.map((v:string)=>({label:v,value:v}))}/>
         <ProFormSelect name="department" label="默认科室" options={options?.departments.map((v:string)=>({label:v,value:v}))}/>
         <ProFormSelect name="window" label="默认日期" valueEnum={{today:'今日',yesterday:'昨日'}} rules={required}/>

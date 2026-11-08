@@ -11,6 +11,9 @@ from rehab.protocol_permissions import fields_allowed
 ASSESSMENT = A.TASK
 TREATMENT = T.TASK
 NURSING = 'Rehab Nursing Task'
+REVIEW = 'Rehab Order'
+RF=('patient','patient_name','company','clinical_department','clinical_reviewer','requested_by',
+    'status','therapy_type','inpatient_record','patient_encounter','submitted_at','modified','creation')
 AF = ('patient','patient_name','company','department','assigned_to','assigned_role','assigned_by',
       'due_date','status','stage','care_setting','inpatient_record','patient_encounter',
       'submitted_at','modified','creation','docstatus','template_name_snapshot')
@@ -18,8 +21,8 @@ TF = ('patient','patient_name','company','department','assigned_to','scheduled_b
       'ends_at','status','therapy_type','equipment','room','rehab_order','modified','creation')
 NF = ('patient','patient_name','company','department','assigned_to','assigned_by','due_at',
       'status','therapy_type','rehab_order','modified','creation')
-LIVE = {'Assigned','In Progress','Scheduled','Accepted','Verified','Mismatch'}
-SOURCES = {'assessment':(ASSESSMENT,AF),'treatment':(TREATMENT,TF),'nursing':(NURSING,NF)}
+LIVE = {'Assigned','In Progress','Scheduled','Accepted','Verified','Mismatch','Pending Review'}
+SOURCES = {'assessment':(ASSESSMENT,AF),'treatment':(TREATMENT,TF),'nursing':(NURSING,NF),'review':(REVIEW,RF)}
 
 
 def username(user):
@@ -46,9 +49,13 @@ def source(kind, name, lock=False):
             doc = frappe.get_doc(dt,name,for_update=True)
             if not N.task_permission(doc):
                 S.deny()
+    elif kind == 'review':
+        dt,fields=REVIEW,RF
+        doc=frappe.get_doc(dt,name,for_update=lock);doc.check_permission('read')
     else:
         S.deny()
-    if not fields_allowed(dt, set(fields)) or not S.scope(doc.company, doc.department, applicable=dt):
+    department=doc.get('department') or doc.get('clinical_department')
+    if not fields_allowed(dt, set(fields)) or not S.scope(doc.company, department, applicable=dt):
         S.deny()
     return doc
 
@@ -65,12 +72,13 @@ def encounter(doc):
         return ('ip:'+doc.inpatient_record if doc.inpatient_record else
                 'pe:'+doc.patient_encounter if doc.patient_encounter else '')
     from rehab.treatment_hold_rules import order_encounter
+    if doc.doctype == REVIEW:return order_encounter(doc) or ''
     return order_encounter(order_for(doc)) or ''
 
 
 def episode(doc, visit):
     from rehab.patient_episode_api import read_episode
-    section, name = ('assessments', doc.name) if doc.doctype == ASSESSMENT else ('orders', doc.rehab_order)
+    section, name = ('assessments', doc.name) if doc.doctype == ASSESSMENT else ('orders', doc.name if doc.doctype==REVIEW else doc.rehab_order)
     linked = frappe.get_all('Rehab Patient Episode Link', filters=dict(section=section, source_name=name,
                 patient=doc.patient, company=doc.company, status='Active'), pluck='episode', limit_page_length=21)
     for label in linked if len(linked) <= 20 else ():
@@ -137,6 +145,16 @@ def device_issue(doc, at=None):
 
 
 def serialize(doc, verbose=False):
+    if doc.doctype==REVIEW:
+        visit=encounter(doc)
+        result=dict(kind='review',name=doc.name,patient=doc.patient,patient_name=doc.patient_name,
+            encounter=visit,episode=episode(doc,visit) if visit else '',company=doc.company,department=doc.clinical_department,
+            location=location(doc,visit),actor=doc.clinical_reviewer,actor_name=username(doc.clinical_reviewer),
+            status=doc.status,due='',at=str(doc.creation)[:10],version=str(doc.modified),created=str(doc.creation),overdue=False,
+            label='临床签收 · '+doc.therapy_type,issue=None,route='/03/04',care='Inpatient' if visit.startswith('ip:') else 'Outpatient' if visit.startswith('pe:') else '')
+        if verbose:result.update(can_start=doc.clinical_reviewer==frappe.session.user and doc.status=='Pending Review' and 'Rehab Clinical Reviewer' in S.roles(),
+            can_transfer=False,history=[dict(at=str(doc.creation),label='原医嘱建立',actor=username(doc.requested_by)),dict(at=str(doc.submitted_at),label='提交临床签收',actor=username(doc.requested_by))])
+        return result
     assess = doc.doctype == ASSESSMENT
     nursing = doc.doctype == NURSING
     visit = encounter(doc)
@@ -181,6 +199,12 @@ def can_assign(doc):
 
 
 def verify(doc, user, bedside=False):
+    if doc.doctype==REVIEW:
+        if bedside or doc.clinical_reviewer!=user or doc.status!='Pending Review' or 'Rehab Clinical Reviewer' not in S.roles(user):S.deny('原签收事项已变更或当前临床签收岗位已撤回。')
+        active_visit(doc,require_bound=False)
+        from rehab.state import content_digest
+        if doc.order_digest!=content_digest(doc):frappe.throw('原医嘱内容摘要已变化，请核对来源。')
+        return
     if doc.assigned_to != user or doc.status not in LIVE:
         S.deny('原任务已变更归属或关闭，请刷新。')
     visit = active_visit(doc, require_bound=bedside)
@@ -223,12 +247,16 @@ def mine(day, role):
         kinds = ['assessment','nursing']
     elif role == 'Rehab Physician':
         kinds = ['assessment']
+    elif role == 'Rehab Clinical Reviewer':
+        kinds = ['review']
     else:
         kinds = []
     rows, unavailable = [], []
     for kind in kinds:
         filters = dict(assigned_to=user, status=['!=','Cancelled'])
-        if kind == 'assessment':
+        if kind == 'review':
+            filters=dict(clinical_reviewer=user,status=['in',['Pending Review','Awaiting Signature','Authorized','Rejected']],creation=['<',str(getdate(day)+timedelta(days=1))+' 00:00:00'])
+        elif kind == 'assessment':
             filters.update(assigned_role=role, due_date=['<=',day])
         elif kind == 'nursing':
             filters.update(due_at=['<',str(getdate(day)+timedelta(days=1))+' 00:00:00'])

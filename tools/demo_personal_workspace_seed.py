@@ -10,7 +10,8 @@ COMPANY='【演示】康复业务中心';DEPARTMENT='【演示】康复医学科
 NOTE='【演示】虚构身份与自定义教学条目的软件流程演练，不表示实际评估、临床结论、医院CA验签或对外通知。'
 ROLE='Rehab Demo Personal Source Reader'
 ACTORS={'manager':('沈清源',['Rehab Manager','Rehab Physician']),
-        'doctor':('苏明哲',['Rehab Physician']),'receiver':('陆知遥',['Rehab Physician'])}
+        'doctor':('苏明哲',['Rehab Physician']),'receiver':('陆知遥',['Rehab Physician']),
+        'reviewer':('孟知行',['Rehab Clinical Reviewer'])}
 
 
 @contextmanager
@@ -106,7 +107,9 @@ class Seed:
         for i in range(60):
             source=self.state['sources'][str(i)];encounter=source['encounter'];patient=source['patient']
             binding=dict(inpatient_record=encounter[3:]) if encounter.startswith('ip:') else dict(patient_encounter=encounter[3:])
-            for kind,label in [('pending','待评分'),('completed','软件已完成'),('transfer','待交接'),('receiver','接收人待办')]:
+            kinds=[('pending','待评分'),('completed','软件已完成'),('transfer','待交接'),('receiver','接收人待办')]
+            if i==0:kinds.append(('extra','额外交接验证'))
+            for kind,label in kinds:
                 key='template-'+kind+'-'+str(i)
                 if not self.name(key):
                     title=f'【演示】工作台{label}条目 {i+1:03}（{self.day}）'
@@ -132,6 +135,18 @@ class Seed:
                         A.submit_assessment(task,[dict(idx=1,answered=True,score=i%2)],NOTE+' 仅确认软件脚本评分完成，不输出临床结论。',NOTE,
                             expected_modified=str(doc.modified),assessed_at=str(now_datetime()));self.save()
             with acting(self.state['users']['manager']):
+                label='review-'+str(i)
+                if not self.name(label):
+                    from rehab import workflow
+                    old=frappe.get_doc('Rehab Order',self.original['patient-'+str(i)+'-order']['name'])
+                    value=json.loads(old.prescription_json);value['risk']['assessed_at']=str(now_datetime());value['risk']['precautions']=NOTE
+                    doc=frappe.get_doc(dict(doctype='Rehab Order',patient=patient,company=COMPANY,clinical_department=DEPARTMENT,
+                        therapy_type=old.therapy_type,clinical_reviewer=self.state['users']['reviewer'],
+                        care_setting='Inpatient' if encounter.startswith('ip:') else 'Outpatient',start_date=self.day,
+                        end_date=frappe.utils.add_days(self.day,30),sessions_planned=1,frequency='【演示】工作台签收教学',
+                        clinical_notes=NOTE,prescription_json=json.dumps(value,ensure_ascii=False),**binding)).insert()
+                    workflow.submit_order(doc.name);self.remember(label,doc.name)
+                    E.add_source(source['episode'],'orders',doc.name,self.token('link-'+label),NOTE,True);self.save()
                 label='transfer-'+str(i)
                 if not self.name(label):
                     doc=A._read_task(self.name('task-transfer-'+str(i)))
@@ -156,6 +171,6 @@ if __name__=='__main__':
         frappe.set_user('Administrator');seed=Seed();lock=seed.folder/'seed.lock';assert not lock.is_symlink()
         with lock.open('a') as handle:
             lock.chmod(0o600);fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB);seed.provision();seed.sources();seed.tasks()
-        print(json.dumps(dict(passed=True,site=args.site,day=seed.day,patients=60,tasks=240,
-            completed_assessments=60,pending_transfers=60,nudges=60,demonstration=True,original_dates_unchanged=True,hospital_ca_connected=False,outbound_messages=False)),flush=True)
+        print(json.dumps(dict(passed=True,site=args.site,day=seed.day,patients=60,tasks=241,
+            completed_assessments=60,pending_review_orders=60,pending_transfers=60,nudges=60,demonstration=True,original_dates_unchanged=True,hospital_ca_connected=False,outbound_messages=False)),flush=True)
     finally:frappe.db.rollback();frappe.destroy()
