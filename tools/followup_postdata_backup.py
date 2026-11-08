@@ -30,6 +30,11 @@ timer_states={t:run(['systemctl','show',t,'-p','ActiveState','--value']) for t i
 assert set(timer_states.values())<=set(('active','inactive'))
 state=json.loads((B/'sites'/SITE/'private/files/rehab-demo-followup-workspace/REHAB_DEMO_FOLLOWUP_WORKSPACE_20261108_V1-state.json').read_text())
 assert all(k in state['objects'] for k in ('active-plan-59','completed-record-59','editable-record-59','manager-review-59'))
+bank_state=json.loads((B/'sites'/SITE/'private/files/rehab-demo-followup-bank/REHAB_DEMO_FOLLOWUP_BANK_20261108_V1-state.json').read_text())
+assert bank_state['site']==SITE and bank_state['dataset']=='REHAB_DEMO_FOLLOWUP_BANK_20261108_V1'
+assert all(k in bank_state['objects'] for k in ('question-Choice-59','draft-question-MultiChoice-59',
+    'question-Text-59','question-Scale-59','question-YesNo-59','questionnaire-59','draft-questionnaire-59',
+    'active-plan-59','draft-plan-59','completed-record-59','editable-record-59'))
 started=False
 try:
     started=True;maintenance(True);run(['systemctl','stop',*timers,*dispatch,*services])
@@ -59,6 +64,6 @@ finally:
         previous=[t for t,v in timer_states.items() if v=='active']
         if previous:run(['systemctl','start',*previous])
         assert all(run(['systemctl','show',t,'-p','ActiveState','--value'])==v for t,v in timer_states.items())
-verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
+verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,structured_bank_dataset_included=True,dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
 (output/'verification.json').write_text(json.dumps(verification,indent=2))
 print(json.dumps(dict(location=str(output),**verification)),flush=True)

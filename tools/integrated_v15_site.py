@@ -7,7 +7,7 @@ import frappe
 import rehab
 
 parser = argparse.ArgumentParser()
-parser.add_argument('site', choices=('rehab.myyr.top', 'test_rehab_release_v15_20261106'))
+parser.add_argument('site', choices=('rehab.myyr.top', 'test_rehab_release_v15_20261106', 'test_rehab_adminv11_20261106'))
 parser.add_argument('source')
 args = parser.parse_args()
 assert Path(rehab.__file__).resolve().is_relative_to(Path(args.source).resolve())
@@ -20,7 +20,9 @@ try:
         assert frappe.conf.db_name == args.site and frappe.conf.pause_scheduler and frappe.conf.mute_emails
     from rehab import operations_v13_store as op, specialty_v14_models as sp, workbench_v15_store as wb
     from rehab.education_rules import ASSIGNMENT,CONSENT,EVENT
-    expected = (op.RECORD, op.EVENT, op.RECEIPT, *sp.PRIVATE_TYPES, wb.ENTRY,ASSIGNMENT,CONSENT,EVENT)
+    from rehab.followup_bank_permissions import QUESTION,QUESTIONNAIRE,EVENT as BANK_EVENT,ITEM
+    expected = (op.RECORD, op.EVENT, op.RECEIPT, *sp.PRIVATE_TYPES, wb.ENTRY,ASSIGNMENT,CONSENT,EVENT,
+                QUESTION,QUESTIONNAIRE,BANK_EVENT,ITEM,'Rehab Followup Disease')
     assert all(frappe.db.table_exists(dt) for dt in expected)
     from rehab.specialty_v14_install import RESEARCH_ROLES, SPECIALTY_ROLES
     assert all(frappe.db.exists('Role', r) for r in (*RESEARCH_ROLES, *SPECIALTY_ROLES,
@@ -32,6 +34,8 @@ try:
     frappe.local.session.data.csrf_token = 'cli-integration-check'
     from rehab.workbench_v15_api import bootstrap
     value = bootstrap()['capabilities']
+    assert 'rehab-followup-bank' in value['desk_pages']
+    assert frappe.db.exists('Page','rehab-followup-bank')
     for key, expected_menus in {
         'workbench_modules':['01','02','03'],
         'specialty_modules':['01','02','03','04','05','06'],

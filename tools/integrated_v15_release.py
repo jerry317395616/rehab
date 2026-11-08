@@ -84,7 +84,8 @@ def probes(root, port, host):
     for path in ('/rehab/document-sign','/rehab/vr-prepare','/rehab-login-help'):
         assert get(path)[0]==200, path
     apis=('workbench_v15_api.bootstrap','specialty_v14_api.bootstrap','operations_v13_api.bootstrap',
-          'billing_v11_api.bootstrap','document_v10_api.bootstrap','admin_api.bootstrap','followup_workspace_api.options','followup_workspace_api.queue')
+          'billing_v11_api.bootstrap','document_v10_api.bootstrap','admin_api.bootstrap','followup_workspace_api.options','followup_workspace_api.queue',
+          'followup_workspace_api.bank_options','followup_workspace_api.bank_queue')
     for name in apis:
         status, _, body=get('/api/method/rehab.'+name)
         expected=(401,403) if name.startswith('followup_workspace_api.') else (401,)
