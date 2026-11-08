@@ -69,6 +69,19 @@ def run():
         result=A.command('reconciliation.export',str(uuid4()),dict(name=report.name,expected_modified=str(report.modified),confirmed=True,reason='【演示】原生导出权限回归'))
         C.download(result['name']);text=frappe.local.response.filecontent.decode('utf-8-sig')
         check('export contains explicit sandbox marking on each retained fee row','【演示】本地沙盒，非医院结算' in text and len(text.splitlines())==3)
+    point='before_scoped_difference_regression';frappe.db.savepoint(point)
+    with acting(users['clerk']):
+        other=S.read(name('fee-1'));A.command('difference.manual',str(uuid4()),dict(name=other.name,expected_modified=str(other.modified),responsible=users['clerk'],confirmed=True,reason='【演示】其他就诊范围隔离回归'))
+    with acting(users['second_supervisor']):
+        original=S.read(name('reconciliation-0'))
+        result=A.command('reconciliation.close',str(uuid4()),dict(name=original.name,expected_modified=str(original.modified),confirmed=True,reason='【演示】其他就诊核查不混入本就诊报告'))
+        check('an unrelated visit investigation cannot mix into this visit report',result['name']==name('report-0') and result.get('already_exists'))
+    with acting(users['clerk']):
+        original_fee=S.read(name('fee-0'));A.command('difference.manual',str(uuid4()),dict(name=original_fee.name,expected_modified=str(original_fee.modified),responsible=users['clerk'],confirmed=True,reason='【演示】本就诊未关闭核查的完整性回归'))
+    with acting(users['second_supervisor']):
+        original=S.read(name('reconciliation-0'))
+        reject('an unresolved investigation of a scoped fee still blocks report confirmation',lambda:A.command('reconciliation.close',str(uuid4()),dict(name=original.name,expected_modified=str(original.modified),confirmed=True,reason='【演示】不能绕过本就诊未关闭差异')))
+    frappe.db.rollback(save_point=point)
     with acting(users['therapist-002']):
         reject('another demo clinician cannot sign a different original order',lambda:__import__('rehab.api',fromlist=['request_signature']).request_signature(name('order-0')))
     with acting(users['doctor']):

@@ -142,7 +142,7 @@ def preview(action,data):
             selected=S.read(data['selected'],kind='Fee')
             if selected.company==data['company'] and selected.status=='Posted' and (not data.get('department') or selected.department==data['department']):choices.append(dict(value=selected.name,label=f'{selected.patient} · {selected.encounter_key} · {selected.name}'))
         return dict(options=choices)
-    if action=='refund.options':return dict(fees=[dict(value=r['name'],label=r['title']+' · '+r['name'],quantity=r['content']['quantity'],amount=r['content']['amount']) for r in S.records(['Fee'],dict(data,status='Posted'),1,2000)['rows']])
+    if action=='refund.options':return dict(fees=[dict(value=r['name'],label=f"{r.get('patient_name') or r['patient']} · {r['encounter_key']} · {r['name']} · {r['content']['amount']} {r['content']['currency']}",quantity=r['content']['quantity'],amount=r['content']['amount']) for r in S.records(['Fee'],dict(data,status='Posted'),1,2000)['rows']])
     if action=='refund.check':
         fee,values=refund_values(data,data.get('name',''));return dict(values,fee=S.public(fee))
     if action=='difference.evidence':
@@ -280,7 +280,7 @@ def command(action,data,request):
             current=local_rows(body['parameters']);snapshot=digest(current)
             if any(r['status'] not in ('Posted','Reversed','Failed','Not Posted') for r in current):frappe.throw('本期间仍有未取得最终业务回执的费用或冲正，不能确认对账完成。')
             fee_names={r['fee'] for r in current}
-            related=[r for r in S.complete(['Difference'],{'company':doc.company,**({'department':doc.department} if doc.department else {})}) if r['source_name'] in fee_names]
+            related=S.complete(['Difference'],{'company':doc.company,'source_name':['in',sorted(fee_names)],**({'department':doc.department} if doc.department else {})}) if fee_names else []
             if any(r['status']!='Closed' for r in related):frappe.throw('本期间原费用仍有关联人工核查或回执冲突未完成独立复核，不能确认对账完成。')
             differences+=related
             if snapshot!=digest(body['local']):
