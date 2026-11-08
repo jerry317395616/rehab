@@ -313,7 +313,7 @@ export function NativeDepartment() {
     { title: '患者号', dataIndex: 'patient', search: false, width: 180 },
     { title: '业务编号', dataIndex: 'name', search: false, width: 180 },
     { title: '类型', dataIndex: 'kind', search: false, render: (_, row) => kinds[row.kind] || row.kind },
-    { title: '状态', key: 'state', search: false, render: (_, row) => state(row.status) },
+    { title: '当前状态', key: 'state', search: false, render: (_, row) => state(row.status) },
     { title: '任务', dataIndex: 'label', search: false, width: 260, ellipsis: true },
     { title: '责任人员', dataIndex: 'actor_name', search: false },
     { title: '安排日期', dataIndex: 'at', search: false },
@@ -544,13 +544,15 @@ export function NativeDepartment() {
                     dataSource={data}
                     columns={fields([
                       ['day', '统计日'],
-                      ['cutoff', '数据截止'],
+                      ['cutoff', '完成事实截止'],
+                      ['refreshed', '查询时间'],
                       ['timezone', '医院时区'],
                       ['period_start', '排名起始日'],
                       ['period_end', '排名结束日'],
                       ['workload_rule', '工作量口径'],
                     ])}
                   />
+                  <Typography.Paragraph type="secondary">{data.basis}</Typography.Paragraph>
                   <GridRow gutter={[16, 16]}>
                     {(
                       [
@@ -698,7 +700,7 @@ export function NativeDepartment() {
                   )}
                   {tab === 'ranking' && (
                     <Typography.Paragraph type="secondary">
-                      完成量按实际提交者、护理完成人和经审核的治疗归属统计；岗位按当前启用角色显示，各类指标分别排名。
+                      完成量按实际提交者、护理完成人统计；治疗归属采用当前核定版本，变更后需刷新。岗位按当前启用角色显示，各类指标分别排名。
                     </Typography.Paragraph>
                   )}
                   {report && (

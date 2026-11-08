@@ -53,6 +53,14 @@ if message_dataset:
     messages=json.loads(message_path.read_text())
     assert messages['site']==SITE and messages['dataset']==message_dataset
     assert all(k in messages['objects'] for k in ('unread-59','read-59'))
+department_dataset=sys.argv[4] if len(sys.argv)>4 else None
+department_path=None
+if department_dataset:
+    assert re.fullmatch(r'REHAB_DEMO_DEPARTMENT_\d{8}_V1',department_dataset)
+    department_path=B/'sites'/SITE/'private/files/rehab-demo-department'/(department_dataset+'-state.json')
+    department=json.loads(department_path.read_text())
+    assert department['site']==SITE and department['dataset']==department_dataset
+    assert all(k in department['objects'] for k in ('assessment-physician-completed-59','assessment-therapist-completed-59','review-59','treatment-59','work-order-59'))
 try:
     started=True;maintenance(True);run(['systemctl','stop',*timers,*dispatch,*services])
     print('All formal writers stopped; producing consistent database and file backup',flush=True)
@@ -81,6 +89,15 @@ try:
                     assert len(members)==1 and archive.extractfile(members[0]).read()==message_path.read_bytes()
                     included=True
         assert included,'The private message dataset state must be present in the consistent file archive'
+    if department_path:
+        suffix='rehab-demo-department/'+department_dataset+'-state.json';included=False
+        for path in archives:
+            with tarfile.open(path) as archive:
+                members=[entry for entry in archive.getmembers() if entry.isfile() and entry.name.endswith(suffix)]
+                if members:
+                    assert len(members)==1 and archive.extractfile(members[0]).read()==department_path.read_bytes()
+                    included=True
+        assert included,'The private department dataset state must be present in the consistent file archive'
     source=B/'sites'/SITE/'private/rehab-demo-adapters';assert source.is_dir() and not source.is_symlink()
     members=list(source.iterdir());assert all(p.is_file() and not p.is_symlink() and p.stat().st_size<=2_000_000 for p in members)
     registry=output/'rehab-demo-adapters.tar.gz'
@@ -99,6 +116,6 @@ finally:
         previous=[t for t,v in timer_states.items() if v=='active']
         if previous:run(['systemctl','start',*previous])
         assert all(run(['systemctl','show',t,'-p','ActiveState','--value'])==v for t,v in timer_states.items())
-verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,structured_bank_dataset_included=True,personal_workbench_dataset_included=bool(personal_dataset),message_dataset_included=bool(message_dataset),dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
+verification=dict(passed=True,stage='post-data-consistent-backup',commit=expected,backup_files=len(files),private_demo_registry_included=True,structured_bank_dataset_included=True,personal_workbench_dataset_included=bool(personal_dataset),message_dataset_included=bool(message_dataset),department_workbench_dataset_included=bool(department_dataset),dispatch_timers_restored=True,services=len(services),**m.probes(APP,17084,SITE))
 (output/'verification.json').write_text(json.dumps(verification,indent=2))
 print(json.dumps(dict(location=str(output),**verification)),flush=True)

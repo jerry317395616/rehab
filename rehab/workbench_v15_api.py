@@ -241,7 +241,7 @@ def apply(action,data,request_id):
         S.exact_version(v['snapshot'],data.get('snapshot'))
         name=S.key('report',frappe.session.user,request_id)
         S.save('report',name,principal=frappe.session.user,company=v['company'],department=v['department'],
-               state='Ready',data={k:v[k] for k in ('day','cutoff','refreshed','snapshot','unavailable','totals')})
+                   state='Ready',data={k:v[k] for k in ('day','cutoff','refreshed','snapshot','unavailable','totals','definition','basis')})
         return dict(name=name,state='Ready')
     S.deny()
 
@@ -268,8 +268,9 @@ def download(name):
     data=S.body(doc)
     out=StringIO()
     writer=csv.writer(out)
-    writer.writerow(['统计日期','数据截止','生成时间','指标','值'])
+    writer.writerow(['统计日期','完成事实截止','生成时间','指标','值'])
     for metric,value in data['totals'].items():
         writer.writerow([data['day'],data['cutoff'],data['refreshed'],metric,value if value is not None else '不可用'])
+    writer.writerow(['统计口径',data.get('definition','原保存版本'),data.get('basis','按原报表保存的指标及统计口径。')])
     frappe.response.update(type='download',filename='康复科室工作台-'+data['day']+'.csv',
                            filecontent=('\ufeff'+out.getvalue()).encode('utf-8'))

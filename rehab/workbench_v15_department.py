@@ -198,6 +198,7 @@ def overview(company, department, day, cutoff=None, queue_projection=False, sour
     ]))
     if source_data is not None:source_data.update(runs=runs,assessments=submitted)
     return dict(company=company,department=department,day=str(day),cutoff=str(at),refreshed=str(now),
+        definition='V15-科室运行-2',basis='患者和待处理事项采用查询时仍有效的原业务状态；安排按当前保存的业务日期筛选；完成量按实际结束或提交时间归期，不构造过去状态快照。',
         timezone=get_system_timezone(),snapshot=fingerprint,unavailable=missing,
         can_detail=not summary_only,can_export=can_export,partial=day==now.date(),
         patients=[] if summary_only else active, assessments=[] if summary_only else assessments,
