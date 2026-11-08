@@ -51,6 +51,10 @@ def main():
             frappe.db.rollback(save_point=savepoint)
             frappe.clear_messages()
             data["menus"].append(dict(route=route,label=label,ok=False,error=str(error)[:300],error_type=type(error).__name__))
+        finally:
+            # Some directory APIs lock live actors while checking assignment.
+            # A read-only audit must not retain these locks across other menus.
+            frappe.db.rollback()
     filters=dict(company=company,date=nowdate()) if company else dict(date=nowdate())
     from rehab import clinical_v8_api, treatment_v9_api, document_v10_api, billing_v11_api, operations_v13_api, specialty_v14_api
     def billing_page(menu):
