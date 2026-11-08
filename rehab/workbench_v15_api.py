@@ -87,7 +87,7 @@ def personal(role, day, company='', department=''):
     visible_names = {r['name'] for r in rows}
     recent = [r for r in recent or [] if r['task'] and r['task']['name'] in visible_names]
     native_handoffs = T.treatment_handoffs(company,department) if role in ('Rehab Therapist','Rehab Manager','Rehab Physician') else []
-    return dict(rows=today,unfinished=unfinished,patients=list(assigned.values()), transfers=pending, handoffs=native_handoffs,
+    return dict(rows=today,unfinished=unfinished,ledger=rows,patients=list(assigned.values()), transfers=pending, handoffs=native_handoffs,
                 reminders=recent,unavailable=unavailable, layout=S.body(layout) if layout else default_layout(),
                 layout_version=str(layout.modified) if layout else '')
 

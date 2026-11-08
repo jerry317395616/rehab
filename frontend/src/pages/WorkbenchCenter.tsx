@@ -1,6 +1,12 @@
-import { App } from 'antd';
-import { HospitalWorkspace } from './PatientCenter';
+import { App, Skeleton } from 'antd';
+import { useLocation } from '@umijs/max';
+import { lazy, Suspense } from 'react';
+import { NativePersonal } from '../workbench/NativePersonal';
+
+const LegacyWorkspace=lazy(()=>import('../workbench/LegacyWorkspace'));
 
 export default function WorkbenchCenter() {
-  return <App><HospitalWorkspace section="01" /></App>;
+  const location=useLocation();
+  return <App>{location.pathname.replace(/\/$/,'')==='/01/01' ? <NativePersonal /> :
+    <Suspense fallback={<Skeleton active />}><LegacyWorkspace /></Suspense>}</App>;
 }

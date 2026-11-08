@@ -28,7 +28,11 @@ def guard(*args, **kwargs):
 
 
 def roles(user=None):
-    return set(frappe.get_roles(user or frappe.session.user))
+    user=user or frappe.session.user
+    if user=='Administrator':
+        return set(frappe.get_all('Role',filters={'disabled':0},pluck='name'))
+    from rehab.patient_v7_api import live_roles
+    return live_roles(user)
 
 
 def enabled():

@@ -177,7 +177,7 @@ def serialize(doc, verbose=False):
 def can_assign(doc):
     user = frappe.session.user
     return user != 'Administrator' and (
-        A._can_assign() or (doc.assigned_to == user and S.authorized(S.ASSIGN)))
+        bool(S.roles() & {'Rehab Manager','Rehab Physician'}) or (doc.assigned_to == user and S.authorized(S.ASSIGN)))
 
 
 def verify(doc, user, bedside=False):
@@ -270,7 +270,7 @@ def pending(doc):
 
 def eligible(doc, user):
     from rehab.assessment_context import validate_binding
-    if user == doc.assigned_to or not S.scope(doc.company, doc.department, user, ASSESSMENT):
+    if user == doc.assigned_to or doc.assigned_role not in S.roles(user) or not S.scope(doc.company, doc.department, user, ASSESSMENT):
         S.deny('接收人未获本次机构与科室授权。')
     A._assignee(user, doc.assigned_role, doc.patient, doc.company)
     validate_binding(doc.patient, doc.company, doc.care_setting, doc.inpatient_record, doc.patient_encounter,

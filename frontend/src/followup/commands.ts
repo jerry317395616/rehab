@@ -10,7 +10,7 @@ type Pending = {
   applied: (value: Row) => Promise<void> | void;
 };
 
-export function useFollowupCommands() {
+export function useFollowupCommands(module = 'followup_workspace_api') {
   const { message } = App.useApp();
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending>();
@@ -53,7 +53,7 @@ export function useFollowupCommands() {
     setBusy(true);
     try {
       const reply = await api<Row>(
-        'followup_workspace_api.command',
+        module+'.command',
         { action: request.action, request_id: request.request_id, data: request.data },
         true,
       );
@@ -90,8 +90,8 @@ export function useFollowupCommands() {
       setBusy(true);
       try {
         const reply = await api<Row>(
-          'followup_workspace_api.receipt',
-          { request_id: request.request_id },
+          module+'.receipt',
+          { request_id: request.request_id,...(module==='workbench_workspace_api' ? {action:request.action} : {}) },
           true,
         );
         if (reply.found) await accept(reply, request);
