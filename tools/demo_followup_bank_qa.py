@@ -97,6 +97,11 @@ def run():
         check('retirement preserves the prior archive and original answers',F.get_record(frozen['record']['name'])==frozen)
         draft_request=str(uuid4());draft_body=dict(common,definition=seed.definition('Text',1))
         draft=command('create_question',draft_body,draft_request)['result']['question']
+        draft=command('update_question',dict(name=draft['name'],expected_modified=str(draft['modified']),
+            definition=seed.definition('Text',1),diagnoses=[seed.name('diagnosis-1')],reference=NOTE))['result']['question']
+        history=frappe.get_all(B.EVENT,filters=dict(target_doctype=B.QUESTION,target_name=draft['name'],action='Updated'),pluck='name')
+        proof=B.read(B.EVENT,history[0])
+        check('changing disease tags keeps both old and new history scopes',set(B.diagnosis_names(proof))==set(common['diagnoses']+[seed.name('diagnosis-1')]))
         deleted=command('delete_question',dict(name=draft['name'],expected_modified=str(draft['modified']),reason=NOTE))
         check('unreferenced draft is actually deleted with a durable tombstone',not frappe.db.exists(B.QUESTION,draft['name']) and deleted['result']['after']['deleted'])
         receipt=A.receipt(draft_request)

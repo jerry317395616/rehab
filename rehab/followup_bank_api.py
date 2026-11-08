@@ -142,6 +142,8 @@ def validate_event(doc):
     for field in ('before_json', 'after_json'):
         value = json.loads(doc.get(field))
         if canonical(value) != doc.get(field):frappe.throw('题库事件内容格式无效。')
+    linked=set(json.loads(doc.before_json).get('diagnoses',[])) | set(json.loads(doc.after_json).get('diagnoses',[]))
+    if not linked.issubset(set(diagnosis_names(doc))):frappe.throw('题库历史须保留操作前后的全部病种读取范围。')
     if doc.event_digest != digest(dict(target=[doc.target_doctype, doc.target_name], action=doc.action,
         actor=doc.actor, before=json.loads(doc.before_json), after=json.loads(doc.after_json), reason=doc.reason)):
         frappe.throw('题库事件摘要不一致。')
@@ -158,7 +160,7 @@ def snapshot(doc):return dict(status=doc.status, version=doc.version, **body(doc
 def event(doc, action, before=None, reason='', deleted=False):
     after = dict(deleted=True, title=doc.title) if deleted else snapshot(doc)
     value = frappe.get_doc(dict(doctype=EVENT, company=doc.company, department=doc.department,
-        diagnoses=[dict(diagnosis=name) for name in diagnosis_names(doc)], status=doc.status,
+        diagnoses=[dict(diagnosis=name) for name in sorted(set(diagnosis_names(doc)) | set((before or {}).get('diagnoses',[])))], status=doc.status,
         title=doc.title, target_doctype=doc.doctype, target_name=doc.name, created_by=doc.created_by,
         action=action, actor=frappe.session.user, reason=reason, event_time=now_datetime(),
         before_json=canonical(before or {}), after_json=canonical(after)))

@@ -4,7 +4,7 @@ import {
   ProFormSwitch, ProFormText, ProFormTextArea, ProLayout, ProTable,
 } from '@ant-design/pro-components';
 import { history, useLocation, useModel } from '@umijs/max';
-import { Alert, App, Button, Drawer, Form, Result, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { navigation, navigationHref } from '../components/navigation';
 import { useFollowupCommands } from '../followup/commands';
@@ -185,8 +185,10 @@ function BankWorkspace() {
               ...fields([['reason','操作依据'],['event_time','操作时间'],['target_name','原版本号']]),
             ]} />
             {current.after.deleted && <Alert type="success" title="未引用草稿已实际删除，操作历史保留。" />}
-            {current.before.definition && <QuestionDetails definition={current.before.definition} />}
-            {current.before.items && <QuestionnaireDetails items={current.before.items} />}
+            <Tabs items={[
+              {key:'after',label:'操作后',children:<BankSnapshot value={current.after} />},
+              {key:'before',label:'操作前',children:<BankSnapshot value={current.before} />},
+            ]} />
           </> : <>
             <Space wrap>
               {current.can_edit && <Button type="primary" disabled={unavailable} onClick={() => edit(kind,current)}>编辑草稿</Button>}
@@ -281,6 +283,20 @@ function QuestionDetails({ definition: q }: { definition: Row }) {
     {title:'选项',dataIndex:'choices',render:() => q.choices.join('、') || '—'},
     ...(q.scale ? fields([['minimum','最低分'],['maximum','最高分'],['step','步长'],['unit','单位'],['lower_label','最低分含义'],['upper_label','最高分含义']]).map(c => ({...c,render:() => q.scale[c.dataIndex]})) : []),
   ]} />;
+}
+
+function BankSnapshot({value}: {value: Row}) {
+  if (!Object.keys(value).length) return <Empty description="创建前没有旧版本内容" />;
+  if (value.deleted) return <Alert type="info" title="草稿已删除" description={value.title} />;
+  return <>
+    <ProDescriptions dataSource={value} columns={[
+      ...fields([['title','名称'],['company','机构'],['department','维护科室'],['version','版本'],['reference','内容依据']]),
+      {title:'状态',dataIndex:'status',render:() => status(value.status)},
+      {title:'关联病种',dataIndex:'diagnoses',render:() => value.diagnoses?.join('、') || '通用'},
+    ]} />
+    {value.definition && <QuestionDetails definition={value.definition} />}
+    {value.items && <QuestionnaireDetails items={value.items} />}
+  </>;
 }
 
 function QuestionnaireDetails({items}: {items: Row[]}) {

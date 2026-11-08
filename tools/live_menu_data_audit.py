@@ -102,6 +102,8 @@ def main():
     check('11/03','专业知识库',lambda:paged(lambda page:knowledge_api.get_catalog(company=company,status='',page=page),'articles'))
     check('11/04','AI辅助私有会话',lambda:paged(lambda page:assistant_api.get_sessions(company,page_number=page),'sessions'))
     check('06/01','随访管理',lambda:followup_api.get_board(company=company,page=1))
+    from rehab import followup_bank_api
+    check('06/05','随访题库',lambda:followup_bank_api.queue('questions',dict(company=company),1))
     check('06/04','服务与授权',lambda:paged(lambda page:patient_portal_api.get_accesses(company=company,page_number=page),'accesses'))
     from rehab import patient_home_api,protocol_api
     check('06/02','家庭训练',lambda:patient_home_api.queue(company=company))
