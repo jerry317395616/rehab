@@ -146,7 +146,10 @@ class Seed:
                         end_date=frappe.utils.add_days(self.day,30),sessions_planned=1,frequency='【演示】工作台签收教学',
                         clinical_notes=NOTE,prescription_json=json.dumps(value,ensure_ascii=False),**binding)).insert()
                     workflow.submit_order(doc.name);self.remember(label,doc.name)
-                    E.add_source(source['episode'],'orders',doc.name,self.token('link-'+label),NOTE,True);self.save()
+                E.add_source(source['episode'],'orders',self.name(label),self.token('link-'+label),NOTE,True);self.save()
+                from rehab import workbench_v15_messages as messages
+                notice=messages.event(self.token('review-notice-'+str(i)),self.state['users']['reviewer'],'review',self.name(label),COMPANY,DEPARTMENT,'【演示】临床签收待办',self.state['users']['manager'])
+                self.remember('review-message-'+str(i),notice.name)
                 label='transfer-'+str(i)
                 if not self.name(label):
                     doc=A._read_task(self.name('task-transfer-'+str(i)))

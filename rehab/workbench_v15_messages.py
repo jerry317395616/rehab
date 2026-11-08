@@ -7,7 +7,7 @@ from frappe.utils import get_datetime, now_datetime
 from rehab import workbench_v15_store as S, workbench_v15_tasks as T
 from rehab.alert_rules import SOURCES
 
-SOURCE_KIND = {T.ASSESSMENT:'assessment', T.TREATMENT:'treatment', T.NURSING:'nursing'}
+SOURCE_KIND = {T.ASSESSMENT:'assessment', T.TREATMENT:'treatment', T.NURSING:'nursing',T.REVIEW:'review'}
 
 
 def event(event_name, recipient, kind, source, company, department, label, actor=None, transfer=None):
