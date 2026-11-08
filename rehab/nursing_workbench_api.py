@@ -45,6 +45,10 @@ def get_options():
 
 @frappe.whitelist()
 def get_queue(date=None,end_date=None,scope='mine',view='all',search='',company='',department='',assigned_to='',patient='',therapy_type='',care_setting='',page=1):
+    return _queue(date,end_date,scope,view,search,company,department,assigned_to,patient,therapy_type,care_setting,page)
+
+
+def _queue(date=None,end_date=None,scope='mine',view='all',search='',company='',department='',assigned_to='',patient='',therapy_type='',care_setting='',page=1,all_rows=False):
     access();day=W.day_value(date or nowdate());last=W.day_value(end_date or day);page=S._rule(S.integer,page,'页码')
     if last<day or (get_datetime(last)-get_datetime(day)).days>30:frappe.throw('请选择不超过31天的护理计划日期范围。')
     if scope not in ('mine','visible') or view not in ('all','verify','mismatch','execution','draft','completed','checked','closed','unknown') or not 1<=page<=10000:frappe.throw('护理待办查询条件无效。')
@@ -80,7 +84,7 @@ def get_queue(date=None,end_date=None,scope='mine',view='all',search='',company=
         row['execution']=executions[row.rehab_order]
     counts=Counter(r.view_state for r in rows);counts['all']=len(rows);counts['closed']=counts['cancelled']+counts['not_completed']
     selected=[r for r in rows if view=='all' or (r.view_state in ('cancelled','not_completed') if view=='closed' else r.view_state==view)]
-    return dict(tasks=selected[(page-1)*20:page*20],total=len(rows),matched=len(selected),counts=dict(counts),page=page,has_more=page*20<len(selected),date=day,timezone=get_system_timezone(),basis='按计划护理日期和完整授权查询范围统计；仅核对完成不计实际护理工作量。')
+    return dict(tasks=selected if all_rows else selected[(page-1)*20:page*20],total=len(rows),matched=len(selected),counts=dict(counts),page=page,has_more=not all_rows and page*20<len(selected),date=day,timezone=get_system_timezone(),basis='按计划护理日期和完整授权查询范围统计；仅核对完成不计实际护理工作量。')
 
 def template_source(parent,record=None):
     if not W.allowed(CW.TEMPLATE,CW.TBODY):S._deny('护理表单及冻结来源字段不可读取。')

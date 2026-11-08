@@ -51,6 +51,8 @@ def read_handoff_source(doc):
         S.deny('仅当前明确的交接责任人可读取此病例交接。')
     if not S.can_write() or not frappe.db.get_value('User', actor, 'enabled'):
         S.deny()
+    if actor == doc.responsible and not S.clinical():
+        S.deny('当前接收人的临床专业岗位已撤回。')
     required = {N.TASK: set(N.PUBLIC), T.TASK: {'name','patient','company','rehab_order','therapy_type','assigned_to','starts_at','ends_at','status','room'},
                 'Rehab Order': {'patient','company','therapy_type','status','inpatient_record','patient_encounter','modified'},
                 'Patient': {'patient_name'}}
@@ -58,7 +60,11 @@ def read_handoff_source(doc):
         S.deny('交接来源必要字段权限不完整。')
     nursing = frappe.get_doc(N.TASK, doc.source_name)
     parent = frappe.get_doc(T.TASK, nursing.treatment_task)
-    order = T._order(nursing.rehab_order)
+    # An explicitly named recipient may read this bound handoff even when not
+    # the original order reviewer. General order and nursing permissions remain
+    # unchanged; field rights, current patient/visit scope and all bindings are
+    # checked here before returning the limited handoff projection.
+    order = frappe.get_doc('Rehab Order', nursing.rehab_order)
     from rehab.treatment_hold_rules import order_encounter
     encounter = order_encounter(order)
     if (nursing.patient,nursing.company,encounter) != (doc.patient,doc.company,doc.encounter_key):
@@ -223,37 +229,40 @@ def _assessments(patient, encounter):
 
 
 def workload(filters):
-    args = {k:v for k,v in filters.items() if k in ('scope','company','department','patient','therapy_type','care_setting')}
+    args = {k:v for k,v in filters.items() if k in ('scope','company','department','patient','therapy_type','care_setting','search','assigned_to')}
     args.update(date=filters.get('starts_on') or filters.get('date') or nowdate(),end_date=filters.get('ends_on') or filters.get('starts_on') or filters.get('date') or nowdate(),view='all')
     if filters.get('task'):
         task = W.nursing_source(filters['task'])
         tasks = [task]
     else:
-        tasks = []
-        for page in range(1,101):
-            part = W.get_queue(**args,page=page)
-            tasks.extend(part['tasks'])
-            if not part['has_more']:
-                break
-        else:
-            frappe.throw('护理工作量来源过多，请缩小范围。')
+        # One bounded native projection, rather than rescanning every source
+        # once for each twenty-row page. This helper is not an HTTP endpoint.
+        tasks = W._queue(**args,all_rows=True)['tasks']
     result = []
     episode_orders = _episode_orders(filters)
     def append(kind,label,name,actor,at):
         if at and str(args['date']) <= str(at)[:10] <= str(args['end_date']):
             result.append(dict(kind=kind,label=label,name=name,actor_name=_person(actor),occurred_at=str(at),category=label))
-    for source in tasks:
-        task = W.nursing_source(source.name)
-        if episode_orders is not None and task.rehab_order not in episode_orders:
-            continue
+    tasks=[W.nursing_source(source.name) for source in tasks if episode_orders is None or source.rehab_order in episode_orders]
+    names=[task.name for task in tasks]
+    observations=frappe.get_all(S.RECORD,filters={'kind':'NursingObservation','source_doctype':N.TASK,'source_name':['in',names or ['__none__']],'status':'Completed'},pluck='name',limit_page_length=2001)
+    if len(observations)>2000:frappe.throw('护理观察来源过多，请缩小范围。')
+    clinical=frappe.get_list('Rehab Clinical Record',filters={'nursing_task':['in',names or ['__none__']],'kind':'Nursing','status':'Submitted','docstatus':1},fields=['name','recorded_by','actual_end'],limit_page_length=2001)
+    if len(clinical)>2000:frappe.throw('护理执行来源过多，请缩小范围。')
+    parents={task.treatment_task for task in tasks}
+    runs=frappe.get_all('Rehab Treatment Execution',filters={'treatment_task':['in',list(parents) or ['__none__']]},pluck='treatment_task',limit_page_length=2001)
+    if len(runs)>2000:frappe.throw('治疗执行来源过多，请缩小范围。')
+    for task in tasks:
         if task.checked_by and task.checked_at:
             append('Check','护理核对',task.name,task.checked_by,task.checked_at)
-        for row in S.records(['NursingObservation'], {'source_doctype':N.TASK,'source_name':task.name,'status':'Completed'}, limit=2000)['rows']:
-            append('Observation','护理观察',row['name'],row['author'],row['content']['observed_at'])
-        for row in frappe.get_list('Rehab Clinical Record', filters={'nursing_task':task.name,'kind':'Nursing','status':'Submitted','docstatus':1}, fields=['name','recorded_by','actual_end'], limit_page_length=101):
-            append('NursingExecution','护理执行',row.name,row.recorded_by,row.actual_end)
+    for name in observations:
+        # Every private observation retains its original per-source authority.
+        row=S.V.quietly(lambda:S.read(name,kind='NursingObservation'))
+        if row:append('Observation','护理观察',row.name,row.author,json.loads(row.content_json)['observed_at'])
+    for row in clinical:append('NursingExecution','护理执行',row.name,row.recorded_by,row.actual_end)
+    for name in set(runs):
         from rehab.execution_api import _read
-        parent, order, run = _read(task.treatment_task)
+        parent, order, run = _read(name)
         if run and run.status == 'Ended':
             append('TreatmentExecution','治疗师执行（独立）',run.name,run.actor,run.actual_end)
     result = unique_workload(result)

@@ -146,7 +146,7 @@ class Seed:
         found=frappe.db.get_value(T.TASK,{'request_key':digest({'actor':frappe.session.user,'request_id':self.token(label)})},'name')
         if found:return self.remember(label,found)
         assert nowdate()==DAY
-        start=now_datetime()+timedelta(seconds=20) if kind=='completed' else get_datetime(DAY+' '+GROUPS[kind]);end=start+timedelta(minutes=120 if kind=='completed' else 20)
+        start=(now_datetime()+timedelta(minutes=2)).replace(second=0,microsecond=0) if kind=='completed' else get_datetime(DAY+' '+GROUPS[kind]);end=start+timedelta(minutes=120 if kind=='completed' else 20)
         assert start>now_datetime() and str(end)[:10]==DAY and (kind!='completed' or end<get_datetime(DAY+' 07:45:00'))
         result=T.schedule(self.name('order-'+str(i)),self.billing['users'][f'therapist-{i+1:03}'],str(start),str(end),self.original('room-'+str(i)),notes=NOTE+' '+kind,risk_acknowledged=1,request_id=self.token(label))
         return self.remember(label,result['task']['name'])

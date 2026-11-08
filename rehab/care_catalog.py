@@ -63,7 +63,11 @@ def require_company(company):
 
 
 def check_version(doc,value):
-    if not value or str(get_datetime(doc.modified))!=str(get_datetime(value)):
+    try:
+        matches=bool(value) and str(get_datetime(doc.modified))==str(get_datetime(value))
+    except (TypeError,ValueError,OverflowError):
+        matches=False
+    if not matches:
         frappe.throw("记录已被其他人员修改，请刷新后重试。",frappe.TimestampMismatchError)
 
 

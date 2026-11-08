@@ -32,7 +32,7 @@ def action_access(action):
 @frappe.whitelist(methods=['GET'])
 def options():
     access();return dict(companies=B.choices('Company'),departments=B.choices('Medical Department'),now=str(now_datetime()),timezone=get_system_timezone(),
-        default_scope='visible' if S.manager() or 'Rehab Auditor' in B.roles() else 'mine',can_assign=bool(B.roles()&{'Rehab Manager','Rehab Physician'}))
+        default_scope='visible' if S.manager() or 'Rehab Auditor' in B.roles() else 'mine',can_assign=bool(B.roles()&{'Rehab Manager','Rehab Physician'}),can_cancel_record=S.manager())
 
 
 def filters(value):
@@ -117,7 +117,7 @@ def appointments(company,department,search=''):
     for row in rows:
         if row.name in active or term and term not in (row.name+' '+row.patient+' '+(row.patient_name or '')+' '+row.therapy_type).casefold():continue
         if row.rehab_order not in orders:orders[row.rehab_order]=B.checked(T._order,row.rehab_order,planning=True)
-        if orders[row.rehab_order]:result.append(dict(value=row.name,label=f'{row.patient_name} · {row.therapy_type} · {row.starts_at}'))
+        if orders[row.rehab_order]:result.append(dict(value=row.name,label=f'{row.patient_name} · {row.therapy_type} · {row.starts_at} · {row.name}'))
     return dict(people=result[:100],total=len(result),has_more=len(result)>100)
 
 
@@ -151,7 +151,10 @@ def current(action,value):
 @frappe.whitelist(methods=['POST'])
 @atomic
 def command(action,request_id,data):
-    action_access(action);value=V.command(action,request_id,frappe.parse_json(data))
+    action_access(action);data=frappe.parse_json(data)
+    if action in ('nursing_assign','nursing_replace'):
+        if not isinstance(data,dict) or 'Rehab Nurse' not in B.roles(data.get('assigned_to')):frappe.throw('所选护理人员的当前护士岗位未授权或已撤回。')
+    value=V.command(action,request_id,data)
     return dict(accepted=True,request_id=request_id,result=current(action,value))
 
 
