@@ -156,8 +156,7 @@ export function NativePersonal() {
         </>}
       <Drawer title="个人责任事项" open={Boolean(detail)} width={1100} destroyOnHidden onClose={()=>{if(!disabled)setDetail(undefined);}}
         extra={<Button disabled={disabled} onClick={()=>doc&&load(detail?.kind||'task',{...doc,name:doc.name,task:undefined})}>刷新原业务</Button>}>
-        {feedback}{doc&&<>
-          {detail?.kind==='task'?<>
+        {feedback}{doc&&(detail?.kind==='task'?<>
             <ProDescriptions dataSource={doc} columns={[
               ...fields([['patient_name','患者姓名'],['patient','患者号'],['encounter','就诊记录'],['episode','康复疗程'],['label','责任任务'],['actor_name','当前责任人'],['due','截止时间'],['version','原业务版本']]),
               {title:'状态',dataIndex:'status',render:()=>state(doc.status)},
@@ -181,8 +180,7 @@ export function NativePersonal() {
             <Button disabled={disabled||!doc.task} onClick={()=>doc.task&&load('task',doc.task)}>查看原任务</Button>
             <Button disabled={disabled||Boolean(doc.read_at)} onClick={()=>setOperation({action:'read',doc,openKey:crypto.randomUUID()})}>标记已读</Button>
             <ProTable<Row> rowKey="name" headerTitle="实际送达回执" search={false} options={false} pagination={false} dataSource={doc.attempts} columns={fields([['channel','渠道'],['status','状态'],['at','时间']])}/>
-          </>}
-        </>}
+          </>)}
       </Drawer>
       <ModalForm<Row> key={operation?.openKey||'closed'} title={operation?.action==='transfer'?'转交评估任务':operation?.action==='receive'?'确认接收任务':operation?.action==='read'?'标记消息已读':'发送催办'}
         open={Boolean(operation)} onOpenChange={open=>{if(!open&&!commands.pending&&!commands.busy)setOperation(undefined);}} disabled={commands.busy||Boolean(commands.pending)}
