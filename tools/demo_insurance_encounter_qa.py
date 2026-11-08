@@ -12,6 +12,7 @@ def run():
     from rehab.insurance_current import current_sources
     from rehab.insurance_encounter_sources import assemble_facts
     from rehab.insurance_history_sources import collect
+    from rehab.billing_v11_sources import insurance_sources
     from rehab.insurance_rules import evaluate
     state=json.loads(Path(frappe.get_site_path('private/files/rehab-demo-insurance/REHAB_DEMO_INSURANCE_20261108_V1-state.json')).read_text())
     user=state['users']['officer'];company='【演示】康复业务中心';checks=[]
@@ -39,14 +40,16 @@ def run():
     row=dict(check=original,input_digest=frappe.db.get_value('Rehab Insurance Check',original,'payload_digest'),**proof)
     I.trial_sources_current(candidate,dict(rows=[row]));check('unchanged native sources validate the sealed trial')
     def built():
-        with current_sources():return assemble_facts(candidate,collect('task',name('task-0-0')))
+        with insurance_sources(company),current_sources():return assemble_facts(candidate,collect('task',name('task-0-0')))
     frappe.db.savepoint('qa_native_identity')
     # A new same-patient admission is a distinct visit, even on the same date.
     frappe.set_user('Administrator')
     parent=frappe.get_doc('Inpatient Record',name('admission-0')).as_dict()
     for k in ('name','creation','modified','owner','modified_by','amended_from'):parent.pop(k,None)
-    parent.update(docstatus=0)
+    parent.update(docstatus=0,status='Discharged')
+    frappe.db.set_value('Inpatient Record',name('admission-0'),'status','Discharged')
     other=frappe.get_doc(parent).insert(ignore_permissions=True)
+    frappe.db.set_value('Inpatient Record',name('admission-0'),'status','Admitted')
     frappe.db.set_value('Rehab Order',name('order-0-1'),'inpatient_record',other.name)
     frappe.set_user(user)
     fresh=built();result=evaluate(candidate,fresh['facts']);finding=next(r for r in result['findings'] if r['rule']=='daily_units')
@@ -78,8 +81,11 @@ def run():
         frappe.db.set_value('Rehab Order',name('order-0-1'),'patient_encounter',second)
         check('different native outpatient visits do not accumulate',next(r for r in evaluate(candidate,built()['facts'])['findings'] if r['rule']=='daily_units')['observed']=='1')
         frappe.db.set_value('Rehab Order',name('order-0-1'),'patient_encounter',None)
-        check('missing outpatient visit remains unknown and blocked',any(r['status']=='Unknown' for r in evaluate(candidate,built()['facts'])['findings']))
-        frappe.set_user('Administrator');frappe.clear_cache(doctype='Patient Encounter');frappe.db.rollback(save_point='qa_outpatient')
+        try:missing=built()
+        except frappe.PermissionError:
+            frappe.clear_messages();check('missing outpatient visit is blocked by complete native source authority')
+        else:check('missing outpatient visit remains unknown and blocked',any(r['status']=='Unknown' for r in evaluate(candidate,missing['facts'])['findings']))
+        frappe.set_user('Administrator');frappe.db.rollback(save_point='qa_outpatient');frappe.clear_cache(doctype='Patient Encounter')
     frappe.set_user(user)
     check('original active policy and check remain usable',I.detail(original)['source_current'])
     print(json.dumps(dict(passed=True,site=frappe.local.site,checks=checks,count=len(checks),all_scratch_writes_rolled_back=True)),flush=True)

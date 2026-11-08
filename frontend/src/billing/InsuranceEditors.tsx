@@ -509,9 +509,7 @@ export function InsuranceRows({
                         rules={required}
                         options={[
                           { value: 'Service', label: '服务时间' },
-                          ...(period === 'Encounter'
-                            ? []
-                            : [{ value: 'Posting', label: '原始过账日期' }]),
+                          ...(period === 'Encounter' ? [] : [{ value: 'Posting', label: '原始过账日期' }]),
                         ]}
                       />
                     )}

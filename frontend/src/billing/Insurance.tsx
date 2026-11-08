@@ -18,7 +18,7 @@ import { Alert, App, Button, Drawer, Form, Popconfirm, Result, Space, Tabs, Tag,
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../services/api';
 import EvidenceUpload from './EvidenceUpload';
-import { cleanRows, editorRows, InsuranceRows, kinds, required, sourceChoices } from './InsuranceEditors';
+import { cleanRows, editorRows, InsuranceRows, kinds, periods, required, sourceChoices } from './InsuranceEditors';
 import { C, type Row, useBilling } from './shared';
 
 const states: Record<string, string> = {
@@ -289,6 +289,13 @@ export default function Insurance({ company, refresh }: { company: string; refre
     { title: '类型', render: (_, row) => kinds[row.kind] },
     { title: '启用', render: (_, row) => (row.enabled === false ? '停用' : '启用') },
     { title: '核验环节', render: (_, row) => (row.stages || []).join(' / ') },
+    {
+      title: '统计范围',
+      render: (_, row) =>
+        row.params?.period === 'Encounter'
+          ? '单次就诊'
+          : periods.find((period) => period.value === row.params?.period)?.label || '—',
+    },
     { title: '上限或间隔', render: (_, row) => row.params?.maximum ?? row.params?.minutes ?? '—' },
     { title: '提前提醒余量', render: (_, row) => row.ahead?.remaining ?? '未启用' },
     { title: '级别', render: (_, row) => (row.severity === 'Block' ? '阻断' : '提醒') },
