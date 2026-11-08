@@ -1,810 +1,188 @@
-import { ArrowLeftOutlined, SearchOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
+import { type ActionType, ModalForm, type ProColumns, ProDescriptions, ProFormCheckbox, ProFormSelect, ProFormTextArea, ProTable } from '@ant-design/pro-components';
 import { useLocation } from '@umijs/max';
-import { Alert, Card, Checkbox, Form, Input, Pagination, Select, Tabs, Typography } from 'antd';
-import type { Key } from 'react';
-import { useEffect, useState } from 'react';
+import { Alert, App, Button, Checkbox, Drawer, Form, Result, Space, Tabs, Tag } from 'antd';
+import { type Key, useEffect, useRef, useState } from 'react';
+import { ApiError } from '../services/api';
 import { SourceEvidence } from './SourceEvidence';
-import type { Row } from './shared';
-import {
-  ActionBar,
-  AuditTrail,
-  Button,
-  C,
-  ClinicalDate,
-  ClinicalDrawer,
-  CompactTable,
-  content,
-  Evidence,
-  Facts,
-  feeContent,
-  Identity,
-  Loading,
-  money,
-  ReviewFields,
-  required,
-  StaffPicker,
-  State,
-  Summary,
-  t,
-  useBilling,
-  useRemote,
-} from './shared';
+import { C, content, feeContent, money, type Row, State, t, useBilling } from './shared';
 
+const required = [{ required: true, message: '请填写此项' }];
+const confirm = [{ validator: (_: unknown, value: boolean) => value ? Promise.resolve() : Promise.reject(new Error('请核对后确认')) }];
+const options = (values: string[]) => values.map(value => ({ value, label: t(value) }));
+
+/** Official ProTable owns search, pagination, refresh and column settings. */
 export function Billing({ company, refresh }: { company: string; refresh: number }) {
   const ui = useBilling();
+  const { message, modal } = App.useApp();
   const location = useLocation();
-  const [view, setView] = useState('all');
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const [date, setDate] = useState('');
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<Row>();
-  const [focused, setFocused] = useState('');
-  const [department, setDepartment] = useState('');
-  const scopes = useRemote(() => C('options', { company }), [company]);
+  const table = useRef<ActionType>(undefined);
+  const filters = useRef<Row>({});
+  const [view, setView] = useState('fees');
+  const [meta, setMeta] = useState<Row>({});
+  const [detail, setDetail] = useState<Row>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState('');
+  const [source, setSource] = useState(false);
   const [batch, setBatch] = useState<Row>();
-  const [revision, setRevision] = useState(0);
-  const q = useRemote(
-    () =>
-      C('queue', { menu: '01', filters: { company, department, view, search: query, date, status }, page }),
-    [company, department, view, query, date, status, page, refresh, revision],
-  );
+  const [selected, setSelected] = useState<Key[]>([]);
+  const [batchConfirmed, setBatchConfirmed] = useState(false);
+  const [form] = Form.useForm();
+  const locked = busy || ui.writing || !!ui.pending;
+  const record = detail?.record;
+  const value = { ...feeContent(detail?.fee), ...feeContent(record) };
+  const check = detail?.checks || {};
+  const recovery = ui.pending && ui.recover ? <Button key="recover" loading={ui.writing} onClick={ui.recover}>查询原请求</Button> : null;
+  const failure = (e: unknown) => {
+    const text = e instanceof Error ? e.message : '操作未完成，请重新核对';
+    message.error(text);
+    if (e instanceof ApiError && e.status === 403) { setDetail(undefined); setOperation(''); setBatch(undefined); setSource(false); }
+    return text;
+  };
+  const load = async (name: string) => {
+    setBusy(true); setError('');
+    try { const row = await C('detail', { menu: '01', name }); if (row.record.company !== company) throw new Error('原记录不属于当前机构'); setDetail(row); }
+    catch (e) { setError(failure(e)); }
+    finally { setBusy(false); }
+  };
+  useEffect(() => { table.current?.reload(); }, [company, refresh]);
   useEffect(() => {
     const name = new URLSearchParams(location.search).get('record');
-    if (name) setSelected({ name });
-  }, [location.search]);
-  const reload = () => {
-    setRevision((v) => v + 1);
+    if (name) void load(name);
+  }, [location.search, company]);
+  useEffect(() => {
+    const clear = () => { setDetail(undefined); setOperation(''); setBatch(undefined); setSource(false); };
+    window.addEventListener('rehab-authority-changed', clear);
+    return () => window.removeEventListener('rehab-authority-changed', clear);
+  }, []);
+  const close = (fn: () => void) => {
+    if (locked) return;
+    if (ui.dirty) modal.confirm({ title: '放弃尚未保存的修改？', onOk: () => { ui.setDirty(false); fn(); } });
+    else fn();
   };
-  const back = () => {
-    ui.setDirty(false);
-    setSelected(undefined);
-    setBatch(undefined);
-    reload();
+  const execute = async (action: string, data: Row) => {
+    try {
+      const result = await ui.perform(action, data); ui.setDirty(false); table.current?.reload();
+      return result;
+    } catch (e) { failure(e); return undefined; }
   };
-  if (batch)
-    return (
-      <Batch
-        company={company}
-        value={batch}
-        onBack={back}
-        onOpen={(r) => {
-          setBatch(undefined);
-          setSelected(r);
-        }}
-      />
-    );
-  if (selected) return <Fee company={company} selected={selected} onBack={back} onChange={setSelected} />;
-  const rows = q.data?.rows || [];
-  const active = rows.find((r: Row) => r.name === focused);
-  return (
-    <>
-      <Tabs
-        activeKey={view}
-        onChange={(v) => {
-          setView(v);
-          setPage(1);
-        }}
-        items={[
-          { key: 'all', label: '费用队列' },
-          { key: 'candidates', label: '未计费执行' },
-          { key: 'corrections', label: '补偿复核' },
-          { key: 'batches', label: '批次记录' },
-        ]}
-      />
-      <div className="billing-toolbar">
-        <Input.Search
-          prefix={<SearchOutlined />}
-          placeholder="患者姓名 / 费用流水 / 执行号"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onSearch={() => {
-            setQuery(search);
-            setPage(1);
-          }}
-        />
-        <Select
-          aria-label="授权科室"
-          placeholder="授权科室"
-          allowClear
-          value={department || undefined}
-          style={{ minWidth: 180 }}
-          options={scopes.data?.departments || []}
-          onChange={(value) => {
-            setDepartment(value || '');
-            setPage(1);
-          }}
-        />
-        <ClinicalDate
-          value={date}
-          onChange={(v) => {
-            setDate(v);
-            setPage(1);
-          }}
-        />
-        <Select
-          aria-label="费用状态"
-          placeholder="全部状态"
-          allowClear
-          value={status || undefined}
-          style={{ minWidth: 160 }}
-          options={[
-            'Prepared',
-            'Pending Receipt',
-            'Unknown',
-            'Posted',
-            'Failed',
-            'Not Posted',
-            'Blocked',
-            'Pending Review',
-          ].map((v) => ({
-            value: v,
-            label: t(v),
-          }))}
-          onChange={(v) => {
-            setStatus(v || '');
-            setPage(1);
-          }}
-        />
-        <Button type="primary" onClick={() => { setQuery(search); setPage(1); reload(); }}>
-          查询
-        </Button>
-        <Button
-          onClick={() => {
-            setSearch('');
-            setQuery('');
-            setDate('');
-            setStatus('');
-            setDepartment('');
-            setPage(1);
-          }}
-        >
-          重置
-        </Button>
-      </div>
-      {['all','candidates'].includes(view) && <Summary
-        items={[
-          { title: '待发送', value: q.data?.stats?.prepared, suffix: '笔', hint: '发送前再次核对当前条件' },
-          {
-            title: '结果待查询',
-            value: q.data?.stats?.unknown,
-            suffix: '笔', hint: '沿原请求查询',
-          },
-          {
-            title: '明确失败',
-            value: q.data?.stats?.failed,
-            suffix: '笔', hint: '已取得最终未入账依据',
-          },
-        ]}
-      />}
-      <Loading busy={q.busy} error={q.error} retry={q.reload}>
-        <Card title={{ candidates: '未计费执行候选', corrections: '费用补偿复核', batches: '待计费批次记录' }[view] || '当前授权费用'}>
-          <CompactTable
-            rows={rows}
-            rowSelection={{
-              type: 'radio',
-              selectedRowKeys: active ? [active.name] : [],
-              onChange: (keys: Key[]) => setFocused(String(keys[0] || '')),
-            }}
-            rowClassName={(r: Row) => (r.name === focused ? 'billing-selected' : '')}
-            columns={[
-              { title: '费用 / 执行号', dataIndex: 'name' },
-              {
-                title: '患者 / 就诊',
-                dataIndex: 'patient_name',
-                render: (v: any, r: Row) => (
-                  <>
-                    <strong>{v || '—'}</strong>
-                    <div className="billing-muted">{r.encounter_key || content(r).encounter_key}</div>
-                  </>
-                ),
-              },
-              {
-                title: '项目',
-                render: (_: any, r: Row) =>
-                  feeContent(r).project_name || feeContent(r).therapy_type || r.project_name || r.title,
-              },
-              {
-                title: '执行 / 签署',
-                render: (_: any, r: Row) => (
-                  <>
-                    <State value={r.execution_status || feeContent(r).execution_status} />
-                    <State value={r.signature_status || feeContent(r).signature_status} />
-                  </>
-                ),
-              },
-              { title: '费用状态', dataIndex: 'status', render: (v: any) => <State value={v} /> },
-              { title: '金额（元）', render: (_: any, r: Row) => money(content(r).amount ?? r.amount) },
-              {
-                title: '操作',
-                render: (_: any, r: Row) => (
-                  <Button type="link" disabled={q.busy} onClick={() => setSelected(r)}>
-                    {r.kind === 'Execution'
-                      ? r.status === 'Blocked'
-                        ? '查看缺项'
-                        : '核对发送'
-                      : r.kind === 'BillingBatch'
-                        ? '查看本批结果'
-                        : ['Unknown', 'Pending Receipt', 'Pending'].includes(r.status)
-                          ? '查询结果'
-                          : ['Failed', 'Not Posted'].includes(r.status)
-                            ? '处理失败'
-                            : r.status === 'Posted'
-                              ? '查看回执'
-                              : r.kind === 'FeeCorrection'
-                                ? '补偿复核'
-                                : '核对发送'}
-                  </Button>
-                ),
-              },
-            ]}
-          />
-          <Pagination
-            current={page}
-            pageSize={20}
-            total={q.data?.total || 0}
-            showSizeChanger={false}
-            onChange={setPage}
-          />
-        </Card>
-      </Loading>
-      <ActionBar>
-        <Button
-          type="primary"
-          disabled={
-            !active ||
-            !['Execution', 'Fee'].includes(active.kind) ||
-            !['Eligible', 'Prepared', 'Not Configured', 'Blocked'].includes(active.status)
-          }
-          onClick={() => setSelected(active)}
-        >
-          核对发送
-        </Button>
-        <Button
-          disabled={!active || !['Unknown', 'Pending Receipt', 'Pending'].includes(active.status)}
-          onClick={() => setSelected(active)}
-        >
-          查询结果
-        </Button>
-        <Button
-          disabled={!active || !['Failed', 'Not Posted'].includes(active.status)}
-          onClick={() => setSelected(active)}
-        >
-          处理失败费用
-        </Button>
-        <Button
-          disabled={!scopes.data?.capabilities?.billing || q.busy || ui.writing || !!ui.pending}
-          onClick={async () => {
-            const v = await C('preview', {
-              menu: '01',
-              action: 'billing.batch',
-              data: { company, date, department },
-            });
-            setBatch({ ...v, date, department });
-          }}
-        >
-          生成待计费批次
-        </Button>
-      </ActionBar>
-    </>
-  );
-}
-
-function Fee({
-  company,
-  selected,
-  onBack,
-  onChange,
-}: {
-  company: string;
-  selected: Row;
-  onBack: () => void;
-  onChange: (r: Row) => void;
-}) {
-  const ui = useBilling();
-  const [mode, setMode] = useState('overview');
-  const [mapping, setMapping] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
-  const [dialog, setDialog] = useState('');
-  const [sourceOpen, setSourceOpen] = useState(false);
-  const [form] = Form.useForm();
-  const confirmedField = Form.useWatch('confirmed', form);
-  const reasonField = Form.useWatch('reason', form);
-  const [revision, setRevision] = useState(0);
-  const d = useRemote(() => C('detail', { menu: '01', name: selected.name }), [selected.name, revision]);
-  const record = d.data?.record || selected;
-  const candidate = record.kind === 'Execution';
-  const proposedMapping = content(record).proposal?.mapping?.mapping || '';
-  const check = useRemote(
-    () =>
-      !record.kind
-        ? Promise.resolve({} as Row)
-        : C('preview', {
-            menu: '01',
-            action: 'billing.check',
-            data: {
-              ...(candidate ? { task: selected.name } : { name: selected.name }),
-              mapping: mapping || proposedMapping,
-            },
-          }),
-    [selected.name, record.kind, candidate, mapping, proposedMapping, revision],
-  );
-  const v = { ...feeContent(d.data?.fee), ...feeContent(record) };
-  const ck = check.data || {};
-  const checked = { ...ck.source, ...ck.mapping, ...ck, mapping: ck.mapping?.mapping || ck.mapping };
-  const disabled = ui.writing || !!ui.pending || d.busy || check.busy;
-  const changed = () => {
-    setConfirmed(false);
-    setRevision((x) => x + 1);
-  };
-  const run = async (action: string, data: Row) => {
-    const r = await ui.perform(action, data);
-    ui.setDirty(false);
-    changed();
-    return r;
-  };
-  const open = (name: string) => {
-    form.resetFields();
-    form.setFieldsValue({ decision: 'approve' });
-    setDialog(name);
-  };
-  const correction = record.kind === 'FeeCorrection';
-  const batch = record.kind === 'BillingBatch';
-  const permissions = d.data?.permissions || {};
-  const currentChecks = Array.isArray(checked.checks)
-    ? checked.checks
-    : (checked.blockers || []).map((message: string) => ({
-        label: '发送条件',
-        evidence: message,
-        status: 'Blocked',
-      }));
-  const sendAllowed =
-    checked.can_send ??
-    checked.eligible ??
-    (!currentChecks.some(
-      (r: Row) => r.passed === false || ['Blocked', 'Failed', 'Missing'].includes(r.status),
-    ) &&
-      currentChecks.length > 0);
-  return (
-    <>
-      <div className="billing-title">
-        <Typography.Title level={4}>
-          {candidate
-            ? '费用发送前逐项核对'
-            : correction
-              ? '费用补偿复核与发送确认'
-              : batch
-                ? '批量核对与部分成功反馈'
-                : '费用核对与处理轨迹'}
-        </Typography.Title>
-        <Button icon={<ArrowLeftOutlined />} disabled={disabled} onClick={onBack}>
-          返回队列
-        </Button>
-      </div>
-      <Loading busy={d.busy} error={d.error} retry={d.reload}>
-        <Identity row={{ ...record, ...(candidate ? checked : {}) }} />
-        {['Sent', 'Unknown', 'Pending Receipt'].includes(record.status) && (
-          <Alert
-            type="warning"
-            showIcon
-            title="结果待确认，请查询原请求"
-            description="请求发送或网关接收不代表 HIS 入账。已完成治疗及原签署继续保留。"
-          />
-        )}
-        {record.status === 'Posted' && (
-          <Alert
-            type="success"
-            showIcon
-            title="原费用已取得 HIS 入账回执"
-            description="重复回执不新增费用，退费须通过独立审批及冲正。"
-          />
-        )}
-        {['Failed', 'Not Posted'].includes(record.status) && (
-          <Alert
-            type="error"
-            showIcon
-            title="费用明确失败"
-            description="请核对原失败证据和已生效收费映射，由独立人员复核后补偿。"
-          />
-        )}
-        {!candidate && record.kind === 'Fee' && record.status === 'Blocked' && (
-          <Alert
-            type="warning"
-            showIcon
-            title={d.data?.unsent_request?.verified ? '原请求尚未发送，须重新核对前置条件' : '原请求被阻断，须核查发送证据'}
-            description={d.data?.unsent_request?.reason || v.dispatch_blocker}
-          />
-        )}
-        <Tabs
-          activeKey={mode}
-          onChange={setMode}
-          items={[
-            { key: 'overview', label: '业务信息' },
-            { key: 'history', label: '办理记录' },
-          ]}
-        />
-        {mode === 'history' ? (
-          <Card title="原请求完整处理轨迹">
-            <AuditTrail rows={d.data?.history || []} />
-            <CompactTable
-              rows={d.data?.requests || []}
-              columns={[
-                { title: '请求号', dataIndex: 'name' },
-                { title: '业务方向', render: (_: any, r: Row) => content(r).operation },
-                { title: '状态', dataIndex: 'status', render: (x: any) => <State value={x} /> },
-                {
-                  title: '回执凭据',
-                  render: (_: any, r: Row) =>
-                    content(r).provider_receipt || content(r).receipt?.provider_receipt || '待取得',
-                },
-              ]}
-            />
-          </Card>
-        ) : batch ? (
-          <BatchResult value={v} onOpen={onChange} />
-        ) : (
-          <div className="billing-grid">
-            <Card title="本次核对">
-              <Facts
-                items={[
-                  { label: '原执行', value: v.execution || v.task || record.source_name || selected.name },
-                  { label: '医嘱及版本', value: v.order_version || checked.order_version || v.order },
-                  { label: '项目', value: v.project_name || v.therapy_type || checked.therapy_type },
-                  { label: '实际量', value: checked.quantity || v.quantity },
-                  { label: '计费数量', value: checked.billing_quantity || v.quantity },
-                  { label: '单位', value: checked.unit || v.unit },
-                  {
-                    label: '收费单价（元）',
-                    value: money(checked.price ?? checked.unit_price ?? v.price ?? v.unit_price),
-                  },
-                  { label: '本次金额（元）', value: money(checked.amount ?? v.amount) },
-                  { label: '映射版本', value: checked.mapping || v.mapping },
-                  { label: '原请求', value: v.request_name || v.previous_request },
-                  { label: '失败或修正依据', value: v.reason || v.result?.message },
-                ]}
-              />
-              {candidate && (
-                <Form layout="vertical">
-                  <Form.Item label="适用收费映射">
-                    <Select
-                      value={mapping || undefined}
-                      allowClear
-                      placeholder="按生效范围自动匹配"
-                      options={checked.mappings || []}
-                      onChange={(x) => {
-                        setMapping(x || '');
-                        setConfirmed(false);
-                      }}
-                    />
-                  </Form.Item>
-                </Form>
-              )}
-              {!correction && (
-                <Checkbox
-                  checked={confirmed}
-                  onChange={(e) => setConfirmed(e.target.checked)}
-                  disabled={disabled}
-                >
-                  已核对本次原执行、数量和有效版本
-                </Checkbox>
-              )}
-            </Card>
-            <Card title="发送条件与当前版本核验">
-              <Loading busy={check.busy} error={check.error} retry={check.reload}>
-                <Evidence rows={currentChecks} />
-                {checked.blockers?.map((r: any) => (
-                  <Alert
-                    key={typeof r === 'string' ? r : r.code}
-                    type="warning"
-                    title={typeof r === 'string' ? r : r.message}
-                  />
-                ))}
-              </Loading>
-            </Card>
-          </div>
-        )}
-        <ActionBar>
-          {!batch && <Button onClick={() => setSourceOpen(true)}>查看原执行</Button>}
-          {['Sent', 'Unknown', 'Pending Receipt', 'Pending'].includes(record.status) && (
-            <Button
-              type="primary"
-              disabled={disabled}
-              onClick={() => run('billing.query', { name: record.name })}
-            >
-              查询 HIS 结果
-            </Button>
-          )}
-          {['Unknown', 'Pending Receipt', 'Pending'].includes(record.status) && (
-            <Button disabled={disabled || !permissions.billing} onClick={() => open('manual')}>
-              发起人工核查
-            </Button>
-          )}
-          {['Failed', 'Not Posted'].includes(record.status) && (
-            <Button
-              type="primary"
-              disabled={disabled || !permissions.billing}
-              onClick={() => open('correct')}
-            >
-              提交修正复核
-            </Button>
-          )}
-          {correction && ['PendingReview', 'Pending Review'].includes(record.status) && (
-            <Button
-              type="primary"
-              disabled={disabled || !permissions.can_review}
-              onClick={() => open('review')}
-            >
-              补偿复核
-            </Button>
-          )}
-          {!batch &&
-            !correction &&
-            (candidate ||
-              ['Ready', 'Blocked', 'Draft', 'Prepared', 'Not Configured'].includes(record.status)) && (
-              <Button
-                type="primary"
-                disabled={disabled || !confirmed || !(candidate ? checked.can_prepare : sendAllowed) || (!candidate && record.status === 'Blocked' && !permissions.can_resume)}
-                onClick={async () => {
-                  const r = await run(candidate ? 'billing.prepare' : 'billing.send', {
-                    ...(candidate
-                      ? { task: selected.name, mapping }
-                      : { name: record.name, expected_modified: record.modified }),
-                    expected_digest: checked.expected_digest || checked.digest,
-                    confirmed,
-                  });
-                  if (candidate && r.name) onChange(r.record || { ...r, kind: 'Fee' });
-                }}
-              >
-                {' '}
-                {candidate ? '确认生成费用' : record.status === 'Blocked' ? '重新核对并恢复原请求' : '发送费用'}{' '}
-              </Button>
-            )}
-          {!sendAllowed && !batch && !correction && record.status !== 'Posted' && (
-            <>
-              <Button onClick={() => setSourceOpen(true)}>查看签署任务</Button>
-              {!candidate && (
-                <Button disabled={disabled || !permissions.billing} onClick={() => open('remind')}>
-                  提醒责任人
-                </Button>
-              )}
-            </>
-          )}
-        </ActionBar>
-      </Loading>
-      <SourceEvidence
-        open={sourceOpen}
-        onClose={() => setSourceOpen(false)}
-        task={v.task || checked.task || (candidate ? selected.name : undefined)}
-      />
-      <ClinicalDrawer
-        title={
-          dialog === 'correct'
-            ? '费用修正申请'
-            : dialog === 'review'
-              ? '费用补偿复核'
-              : dialog === 'manual'
-                ? '原费用人工核查'
-                : '提醒责任人'
-        }
-        open={!!dialog}
-        onClose={() => setDialog('')}
-        form={form}
-        footer={
-          <Button
-            type="primary"
-            disabled={
-              disabled ||
-              !reasonField?.trim() ||
-              (['review', 'correct', 'manual'].includes(dialog) && !confirmedField)
-            }
-            onClick={async () => {
-              const fields = await form.validateFields();
-              const r = await run(
-                dialog === 'correct'
-                  ? 'billing.correct'
-                  : dialog === 'review'
-                    ? 'billing.correction_review'
-                    : dialog === 'manual'
-                      ? 'difference.manual'
-                      : 'billing.remind',
-                {
-                  name: record.name,
-                  expected_modified: record.modified,
-                  ...fields,
-                  ...(dialog === 'review'
-                    ? { decision: fields.decision === 'approve' ? 'Approve' : 'Return' }
-                    : {}),
-                },
-              );
-              setDialog('');
-              if (dialog === 'manual' && r.name) ui.go(`/08/02?record=${encodeURIComponent(r.name)}`);
-              if (r.name && dialog === 'correct') onChange(r.record || { ...r, kind: 'FeeCorrection' });
-            }}
-          >
-            确认提交
-          </Button>
-        }
-      >
-        <Identity row={record} />
-        <Form
-          form={form}
-          layout="vertical"
-          onValuesChange={(changed) => {
-            ui.setDirty(true);
-            if (!Object.hasOwn(changed, 'confirmed')) form.setFieldValue('confirmed', false);
-          }}
-        >
-          {dialog === 'review' ? (
-            <ReviewFields form={form} approveLabel="同意补偿" />
-          ) : (
-            <>
-              <Form.Item name="reason" label="原因与依据" rules={required}>
-                <Input.TextArea rows={4} />
-              </Form.Item>
-              {dialog === 'manual' && (
-                <>
-                  <Form.Item name="responsible" label="核查责任人" rules={required}>
-                    <StaffPicker company={company} capability="billing" />
-                  </Form.Item>
-                  <Form.Item name="confirmed" valuePropName="checked">
-                    <Checkbox>已核对原请求，结果未知期间保留原治疗及费用，不再次发送</Checkbox>
-                  </Form.Item>
-                </>
-              )}
-              {dialog === 'correct' && (
-                <>
-                  <Form.Item name="mapping" label="已生效收费映射" rules={required}>
-                    <Select
-                      options={checked.mappings || d.data?.mappings || []}
-                      showSearch
-                      optionFilterProp="label"
-                    />
-                  </Form.Item>
-                  <Form.Item name="reviewer" label="独立复核人" rules={required}>
-                    <StaffPicker company={company} capability="compensation" />
-                  </Form.Item>
-                  <Form.Item name="confirmed" valuePropName="checked">
-                    <Checkbox>已核对明确未入账证据及新映射适用范围</Checkbox>
-                  </Form.Item>
-                </>
-              )}
-            </>
-          )}
-        </Form>
-      </ClinicalDrawer>
-    </>
-  );
-}
-
-function Batch({
-  company,
-  value,
-  onBack,
-  onOpen,
-}: {
-  company: string;
-  value: Row;
-  onBack: () => void;
-  onOpen: (r: Row) => void;
-}) {
-  const ui = useBilling();
-  const [keys, setKeys] = useState<Key[]>([]);
-  const [confirmed, setConfirmed] = useState(false);
-  const [result, setResult] = useState<Row>();
-  const rows = (value.rows || value.candidates || value.items || []).map((r: Row) => ({
-    ...r.source,
-    ...r.mapping,
-    ...r,
-    mapping: r.mapping?.mapping || r.mapping,
-  }));
-  const items = rows.filter((r: Row) => keys.includes(r.task || r.name));
-  return (
-    <>
-      <div className="billing-title">
-        <Typography.Title level={4}>{result ? '批量发送处理结果' : '待计费批次候选核对'}</Typography.Title>
-        <Button onClick={onBack} disabled={ui.writing || !!ui.pending}>
-          返回费用队列
-        </Button>
-      </div>
-      <Alert
-        type="info"
-        showIcon
-        title="候选清单仅供核对，确认前不会发送费用"
-        description="提交时逐项复核医嘱、签署、映射和唯一费用；并发变化逐项阻断，已发送项复用原请求。"
-      />
-      {result ? (
-        <BatchResult value={content(result).items ? content(result) : result} onOpen={onOpen} />
-      ) : (
-        <Card title={`本批候选 · ${rows.length} 项`}>
-          <CompactTable
-            rows={rows}
-            rowKey={(r: Row) => r.task || r.name}
-            rowSelection={{
-              selectedRowKeys: keys,
-              onChange: (v: Key[]) => {
-                setKeys(v);
-                setConfirmed(false);
-              },
-            }}
-            columns={[
-              {
-                title: '患者 / 就诊',
-                dataIndex: 'patient_name',
-                render: (v: any, r: Row) => (
-                  <>
-                    {v}
-                    <div className="billing-muted">{r.encounter_key}</div>
-                  </>
-                ),
-              },
-              { title: '原执行', render: (_: any, r: Row) => r.task || r.name },
-              { title: '项目', render: (_: any, r: Row) => r.project_name || r.therapy_type },
-              { title: '实际量', dataIndex: 'quantity' },
-              { title: '签署', dataIndex: 'signature_status', render: (v: any) => <State value={v} /> },
-              { title: '金额（元）', dataIndex: 'amount', render: money },
-              { title: '核验', render: (_: any, r: Row) => r.blockers?.join('；') || '提交时重检' },
-            ]}
-          />
-          <Checkbox checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}>
-            已核对所选 {keys.length} 项原执行、数量和费用范围
-          </Checkbox>
-        </Card>
-      )}
-      <ActionBar>
-        <Button onClick={onBack} disabled={ui.writing || !!ui.pending}>
-          取消批次
-        </Button>
-        {!result && (
-          <Button
-            type="primary"
-            disabled={!confirmed || !keys.length || ui.writing || !!ui.pending}
-            onClick={async () => {
-              const r = await ui.perform('billing.batch_send', {
-                company,
-                date: value.date,
-                department: value.department,
-                items: items.map((x: Row) => ({
-                  task: x.task || x.name,
-                  expected_digest: x.expected_digest || x.digest,
-                  mapping: x.mapping,
-                })),
-                confirmed,
-              });
-              setResult(r);
-            }}
-          >
-            确认核对并发送所选 {keys.length} 项
-          </Button>
-        )}
-      </ActionBar>
-    </>
-  );
-}
-function BatchResult({ value, onOpen }: { value: Row; onOpen: (r: Row) => void }) {
-  const rows = value.outcomes || value.items || value.results || value.rows || [];
-  return (
-    <Card title="逐笔处理结果">
-      <CompactTable
-        rows={rows}
-        rowKey={(r: Row) => r.task || r.name || r.execution}
-        columns={[
-          { title: '患者', dataIndex: 'patient_name' },
-          { title: '执行流水', render: (_: any, r: Row) => r.task || r.execution },
-          { title: '结果', dataIndex: 'status', render: (x: any) => <State value={x} /> },
-          { title: '核对说明', render: (_: any, r: Row) => r.message || r.reason },
-          { title: '金额（元）', dataIndex: 'amount', render: money },
-          {
-            title: '下一步',
-            render: (_: any, r: Row) =>
-              (r.fee || r.name) && (
-                <Button type="link" onClick={() => onOpen({ name: r.fee || r.name, kind: 'Fee' })}>
-                  查看原费用
-                </Button>
-              ),
-          },
-        ]}
-      />
-    </Card>
-  );
+  const begin = (name: string) => { form.resetFields(); form.setFieldsValue({ decision: 'Approve' }); setOperation(name); };
+  const people = async (capability: string, search = '') => (await C('directory', { company, capability, search })).options;
+  const permission = detail?.permissions || {};
+  const candidate = record?.kind === 'Execution';
+  const columns: ProColumns<Row>[] = [
+    { title: '检索', dataIndex: 'search', hideInTable: true, fieldProps: { placeholder: '患者姓名 / 流水 / 执行号' } },
+    { title: '科室', dataIndex: 'department', hideInTable: true, valueType: 'select', request: async () => (await C('options', { company })).departments },
+    { title: '业务日期', dataIndex: 'date', hideInTable: true, valueType: 'date' },
+    { title: '业务号', dataIndex: 'name', search: false, copyable: true },
+    { title: '患者', dataIndex: 'patient_name', search: false },
+    { title: '原就诊', dataIndex: 'encounter_key', search: false },
+    { title: '项目', key: 'project', search: false, render: (_, row) => feeContent(row).therapy_type || row.therapy_type || '—' },
+    { title: '数量', key: 'quantity', search: false, render: (_, row) => feeContent(row).quantity || row.quantity || '—' },
+    { title: '金额（元）', key: 'amount', search: false, render: (_, row) => money(feeContent(row).amount) },
+    { title: '状态', dataIndex: 'status', valueType: 'select', fieldProps: { options: options(['Eligible','Prepared','Pending Receipt','Unknown','Posted','Failed','Not Posted','Blocked','Pending Review','Returned']) }, render: (_, row) => <State value={row.status} /> },
+    { title: '数据范围', key: 'scope', search: false, render: (_, row) => content(row).result?.scope === 'Demonstration' || row.patient_name?.startsWith('【演示】') ? <Tag>演示</Tag> : '业务数据' },
+    { title: '操作', valueType: 'option', render: (_, row) => [<Button key="detail" type="link" disabled={locked} onClick={() => load(row.name)}>查看与办理</Button>] },
+  ];
+  return <>
+    <ProTable<Row>
+      actionRef={table} rowKey="name" columns={columns} params={{ company, view, refresh }}
+      request={async params => {
+        const { current, pageSize: _size, ...query } = params; filters.current = query;
+        const result = await C('queue', { menu: '01', filters: query, page: current || 1 }); setMeta(result);
+        return { data: result.rows, total: result.total, success: true };
+      }}
+      onRequestError={failure} pagination={{ pageSize: 20, showSizeChanger: false }} scroll={{ x: 'max-content' }}
+      toolbar={{ menu: { type: 'tab', activeKey: view, onChange: key => { if (!locked) setView(String(key)); }, items: [{ key: 'fees', label: '费用流水' }, { key: 'candidates', label: '未计费执行' }, { key: 'corrections', label: '补偿复核' }, { key: 'batches', label: '批次记录' }] } }}
+      toolBarRender={() => [recovery, <Button key="batch" icon={<PlusOutlined />} disabled={locked || !meta.capabilities?.billing} onClick={async () => {
+        setBusy(true); try { const result = await C('preview', { menu: '01', action: 'billing.batch', data: filters.current }); setBatch({ ...result, ...filters.current }); setSelected([]); setBatchConfirmed(false); } catch (e) { failure(e); } finally { setBusy(false); }
+      }}>生成待计费批次</Button>]}
+    />
+    {error && <Result status="error" title="读取未完成" subTitle={error} extra={<Button onClick={() => { setError(''); table.current?.reload(); }}>重新读取</Button>} />}
+    <Drawer title="费用核对与处理" open={!!detail} loading={busy} width={1040} onClose={() => close(() => setDetail(undefined))} maskClosable={!locked} keyboard={!locked}
+      extra={<Space>{recovery}<Button disabled={locked} onClick={() => record && load(record.name)}>刷新原记录</Button></Space>}>
+      {record && <>
+        {detail.provider?.scope === 'Demonstration' && <Alert type="info" showIcon title="【演示】本地软件验证与沙盒账本" description={detail.provider.message} />}
+        <ProDescriptions title="原业务" column={2} dataSource={{ ...record, ...value, provider_receipt: value.result?.provider_receipt, scope: detail.provider?.scope === 'Demonstration' ? '【演示】软件沙盒' : '医院接口' }} columns={[
+          { title: '业务号', dataIndex: 'name', copyable: true }, { title: '患者', dataIndex: 'patient_name' }, { title: '原就诊', dataIndex: 'encounter_key' },
+          { title: '状态', dataIndex: 'status', render: () => <State value={record.status || (check.eligible ? 'Eligible' : 'Blocked')} /> },
+          { title: '原医嘱', dataIndex: 'order' }, { title: '原执行', dataIndex: 'execution' }, { title: '项目', dataIndex: 'therapy_type' },
+          { title: '数量', dataIndex: 'quantity' }, { title: '金额（元）', dataIndex: 'amount', renderText: money }, { title: '映射版本', dataIndex: 'mapping' },
+          { title: '原请求', dataIndex: 'request_name' }, { title: '原回执', dataIndex: 'provider_receipt' }, { title: '数据范围', dataIndex: 'scope' },
+        ]} />
+        <Tabs items={[
+          { key: 'checks', label: '当前前置核对', children: <>
+            <ProTable<Row> rowKey={row => row.label || row.title} search={false} options={false} pagination={false} dataSource={check.checks || []} columns={[
+              { title: '核对项', dataIndex: 'label' }, { title: '状态', dataIndex: 'status', render: (_, row) => <State value={row.status} /> }, { title: '说明', dataIndex: 'message' },
+            ]} />
+            {(check.blockers || []).map((text: string) => <Alert key={text} type="warning" showIcon title={text} />)}
+          </> },
+          { key: 'requests', label: '原请求与回执', children: <ProTable<Row> rowKey="name" search={false} options={false} pagination={false} dataSource={detail.requests || []} columns={[
+            { title: '原请求号', dataIndex: 'name', copyable: true }, { title: '业务类型', dataIndex: 'kind', renderText: t }, { title: '状态', dataIndex: 'status', render: (_, row) => <State value={row.status} /> }, { title: '原回执', render: (_, row) => content(row).response?.provider_receipt || content(row).receipt?.provider_receipt || '待取得' },
+          ]} /> },
+          { key: 'history', label: '办理记录', children: <ProTable<Row> rowKey="name" search={false} options={false} pagination={false} dataSource={detail.history || []} columns={[
+            { title: '时间', dataIndex: 'event_time' }, { title: '操作', dataIndex: 'action', renderText: t }, { title: '办理人', dataIndex: 'actor_name' }, { title: '依据', dataIndex: 'reason' },
+          ]} /> },
+          ...(record.kind === 'BillingBatch' ? [{ key: 'outcomes', label: '逐笔处理结果', children: <ProTable<Row> rowKey={row => row.task || row.name} search={false} pagination={false} dataSource={value.outcomes || value.items || []} columns={[
+            { title: '患者', dataIndex: 'patient_name' }, { title: '原执行', dataIndex: 'execution' }, { title: '结果', dataIndex: 'status', renderText: t }, { title: '说明', dataIndex: 'message' }, { title: '操作', valueType: 'option', render: (_, row) => row.fee && <Button type="link" disabled={locked} onClick={() => load(row.fee)}>打开费用</Button> },
+          ]} /> }] : []),
+        ]} />
+        <Space wrap>
+          {recovery}
+          {record.kind !== 'BillingBatch' && <Button onClick={() => setSource(true)}>查看原执行及签署依据</Button>}
+          {(candidate || ['Prepared','Not Configured','Blocked'].includes(record.status)) && record.kind !== 'FeeCorrection' && <Button type="primary" disabled={locked || !(candidate ? check.can_prepare : check.can_send) || (record.status === 'Blocked' && !permission.can_resume)} onClick={() => begin(candidate ? 'prepare' : 'send')}>{candidate ? '生成费用' : record.status === 'Blocked' ? '恢复原未发送请求' : '发送费用'}</Button>}
+          {['Unknown','Pending Receipt','Pending','Sent'].includes(record.status) && <Button disabled={locked} onClick={async () => { if (await execute('billing.query', { name: record.name })) await load(record.name); }}>查询原请求结果</Button>}
+          {record.kind === 'Fee' && permission.billing && <Button disabled={locked} onClick={() => begin('manual')}>发起人工核查</Button>}
+          {record.kind === 'Fee' && ['Failed','Not Posted'].includes(record.status) && <Button disabled={locked || !permission.billing} onClick={() => begin('correct')}>提交修正复核</Button>}
+          {record.kind === 'FeeCorrection' && record.status === 'Pending Review' && <Button disabled={locked || !permission.can_review} onClick={() => begin('review')}>独立补偿复核</Button>}
+          {record.kind === 'Fee' && <Button disabled={locked || !permission.billing} onClick={() => begin('remind')}>提醒责任人</Button>}
+        </Space>
+      </>}
+    </Drawer>
+    <ModalForm<Row> title={{ prepare: '核对并生成费用', send: '核对并发送原费用', manual: '原费用人工核查', correct: '费用修正申请', review: '独立补偿复核', remind: '提醒责任人' }[operation]}
+      open={!!operation} form={form} modalProps={{ destroyOnHidden: true, maskClosable: false, keyboard: !locked, onCancel: () => close(() => setOperation('')) }}
+      onValuesChange={(changed) => { ui.setDirty(true); if (!Object.hasOwn(changed, 'confirmed')) form.setFieldValue('confirmed', false); }}
+      submitter={{ submitButtonProps: { disabled: locked }, resetButtonProps: { disabled: locked }, render: (_, dom) => [...dom, recovery] }}
+      onFinish={async fields => {
+        if (!record) return false;
+        let action = 'billing.remind'; let args: Row = { name: record.name, expected_modified: record.modified, ...fields };
+        if (operation === 'prepare') { action = 'billing.prepare'; args = { task: record.name, expected_digest: check.expected_digest, confirmed: fields.confirmed }; }
+        if (operation === 'send') { action = 'billing.send'; args.expected_digest = check.expected_digest; }
+        if (operation === 'manual') action = 'difference.manual';
+        if (operation === 'correct') action = 'billing.correct';
+        if (operation === 'review') action = 'billing.correction_review';
+        const result = await execute(action, args); if (!result) return false;
+        setOperation('');
+        if (operation === 'manual') ui.go(`/08/02?company=${encodeURIComponent(company)}&record=${encodeURIComponent(result.name)}`);
+        else await load(result.name || record.name);
+        return true;
+      }}>
+      {['prepare','send'].includes(operation) && <ProDescriptions column={1} dataSource={check} columns={[{ title: '原执行', dataIndex: 'execution' }, { title: '数量', dataIndex: 'billing_quantity' }, { title: '金额（元）', dataIndex: 'amount', renderText: money }, { title: '签署核对', dataIndex: 'signature_message' }]} />}
+      {operation === 'review' && <ProFormSelect name="decision" label="复核结论" rules={required} options={[{ value: 'Approve', label: '同意补偿' }, { value: 'Return', label: '退回补充' }]} />}
+      {!['prepare','send'].includes(operation) && <ProFormTextArea name="reason" label="本次原因与依据" rules={required} fieldProps={{ maxLength: 2000, rows: 4 }} />}
+      {operation === 'manual' && <ProFormSelect name="responsible" label="核查责任人" rules={required} request={async ({ keyWords }) => people('billing', keyWords)} fieldProps={{ showSearch: true }} />}
+      {operation === 'correct' && <><ProFormSelect name="mapping" label="已生效收费映射" rules={required} options={check.mappings || []} /><ProFormSelect name="reviewer" label="独立补偿复核人" rules={required} request={async ({ keyWords }) => people('compensation', keyWords)} fieldProps={{ showSearch: true }} /></>}
+      {operation !== 'remind' && <ProFormCheckbox name="confirmed" rules={confirm}>已核对原业务、当前版本及影响范围</ProFormCheckbox>}
+    </ModalForm>
+    <Drawer title="待计费批次核对" open={!!batch} width={1100} onClose={() => close(() => setBatch(undefined))} maskClosable={!locked} keyboard={!locked} extra={recovery}>
+      {batch && <>
+        <ProTable<Row> rowKey={row => row.task || row.name} search={false} dataSource={batch.outcomes || batch.rows || []} pagination={{ pageSize: 20 }} scroll={{ x: 'max-content' }}
+          rowSelection={batch.outcomes ? undefined : { selectedRowKeys: selected, onChange: keys => { setSelected(keys); setBatchConfirmed(false); }, getCheckboxProps: () => ({ disabled: locked }) }}
+          columns={[
+            { title: '患者', render: (_, row) => row.source?.patient_name || row.patient_name }, { title: '项目', render: (_, row) => row.source?.therapy_type || row.therapy_type },
+            { title: '原执行', render: (_, row) => row.source?.execution || row.execution || row.task }, { title: '金额（元）', dataIndex: 'amount', renderText: money },
+            { title: '核对说明', render: (_, row) => row.message || row.reason || row.blockers?.join('；') || '发送时再次核对' },
+            { title: '状态', dataIndex: 'status', renderText: t }, { title: '操作', valueType: 'option', render: (_, row) => row.fee && <Button type="link" disabled={locked} onClick={() => { setBatch(undefined); void load(row.fee); }}>打开费用</Button> },
+          ]} />
+        {!batch.outcomes && <Space wrap><Checkbox checked={batchConfirmed} disabled={locked} onChange={e => setBatchConfirmed(e.target.checked)}>已核对所选 {selected.length} 项，发送时逐笔重新校验</Checkbox>
+          <Button type="primary" disabled={locked || !batchConfirmed || !selected.length || selected.length > 100} onClick={async () => {
+            const rows = batch.rows.filter((row: Row) => selected.includes(row.task || row.name));
+            const result = await execute('billing.batch_send', { company, date: batch.date, department: batch.department, confirmed: true, items: rows.map((row: Row) => ({ task: row.task, expected_digest: row.expected_digest, mapping: row.mapping?.mapping })) });
+            if (result) setBatch({ ...batch, outcomes: result.outcomes || content(result.record).outcomes || [] });
+          }}>确认发送所选项</Button></Space>}
+      </>}
+    </Drawer>
+    <SourceEvidence open={source} onClose={() => setSource(false)} task={check.task || value.task || (candidate ? record?.name : undefined)} />
+  </>;
 }

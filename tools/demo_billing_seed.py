@@ -74,8 +74,15 @@ class Seed:
         with acting('Administrator'):
             if not frappe.db.exists('User',account):
                 password=secrets.token_urlsafe(32)
-                frappe.get_doc(dict(doctype='User',email=account,first_name='【演示】'+name,enabled=1,user_type='Website User' if website else 'System User',
-                    send_welcome_email=0,new_password=password,roles=[dict(role=r) for r in roles])).insert()
+                # This offline, administrator-run master import uses Frappe's
+                # own bulk-import context only for the dedicated .invalid User.
+                # It never applies to a clinical/financial command or proof.
+                importing=frappe.flags.in_import
+                try:
+                    frappe.flags.in_import=True
+                    frappe.get_doc(dict(doctype='User',email=account,first_name='【演示】'+name,enabled=1,user_type='Website User' if website else 'System User',
+                        send_welcome_email=0,new_password=password,roles=[dict(role=r) for r in roles])).insert()
+                finally:frappe.flags.in_import=importing
                 credentials[label]=dict(user=account,password=password)
                 credentials_path.write_text(json.dumps(credentials),encoding='utf-8');credentials_path.chmod(0o600)
             else:
@@ -90,7 +97,7 @@ class Seed:
             sources=['Company','Medical Department','Patient','Inpatient Record','Patient Encounter','Healthcare Practitioner',
                 'Therapy Type','Item','UOM','Currency','Rehab Order','Rehab Treatment Task','Therapy Plan','Therapy Session',
                 'Rehab Staff Shift','Rehab Resource','Rehab Patient Access','Rehab Patient Episode','Rehab Patient Episode Link',
-                'Sales Invoice','Sales Invoice Item','Rehab Clinical Record','Rehab Nursing Task','Rehab Treatment Check','Rehab Execution Observation']
+                'Sales Invoice','Sales Invoice Item','Rehab Clinical Record','Rehab Nursing Task','Rehab Treatment Check','Rehab Treatment Execution','Rehab Execution Observation']
             for dt in sources:
                 if not frappe.db.exists('DocType',dt):continue
                 for level in {0}|{f.permlevel or 0 for f in frappe.get_meta(dt).fields}:
@@ -175,6 +182,7 @@ class Seed:
                 if preview.get('no_changes'):break
                 doc=S.read(preview['name']);result=self.command('catalog.import_confirm',dict(name=doc.name,expected_modified=str(doc.modified),confirmed=True),f'price-import-{n}')
                 assert result['status']=='Completed';self.save()
+                if n%10==9:print(json.dumps(dict(stage='minute_catalog_imports',completed=n+1)),flush=True)
             else:raise AssertionError('Demo source did not finish')
             for i in range(self.count):
                 label=f'mapping-{i}';name=self.name(label)
@@ -183,13 +191,19 @@ class Seed:
                     matches=[d for d in C.internal_docs(COMPANY,['CatalogItem']) if S.value(d)['row']['code']==item]
                     assert len(matches)==1
                     result=self.command('catalog.mapping_save',dict(category='Rehab',therapy_type=self.name(f'therapy-{i}'),catalog_record=matches[0].name,
-                        source_unit='分钟',units_per_charge='1',department='',valid_from=self.first+' 00:00:00',valid_to='',reason=NOTE+' 按实际整分钟计量，余秒不计费。'),label)
+                        source_unit='分钟',units_per_charge='1',department='',valid_from=str(now_datetime()+timedelta(minutes=3)),valid_to='',reason=NOTE+' 按实际整分钟计量，余秒不计费。'),label)
                     name=self.remember(label,S.RECORD,result['name'])
                 doc=S.read(name)
-                if doc.status=='Draft':self.command('catalog.mapping_submit',dict(name=name,expected_modified=str(doc.modified),reviewer=price['reviewer']),label+'-submit');self.save()
+                if doc.status=='Pending Review' and get_datetime(S.value(doc)['valid_from'])<now_datetime():
+                    with acting(price['reviewer']):self.command('catalog.mapping_review',dict(name=name,expected_modified=str(doc.modified),decision='return',confirmed=True,reason=NOTE+' 生效时点已过，退回重新设定将来时间。'),label+'-return-'+str(doc.modified))
+                    self.save();doc=S.read(name)
+                if doc.status in ('Draft','Returned') and get_datetime(S.value(doc)['valid_from'])<now_datetime()+timedelta(minutes=1):
+                    body=dict(S.value(doc),name=name,expected_modified=str(doc.modified),valid_from=str(now_datetime()+timedelta(minutes=3)))
+                    self.command('catalog.mapping_save',body,label+'-reschedule-'+str(doc.modified));self.save();doc=S.read(name)
+                if doc.status in ('Draft','Returned'):self.command('catalog.mapping_submit',dict(name=name,expected_modified=str(doc.modified),reviewer=price['reviewer']),label+'-submit-'+str(doc.modified));self.save()
                 doc=S.read(name)
                 if doc.status=='Pending Review':
-                    with acting(price['reviewer']):self.command('catalog.mapping_review',dict(name=name,expected_modified=str(doc.modified),decision='approve',confirmed=True,reason=NOTE+' 独立核对软件样本单位及原价来源。'),label+'-review')
+                    with acting(price['reviewer']):self.command('catalog.mapping_review',dict(name=name,expected_modified=str(doc.modified),decision='approve',confirmed=True,reason=NOTE+' 独立核对软件样本单位及原价来源。'),label+'-review-'+str(doc.modified))
                     self.save()
                 assert S.read(name).status=='Published'
                 if i%10==9:print(json.dumps(dict(stage='published_minute_mappings',completed=i+1)),flush=True)
@@ -199,12 +213,18 @@ class Seed:
         doctor=self.state['users']['doctor']
         with acting(doctor):
             if not self.name('template'):
-                result=C.create_template(COMPANY,DATASET,1,dict(title='【演示】本地闭环执行确认',purpose='TreatmentSigning',body=NOTE+' 各专用软件身份分别确认原执行内容，不是自然人的医院电子签名。',parties=['Patient','Therapist']))
-                name=self.remember('template','Rehab Consent Template',result['template']['name'])
+                existing=frappe.db.get_value('Rehab Consent Template',dict(company=COMPANY,family=DATASET,version=1),'name')
+                if existing:
+                    original=frappe.get_doc('Rehab Consent Template',existing)
+                    assert original.created_by==doctor and original.title=='【演示】本地闭环执行确认'
+                    self.remember('template','Rehab Consent Template',existing)
+                else:
+                    result=C.create_template(COMPANY,DATASET,1,dict(title='【演示】本地闭环执行确认',purpose='TreatmentSigning',body=NOTE+' 各专用软件身份分别确认原执行内容，不是自然人的医院电子签名。',parties=['Patient','Therapist']))
+                    self.remember('template','Rehab Consent Template',result['template']['name'])
             doc=frappe.get_doc('Rehab Consent Template',self.name('template'))
             if doc.status=='Draft':C.submit_template(doc.name,doc.content_digest,self.state['users']['clinical_reviewer']);self.save();doc.reload()
             if doc.status=='In Review':
-                with acting(self.state['users']['clinical_reviewer']):C.review_template(doc.name,doc.content_digest,'approve',NOTE)
+                with acting(self.state['users']['clinical_reviewer']):C.review_template(doc.name,doc.content_digest,'Publish',NOTE)
                 self.save()
             assert frappe.db.get_value('Rehab Consent Template',doc.name,'status')=='Published'
             for i in range(self.count):
@@ -302,6 +322,13 @@ if __name__=='__main__':
     if (args.site=='rehab.myyr.top')!=args.apply:raise RuntimeError('Formal site requires explicit --apply')
     frappe.init(args.site);frappe.connect()
     try:
-        frappe.set_user('Administrator');seed=Seed(args.count);getattr(seed,args.phase)()
-        print(json.dumps(dict(passed=True,site=args.site,phase=args.phase,count=args.count,demonstration=True,hospital_CA=False,real_HIS=False),ensure_ascii=False),flush=True)
+        import fcntl
+        frappe.set_user('Administrator');seed=Seed(args.count)
+        lock=seed.folder/'seed.lock';assert not lock.is_symlink()
+        with lock.open('a') as stream:
+            lock.chmod(0o600);fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            # Re-read after acquiring the single phase lock; concurrent phases
+            # must never replace each other's idempotency registry.
+            seed=Seed(args.count);getattr(seed,args.phase)()
+            print(json.dumps(dict(passed=True,site=args.site,phase=args.phase,count=args.count,demonstration=True,hospital_CA=False,real_HIS=False),ensure_ascii=False),flush=True)
     finally:frappe.db.rollback();frappe.destroy()

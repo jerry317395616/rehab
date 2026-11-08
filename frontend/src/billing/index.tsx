@@ -1,14 +1,13 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { useLocation } from '@umijs/max';
-import { Button, Empty, Select, Space, Tabs, Typography } from 'antd';
+import { Button, Empty, Select, Space, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Billing } from './Billing';
 import { Catalog } from './Catalog';
 import Insurance from './Insurance';
 import { Readiness } from './Readiness';
 import { Reconciliation } from './Reconciliation';
-import { C, Connection, Loading, useBilling, useRemote } from './shared';
-import './billing.css';
+import { C, Loading, useBilling, useRemote } from './shared';
 
 export function BillingModule({
   menu,
@@ -27,7 +26,8 @@ export function BillingModule({
   const [refresh, setRefresh] = useState(0);
   const ui = useBilling();
   const companies = options.data?.companies || [];
-  const nativeList = ['03', '04'].includes(menu);
+  const nativeList = true;
+  const service = useRemote(() => company ? C('options', { company }) : Promise.resolve(undefined), [company, refresh]);
   const records = useRemote(
     () => (company && !nativeList ? C('queue', { menu, filters: { company } }) : Promise.resolve(undefined)),
     [menu, company, refresh],
@@ -44,7 +44,7 @@ export function BillingModule({
     }
   }, [companies, company, requestedCompany]);
   return (
-    <div className={['03', '04'].includes(menu) ? undefined : 'billing-workspace'}>
+    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       <Loading busy={options.busy} error={options.error} retry={options.reload}>
         <Space wrap>
           <Typography.Text>授权机构</Typography.Text>
@@ -64,7 +64,9 @@ export function BillingModule({
             }}
           />
           <Space>
-            <Connection connected={options.data?.connected} message={options.data?.connection_message} />
+            {company && <Tag color={service.data?.connected ? 'success' : 'warning'} title={service.data?.connection_message}>
+              {service.data?.connection_scope === 'Demonstration' ? '【演示】本地沙盒' : service.data?.connected ? '医院接口已连接' : '医院接口待接入'}
+            </Tag>}
             <Button
               icon={<ReloadOutlined />}
               disabled={ui.dirty || ui.writing || !!ui.pending}
@@ -127,6 +129,6 @@ export function BillingModule({
           </div>
         )}
       </Loading>
-    </div>
+    </Space>
   );
 }
