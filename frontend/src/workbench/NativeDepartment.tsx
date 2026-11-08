@@ -552,12 +552,14 @@ export function NativeDepartment() {
                     ])}
                   />
                   <GridRow gutter={[16, 16]}>
-                    {([
-                      ['patients', '在治患者', '人'],
-                      ['assessments', '当日评估安排', '项'],
-                      ['treatments', '当日治疗安排', '项'],
-                      ['review_pending', '医嘱待处理', '份'],
-                    ] as const).map(([key, title, unit]) => (
+                    {(
+                      [
+                        ['patients', '在治患者', '人'],
+                        ['assessments', '当日评估安排', '项'],
+                        ['treatments', '当日治疗安排', '项'],
+                        ['review_pending', '医嘱待处理', '份'],
+                      ] as const
+                    ).map(([key, title, unit]) => (
                       <Col key={key} xs={24} sm={12} xl={6}>
                         <ProCard title={title}>
                           <Statistic
@@ -617,7 +619,15 @@ export function NativeDepartment() {
                       </Button>,
                       ...(tab === 'ranking'
                         ? [
-                            <Button key="facts" disabled={locked || !data.ranking_snapshot || data.metric_available?.[filter.metric || 'assessments'] === false} onClick={() => showFacts()}>
+                            <Button
+                              key="facts"
+                              disabled={
+                                locked ||
+                                !data.ranking_snapshot ||
+                                data.metric_available?.[filter.metric || 'assessments'] === false
+                              }
+                              onClick={() => showFacts()}
+                            >
                               全部完成明细
                             </Button>,
                           ]
