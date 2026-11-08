@@ -32,6 +32,7 @@ GROUPS = {"01": "工作台", "02": "患者中心", "03": "诊疗与评估", "04"
 DESK_MENUS = {
     "患者服务": {
         "/desk/rehab-followups": "随访管理",
+        "/desk/rehab-followup-bank": "随访题库",
         "/desk/rehab-menu-guide/v3-06-02": "家庭训练",
         "/desk/rehab-menu-guide/v3-06-03": "宣教管理",
         "/desk/rehab-patient-services": "服务与授权",

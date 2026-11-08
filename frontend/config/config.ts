@@ -15,6 +15,7 @@ export default defineConfig({
     { path: '/06/01', component: '@/pages/FollowupCenter' },
     { path: '/06/02', component: '@/pages/ServiceCatalogCenter' },
     { path: '/06/03', component: '@/pages/ServiceCatalogCenter' },
+    { path: '/06/05', component: '@/pages/FollowupBankCenter' },
     { path: '/11/02', component: '@/pages/ServiceCatalogCenter' },
     { path: '/11/03', component: '@/pages/ServiceCatalogCenter' },
     { path: '/vr-prepare', component: '@/pages/VRPreparation' },

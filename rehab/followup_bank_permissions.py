@@ -2,7 +2,6 @@
 import frappe
 import json
 from rehab.assessment_api import _query_for, _visible_link
-from rehab.followup_permissions import broad
 from rehab.permissions import ROLES
 
 QUESTION = 'Rehab Followup Question'
@@ -12,12 +11,25 @@ DISEASE = 'Rehab Followup Disease'
 ITEM = 'Rehab Followup Questionnaire Item'
 
 
+def roles(user=None):
+    from rehab.patient_v7_api import live_roles
+    return live_roles(user)
+
+
+def manager(user=None):
+    user=user or frappe.session.user
+    return user=='Administrator' or 'Rehab Manager' in roles(user)
+
+
+def broad(user):return manager(user) or 'Rehab Auditor' in roles(user)
+
+
 def reader(user=None):
     user = user or frappe.session.user
     if user == 'Guest':return False
     staff = frappe.db.get_value('User', user, ['enabled', 'user_type'], as_dict=True)
     return bool(staff and staff.enabled and staff.user_type == 'System User'
-                and (user == 'Administrator' or ROLES.intersection(frappe.get_roles(user))))
+                and (user == 'Administrator' or ROLES.intersection(roles(user))))
 
 
 def query(doctype, user=None):
@@ -34,7 +46,7 @@ def query(doctype, user=None):
              f'(select 1 from `tab{DISEASE}` fd where fd.parent={table}.name and '
              f'fd.parenttype={frappe.db.escape(doctype)} and fd.parentfield="diagnoses" '
              f'and fd.diagnosis not in ({diagnoses}))')
-    if not broad(user) and 'Rehab Clinical Reviewer' not in frappe.get_roles(user):
+    if not broad(user) and 'Rehab Clinical Reviewer' not in roles(user):
         if doctype == EVENT:scope += f' and {table}.created_by={frappe.db.escape(user)}'
         else:scope += f" and ({table}.status!='Draft' or {table}.created_by={frappe.db.escape(user)})"
     return scope
@@ -75,6 +87,6 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if not all(_visible_link(dt, doc.get(field), user) for dt, field in
                (('Company', 'company'), ('Medical Department', 'department'))):return False
     if any(not _visible_link('Diagnosis', row.diagnosis, user) for row in doc.get('diagnoses', [])):return False
-    privileged = broad(user) or 'Rehab Clinical Reviewer' in frappe.get_roles(user)
+    privileged = broad(user) or 'Rehab Clinical Reviewer' in roles(user)
     if doc.doctype == EVENT:return bool(privileged or doc.created_by == user)
     return bool(doc.doctype in (QUESTION, QUESTIONNAIRE) and (doc.status != 'Draft' or privileged or doc.created_by == user))

@@ -22,7 +22,7 @@ def bootstrap():
     result = prior()
     result['capabilities']['workbench_modules'] = S.menus()
     # These entries still use the original Frappe Desk pages and Page roles.
-    pages = ('rehab-followups', 'rehab-menu-guide', 'rehab-patient-services',
+    pages = ('rehab-followups', 'rehab-followup-bank', 'rehab-menu-guide', 'rehab-patient-services',
              'rehab-assessment-library', 'rehab-knowledge', 'rehab-assistant')
     result['capabilities']['desk_pages'] = [
         name for name in pages

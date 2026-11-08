@@ -88,6 +88,7 @@ export const equipmentMenus = [
 ];
 const patientServiceLinks = [
   { name: '随访管理', page: 'rehab-followups', icon: <CalendarOutlined /> },
+  { name: '随访题库', page: 'rehab-followup-bank', icon: <BookOutlined /> },
   { name: '家庭训练', page: 'rehab-menu-guide', route: 'v3-06-02', icon: <HeartOutlined /> },
   { name: '宣教管理', page: 'rehab-menu-guide', route: 'v3-06-03', icon: <BookOutlined /> },
   { name: '服务与授权', page: 'rehab-patient-services', icon: <SafetyCertificateOutlined /> },
@@ -159,6 +160,7 @@ export function navigation(boot: Bootstrap) {
           (
             {
               '/desk/rehab-followups': '/06/01',
+              '/desk/rehab-followup-bank': '/06/05',
               '/desk/rehab-menu-guide/v3-06-02': '/06/02',
               '/desk/rehab-menu-guide/v3-06-03': '/06/03',
               '/desk/rehab-menu-guide/v3-11-02': '/11/02',

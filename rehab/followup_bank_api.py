@@ -9,7 +9,7 @@ from frappe.utils import now_datetime
 from rehab import followup_api as F
 from rehab.assessment_rules import digest
 from rehab.care_catalog import check_version
-from rehab.followup_bank_permissions import QUESTION, QUESTIONNAIRE, EVENT, ITEM, reader
+from rehab.followup_bank_permissions import QUESTION, QUESTIONNAIRE, EVENT, ITEM, reader, roles, manager
 from rehab.followup_rules import (SCHEMA_V2, bank_question_key, canonical, followup_operation,
                                  number, parsed, questions, text)
 
@@ -25,23 +25,23 @@ def access():
 
 
 def can_author():
-    return F.is_manager() or bool(set(F.ROLES + F.CLINICAL_ROLES).intersection(frappe.get_roles()))
+    return manager() or bool(set(F.ROLES + F.CLINICAL_ROLES).intersection(roles()))
 
 
 def can_publish():
-    return frappe.session.user == 'Administrator' or bool(set(F.CLINICAL_ROLES).intersection(frappe.get_roles()))
+    return frappe.session.user == 'Administrator' or bool(set(F.CLINICAL_ROLES).intersection(roles()))
 
 
 def editable(doc):
-    return can_author() and doc.status == 'Draft' and (F.is_manager() or doc.created_by == frappe.session.user)
+    return can_author() and doc.status == 'Draft' and (manager() or doc.created_by == frappe.session.user)
 
 
 def changeable(doc):
-    return can_author() and (F.is_manager() or doc.created_by == frappe.session.user or 'Rehab Clinical Reviewer' in frappe.get_roles())
+    return can_author() and (manager() or doc.created_by == frappe.session.user or 'Rehab Clinical Reviewer' in roles())
 
 
 def history_allowed(doc):
-    return bool(F.is_manager() or doc.created_by == frappe.session.user or {'Rehab Clinical Reviewer', 'Rehab Auditor'}.intersection(frappe.get_roles()))
+    return bool(manager() or doc.created_by == frappe.session.user or {'Rehab Clinical Reviewer', 'Rehab Auditor'}.intersection(roles()))
 
 
 def scope(company, department, lock=False):

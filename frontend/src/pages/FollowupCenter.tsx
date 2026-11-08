@@ -98,6 +98,14 @@ const labels: Record<string, string> = {
   create_template: '新建模板版本',
   update_template: '修改模板草稿',
   change_template: '发布 / 停用模板',
+  create_question: '新建题目版本',
+  update_question: '修改题目草稿',
+  change_question: '发布 / 停用题目',
+  delete_question: '删除未引用题目草稿',
+  create_questionnaire: '新建问卷版本',
+  update_questionnaire: '修改问卷草稿',
+  change_questionnaire: '发布 / 停用问卷',
+  delete_questionnaire: '删除未引用问卷草稿',
 };
 const tag = (value: string) => (
   <Tag
@@ -249,6 +257,10 @@ function Workspace() {
     const query = new URLSearchParams(location.search),
       name = query.get('record');
     if (!name) return;
+    if (['Rehab Followup Question', 'Rehab Followup Questionnaire', 'Rehab Followup Bank Event'].includes(query.get('doctype') || '')) {
+      window.location.replace('/rehab/06/05?' + query.toString());
+      return;
+    }
     let active = true;
     readingRef.current = true;
     setReading(true);
