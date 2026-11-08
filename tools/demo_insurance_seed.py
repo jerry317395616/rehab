@@ -366,9 +366,45 @@ class Seed:
             if index%10==9:print(json.dumps(dict(stage='source_bound_exception_reviews',completed=index+1)),flush=True)
         print(json.dumps(dict(passed=True,phase='reviews',private_source_bound_review_files=60,actual_review_annotations=60,original_risks_preserved=True)),flush=True)
 
+    def encounters(self):
+        """Sixty editable visit-scoped native drafts and source-backed trials.
+
+        Deliberately unpublished: the hospital's actual policies are unknown.
+        Existing reviewed demo versions and their payment bindings stay intact.
+        """
+        from rehab import billing_v11_store as S
+        for index in range(60):
+            with acting(self.state['users']['officer']):
+                label=f'encounter-rule-{index}';source=self.name(f'workspace-rule-{index}')
+                if not self.name(label):
+                    content=json.loads(json.dumps(S.value(S.read(source))['definition']))
+                    content['title']=f'【演示】单次就诊限定规则 {index+1:03}'
+                    entries=[r['key'] for r in S.value(S.read(source))['policy']['catalog']]
+                    common=dict(period='Encounter',time_basis='Service',include_planned=True)
+                    content['rules'].extend([
+                        dict(key='encounter_units',title='【演示】同次就诊数量条件',kind='max_units',entries=entries,stages=['Schedule','Execution'],severity='Warn',enabled=True,
+                            params=dict(common,maximum='1',financial_basis='NotApplicable')),
+                        dict(key='encounter_days',title='【演示】同次就诊日期条件',kind='max_days',entries=entries,stages=['Schedule','Execution'],severity='Block',enabled=True,
+                            params=dict(common,maximum=10)),
+                        dict(key='encounter_combination',title='【演示】同次就诊组合条件',kind='combination',entries=entries,stages=['Schedule','Execution'],severity='Warn',enabled=True,
+                            params=dict(common,mode='AnyPair',presence_basis='PerformedServices'))])
+                    result=self.command('insurance.rule.save',dict(previous=source,content=content),label)
+                    self.remember(label,S.RECORD,result['name'])
+                trial=f'encounter-trial-{index}'
+                if not self.name(trial):
+                    doc=S.read(self.name(label))
+                    result=self.command('insurance.rule.trial',dict(name=doc.name,expected=str(doc.modified),checks=[self.name(f'check-current-{index}')]),trial)
+                    row=result['content']['rows'][0]
+                    assert row['changed'] and not row['missing'] and row['encounter_source_digest']
+                    assert next(r for r in row['after']['findings'] if r['rule']=='encounter_units')['observed']=='2'
+                    self.remember(trial,S.RECORD,result['name'])
+            if index%10==9:print(json.dumps(dict(stage='native_encounter_drafts_and_trials',completed=index+1)),flush=True)
+        print(json.dumps(dict(passed=True,phase='encounters',editable_native_rules=60,source_backed_trials=60,
+            actual_admission_lineage=True,published_new_policies=0,physical_executions=0,fees=0)),flush=True)
+
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['rehab.myyr.top','test_rehab_adminv11_20261106']);parser.add_argument('--apply',action='store_true');parser.add_argument('--phase',choices=['baseline','exercises','reviews'],default='baseline');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['rehab.myyr.top','test_rehab_adminv11_20261106']);parser.add_argument('--apply',action='store_true');parser.add_argument('--phase',choices=['baseline','exercises','reviews','encounters'],default='baseline');args=parser.parse_args()
     if (args.site=='rehab.myyr.top')!=args.apply:raise RuntimeError('正式站须明确使用 --apply')
     frappe.init(args.site);frappe.connect()
     try:
@@ -378,7 +414,8 @@ if __name__=='__main__':
                 frappe.set_user('Administrator');seed=Seed()
                 if args.phase=='baseline':seed.provision();seed.foundations();seed.business()
                 elif args.phase=='exercises':seed.exercises()
-                else:seed.reviews()
+                elif args.phase=='reviews':seed.reviews()
+                else:seed.encounters()
                 break
             except Exception as error:
                 retryable=isinstance(error,(frappe.QueryDeadlockError,frappe.QueryTimeoutError,BillingRetryError)) or str(error)=='当前记录正被其他操作处理，本次操作已回滚，请刷新后重试。'
