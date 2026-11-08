@@ -150,11 +150,18 @@ def register_native(name,expected_modified,therapy_plan=None,confirmed=False):
     people=frappe.get_all('Healthcare Practitioner',filters={'user_id':run.actor,'status':'Active'},pluck='name',limit_page_length=2)
     visible=frappe.get_list('Healthcare Practitioner',filters={'user_id':run.actor,'status':'Active'},pluck='name',limit_page_length=2)
     if len(people)!=1 or people!=visible:frappe.throw('须核对唯一且当前可读取的实际执行医务人员。')
-    plans=frappe.get_list('Therapy Plan',filters={'rehab_order':order.name,'patient':task.patient,'company':task.company,'docstatus':1},pluck='name',limit_page_length=101)
+    # Marley Therapy Plan is normally non-submittable. Respect its native
+    # lifecycle rather than demanding an impossible docstatus=1.
+    submitted=bool(frappe.get_meta('Therapy Plan').is_submittable)
+    plans=frappe.get_list('Therapy Plan',filters={'rehab_order':order.name,'patient':task.patient,'company':task.company,
+        'docstatus':1 if submitted else 0,'status':['!=','Cancelled']},pluck='name',limit_page_length=101)
     if therapy_plan:
-        if therapy_plan not in plans:frappe.throw('请选择本医嘱本患者的已提交治疗计划。')
+        if therapy_plan not in plans:frappe.throw('请选择本医嘱本患者且原生状态有效的治疗计划。')
     elif len(plans)==1:therapy_plan=plans[0]
-    else:frappe.throw('须明确选择本医嘱本患者的一份已提交治疗计划。')
+    else:frappe.throw('须明确选择本医嘱本患者的一份有效治疗计划。')
+    plan=frappe.get_doc('Therapy Plan',therapy_plan,for_update=True);plan.check_permission('read')
+    if (plan.patient,plan.company,plan.rehab_order,plan.docstatus)!=(task.patient,task.company,order.name,1 if submitted else 0) or plan.status=='Cancelled':frappe.throw('原生治疗计划已变化，请重新核对。')
+    if not any(row.therapy_type==task.therapy_type and int(row.no_of_sessions or 0)>0 for row in plan.therapy_plan_details):frappe.throw('原生治疗计划没有本次治疗项目及有效次数。')
     rows=frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 order by name limit 2 for update',(task.name,),pluck=True)
     if len(rows)>1:frappe.throw('本次执行已有多份原生记录，须先核查，不能重复归集。')
     if rows:

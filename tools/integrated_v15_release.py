@@ -228,6 +228,25 @@ os.replace(path,p)
         for archive in archives:
             with tarfile.open(archive) as t:
                 assert t.getmembers()
+        # Bench's private archive covers private/files. The signing registry is
+        # deliberately outside that web-served directory and needs its own
+        # consistent backup while every writer is stopped.
+        adapter_root=B/'sites'/S/'private'/'rehab-demo-adapters'
+        if adapter_root.exists():
+            assert adapter_root.is_dir() and not adapter_root.is_symlink()
+            entries=list(adapter_root.iterdir())
+            assert all(p.is_file() and not p.is_symlink() and p.stat().st_size<=2_000_000 for p in entries)
+            adapter_archive=output/'rehab-demo-adapters.tar.gz'
+            with tarfile.open(adapter_archive,'w:gz') as archive:
+                archive.add(adapter_root,arcname='private/rehab-demo-adapters',recursive=True)
+            adapter_archive.chmod(0o600)
+            with tarfile.open(adapter_archive) as archive:
+                members=archive.getmembers()
+                assert len(members)==len(entries)+1
+                assert all(m.name=='private/rehab-demo-adapters' or
+                           m.name.startswith('private/rehab-demo-adapters/') and m.isfile()
+                           for m in members)
+            archives.append(adapter_archive)
         checksums={f.name:sha(f) for f in [*database,*archives,*output.glob('*-site_config_backup.json')]}
         (output/'backup-sha256.json').write_text(json.dumps(checksums,indent=2))
         print('Database and public/private archives verified',flush=True)
