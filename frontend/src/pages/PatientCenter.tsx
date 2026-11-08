@@ -350,7 +350,11 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
         menu={{locale:false,defaultOpenAll:false}} route={{routes}}
         onMenuHeaderClick={() => go('/desk')}
         avatarProps={{title:boot.full_name || boot.user}}
-        actionsRender={() => [<AntButton key="desk" type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>应用导航</AntButton>]}
+        actionsRender={() => [
+          <Input.Search key="patient-search" aria-label="全局患者检索" placeholder="患者号 / 住院号 / 姓名" style={{width:240}} value={globalSearch} onChange={event => setGlobalSearch(event.target.value)} onSearch={value => {go('/02/01',{v7Search:value});setGlobalSearch('');}} />,
+          <PatientNotifications key="notifications" namespace="billing_v11_notifications" />,
+          <AntButton key="desk" type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>应用导航</AntButton>,
+        ]}
         menuItemRender={(item,dom) => <a href={navigationHref(item.path || '/08/01')} onClick={event => {event.preventDefault();navigateMenu(item.path || '/08/01');}}>{dom}</a>}>
         {unavailable || <PageContainer title={title} breadcrumb={{items:[{title:sectionName},{title}]}}
           extra={<AntButton icon={<ArrowLeftOutlined />} onClick={() => go('/desk/rehab-home')}>原康复工作台</AntButton>}>
@@ -415,7 +419,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
           <div className="header-spacer" />
           {!compact && !documentCenterReference && (
             <PatientNotifications
-              namespace={section === '08' ? 'billing_v11_notifications' : 'patient_v7_api'}
+              namespace="patient_v7_api"
             />
           )}
           <Input.Search
@@ -526,8 +530,6 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
                 <OperationsHeading.Provider value={setOperationsHeading}>
                   <OperationsModule section={`${section}/${menu}`} />
                 </OperationsHeading.Provider>
-              ) : section === '08' ? (
-                <BillingModule menu={menu} {...selected} />
               ) : section === '07' ? (
                 <DocumentModule
                   menu={menu}
