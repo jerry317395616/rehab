@@ -285,7 +285,7 @@ def treatment_handoffs(company, department):
             continue
         if (company and doc.company!=company) or (department and doc.department!=department):
             continue
-        result.append(dict(name=row['name'],task=doc.name,label=doc.therapy_type,receiver=row['receiver_name'],
+        result.append(dict(name=row['name'],task=doc.name,label=doc.therapy_type,receiver=row['receiver_name'],company=doc.company,department=doc.department,
                            patient=doc.patient,encounter=row['encounter_key'],episode=row['episode'],
                            state=row['handoff_status']))
     return result

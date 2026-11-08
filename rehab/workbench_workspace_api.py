@@ -79,11 +79,29 @@ def queue(role,day,company='',department='',view='tasks',values=None,page=1):
     if view=='efficiency':
         data=efficiency(role,day,company,department);rows=data.pop('rows');extra=data
     else:
-        data=context(role,day,company,department);extra['unavailable']=data['unavailable']
-        rows=data['ledger'] if view=='ledger' else [r for r in data['ledger'] if r['status'] in T.LIVE] if view=='tasks' else data['unfinished'] if view=='overdue' else data[view]
+        if view in ('tasks','overdue','ledger'):
+            rows,unavailable=T.mine(day,role)
+            if view!='ledger':rows=[r for r in rows if r['status'] in T.LIVE and (view!='overdue' or r['at'][:10]<day)]
+            data=dict(unavailable=unavailable)
+        elif view=='transfers':
+            rows=[];data=dict(unavailable=[])
+            for item in S.rows('assessment_transfer',{'state':'Pending'},limit=301):
+                if company and item.company!=company or department and item.department!=department:continue
+                row=S.checked(T.transfer_view,item.name)
+                if row and frappe.db.get_value(T.ASSESSMENT,item.source,'assigned_role')==role:rows.append(row)
+        elif view=='reminders':
+            accepted={'Rehab Physician':{'assessment'},'Rehab Therapist':{'assessment','treatment'},'Rehab Nurse':{'assessment','nursing'},'Rehab Clinical Reviewer':{'review'}}.get(role,set())
+            rows=[r for r in M.inbox(day) if r.get('task') and r['task']['kind'] in accepted and r['task']['actor']==frappe.session.user and
+                (r['task']['kind']!='assessment' or frappe.db.get_value(T.ASSESSMENT,r['task']['name'],'assigned_role')==role)]
+            data=dict(unavailable=[])
+        elif view=='handoffs':rows=T.treatment_handoffs(company,department) if role in ('Rehab Therapist','Rehab Manager','Rehab Physician') else [];data=dict(unavailable=[])
+        else:data=context(role,day,company,department);rows=data[view]
+        layout=S.find(W.layout_name(role),'layout');data['layout']=S.body(layout) if layout else W.default_layout()
+        extra['unavailable']=data['unavailable']
         if view=='transfers':rows=[dict(r['task'],name=r['name'],task=r['task']['name'],state=r['state'],receiver=r['receiver'],sender=r['sender'],changed=r['changed'],can_receive=r['can_receive']) for r in rows]
         if view=='reminders':rows=[dict(r['task'],name=r['name'],task=r['task']['name'],subject=r['subject'],state='Read' if r['read_at'] else 'Unread',event_at=r['at']) for r in rows if r.get('task')]
         if view=='handoffs':rows=[dict(r,kind='treatment',status=r['state'],route='/04/04') for r in rows]
+        rows=[r for r in rows if (not company or r.get('company')==company) and (not department or r.get('department')==department)]
     for key in ('kind','status','care'):
         if values.get(key):rows=[r for r in rows if r.get(key)==values[key]]
     if term:rows=[r for r in rows if any(term in str(r.get(k) or '').casefold() for k in ('name','task','label','patient','patient_name','encounter','actor_name','subject','receiver','sender'))]

@@ -33,6 +33,7 @@ export function NativePersonal() {
   const commands=useFollowupCommands('workbench_workspace_api');
   const [options,setOptions]=useState<Row>();const [scope,setScope]=useState<Row>();
   const [summary,setSummary]=useState<Row>();const [reading,setReading]=useState(false);
+  const [summarizing,setSummarizing]=useState(false);const summaryRead=useRef(0);
   const [problem,setProblem]=useState('');const [fatal,setFatal]=useState('');
   const initialView=query.get('view')||'';
   const [view,setView]=useState(initialView in tabs ? initialView : 'tasks');
@@ -43,10 +44,10 @@ export function NativePersonal() {
   const editing=Boolean(operation)||Boolean(layout);const disabled=locked||editing;
   const fail=useCallback((e:unknown)=>message.error(e instanceof Error ? e.message : '本次办理未完成'),[message]);
   const refresh=useCallback(async()=>{
-    if(!scope)return;setReading(true);
-    try {setSummary(await call('summary',scope));setProblem('');action.current?.reload();}
-    catch(e){setSummary(undefined);setProblem(e instanceof Error ? e.message : '查询失败');}
-    finally{setReading(false);}
+    if(!scope)return;const id=++summaryRead.current;setSummarizing(true);
+    try {const value=await call('summary',scope);if(id===summaryRead.current){setSummary(value);setProblem('');}}
+    catch(e){if(id===summaryRead.current){setSummary(undefined);setProblem(e instanceof Error ? e.message : '查询失败');}}
+    finally{if(id===summaryRead.current)setSummarizing(false);}
   },[scope]);
   useEffect(()=>{
     if(!boot||!allowed)return;let active=true;const query=new URLSearchParams(location.search);
@@ -64,7 +65,7 @@ export function NativePersonal() {
     window.addEventListener('rehab-workbench-authority',revoke);window.addEventListener('rehab-authority-changed',revoke);
     return()=>{active=false;window.removeEventListener('rehab-workbench-authority',revoke);window.removeEventListener('rehab-authority-changed',revoke);};
   },[boot,allowed,location.search]);
-  useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{void refresh();return()=>{summaryRead.current++;};},[refresh]);
   useEffect(()=>{
     if(!scope)return;const query=new URLSearchParams(location.search);const name=query.get('task'),transfer=query.get('transfer');let active=true;
     if(!name&&!transfer)return;setReading(true);
@@ -96,7 +97,7 @@ export function NativePersonal() {
   const applied=async(value:Row)=>{setOperation(undefined);setLayout(undefined);
     if(value.transfer)setDetail({kind:'transfer',data:value.transfer});
     else if(value.message)setDetail({kind:'message',data:value.message});
-    await refresh();
+    await refresh();action.current?.reload();
   };
   const feedback=commands.pending&&<Alert type="warning" showIcon title="原操作回执待确认" description={<Space wrap>
     <Typography.Text copyable>{commands.pending.request_id}</Typography.Text>
@@ -133,14 +134,14 @@ export function NativePersonal() {
         !options||!scope?<Skeleton active/>:<>
           {feedback}{problem&&<Alert type="error" showIcon title="查询未完成" description={problem}/>}
           {!!summary?.unavailable?.length&&<Alert type="warning" showIcon title="部分原始任务来源暂不可用" description={summary.unavailable.join('、')}/>}
-          <QueryFilter<Row> key={scope.role} initialValues={scope} disabled={disabled} onFinish={async values=>{setDetail(undefined);setEfficiency(undefined);setScope({role:values.role,day:values.day,company:values.company||'',department:values.department||''});}}
+          <QueryFilter<Row> key={JSON.stringify(scope)} initialValues={scope} disabled={disabled} onFinish={async values=>{setDetail(undefined);setEfficiency(undefined);setScope({role:values.role,day:values.day,company:values.company||'',department:values.department||''});}}
             onReset={()=>{setDetail(undefined);setScope({...scope,day:options.now.slice(0,10),company:'',department:''});}}>
             <ProFormSelect name="role" label="当前岗位" options={options.roles} allowClear={false} rules={required}/>
             <ProFormDatePicker name="day" label="业务日期" rules={required} fieldProps={{disabledDate:(d:Dayjs)=>d.format('YYYY-MM-DD')>options.now.slice(0,10)}}/>
             <ProFormSelect name="company" label="机构" options={options.companies.map((v:string)=>({label:v,value:v}))}/>
             <ProFormSelect name="department" label="科室" options={options.departments.map((v:string)=>({label:v,value:v}))}/>
           </QueryFilter>
-          {summary&&<ProDescriptions column={4} columns={summary.layout.cards.filter((key:string)=>!summary.layout.hidden.includes(key)).map((key:string)=>({
+          {summarizing?<Skeleton active paragraph={false}/>:summary&&<ProDescriptions column={4} columns={summary.layout.cards.filter((key:string)=>!summary.layout.hidden.includes(key)).map((key:string)=>({
             title:cards[key],render:()=><Button type="link" disabled={disabled} onClick={()=>setView(key==='patients'?'patients':key==='workload'?'efficiency':key==='unfinished'?'overdue':'tasks')}>
               {key==='workload'?'查看个人效能':summary.counts[key]}</Button>,
           }))}/>}
