@@ -180,8 +180,10 @@ class Seed:
             for n in range(self.count+1):
                 preview=self.command('catalog.import_preview',{},f'price-preview-{n}')
                 if preview.get('no_changes'):break
-                doc=S.read(preview['name']);result=self.command('catalog.import_confirm',dict(name=doc.name,expected_modified=str(doc.modified),confirmed=True),f'price-import-{n}')
-                assert result['status']=='Completed';self.save()
+                doc=S.read(preview['name'])
+                if doc.status!='Completed':
+                    result=self.command('catalog.import_confirm',dict(name=doc.name,expected_modified=str(doc.modified),confirmed=True),f'price-import-{n}')
+                    assert result['status']=='Completed';self.save()
                 if n%10==9:print(json.dumps(dict(stage='minute_catalog_imports',completed=n+1)),flush=True)
             else:raise AssertionError('Demo source did not finish')
             for i in range(self.count):
@@ -210,6 +212,7 @@ class Seed:
     def orders(self):
         from rehab import workflow,api,patient_episode_api as E,patient_portal_api as P,consent_api as C
         from rehab.patient_portal_rules import canonical
+        self.provision()
         doctor=self.state['users']['doctor']
         with acting(doctor):
             if not self.name('template'):

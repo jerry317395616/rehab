@@ -27,7 +27,10 @@ export function BillingModule({
   const ui = useBilling();
   const companies = options.data?.companies || [];
   const nativeList = true;
-  const service = useRemote(() => company ? C('options', { company }) : Promise.resolve(undefined), [company, refresh]);
+  const service = useRemote(
+    () => (company ? C('options', { company }) : Promise.resolve(undefined)),
+    [company, refresh],
+  );
   const records = useRemote(
     () => (company && !nativeList ? C('queue', { menu, filters: { company } }) : Promise.resolve(undefined)),
     [menu, company, refresh],
@@ -64,9 +67,18 @@ export function BillingModule({
             }}
           />
           <Space>
-            {company && <Tag color={service.data?.connected ? 'success' : 'warning'} title={service.data?.connection_message}>
-              {service.data?.connection_scope === 'Demonstration' ? '【演示】本地沙盒' : service.data?.connected ? '医院接口已连接' : '医院接口待接入'}
-            </Tag>}
+            {company && (
+              <Tag
+                color={service.data?.connected ? 'success' : 'warning'}
+                title={service.data?.connection_message}
+              >
+                {service.data?.connection_scope === 'Demonstration'
+                  ? '【演示】本地沙盒'
+                  : service.data?.connected
+                    ? '医院接口已连接'
+                    : '医院接口待接入'}
+              </Tag>
+            )}
             <Button
               icon={<ReloadOutlined />}
               disabled={ui.dirty || ui.writing || !!ui.pending}
