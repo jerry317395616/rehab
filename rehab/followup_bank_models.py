@@ -38,7 +38,10 @@ class FollowupBankDocument(Document):
                 if self.status != 'Retired' or not B.changeable(old):deny()
                 mutable = {'status', 'retired_by', 'retired_at', 'retirement_reason'}
             else:deny()
-            same(self, old, mutable)
+            # Native child timestamps change on a parent save; compare their
+            # business payload rather than Python document representations.
+            same(self, old, mutable | {'diagnoses', 'items'})
+            if action in ('bank_publish', 'bank_retire') and B.body(self) != B.body(old):deny()
         B.validate_document(self)
         if self.status == 'Published' and (self.published_by != frappe.session.user and action == 'bank_publish' or not self.published_at or not self.review_note):deny()
         if self.status == 'Retired' and (self.retired_by != frappe.session.user or not self.retired_at or not self.retirement_reason):deny()
