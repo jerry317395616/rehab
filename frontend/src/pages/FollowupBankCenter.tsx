@@ -4,7 +4,7 @@ import {
   ProFormSwitch, ProFormText, ProFormTextArea, ProLayout, ProTable,
 } from '@ant-design/pro-components';
 import { history, useLocation, useModel } from '@umijs/max';
-import { Alert, App, Button, Drawer, Empty, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { navigation, navigationHref } from '../components/navigation';
 import { useFollowupCommands } from '../followup/commands';
@@ -30,8 +30,6 @@ function BankWorkspace() {
   const commands = useFollowupCommands();
   const action = useRef<ActionType>(undefined);
   const searchForm = useRef<ProFormInstance>(undefined);
-  const [editForm] = Form.useForm();
-  const [operationForm] = Form.useForm();
   const [view, setView] = useState(() => {
     const initial = new URLSearchParams(location.search).get('view');
     return initial && ['questions','questionnaires','events'].includes(initial) ? initial : 'questions';
@@ -58,11 +56,11 @@ function BankWorkspace() {
     call('bank_options').then(value => { if (active) setOptions(value); }).catch(e => { if (active) setFatal(e.message); });
     const revoke = () => {
       setDetail(undefined);setEditor(undefined);setOperation(undefined);setOptions(undefined);
-      editForm.resetFields();operationForm.resetFields();setFatal('资料访问范围已变化，请重新核对当前权限。');
+      setFatal('资料访问范围已变化，请重新核对当前权限。');
     };
     window.addEventListener('rehab-authority-changed',revoke);
     return () => { active = false;window.removeEventListener('rehab-authority-changed',revoke); };
-  },[boot,allowed,editForm.resetFields,operationForm.resetFields]);
+  },[boot,allowed]);
 
   useEffect(() => {
     if (!options || !allowed) return;
@@ -85,7 +83,7 @@ function BankWorkspace() {
 
   function edit(kind: string, original?: Row, copy = false) {
     if (unavailable) return;
-    const doc = original?.[kind];editForm.resetFields();
+    const doc = original?.[kind];
     setEditor({kind,original,copy,openKey:crypto.randomUUID(),initialValues:{
       ...doc, company:doc?.company || searchForm.current?.getFieldValue('company') || scope || undefined,
       department:doc?.department || searchForm.current?.getFieldValue('department'),diagnoses:doc?.diagnoses || [],
@@ -138,7 +136,7 @@ function BankWorkspace() {
   ];
   const openOperation = (actionName: string) => {
     if (unavailable || !doc) return;
-    operationForm.resetFields();setOperation({action:actionName,kind,name:doc.name,expected_modified:doc.modified});
+    setOperation({action:actionName,kind,name:doc.name,expected_modified:doc.modified});
   };
 
   if (!boot) return error && !loading ? <Result status="error" title="题库工作台加载失败" extra={<Button onClick={() => window.location.reload()}>重新加载</Button>} /> : <Skeleton active />;
@@ -212,7 +210,7 @@ function BankWorkspace() {
         </>}
       </Drawer>
 
-      <DrawerForm<Row> key={editor?.openKey || 'closed'} name="followupBankEditor" form={editForm} initialValues={editor?.initialValues}
+      <DrawerForm<Row> key={editor?.openKey || 'closed'} name="followupBankEditor" initialValues={editor?.initialValues}
         title={`${editor?.copy ? '复制新版本' : editor?.original ? '编辑草稿' : '新增'} · ${editor?.kind === 'question' ? '题目' : '问卷'}`}
         open={Boolean(editor)} onOpenChange={open => { if (!open) closeEditor(); }} width={1000}
         drawerProps={{destroyOnHidden:true,maskClosable:false}} disabled={commands.busy || Boolean(commands.pending)}
@@ -255,7 +253,7 @@ function BankWorkspace() {
         <ProFormTextArea name="reference" label="内容依据与用途" rules={required} width="xl" />
       </DrawerForm>
 
-      <ModalForm<Row> key={operation ? `${operation.kind}-${operation.name}-${operation.action}` : 'closed'} name="followupBankOperation" form={operationForm}
+      <ModalForm<Row> key={operation ? `${operation.kind}-${operation.name}-${operation.action}` : 'closed'} name="followupBankOperation"
         title={operation?.action === 'publish' ? '发布版本' : operation?.action === 'retire' ? '停用版本' : '删除未引用草稿'}
         open={Boolean(operation)} onOpenChange={open => { if (!open && !commands.busy && !commands.pending) setOperation(undefined); }}
         modalProps={{destroyOnHidden:true,maskClosable:false}} disabled={commands.busy || Boolean(commands.pending)}
