@@ -406,6 +406,7 @@ export function NativeDepartment() {
     const metric = filter.metric || 'assessments';
     displayed.sort((a, b) => Number(b[metric]) - Number(a[metric]) || a.name.localeCompare(b.name));
     displayed = displayed.map((row, i) => ({ ...row, rank: i + 1 }));
+    if (data?.metric_available?.[metric] === false) displayed = [];
   } else {
     if (filter.status) displayed = displayed.filter((row) => row.status === filter.status);
     if (filter.actor) displayed = displayed.filter((row) => row.actor === filter.actor);
@@ -616,7 +617,7 @@ export function NativeDepartment() {
                       </Button>,
                       ...(tab === 'ranking'
                         ? [
-                            <Button key="facts" disabled={locked} onClick={() => showFacts()}>
+                            <Button key="facts" disabled={locked || !data.ranking_snapshot || data.metric_available?.[filter.metric || 'assessments'] === false} onClick={() => showFacts()}>
                               全部完成明细
                             </Button>,
                           ]

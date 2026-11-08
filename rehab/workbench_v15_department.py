@@ -35,6 +35,8 @@ def patients(company, department, day, only_actor=None):
 
     if not S.in_scope(frappe.session.user,'Company',company) or not S.scope(company,department):
         S.deny()
+    if not all(frappe.has_permission(dt,'read') for dt in ('Patient','Rehab Patient Episode','Rehab Order')):
+        S.deny('当前岗位无法完整读取在治患者来源。')
     fields = ('patient','patient_name','care_setting','inpatient_record','patient_encounter',
               'assigned_therapist','requested_by','clinical_reviewer','therapy_type','start_date','end_date')
     filters = dict(company=company,clinical_department=department,status='Authorized',

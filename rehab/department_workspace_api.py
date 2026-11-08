@@ -24,7 +24,7 @@ def overview(company,department,day,period='week',cutoff=None,snapshot=None):
     sources={};value=D.overview(company,department,day,cutoff,queue_projection=True,source_data=sources)
     if snapshot:S.exact_version(value['snapshot'],snapshot)
     start=str(getdate(day)-timedelta(days=PERIODS[period]-1))
-    value.update(period=period,period_start=start,period_end=day,ranking=[],ranking_snapshot='',workload_rule='V13-绩效归属-1')
+    value.update(period=period,period_start=start,period_end=day,ranking=[],ranking_snapshot='',metric_available={},workload_rule='V13-绩效归属-1')
     if value['can_detail']:
         try:
             runs=sources['runs']
@@ -32,9 +32,14 @@ def overview(company,department,day,period='week',cutoff=None,snapshot=None):
             if PERIODS[period]>7:runs=[*M.actual(company,department,start,str(getdate(day)-timedelta(days=7))),*runs]
             result=M.workload(company,department,dict(start=start,end=day,cutoff=value['cutoff']),_runs=runs)
             value['ranking_snapshot']=workload_digest(result,company,department,value['cutoff'])
+            value['metric_available']=dict(performance=True,assessments=result['assessment_available'],nursing=result['nursing_available'])
             for row in result['summaries']:
                 roles=S.roles(row['name']) if row['name']!='Administrator' else set()
                 row['roles']=[W.ROLE_NAMES[r] for r in ('Rehab Physician','Rehab Therapist','Rehab Nurse') if r in roles]
+                for key in ('assessments','nursing'):
+                    if not value['metric_available'][key]:row[key]=None
+            for key,label in [('assessments','评估工作量'),('nursing','护理工作量')]:
+                if not value['metric_available'][key]:value['unavailable'][label]='当前岗位无完整来源读取权限，不以0代替。'
             value['ranking']=result['summaries'];value['workload_rule']=result['rule']
         except (frappe.PermissionError,frappe.ValidationError):
             frappe.clear_messages();value['unavailable']['人员工作量']='当前范围无法完整读取实际执行或提交来源，请核对权限后刷新。'
@@ -52,6 +57,7 @@ def facts(company,department,day,period='week',cutoff=None,actor='',metric='asse
     _,_,at=D.window(day,cutoff);actor=S.text(actor,'人员',140,False)
     start=str(getdate(day)-timedelta(days=PERIODS[period]-1))
     value=M.workload(company,department,dict(start=start,end=day,cutoff=str(at)))
+    if metric=='assessments' and not value['assessment_available'] or metric=='nursing' and not value['nursing_available']:S.deny('当前指标来源不可完整读取。')
     S.exact_version(workload_digest(value,company,department,str(at)),ranking_snapshot)
     rows=[]
     if metric=='performance':

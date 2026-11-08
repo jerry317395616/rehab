@@ -420,7 +420,7 @@ def workload(company, department, args, _runs=None):
     summaries = [dict(name=user, staff=staff_name(user), performance=str(scores[user]), nursing=nursing[user], assessments=assessments[user])
                  for user in sorted(scores.keys() | nursing.keys() | assessments.keys())]
     return dict(start=start, end=end, runs=runs, summaries=summaries, metrics=summarize(runs),assessment_facts=assessment_facts,nursing_facts=nursing_facts,
-                nursing_available=frappe.has_permission('Rehab Nursing Task', 'read'), rule='V13-绩效归属-1')
+                nursing_available=frappe.has_permission('Rehab Nursing Task', 'read'),assessment_available=frappe.has_permission('Rehab Assessment Task','read'), rule='V13-绩效归属-1')
 
 
 def workload_view(company,department,args):
