@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import time
 from uuid import NAMESPACE_URL,uuid5
 
 import frappe
@@ -160,7 +161,16 @@ class Seed:
     def command(self,action,data,label):
         from rehab import billing_v11_api as A
         assert data.get('company',COMPANY)==COMPANY
-        return A.command(action,key(label),dict(data,company=COMPANY))
+        request=key(label);values=dict(data,company=COMPANY)
+        for attempt in range(10):
+            try:return A.command(action,request,values)
+            except A.BillingRetryError:
+                # The server explicitly rolled the whole command back. Query
+                # its durable receipt and retry only the original UUID/content.
+                frappe.db.rollback();receipt=A.receipt(request)
+                if receipt.get('found'):return receipt
+                print(json.dumps(dict(stage='native_transaction_retry',action=action,attempt=attempt+1)),flush=True);time.sleep(1)
+        raise RuntimeError('Native financial transaction remains busy; resume the same demo phase.')
     def prices(self):
         from frappe.installer import update_site_config
         from rehab import demo_catalog as DC,billing_v11_catalog as C,billing_v11_store as S

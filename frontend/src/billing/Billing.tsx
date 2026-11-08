@@ -407,10 +407,10 @@ export function Billing({ company, refresh }: { company: string; refresh: number
                       pagination={false}
                       dataSource={detail.history || []}
                       columns={[
-                        { title: '时间', dataIndex: 'event_time' },
+                        { title: '时间', dataIndex: 'creation', valueType: 'dateTime' },
                         { title: '操作', dataIndex: 'action', renderText: t },
                         { title: '办理人', dataIndex: 'actor_name' },
-                        { title: '依据', dataIndex: 'reason' },
+                        { title: '依据', dataIndex: 'note' },
                       ]}
                     />
                   ),

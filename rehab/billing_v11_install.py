@@ -64,4 +64,10 @@ def install():
     frappe.db.add_unique(record,['identity_key'],'rehab_billing_identity_unique')
     frappe.db.add_unique(record,['root_record','revision'],'rehab_billing_version_unique')
     frappe.db.add_unique(op,['actor','request_id'],'rehab_billing_request_unique')
-    for dt,fields,name in [(record,['kind','company','department','status'],'rehab_billing_scope'),(record,['source_doctype','source_name','kind'],'rehab_billing_source'),(event,['record','creation'],'rehab_billing_history')]:frappe.db.add_index(dt,fields,name)
+    for dt,fields,name in [(record,['kind','company','department','status'],'rehab_billing_scope'),
+        (record,['source_doctype','source_name','kind'],'rehab_billing_source'),
+        # Outbox/refund current reads often have no source_doctype filter. A
+        # matching prefix avoids scanning and locking unrelated request ranges.
+        (record,['kind','source_name'],'rehab_billing_kind_source'),
+        (record,['company','patient','encounter_key','kind'],'rehab_billing_visit'),
+        (event,['record','creation'],'rehab_billing_history')]:frappe.db.add_index(dt,fields,name)
