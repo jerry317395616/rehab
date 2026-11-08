@@ -9,6 +9,7 @@ import {
   ProFormDatePicker,
   ProFormDateTimePicker,
   ProFormDependency,
+  type ProFormInstance,
   ProFormRadio,
   ProFormSelect,
   ProFormText,
@@ -17,7 +18,7 @@ import {
   ProTable,
 } from '@ant-design/pro-components';
 import { history, useLocation, useModel } from '@umijs/max';
-import { Alert, App, Button, Drawer, Form, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Result, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { navigation, navigationHref } from '../components/navigation';
 import { useFollowupCommands } from '../followup/commands';
@@ -189,8 +190,7 @@ function Workspace() {
   const [dirty, setDirty] = useState(false);
   const [operation, setOperation] = useState<Row>();
   const [preview, setPreview] = useState<Row>();
-  const [editForm] = Form.useForm();
-  const [operationForm] = Form.useForm();
+  const editForm = useRef<ProFormInstance>(undefined);
   const scope = new URLSearchParams(location.search).get('company') || '';
   const allowed =
     boot?.capabilities.desk_pages?.includes('rehab-followups') &&
@@ -219,8 +219,6 @@ function Workspace() {
       setEditor(undefined);
       setOperation(undefined);
       setPreview(undefined);
-      editForm.resetFields();
-      operationForm.resetFields();
       setOptions(undefined);
       setFatal('当前资料访问范围已变化，请重新核对工作台权限');
     };
@@ -229,7 +227,7 @@ function Workspace() {
       active = false;
       window.removeEventListener('rehab-authority-changed', revoke);
     };
-  }, [boot, allowed, editForm.resetFields, operationForm.resetFields]);
+  }, [boot, allowed]);
 
   async function load(doctype: string, name: string) {
     if (readingRef.current || commands.busy || commands.pending) {
@@ -291,7 +289,6 @@ function Workspace() {
     setReading(true);
     readingRef.current = true;
     try {
-      editForm.resetFields();
       setPreview(undefined);
       if (kind === 'record') {
         const task = original?.task
@@ -380,7 +377,6 @@ function Workspace() {
         setReading(false);
       }
     }
-    operationForm.resetFields();
     setOperation({ title, method, data, options: extra, source });
   }
   const reload = () => action.current?.reload();
@@ -1173,7 +1169,7 @@ function Workspace() {
                 ? '随访计划配置'
                 : '随访模板配置'
           }
-          form={editForm}
+          formRef={editForm}
           initialValues={editor?.initialValues}
           open={Boolean(editor)}
           width={1000}
@@ -1249,7 +1245,7 @@ function Workspace() {
               reload();
               if (editor.kind === 'record') {
                 setEditor({ ...editor, original: saved });
-                editForm.setFieldsValue({
+                editForm.current?.setFieldsValue({
                   values: valuesForForm(saved.values, editor.task.snapshot.questions),
                 });
                 setDetail({
@@ -1315,7 +1311,7 @@ function Workspace() {
                       action={
                         <Button
                           onClick={() => {
-                            editForm.setFieldValue(['values', 'answers'], {});
+                            editForm.current?.setFieldValue(['values', 'answers'], {});
                             setDirty(true);
                             message.info('已清空当前表单的回答，暂存后才会入库');
                           }}
@@ -1396,10 +1392,10 @@ function Workspace() {
                         if (!value) return;
                         try {
                           const r = await call('detail', { doctype: TEMPLATE, name: value });
-                          editForm.setFieldValue('rules', rulesForForm(r.rules));
-                          editForm.setFieldValue('reference', r.template.reference);
+                          editForm.current?.setFieldValue('rules', rulesForForm(r.rules));
+                          editForm.current?.setFieldValue('reference', r.template.reference);
                           if (!editor.original)
-                            editForm.setFieldValue('followup_type', r.template.followup_type);
+                            editForm.current?.setFieldValue('followup_type', r.template.followup_type);
                           setDirty(true);
                           message.info('已复制原模板内容，可在本患者计划内调整');
                         } catch (e) {
@@ -1442,7 +1438,7 @@ function Workspace() {
                 disabled={disabled}
                 onClick={async () => {
                   try {
-                    const v = editForm.getFieldsValue(true);
+                    const v = editForm.current?.getFieldsValue(true) || {};
                     if (!v.starts_on && editor?.kind === 'plan') throw new Error('请选择起始日');
                     const r = await api<Row>(
                       'followup_api.preview_rules',
@@ -1466,7 +1462,6 @@ function Workspace() {
         <ModalForm<Row>
           name="followupOperation"
           title={operation?.title}
-          form={operationForm}
           open={Boolean(operation)}
           onOpenChange={(open) => {
             if (!open && !commands.busy && !commands.pending) setOperation(undefined);
