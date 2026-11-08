@@ -163,7 +163,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser();parser.add_argument('--site',required=True,choices=['test_rehab_adminv11_20261106','rehab.myyr.top'])
     parser.add_argument('--apply',action='store_true');args=parser.parse_args()
     assert (args.site=='rehab.myyr.top')==args.apply,'Formal demo writes require --apply'
-    frappe.init(args.site);frappe.connect()
+    frappe.init(args.site)
+    assert frappe.conf.db_name==('rehab_20261022' if args.apply else 'test_rehab_adminv11_20261106')
+    if not args.apply:assert frappe.conf.pause_scheduler and frappe.conf.mute_emails
+    frappe.connect()
     try:
         frappe.set_user('Administrator');seed=BankSeed();lock=seed.folder/'seed.lock';assert not lock.is_symlink()
         with lock.open('a') as handle:

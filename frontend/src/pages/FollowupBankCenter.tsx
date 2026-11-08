@@ -32,7 +32,10 @@ function BankWorkspace() {
   const searchForm = useRef<ProFormInstance>(undefined);
   const [editForm] = Form.useForm();
   const [operationForm] = Form.useForm();
-  const [view, setView] = useState(new URLSearchParams(location.search).get('view') === 'questionnaires' ? 'questionnaires' : 'questions');
+  const [view, setView] = useState(() => {
+    const initial = new URLSearchParams(location.search).get('view');
+    return initial && ['questions','questionnaires','events'].includes(initial) ? initial : 'questions';
+  });
   const [options, setOptions] = useState<Row>();
   const [detail, setDetail] = useState<Row>();
   const [editor, setEditor] = useState<Row>();
@@ -66,7 +69,7 @@ function BankWorkspace() {
     const query = new URLSearchParams(location.search), name = query.get('record'), doctype = query.get('doctype') || Q;
     if (!name) return;
     let active = true;setReading(true);readingRef.current = true;
-    call('detail',{doctype,name}).then(data => { if (active) setDetail({doctype,data}); })
+    call('detail',{doctype,name}).then(data => { if (active) setDetail({doctype:data.event ? E : doctype,data}); })
       .catch(e => { if (active) setFatal(e.message); })
       .finally(() => { if (active) { setReading(false);readingRef.current = false; } });
     return () => { active = false;readingRef.current = false; };
@@ -75,7 +78,7 @@ function BankWorkspace() {
   async function load(doctype: string, name: string) {
     if (readingRef.current || unavailable) return;
     readingRef.current = true;setReading(true);
-    try { setDetail({doctype,data:await call('detail',{doctype,name})}); }
+    try { const data = await call('detail',{doctype,name});setDetail({doctype:data.event ? E : doctype,data}); }
     catch (e) { setDetail(undefined);fail(e); }
     finally { readingRef.current = false;setReading(false); }
   }
@@ -119,13 +122,18 @@ function BankWorkspace() {
     {title:'关联病种',dataIndex:'diagnosis',valueType:'select',hideInTable:true,fieldProps:{showSearch:true,filterOption:false,disabled:!options?.diagnosis_available},
       request:async ({keyWords}) => (await call('bank_options',{entity:'diagnosis',search:keyWords || ''})).options},
     {title:'名称',dataIndex:'title',search:false},
-    {title:'状态',dataIndex:'status',valueType:'select',valueEnum:Object.fromEntries(Object.entries(statusNames).map(([k,v]) => [k,{text:v as string}])),render:(_,r) => status(r.status)},
-    ...(view === 'questions' ? [{title:'题型',dataIndex:'kind',valueType:'select' as const,valueEnum:questionKinds}] :
-      [{title:'题目数量',dataIndex:'question_count',search:false}]),
-    {title:'版本',dataIndex:'version',search:false},
-    {title:'维护人',dataIndex:'created_by',search:false,render:(_,r) => person(r.created_by,r)},
+    {title:view === 'events' ? '操作时状态' : '状态',dataIndex:'status',valueType:'select',valueEnum:Object.fromEntries(Object.entries(statusNames).map(([k,v]) => [k,{text:v as string}])),render:(_,r) => status(r.status)},
+    ...(view === 'events' ? [
+      {title:'操作',dataIndex:'action',valueType:'select' as const,valueEnum:eventNames,render:(_: unknown,r: Row) => eventNames[r.action]},
+      {title:'操作人',dataIndex:'actor',search:false,render:(_: unknown,r: Row) => person(r.actor,r)},
+      {title:'操作时间',dataIndex:'event_time',search:false}, {title:'原版本号',dataIndex:'target_name',search:false},
+    ] : [
+      ...(view === 'questions' ? [{title:'题型',dataIndex:'kind',valueType:'select' as const,valueEnum:questionKinds}] : [{title:'题目数量',dataIndex:'question_count',search:false}]),
+      {title:'版本',dataIndex:'version',search:false},
+      {title:'维护人',dataIndex:'created_by',search:false,render:(_: unknown,r: Row) => person(r.created_by,r)},
+    ]),
     {title:'操作',valueType:'option',render:(_,r) => [
-      <Button key="read" type="link" disabled={unavailable} onClick={() => load(view === 'questions' ? Q : N,r.name)}>查看与办理</Button>,
+      <Button key="read" type="link" disabled={unavailable} onClick={() => load(view === 'questions' ? Q : view === 'events' ? E : N,r.name)}>查看与办理</Button>,
     ]},
   ];
   const openOperation = (actionName: string) => {
@@ -144,13 +152,13 @@ function BankWorkspace() {
           {feedback}{tableError && <Alert type="error" showIcon title="查询未完成" description={tableError} />}
           <ProTable<Row> key={view} actionRef={action} formRef={searchForm} rowKey="name" columns={columns} scroll={{x:'max-content'}}
             pagination={tableError ? false : {defaultPageSize:30,showSizeChanger:false}}
-            toolbar={{menu:{type:'tab',activeKey:view,items:[{key:'questions',label:'题目维护'},{key:'questionnaires',label:'问卷组合'}],
+            toolbar={{menu:{type:'tab',activeKey:view,items:[{key:'questions',label:'题目维护'},{key:'questionnaires',label:'问卷组合'},{key:'events',label:'操作历史'}],
               onChange:key => { if (!unavailable) { setView(String(key || 'questions'));setTableError(''); } }}}}
-            toolBarRender={() => options.can_author ? [<Button key="new" type="primary" disabled={unavailable}
+            toolBarRender={() => options.can_author && view !== 'events' ? [<Button key="new" type="primary" disabled={unavailable}
               onClick={() => edit(view === 'questions' ? 'question' : 'questionnaire')}>{view === 'questions' ? '新增题目' : '新增问卷'}</Button>] : []}
             request={async params => {
               try {
-                const values: Row = {};for (const k of ['search','company','department','diagnosis','status','kind']) if (params[k]) values[k]=params[k];
+                const values: Row = {};for (const k of ['search','company','department','diagnosis','status','kind','action']) if (params[k]) values[k]=params[k];
                 const r = await call('bank_queue',{view,values,page:params.current || 1});setTableError('');
                 return {data:r.rows.map((row: Row) => ({...row,people:r.people})),total:r.total,success:true};
               } catch (e) { setTableError(e instanceof Error ? e.message : '查询失败，请重新筛选或刷新');return {data:[],total:0,success:false}; }

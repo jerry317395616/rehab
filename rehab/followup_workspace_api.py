@@ -125,6 +125,8 @@ def options(inpatient_record=None):
 
 @frappe.whitelist()
 def detail(doctype,name):
+    if doctype in B.PARENTS and not frappe.db.exists(doctype,name):
+        return decorate(B.get_event(B.deletion_proof(doctype,name)))
     return decorate(target(doctype,name))
 
 

@@ -363,9 +363,9 @@ def validate_sources(rules, company, previous=None):
 @frappe.whitelist()
 def queue(view='questions', values=None, page=1):
     access();values=F.rule(parsed, values or {})
-    if view not in ('questions','questionnaires') or not isinstance(values,dict) or set(values)-{'company','department','diagnosis','status','kind','search'}:
+    if view not in ('questions','questionnaires','events') or not isinstance(values,dict) or set(values)-{'company','department','diagnosis','status','kind','search','action'}:
         frappe.throw('题库查询条件无效。')
-    dt = QUESTION if view=='questions' else QUESTIONNAIRE
+    dt = QUESTION if view=='questions' else QUESTIONNAIRE if view=='questionnaires' else EVENT
     page=F.rule(number,page,'页码',1,10000);filters={}
     for field in ('company','department'):
         if values.get(field):
@@ -377,19 +377,27 @@ def queue(view='questions', values=None, page=1):
     if values.get('diagnosis') and not F._visible_link('Diagnosis',values['diagnosis']):F.deny()
     if values.get('kind') and (dt!=QUESTION or values['kind'] not in ('Text','Choice','YesNo','MultiChoice','Scale')):frappe.throw('题型无效。')
     if values.get('kind'):filters['kind']=values['kind']
+    if values.get('action'):
+        if dt!=EVENT or values['action'] not in ('Created','Updated','Published','Retired','Deleted'):frappe.throw('操作类型无效。')
+        filters['action']=values['action']
     table=frappe.qb.DocType(dt)
     def query(fields,start=0,length=0):
         q=frappe.get_list(dt,fields=fields,filters=filters,order_by='modified desc,name',start=start,limit_page_length=length,run=False)
-        if values.get('search'):q=q.where(table.title.like(F.literal(values['search'])) | table.name.like(F.literal(values['search'])))
+        if values.get('search'):
+            condition=table.title.like(F.literal(values['search'])) | table.name.like(F.literal(values['search']))
+            if dt==EVENT:condition=condition|table.target_name.like(F.literal(values['search']))
+            q=q.where(condition)
         if values.get('diagnosis'):
             linked=frappe.qb.DocType('Rehab Followup Disease')
             q=q.where(table.name.isin(frappe.qb.from_(linked).select(linked.parent).where((linked.parenttype==dt)&(linked.parentfield=='diagnoses')&(linked.diagnosis==values['diagnosis']))))
         return q.run(as_dict=True)
-    rows=query(['name','title','company','department','status','version','created_by','modified'],(page-1)*30,30)
+    columns=['name','title','company','department','status','created_by','modified']+(
+        ['action','actor','event_time','target_name','target_doctype'] if dt==EVENT else ['version'])
+    rows=query(columns,(page-1)*30,30)
     for row in rows:
         doc=read(dt,row.name);row['diagnoses']=diagnosis_names(doc)
         if dt==QUESTION:row['kind']=json.loads(doc.definition_json)['kind']
-        else:row['question_count']=len(doc.items)
+        elif dt==QUESTIONNAIRE:row['question_count']=len(doc.items)
     total=query([{'COUNT':'name','as':'total'}])[0].total
     return dict(rows=rows,total=int(total),page=page,page_size=30)
 
