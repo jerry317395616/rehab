@@ -44,14 +44,15 @@ def get_options():
     access();return dict(date=nowdate(),now=str(now_datetime()),timezone=get_system_timezone(),default_scope='mine' if 'Rehab Nurse' in frappe.get_roles() and not S.is_manager() else 'visible',can_assign=N.can_assign(),can_configure=S.is_manager())
 
 @frappe.whitelist()
-def get_queue(date=None,end_date=None,scope='mine',view='all',search='',company='',department='',assigned_to='',patient='',therapy_type='',care_setting='',page=1):
-    return _queue(date,end_date,scope,view,search,company,department,assigned_to,patient,therapy_type,care_setting,page)
+def get_queue(date=None,end_date=None,scope='mine',view='all',search='',company='',department='',assigned_to='',patient='',therapy_type='',care_setting='',page=1,treatment_status=''):
+    return _queue(date,end_date,scope,view,search,company,department,assigned_to,patient,therapy_type,care_setting,page,treatment_status=treatment_status)
 
 
-def _queue(date=None,end_date=None,scope='mine',view='all',search='',company='',department='',assigned_to='',patient='',therapy_type='',care_setting='',page=1,all_rows=False):
+def _queue(date=None,end_date=None,scope='mine',view='all',search='',company='',department='',assigned_to='',patient='',therapy_type='',care_setting='',page=1,all_rows=False,treatment_status=''):
     access();day=W.day_value(date or nowdate());last=W.day_value(end_date or day);page=S._rule(S.integer,page,'页码')
     if last<day or (get_datetime(last)-get_datetime(day)).days>30:frappe.throw('请选择不超过31天的护理计划日期范围。')
     if scope not in ('mine','visible') or view not in ('all','verify','mismatch','execution','draft','completed','checked','closed','unknown') or not 1<=page<=10000:frappe.throw('护理待办查询条件无效。')
+    if treatment_status and treatment_status not in (*S.ACTIVE,*S.CLOSED,'Unavailable'):frappe.throw('治疗任务状态无效。')
     filters=W.common(company,department,patient)
     if therapy_type:
         if not W._visible_link('Therapy Type',therapy_type):S._deny('护理项目超出读取范围。')
@@ -73,17 +74,24 @@ def _queue(date=None,end_date=None,scope='mine',view='all',search='',company='',
         q=q.where(t.patient.isin(pq.where(condition))|t.name.like(literal(term))|t.rehab_order.like(literal(term))|t.treatment_task.like(literal(term))|t.therapy_type.like(literal(term)))
     rows=q.run(as_dict=True)
     if len(rows)>2000:frappe.throw('护理任务超过2000项，请限定日期、患者、机构或科室。')
+    parent_fields={'patient','company','therapy_type','rehab_order','starts_at','ends_at','status'}
+    if not W.allowed(S.TASK,parent_fields):S._deny('当前账号不能完整读取关联治疗时段与执行状态。')
+    parents=frappe.get_list(S.TASK,filters={'name':['in',list({r.treatment_task for r in rows}) or ['__none__']]},fields=['name',*sorted(parent_fields)],limit_page_length=2001)
+    parent_index={p.name:p for p in parents}
     records,complete=record_rows([r.name for r in rows]);group={}
     for r in records:group.setdefault(r.nursing_task,[]).append(r)
     people={};executions={}
     for row in rows:
+        parent=parent_index.get(row.treatment_task)
+        if parent and any(row.get(k)!=parent.get(k) for k in ('patient','company','therapy_type','rehab_order')):frappe.throw('护理任务与原治疗来源关联不一致。')
+        row.update(treatment_task_status=parent.status if parent else 'Unavailable',treatment_starts_at=str(parent.starts_at) if parent else None,treatment_ends_at=str(parent.ends_at) if parent else None)
         if row.patient not in people:people[row.patient]=readable_document('Patient',row.patient)
         person=people[row.patient];row['patient_name']=person.patient_name if person else '患者身份不可读取'
         row['view_state']=task_state(row,group.get(row.name,[]),complete[row.name]);row['record']=next((r.name for r in group.get(row.name,[]) if r.status in ('Draft','Submitted')),None) if complete[row.name] else None
         if row.rehab_order not in executions:executions[row.rehab_order]=W.execution(W.read_order(row.rehab_order))
         row['execution']=executions[row.rehab_order]
     counts=Counter(r.view_state for r in rows);counts['all']=len(rows);counts['closed']=counts['cancelled']+counts['not_completed']
-    selected=[r for r in rows if view=='all' or (r.view_state in ('cancelled','not_completed') if view=='closed' else r.view_state==view)]
+    selected=[r for r in rows if (not treatment_status or r.treatment_task_status==treatment_status) and (view=='all' or (r.view_state in ('cancelled','not_completed') if view=='closed' else r.view_state==view))]
     return dict(tasks=selected if all_rows else selected[(page-1)*20:page*20],total=len(rows),matched=len(selected),counts=dict(counts),page=page,has_more=not all_rows and page*20<len(selected),date=day,timezone=get_system_timezone(),basis='按计划护理日期和完整授权查询范围统计；仅核对完成不计实际护理工作量。')
 
 def template_source(parent,record=None):

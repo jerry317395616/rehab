@@ -131,6 +131,9 @@ def _access_condition(user, table):
     if "Rehab Nurse" in roles:
         task_access += (f" or exists (select 1 from `tabRehab Nursing Task` nt "
                         f"where nt.rehab_order={table}.name and nt.assigned_to={escaped})")
+        from rehab.ward_nursing_scope import condition
+        ward=condition(table,user,'Rehab Order')
+        if ward:task_access+=' or '+ward
     return f"({table}.requested_by={escaped} or {table}.clinical_reviewer={escaped} or {table}.assigned_therapist={escaped}{task_access})"
 
 
@@ -175,6 +178,8 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
         from rehab.team_lead_scope import allows_order
         if action in ("read", "select") and allows_order(doc,user):return True
     if "Rehab Nurse" in roles and action in ("read", "select", "print", "report"):
+        from rehab.ward_nursing_scope import allows
+        if allows(doc.company,doc.clinical_department,user,'Rehab Order'):return True
         return bool(frappe.db.exists("Rehab Nursing Task", {"rehab_order": doc.name, "assigned_to": user}))
     return False
 

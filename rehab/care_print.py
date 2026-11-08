@@ -32,6 +32,11 @@ def printable_order(name):
 @frappe.whitelist()
 def resolve_task(code):
     require_access()
+    if isinstance(code,str) and code.startswith('RHB-SHEET:'):
+        from rehab.nursing_sheet import resolve
+        value=resolve(code)
+        if not value['current']:frappe.throw(value['message'])
+        return {'treatment_task':value['treatment_task']}
     if not isinstance(code,str) or not re.fullmatch(r"RHB-TASK:[A-Za-z0-9_-]{1,140}",code):
         frappe.throw("请扫描有效的康复治疗任务条码。")
     from rehab.scheduling_api import _read

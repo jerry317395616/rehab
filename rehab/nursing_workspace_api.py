@@ -10,7 +10,7 @@ from rehab.assessment_rules import integer
 READ={'Rehab Manager','Rehab Physician','Rehab Nurse','Rehab Therapist','Rehab Clinical Reviewer','Rehab Auditor'}
 NURSE={'nursing_check','nursing_observation_save','nursing_observation_submit','nursing_observation_delete','nursing_handover',
        'nursing_record_create','nursing_record_save','nursing_record_submit','nursing_handover_recheck'}
-VIEWS={'all','verify','mismatch','execution','draft','completed','checked','closed','observations','handovers','workload'}
+VIEWS={'all','verify','mismatch','execution','draft','completed','checked','closed','observations','handovers','workload','treatments'}
 
 
 def access():
@@ -32,13 +32,13 @@ def action_access(action):
 @frappe.whitelist(methods=['GET'])
 def options():
     access();return dict(companies=B.choices('Company'),departments=B.choices('Medical Department'),now=str(now_datetime()),timezone=get_system_timezone(),
-        default_scope='visible' if S.manager() or 'Rehab Auditor' in B.roles() else 'mine',can_assign=bool(B.roles()&{'Rehab Manager','Rehab Physician'}),can_cancel_record=S.manager())
+        default_scope='visible' if S.manager() or 'Rehab Auditor' in B.roles() else 'mine',can_assign=bool(B.roles()&{'Rehab Manager','Rehab Physician'}),can_cancel_record=S.manager(),can_view_treatments=bool(B.roles()&{'Rehab Manager','Rehab Nurse','Rehab Auditor'}))
 
 
 def filters(value):
     data=frappe.parse_json(value) or {}
     if not isinstance(data,dict):frappe.throw('护理查询格式无效。')
-    allowed={'company','department','starts_on','ends_on','scope','view','search','status','patient','encounter','patient_episode','assigned_to','therapy_type','care_setting'}
+    allowed={'company','department','starts_on','ends_on','scope','view','search','status','patient','encounter','patient_episode','assigned_to','therapy_type','care_setting','treatment_status'}
     if set(data)-allowed:frappe.throw('护理查询字段无效。')
     if data.get('view','all') not in VIEWS or data.get('scope','mine') not in ('mine','visible'):frappe.throw('护理视图或责任范围无效。')
     start=str(getdate(data.get('starts_on') or nowdate()));end=str(getdate(data.get('ends_on') or start))
@@ -55,7 +55,10 @@ def filters(value):
 def queue(values=None,page=1):
     access();roles=B.roles();args=filters(values);index=S.rule(integer,page,'页码')
     if not 1<=index<=10000:frappe.throw('页码无效。')
-    value=V.queue('05',args,index)
+    if args.get('view')=='treatments':
+        from rehab.ward_nursing_api import queue as ward_queue
+        value=ward_queue(args,index)
+    else:value=V.queue('05',args,index)
     access()
     if B.roles()!=roles:S.deny('护理岗位授权已变化，请重新查询。')
     return value
@@ -79,6 +82,20 @@ def record(task,name=None):
 @frappe.whitelist(methods=['GET'])
 def clock():
     access();return dict(now=str(now_datetime()),timezone=get_system_timezone())
+
+
+@frappe.whitelist(methods=['GET'])
+def therapy(name):
+    access()
+    from rehab.ward_nursing_api import detail as ward_detail
+    return ward_detail(name)
+
+
+@frappe.whitelist(methods=['POST'])
+def sheet_preview(data):
+    action_access('nursing_sheet_print')
+    from rehab.nursing_sheet import preview
+    return preview(frappe.parse_json(data))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -133,7 +150,11 @@ def appointment(name):
 
 @frappe.whitelist(methods=['GET'])
 def resolve(code):
-    access();code=B.text(code,'护理任务或条码',200)
+    access();code=B.text(code,'护理任务或条码',4096)
+    if code.startswith('RHB-SHEET:'):
+        from rehab.nursing_sheet import resolve as resolve_sheet
+        from rehab.ward_nursing_api import detail as ward_detail
+        value=resolve_sheet(code);return dict(value,source_kind='treatment',detail=ward_detail(value['treatment_task']))
     if code.startswith('RHB-NURSE:'):value=N.resolve_print(code)
     else:value=dict(nursing_task=code,current=True,message='已读取当前护理任务，办理时重新核验版本。')
     context=detail(value['nursing_task'])

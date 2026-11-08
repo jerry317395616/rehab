@@ -64,7 +64,10 @@ def read(name,lock=False,kind=None):
     elif doc.patient:context(doc.patient,doc.encounter_key,doc.patient_episode)
     elif not doc.company or not _visible_link('Company',doc.company):deny()
     if doc.source_doctype:
-        if doc.kind=='NursingHandoff' and doc.source_doctype=='Rehab Nursing Task':
+        if doc.kind=='Output' and value.get('mode')=='nursing_sheet_print':
+            from rehab.nursing_sheet import read_output
+            original,_,key=read_output(doc)
+        elif doc.kind=='NursingHandoff' and doc.source_doctype=='Rehab Nursing Task':
             from rehab.treatment_v9_nursing import read_handoff_source
             original,_,key=read_handoff_source(doc)
         elif doc.kind in ('LateEntry','RecordAmendment'):

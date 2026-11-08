@@ -159,7 +159,8 @@ def ensure_roles():
     elif frappe.db.get_value('Role',ROLE,'desk_access'):frappe.throw('康复患者门户角色不得拥有Desk访问权。')
     from rehab.workbench_v15_store import OPS, ASSIGN
     from rehab.staff_project_scope import INTERN
-    for role in (*REHAB_ROLES, DISPLAY_ROLE, OPS, ASSIGN, INTERN, "Rehab Workbench Summary"):
+    from rehab.ward_nursing_scope import ROLE as WARD_NURSE
+    for role in (*REHAB_ROLES, DISPLAY_ROLE, OPS, ASSIGN, INTERN, WARD_NURSE, "Rehab Workbench Summary"):
         if not frappe.db.exists("Role", role):
             frappe.get_doc(
                 {"doctype": "Role", "role_name": role, "desk_access": 1}

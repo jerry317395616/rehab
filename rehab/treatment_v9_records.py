@@ -351,13 +351,17 @@ def prepare_output(doc,body,format='pdf'):
                 message='已生成本次范围的受控文件；实际下载时将再次核验原始来源授权。'),S.refs_for(doc),{}
 
 @frappe.whitelist(methods=['GET'])
-def download(name):
+def download(name,display='attachment'):
     S.access();doc=S.read(name,kind='Output');value=json.loads(doc.content_json)
     if value.get('mode')=='export':export_rights(value['rows'])
     elif value.get('mode')=='nursing_print':
         from rehab.treatment_v9_nursing import print_rights
         print_rights(doc)
+    elif value.get('mode')=='nursing_sheet_print':
+        from rehab.nursing_sheet import read_output
+        read_output(doc,printing=True)
     else:S.deny('输出的授权类别无效。')
+    if display not in ('attachment','inline') or display=='inline' and (value.get('mode')!='nursing_sheet_print' or value['format']!='html'):frappe.throw('输出展示方式无效。')
     file=frappe.get_doc('File',value['file'])
     if not file.is_private or file.attached_to_doctype!=S.RECORD or file.attached_to_name!=doc.name or file.file_url!=value['file_url']:S.deny()
     from pathlib import Path
@@ -369,4 +373,4 @@ def download(name):
     content=physical.read_bytes()
     if digest(base64.b64encode(content).decode())!=value['file_digest']:frappe.throw('输出文件摘要校验失败。')
     S.log(doc,'Output Downloaded','重新核验本人及原始患者、就诊和来源权限后下载。');frappe.db.commit()
-    frappe.local.response.update(filename='rehab-treatment-'+doc.name+'.'+value['format'],filecontent=content,type='download',display_content_as='attachment')
+    frappe.local.response.update(filename='rehab-treatment-'+doc.name+'.'+value['format'],filecontent=content,type='download',display_content_as=display)

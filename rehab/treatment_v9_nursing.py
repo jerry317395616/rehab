@@ -18,7 +18,7 @@ from rehab.treatment_v9_nursing_rules import observation, handover_step, unique_
 ACTIONS = {'nursing_check', 'nursing_observation_save', 'nursing_observation_submit', 'nursing_handover',
            'nursing_handover_accept', 'nursing_handover_review', 'nursing_handover_recheck', 'nursing_print',
            'nursing_observation_delete','nursing_assign','nursing_replace','nursing_close',
-           'nursing_record_create','nursing_record_save','nursing_record_submit','nursing_record_cancel'}
+           'nursing_record_create','nursing_record_save','nursing_record_submit','nursing_record_cancel','nursing_sheet_print'}
 
 
 def _person(user):
@@ -153,7 +153,7 @@ def queue(filters, page):
         return _list_private(['NursingObservation' if view == 'observations' else 'NursingHandoff'], filters, page)
     if view == 'workload':
         return workload(filters)
-    args = {k: v for k, v in filters.items() if k in ('date','scope','search','company','department','patient','therapy_type','assigned_to','care_setting')}
+    args = {k: v for k, v in filters.items() if k in ('date','scope','search','company','department','patient','therapy_type','assigned_to','care_setting','treatment_status')}
     if not args.get('scope') and S.manager():args['scope']='visible'
     args['date'] = filters.get('starts_on') or args.get('date') or nowdate()
     args['end_date'] = filters.get('ends_on') or args['date']
@@ -303,6 +303,9 @@ def preview(action,data):
 
 
 def command(action,data,request):
+    if action=='nursing_sheet_print':
+        from rehab.nursing_sheet import command as sheet_command
+        return sheet_command(data)
     if action in ('nursing_assign','nursing_replace'):
         if not N.can_assign():S.deny('仅当前康复医师或管理者可维护护理派工。')
         parent,_=T._locked_task(data.get('treatment_task'),data.get('parent_modified'))

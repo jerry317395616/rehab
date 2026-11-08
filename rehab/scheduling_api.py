@@ -56,6 +56,9 @@ def task_query(user=None):
         actor = frappe.db.escape(user)
         delegated = (f" or exists (select 1 from `tabRehab Nursing Task` nt where nt.treatment_task=`tab{TASK}`.name and nt.assigned_to={actor})"
                      if "Rehab Nurse" in frappe.get_roles(user) else "")
+        from rehab.ward_nursing_scope import condition as ward_condition
+        ward=ward_condition(f'`tab{TASK}`',user)
+        if ward:delegated+=' or '+ward
         from rehab.transfer_rules import reading
         scope=reading(user)
         pending=' or `tab'+TASK+'`.name in ('+','.join(frappe.db.escape(n) for n in scope['tasks'])+')' if scope and scope['tasks'] else ''
@@ -81,6 +84,8 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return True
     if "Rehab Nurse" in frappe.get_roles(user) and frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}):
         return True
+    from rehab.ward_nursing_scope import allows as ward_allows
+    if ward_allows(doc.company,doc.department,user):return True
     from rehab.team_lead_scope import allows_task
     return action in ("read", "select") and "Rehab Therapist" in frappe.get_roles(user) and allows_task(doc,user)
 
