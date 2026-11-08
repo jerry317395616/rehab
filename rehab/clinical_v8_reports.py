@@ -176,7 +176,7 @@ def prepare_output(doc,body,format):
 def order_output(order,key,data,request):
     if not order.has_permission('print') or not frappe.has_permission('Patient','print',doc=order.patient):S.deny('缺少本次医嘱或患者的打印权限。')
     from rehab.integrations import signature_provider_error
-    valid=order.status=='Authorized' and order.signature_verified and not signature_provider_error()
+    valid=order.status=='Authorized' and order.signature_verified and not signature_provider_error(order)
     if not valid and not data.get('historical'):frappe.throw('当前版本尚不能输出有效治疗单；历史调阅须明确选择历史标记。')
     if type(data.get('copies')) is not int or not 1<=data['copies']<=5:frappe.throw('打印份数须为1至5。')
     S.rule(S.text,data.get('printer',''),'目标打印机')

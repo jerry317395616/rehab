@@ -72,19 +72,21 @@ def document(case):
         captures = capture_rows(case, snapshot, rows)
     except (ValueError, TypeError) as error:
         frappe.throw(str(error))
+    from rehab.integrations import document_verification
+    verification=document_verification(case,snapshot,fresh)
     parties = []
     for role, person in snapshot['participants'].items():
         capture = next((r for r in captures if r['party'] == role), None)
         parties.append(dict(party=role, role=PARTIES[role], name=person['name'],
-            status=('已拒绝' if capture['decision'] == 'Decline' else '已采集，未验签') if capture else '待本人采集',
+            status=('已拒绝' if capture['decision'] == 'Decline' else verification['label'] if verification.get('verified') else '已采集，未验签') if capture else '待本人采集',
             method=({'Typed': '本人姓名确认', 'Handwritten': '本人手写采集'}.get(capture['method'], '待采集')) if capture else '待本人选择',
             captured_at=capture['captured_at'] if capture else None,
-            own=bool(person['user'] == frappe.session.user), verified=False))
+            own=bool(person['user'] == frappe.session.user), verified=bool(verification.get('verified'))))
     return dict(name=case.name, title=snapshot['title'], version=snapshot['version'], patient_name=snapshot['patient_name'],
         snapshot_digest=case.snapshot_digest, source_digest=case.source_digest,
         status=case.status, fresh=fresh, body=snapshot['body'], source=snapshot['source'],
         issued_at=case.issued_at, parties=parties, current_party=party,
-        can_open=True, verified=False, provider_status='NotConfigured')
+        can_open=True, verified=bool(verification.get('verified')),verification=verification,provider_status=verification['provider_status'])
 
 
 @frappe.whitelist(methods=['POST'])
@@ -113,11 +115,13 @@ def get_state(name):
         '原文书需要独立权限或来源核对。' if chosen and not current else
         '文书来源或本人授权已变化，请核对原版本。' if current and not current['fresh'] else
         'CA服务尚未接入；本人采集保持未验证，不能作为已签文书或收费依据。')
+    can_result=bool(len(active)==1 and not legacy and current and current.get('fresh') and current.get('verified'))
+    if can_result:reason=current['verification']['label']
     return dict(source=snapshot, actor_name=staff_name(run.actor), document=current, binding_status=binding_status,
-        can_create=can_create, can_result=False, reason=reason,
+        can_create=can_create, can_result=can_result, reason=reason,
         native_records=records, local_bills=bills,
         archive=dict(status='Unverified', label='尚无可核对的归档回执', receipt=None),
         fee=dict(status='Unverified', label='已找到可调阅本地收费单' if bills else '费用结果待独立核对',
             his_receipt=None),
-        provider_status='NotConfigured',
+        provider_status=current.get('provider_status','NotConfigured') if current else 'NotConfigured',
         note='实际结束、本人采集、验签、归档及收费回执分别核对；打开页面不新增执行或费用。')

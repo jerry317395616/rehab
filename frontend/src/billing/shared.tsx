@@ -93,6 +93,7 @@ const labels: Record<string, string> = {
   'Not Connected': '未接通',
   Unverified: '待核实',
   Verified: '核验通过',
+  'Demo Verified': '【演示】软件验证',
   Risk: '存在风险',
   Created: '已创建',
   Updated: '已更新',

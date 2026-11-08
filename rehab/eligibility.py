@@ -31,7 +31,7 @@ def date_error(order):
 
 def order_readiness(order):
     """Read-only evaluation; printing does not create authorization or signatures."""
-    error = authorization_error(order) or execution_schema_error(order) or execution_time_error(order) or date_error(order) or admission_error(order) or signature_provider_error()
+    error = authorization_error(order) or execution_schema_error(order) or execution_time_error(order) or date_error(order) or admission_error(order) or signature_provider_error(order)
     return {"effective":not bool(error),"reason":error or "医嘱当前通过授权校验；执行时仍须重新核验。"}
 
 
@@ -43,7 +43,7 @@ def assert_authorized_order(order_name, patient=None, therapy_type=None, company
     error = authorization_error(order)
     if error:
         frappe.throw(error)
-    require_signature_provider()
+    require_signature_provider(order)
     if not historical_refund:
         error=execution_schema_error(order)
         if error:frappe.throw(error)

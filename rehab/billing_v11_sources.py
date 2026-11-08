@@ -110,27 +110,29 @@ def _execution(name,lock=False):
     result['patient_name']=P.native('Patient',task.patient,{'patient_name'}).patient_name
     result['actor_name']=frappe.db.get_value('User',source_actor,'full_name') if (source_actor:=result.get('actor')) else ''
     from rehab.integrations import signature_provider_error
-    provider_error=signature_provider_error()
+    from rehab.state import CONTENT_FIELDS,PROTECTED_FIELDS
+    signature_fields=set(CONTENT_FIELDS)|set(PROTECTED_FIELDS)
+    full_order=projection('Rehab Order',order.name,signature_fields) if fields_allowed('Rehab Order',signature_fields) else None
+    provider_error=signature_provider_error(full_order) if full_order else '当前岗位缺少原医嘱签署内容及证据字段权限。'
     result['signature_status']='Not Configured' if provider_error else 'Unverified'
     result['signature_message']=provider_error or '尚未核对完整签章证据。'
     result['order_signature_status']='Not Configured' if provider_error else 'Unverified'
     result['order_signature_message']=result['signature_message']
     if not provider_error:
-        from rehab.state import authorization_error,CONTENT_FIELDS,PROTECTED_FIELDS
-        if fields_allowed('Rehab Order',set(CONTENT_FIELDS)|set(PROTECTED_FIELDS)):
-            error=authorization_error(order);result['order_signature_status']='Unverified' if error else 'Verified';result['order_signature_message']=error or '原医嘱签署内容及证据已核验。'
+        from rehab.state import authorization_error
+        if full_order:
+            from rehab.demo_adapter_scope import PROVIDER
+            error=authorization_error(full_order);result['order_signature_status']='Unverified' if error else 'Demo Verified' if full_order.signature_provider==PROVIDER else 'Verified';result['order_signature_message']=error or ('【演示】原医嘱已通过本地软件验证，不是医院 CA 签章。' if full_order.signature_provider==PROVIDER else '原医嘱签署内容及证据已核验。')
             result['signature_message']='尚须核对执行文书与患者、治疗师签署；医嘱签章不代表全部收费签署完成。'
     result['source_digest']=digest(result)
     return result
 
 def billable(source):
-    from rehab.integrations import require_signature_provider
-    require_signature_provider()
+    from rehab.guards import _authorized_order
+    _authorized_order(source['order'],patient=source['patient'],therapy_type=source['therapy_type'],company=source['company'])
     if source['execution_status']!='Ended' or source['task_status']!='Completed' or not source['session']:frappe.throw('须核对完整实际执行与已提交原生治疗；中断执行须另行专业核对，不能自动收费。')
     session=projection('Therapy Session',source['session'],{'docstatus','patient','company','rehab_order','rehab_treatment_task'})
     if session.docstatus!=1 or (session.patient,session.company,session.rehab_order,session.rehab_treatment_task)!=(source['patient'],source['company'],source['order'],source['task']):frappe.throw('原生治疗提交状态或关联已变化。')
-    from rehab.guards import _authorized_order
-    _authorized_order(source['order'],patient=source['patient'],therapy_type=source['therapy_type'],company=source['company'])
     from rehab.execution_document_gate import invoice_gate
     invoice=frappe.get_doc(dict(doctype='Sales Invoice',docstatus=1,patient=source['patient'],company=source['company'],items=[dict(rehab_order=source['order'],reference_dt='Therapy Session',reference_dn=source['session'])]))
     invoice_gate(invoice)

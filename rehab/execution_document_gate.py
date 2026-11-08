@@ -35,7 +35,5 @@ def invoice_gate(doc, method=None):
         run = require_run(task, ended=True)
         if not run:
             frappe.throw('本收费来源未绑定已结束的实际执行，请核对原治疗记录。')
-        # Consent capture currently has no CA verification adapter and its
-        # models prohibit setting verified flags. Never accept a submitted
-        # native session, Completed task or forged flag in place of proof.
-        frappe.throw('实际执行已保留；治疗文书必需签署及患者确认尚无有效验证依据，CA接入前不能提交本次收费。')
+        from rehab.integrations import assert_execution_document
+        assert_execution_document(task,run)

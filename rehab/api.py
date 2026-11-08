@@ -49,7 +49,7 @@ def request_signature(name):
     doc = workflow.locked_order(name)
     if not is_manager() and frappe.session.user not in (doc.requested_by, doc.clinical_reviewer):
         frappe.throw("您没有该医嘱的签章申请权限。", frappe.PermissionError)
-    if doc.status != "Awaiting Signature":
+    if doc.status not in ("Awaiting Signature","Authorized"):
         frappe.throw("医嘱须先完成临床确认。")
     return request_ca_signature(doc)
 

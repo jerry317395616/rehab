@@ -139,8 +139,14 @@ class ExecutionInvoiceProofGateTests(unittest.TestCase):
         task = Row(name='TASK', status='Completed', patient='P', company='C', rehab_order='O', therapy_type='PT')
         fake = types.SimpleNamespace(_read=lambda *a: (task, None, Row(name='RUN', status='Ended')),
             require_run=lambda *a, **kw: Row(name='RUN', status='Ended'))
-        with patch.dict(sys.modules, {'rehab.execution_api': fake}):
+        calls=[]
+        def separate_proof(task,run):
+            calls.append((task.name,run.name))
+            raise ValueError('CA接入前不能提交本次收费')
+        verifier=types.SimpleNamespace(assert_execution_document=separate_proof)
+        with patch.dict(sys.modules, {'rehab.execution_api': fake,'rehab.integrations':verifier}):
             with self.assertRaisesRegex(ValueError, 'CA接入前不能提交本次收费'):
                 self.module.invoice_gate(self.invoice)
         self.assertEqual(self.invoice['docstatus'], 1)
+        self.assertEqual(calls,[('TASK','RUN')])
 
