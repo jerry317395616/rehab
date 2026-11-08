@@ -65,8 +65,8 @@ def run():
     with acting('Administrator'):
         delivery=D.save(frappe.get_doc(dict(doctype=D.DELIVERY,binding=binding['name'],alert=alert.name,company=COMPANY,recipient=users['doctor'],channel='WeCom',
             delivery_key=digest([binding['name'],alert.name]),status='Waiting Configuration',created_at=now_datetime(),changed_at=now_datetime(),attempts=0)),'queue')
-        delivery.update(status='Sending',attempts=1,attempt_id=uuid4().hex,verification_profile='isolated-rollback-only');D.save(delivery,'claim')
-        delivery.update(status='Unknown',outcome_code='ISOLATED_ROLLBACK_CASE');D.save(delivery,'finish')
+        delivery.update(dict(status='Sending',attempts=1,attempt_id=uuid4().hex,verification_profile='isolated-rollback-only'));D.save(delivery,'claim')
+        delivery.update(dict(status='Unknown',outcome_code='ISOLATED_ROLLBACK_CASE'));D.save(delivery,'finish')
         actor=frappe.get_doc('User',users['manager']);actor.add_roles(S.OPS)
     with acting(users['manager']):
         current=W.detail(delivery.name,'channel');check('unknown provider result is never retryable',current['status']=='Unknown' and not current['can_retry'])
@@ -79,8 +79,8 @@ def run():
         copy=A.save(copy,'detect')
         failed=D.save(frappe.get_doc(dict(doctype=D.DELIVERY,binding=binding['name'],alert=copy.name,company=COMPANY,recipient=users['doctor'],channel='WeCom',delivery_key=digest([binding['name'],copy.name]),
             status='Waiting Configuration',created_at=now_datetime(),changed_at=now_datetime(),attempts=0)),'queue')
-        failed.update(status='Sending',attempts=1,attempt_id=uuid4().hex,verification_profile='isolated-rollback-only');D.save(failed,'claim')
-        failed.update(status='Failed',outcome_code='ISOLATED_ROLLBACK_CASE');D.save(failed,'finish')
+        failed.update(dict(status='Sending',attempts=1,attempt_id=uuid4().hex,verification_profile='isolated-rollback-only'));D.save(failed,'claim')
+        failed.update(dict(status='Failed',outcome_code='ISOLATED_ROLLBACK_CASE'));D.save(failed,'finish')
     with acting(users['manager']):
         current=W.detail(failed.name,'channel');check('explicit failed scratch receipt allows an authorized in-app fallback',current['can_retry'])
         reject('outdated channel version cannot be retried',lambda:W.command('retry',str(uuid4()),dict(name=failed.name,version='old',reason='【演示】回滚验证',confirmed=True)))
