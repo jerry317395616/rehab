@@ -16,6 +16,7 @@ def run():
         else:raise AssertionError(label)
         checks.append(label)
     with acting(users['doctor']):
+        reject('personal workbench cannot query another institution',lambda:W.queue(**dict(scope,company='【演示】V11系统管理演练机构')))
         first=W.queue(**scope);second=W.queue(page=2,**scope)
         check('actual native responsibility rows have at least fifty cases and distinct paging',first['total']>=120 and not {r['name'] for r in first['rows']}&{r['name'] for r in second['rows']})
         chosen=W.queue(values=dict(status='In Progress'),**scope)
@@ -36,7 +37,12 @@ def run():
         reject('mandatory responsibility panels cannot be hidden',lambda:W.command('layout',str(uuid4()),dict(body,version=result['result']['layout_version'],settings=dict(settings,hidden=['tasks']))))
         message=seed.name('message-0');read=W.command('read',str(uuid4()),dict(ids=[message],confirmed=True))
         check('acknowledging a notification persists a real reading time',bool(read['result']['message']['read_at']))
-    extra=seed.name('task-extra-0')
+    with acting(users['manager']):
+        bound=seed.state['sources']['0'];entry=bound['encounter']
+        binding=dict(inpatient_record=entry[3:]) if entry.startswith('ip:') else dict(patient_encounter=entry[3:])
+        extra=A.assign_assessments(bound['patient'],COMPANY,'Inpatient' if entry.startswith('ip:') else 'Outpatient',DEPARTMENT,
+            'Initial',seed.day,[dict(template=seed.name('template-completed-0'),assignee=users['doctor'],role='Rehab Physician')],
+            remarks=NOTE,request_id=str(uuid4()),**binding)['tasks'][0]['name']
     with acting(users['doctor']):
         task=V.task('assessment',extra);key=str(uuid4());body=dict(name=extra,version=task['version'],receiver=users['receiver'],reason=NOTE,notify=False,confirmed=True)
         handoff=W.command('transfer',key,body);same=W.command('transfer',key,body)
@@ -54,6 +60,9 @@ def run():
         check('clinical reviewer receives actual assigned pending-review orders',value['total']==60 and all(r['kind']=='review' and r['status']=='Pending Review' for r in value['rows']))
         row=value['rows'][0];verified=V.verify('review',row['name'],row['version'])
         check('review handoff points to the actual order review interface',verified['route']=='/03/04' and not verified['due'])
+        from rehab import workflow
+        outcome=workflow.review_order(row['name'],'accept',NOTE)
+        check('actual clinical acceptance retains the unconnected signature gate',outcome['status']=='Awaiting Signature' and not frappe.db.get_value('Rehab Order',row['name'],'signature_verified'))
     with acting(users['manager']):
         doc=A._read_task(seed.name('task-transfer-1'));frappe.get_roles(users['receiver'])
         point='role_withdrawal';frappe.db.savepoint(point)
