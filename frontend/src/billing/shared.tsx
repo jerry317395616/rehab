@@ -141,6 +141,16 @@ const labels: Record<string, string> = {
   Refund: '退费申请',
   Reconciliation: '对账批次',
   Difference: '对账差异',
+  DifferenceReview: '差异独立复核',
+  ReconciliationReport: '对账复核报告',
+  FeeCorrection: '费用修正复核',
+  FeeRequest: '计费发送请求',
+  RefundRequest: '冲正发送请求',
+  FeeReceipt: '业务回执',
+  BillingBatch: '计费批次',
+  Output: '授权导出',
+  'Manual Investigation': '人工核查',
+  'Refund Draft Cancelled': '未提交退费草稿已作废',
 };
 export const t = (v: any): string =>
   v === null || v === undefined || v === ''

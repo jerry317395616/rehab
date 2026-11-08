@@ -378,7 +378,13 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
                 ...value,
                 receipt: value.result?.provider_receipt,
                 balance: detail.refund_balance?.remaining,
-                statement_version: value.statement?.version,
+                statement_version: (value.statement || value.original?.statement)?.version,
+                starts_on: value.starts_on || value.original?.starts_on,
+                ends_on: value.ends_on || value.original?.ends_on,
+                local_count: value.local_count ?? value.original?.local_count,
+                external_count: value.external_count ?? value.original?.external_count,
+                difference_count: value.difference_count ?? value.original?.difference_count,
+                reviewer_name: row.reviewer_name || (row.kind==='ReconciliationReport' ? row.author_name : undefined),
               }}
               columns={[
                 { title: '业务号', dataIndex: 'name', copyable: true },
@@ -386,21 +392,24 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
                 { title: '原就诊', dataIndex: 'encounter_key' },
                 { title: '业务类型', dataIndex: 'kind', renderText: t },
                 { title: '状态', dataIndex: 'status', render: () => <State value={row.status} /> },
-                { title: '原费用', dataIndex: 'fee' },
-                { title: '原执行', dataIndex: 'execution' },
-                { title: '原请求', dataIndex: 'request_name' },
-                { title: '原入账回执', dataIndex: 'original_receipt' },
-                { title: '本次回执', dataIndex: 'receipt' },
-                { title: '数量', dataIndex: 'quantity' },
-                { title: '金额（元）', dataIndex: 'amount', renderText: money },
-                { title: '可退数量', dataIndex: 'balance' },
-                { title: '账单版本', dataIndex: 'statement_version' },
+                ...(row.kind==='Refund' ? [
+                  { title: '原费用', dataIndex: 'fee' }, { title: '原执行', dataIndex: 'execution' }, { title: '原请求', dataIndex: 'request_name' },
+                  { title: '原入账回执', dataIndex: 'original_receipt' }, { title: '本次回执', dataIndex: 'receipt' },
+                  { title: '数量', dataIndex: 'quantity' }, { title: '金额（元）', dataIndex: 'amount', renderText: money }, { title: '可退数量', dataIndex: 'balance' },
+                ] : ['Reconciliation','ReconciliationReport'].includes(row.kind) ? [
+                  { title: '起始过账日', dataIndex: 'starts_on' }, { title: '结束过账日', dataIndex: 'ends_on' },
+                  { title: '本地笔数', dataIndex: 'local_count' }, { title: '对方笔数', dataIndex: 'external_count' },
+                  { title: '原始差异笔数', dataIndex: 'difference_count' }, { title: '账单版本', dataIndex: 'statement_version' },
+                  ...(row.kind==='ReconciliationReport' ? [{title:'独立复核时间',dataIndex:'reviewed_at'}] : []),
+                ] : [
+                  { title: row.kind==='DifferenceReview' ? '原差异' : '原业务', dataIndex: 'source_name' },
+                  { title: '原费用', dataIndex: 'fee' }, { title: '核查结论', dataIndex: 'conclusion', renderText: t },
+                ]),
                 { title: '申请人', dataIndex: 'author_name' },
                 { title: '复核人', dataIndex: 'reviewer_name' },
-                { title: '责任人', dataIndex: 'responsible_name' },
-                { title: '核查结论', dataIndex: 'conclusion', renderText: t },
+                ...(row.kind==='Difference' ? [{ title: '责任人', dataIndex: 'responsible_name' }] : []),
                 { title: '原因与依据', dataIndex: 'reason' },
-                { title: '原审批意见', dataIndex: 'review_note' },
+                ...(value.review_note ? [{ title: '原审批意见', dataIndex: 'review_note' }] : []),
               ]}
             />
             <Tabs
