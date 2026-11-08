@@ -55,11 +55,15 @@ def read(doctype, name, lock=False):
     if doctype not in (*PARENTS, EVENT):F.deny()
     doc = frappe.get_doc(doctype, F.rule(text, name, '题库版本', 140), for_update=lock)
     doc.check_permission('read')
-    required = {'company', 'department', 'created_by', 'diagnoses', 'status'} | (
+    required = {'company', 'department', 'created_by', 'status'} | (
         {'before_json', 'after_json', 'target_doctype', 'target_name', 'actor', 'reason', 'event_time'}
-        if doctype == EVENT else set(FIELDS)-{'name', 'modified'} | ({'definition_json'} if doctype == QUESTION else {'items'}))
+        if doctype == EVENT else set(FIELDS)-{'name', 'modified'} | ({'definition_json'} if doctype == QUESTION else set()))
     if not required.issubset(set(get_permitted_fields(doctype, user=frappe.session.user, permission_type='read'))):
         F.deny('当前岗位无权读取题库版本所需字段。')
+    table_fields = ('diagnoses','items') if doctype == QUESTIONNAIRE else ('diagnoses',)
+    levels = set(doc.meta.get_permlevel_access(permission_type='read',user=frappe.session.user))
+    if frappe.session.user != 'Administrator' and any((doc.meta.get_field(field).permlevel or 0) not in levels for field in table_fields):
+        F.deny('当前岗位无权读取题库子表字段。')
     if 'diagnosis' not in set(get_permitted_fields('Rehab Followup Disease',parenttype=doctype,user=frappe.session.user,permission_type='read')):
         F.deny('当前岗位无权读取题库关联病种字段。')
     if doctype == QUESTIONNAIRE and not {'question','question_digest','required','snapshot_json'}.issubset(
@@ -183,6 +187,15 @@ def get_event(name):
     doc = read(EVENT, name)
     return dict(event={k:doc.get(k) for k in ('name','title','company','department','target_doctype','target_name','action','actor','reason','event_time','modified')},
                 before=json.loads(doc.before_json), after=json.loads(doc.after_json))
+
+
+def deletion_proof(doctype,name):
+    access()
+    if doctype not in PARENTS:F.deny()
+    rows=frappe.get_list(EVENT,filters=dict(target_doctype=doctype,target_name=name,action='Deleted'),
+        fields=['name'],order_by='event_time desc,name',limit_page_length=1)
+    if not rows:F.deny('原题库草稿已删除，当前账号无权读取其删除凭据。')
+    return rows[0].name
 
 
 def create_version(doctype, company, department, copy_from=None):

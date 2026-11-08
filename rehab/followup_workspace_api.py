@@ -74,9 +74,14 @@ def request_key(request_id):
 
 def result(doc):
     # Always recheck current native and assignment scope before returning data.
-    current=target(doc.target_doctype,doc.target_name)
+    doctype,name=doc.target_doctype,doc.target_name
+    original=None
+    if doctype in B.PARENTS and not frappe.db.exists(doctype,name):
+        original=dict(doctype=doctype,name=name)
+        name=B.deletion_proof(doctype,name);doctype=B.EVENT
+    current=target(doctype,name)
     return decorate(dict(request_id=doc.request_id,action=doc.action,applied_version=doc.applied_version,
-                         accepted=True,target_doctype=doc.target_doctype,target_name=doc.target_name,result=current))
+                         accepted=True,target_doctype=doctype,target_name=name,original_target=original,result=current))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -158,12 +163,20 @@ def queue(view='plans',values=None,page=1):
             try:scope=F._query_for(dt,frappe.session.user)
             except frappe.PermissionError:continue
             company_scope=(' and target_name in (select name from `tab'+dt+'` where company='+frappe.db.escape(company)+')') if company else ''
-            clauses.append('(target_doctype='+frappe.db.escape(dt)+' and target_name in ('+scope+')'+company_scope+')')
+            visible='(target_name in ('+scope+')'+company_scope+')'
+            if dt in B.PARENTS:
+                event_scope=F._query_for(B.EVENT,frappe.session.user)
+                event_company=(' and company='+frappe.db.escape(company)) if company else ''
+                visible+=' or target_name in (select target_name from `tab'+B.EVENT+'` where action=\'Deleted\' and target_doctype='+frappe.db.escape(dt)+' and name in ('+event_scope+')'+event_company+')'
+            clauses.append('(target_doctype='+frappe.db.escape(dt)+' and ('+visible+'))')
         if not clauses:return dict(rows=[],total=0,page=page,page_size=F.PAGE_SIZE,people={})
         where='actor=%s and ('+' or '.join(clauses)+')';params=[frappe.session.user]
         if values.get('search'):where+=' and request_id like %s';params.append(F.literal(values['search']))
         rows=frappe.db.sql(f'select request_id,action,target_doctype,target_name,applied_version,creation from `tab{COMMAND}` where '+where+' order by creation desc,name limit %s offset %s',[*params,F.PAGE_SIZE,(page-1)*F.PAGE_SIZE],as_dict=True)
-        for row in rows:row['company']=frappe.db.get_value(row.target_doctype,row.target_name,'company')
+        for row in rows:
+            row['company']=frappe.db.get_value(row.target_doctype,row.target_name,'company')
+            if not row['company'] and row.target_doctype in B.PARENTS:
+                row['company']=B.read(B.EVENT,B.deletion_proof(row.target_doctype,row.target_name)).company
         total=frappe.db.sql(f'select count(*) from `tab{COMMAND}` where '+where,params)[0][0]
         return dict(rows=rows,total=total,page=page,page_size=F.PAGE_SIZE,people={})
     if view=='admissions':
