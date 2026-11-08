@@ -109,7 +109,7 @@ const progress = setInterval(() => fs.writeFileSync(reportFile.replace('.json','
       await drawer().getByRole('button',{name:'编辑草稿',exact:true}).waitFor();
       report.checks.push('Trial detail returns to its editable rule with real navigation');
       await open('officer');
-      await page.getByRole('textbox',{name:'检索',exact:true}).fill('【演示】单次就诊限定规则');
+      report.stage='query-page3';await page.getByPlaceholder('名称或业务编号',{exact:true}).fill('【演示】单次就诊限定规则');
       const pending=wait('queue');await page.getByRole('button',{name:/查\s*询/}).first().click();
       let queue=await result(pending);assert.ok(queue.total>=60);const ids=new Set(queue.rows.map(row=>row.name));
       const third=wait('queue');await page.locator('.ant-pagination-item[title="3"]').click();queue=await result(third);

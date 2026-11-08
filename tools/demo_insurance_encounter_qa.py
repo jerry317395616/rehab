@@ -39,6 +39,16 @@ def run():
     check('source and fact digests remain stable across repeated collection',proof==again)
     row=dict(check=original,input_digest=frappe.db.get_value('Rehab Insurance Check',original,'payload_digest'),**proof)
     I.trial_sources_current(candidate,dict(rows=[row]));check('unchanged native sources validate the sealed trial')
+    with insurance_sources(company),current_sources():
+        raw=collect('task',name('task-0-0'))
+        ordinary=assemble_facts(definition['policy'],raw)
+        check('calendar-only native checks keep their legacy fact shape',all('encounter' not in e for e in ordinary['facts']['current']+ordinary['facts']['history']))
+        orders=[frappe.get_doc('Rehab Order',name(f'order-0-{offset}')) for offset in range(2)]
+        peer=assemble_facts(definition['policy'],raw,clinical=True,orders=orders,force=True)
+        check('calendar peers can contribute native identity to an encounter batch',all(e['encounter']['name']==name('admission-0') for e in peer['facts']['current']+peer['facts']['history']))
+        private=assemble_facts(candidate,raw,clinical=True,orders=orders)
+        public=assemble_facts(candidate,raw)
+        check('private clinical and public financial compilers preserve identical visit facts',private['facts']==public['facts'])
     def built():
         with insurance_sources(company),current_sources():return assemble_facts(candidate,collect('task',name('task-0-0')))
     frappe.db.savepoint('qa_native_identity')
