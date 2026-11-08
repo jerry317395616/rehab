@@ -1080,6 +1080,7 @@ function Workspace() {
                       label,
                       children: (
                         <ProTable<Row>
+                          key={doc.name+doc.modified+kind}
                           rowKey="name"
                           search={false}
                           options={false}
