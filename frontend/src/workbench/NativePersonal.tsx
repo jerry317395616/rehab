@@ -121,7 +121,7 @@ export function NativePersonal() {
   ];
   if(view!=='patients')columns.splice(2,0,{title:'原任务号',search:false,render:(_,row)=>row.task||row.name});
   columns.unshift({title:'任务 / 患者检索',dataIndex:'search',hideInTable:true,fieldProps:{placeholder:'姓名、患者号或任务编号'}});
-  columns.push({title:'操作',valueType:'option',render:(_,r)=>[
+  columns.push({title:'操作',valueType:'option',fixed:'right',width:130,render:(_,r)=>[
     view==='patients'?<Button key="patient" type="link" disabled={disabled} onClick={()=>go(r,'/02/02')}>康复档案</Button>:view==='handoffs'?<Button key="handoff" type="link" disabled={disabled} onClick={()=>go(r,'/04/04')}>治疗交接</Button>:
       <Button key="detail" type="link" disabled={disabled} onClick={()=>load(view==='transfers'?'transfer':view==='reminders'?'message':'task',view==='transfers'||view==='reminders'?{...r,task:r.name}:r)}>查看与办理</Button>,
   ]});
