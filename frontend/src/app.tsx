@@ -25,20 +25,7 @@ export async function getInitialState(): Promise<Bootstrap | undefined> {
 
 export function rootContainer(container: React.ReactNode) {
   return (
-    <ConfigProvider
-      locale={zhCN}
-      theme={{
-        token: {
-          colorPrimary: '#1668dc',
-          colorText: '#172f46',
-          colorBgLayout: '#f3f6fa',
-          borderRadius: 6,
-          fontSize: 14,
-          fontFamily: '-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif',
-        },
-        components: { Table: { headerBg: '#f4f7fb', cellPaddingBlock: 13 }, Button: { controlHeight: 36 } },
-      }}
-    >
+    <ConfigProvider locale={zhCN}>
       {container}
     </ConfigProvider>
   );

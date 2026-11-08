@@ -6,7 +6,7 @@ import {
 } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import { Alert, App, Avatar, Badge, Drawer, Input, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, App, Avatar, Badge, Button as AntButton, Drawer, Input, Modal, Result, Skeleton, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BillingModule } from '../billing';
 import { ClinicalModule } from '../clinical';
@@ -343,6 +343,24 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
     }
     go(path + (context.size ? `?${context}` : ''));
   };
+  if (section === '08') return (
+    <Clinical.Provider value={{recover:commands.recover,go,dirty,setDirty,registerDraft,pending:commands.pending,writing:commands.writing,perform:commands.perform}}>
+      <ProLayout title="康复诊疗平台" logo={<AppstoreOutlined />} layout="mix" fixedHeader fixSiderbar
+        collapsed={collapsed} onCollapse={setCollapsed} location={{pathname:`/${section}/${menu}`}}
+        menu={{locale:false,defaultOpenAll:false}} route={{routes}}
+        onMenuHeaderClick={() => go('/desk')}
+        avatarProps={{title:boot.full_name || boot.user}}
+        actionsRender={() => [<AntButton key="desk" type="text" icon={<AppstoreOutlined />} onClick={() => go('/desk')}>应用导航</AntButton>]}
+        menuItemRender={(item,dom) => <a href={navigationHref(item.path || '/08/01')} onClick={event => {event.preventDefault();navigateMenu(item.path || '/08/01');}}>{dom}</a>}>
+        {unavailable || <PageContainer title={title} breadcrumb={{items:[{title:sectionName},{title}]}}
+          extra={<AntButton icon={<ArrowLeftOutlined />} onClick={() => go('/desk/rehab-home')}>原康复工作台</AntButton>}>
+          {commands.pending && <Alert type="warning" showIcon title="本次操作回执待确认" description="请先查询原请求，避免重复办理。"
+            action={<AntButton loading={commands.writing} onClick={commands.recover}>查询原请求</AntButton>} />}
+          <BillingModule key={menu} menu={menu} {...selected} />
+        </PageContainer>}
+      </ProLayout>
+    </Clinical.Provider>
+  );
   return (
     <Clinical.Provider
       value={{

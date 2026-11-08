@@ -182,19 +182,6 @@ a {
   overflow: auto;
   font-size: 12px;
 }
-.ant-pro-layout .ant-menu-item {
-  margin-block: 6px !important;
-  height: 46px !important;
-}
-.ant-pro-layout .ant-menu-submenu-title {
-  height: 46px !important;
-}
-.ant-drawer-body .ant-descriptions {
-  margin-bottom: 16px;
-}
-.ant-table-cell {
-  overflow-wrap: anywhere;
-}
 @media (min-width: 1600px) {
   .admin-workspace.has-tree {
     grid-template-columns: 270px minmax(0, 1fr);
