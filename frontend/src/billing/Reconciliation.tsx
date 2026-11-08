@@ -680,11 +680,11 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
         disabled={locked}
         title="新建对账批次"
         open={newBatch}
+        onOpenChange={open => { if (!open) close(() => setNewBatch(false)); }}
         form={startForm}
         modalProps={{
           destroyOnHidden: true,
           maskClosable: false,
-          onCancel: () => close(() => setNewBatch(false)),
           keyboard: !locked,
         }}
         onValuesChange={(changed) => {
@@ -794,12 +794,12 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
         disabled={locked}
         title="原费用退费申请"
         open={!!refund}
+        onOpenChange={open => { if (!open) close(() => setRefund(undefined)); }}
         form={refundForm}
         drawerProps={{
           destroyOnHidden: true,
           maskClosable: false,
           keyboard: !locked,
-          onClose: () => close(() => setRefund(undefined)),
         }}
         onValuesChange={(changed) => {
           ui.setDirty(true);
@@ -943,12 +943,12 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
         disabled={locked}
         title={titles[operation]}
         open={!!operation}
+        onOpenChange={open => { if (!open) close(() => setOperation('')); }}
         form={opForm}
         modalProps={{
           destroyOnHidden: true,
           maskClosable: false,
           keyboard: !locked,
-          onCancel: () => close(() => setOperation('')),
         }}
         onValuesChange={(changed) => {
           ui.setDirty(true);

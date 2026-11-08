@@ -515,12 +515,12 @@ export function Billing({ company, refresh }: { company: string; refresh: number
           }[operation]
         }
         open={!!operation}
+        onOpenChange={open => { if (!open) close(() => setOperation('')); }}
         form={form}
         modalProps={{
           destroyOnHidden: true,
           maskClosable: false,
           keyboard: !locked,
-          onCancel: () => close(() => setOperation('')),
         }}
         onValuesChange={(changed) => {
           ui.setDirty(true);

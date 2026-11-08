@@ -101,8 +101,8 @@ def preview(action,data):
         task=data.get('task')
         if not task:
             doc=S.read(data.get('fee') or data['name'],kind='Fee');task=S.value(doc)['task']
-        source=execution(task)
-        return dict(source=source,read_only=True,notice='依据原任务、医嘱、患者就诊与实际执行记录读取的费用岗位投影；此处不修改临床记录。')
+        current=check(task)
+        return dict(source=current['source'],blockers=current['blockers'],read_only=True,notice='依据原任务、医嘱、患者就诊与实际执行记录读取的费用岗位投影；此处不修改临床记录。')
     if action=='billing.check':
         if data.get('task'):return check(data['task'],data.get('mapping',''))
         doc=S.read(data['name'])
