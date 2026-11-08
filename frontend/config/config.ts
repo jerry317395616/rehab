@@ -12,6 +12,7 @@ export default defineConfig({
     { path: '/03/:menu', component: '@/pages/ClinicalCenter' },
     { path: '/04/:menu', component: '@/pages/TreatmentCenter' },
     { path: '/05/:menu', component: '@/pages/SpecialtyCenter' },
+    { path: '/06/01', component: '@/pages/FollowupCenter' },
     { path: '/06/02', component: '@/pages/ServiceCatalogCenter' },
     { path: '/06/03', component: '@/pages/ServiceCatalogCenter' },
     { path: '/11/02', component: '@/pages/ServiceCatalogCenter' },

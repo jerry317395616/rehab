@@ -158,6 +158,7 @@ export function navigation(boot: Bootstrap) {
         path:
           (
             {
+              '/desk/rehab-followups': '/06/01',
               '/desk/rehab-menu-guide/v3-06-02': '/06/02',
               '/desk/rehab-menu-guide/v3-06-03': '/06/03',
               '/desk/rehab-menu-guide/v3-11-02': '/11/02',

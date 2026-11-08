@@ -93,6 +93,7 @@ def ensure_equipment_indexes():
         ('Rehab Consent Signature',['consent_case','party'],'rehab_consent_captures'),
         ('Rehab Consent Event',['consent_case','creation'],'rehab_consent_events'),
         ('Rehab Adapter Proof',['source_doctype','source_name','scope'],'rehab_adapter_source'),
+        ('Rehab Followup Command',['actor','creation'],'rehab_followup_actor_commands'),
         ('Rehab Demo HIS Entry',['company','patient','encounter_key','occurred_at'],'rehab_demo_ledger_visit'),
         ('Rehab Demo HIS Entry',['company','occurred_at'],'rehab_demo_ledger_period'),
         ("Asset Maintenance Log", ["asset_name", "docstatus", "due_date"], "rehab_equipment_due"),

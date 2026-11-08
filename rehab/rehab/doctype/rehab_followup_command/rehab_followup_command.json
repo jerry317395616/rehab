@@ -1,0 +1,84 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Followup Command",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "field:identity_key",
+ "allow_rename": 0,
+ "track_changes": 0,
+ "field_order": [
+  "identity_key",
+  "actor",
+  "request_id",
+  "action",
+  "request_digest",
+  "target_doctype",
+  "target_name",
+  "applied_version"
+ ],
+ "fields": [
+  {
+   "fieldname": "identity_key",
+   "label": "原请求身份",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "实际操作者",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "request_id",
+   "label": "原请求号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "action",
+   "label": "业务操作",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "原内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "target_doctype",
+   "label": "原业务类型",
+   "fieldtype": "Link",
+   "read_only": 1,
+   "reqd": 1,
+   "options": "DocType"
+  },
+  {
+   "fieldname": "target_name",
+   "label": "原业务号",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "applied_version",
+   "label": "办理时版本",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

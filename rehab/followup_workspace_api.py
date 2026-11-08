@@ -1,0 +1,173 @@
+"""Native follow-up workspace. Existing clinical APIs remain authoritative."""
+import inspect
+import json
+import re
+
+import frappe
+from rehab import followup_api as F
+from rehab.assessment_rules import digest
+from rehab.followup_rules import canonical, followup_operation, parsed
+from rehab.protocol_api import actor_lock
+from rehab.screening_api import atomic
+
+COMMAND='Rehab Followup Command'
+ACTIONS={
+    'create_plan':('plan',F.PLAN),'update_plan':('plan',F.PLAN),
+    'activate_plan':('plan',F.PLAN),'close_plan':('plan',F.PLAN),
+    'change_task':('task',F.TASK),'save_record':('record',F.RECORD),
+    'submit_record':('record',F.RECORD),'discard_record':('record',F.RECORD),
+    'create_template':('template',F.TEMPLATE),'update_template':('template',F.TEMPLATE),
+    'change_template':('template',F.TEMPLATE),
+}
+READERS={F.PLAN:F.get_plan,F.TASK:F.get_task,F.RECORD:F.get_record,F.TEMPLATE:F.get_template}
+PEOPLE={'assigned_to','created_by','recorded_by','reviewed_by','retired_by',
+        'activated_by','closed_by','discarded_by','actor','changed_by'}
+
+
+def decorate(value):
+    users={frappe.session.user}
+    def collect(node):
+        if isinstance(node,dict):
+            for k,v in node.items():
+                if k in PEOPLE and isinstance(v,str) and v:users.add(v)
+                elif isinstance(v,(list,dict)):collect(v)
+        elif isinstance(node,list):
+            for row in node:collect(row)
+    collect(value)
+    if len(users)>500:frappe.throw('当前页涉及人员过多，请缩小业务范围。')
+    names=frappe.get_all('User',filters={'name':['in',sorted(users)]},fields=['name','full_name'],limit_page_length=501)
+    return dict(value,people={r.name:r.full_name or r.name for r in names})
+
+
+def target(doctype,name):
+    if doctype not in READERS:F.deny()
+    value=READERS[doctype](name)
+    if doctype==F.TASK:value['inpatient_record']=F.read(F.PLAN,value['task']['followup_plan']).inpatient_record
+    if doctype==F.TEMPLATE:
+        doc=F.read(doctype,name)
+        change=F.can_plan() and (F.is_manager() or doc.created_by==frappe.session.user or 'Rehab Clinical Reviewer' in frappe.get_roles())
+        value['can_change']=change and doc.status in ('Draft','Published')
+        value['can_publish']=change and doc.status=='Draft' and (frappe.session.user=='Administrator' or bool(set(F.CLINICAL_ROLES).intersection(frappe.get_roles())))
+    return value
+
+
+def request_key(request_id):
+    if not isinstance(request_id,str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,128}',request_id):frappe.throw('请提供有效的原操作请求号。')
+    return digest([frappe.session.user,request_id])
+
+
+def result(doc):
+    # Always recheck current native and assignment scope before returning data.
+    current=target(doc.target_doctype,doc.target_name)
+    return decorate(dict(request_id=doc.request_id,action=doc.action,applied_version=doc.applied_version,
+                         accepted=True,target_doctype=doc.target_doctype,target_name=doc.target_name,result=current))
+
+
+@frappe.whitelist(methods=['POST'])
+@atomic
+def command(action,request_id,data):
+    F.catalog_access();actor_lock()
+    if action not in ACTIONS:frappe.throw('不支持的随访操作。')
+    data=F.rule(parsed,data)
+    if not isinstance(data,dict) or 'request_id' in data:frappe.throw('随访操作参数无效。')
+    identity=request_key(request_id);fingerprint=digest(dict(action=action,data=data))
+    previous=frappe.db.sql(f'select name,request_digest from `tab{COMMAND}` where name=%s for update',(identity,),as_dict=True)
+    if previous:
+        if previous[0].request_digest!=fingerprint:frappe.throw('同一请求号不能用于不同的随访内容。')
+        return result(frappe.get_doc(COMMAND,identity))
+    function=getattr(F,action);arguments=dict(data)
+    signature=inspect.signature(function)
+    if 'request_id' in signature.parameters:arguments['request_id']=request_id
+    try:signature.bind(**arguments)
+    except TypeError:frappe.throw('随访操作字段不完整或包含未知字段。')
+    saved=function(**arguments)
+    field,doctype=ACTIONS[action];row=saved[field]
+    with followup_operation('command_create'):
+        doc=frappe.get_doc(dict(doctype=COMMAND,name=identity,identity_key=identity,actor=frappe.session.user,request_id=request_id,
+            action=action,request_digest=fingerprint,target_doctype=doctype,target_name=row['name'],applied_version=str(row['modified']))).insert(ignore_permissions=True)
+    return result(doc)
+
+
+@frappe.whitelist(methods=['POST'])
+def receipt(request_id):
+    F.catalog_access();identity=request_key(request_id)
+    if not frappe.db.exists(COMMAND,identity):return dict(found=False,request_id=request_id)
+    doc=frappe.get_doc(COMMAND,identity)
+    if doc.actor!=frappe.session.user:F.deny()
+    return dict(found=True,**result(doc))
+
+
+@frappe.whitelist()
+def options(inpatient_record=None):
+    return decorate(dict(F.get_options(inpatient_record),actor=frappe.session.user))
+
+
+@frappe.whitelist()
+def detail(doctype,name):
+    return decorate(target(doctype,name))
+
+
+@frappe.whitelist()
+def history(name,kind='events',page=1):
+    return decorate(F.get_history(name,kind,page))
+
+
+@frappe.whitelist()
+def queue(view='plans',values=None,page=1):
+    F.catalog_access() if view in ('templates','commands') else F.access()
+    values=F.rule(parsed,values or {})
+    allowed={'search','company','status','followup_type','plan','admitted_from','admitted_to','discharged_from','discharged_to'}
+    if not isinstance(values,dict) or set(values)-allowed:frappe.throw('随访查询条件无效。')
+    values={k:v for k,v in values.items() if v not in (None,'')}
+    company=values.get('company')
+    if company and not F._visible_link('Company',company):F.deny()
+    if view=='commands':
+        page=F.rule(F.number,page,'页码',1,10000);clauses=[]
+        for dt in READERS:
+            try:scope=F._query_for(dt,frappe.session.user)
+            except frappe.PermissionError:continue
+            company_scope=(' and target_name in (select name from `tab'+dt+'` where company='+frappe.db.escape(company)+')') if company else ''
+            clauses.append('(target_doctype='+frappe.db.escape(dt)+' and target_name in ('+scope+')'+company_scope+')')
+        if not clauses:return dict(rows=[],total=0,page=page,page_size=F.PAGE_SIZE,people={})
+        where='actor=%s and ('+' or '.join(clauses)+')';params=[frappe.session.user]
+        if values.get('search'):where+=' and request_id like %s';params.append(F.literal(values['search']))
+        rows=frappe.db.sql(f'select request_id,action,target_doctype,target_name,applied_version,creation from `tab{COMMAND}` where '+where+' order by creation desc,name limit %s offset %s',[*params,F.PAGE_SIZE,(page-1)*F.PAGE_SIZE],as_dict=True)
+        for row in rows:row['company']=frappe.db.get_value(row.target_doctype,row.target_name,'company')
+        total=frappe.db.sql(f'select count(*) from `tab{COMMAND}` where '+where,params)[0][0]
+        return dict(rows=rows,total=total,page=page,page_size=F.PAGE_SIZE,people={})
+    if view=='admissions':
+        return decorate(F.get_admissions(page=page,**{k:v for k,v in values.items() if k in {'search','company','admitted_from','admitted_to','discharged_from','discharged_to'}}))
+    if view=='plans':return decorate(F.get_board(page=page,**{k:v for k,v in values.items() if k in {'search','company','status','followup_type'}}))
+    if view=='templates':
+        # Existing native template scope also includes current draft ownership.
+        dt=F.TEMPLATE;fields=['name','title','company','followup_type','status','version','modified']
+        statuses=('Draft','Published','Retired')
+    elif view=='tasks':dt=F.TASK;fields=list(F.TASK_FIELDS);statuses=('Pending','Completed','Not Completed','Cancelled','Superseded')
+    elif view=='records':
+        dt=F.RECORD;fields=['name','followup_plan','followup_task','patient','company','status','performed_at','outcome','recorded_by','submitted_at','modified'];statuses=('Draft','Submitted','Discarded')
+    else:frappe.throw('未知随访列表。')
+    page=F.rule(F.number,page,'页码',1,10000);filters={}
+    if company:filters['company']=company
+    if values.get('status'):
+        if values['status'] not in statuses:frappe.throw('随访查询状态无效。')
+        filters['status']=values['status']
+    if values.get('plan'):
+        if dt==F.TEMPLATE:frappe.throw('模板不能按患者计划查询。')
+        F.read(F.PLAN,values['plan']);filters['followup_plan']=values['plan']
+    table=frappe.qb.DocType(dt)
+    def query(selected,start=0,length=0):
+        q=frappe.get_list(dt,fields=selected,filters=filters,order_by='modified desc,name',start=start,limit_page_length=length,run=False)
+        if values.get('search'):
+            pattern=F.literal(values['search'])
+            condition=table.name.like(pattern)
+            if dt==F.TEMPLATE:condition=condition|table.title.like(pattern)|table.followup_type.like(pattern)
+            else:
+                condition=condition|table.patient.isin(F.visible_patient_query(values['search']))|table.followup_plan.like(pattern)
+                if dt==F.RECORD:condition=condition|table.followup_task.like(pattern)
+            q=q.where(condition)
+        return q.run(as_dict=True)
+    rows=query(fields,(page-1)*F.PAGE_SIZE,F.PAGE_SIZE)
+    if dt!=F.TEMPLATE:
+        for row in rows:row['patient_name']=frappe.db.get_value('Patient',row.patient,'patient_name')
+    total=query([{'COUNT':'name','as':'total'}])[0].total
+    return decorate(dict(rows=rows,total=int(total),page=page,page_size=F.PAGE_SIZE))
