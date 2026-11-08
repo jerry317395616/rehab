@@ -6,7 +6,8 @@ from rehab.insurance_action_sources import _identity,_policy,_ClinicalReader,_ra
 from rehab.insurance_history_sources import _collect_scope,scope_context
 from rehab.insurance_history_rules import assemble
 from rehab.insurance_care_rules import project_clinical
-from rehab.insurance_fact_rules import assemble_facts,service_occurrence
+from rehab.insurance_fact_rules import service_occurrence
+from rehab.insurance_encounter_sources import assemble_facts
 from rehab.insurance_rules import evaluate
 from rehab.funding_rules import in_period
 from rehab.protocol_api import checked
@@ -44,6 +45,7 @@ def collect_clinical(doc,cfg):
             h,projected_raw,service=checked(project_clinical,checked(assemble,context,raw),raw,intent['data'])
             projected=dict(anchor=dict(kind='clinical',name=service['source_name'],patient=doc.patient,company=doc.company),history=h,evidence=dict(records={dt:projected_raw[group] for dt,group in RECORD_GROUPS.items()}))
             roles=sorted({role for r in payload['rules'] if r.get('enabled',True) and 'Execution' in r['stages'] and r['kind']=='qualification' for role in r['params']['roles']});qualifications=[];actors={service_occurrence(service):_qualifications(doc.company,order,service,roles,qualifications)}
-            built=checked(assemble_facts,payload,projected,actors);result=checked(evaluate,payload,built['facts'])
+            built=checked(assemble_facts,payload,projected,actors,clinical=True,orders=[order]);result=checked(evaluate,payload,built['facts'])
             base.update(result=result,facts=built['facts'],evidence=c['evidence'],policy_content=payload,policies=[dict(name=p.name,content_digest=p.content_digest,source_digest=p.source_digest)],qualifications=qualifications,resolved_exclusions=built['resolved_exclusions'],unresolved_issues=built['unresolved_issues'],clinical_source=dict(kind=doc.kind,record=doc.name,task=task.name,native_session_created=False))
+            if 'encounter_evidence' in built:base['encounter_evidence']=built['encounter_evidence']
         return dict(value=base,fingerprint=fingerprint(base))

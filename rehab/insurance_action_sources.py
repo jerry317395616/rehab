@@ -14,7 +14,7 @@ from rehab.insurance_history_sources import Reader,FIELDS as HISTORY_FIELDS,_col
 from rehab.insurance_history_rules import assemble,clinical_sources,moment,num
 from rehab.insurance_sources import FIELDS as MASTER_FIELDS
 from rehab.insurance_rules import normalize_policy,normalize_credential,evaluate,day,decimal
-from rehab.insurance_fact_rules import assemble_facts
+from rehab.insurance_encounter_sources import assemble_facts
 from rehab.patient_portal_rules import canonical,digest
 from rehab.protocol_api import checked
 from rehab.funding_rules import TYPES,in_period
@@ -134,6 +134,7 @@ def _identity(doc):
     keys=CLINICAL if dt=='Rehab Clinical Record' else NURSING if dt=='Rehab Nursing Task' else ORDER if dt=='Rehab Order' else (*HISTORY_FIELDS[dt],'request_key','room','equipment','therapy_team') if dt=='Rehab Treatment Task' else (*HISTORY_FIELDS[dt],'appointment','service_request') if dt=='Therapy Session' else HISTORY_FIELDS[dt]
     if dt=='Rehab Treatment Task' and doc.get('native_appointment'):
         keys=(*keys,'native_appointment','native_appointment_unit')
+    if dt=='Rehab Order' and doc.get('patient_encounter'):keys=(*keys,'patient_encounter')
     def values(d,fields):
         result={}
         for k in fields:
@@ -237,8 +238,9 @@ def collect_action(doc,configuration=None):
             current=[dict(source_name=doc.name,rehab_order=doc.name,starts_at=str(max(day(str(doc.start_date)),day(today()))),assigned_to=doc.assigned_therapist)] if stage=='Order' else [s for s in h['plans'] if s['source_name']==intent['name']] if stage=='Schedule' else [s for s in h['services'] if s['source_name']==intent['name']] if stage=='Execution' else [s for s in h['services'] if any(r.get('reference_dn')==s['source_name'] for r in proposal['items'])]
             for service in current:
                 occurrence=('order:' if stage=='Order' else 'task:' if stage=='Schedule' else 'session:')+service['source_name'];actors[occurrence]=_qualifications(doc.company,order_map[service['rehab_order']],service,roles,qualifications)
-            built=checked(assemble_facts,payload,projected,actors);result=checked(evaluate,payload,built['facts'])
+            built=checked(assemble_facts,payload,projected,actors,clinical=True,orders=orders);result=checked(evaluate,payload,built['facts'])
             base.update(result=result,facts=built['facts'],evidence=c['evidence'],policy_content=payload,policies=[dict(name=p.name,content_digest=p.content_digest,source_digest=p.source_digest)],qualifications=qualifications,resolved_exclusions=built['resolved_exclusions'],unresolved_issues=built['unresolved_issues'])
+            if 'encounter_evidence' in built:base['encounter_evidence']=built['encounter_evidence']
         return dict(value=base,fingerprint=fingerprint(base))
 
 

@@ -112,12 +112,13 @@ def strings(value,label,minimum=1,maximum=100,allowed=None):
 
 
 def period_params(value,version2=False):
-    if not isinstance(value,dict) or value.get('period') not in (*PERIODS,*(['RollingCalendarDays','CalendarYear'] if version2 else [])):raise ValueError('须明确统计周期。')
+    if not isinstance(value,dict) or value.get('period') not in (*PERIODS,*(['RollingCalendarDays','CalendarYear','Encounter'] if version2 else [])):raise ValueError('须明确统计周期。')
     fields={'period','time_basis','include_planned'}
     if value['period']=='CalendarWeek':fields.add('week_starts_on')
     if value['period'] in ('RollingDays','RollingCalendarDays'):fields.add('days')
     obj(value,fields)
     if value['time_basis'] not in ('Service','Posting'):raise ValueError('须明确按服务时间还是过账时间统计。')
+    if value['period']=='Encounter' and value['time_basis']!='Service':raise ValueError('单次就诊须按原服务关联的实际就诊归属统计，不能按过账日期猜测。')
     result=dict(period=value['period'],time_basis=value['time_basis'],include_planned=boolean(value['include_planned']))
     if result['include_planned'] and result['time_basis']=='Posting':raise ValueError('未过账的计划不能作为已过账费用。')
     if 'week_starts_on' in value:result['week_starts_on']=integer(value['week_starts_on'],0,6)
@@ -244,6 +245,7 @@ def normalize_credential(value):
 
 
 def period_window(params,point):
+    if params['period']=='Encounter':raise ValueError('单次就诊按原生就诊标识分组，没有可推测的日历窗口。')
     point=instant(point);start=datetime.combine(point.date(),time.min)
     if params['period']=='CalendarYear':return start.replace(month=1,day=1),start.replace(year=start.year+1,month=1,day=1),False
     if params['period']=='CalendarDay':return start,start+timedelta(days=1),False

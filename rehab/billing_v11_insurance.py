@@ -305,6 +305,35 @@ def trial_approvals(rule, trial):
     return [r['content']['check'] for r in rows if r['content']['trial']==trial.name and r['content']['rule']==rule.name]
 
 
+def trial_sample(policy,name):
+    """New encounter conditions need native lineage, never browser-supplied facts.
+
+    Keep legacy trials byte-compatible. Store only source/fact digests with new
+    comparisons; original patient identities stay behind native read authority.
+    """
+    from rehab.insurance_encounter_sources import required,assemble_facts
+    original,baseline,is_current=read_check(name)
+    if not required(policy):return original,baseline,baseline['facts'],{}
+    if not is_current:frappe.throw('按次就诊试算须使用与当前来源一致的封存样本，请先重新采集并核验。')
+    from rehab.insurance_history_sources import collect
+    from rehab.billing_v11_sources import insurance_sources
+    actors={e['occurrence']:e['actors'] for e in baseline['facts']['current']}
+    with insurance_sources(original.company),current_sources() as proof:
+        collected=collect(original.source_kind,original.source_name)
+        built=checked(assemble_facts,policy,collected,actors)
+        facts=built['facts']
+        source_digest=digest(json.loads(json.dumps(dict(history=collected['evidence'],encounters=built['encounter_evidence']),default=str)))
+    fact_digest=digest({k:v for k,v in facts.items() if k!='clock'}|dict(day=facts['clock'][:10]))
+    return original,baseline,facts,dict(encounter_source_digest=source_digest,encounter_facts_digest=fact_digest)
+
+
+def trial_sources_current(policy,trial):
+    for row in trial['rows']:
+        if 'encounter_source_digest' not in row:continue
+        original,_,_,proof=trial_sample(policy,row['check'])
+        if original.payload_digest!=row['input_digest'] or any(row.get(k)!=v for k,v in proof.items()):frappe.throw('单次就诊试算的原始就诊或历史来源已变化，请重新试算并核对差异。')
+
+
 def command(action, data, request):
     if data.get('company'):
         for ref in ('name','check'):
@@ -374,7 +403,7 @@ def command(action, data, request):
     if action=='insurance.exception.recheck':
         from rehab.insurance_check_sources import current_services,qualification
         from rehab.insurance_history_sources import collect
-        from rehab.insurance_fact_rules import assemble_facts
+        from rehab.insurance_encounter_sources import assemble_facts
         from rehab.billing_v11_sources import insurance_sources
         d,v,_=read_check(data['check']);require('insurance_review',d.company)
         with insurance_sources(d.company),current_sources() as proof:
@@ -410,9 +439,9 @@ def command(action, data, request):
         if not isinstance(checks,list) or not 1<=len(checks)<=100 or len(checks)!=len(set(checks)):frappe.throw('请选择1至100个不同的已封存真实样本。')
         rows=[]
         for name in checks:
-            original,baseline,_=read_check(name)
+            original,baseline,facts,proof=trial_sample(value['policy'],name)
             if original.company!=doc.company:frappe.throw('试算样本不在本机构。')
-            rows.append(dict(check=name,input_digest=original.payload_digest,**checked(R.comparison,value['policy'],baseline['policy_content'],baseline['facts'])))
+            rows.append(dict(check=name,input_digest=original.payload_digest,**proof,**checked(R.comparison,value['policy'],baseline['policy_content'],facts)))
         result=S.create('InsuranceTrial','规则升级试算',dict(rule=doc.name,rule_digest=doc.content_digest,checks=checks,rows=rows),company=doc.company,status='Completed')
         return finish(result,'试算已保存；未修改执行、历史校验或费用。')
     if action=='insurance.trial.disposition':
@@ -429,6 +458,7 @@ def command(action, data, request):
             trial=S.read(data.get('trial'),kind='InsuranceTrial')
             if S.value(trial)['rule']!=doc.name:frappe.throw('试算批次不属于本规则。')
             checked(R.trial_ready,S.value(trial),doc.content_digest,trial_approvals(doc,trial))
+            trial_sources_current(value['policy'],S.value(trial))
             # Keep the trial reference outside frozen policy content; event binds it.
             nd=frappe.get_doc(POLICY,value['native_policy'])
             if nd.status!='Draft':frappe.throw('原规则状态已变化，请重新核对。')
@@ -493,6 +523,7 @@ def publish_native(doc,reason):
     trial=S.read(submitted[-1]['note'],kind='InsuranceTrial')
     if S.value(trial)['rule']!=doc.name:frappe.throw('本次试算与原规则不一致。')
     checked(R.trial_ready,S.value(trial),doc.content_digest,trial_approvals(doc,trial))
+    trial_sources_current(p,S.value(trial))
     others=frappe.get_all(POLICY,filters={'family':nd.family,'status':['in',['Published','Withdrawn']]},fields=['name','version','valid_from'])
     if any(int(o.version)>=int(nd.version) or str(o.valid_from)>p['valid_from'] for o in others):frappe.throw('已有更新规则或生效时间冲突。')
     nd.update(dict(status='Published',reviewed_by=frappe.session.user,reviewed_at=now_datetime(),review_note=reason))

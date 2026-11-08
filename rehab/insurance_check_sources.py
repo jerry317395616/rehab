@@ -7,7 +7,7 @@ from rehab.insurance_sources import FIELDS,native,own_fields,deny,credential_sou
 from rehab.insurance_history_sources import collect
 from rehab.insurance_case_sources import resolve_case
 from rehab.insurance_rules import CREDENTIAL,normalize_policy,normalize_credential,evaluate,day
-from rehab.insurance_fact_rules import assemble_facts
+from rehab.insurance_encounter_sources import assemble_facts
 from rehab.patient_portal_rules import digest,canonical
 from rehab.protocol_api import checked
 

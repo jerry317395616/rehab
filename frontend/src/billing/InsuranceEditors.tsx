@@ -35,6 +35,7 @@ export const stages = [
   { value: 'Billing', label: '实际计费' },
 ];
 export const periods = [
+  { value: 'Encounter', label: '单次就诊（原住院／门诊接诊）' },
   { value: 'CalendarDay', label: '自然日' },
   { value: 'CalendarWeek', label: '自然周' },
   { value: 'CalendarMonth', label: '自然月' },
@@ -467,9 +468,10 @@ export function InsuranceRows({
                     rules={required}
                     options={periods}
                     fieldProps={{
-                      onChange: () => {
+                      onChange: (period) => {
                         modalForm.setFieldValue('days', undefined);
                         modalForm.setFieldValue('week_starts_on', undefined);
+                        if (period === 'Encounter') modalForm.setFieldValue('time_basis', 'Service');
                       },
                     }}
                   />
@@ -499,15 +501,21 @@ export function InsuranceRows({
                       </>
                     )}
                   </ProFormDependency>
-                  <ProFormSelect
-                    name="time_basis"
-                    label="时间来源"
-                    rules={required}
-                    options={[
-                      { value: 'Service', label: '服务时间' },
-                      { value: 'Posting', label: '原始过账日期' },
-                    ]}
-                  />
+                  <ProFormDependency name={['period']}>
+                    {({ period }) => (
+                      <ProFormSelect
+                        name="time_basis"
+                        label="时间来源"
+                        rules={required}
+                        options={[
+                          { value: 'Service', label: '服务时间' },
+                          ...(period === 'Encounter'
+                            ? []
+                            : [{ value: 'Posting', label: '原始过账日期' }]),
+                        ]}
+                      />
+                    )}
+                  </ProFormDependency>
                 </>
               )}
               {['max_units', 'max_amount', 'max_days', 'min_gap', 'combination'].includes(selected.kind) && (

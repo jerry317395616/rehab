@@ -13,7 +13,14 @@ EVENT_FIELDS=('id','occurrence','domain','therapy_type','item_code','care_settin
 
 @exact_arithmetic
 def event(v,current=False):
-    obj(v,EVENT_FIELDS);r={k:text(v[k],k) for k in ('id','occurrence','therapy_type','item_code','department')}
+    obj(v,(*EVENT_FIELDS,*(['encounter'] if isinstance(v,dict) and 'encounter' in v else [])));r={k:text(v[k],k) for k in ('id','occurrence','therapy_type','item_code','department')}
+    if 'encounter' in v:
+        context=v['encounter']
+        if context is not None:
+            obj(context,('doctype','name','patient','company'))
+            if context['doctype'] not in ('Inpatient Record','Patient Encounter'):raise ValueError('单次就诊须有实际住院或门诊接诊标识，不能使用患者或疗程号代替。')
+            context={k:text(context[k],k) for k in ('doctype','name','patient','company')}
+        r['encounter']=context
     if v['domain'] not in ('Order','Service','Charge') or v['care_setting'] not in SETTINGS:raise ValueError('服务或财务来源类型、场景不明确。')
     r.update(domain=v['domain'],care_setting=v['care_setting'],planned=boolean(v['planned']))
     if v['service_precision'] not in ('Date','Exact'):raise ValueError('须保留原始服务时间精度。')
@@ -70,6 +77,15 @@ def evaluate_v2(policy,facts,target_ids=None):
         if not boolean(facts['history_complete']):unknown('原始来源或其明确归属尚未完整核对，不能以零历史放行。')
         if not isinstance(facts['current'],list) or not 1<=len(facts['current'])<=1000 or not isinstance(facts['history'],list) or len(facts['history'])>10000:raise ValueError('当前或历史集合超出完整在线范围。')
         current=[event(e,True) for e in facts['current']];history=[event(e) for e in facts['history']]
+        encounters={};occurrence_context={}
+        for e in current+history:
+            context=e.get('encounter')
+            if not context:continue
+            identity=(context['doctype'],context['name']);scope=(context['company'],context['patient'])
+            if context['company']!=p['company'] or identity in encounters and encounters[identity]!=scope:raise ValueError('原生就诊机构或患者归属矛盾，不能拆分或合并计算。')
+            encounters[identity]=scope
+            if e['occurrence'] in occurrence_context and occurrence_context[e['occurrence']]!=context:raise ValueError('同一实际服务及其费用冲正的原就诊归属矛盾。')
+            occurrence_context[e['occurrence']]=context
         if any(len({e['id'] for e in rows})!=len(rows) for rows in (current,history)):raise ValueError('原始事件身份重复，须在来源层核对。')
         ids={e['id'] for e in current};history=[e for e in history if e['id'] not in ids]
         # Only the private native batch compiler supplies targets. Peers stay
@@ -159,10 +175,13 @@ def evaluate_v2(policy,facts,target_ids=None):
                         eligible=[]
                         for x in allrows:
                             if x['domain']!=domain_for(x):continue
+                            if q['period']=='Encounter':
+                                if not e.get('encounter') or not x.get('encounter'):issue='单次就诊统计缺少当前或相关历史的原生就诊标识，不能按零历史放行。';continue
+                                if x['encounter']!=e['encounter']:continue
                             mc=mapping(x)
                             timestamp=point(x,q['time_basis'])
                             if timestamp is None:issue='相关历史缺少所选时间口径的原始时间。';continue
-                            if reference is None or not in_period(q,timestamp,reference):continue
+                            if reference is None or q['period']!='Encounter' and not in_period(q,timestamp,reference):continue
                             if not mc:issue='本统计周期内的原始来源缺少本版映射。';continue
                             if mc['key'] in entries:eligible.append(x)
                         if kind=='max_days':
