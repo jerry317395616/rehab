@@ -123,6 +123,15 @@ export function NativeDepartment() {
       if (id === generation.current) setReading(false);
     }
   }, [scope]);
+  const reload = async () => {
+    if (!scope) return;
+    if (scope.cutoff || scope.snapshot) {
+      const current = { ...scope };
+      delete current.cutoff;
+      delete current.snapshot;
+      setScope(current);
+    } else await refresh();
+  };
   useEffect(() => {
     if (!allowed || !boot) return;
     let active = true;
@@ -458,13 +467,14 @@ export function NativeDepartment() {
                 title="统计查询未完成"
                 description={problem}
                 action={
-                  <Button disabled={locked} onClick={refresh}>
+                  <Button disabled={locked} onClick={reload}>
                     重新查询
                   </Button>
                 }
               />
             )}
             <QueryFilter<Row>
+              key={JSON.stringify(scope)}
               formRef={form}
               initialValues={scope}
               disabled={locked}
@@ -540,12 +550,12 @@ export function NativeDepartment() {
                     ])}
                   />
                   <GridRow gutter={[16, 16]}>
-                    {[
+                    {([
                       ['patients', '在治患者', '人'],
                       ['assessments', '当日评估安排', '项'],
                       ['treatments', '当日治疗安排', '项'],
                       ['review_pending', '医嘱待处理', '份'],
-                    ].map(([key, title, unit]) => (
+                    ] as const).map(([key, title, unit]) => (
                       <Col key={key} xs={24} sm={12} xl={6}>
                         <ProCard title={title}>
                           <Statistic
@@ -582,7 +592,7 @@ export function NativeDepartment() {
                     }
                     scroll={{ x: 'max-content' }}
                     pagination={tab === 'trend' ? false : { defaultPageSize: 30, showSizeChanger: false }}
-                    options={{ reload: refresh }}
+                    options={{ reload }}
                     onSubmit={(values) => setFilter(values)}
                     onReset={() => setFilter({})}
                     toolbar={{

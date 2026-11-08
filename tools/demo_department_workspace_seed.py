@@ -108,6 +108,7 @@ class Seed:
                         medical_department=DEPARTMENT,appointment_type=previous.appointment_type,encounter_date=DAY,encounter_time=str(now_datetime())[11:19],notes=NOTE)).insert()
                     self.remember(key,doc.name)
                 encounter='pe:'+self.name(key);key='episode-'+str(i)
+                for user in users:self.permit(user,'Patient Encounter',encounter[3:])
                 with acting(self.state['users']['manager']):
                     if not self.name(key):self.remember(key,E.create_episode(patient,encounter,'【演示】科室工作台软件接诊 '+DAY,self.token(key))['episode']['name'])
                 episode=self.name(key)
