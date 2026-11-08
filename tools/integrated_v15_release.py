@@ -85,10 +85,11 @@ def probes(root, port, host):
         assert get(path)[0]==200, path
     apis=('workbench_v15_api.bootstrap','specialty_v14_api.bootstrap','operations_v13_api.bootstrap',
           'billing_v11_api.bootstrap','document_v10_api.bootstrap','admin_api.bootstrap','followup_workspace_api.options','followup_workspace_api.queue',
-          'followup_workspace_api.bank_options','followup_workspace_api.bank_queue')
+          'followup_workspace_api.bank_options','followup_workspace_api.bank_queue',
+          'workbench_workspace_api.options','workbench_workspace_api.queue')
     for name in apis:
         status, _, body=get('/api/method/rehab.'+name)
-        expected=(401,403) if name.startswith('followup_workspace_api.') else (401,)
+        expected=(401,403) if name.startswith(('followup_workspace_api.','workbench_workspace_api.')) else (401,)
         assert status in expected and not isinstance(json.loads(body).get('message'),(list,dict)), name
     for name in ('workbench_v15_api.task?kind=assessment&name=not-owned','operations_v13_api.detail?section=10/02&name=not-owned',
                  'specialty_v14_api.options?menu=01'):

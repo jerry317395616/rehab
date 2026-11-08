@@ -119,6 +119,7 @@ export function NativePersonal() {
     ...(view==='reminders'?[{title:'提醒内容',dataIndex:'subject',search:false},{title:'提醒时间',dataIndex:'event_at',search:false}]:[]),
     ...(view==='efficiency'?[{title:'实际完成时间',dataIndex:'performed_at',search:false},{title:'计量值',dataIndex:'weight',search:false},{title:'单位',dataIndex:'unit',search:false}]:[]),
   ];
+  if(view!=='patients')columns.splice(2,0,{title:'原任务号',search:false,render:(_,row)=>row.task||row.name});
   columns.unshift({title:'任务 / 患者检索',dataIndex:'search',hideInTable:true,fieldProps:{placeholder:'姓名、患者号或任务编号'}});
   columns.push({title:'操作',valueType:'option',render:(_,r)=>[
     view==='patients'?<Button key="patient" type="link" disabled={disabled} onClick={()=>go(r,'/02/02')}>康复档案</Button>:view==='handoffs'?<Button key="handoff" type="link" disabled={disabled} onClick={()=>go(r,'/04/04')}>治疗交接</Button>:
@@ -163,7 +164,7 @@ export function NativePersonal() {
         extra={<Button disabled={disabled} onClick={()=>doc&&load(detail?.kind||'task',{...doc,name:doc.name,task:undefined})}>刷新原业务</Button>}>
         {feedback}{doc&&(detail?.kind==='task'?<>
             <ProDescriptions dataSource={doc} columns={[
-              ...fields([['patient_name','患者姓名'],['patient','患者号'],['encounter','就诊记录'],['episode','康复疗程'],['label','责任任务'],['actor_name','当前责任人'],['due','截止时间'],['version','原业务版本']]),
+              ...fields([['name','原任务号'],['patient_name','患者姓名'],['patient','患者号'],['encounter','就诊记录'],['episode','康复疗程'],['label','责任任务'],['actor_name','当前责任人'],['due','截止时间'],['version','原业务版本']]),
               {title:'状态',dataIndex:'status',render:()=>state(doc.status)},
             ]}/>
             {doc.issue&&<Alert type="warning" title="设备停机，原任务需先改约" description={doc.issue.label}/>}
