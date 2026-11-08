@@ -197,7 +197,7 @@ function BankWorkspace() {
             </Space>
             {current.definition && <QuestionDetails definition={current.definition} />}
             {current.items && <QuestionnaireDetails items={current.items} />}
-            {current.can_history && <ProTable<Row> key={detail?.doctype+doc.name} rowKey="name" headerTitle="版本操作历史" search={false} options={false} onRequestError={fail}
+            {current.can_history && <ProTable<Row> key={detail?.doctype+doc.name+doc.modified} rowKey="name" headerTitle="版本操作历史" search={false} options={false} onRequestError={fail}
               pagination={{defaultPageSize:30,showSizeChanger:false}} request={async params => {
                 const r = await call('bank_history',{doctype:detail?.doctype,name:doc.name,page:params.current || 1});
                 return {data:r.rows.map((row: Row) => ({...row,people:r.people})),total:r.total,success:true};
