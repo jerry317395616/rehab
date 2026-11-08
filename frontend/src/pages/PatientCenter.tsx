@@ -346,6 +346,7 @@ export function HospitalWorkspace({ section = '02' }: { section?: '01' | '02' | 
   return (
     <Clinical.Provider
       value={{
+        recover: commands.recover,
         go,
         dirty,
         setDirty,

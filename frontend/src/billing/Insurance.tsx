@@ -73,6 +73,11 @@ export default function Insurance({ company, refresh }: { company: string; refre
   const [form] = Form.useForm();
   const [opForm] = Form.useForm();
   const locked = busy || evidenceBusy || ui.writing || !!ui.pending;
+  const recovery = ui.pending && ui.recover ? (
+    <Button key="recover" loading={ui.writing} disabled={busy || evidenceBusy} onClick={ui.recover}>
+      查询原请求
+    </Button>
+  ) : null;
   const value = detail?.content || {};
   const d = definition(detail);
   const clear = useCallback(() => {
@@ -391,6 +396,7 @@ export default function Insurance({ company, refresh }: { company: string; refre
         onClose={() => setDetail(undefined)}
         extra={
           <Space wrap>
+            {recovery}
             {detail?.can_edit && (
               <>
                 <Button disabled={locked} onClick={() => open(detail.kind, detail)}>
@@ -720,7 +726,7 @@ export default function Insurance({ company, refresh }: { company: string; refre
           form={form}
           open
           width="90%"
-          drawerProps={{ destroyOnHidden: true, maskClosable: false, closable: !locked, keyboard: !locked }}
+          drawerProps={{ destroyOnHidden: true, maskClosable: false, closable: !locked, keyboard: !locked, extra: recovery }}
           onOpenChange={(open) => {
             if (!open) closeEditor();
           }}
@@ -845,7 +851,7 @@ export default function Insurance({ company, refresh }: { company: string; refre
             if (!open) closeOperation();
           }}
           onValuesChange={() => ui.setDirty(true)}
-          submitter={{ submitButtonProps: { loading: locked }, resetButtonProps: { disabled: locked } }}
+          submitter={{ submitButtonProps: { loading: locked }, resetButtonProps: { disabled: locked }, render: (_, dom) => [...dom, recovery] }}
           onFinish={(values) =>
             run(async () => {
               const action =

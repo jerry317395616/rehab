@@ -301,6 +301,7 @@ type ClinicalContext = {
   pending: Row | null;
   writing: boolean;
   perform: (action: string, data: Row) => Promise<Row>;
+  recover?: () => Promise<void>;
 };
 export const Clinical = createContext<ClinicalContext>({} as ClinicalContext);
 export const useClinical = () => useContext(Clinical);
