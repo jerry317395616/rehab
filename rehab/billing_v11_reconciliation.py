@@ -9,7 +9,7 @@ from rehab.billing_v11_rules import dates,compare,refund_balance,refund_amount,d
 from rehab.assessment_rules import digest
 from rehab.protocol_api import version
 
-ACTIONS={'reconciliation.start','difference.manual','difference.assign','difference.conclude','difference.review','refund.save','refund.submit','refund.review','refund.query','reconciliation.close','reconciliation.export'}
+ACTIONS={'reconciliation.start','difference.manual','difference.assign','difference.conclude','difference.review','refund.save','refund.submit','refund.cancel','refund.review','refund.query','reconciliation.close','reconciliation.export'}
 KINDS=['Reconciliation','Difference','DifferenceReview','Refund','ReconciliationReport']
 
 def statement_scope(data):
@@ -120,6 +120,8 @@ def detail(name):
     result['permissions']['export']=can_export(doc) if doc.kind=='ReconciliationReport' else False
     if doc.kind=='Reconciliation':result['differences']=S.records(['Difference'],{'source_name':doc.name},1,2000)['rows']
     if doc.kind=='Refund':
+        result['permissions']['can_edit']=bool(doc.author==frappe.session.user and doc.status in ('Draft','Returned') and result['permissions']['billing'])
+        result['permissions']['can_cancel']=bool(result['permissions']['can_edit'] and not S.value(doc).get('request_name'))
         result['refund_balance']=balances(doc.source_name)[1];result['editable_balance']=balances(doc.source_name,doc.name)[1]
         result['current_reserved']=doc.status not in ('Draft','Returned','Rejected','Cancelled','Failed','Not Posted','Reversed');result['fee']=S.public(S.read(doc.source_name))
         if doc.status=='Blocked':
@@ -244,6 +246,12 @@ def command(action,data,request):
                 if doc.author!=frappe.session.user or doc.status not in ('Draft','Returned'):S.deny('仅申请人可提交草稿。')
                 check_refund(doc);S.policy.require('refund_review',doc.company,doc.department or '',doc.reviewer)
                 doc.submitted_at=now_datetime();S.update(doc,body,'Pending Review','Refund Submitted');result=dict(name=doc.name,status=doc.status)
+            elif action=='refund.cancel':
+                checked(data)
+                if doc.author!=frappe.session.user or doc.status not in ('Draft','Returned'):S.deny('仅原申请人可作废未提交或退回的退费草稿；已批准及已冲正记录保留原流程。')
+                if body.get('request_name'):frappe.throw('已有发送请求的退费不能按草稿作废。')
+                S.update(doc,dict(body,cancel_reason=text(data['reason']),cancelled_by=frappe.session.user,cancelled_at=str(now_datetime())),'Cancelled','Refund Draft Cancelled')
+                result=dict(name=doc.name,status=doc.status)
             elif action=='refund.review':
                 checked(data)
                 if doc.status not in ('Pending Review','Approved','Blocked') or doc.reviewer!=frappe.session.user or doc.author==frappe.session.user:S.deny('须由指定独立退费审批人办理。')

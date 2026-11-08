@@ -33,6 +33,7 @@ const actions: Record<string, string> = {
   refund_review: 'refund.review',
   close: 'reconciliation.close',
   export: 'reconciliation.export',
+  refund_cancel: 'refund.cancel',
 };
 const titles: Record<string, string> = {
   assign: '指定核查责任人',
@@ -41,6 +42,7 @@ const titles: Record<string, string> = {
   refund_review: '独立退费审批',
   close: '独立确认对账报告',
   export: '授权导出报告',
+  refund_cancel: '作废未提交退费草稿',
 };
 
 export function Reconciliation({ company, refresh }: { company: string; refresh: number }) {
@@ -624,12 +626,13 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
               {row.kind === 'Refund' && ['Draft', 'Returned'].includes(row.status) && (
                 <Button
                   type="primary"
-                  disabled={locked || !permission.billing}
+                  disabled={locked || !permission.can_edit}
                   onClick={() => openRefund(row)}
                 >
                   编辑并提交退费
                 </Button>
               )}
+              {row.kind === 'Refund' && ['Draft','Returned'].includes(row.status) && <Button danger disabled={locked || !permission.can_cancel} onClick={() => begin('refund_cancel')}>作废草稿</Button>}
               {row.kind === 'Refund' && ['Pending Review', 'Approved', 'Blocked'].includes(row.status) && (
                 <Button
                   type="primary"
@@ -674,6 +677,7 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
         )}
       </Drawer>
       <ModalForm<Row>
+        disabled={locked}
         title="新建对账批次"
         open={newBatch}
         form={startForm}
@@ -787,6 +791,7 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
         </ProFormCheckbox>
       </ModalForm>
       <DrawerForm<Row>
+        disabled={locked}
         title="原费用退费申请"
         open={!!refund}
         form={refundForm}
@@ -935,6 +940,7 @@ export function Reconciliation({ company, refresh }: { company: string; refresh:
         </ProFormCheckbox>
       </DrawerForm>
       <ModalForm<Row>
+        disabled={locked}
         title={titles[operation]}
         open={!!operation}
         form={opForm}

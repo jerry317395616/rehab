@@ -503,6 +503,7 @@ export function Billing({ company, refresh }: { company: string; refresh: number
         )}
       </Drawer>
       <ModalForm<Row>
+        disabled={locked}
         title={
           {
             prepare: '核对并生成费用',
