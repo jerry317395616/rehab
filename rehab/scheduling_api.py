@@ -734,11 +734,13 @@ def validate_native_reservations(doc, method=None):
     from rehab.appointment_link import columns_exist
     linked_column = ', native_appointment' if columns_exist() else ''
     rows = frappe.db.sql(f"select name, rehab_order, patient, assigned_to, status, starts_at, ends_at{linked_column} from `tab{TASK}` "
-        "where status in ('Scheduled','Accepted','Completed') and starts_at < %s and ends_at > %s "
+        "where status in ('Scheduled','Accepted') and starts_at < %s and ends_at > %s "
         "and (patient in %s or assigned_to=%s) for update", (end, start, patient_members, account or ""), as_dict=True)
+    matched=[]
     for row in rows:
         matches = (row.status == "Accepted" and row.rehab_order == doc.get("rehab_order")
             and row.patient == doc.patient and row.assigned_to == account
+            and (not doc.get('rehab_treatment_task') or row.name==doc.rehab_treatment_task)
             and get_datetime(row.starts_at) <= start and get_datetime(row.ends_at) >= end)
         if not matches:
             frappe.throw("患者或治疗师在该时段已有康复排程。请先接单，并使用对应任务的医嘱、人员和时段登记治疗。")
@@ -746,3 +748,12 @@ def validate_native_reservations(doc, method=None):
             frappe.throw('治疗记录所选原生预约与康复任务关联的预约不一致。')
         from rehab.equipment_availability import assert_task_equipment
         assert_task_equipment(frappe.get_doc(TASK, row.name), start, end)
+        matched.append(row.name)
+    # Use the same validated actual/native history as planning. A completed
+    # task's former planned remainder is no longer a physical reservation.
+    # Unknown, inconsistent, open or genuinely overlapping history still
+    # blocks this write; only the accepted task matched above is excluded.
+    from rehab.execution_history import occupancy
+    if occupancy(patient_members,[account] if account else [],[],start,end,True,
+                 exclude=matched,company=doc.get('company')):
+        frappe.throw('患者或治疗师在该实际时段已有康复占用，请核对原执行和原生治疗记录。')
