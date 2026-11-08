@@ -149,7 +149,16 @@ def command(action,data,request):
     elif action=='execution_signature_request':
         _,_,run=E._read(name,True);E._own(task,run)
         if run.status!='Ended':frappe.throw('本次执行尚未登记结束。')
-        result=dict(name=name,status='Not Configured',verified=False,blocked=True,provider_request=None,
-                    message='医院 CA 尚未接通，本次执行继续保持待本人签署；未产生验签、归档或费用成功回执。')
+        from rehab.integrations import signature_provider
+        service=signature_provider(task.company)
+        if service:
+            from rehab.execution_document_api import get_state
+            state=get_state(name);document=state.get('document') or {};verified=bool(state.get('can_result'))
+            result=dict(name=name,status=('Demo Verified' if service.scope=='Demonstration' else 'Verified') if verified else 'Pending Signature',
+                verified=verified,blocked=not verified,scope=service.scope,clinical_CA=bool(verified and service.scope=='Clinical'),
+                document=document.get('name'),provider_request=None,message=state['reason'] if document else '请在原签署工作台选择已发布模板，发出本次执行文书，并由各指定账号分别确认。')
+        else:
+            result=dict(name=name,status='Not Configured',verified=False,blocked=True,provider_request=None,
+                        message='医院 CA 尚未接通，本次执行继续保持待本人签署；未产生验签、归档或费用成功回执。')
     else:frappe.throw('治疗操作无效。')
     return dict(result,name=result.get('name') or name),[dict(kind='task',name=name)],dict(patient=task.patient,encounter=key)

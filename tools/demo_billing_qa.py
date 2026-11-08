@@ -64,6 +64,7 @@ def run():
         reject('scope selector cannot silently substitute another visit',lambda:C.statement(dict(params,encounter='ip:OTHER_VISIT')))
         reject('a creator cannot independently close their own reconciliation',lambda:A.command('reconciliation.close',str(uuid4()),dict(name=original.name,expected_modified=str(original.modified),confirmed=True,reason='【演示】同人复核拒绝回归')))
         report=S.read(name('report-0'));check('independently confirmed report has exactly the scoped original rows',len(S.value(report)['current'])==2)
+        check('report confirmation closes the batch while retaining its immutable original snapshot',S.read(name('reconciliation-0')).status=='Closed')
     with acting(users['second_supervisor']):
         report=S.read(name('report-0'));check('report export requires and receives current native patient export authority',C.can_export(report))
         result=A.command('reconciliation.export',str(uuid4()),dict(name=report.name,expected_modified=str(report.modified),confirmed=True,reason='【演示】原生导出权限回归'))
@@ -86,6 +87,10 @@ def run():
         reject('another demo clinician cannot sign a different original order',lambda:__import__('rehab.api',fromlist=['request_signature']).request_signature(name('order-0')))
     with acting(users['doctor']):
         check('unchanged native order proof still authorizes only its own clinical source',assert_authorized_order(name('order-0')).patient==name('patient-0'))
+    with acting(users['therapist-001']):
+        from rehab.treatment_v9_execution import command
+        result,_,_=command('execution_signature_request',dict(name=name('task-0')),str(uuid4()))
+        check('the original execution signature action reports the actual bound demo proof',result['verified'] and result['scope']=='Demonstration' and not result['clinical_CA'])
     return dict(passed=True,checks=checks,count=len(checks),site=frappe.local.site,actual_Ed25519=True,actual_native_outbox=True,clinical_CA=False,real_HIS=False,scratch_business_changes_rolled_back=True)
 
 

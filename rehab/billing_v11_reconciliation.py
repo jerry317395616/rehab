@@ -287,10 +287,14 @@ def command(action,data,request):
                 changed=S.rule(compare,current,body['statement']['rows'])
                 if changed['differences']:frappe.throw('新回执改变了对账依据且仍有差异，请生成新的对账复核批次，原报告保留。')
             previous=S.records(['ReconciliationReport'],{'source_name':doc.name},1,100)['rows'];last=previous[0] if previous else None
-            if last and last['content']['current_digest']==snapshot:return dict(name=last['name'],status='Completed',already_exists=True),S.refs_for(S.read(last['name'])),{}
+            if last and last['content']['current_digest']==snapshot:
+                if doc.status!='Closed':doc.status='Closed';S.save(doc,'Report Confirmed',last['name'])
+                return dict(name=last['name'],status='Completed',already_exists=True),S.refs_for(S.read(last['name'])),{}
             report=S.child(doc,'ReconciliationReport','对账独立复核报告',dict(original=body,current=current,current_digest=snapshot,differences=[dict(name=r['name'],digest=r['content_digest'],resolution=r['content'].get('resolution')) for r in differences],reason=text(data['reason']),reviewer=frappe.session.user,reviewed_at=str(now_datetime()),previous_report=last['name'] if last else None),status='Completed')
             # The original day-close snapshot stays intact; each new result is a new report.
-            S.log(doc,'Report Confirmed',report.name);result=dict(name=report.name,status='Completed');doc=report
+            if doc.status!='Closed':doc.status='Closed';S.save(doc,'Report Confirmed',report.name)
+            else:S.log(doc,'Report Confirmed',report.name)
+            result=dict(name=report.name,status='Completed');doc=report
         elif action=='reconciliation.export':
             checked(data);S.policy.require('report',doc.company,doc.department or '')
             if doc.kind!='ReconciliationReport':frappe.throw('请导出已独立确认的对账报告。')

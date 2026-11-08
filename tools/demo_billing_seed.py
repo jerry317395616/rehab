@@ -455,6 +455,10 @@ class Seed:
                     doc=S.read(self.name(label));result=self.command('reconciliation.close',dict(name=doc.name,expected_modified=str(doc.modified),reason=NOTE+' 另一位主管独立核对非空原流水、加密账单、人工核查及部分退费证据。',confirmed=True),f'report-{i}')
                     self.remember(f'report-{i}',S.RECORD,result['name'])
                 assert S.read(self.name(f'report-{i}')).status=='Completed'
+                batch=S.read(self.name(label))
+                if batch.status!='Closed':
+                    self.command('reconciliation.close',dict(name=batch.name,expected_modified=str(batch.modified),reason=NOTE+' 重新独立核对原报告与当前非空流水，确认批次已完成。',confirmed=True),f'confirm-existing-batch-{i}');self.save()
+                assert S.read(batch.name).status=='Closed'
             with acting(self.state['users']['clerk']):
                 if not self.name(f'editable-refund-{i}'):
                     result=self.command('refund.save',dict(fee=self.name(f'fee-{i}'),quantity='1',reviewer=self.state['users']['refund_reviewer'],reason=NOTE+' 供页面编辑、校验及提交测试的未提交草稿，不产生第二笔冲正。'),f'editable-refund-{i}')
