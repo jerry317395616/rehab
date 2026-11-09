@@ -1,4 +1,6 @@
 """Identity projection for the same-origin console; native Frappe owns login."""
+from hashlib import sha256
+
 import frappe
 from frappe.sessions import get_csrf_token
 
@@ -59,9 +61,19 @@ def _framework_modules():
     visible = {}
     for shell in context.bases:
         sidebar = resolve_sidebar(shell, frappe.session.user, context)
-        if sidebar and sidebar.app == 'frappe' and sidebar.module not in visible:
-            visible[sidebar.module] = {'name': sidebar.module, 'title': frappe._(sidebar.module)}
-    return list(visible.values())
+        if not sidebar or sidebar.app != 'frappe':
+            continue
+        module = visible.setdefault(sidebar.module, {'name': sidebar.module, 'title': frappe._(sidebar.module), 'items': []})
+        seen = {item['id'] for item in module['items']}
+        for row in sidebar.items:
+            if row.get('type') in ('Section Break', 'Spacer') or not (row.get('link_to') or row.get('url')):
+                continue
+            item_id = sha256(row['key'].encode()).hexdigest()
+            if item_id in seen:
+                continue
+            seen.add(item_id)
+            module['items'].append({'id': item_id, 'title': row.get('label') or row.get('link_to') or frappe._('Link')})
+    return [module for module in visible.values() if module['items']]
 
 
 @frappe.whitelist(allow_guest=True, methods=['GET'])
