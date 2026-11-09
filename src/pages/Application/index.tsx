@@ -1,7 +1,7 @@
 import { AppstoreOutlined, UserOutlined } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, Link, useLocation, useModel, useParams } from '@umijs/max';
-import { Button, Card, Empty, Grid, Result } from 'antd';
+import { Avatar, Button, Card, Empty, Grid, Result } from 'antd';
 import React, { useEffect, useState } from 'react';
 import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import {
@@ -63,8 +63,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
       {screens.md ? '返回应用桌面' : null}
     </Button>
   );
+  // ProLayout retains measured action width; reset it when the header changes shape.
   return (
     <ProLayout
+      key={screens.md ? 'desktop' : 'mobile'}
       {...defaultSettings}
       title={data?.app.title || '应用'}
       logo={safeApplicationPath(data?.app.logo) || defaultSettings.logo}
@@ -93,13 +95,31 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
         </Link>
       )}
       onMenuHeaderClick={() => history.push('/apps')}
-      actionsRender={() => [<React.Fragment key="apps">{back}</React.Fragment>]}
-      avatarProps={{
-        src: user.avatar,
-        icon: <UserOutlined />,
-        title: screens.md ? user.name : undefined,
-        render: (_, dom) => <AvatarDropdown>{dom}</AvatarDropdown>,
-      }}
+      actionsRender={() => [
+        <React.Fragment key="apps">{back}</React.Fragment>,
+        !screens.md ? (
+          <AvatarDropdown key="account">
+            <Button
+              type="text"
+              aria-label="账号菜单"
+              title="账号菜单"
+              icon={
+                <Avatar size={24} src={user.avatar} icon={<UserOutlined />} />
+              }
+            />
+          </AvatarDropdown>
+        ) : null,
+      ]}
+      avatarProps={
+        screens.md
+          ? {
+              src: user.avatar,
+              icon: <UserOutlined />,
+              title: user.name,
+              render: (_, dom) => <AvatarDropdown>{dom}</AvatarDropdown>,
+            }
+          : false
+      }
       pageTitleRender={() =>
         `${selected?.title || data?.app.title || '应用'} - 工作台`
       }

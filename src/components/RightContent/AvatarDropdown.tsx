@@ -33,6 +33,7 @@ export function AvatarDropdown({ children }: { children?: React.ReactNode }) {
   return (
     <HeaderDropdown
       placement="bottomRight"
+      trigger={['hover', 'click']}
       menu={{
         items: [
           { key: 'account', icon: <UserOutlined />, label: '当前账号' },

@@ -144,6 +144,12 @@ const documents = [];
     await page
       .getByRole('heading', { name: build.title, exact: true })
       .waitFor();
+    await page.getByRole('button', { name: '账号菜单', exact: true }).click();
+    const accountItem = page.getByRole('menuitem', { name: '当前账号' });
+    await accountItem.waitFor();
+    await page.getByText('本模块内容暂未开发', { exact: true }).click();
+    await accountItem.waitFor({ state: 'hidden' });
+    checks.push('the mobile account control opens its menu by tapping');
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
