@@ -8,7 +8,15 @@ export type DesktopApp = {
 };
 
 export type ApplicationMenuItem = { id: string; title: string };
-export type ApplicationModule = { name: string; title: string; items: ApplicationMenuItem[] };
+export type NavigationItem = ApplicationMenuItem & { type: 'item'; key: string; icon: string | null };
+export type NavigationDivider = { type: 'divider'; key: string };
+export type NavigationSection = {
+  type: 'section'; key: string; title: string; icon: string | null;
+  indent: boolean; collapsible: boolean; show_arrow: boolean; keep_closed: boolean;
+  children: (NavigationItem | NavigationDivider)[];
+};
+export type NavigationNode = NavigationItem | NavigationDivider | NavigationSection;
+export type ApplicationModule = { name: string; title: string; items: ApplicationMenuItem[]; navigation?: NavigationNode[] };
 export type ApplicationContext = {
   app: Pick<DesktopApp, 'name' | 'title' | 'logo'>;
   supported: boolean;
@@ -33,6 +41,10 @@ export function moduleRoute(appName: string, moduleName: string): string {
 
 export function menuItemRoute(appName: string, moduleName: string, itemId: string): string {
   return `${moduleRoute(appName, moduleName)}/${encodeURIComponent(itemId)}`;
+}
+
+export function navigationRoute(appName: string, moduleName: string, item: NavigationItem): string {
+  return `${menuItemRoute(appName, moduleName, item.id)}?node=${encodeURIComponent(item.key)}`;
 }
 
 export async function getApplications(): Promise<DesktopApp[]> {

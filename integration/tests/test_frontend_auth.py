@@ -136,7 +136,7 @@ class FrontendAuthTests(unittest.TestCase):
         result = self.api.get_application('frappe')
         self.assertTrue(result['supported'])
         self.assertEqual(result['app'], {'name': 'frappe', 'title': 'Framework', 'logo': self.framework['logo']})
-        self.assertEqual(result['modules'], [
+        self.assertEqual([{key: value for key, value in module.items() if key != 'navigation'} for module in result['modules']], [
             {'name': 'Build', 'title': 'Build', 'items': [self.menu_item('DocType|DocType', 'Document Types'), self.menu_item('Report|Changes', 'Changes')]},
             {'name': 'Users', 'title': 'Users', 'items': [self.menu_item('DocType|User', 'Users')]},
         ])
@@ -147,7 +147,8 @@ class FrontendAuthTests(unittest.TestCase):
         self.framework_permission.return_value = True
         self.sidebar.get_navigable_modules.return_value = ['Build']
         self.sidebar.SidebarContext.for_modules.return_value.bases = {'Build': None}
-        self.assertEqual(self.api.get_application('frappe')['modules'], [{'name': 'Build', 'title': 'Build', 'items': [self.menu_item('DocType|DocType', 'Document Types')]}])
+        module = self.api.get_application('frappe')['modules'][0]
+        self.assertEqual({key: value for key, value in module.items() if key != 'navigation'}, {'name': 'Build', 'title': 'Build', 'items': [self.menu_item('DocType|DocType', 'Document Types')]})
         self.sidebar.SidebarContext.for_modules.assert_called_once_with(['Build'], 'staff@example.test')
 
     def test_no_navigable_modules_is_a_valid_empty_result(self):
@@ -171,6 +172,47 @@ class FrontendAuthTests(unittest.TestCase):
         self.assertEqual([item['title'] for item in module['items']], ['Users', 'Users', 'Help'])
         self.assertEqual(len({item['id'] for item in module['items']}), 3)
         self.assertTrue(all(set(item) == {'id', 'title'} for item in module['items']))
+
+    def test_sections_preserve_children_flags_and_native_nonchild_behavior(self):
+        rows = [
+            {'key': 'orphan', 'type': 'Link', 'child': 1, 'link_to': 'Orphan', 'label': 'Orphan'},
+            {'key': 'section-a', 'type': 'Section Break', 'label': 'Permissions', 'indent': 1, 'collapsible': 1, 'keep_closed': 1, 'show_arrow': 0, 'icon': 'lock'},
+            {'key': 'child-a', 'type': 'Link', 'child': 1, 'link_to': 'User', 'label': 'User'},
+            {'key': 'root', 'type': 'Link', 'link_to': 'Role', 'label': 'Role'},
+            {'key': 'child-b', 'type': 'Link', 'child': 1, 'link_to': 'User Permission', 'label': 'User Permission'},
+            {'key': 'section-b', 'type': 'Section Break', 'label': 'Static title', 'child': 1, 'indent': 0, 'collapsible': 0},
+            {'key': 'child-c', 'type': 'Link', 'child': 1, 'link_to': 'DocType', 'label': 'DocType'},
+        ]
+        before = repr(rows)
+        tree = self.api._sidebar_navigation(rows, 'Users')
+        self.assertEqual([node['title'] for node in tree], ['Orphan', 'Permissions', 'Role', 'Static title'])
+        self.assertEqual([node['title'] for node in tree[1]['children']], ['User', 'User Permission'])
+        self.assertEqual([node['title'] for node in tree[3]['children']], ['DocType'])
+        self.assertEqual({key: tree[1][key] for key in ('indent', 'collapsible', 'keep_closed', 'show_arrow', 'icon')}, {'indent': True, 'collapsible': True, 'keep_closed': True, 'show_arrow': False, 'icon': 'lock'})
+        self.assertFalse(tree[3]['collapsible'])
+        self.assertEqual(repr(rows), before)
+
+    def test_empty_sections_are_removed_and_spacers_stay_in_their_parent(self):
+        tree = self.api._sidebar_navigation([
+            {'key': 'empty', 'type': 'Section Break', 'label': 'Empty'},
+            {'key': 'group', 'type': 'Section Break', 'label': 'Group'},
+            {'key': 'gap', 'type': 'Spacer', 'child': 1},
+            {'key': 'item', 'type': 'Link', 'child': 1, 'link_to': 'User', 'label': 'User'},
+        ], 'Users')
+        self.assertEqual([node['title'] for node in tree], ['Group'])
+        self.assertEqual([node['type'] for node in tree[0]['children']], ['divider', 'item'])
+
+    def test_shell_boundaries_and_duplicate_entry_positions_are_preserved(self):
+        self.framework_permission.return_value = True
+        self.rows['Build'][0].update(collapsible=1, indent=1)
+        self.rows['Build'][1]['child'] = 1
+        module = self.api.get_application('frappe')['modules'][0]
+        self.assertEqual([node['type'] for node in module['navigation']], ['section', 'divider', 'item', 'item'])
+        first = module['navigation'][0]['children'][0]
+        duplicate = module['navigation'][2]
+        self.assertEqual(first['id'], duplicate['id'])
+        self.assertNotEqual(first['key'], duplicate['key'])
+        self.assertEqual(len(module['items']), 2)
 
     def test_other_permitted_apps_have_only_a_new_frontend_placeholder(self):
         result = self.api.get_application('hrms')

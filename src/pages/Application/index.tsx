@@ -1,19 +1,21 @@
 import { AppstoreOutlined, UserOutlined } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
-import { history, Link, useLocation, useModel, useParams } from '@umijs/max';
+import { history, useLocation, useModel, useParams } from '@umijs/max';
 import { Avatar, Button, Card, Empty, Grid, Result } from 'antd';
 import React, { useEffect, useState } from 'react';
 import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import {
   type ApplicationContext,
   getApplication,
-  menuItemRoute,
   moduleRoute,
+  navigationRoute,
   safeApplicationPath,
 } from '@/services/rehab/apps';
 import { type RehabUser, statusOf } from '@/services/rehab/auth';
 import { localRoute } from '@/services/rehab/session';
 import defaultSettings from '../../../config/defaultSettings';
+import ApplicationNavigation from './ApplicationNavigation';
+import { navigationEntries, selectedEntry } from './navigation';
 
 function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const { moduleName, itemId } = useParams<{
@@ -22,6 +24,7 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
   }>();
   const location = useLocation();
   const screens = Grid.useBreakpoint();
+  const nodeKey = new URLSearchParams(location.search).get('node');
   const [data, setData] = useState<ApplicationContext>();
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<'403' | '500'>();
@@ -55,13 +58,14 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
     const module = moduleName
       ? data.modules.find((module) => module.name === moduleName)
       : data.modules[0];
-    const firstItem = module?.items?.[0];
+    const firstItem = module ? navigationEntries(module)[0]?.item : undefined;
     if (module && firstItem)
-      history.replace(menuItemRoute(appName, module.name, firstItem.id));
+      history.replace(navigationRoute(appName, module.name, firstItem));
   }, [data, appName, moduleName, itemId]);
 
   const selected = data?.modules.find((module) => module.name === moduleName);
   const selectedItem = selected?.items?.find((item) => item.id === itemId);
+  const selectedNavigation = selectedEntry(selected, itemId, nodeKey);
   const deniedModule = Boolean(moduleName && data && !selected);
   const deniedItem = Boolean(itemId && selected && !selectedItem);
   const pageTitle =
@@ -87,29 +91,26 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
       splitMenus={false}
       menu={{ locale: false, defaultOpenAll: false }}
       menuRender={data?.modules.length ? undefined : false}
-      menuProps={{ 'aria-label': '应用模块' }}
       location={{ pathname: localRoute(location.pathname) }}
       route={{
         routes: (data?.modules || []).map((module) => ({
           path: moduleRoute(appName, module.name),
           name: module.title,
-          icon: <AppstoreOutlined />,
-          children: (module.items || []).map((item) => ({
-            path: menuItemRoute(appName, module.name, item.id),
-            name: item.title,
-          })),
         })),
       }}
-      menuItemRender={(item, dom) => (
-        <Link
-          to={item.path || '/apps'}
-          aria-label={item.name}
-          onClick={() => {
-            if (item.isMobile) item.onClick?.();
+      menuContentRender={(props) => (
+        <ApplicationNavigation
+          modules={data?.modules || []}
+          appName={appName}
+          userId={user.userid}
+          moduleName={moduleName}
+          itemId={itemId}
+          nodeKey={nodeKey}
+          collapsed={Boolean(props.collapsed && !props.isMobile)}
+          onNavigate={() => {
+            if (props.isMobile) props.onCollapse?.(true);
           }}
-        >
-          {dom}
-        </Link>
+        />
       )}
       onMenuHeaderClick={() => history.push('/apps')}
       actionsRender={() => [
@@ -142,7 +143,15 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
     >
       <PageContainer
         title={<h1 style={{ margin: 0, font: 'inherit' }}>{pageTitle}</h1>}
-        subTitle={selectedItem ? selected?.title : undefined}
+        subTitle={
+          selectedItem
+            ? [
+                selected?.title,
+                ...(selectedNavigation?.parents.map((parent) => parent.title) ||
+                  []),
+              ].join(' / ')
+            : undefined
+        }
         breadcrumbRender={false}
         loading={
           loading ? { spinning: true, description: '正在读取应用模块' } : false

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@umijs/max', () => ({ request: vi.fn() }));
-import { applicationRoute, filterApplications, menuItemRoute, moduleRoute, safeApplicationPath } from './apps';
+import { applicationRoute, filterApplications, menuItemRoute, moduleRoute, navigationRoute, safeApplicationPath } from './apps';
 
 const apps = [
   { name: 'hrms', title: 'Frappe HR', route: '/desk/hr-setup' },
@@ -21,6 +21,9 @@ describe('registered application navigation', () => {
   it('keeps menu identities inside their application and module route', () => {
     expect(menuItemRoute('frappe', 'Users', 'abc123')).toBe('/apps/frappe/Users/abc123');
     expect(menuItemRoute('frappe', 'Custom Module', 'DocType|User')).toBe('/apps/frappe/Custom%20Module/DocType%7CUser');
+  });
+  it('preserves the stable item path while distinguishing its sidebar occurrence', () => {
+    expect(navigationRoute('frappe', 'Users', { id: 'user-id', key: 'shell/key', title: 'User', type: 'item', icon: null })).toBe('/apps/frappe/Users/user-id?node=shell%2Fkey');
   });
   it('preserves same-origin app entry paths including queries and fragments', () => {
     expect(safeApplicationPath('/desk/hr-setup?view=team#people')).toBe('/desk/hr-setup?view=team#people');

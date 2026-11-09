@@ -25,17 +25,26 @@ for actor in ('manager', 'limited', 'hr', 'rehab'):
         from frappe.utils.modules import get_module_placement
         sidebars = get_module_sidebars()
         menus = {}
-        for entry in sidebars.values():
+        navigation_inputs = []
+        for shell, entry in sidebars.items():
             if entry['app'] != 'frappe' or get_module_placement(entry['module']) != 'frappe':
                 continue
             module_items = menus.setdefault(entry['module'], {})
+            navigation_inputs.append({'module': entry['module'], 'rows': [{
+                'key': sha256((shell + '\0' + row['key']).encode()).hexdigest(),
+                'id': sha256(row['key'].encode()).hexdigest(),
+                'label': (row.get('label') or '') if row.get('type') == 'Section Break' else row.get('label') or row.get('link_to') or frappe._('Link'),
+                'icon': row.get('icon') or None, 'type': row.get('type'),
+                'linked': bool(row.get('link_to') or row.get('url')),
+                **{field: bool(row.get(field)) for field in ('child', 'indent', 'collapsible', 'show_arrow', 'keep_closed')},
+            } for row in entry['items']]})
             for row in entry['items']:
                 if row.get('type') in ('Section Break', 'Spacer') or not (row.get('link_to') or row.get('url')):
                     continue
                 item_id = sha256(row['key'].encode()).hexdigest()
                 module_items.setdefault(item_id, {'id': item_id, 'title': row.get('label') or row.get('link_to') or frappe._('Link')})
         menus = {name: list(items.values()) for name, items in menus.items() if items}
-        expected[actor] = {'framework_allowed': bool(check_app_permission()), 'modules': sorted(menus), 'menus': menus}
+        expected[actor] = {'framework_allowed': bool(check_app_permission()), 'modules': sorted(menus), 'menus': menus, 'navigation_inputs': navigation_inputs}
     finally:
         frappe.destroy()
 assert {'Users', 'Website'} <= set(expected['manager']['modules'])

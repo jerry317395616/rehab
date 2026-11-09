@@ -9,8 +9,9 @@
 - `GET /api/method/rehab.frontend_auth.get_apps` 在检查系统账号后调用 Frappe 的 `frappe.apps.get_apps()`，沿用停用应用、初始化状态、配套应用和应用自身权限钩子。原生接口会跳过 `frappe`，因此额外读取框架自身的 `add_to_apps_screen` 注册信息，并通过其 `has_permission` 检查后补入 Framework 入口；当前版本仅系统管理员可见。前端不维护应用名单或角色到应用的映射。
 - 应用桌面展示服务器返回的图标、名称；搜索只过滤当前账号已获准的应用。卡片统一进入新前端 `/console/apps/<app_name>`，不使用原生注册入口跳转，也不嵌入原版页面。尚未开发的应用显示新前端占位页。
 - `GET /api/method/rehab.frontend_auth.get_application?app_name=frappe` 重新校验会话和应用权限，返回应用元数据及当前账号可见的模块。其他获准应用返回 `supported=false` 和空模块列表，未知或未获准应用返回 403。
-- 系统框架调用原生 `get_navigable_modules`、`SidebarContext` 和 `resolve_sidebar`，保留模块屏蔽、停用应用、仅承载代码的模块排除、条目权限和用户侧栏定制。同模块的多个侧栏合并为一个一级菜单，可访问的菜单项放在模块下作为二级菜单，按原侧栏顺序去重；分隔项不生成入口，没有可用菜单的模块不显示。
-- 二级菜单只返回标题与原生菜单身份的 SHA-256 标识，不向前端传递原版 URL、过滤条件或业务数据。相同标题的不同菜单保留独立标识，已有菜单地址不受翻译或排序变化影响。
+- 系统框架调用原生 `get_navigable_modules`、`SidebarContext` 和 `resolve_sidebar`，保留模块屏蔽、停用应用、仅承载代码的模块排除、条目权限和用户侧栏定制。每份侧栏先按原版 `nest_section_items()` 规则恢复分组，再放入对应的一级模块，保留直属项、分组子项、顺序及空白分隔；权限过滤后没有入口的分组被移除。
+- 接口的 `items` 保留已有菜单标识及地址兼容，新增 `navigation` 表达展示结构。节点包括入口、分组和分隔，分组保留 `indent`、`collapsible`、`show_arrow`、`keep_closed`、图标和子项。前端用官方 Menu 子菜单渲染可折叠分组，用 ItemGroup 渲染普通标题分组；缩进属性控制子项的展示缩进。
+- 同一入口在不同侧栏中的展示位置分别保留，使用独立节点标识；原有菜单身份和路径保持稳定。`node` 查询参数区分展示位置。接口不传递原版 URL、过滤条件或业务数据；图标通过框架已有的同源 SVG 图标资源显示。
 - 系统框架使用独立 ProLayout，默认进入第一个可见模块的第一个可用菜单。`/console/apps/frappe/<module_name>/<item_id>` 保留展开的模块与选中项并支持刷新；直接访问模块地址时进入其首个菜单，未获准的模块或菜单显示 403。右侧只有菜单标题、所属模块和“菜单内容暂未开发”占位，不实现表单、列表、工作区或设置操作。
 - 浏览器管理 HttpOnly `sid` Cookie，CSRF Token 仅保存在内存。写请求向同域 `/api/` 附加 `X-Frappe-CSRF-Token`。
 - `POST /api/method/logout` 成功后才清理前端状态。原版和新前端共享同一会话。
@@ -36,6 +37,8 @@
 应用桌面在本地源码开发，使用 `scripts/desktop-qa-*` 和 `scripts/desktop-browser-qa.cjs` 比较管理员、人力岗位、康复岗位与 Frappe 原生应用列表。`scripts/sync-desktop-api.py` 只同步配套后端接口，`scripts/verify-desktop-api.py` 核对真实权限结果；前端发布单独进行。
 
 系统框架使用 `scripts/framework-shell-expected.py` 独立读取原生 boot 模块列表，再用 `scripts/framework-shell-browser-qa.cjs` 验证菜单、刷新、伪造地址、普通账号拒绝、受限管理员的模块屏蔽、移动端以及退出。测试账号仅位于静默 QA 站点，结束后禁用并撤销会话、删除临时密码文件。
+
+层级验证使用 `scripts/native-sidebar-tree.cjs` 直接执行当前已部署原版的分组方法，对照新接口的父子关系、顺序、分组属性和图标。展开状态存放于新前端独立的账号命名空间，刷新或打开深链接时自动展开当前项的祖先，不写入原版侧栏的浏览器偏好。
 
 部署后使用短时验证会话检查正式 HTTPS 页面、原版会话复用与刷新，验证结束撤销该会话。发布操作和证据目录：`/home/zyd/frappe/operations/rehab-discharge-20261102/console-auth-20261109`。
 
