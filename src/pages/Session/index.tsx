@@ -1,16 +1,12 @@
 import { PageContainer, ProDescriptions } from '@ant-design/pro-components';
 import { useModel } from '@umijs/max';
-import { Button } from 'antd';
 import React from 'react';
 
 export default function Session() {
   const { initialState } = useModel('@@initialState');
   const user = initialState?.currentUser;
   return (
-    <PageContainer
-      title="当前账号"
-      extra={<Button href="/desk">进入原版工作台</Button>}
-    >
+    <PageContainer title="当前账号">
       <ProDescriptions
         title="账号信息"
         column={1}
