@@ -1,2 +1,2 @@
-frappe.pages['rehab-followup-bank'].on_page_load = () => window.location.replace('/rehab/06/05');
-frappe.pages['rehab-followup-bank'].on_page_show = () => window.location.replace('/rehab/06/05');
+frappe.pages['rehab-followup-bank'].on_page_load = () => frappe.set_route('rehab-followups', 'templates');
+frappe.pages['rehab-followup-bank'].on_page_show = () => frappe.set_route('rehab-followups', 'templates');

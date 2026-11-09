@@ -5,7 +5,7 @@ app_description = "康复医嘱、临床签收与执行计费控制"
 app_email = ""
 app_license = "Unlicensed"
 before_migrate = "rehab.install.ensure_roles"
-app_home = "/rehab/"
+app_home = "/desk/rehab-home"
 website_route_rules = [{"from_route": "/rehab/<path:app_path>", "to_route": "rehab"}]
 web_include_js = ['/assets/rehab/js/admin_login_help.js?v=20261106']
 after_request = ["rehab.staff_display.after_request","rehab.patient_portal_guard.no_cache","rehab.wechat_service_api.no_cache","rehab.www.rehab.no_cache_response","rehab.admin_v11_audit.record_denied_response"]

@@ -7,14 +7,6 @@ frappe.pages['rehab-menu-guide'].on_page_show=async wrapper=>{
   const route=frappe.get_route();
   const menu=/^v3-01-(01|02|03)$/.exec(route[1]||'')?.[1];
   if(menu){
-    try{
-      const boot=await frappe.call({method:'rehab.workbench_v15_api.bootstrap',type:'GET',silent:true});
-      if(JSON.stringify(route)!==JSON.stringify(frappe.get_route()))return;
-      if(boot.message?.capabilities?.workbench_modules?.includes(menu)){
-        window.location.assign('/rehab/01/'+menu);
-        return;
-      }
-    }catch(_){ /* Keep the pre-V15 menu available when the feature is disabled. */ }
     if(menu==='01'){frappe.set_route('rehab-workbench');return;}
   }
   await wrapper.rehab_menu_ready;

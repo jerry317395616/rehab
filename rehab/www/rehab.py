@@ -32,7 +32,7 @@ def get_context(context):
         dedicated=bool(staff and staff.enabled and staff.user_type=='Website User' and ROLE in frappe.get_roles())
     if not staff or not staff.enabled or not dedicated and staff.user_type!='System User':frappe.throw('请使用此入口对应的医院授权账号。',frappe.PermissionError)
     if frappe.conf.get('rehab_pro_frontend_disabled'):
-        frappe.local.flags.redirect_location='/desk/rehab-patients'
+        frappe.local.flags.redirect_location=native_desk_route(current_path)
         raise frappe.Redirect
     if (current_path=='/rehab/07' or current_path.startswith('/rehab/07/')) and frappe.conf.get('rehab_document_frontend_disabled'):
         frappe.local.flags.redirect_location='/desk/rehab-patients'
@@ -65,3 +65,20 @@ def no_cache_response(response,request=None):
         response.headers['Cache-Control']='no-store, private'
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='same-origin'
+
+
+def native_desk_route(path):
+    """Resolve retired staff frontend links through the existing Desk menu."""
+    parts = path.strip('/').split('/')
+    key = '-'.join(parts[1:3]) if len(parts) >= 3 else ''
+    if key == '06-05':
+        return '/desk/rehab-followups/templates'
+    catalog = Path(__file__).resolve().parents[1]/'public/js/menu_catalog.js'
+    groups = json.loads(catalog.read_text(encoding='utf-8').split('=', 1)[1].strip().rstrip(';'))
+    for group in groups:
+        for item in group['items']:
+            if item['design_code'] == key:
+                target = item['target']
+                route = '/desk/' + target['name']
+                return route + ('/' + target['route'] if target.get('route') else '')
+    return '/desk/rehab-home'
