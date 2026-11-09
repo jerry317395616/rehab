@@ -50,6 +50,34 @@ def get_apps():
     return apps
 
 
+def _sidebar_navigation(rows, shell):
+    """Mirror Sidebar.nest_section_items after native permissions and arrangement."""
+    roots = []
+    section = None
+    for row in rows:
+        key = sha256((shell + '\0' + row['key']).encode()).hexdigest()
+        if row.get('type') == 'Section Break':
+            section = {
+                'type': 'section', 'key': key, 'title': row.get('label') or '',
+                'icon': row.get('icon') or None,
+                **{field: bool(row.get(field)) for field in ('indent', 'collapsible', 'show_arrow', 'keep_closed')},
+                'children': [],
+            }
+            roots.append(section)
+            continue
+        if row.get('type') == 'Spacer':
+            node = {'type': 'divider', 'key': key}
+        elif row.get('link_to') or row.get('url'):
+            node = {'type': 'item', 'key': key, 'id': sha256(row['key'].encode()).hexdigest(),
+                'title': row.get('label') or row.get('link_to') or frappe._('Link'), 'icon': row.get('icon') or None}
+        else:
+            continue
+        # A root entry does not end the current section in the native renderer.
+        target = section['children'] if section is not None and row.get('child') else roots
+        target.append(node)
+    return [node for node in roots if node['type'] != 'section' or any(child['type'] == 'item' for child in node['children'])]
+
+
 def _framework_modules():
     from frappe.desk.doctype.sidebar.sidebar import SidebarContext, get_navigable_modules, resolve_sidebar
     from frappe.utils.modules import get_module_placement
@@ -63,7 +91,8 @@ def _framework_modules():
         sidebar = resolve_sidebar(shell, frappe.session.user, context)
         if not sidebar or sidebar.app != 'frappe':
             continue
-        module = visible.setdefault(sidebar.module, {'name': sidebar.module, 'title': frappe._(sidebar.module), 'items': []})
+        module = visible.setdefault(sidebar.module, {'name': sidebar.module, 'title': frappe._(sidebar.module), 'items': [], 'navigation': []})
+        module['navigation'].extend(_sidebar_navigation(sidebar.items, shell))
         seen = {item['id'] for item in module['items']}
         for row in sidebar.items:
             if row.get('type') in ('Section Break', 'Spacer') or not (row.get('link_to') or row.get('url')):
