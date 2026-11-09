@@ -1,6 +1,6 @@
 export const CONSOLE_BASE = '/console';
 export const LOGIN_ROUTE = '/user/login';
-export const HOME_PATH = `${CONSOLE_BASE}/session`;
+export const HOME_PATH = `${CONSOLE_BASE}/apps`;
 let csrfToken = '';
 export const getCsrfToken = () => csrfToken;
 export const setCsrfToken = (value: string) => { csrfToken = value; };

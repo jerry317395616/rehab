@@ -1,0 +1,87 @@
+"""Test the console's base identity boundary and native application delegation."""
+import importlib.util
+from pathlib import Path
+import sys
+from types import ModuleType, SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+
+class AuthenticationError(Exception):
+    pass
+
+
+class PermissionError(Exception):
+    pass
+
+
+class FrontendAuthTests(unittest.TestCase):
+    def setUp(self):
+        self.frappe = ModuleType('frappe')
+        self.frappe.session = SimpleNamespace(user='staff@example.test')
+        self.frappe.local = SimpleNamespace(site='test-console.example')
+        self.staff = SimpleNamespace(enabled=1, user_type='System User', full_name='HR Staff', user_image=None, email='staff@example.test')
+        self.frappe.db = SimpleNamespace(get_value=Mock(return_value=self.staff))
+        self.frappe.whitelist = lambda **kwargs: lambda method: method
+        self.frappe.AuthenticationError = AuthenticationError
+        self.frappe.PermissionError = PermissionError
+        self.frappe.throw = lambda message, exception: self.raise_error(message, exception)
+        self.frappe.get_all = Mock(side_effect=lambda dt, **kwargs: ['HR User'] if dt == 'Has Role' else [])
+        sessions = ModuleType('frappe.sessions')
+        sessions.get_csrf_token = Mock(return_value='test-only-csrf')
+        self.native = ModuleType('frappe.apps')
+        self.native.get_apps = Mock(return_value=[{'name': 'hrms', 'title': 'Frappe HR', 'route': '/desk/hr-setup'}])
+        self.modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.sessions': sessions, 'frappe.apps': self.native})
+        self.modules.start()
+        spec = importlib.util.spec_from_file_location('console_auth_under_test', Path(__file__).parents[1] / 'rehab/frontend_auth.py')
+        self.api = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.api)
+
+    def tearDown(self):
+        self.modules.stop()
+
+    @staticmethod
+    def raise_error(message, exception):
+        raise exception(message)
+
+    def test_non_rehab_system_user_can_restore_identity(self):
+        result = self.api.get_session()
+        self.assertEqual(result['userid'], 'staff@example.test')
+        self.assertEqual(result['roles'], ['HR User'])
+        self.assertFalse(result['capabilities']['can_admin'])
+        self.assertEqual(result['csrf_token'], 'test-only-csrf')
+
+    def test_applications_are_exactly_the_native_permission_result(self):
+        result = self.api.get_apps()
+        self.assertIs(result, self.native.get_apps.return_value)
+        self.native.get_apps.assert_called_once_with()
+
+    def test_no_app_permission_is_an_empty_desktop(self):
+        self.native.get_apps.return_value = []
+        self.assertEqual(self.api.get_apps(), [])
+        self.assertEqual(self.api.get_session()['userid'], 'staff@example.test')
+
+    def test_guest_never_reaches_native_application_discovery(self):
+        self.frappe.session.user = 'Guest'
+        with self.assertRaises(AuthenticationError): self.api.get_apps()
+        self.native.get_apps.assert_not_called()
+
+    def test_disabled_and_website_accounts_are_rejected(self):
+        for enabled, user_type in [(0, 'System User'), (1, 'Website User')]:
+            with self.subTest(enabled=enabled, user_type=user_type):
+                self.staff.enabled, self.staff.user_type = enabled, user_type
+                with self.assertRaises(PermissionError): self.api.get_session()
+                with self.assertRaises(PermissionError): self.api.get_apps()
+        self.native.get_apps.assert_not_called()
+
+    def test_disabled_admin_role_does_not_grant_frontend_capability(self):
+        self.frappe.get_all.side_effect = lambda dt, **kwargs: ['System Manager']
+        self.assertFalse(self.api.get_session()['capabilities']['can_admin'])
+
+    def test_native_errors_do_not_turn_into_a_successful_empty_desktop(self):
+        self.native.get_apps.side_effect = RuntimeError('native discovery unavailable')
+        with self.assertRaises(RuntimeError): self.api.get_apps()
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,11 +1,14 @@
 # 康复站点登录接入
 
-验收入口为 `https://rehab.myyr.top/console/`。站点根路径、`/login` 和 `/desk` 继续使用原版。第一期只发布登录和当前账号页，模板示例源码保留但不发布路由。
+前端以 `E:\WebstormProjects\ant-design-pro` 本地源码为准。应用入口为 `/console/apps`，登录后默认显示应用桌面；当前账号页为 `/console/session`，从右上角头像菜单进入。模板示例源码保留但不发布路由。
 
 ## 认证流程
 
 - `POST /api/method/login` 使用 Frappe 原生账号、密码和二次验证。
-- `GET /api/method/rehab.frontend_auth.get_session` 校验启用的医院账号与当前角色，返回当前用户、能力和 CSRF Token。访客返回 401，无访问权限返回 403。
+- `GET /api/method/rehab.frontend_auth.get_session` 校验已启用的 System User，返回当前用户、能力和 CSRF Token。访客返回 401，停用账号和 Website User 返回 403；没有康复角色的人力、ERP 等系统账号也可登录桌面。
+- `GET /api/method/rehab.frontend_auth.get_apps` 在检查系统账号后直接调用 Frappe 的 `frappe.apps.get_apps()`，沿用停用应用、初始化状态、配套应用和应用自身权限钩子。前端不维护应用名单或角色到应用的映射。
+- 应用桌面展示服务器返回的图标、名称和入口；搜索只过滤当前账号已获准的应用。没有可用应用时显示空状态，接口失败单独提供重试。应用链接只允许站内路径，入口缺失时不生成可点击链接。
+- 应用卡片打开各应用已有的注册入口，可能进入对应的 Frappe Desk 页面；不在本次工作中重做 ERPNext、人力或医疗的业务页面。
 - 浏览器管理 HttpOnly `sid` Cookie，CSRF Token 仅保存在内存。写请求向同域 `/api/` 附加 `X-Frappe-CSRF-Token`。
 - `POST /api/method/logout` 成功后才清理前端状态。原版和新前端共享同一会话。
 - 邮箱、短信和验证器的二次验证沿用 Frappe 挑战；验证器首次绑定使用官方 QRCode 组件。密码过期时提示联系管理员重置，登录页不显示找回密码或原版登录入口。
@@ -14,6 +17,8 @@
 ## 开发及构建
 
 `npm run dev` 关闭 Mock，开发代理将 `/api/` 转发至康复站点，仅本地 HTTP 代理重写 Secure Cookie。正式部署的 Cookie 安全属性由 Frappe 保持。
+
+开发代理同时转发各应用的图标、`/desk` 页面及实时连接；`/assets/rehab/console/` 保留给 Umi 开发服务器，避免前端脚本被旧版线上资源覆盖。可通过 `REHAB_API_TARGET` 指定隔离测试后端。
 
 运行 `npm run lint`、`npx antd lint ./src --format json`、登录相关 Vitest 测试和 `npm run build`。测试依赖 Playwright Chromium，可使用已安装 Chrome 的临时测试配置。
 
@@ -25,6 +30,8 @@
 
 本次发布使用 `scripts/rehab-console-qa-*` 在固定的隔离测试站验证，测试账户只在测试站创建。`scripts/deploy-rehab-console.py` 在核对测试结果、源版本和资源哈希后部署，保留原文件备份，检查失败时恢复代码并重启康复 Web 服务。
 
+应用桌面在本地源码开发，使用 `scripts/desktop-qa-*` 和 `scripts/desktop-browser-qa.cjs` 比较管理员、人力岗位、康复岗位与 Frappe 原生应用列表。`scripts/sync-desktop-api.py` 只同步配套后端接口，`scripts/verify-desktop-api.py` 核对真实权限结果；前端发布单独进行。
+
 部署后使用短时验证会话检查正式 HTTPS 页面、原版会话复用与刷新，验证结束撤销该会话。发布操作和证据目录：`/home/zyd/frappe/operations/rehab-discharge-20261102/console-auth-20261109`。
 
-组件使用 LoginForm、ProFormText、PageContainer、ProDescriptions，以及 Ant Design 的 Button、Alert、Result 和 QRCode。自定义样式仅用于登录页的容器尺寸和间距。
+组件使用官方 ProLayout、LoginForm、ProFormText、PageContainer、ProDescriptions，以及 Ant Design 的 Card、Avatar、Input.Search、Typography.Link、Empty、Button、Alert、Result 和 QRCode。桌面使用顶栏布局，头像菜单提供当前账号与退出。自定义样式仅用于容器尺寸、响应式网格、间距及语义列表默认间距复位，没有覆盖组件皮肤。

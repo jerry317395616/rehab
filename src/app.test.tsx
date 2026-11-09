@@ -15,6 +15,7 @@ vi.mock('@/services/rehab/auth', () => ({
 vi.mock('@/components/RightContent/AvatarDropdown', () => ({
   AvatarDropdown: () => null,
 }));
+vi.mock('@/components/DesktopSearch', () => ({ default: () => null }));
 vi.mock('./requestErrorConfig', () => ({ errorConfig: {} }));
 vi.mock('../config/defaultSettings', () => ({
   default: { navTheme: 'light' },
@@ -49,7 +50,7 @@ describe('console authentication bootstrap', () => {
     mockHistory.location.pathname = '/console/user/login';
     mockGetSession.mockResolvedValue({ userid: 'physician@test' });
     await getInitialState();
-    expect(mockHistory.replace).toHaveBeenCalledWith('/session');
+    expect(mockHistory.replace).toHaveBeenCalledWith('/apps');
   });
   it('stays on login for a guest', async () => {
     mockHistory.location.pathname = '/console/user/login';

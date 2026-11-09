@@ -2,31 +2,37 @@
 import frappe
 from frappe.sessions import get_csrf_token
 
-ALLOWED_ROLES = {
-    'Rehab Manager', 'Rehab Physician', 'Rehab Clinical Reviewer', 'Rehab Therapist',
-    'Rehab Auditor', 'Rehab Nurse', 'System Manager', 'Rehab System Administrator',
-    'Rehab Security Reviewer', 'Rehab Operations Engineer', 'Rehab Business Approver',
-    'Rehab Security Responsible',
-}
-
-
-@frappe.whitelist(allow_guest=True, methods=['GET'])
-def get_session():
+def _staff():
     user = frappe.session.user
     if user == 'Guest':
         frappe.throw('请先使用医院账号登录。', frappe.AuthenticationError)
     staff = frappe.db.get_value('User', user, ['enabled', 'user_type', 'full_name', 'user_image', 'email'], as_dict=True)
+    if not staff or not staff.enabled or staff.user_type != 'System User':
+        frappe.throw('当前账号无法访问应用桌面。', frappe.PermissionError)
+    return staff
+
+
+@frappe.whitelist(allow_guest=True, methods=['GET'])
+def get_session():
+    staff = _staff()
+    user = frappe.session.user
     roles = set(frappe.get_all('Has Role', filters={'parent': user, 'parenttype': 'User'}, pluck='role'))
     if roles:
         roles -= set(frappe.get_all('Role', filters={'name': ['in', list(roles)], 'disabled': 1}, pluck='name'))
-    if not staff or not staff.enabled or staff.user_type != 'System User' or (user != 'Administrator' and not ALLOWED_ROLES.intersection(roles)):
-        frappe.throw('当前账号没有康复应用访问权限。', frappe.PermissionError)
     return {
         'userid': user, 'name': staff.full_name or user, 'email': staff.email,
         'avatar': staff.user_image, 'roles': sorted(roles), 'site': frappe.local.site,
         'capabilities': {'can_admin': user == 'Administrator' or bool({'System Manager', 'Rehab System Administrator'}.intersection(roles))},
         'csrf_token': get_csrf_token(),
     }
+
+
+@frappe.whitelist(allow_guest=True, methods=['GET'])
+def get_apps():
+    """Keep Frappe's active-app, setup, companion-app and permission rules."""
+    _staff()
+    from frappe.apps import get_apps as native_get_apps
+    return native_get_apps()
 
 
 def no_cache_response(response, request=None):

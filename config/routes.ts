@@ -1,7 +1,8 @@
-// Publish only Rehab routes. Starter examples remain in source.
+// Publish the permission-aware desktop and account page. Starter examples stay in source.
 export default [
   { path: '/user/login', layout: false, component: './user/login' },
-  { path: '/session', name: '当前账号', icon: 'user', component: './Session' },
-  { path: '/', redirect: '/session' },
+  { path: '/apps', name: '应用', component: './Apps' },
+  { path: '/session', component: './Session' },
+  { path: '/', redirect: '/apps' },
   { path: '*', component: './exception/404' },
 ];

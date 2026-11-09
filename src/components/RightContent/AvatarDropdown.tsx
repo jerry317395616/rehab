@@ -1,4 +1,4 @@
-import { LogoutOutlined } from '@ant-design/icons';
+import { LogoutOutlined, UserOutlined } from '@ant-design/icons';
 import { history, useModel } from '@umijs/max';
 import { App } from 'antd';
 import React, { useState } from 'react';
@@ -35,6 +35,8 @@ export function AvatarDropdown({ children }: { children?: React.ReactNode }) {
       placement="bottomRight"
       menu={{
         items: [
+          { key: 'account', icon: <UserOutlined />, label: '当前账号' },
+          { type: 'divider' },
           {
             key: 'logout',
             icon: <LogoutOutlined />,
@@ -42,8 +44,9 @@ export function AvatarDropdown({ children }: { children?: React.ReactNode }) {
             disabled: busy,
           },
         ],
-        onClick: () => {
-          void exit();
+        onClick: ({ key }) => {
+          if (key === 'account') history.push('/session');
+          if (key === 'logout') void exit();
         },
       }}
     >

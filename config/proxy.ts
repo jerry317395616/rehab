@@ -9,25 +9,34 @@
  *
  * @doc https://umijs.org/docs/guides/proxy
  */
+const backend = {
+  target: process.env.REHAB_API_TARGET || 'https://rehab.myyr.top',
+  changeOrigin: true,
+  cookieDomainRewrite: '',
+  cookiePathRewrite: '/',
+  // Only the local HTTP development proxy rewrites Secure cookies.
+  onProxyRes(response: { headers: { 'set-cookie'?: string[] } }) {
+    const cookies = response.headers['set-cookie'];
+    if (cookies)
+      response.headers['set-cookie'] = cookies.map((cookie) =>
+        cookie.replace(/;\s*Secure\b/gi, ''),
+      );
+  },
+};
+
 export default {
   dev: {
-    '/api/': {
-      target: 'https://rehab.myyr.top',
-      changeOrigin: true,
-      cookieDomainRewrite: '',
-      cookiePathRewrite: '/',
-      // Only the local HTTP development proxy rewrites Secure cookies.
-      onProxyRes(response: { headers: { 'set-cookie'?: string[] } }) {
-        const cookies = response.headers['set-cookie'];
-        if (cookies)
-          response.headers['set-cookie'] = cookies.map((cookie) =>
-            cookie.replace(/;\s*Secure\b/gi, ''),
-          );
+    '/api/': backend,
+    '/desk': backend,
+    '/socket.io': { ...backend, ws: true },
+    '/assets/': {
+      ...backend,
+      // Let Umi serve this project's bundles; other apps' logos/assets belong to Frappe.
+      bypass(request: { url?: string }) {
+        if (request.url?.startsWith('/assets/rehab/console/'))
+          return request.url;
+        return undefined;
       },
-    },
-    '/assets/rehab/images/': {
-      target: 'https://rehab.myyr.top',
-      changeOrigin: true,
     },
   },
   // 如果需要自定义本地开发服务器  请取消注释按需调整

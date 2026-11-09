@@ -54,4 +54,5 @@ docs/superpowers
 requestRecord.mock.js
 
 .vitest
+__pycache__/
 e2e-out

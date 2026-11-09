@@ -5,6 +5,7 @@ import { Button, Result } from 'antd';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import React, { useEffect } from 'react';
+import DesktopSearch from '@/components/DesktopSearch';
 import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import { getSession, type RehabUser, statusOf } from '@/services/rehab/auth';
 import {
@@ -52,7 +53,7 @@ export async function getInitialState(): Promise<{
       authFailure: {
         status: forbidden ? '403' : '500',
         message: forbidden
-          ? '当前账号没有康复应用访问权限。'
+          ? '当前账号无法访问应用桌面，请联系管理员。'
           : '暂时无法连接服务器，请检查网络后重试。',
       },
     };
@@ -61,6 +62,11 @@ export async function getInitialState(): Promise<{
 
 export const layout: RunTimeLayoutConfig = ({ initialState }) => ({
   ...initialState?.settings,
+  title: '工作台',
+  layout: 'top',
+  menuRender: false,
+  onMenuHeaderClick: () => history.push('/apps'),
+  headerContentRender: () => <DesktopSearch />,
   avatarProps: {
     src: initialState?.currentUser?.avatar,
     title: initialState?.currentUser?.name,
