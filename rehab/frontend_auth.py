@@ -29,10 +29,23 @@ def get_session():
 
 @frappe.whitelist(allow_guest=True, methods=['GET'])
 def get_apps():
-    """Keep Frappe's active-app, setup, companion-app and permission rules."""
+    """Keep native apps and include the framework's permission-checked registration."""
     _staff()
     from frappe.apps import get_apps as native_get_apps
-    return native_get_apps()
+    apps = native_get_apps()
+    # Native discovery deliberately skips frappe, even though it registers an app.
+    if any(app.get('name') == 'frappe' for app in apps) or 'frappe' not in frappe.get_active_apps():
+        return apps
+    for detail in frappe.get_hooks('add_to_apps_screen', app_name='frappe'):
+        permission = detail.get('has_permission')
+        if permission and not frappe.get_attr(permission)():
+            continue
+        # Native discovery is request-cached; never append to its shared list.
+        apps = [*apps, {
+            'name': 'frappe', 'logo': detail.get('logo'),
+            'title': frappe._(detail.get('title')), 'route': detail.get('route'),
+        }]
+    return apps
 
 
 def no_cache_response(response, request=None):
