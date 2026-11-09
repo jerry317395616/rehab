@@ -34,7 +34,7 @@ export default function Login() {
           verification: result.verification,
         });
         if (result.verification.token_delivery === false)
-          setError('验证码未能发送，请通过原版登录入口联系管理员核对。');
+          setError('验证码未能发送，请联系管理员核对。');
         return false;
       }
       if (result.message === 'Password Reset') {
@@ -44,7 +44,7 @@ export default function Login() {
       if (
         !['logged in', 'no app'].includes(result.message?.toLowerCase() || '')
       ) {
-        setError('登录尚未完成，请通过原版登录入口核对账号状态。');
+        setError('登录尚未完成，请联系管理员核对账号状态。');
         return false;
       }
       const user = await getSession();
@@ -93,7 +93,7 @@ export default function Login() {
           <Alert
             type="warning"
             showIcon
-            title="当前密码需要更新，请通过原版登录入口完成密码重置。"
+            title="当前密码需要更新，请联系管理员重置。"
           />
         )}
         {challenge ? (
@@ -165,12 +165,6 @@ export default function Login() {
             />
           </>
         )}
-        <Button type="link" href="/login#forgot">
-          忘记密码
-        </Button>
-        <Button type="link" href="/login">
-          原版登录入口
-        </Button>
       </LoginForm>
     </div>
   );

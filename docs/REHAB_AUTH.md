@@ -8,7 +8,7 @@
 - `GET /api/method/rehab.frontend_auth.get_session` 校验启用的医院账号与当前角色，返回当前用户、能力和 CSRF Token。访客返回 401，无访问权限返回 403。
 - 浏览器管理 HttpOnly `sid` Cookie，CSRF Token 仅保存在内存。写请求向同域 `/api/` 附加 `X-Frappe-CSRF-Token`。
 - `POST /api/method/logout` 成功后才清理前端状态。原版和新前端共享同一会话。
-- 邮箱、短信和验证器的二次验证沿用 Frappe 挑战；验证器首次绑定使用官方 QRCode 组件。密码过期交由原版密码重置入口处理。
+- 邮箱、短信和验证器的二次验证沿用 Frappe 挑战；验证器首次绑定使用官方 QRCode 组件。密码过期时提示联系管理员重置，登录页不显示找回密码或原版登录入口。
 - 不使用演示 Worker、演示管理员、API Secret 或浏览器密码持久化。登录后只接受 `/console/` 内的安全返回地址。
 
 ## 开发及构建
