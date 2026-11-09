@@ -3,15 +3,15 @@
     "umi": {
       "name": "umi",
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js",
+        "_0caf2mn82gi25.5179133a.async.js",
         "_0608anz812ff8.4ddac7f9.async.js",
         "_02_w_l1b1uvt0.6773f250.async.js",
         "_0dl27-qp8vovu.9788577d.css",
-        "umi.b30dd4ae.js"
+        "umi.aa72fa90.js"
       ],
       "assets": [
         {
-          "name": "_1w-11q5m5c1f-.c06c9332.async.js"
+          "name": "_0caf2mn82gi25.5179133a.async.js"
         },
         {
           "name": "_0608anz812ff8.4ddac7f9.async.js"
@@ -23,7 +23,7 @@
           "name": "_0dl27-qp8vovu.9788577d.css"
         },
         {
-          "name": "umi.b30dd4ae.js"
+          "name": "umi.aa72fa90.js"
         }
       ]
     }
@@ -190,11 +190,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Session_index_tsx_1d643ud6ibdb2.33c6ae63.async.js",
-      "size": 541610,
+      "id": "src_pages_Session_index_tsx_1d643ud6ibdb2.d0cfa377.async.js",
+      "size": 541540,
       "hash": "",
       "files": [
-        "src_pages_Session_index_tsx_1d643ud6ibdb2.33c6ae63.async.js"
+        "src_pages_Session_index_tsx_1d643ud6ibdb2.d0cfa377.async.js"
       ]
     },
     {
@@ -214,11 +214,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "_1w-11q5m5c1f-.c06c9332.async.js",
+      "id": "_0caf2mn82gi25.5179133a.async.js",
       "size": 8718,
       "hash": "",
       "files": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ]
     },
     {
@@ -262,11 +262,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "umi.b30dd4ae.js",
+      "id": "umi.aa72fa90.js",
       "size": 11946,
       "hash": "",
       "files": [
-        "umi.b30dd4ae.js"
+        "umi.aa72fa90.js"
       ]
     }
   ],
@@ -405,26 +405,26 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Session_index_tsx_1d643ud6ibdb2.33c6ae63.async.js",
+      "name": "src_pages_Session_index_tsx_1d643ud6ibdb2.d0cfa377.async.js",
       "info": {},
-      "size": 541610,
+      "size": 541540,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Session_index_tsx_1d643ud6ibdb2.33c6ae63.async.js"
+        "src_pages_Session_index_tsx_1d643ud6ibdb2.d0cfa377.async.js"
       ]
     },
     {
       "type": "asset",
-      "name": "_1w-11q5m5c1f-.c06c9332.async.js",
+      "name": "_0caf2mn82gi25.5179133a.async.js",
       "info": {},
       "size": 8718,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ]
     },
     {
@@ -465,14 +465,14 @@
     },
     {
       "type": "asset",
-      "name": "umi.b30dd4ae.js",
+      "name": "umi.aa72fa90.js",
       "info": {},
       "size": 11946,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "umi.b30dd4ae.js"
+        "umi.aa72fa90.js"
       ]
     },
     {
@@ -1056,15 +1056,15 @@
       "name": "src/pages/Session/index.tsx",
       "id": 47733,
       "chunks": [
-        "src_pages_Session_index_tsx_1d643ud6ibdb2.33c6ae63.async.js"
+        "src_pages_Session_index_tsx_1d643ud6ibdb2.d0cfa377.async.js"
       ],
-      "size": 1592140
+      "size": 1591879
     },
     {
       "name": "node_modules/antd/es/skeleton/index.js",
       "id": 81867,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 204
     },
@@ -1072,7 +1072,7 @@
       "name": "node_modules/dayjs/plugin/advancedFormat.js",
       "id": 42022,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 1219
     },
@@ -1080,7 +1080,7 @@
       "name": "node_modules/dayjs/plugin/customParseFormat.js",
       "id": 24263,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 4808
     },
@@ -1088,7 +1088,7 @@
       "name": "node_modules/dayjs/plugin/localeData.js",
       "id": 55166,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 2386
     },
@@ -1096,7 +1096,7 @@
       "name": "node_modules/dayjs/plugin/weekOfYear.js",
       "id": 71713,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 864
     },
@@ -1104,7 +1104,7 @@
       "name": "node_modules/dayjs/plugin/weekYear.js",
       "id": 18404,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 437
     },
@@ -1112,7 +1112,7 @@
       "name": "node_modules/dayjs/plugin/weekday.js",
       "id": 50562,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 464
     },
@@ -1120,7 +1120,7 @@
       "name": "src/.umi-production/core/EmptyRoute.tsx",
       "id": 54141,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 289
     },
@@ -1128,7 +1128,7 @@
       "name": "src/.umi-production/plugin-layout/Layout.tsx",
       "id": 20079,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 453
     },
@@ -1136,7 +1136,7 @@
       "name": "src/pages/Session/index.tsx",
       "id": 60158,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 496
     },
@@ -1144,7 +1144,7 @@
       "name": "src/pages/exception/404/index.tsx",
       "id": 55334,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 319
     },
@@ -1152,7 +1152,7 @@
       "name": "src/pages/user/login/index.tsx",
       "id": 50521,
       "chunks": [
-        "_1w-11q5m5c1f-.c06c9332.async.js"
+        "_0caf2mn82gi25.5179133a.async.js"
       ],
       "size": 430
     },
