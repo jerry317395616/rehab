@@ -420,3 +420,8 @@ for absence_source in ('Leave Application', 'Travel Request'):
         event: 'rehab.roster_absence.guard_hr_write'
         for event in ('before_submit', 'before_cancel', 'before_update_after_submit')
     }
+
+
+# Same-origin Ant Design Pro console authentication.
+website_route_rules.append({'from_route': '/console/<path:app_path>', 'to_route': 'console'})
+after_request.append('rehab.frontend_auth.no_cache_response')
