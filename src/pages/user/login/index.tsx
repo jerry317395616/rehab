@@ -1,415 +1,177 @@
+import { LockOutlined, UserOutlined } from '@ant-design/icons';
+import { LoginForm, ProFormText } from '@ant-design/pro-components';
+import { Helmet, history, useModel } from '@umijs/max';
+import { Alert, Button, QRCode } from 'antd';
+import React, { useState } from 'react';
 import {
-  AlipayCircleOutlined,
-  LockOutlined,
-  MobileOutlined,
-  TaobaoCircleOutlined,
-  UserOutlined,
-  WeiboCircleOutlined,
-} from '@ant-design/icons';
-import {
-  LoginForm,
-  ProFormCaptcha,
-  ProFormCheckbox,
-  ProFormText,
-} from '@ant-design/pro-components';
-import {
-  FormattedMessage,
-  Helmet,
-  SelectLang,
-  useIntl,
-  useModel,
-} from '@umijs/max';
-import { Alert, App, Button, Tabs } from 'antd';
-import { createStyles } from 'antd-style';
-import React, { startTransition, useState } from 'react';
-import { Footer } from '@/components';
-import { login } from '@/services/ant-design-pro/api';
-import { getFakeCaptcha } from '@/services/ant-design-pro/login';
-import Settings from '../../../../config/defaultSettings';
+  authErrorMessage,
+  getSession,
+  login,
+  type Verification,
+} from '@/services/rehab/auth';
+import { localRoute, safeReturnPath } from '@/services/rehab/session';
 
-/**
- * Validate redirect URL to prevent open redirect attacks.
- * Only allow same-origin relative paths starting with '/'.
- */
-const getSafeRedirectUrl = (redirect: string | null): string => {
-  if (!redirect?.startsWith('/')) return '/';
+type LoginValues = { username: string; password: string; otp: string };
+type Challenge = { id: string; account: string; verification: Verification };
 
-  if (redirect.startsWith('//')) return '/';
-
-  try {
-    const parsed = new URL(redirect, window.location.origin);
-    if (parsed.origin !== window.location.origin) return '/';
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  } catch {
-    return '/';
-  }
-};
-
-const useStyles = createStyles(({ token }) => {
-  return {
-    action: {
-      marginLeft: '8px',
-      color: 'rgba(0, 0, 0, 0.2)',
-      fontSize: '24px',
-      verticalAlign: 'middle',
-      cursor: 'pointer',
-      transition: 'color 0.3s',
-      '&:hover': {
-        color: token.colorPrimaryActive,
-      },
-    },
-    lang: {
-      width: 42,
-      height: 42,
-      lineHeight: '42px',
-      position: 'fixed',
-      right: 16,
-      borderRadius: token.borderRadius,
-      ':hover': {
-        backgroundColor: token.colorBgTextHover,
-      },
-    },
-    container: {
-      display: 'flex',
-      flexDirection: 'column',
-      height: '100vh',
-      overflow: 'auto',
-      backgroundImage:
-        "url('https://mdn.alipayobjects.com/yuyan_qk0oxh/afts/img/V-_oS6r-i7wAAAAAAAAAAAAAFl94AQBr')",
-      backgroundSize: '100% 100%',
-    },
-  };
-});
-
-const ActionIcons = () => {
-  const { styles } = useStyles();
-
-  return (
-    <>
-      <AlipayCircleOutlined
-        key="AlipayCircleOutlined"
-        className={styles.action}
-      />
-      <TaobaoCircleOutlined
-        key="TaobaoCircleOutlined"
-        className={styles.action}
-      />
-      <WeiboCircleOutlined
-        key="WeiboCircleOutlined"
-        className={styles.action}
-      />
-    </>
-  );
-};
-
-const Lang = () => {
-  const { styles } = useStyles();
-
-  return (
-    <div className={styles.lang} data-lang>
-      {SelectLang && <SelectLang />}
-    </div>
-  );
-};
-
-const LoginMessage: React.FC<{
-  content: string;
-}> = ({ content }) => {
-  return (
-    <Alert
-      style={{
-        marginBottom: 24,
-      }}
-      title={content}
-      type="error"
-      showIcon
-    />
-  );
-};
-
-const Login: React.FC = () => {
-  const [userLoginState, setUserLoginState] = useState<API.LoginResult>({});
-  const [type, setType] = useState<string>('account');
-  const { initialState, setInitialState } = useModel('@@initialState');
-  const { styles } = useStyles();
-  const { message } = App.useApp();
-  const intl = useIntl();
-
-  const fetchUserInfo = async () => {
-    const userInfo = await initialState?.fetchUserInfo?.();
-    if (userInfo) {
-      startTransition(() => {
-        setInitialState((s) => ({
-          ...s,
-          currentUser: userInfo,
-        }));
-      });
-    }
-  };
-
-  const handleSubmit = async (values: API.LoginParams) => {
+export default function Login() {
+  const { setInitialState } = useModel('@@initialState');
+  const [error, setError] = useState('');
+  const [challenge, setChallenge] = useState<Challenge>();
+  const [resetRequired, setResetRequired] = useState(false);
+  const submit = async (values: LoginValues) => {
+    setError('');
     try {
-      // 登录
-      const msg = await login({ ...values, type });
-      if (msg.status === 'ok') {
-        const defaultLoginSuccessMessage = intl.formatMessage({
-          id: 'pages.login.success',
-          defaultMessage: '登录成功！',
+      const result = await login(
+        challenge
+          ? { tmp_id: challenge.id, otp: values.otp }
+          : { usr: values.username.trim(), pwd: values.password },
+      );
+      if (result.verification && result.tmp_id) {
+        setChallenge({
+          id: result.tmp_id,
+          account: challenge?.account || values.username,
+          verification: result.verification,
         });
-        message.success(defaultLoginSuccessMessage);
-        await fetchUserInfo();
-        const urlParams = new URL(window.location.href).searchParams;
-        const redirectUrl = getSafeRedirectUrl(urlParams.get('redirect'));
-        window.location.href = redirectUrl;
-        return;
+        if (result.verification.token_delivery === false)
+          setError('验证码未能发送，请通过原版登录入口联系管理员核对。');
+        return false;
       }
-      // 如果失败去设置用户错误信息
-      setUserLoginState(msg);
-    } catch {
-      const defaultLoginFailureMessage = intl.formatMessage({
-        id: 'pages.login.failure',
-        defaultMessage: '登录失败，请重试！',
-      });
-      message.error(defaultLoginFailureMessage);
+      if (result.message === 'Password Reset') {
+        setResetRequired(true);
+        return false;
+      }
+      if (
+        !['logged in', 'no app'].includes(result.message?.toLowerCase() || '')
+      ) {
+        setError('登录尚未完成，请通过原版登录入口核对账号状态。');
+        return false;
+      }
+      const user = await getSession();
+      await setInitialState((state) => ({
+        ...state,
+        currentUser: user,
+        authFailure: undefined,
+      }));
+      history.replace(
+        localRoute(
+          safeReturnPath(
+            new URLSearchParams(window.location.search).get('redirect'),
+          ),
+        ),
+      );
+      return true;
+    } catch (failure) {
+      setError(authErrorMessage(failure));
+      return false;
     }
   };
-  const { status, type: loginType } = userLoginState;
-
+  const secret = challenge?.verification.otp_secret;
   return (
-    <div className={styles.container}>
+    <div style={{ minHeight: '100vh', padding: '48px 16px' }}>
       <Helmet>
-        <title>
-          {intl.formatMessage({
-            id: 'menu.login',
-            defaultMessage: '登录页',
-          })}
-          {Settings.title && ` - ${Settings.title}`}
-        </title>
+        <title>登录 · 康复管理</title>
       </Helmet>
-      <Lang />
-      <div
-        style={{
-          flex: '1',
-          padding: '32px 0',
+      <LoginForm<LoginValues>
+        key={
+          challenge
+            ? challenge.id + (secret ? '-setup' : '-verify')
+            : 'password'
+        }
+        title="康复管理"
+        subTitle="使用医院授权账号登录"
+        logo="/assets/rehab/images/rehab.svg"
+        contentStyle={{ width: '100%', maxWidth: 360 }}
+        submitter={{
+          searchConfig: { submitText: challenge ? '验证并登录' : '登录' },
+          submitButtonProps: { disabled: resetRequired },
         }}
+        onFinish={submit}
       >
-        <LoginForm
-          contentStyle={{
-            minWidth: 280,
-            maxWidth: '75vw',
-          }}
-          logo={<img alt="logo" src="/logo.svg" />}
-          title="Ant Design"
-          subTitle={intl.formatMessage({
-            id: 'pages.layouts.userLayout.title',
-          })}
-          initialValues={{
-            autoLogin: true,
-          }}
-          actions={[
-            <FormattedMessage
-              key="loginWith"
-              id="pages.login.loginWith"
-              defaultMessage="其他登录方式"
-            />,
-            <ActionIcons key="icons" />,
-          ]}
-          onFinish={async (values) => {
-            await handleSubmit(values as API.LoginParams);
-          }}
-        >
-          <Tabs
-            activeKey={type}
-            onChange={setType}
-            centered
-            items={[
-              {
-                key: 'account',
-                label: intl.formatMessage({
-                  id: 'pages.login.accountLogin.tab',
-                  defaultMessage: '账户密码登录',
-                }),
-              },
-              {
-                key: 'mobile',
-                label: intl.formatMessage({
-                  id: 'pages.login.phoneLogin.tab',
-                  defaultMessage: '手机号登录',
-                }),
-              },
-            ]}
+        {error && <Alert type="error" showIcon title={error} />}
+        {resetRequired && (
+          <Alert
+            type="warning"
+            showIcon
+            title="当前密码需要更新，请通过原版登录入口完成密码重置。"
           />
-
-          {status === 'error' && loginType === 'account' && (
-            <LoginMessage
-              content={intl.formatMessage({
-                id: 'pages.login.accountLogin.errorMessage',
-                defaultMessage: '账户或密码错误(admin/ant.design)',
-              })}
+        )}
+        {challenge ? (
+          <>
+            <Alert
+              type="info"
+              showIcon
+              title={
+                secret
+                  ? '请使用验证器扫描二维码，再输入动态验证码。'
+                  : challenge.verification.prompt ||
+                    '请输入验证器生成的动态验证码。'
+              }
             />
-          )}
-          {type === 'account' && (
-            <>
-              <ProFormText
-                name="username"
-                fieldProps={{
-                  size: 'large',
-                  prefix: <UserOutlined />,
-                }}
-                placeholder={intl.formatMessage({
-                  id: 'pages.login.username.placeholder',
-                  defaultMessage: '用户名: admin or user',
-                })}
-                rules={[
-                  {
-                    required: true,
-                    message: (
-                      <FormattedMessage
-                        id="pages.login.username.required"
-                        defaultMessage="请输入用户名!"
-                      />
-                    ),
-                  },
-                ]}
+            {secret && (
+              <QRCode
+                value={
+                  'otpauth://totp/' +
+                  encodeURIComponent(challenge.account) +
+                  '?secret=' +
+                  encodeURIComponent(secret) +
+                  '&issuer=' +
+                  encodeURIComponent(window.location.hostname)
+                }
               />
-              <ProFormText.Password
-                name="password"
-                fieldProps={{
-                  size: 'large',
-                  prefix: <LockOutlined />,
-                }}
-                placeholder={intl.formatMessage({
-                  id: 'pages.login.password.placeholder',
-                  defaultMessage: '密码: ant.design',
-                })}
-                rules={[
-                  {
-                    required: true,
-                    message: (
-                      <FormattedMessage
-                        id="pages.login.password.required"
-                        defaultMessage="请输入密码！"
-                      />
-                    ),
-                  },
-                ]}
-              />
-            </>
-          )}
-
-          {status === 'error' && loginType === 'mobile' && (
-            <LoginMessage content="验证码错误" />
-          )}
-          {type === 'mobile' && (
-            <>
-              <ProFormText
-                fieldProps={{
-                  size: 'large',
-                  prefix: <MobileOutlined />,
-                }}
-                name="mobile"
-                placeholder={intl.formatMessage({
-                  id: 'pages.login.phoneNumber.placeholder',
-                  defaultMessage: '手机号',
-                })}
-                rules={[
-                  {
-                    required: true,
-                    message: (
-                      <FormattedMessage
-                        id="pages.login.phoneNumber.required"
-                        defaultMessage="请输入手机号！"
-                      />
-                    ),
-                  },
-                  {
-                    pattern: /^1\d{10}$/,
-                    message: (
-                      <FormattedMessage
-                        id="pages.login.phoneNumber.invalid"
-                        defaultMessage="手机号格式错误！"
-                      />
-                    ),
-                  },
-                ]}
-              />
-              <ProFormCaptcha
-                fieldProps={{
-                  size: 'large',
-                  prefix: <LockOutlined />,
-                }}
-                captchaProps={{
-                  size: 'large',
-                }}
-                placeholder={intl.formatMessage({
-                  id: 'pages.login.captcha.placeholder',
-                  defaultMessage: '请输入验证码',
-                })}
-                captchaTextRender={(timing, count) => {
-                  if (timing) {
-                    return `${count} ${intl.formatMessage({
-                      id: 'pages.getCaptchaSecondText',
-                      defaultMessage: '获取验证码',
-                    })}`;
-                  }
-                  return intl.formatMessage({
-                    id: 'pages.login.phoneLogin.getVerificationCode',
-                    defaultMessage: '获取验证码',
-                  });
-                }}
-                name="captcha"
-                rules={[
-                  {
-                    required: true,
-                    message: (
-                      <FormattedMessage
-                        id="pages.login.captcha.required"
-                        defaultMessage="请输入验证码！"
-                      />
-                    ),
-                  },
-                ]}
-                onGetCaptcha={async (phone) => {
-                  const result = await getFakeCaptcha({
-                    phone,
-                  });
-                  if (!result) {
-                    return;
-                  }
-                  message.success('获取验证码成功！验证码为：1234');
-                }}
-              />
-            </>
-          )}
-          <div
-            style={{
-              marginBottom: 24,
-            }}
-          >
-            <ProFormCheckbox noStyle name="autoLogin">
-              <FormattedMessage
-                id="pages.login.rememberMe"
-                defaultMessage="自动登录"
-              />
-            </ProFormCheckbox>
+            )}
+            <ProFormText
+              name="otp"
+              label="验证码"
+              fieldProps={{
+                autoComplete: 'one-time-code',
+                inputMode: 'numeric',
+              }}
+              rules={[{ required: true, message: '请输入验证码' }]}
+            />
             <Button
               type="link"
-              style={{
-                float: 'right',
-                padding: 0,
+              onClick={() => {
+                setChallenge(undefined);
+                setError('');
               }}
             >
-              <FormattedMessage
-                id="pages.login.forgotPassword"
-                defaultMessage="忘记密码"
-              />
+              重新输入账号密码
             </Button>
-          </div>
-        </LoginForm>
-      </div>
-      <Footer />
+          </>
+        ) : (
+          <>
+            <ProFormText
+              name="username"
+              label="账号"
+              placeholder="请输入医院账号"
+              fieldProps={{
+                prefix: <UserOutlined />,
+                autoComplete: 'username',
+              }}
+              rules={[
+                { required: true, whitespace: true, message: '请输入账号' },
+              ]}
+            />
+            <ProFormText.Password
+              name="password"
+              label="密码"
+              placeholder="请输入密码"
+              fieldProps={{
+                prefix: <LockOutlined />,
+                autoComplete: 'current-password',
+              }}
+              rules={[{ required: true, message: '请输入密码' }]}
+            />
+          </>
+        )}
+        <Button type="link" href="/login#forgot">
+          忘记密码
+        </Button>
+        <Button type="link" href="/login">
+          原版登录入口
+        </Button>
+      </LoginForm>
     </div>
   );
-};
-
-export default Login;
+}

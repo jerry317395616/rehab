@@ -1,11 +1,13 @@
-/**
- * @see https://umijs.org/docs/max/access#access
- * */
 export default function access(
-  initialState: { currentUser?: API.CurrentUser } | undefined,
+  initialState:
+    | {
+        currentUser?: API.CurrentUser & {
+          capabilities?: { can_admin: boolean };
+        };
+      }
+    | undefined,
 ) {
-  const { currentUser } = initialState ?? {};
   return {
-    canAdmin: currentUser && currentUser.access === 'admin',
+    canAdmin: initialState?.currentUser?.capabilities?.can_admin === true,
   };
 }

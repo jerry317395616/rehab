@@ -1,5 +1,6 @@
 import { message, notification } from 'antd';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setCsrfToken } from '@/services/rehab/session';
 import { errorConfig } from './requestErrorConfig';
 
 vi.mock('antd', () => ({
@@ -26,6 +27,37 @@ describe('requestErrorConfig', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    setCsrfToken('');
+  });
+
+  it('accepts successful native Frappe responses without a template success flag', () => {
+    expect(() =>
+      errorThrower({ message: { userid: 'doctor@test' } }),
+    ).not.toThrow();
+  });
+
+  it('attaches CSRF only to same-origin API writes', () => {
+    setCsrfToken('test-csrf');
+    const intercept = errorConfig.requestInterceptors?.[0] as (
+      config: any,
+    ) => any;
+    expect(
+      intercept({ url: '/api/method/logout', method: 'post' }).headers[
+        'X-Frappe-CSRF-Token'
+      ],
+    ).toBe('test-csrf');
+    expect(
+      intercept({
+        url: 'https://example.test/api/method/logout',
+        method: 'post',
+      }).headers,
+    ).toBeUndefined();
+    expect(
+      intercept({
+        url: '/api/method/rehab.frontend_auth.get_session',
+        method: 'get',
+      }).headers,
+    ).toBeUndefined();
   });
 
   describe('errorThrower', () => {

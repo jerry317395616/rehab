@@ -2,6 +2,7 @@
 import type { RequestConfig } from '@umijs/max';
 import { getIntl } from '@umijs/max';
 import { message, notification } from 'antd';
+import { getCsrfToken, setCsrfToken } from '@/services/rehab/session';
 
 // 错误处理方案： 错误类型
 enum ErrorShowType {
@@ -32,7 +33,7 @@ export const errorConfig: RequestConfig = {
     errorThrower: (res) => {
       const { success, data, errorCode, errorMessage, showType } =
         res as unknown as ResponseStructure;
-      if (!success) {
+      if (success === false) {
         const error: any = new Error(errorMessage);
         error.name = 'BizError';
         error.info = { errorCode, errorMessage, showType, data };
@@ -64,13 +65,22 @@ export const errorConfig: RequestConfig = {
               });
               break;
             case ErrorShowType.REDIRECT:
-              window.location.href = '/user/login';
+              window.dispatchEvent(new Event('rehab:session-expired'));
               break;
             default:
               message.error(errorMessage);
           }
         }
       } else if (error.response) {
+        if (error.response.status === 401) {
+          setCsrfToken('');
+          window.dispatchEvent(new Event('rehab:session-expired'));
+          return;
+        }
+        if (error.response.status === 403) {
+          message.error('当前账号没有执行此操作的权限。');
+          return;
+        }
         // Axios 的错误
         // 请求成功发出且服务器也响应了状态码，但状态代码超出了 2xx 的范围
         message.error(`Response status:${error.response.status}`);
@@ -93,6 +103,18 @@ export const errorConfig: RequestConfig = {
   // 请求拦截器
   requestInterceptors: [
     (config: RequestOptions) => {
+      const method = (config.method || 'GET').toUpperCase();
+      if (
+        ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) &&
+        typeof config.url === 'string' &&
+        config.url.startsWith('/api/') &&
+        getCsrfToken()
+      ) {
+        config.headers = {
+          ...config.headers,
+          'X-Frappe-CSRF-Token': getCsrfToken(),
+        };
+      }
       // 拦截请求配置，进行个性化处理。
       // 示例：为请求附加 token（按需启用）
       // const token = localStorage.getItem('token');

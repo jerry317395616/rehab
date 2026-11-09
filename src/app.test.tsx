@@ -1,146 +1,75 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock all heavy dependencies before importing app
-const mockReplace = vi.fn();
-const mockHistory = {
-  location: {
-    pathname: '/welcome',
-    search: '',
-    hash: '',
+const { mockGetSession, mockHistory } = vi.hoisted(() => ({
+  mockGetSession: vi.fn(),
+  mockHistory: {
+    location: { pathname: '/console/session', search: '', hash: '' },
+    replace: vi.fn(),
   },
-  replace: mockReplace,
-};
-
-const mockQueryCurrentUser = vi.fn();
-
-vi.mock('@umijs/max', () => ({
-  history: mockHistory,
-  Link: ({ children }: any) => children,
 }));
-
-vi.mock('@/services/ant-design-pro/api', () => ({
-  currentUser: mockQueryCurrentUser,
+vi.mock('@umijs/max', () => ({ history: mockHistory, useModel: vi.fn() }));
+vi.mock('@/services/rehab/auth', () => ({
+  getSession: mockGetSession,
+  statusOf: (error: any) => error.response?.status,
 }));
-
-vi.mock('@/components', () => ({
+vi.mock('@/components/RightContent/AvatarDropdown', () => ({
   AvatarDropdown: () => null,
-  DocLink: () => null,
-  ErrorBoundary: ({ children }: any) => children,
-  Footer: () => null,
-  LangDropdown: () => null,
-  OfflineBanner: () => null,
-  VersionDropdown: () => null,
 }));
-
-vi.mock('@ant-design/pro-components', () => ({
-  SettingDrawer: () => null,
-}));
-
-vi.mock('@ant-design/icons', () => ({
-  LinkOutlined: () => null,
-}));
-
-vi.mock('./requestErrorConfig', () => ({
-  errorConfig: {},
-}));
-
+vi.mock('./requestErrorConfig', () => ({ errorConfig: {} }));
 vi.mock('../config/defaultSettings', () => ({
   default: { navTheme: 'light' },
 }));
 
-describe('app getInitialState', () => {
+import { getInitialState } from './app';
+
+describe('console authentication bootstrap', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockHistory.location = {
-      pathname: '/welcome',
+      pathname: '/console/session',
       search: '',
       hash: '',
     };
   });
-
-  it('should fetch currentUser when not on login page', async () => {
-    const { getInitialState } = await import('./app');
-    mockQueryCurrentUser.mockResolvedValue({
-      data: {
-        name: 'Test User',
-        access: 'admin',
-      },
-    });
-
-    const state = await getInitialState();
-
-    expect(mockQueryCurrentUser).toHaveBeenCalled();
-    expect(state.currentUser).toEqual({
-      name: 'Test User',
-      access: 'admin',
-    });
-    expect(state.settingDrawerOpen).toBe(false);
-    expect(state.fetchUserInfo).toBeDefined();
+  it('restores a real session on refresh', async () => {
+    const user = { userid: 'physician@test', roles: ['Rehab Physician'] };
+    mockGetSession.mockResolvedValue(user);
+    expect((await getInitialState()).currentUser).toEqual(user);
+    expect(mockHistory.replace).not.toHaveBeenCalled();
   });
-
-  it('should redirect to login when currentUser fetch fails (401)', async () => {
-    const { getInitialState } = await import('./app');
-    mockQueryCurrentUser.mockRejectedValue(new Error('401 Unauthorized'));
-
-    const state = await getInitialState();
-
-    expect(mockReplace).toHaveBeenCalledWith(
-      expect.stringContaining('/user/login?redirect='),
+  it('returns to the requested console page after login', async () => {
+    mockHistory.location.search = '?tab=roles';
+    mockGetSession.mockRejectedValue({ response: { status: 401 } });
+    expect((await getInitialState()).currentUser).toBeUndefined();
+    expect(mockHistory.replace).toHaveBeenCalledWith(
+      '/user/login?redirect=%2Fconsole%2Fsession%3Ftab%3Droles',
     );
-    expect(state.currentUser).toBeUndefined();
   });
-
-  it('should not fetch currentUser on login page', async () => {
-    const { getInitialState } = await import('./app');
-    mockHistory.location = {
-      pathname: '/user/login',
-      search: '',
-      hash: '',
-    };
-
-    const state = await getInitialState();
-
-    expect(mockQueryCurrentUser).not.toHaveBeenCalled();
-    expect(state.currentUser).toBeUndefined();
-    expect(state.fetchUserInfo).toBeDefined();
-  });
-
-  it('should encode redirect path correctly on 401', async () => {
-    const { getInitialState } = await import('./app');
-    mockHistory.location = {
-      pathname: '/admin/users',
-      search: '?page=2',
-      hash: '#section',
-    };
-    mockQueryCurrentUser.mockRejectedValue(new Error('401'));
-
+  it('probes the session on the login page to reuse an existing Desk login', async () => {
+    mockHistory.location.pathname = '/console/user/login';
+    mockGetSession.mockResolvedValue({ userid: 'physician@test' });
     await getInitialState();
-
-    expect(mockReplace).toHaveBeenCalledWith(
-      `/user/login?redirect=${encodeURIComponent('/admin/users?page=2#section')}`,
-    );
+    expect(mockHistory.replace).toHaveBeenCalledWith('/session');
   });
-
-  it('should include default settings in initial state', async () => {
-    const { getInitialState } = await import('./app');
-    mockQueryCurrentUser.mockResolvedValue({
-      data: { name: 'User' },
-    });
-
-    const state = await getInitialState();
-
-    expect(state.settings).toEqual({ navTheme: 'light' });
+  it('stays on login for a guest', async () => {
+    mockHistory.location.pathname = '/console/user/login';
+    mockGetSession.mockRejectedValue({ response: { status: 401 } });
+    await getInitialState();
+    expect(mockHistory.replace).not.toHaveBeenCalled();
   });
-
-  it('fetchUserInfo should return user data on success', async () => {
-    const { getInitialState } = await import('./app');
-    mockQueryCurrentUser.mockResolvedValue({
-      data: { name: 'Fetched User', access: 'user' },
-    });
-
-    const state = await getInitialState();
-
-    const user = await state.fetchUserInfo?.();
-    expect(user).toEqual({ name: 'Fetched User', access: 'user' });
+  it.each([403, 500])(
+    'keeps HTTP %s separate from session expiry',
+    async (status) => {
+      mockGetSession.mockRejectedValue({ response: { status } });
+      expect((await getInitialState()).authFailure?.status).toBe(
+        String(status),
+      );
+      expect(mockHistory.replace).not.toHaveBeenCalled();
+    },
+  );
+  it('shows retry for network failure without logging the user out', async () => {
+    mockGetSession.mockRejectedValue(new Error('network'));
+    expect((await getInitialState()).authFailure?.status).toBe('500');
+    expect(mockHistory.replace).not.toHaveBeenCalled();
   });
 });

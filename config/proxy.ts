@@ -10,6 +10,26 @@
  * @doc https://umijs.org/docs/guides/proxy
  */
 export default {
+  dev: {
+    '/api/': {
+      target: 'https://rehab.myyr.top',
+      changeOrigin: true,
+      cookieDomainRewrite: '',
+      cookiePathRewrite: '/',
+      // Only the local HTTP development proxy rewrites Secure cookies.
+      onProxyRes(response: { headers: { 'set-cookie'?: string[] } }) {
+        const cookies = response.headers['set-cookie'];
+        if (cookies)
+          response.headers['set-cookie'] = cookies.map((cookie) =>
+            cookie.replace(/;\s*Secure\b/gi, ''),
+          );
+      },
+    },
+    '/assets/rehab/images/': {
+      target: 'https://rehab.myyr.top',
+      changeOrigin: true,
+    },
+  },
   // 如果需要自定义本地开发服务器  请取消注释按需调整
   // dev: {
   //   // localhost:8000/api/** -> https://preview.pro.ant.design/api/**
