@@ -31,6 +31,12 @@ class FrontendAuthTests(unittest.TestCase):
         sessions.get_csrf_token = Mock(return_value='test-only-csrf')
         self.native = ModuleType('frappe.apps')
         self.native.get_apps = Mock(return_value=[{'name': 'hrms', 'title': 'Frappe HR', 'route': '/desk/hr-setup'}])
+        self.framework = {'name': 'frappe', 'title': 'Framework', 'logo': '/assets/frappe/images/frappe-framework-logo.svg', 'route': '/desk/build', 'has_permission': 'frappe.permissions.check_app_permission'}
+        self.framework_permission = Mock(return_value=False)
+        self.frappe.get_active_apps = Mock(return_value=['frappe', 'hrms'])
+        self.frappe.get_hooks = Mock(return_value=[self.framework])
+        self.frappe.get_attr = Mock(return_value=self.framework_permission)
+        self.frappe._ = lambda text: text
         self.modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.sessions': sessions, 'frappe.apps': self.native})
         self.modules.start()
         spec = importlib.util.spec_from_file_location('console_auth_under_test', Path(__file__).parents[1] / 'rehab/frontend_auth.py')
@@ -60,6 +66,32 @@ class FrontendAuthTests(unittest.TestCase):
         self.native.get_apps.return_value = []
         self.assertEqual(self.api.get_apps(), [])
         self.assertEqual(self.api.get_session()['userid'], 'staff@example.test')
+
+    def test_authorized_framework_uses_its_registered_metadata_without_mutating_native_apps(self):
+        self.framework_permission.return_value = True
+        native_apps = list(self.native.get_apps.return_value)
+        expected = {'name': 'frappe', 'title': 'Framework', 'logo': self.framework['logo'], 'route': '/desk/build'}
+        for _ in range(2):
+            result = self.api.get_apps()
+            self.assertEqual(result, native_apps + [expected])
+        self.assertEqual(self.native.get_apps.return_value, native_apps)
+        self.frappe.get_hooks.assert_called_with('add_to_apps_screen', app_name='frappe')
+        self.frappe.get_attr.assert_called_with('frappe.permissions.check_app_permission')
+
+    def test_framework_permission_denial_keeps_native_apps_unchanged(self):
+        self.assertEqual(self.api.get_apps(), self.native.get_apps.return_value)
+        self.framework_permission.assert_called_once_with()
+
+    def test_inactive_framework_is_not_added(self):
+        self.framework_permission.return_value = True
+        self.frappe.get_active_apps.return_value = ['hrms']
+        self.assertEqual(self.api.get_apps(), self.native.get_apps.return_value)
+        self.frappe.get_hooks.assert_not_called()
+
+    def test_native_framework_entry_is_not_duplicated(self):
+        self.native.get_apps.return_value.append({'name': 'frappe', 'title': 'Framework', 'route': '/desk/build'})
+        self.assertEqual(self.api.get_apps(), self.native.get_apps.return_value)
+        self.frappe.get_hooks.assert_not_called()
 
     def test_guest_never_reaches_native_application_discovery(self):
         self.frappe.session.user = 'Guest'

@@ -2,9 +2,10 @@
 import json
 import os
 from pathlib import Path
+import sys
 
 B = Path('/home/zyd/frappe/rehab-bench')
-O = Path('/home/zyd/frappe/operations/rehab-discharge-20261102/console-desktop-20261109')
+O = Path(sys.argv[1] if len(sys.argv) > 1 else '/home/zyd/frappe/operations/rehab-discharge-20261102/console-desktop-20261109')
 os.chdir(B / 'sites')
 import frappe
 from frappe.sessions import delete_session

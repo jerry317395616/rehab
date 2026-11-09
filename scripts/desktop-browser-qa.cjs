@@ -4,6 +4,7 @@ const {
   chromium,
 } = require('/home/zyd/.local/share/qwen-protocol-gateway/releases/0.7.1-rc.12-20260921T112633Z-c6e69bf66d9b/node_modules/playwright');
 const operation =
+  process.argv[2] ||
   '/home/zyd/frappe/operations/rehab-discharge-20261102/console-desktop-20261109';
 const auth = JSON.parse(
   fs.readFileSync(`${operation}/qa-credentials.json`, 'utf8'),
@@ -44,8 +45,21 @@ const base = 'http://127.0.0.1:18129';
       );
       assert.equal(native.status(), 200);
       assert.equal(projected.status(), 200);
-      const expected = (await native.json()).message;
-      assert.deepEqual((await projected.json()).message, expected);
+      const nativeApps = (await native.json()).message;
+      const expected = (await projected.json()).message;
+      assert.deepEqual(
+        expected.filter((app) => app.name !== 'frappe'),
+        nativeApps.filter((app) => app.name !== 'frappe'),
+      );
+      const framework = expected.filter((app) => app.name === 'frappe');
+      assert.equal(framework.length, actor === 'manager' ? 1 : 0);
+      if (framework.length) {
+        assert.equal(framework[0].route, '/desk/build');
+        assert.equal(
+          framework[0].logo,
+          '/assets/frappe/images/frappe-framework-logo.svg',
+        );
+      }
       await browserPage
         .getByText(`${expected.length} 个可用应用`, { exact: true })
         .waitFor();
@@ -62,7 +76,7 @@ const base = 'http://127.0.0.1:18129';
       }
       counts[actor] = expected.length;
       checks.push(
-        `${actor}: cards and links exactly match native Frappe permissions`,
+        `${actor}: native apps are preserved and Framework follows its permission hook`,
       );
       return expected;
     };

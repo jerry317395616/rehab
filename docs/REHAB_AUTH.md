@@ -6,7 +6,7 @@
 
 - `POST /api/method/login` 使用 Frappe 原生账号、密码和二次验证。
 - `GET /api/method/rehab.frontend_auth.get_session` 校验已启用的 System User，返回当前用户、能力和 CSRF Token。访客返回 401，停用账号和 Website User 返回 403；没有康复角色的人力、ERP 等系统账号也可登录桌面。
-- `GET /api/method/rehab.frontend_auth.get_apps` 在检查系统账号后直接调用 Frappe 的 `frappe.apps.get_apps()`，沿用停用应用、初始化状态、配套应用和应用自身权限钩子。前端不维护应用名单或角色到应用的映射。
+- `GET /api/method/rehab.frontend_auth.get_apps` 在检查系统账号后调用 Frappe 的 `frappe.apps.get_apps()`，沿用停用应用、初始化状态、配套应用和应用自身权限钩子。原生接口会跳过 `frappe`，因此额外读取框架自身的 `add_to_apps_screen` 注册信息，并通过其 `has_permission` 检查后补入 Framework 入口；当前版本仅系统管理员可见。前端不维护应用名单或角色到应用的映射。
 - 应用桌面展示服务器返回的图标、名称和入口；搜索只过滤当前账号已获准的应用。没有可用应用时显示空状态，接口失败单独提供重试。应用链接只允许站内路径，入口缺失时不生成可点击链接。
 - 应用卡片打开各应用已有的注册入口，可能进入对应的 Frappe Desk 页面；不在本次工作中重做 ERPNext、人力或医疗的业务页面。
 - 浏览器管理 HttpOnly `sid` Cookie，CSRF Token 仅保存在内存。写请求向同域 `/api/` 附加 `X-Frappe-CSRF-Token`。
