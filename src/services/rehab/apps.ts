@@ -7,7 +7,7 @@ export type DesktopApp = {
   route?: string | null;
 };
 
-export type ApplicationMenuItem = { id: string; title: string };
+export type ApplicationMenuItem = { id: string; title: string; target?: { type: string; name: string } };
 export type NavigationItem = ApplicationMenuItem & { type: 'item'; key: string; icon: string | null };
 export type NavigationDivider = { type: 'divider'; key: string };
 export type NavigationSection = {

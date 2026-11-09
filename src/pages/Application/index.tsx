@@ -16,6 +16,7 @@ import { localRoute } from '@/services/rehab/session';
 import defaultSettings from '../../../config/defaultSettings';
 import ApplicationNavigation from './ApplicationNavigation';
 import { navigationEntries, selectedEntry } from './navigation';
+import UserList from './UserList';
 
 function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const { moduleName, itemId } = useParams<{
@@ -188,6 +189,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                 )
               }
             />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'User' ? (
+            <UserList key={`${appName}:${selectedItem.id}`} />
           ) : (
             <Card>
               <Empty

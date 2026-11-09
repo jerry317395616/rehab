@@ -1,0 +1,111 @@
+import { type ProColumns, ProTable } from '@ant-design/pro-components';
+import { Button, Result } from 'antd';
+import React, { useState } from 'react';
+import { statusOf } from '@/services/rehab/auth';
+import { getUsers, type UserRow, type UserSearch } from './service';
+
+const columns: ProColumns<UserRow>[] = [
+  {
+    title: '关键词',
+    dataIndex: 'keyword',
+    hideInTable: true,
+    fieldProps: {
+      placeholder: '姓名、用户名或邮箱',
+      maxLength: 120,
+      allowClear: true,
+    },
+  },
+  {
+    title: '姓名',
+    dataIndex: 'full_name',
+    search: false,
+    sorter: true,
+    ellipsis: true,
+    width: 160,
+  },
+  {
+    title: '用户名',
+    dataIndex: 'username',
+    search: false,
+    sorter: true,
+    ellipsis: true,
+    width: 160,
+  },
+  {
+    title: '邮箱',
+    dataIndex: 'email',
+    search: false,
+    sorter: true,
+    ellipsis: true,
+    copyable: true,
+    width: 240,
+  },
+  {
+    title: '状态',
+    dataIndex: 'enabled',
+    valueType: 'select',
+    width: 100,
+    valueEnum: {
+      1: { text: '启用', status: 'Success' },
+      0: { text: '停用', status: 'Default' },
+    },
+  },
+  {
+    title: '用户类型',
+    dataIndex: 'user_type',
+    valueType: 'select',
+    width: 130,
+    valueEnum: {
+      'System User': { text: '系统用户' },
+      'Website User': { text: '网站用户' },
+    },
+  },
+  {
+    title: '更新时间',
+    dataIndex: 'modified',
+    valueType: 'dateTime',
+    search: false,
+    sorter: true,
+    defaultSortOrder: 'descend',
+    width: 180,
+  },
+];
+
+export default function UserList() {
+  const [failure, setFailure] = useState<'403' | '500'>();
+  if (failure) {
+    return (
+      <Result
+        status={failure}
+        title={
+          failure === '403'
+            ? '当前账号没有读取用户列表的权限'
+            : '暂时无法读取用户列表'
+        }
+        extra={<Button onClick={() => setFailure(undefined)}>重新加载</Button>}
+      />
+    );
+  }
+  return (
+    <ProTable<UserRow, UserSearch>
+      rowKey="name"
+      columns={columns}
+      request={getUsers}
+      headerTitle="用户列表"
+      search={{ labelWidth: 'auto', defaultCollapsed: false }}
+      pagination={{
+        defaultPageSize: 20,
+        pageSizeOptions: [10, 20, 50, 100],
+        showSizeChanger: true,
+      }}
+      scroll={{ x: 970 }}
+      dateFormatter="string"
+      onRequestError={(error) => {
+        const status = statusOf(error);
+        setFailure(status === 401 || status === 403 ? '403' : '500');
+        if (status === 401)
+          window.dispatchEvent(new Event('rehab:session-expired'));
+      }}
+    />
+  );
+}
