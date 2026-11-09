@@ -1,7 +1,12 @@
-import { type ProColumns, ProTable } from '@ant-design/pro-components';
+import {
+  type ActionType,
+  type ProColumns,
+  ProTable,
+} from '@ant-design/pro-components';
 import { Button, Result } from 'antd';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
+import CreateUserDrawer from './CreateUserDrawer';
 import { getUsers, type UserRow, type UserSearch } from './service';
 
 const columns: ProColumns<UserRow>[] = [
@@ -72,6 +77,7 @@ const columns: ProColumns<UserRow>[] = [
 ];
 
 export default function UserList() {
+  const actionRef = useRef<ActionType>(undefined);
   const [failure, setFailure] = useState<'403' | '500'>();
   if (failure) {
     return (
@@ -88,6 +94,15 @@ export default function UserList() {
   }
   return (
     <ProTable<UserRow, UserSearch>
+      actionRef={actionRef}
+      toolBarRender={() => [
+        <CreateUserDrawer
+          key="create-user"
+          onCreated={() => {
+            void actionRef.current?.reload();
+          }}
+        />,
+      ]}
       rowKey="name"
       columns={columns}
       request={getUsers}

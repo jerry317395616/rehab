@@ -38,3 +38,65 @@ export async function getUsers(
   });
   return response.message;
 }
+
+export type CreationOptions = {
+  can_create: boolean;
+  can_assign_roles: boolean;
+  email_invitation_available: boolean;
+  roles: { name: string; label: string; desk_access: boolean }[];
+};
+
+export type CreateUserValues = {
+  email: string;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+  enabled: boolean;
+  roles?: string[];
+  credential_mode: 'password' | 'invitation';
+  password?: string;
+  password_confirm?: string;
+};
+
+export type CreatedUser = {
+  name: string;
+  enabled: boolean;
+  can_login_console: boolean;
+  credential_mode: 'password' | 'invitation';
+};
+
+export async function getCreationOptions() {
+  const response = await request<{ message: CreationOptions }>(
+    '/api/method/ione_core.console_user_creation.get_creation_options',
+    { method: 'GET', skipErrorHandler: true },
+  );
+  return response.message;
+}
+
+export async function createUser(values: CreateUserValues) {
+  const response = await request<{ message: CreatedUser }>(
+    '/api/method/ione_core.console_user_creation.create_user',
+    {
+      method: 'POST',
+      skipErrorHandler: true,
+      data: {
+        data: {
+          email: values.email.trim(),
+          first_name: values.first_name.trim(),
+          last_name: values.last_name?.trim(),
+          username: values.username?.trim(),
+          enabled: values.enabled,
+          roles: values.roles || [],
+          credential_mode: values.credential_mode,
+          ...(values.credential_mode === 'password'
+            ? {
+                password: values.password,
+                password_confirm: values.password_confirm,
+              }
+            : {}),
+        },
+      },
+    },
+  );
+  return response.message;
+}
