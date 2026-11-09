@@ -4,10 +4,17 @@ import {
   ProTable,
 } from '@ant-design/pro-components';
 import { Button, Result } from 'antd';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
 import CreateUserDrawer from './CreateUserDrawer';
-import { getUsers, type UserRow, type UserSearch } from './service';
+import {
+  getRoleAccess,
+  getUsers,
+  type RoleAccess,
+  type UserRow,
+  type UserSearch,
+} from './service';
+import UserRolesDrawer from './UserRolesDrawer';
 
 const columns: ProColumns<UserRow>[] = [
   {
@@ -79,6 +86,14 @@ const columns: ProColumns<UserRow>[] = [
 export default function UserList() {
   const actionRef = useRef<ActionType>(undefined);
   const [failure, setFailure] = useState<'403' | '500'>();
+  const [roleAccess, setRoleAccess] = useState<RoleAccess>();
+  const [roleUser, setRoleUser] = useState<string>();
+  const refreshRoleAccess = useCallback(() => {
+    getRoleAccess()
+      .then(setRoleAccess)
+      .catch(() => setRoleAccess(undefined));
+  }, []);
+  useEffect(refreshRoleAccess, [refreshRoleAccess]);
   if (failure) {
     return (
       <Result
@@ -93,34 +108,67 @@ export default function UserList() {
     );
   }
   return (
-    <ProTable<UserRow, UserSearch>
-      actionRef={actionRef}
-      toolBarRender={() => [
-        <CreateUserDrawer
-          key="create-user"
-          onCreated={() => {
-            void actionRef.current?.reload();
-          }}
-        />,
-      ]}
-      rowKey="name"
-      columns={columns}
-      request={getUsers}
-      headerTitle="用户列表"
-      search={{ labelWidth: 'auto', defaultCollapsed: false }}
-      pagination={{
-        defaultPageSize: 20,
-        pageSizeOptions: [10, 20, 50, 100],
-        showSizeChanger: true,
-      }}
-      scroll={{ x: 970 }}
-      dateFormatter="string"
-      onRequestError={(error) => {
-        const status = statusOf(error);
-        setFailure(status === 401 || status === 403 ? '403' : '500');
-        if (status === 401)
-          window.dispatchEvent(new Event('rehab:session-expired'));
-      }}
-    />
+    <>
+      <ProTable<UserRow, UserSearch>
+        actionRef={actionRef}
+        toolBarRender={() => [
+          <CreateUserDrawer
+            key="create-user"
+            onCreated={() => {
+              void actionRef.current?.reload();
+            }}
+          />,
+        ]}
+        rowKey="name"
+        columns={
+          roleAccess?.can_view
+            ? [
+                ...columns,
+                {
+                  title: '操作',
+                  key: 'role_actions',
+                  valueType: 'option',
+                  width: 140,
+                  fixed: 'right',
+                  render: (_, row) =>
+                    !roleAccess.is_administrator &&
+                    ['Administrator', 'Guest'].includes(row.name) ? null : (
+                      <Button type="link" onClick={() => setRoleUser(row.name)}>
+                        {roleAccess.can_edit &&
+                        !['Administrator', 'Guest'].includes(row.name)
+                          ? '角色与权限'
+                          : '查看角色'}
+                      </Button>
+                    ),
+                },
+              ]
+            : columns
+        }
+        request={getUsers}
+        headerTitle="用户列表"
+        search={{ labelWidth: 'auto', defaultCollapsed: false }}
+        pagination={{
+          defaultPageSize: 20,
+          pageSizeOptions: [10, 20, 50, 100],
+          showSizeChanger: true,
+        }}
+        scroll={{ x: roleAccess?.can_view ? 1110 : 970 }}
+        dateFormatter="string"
+        onRequestError={(error) => {
+          const status = statusOf(error);
+          setFailure(status === 401 || status === 403 ? '403' : '500');
+          if (status === 401)
+            window.dispatchEvent(new Event('rehab:session-expired'));
+        }}
+      />
+      <UserRolesDrawer
+        user={roleUser}
+        onClose={() => setRoleUser(undefined)}
+        onSaved={() => {
+          void actionRef.current?.reload();
+          refreshRoleAccess();
+        }}
+      />
+    </>
   );
 }

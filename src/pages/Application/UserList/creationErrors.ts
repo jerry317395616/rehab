@@ -12,7 +12,10 @@ const fields = new Set([
   'password',
   'password_confirm',
 ]);
-export function creationError(error: unknown) {
+export function creationError(
+  error: unknown,
+  fallback = '添加失败，请稍后重试。',
+) {
   const body = (
     error as {
       response?: {
@@ -29,7 +32,7 @@ export function creationError(error: unknown) {
         ? [{ name: name as keyof CreateUserValues, errors: [value] }]
         : [],
   );
-  let message = '添加失败，请稍后重试。';
+  let message = fallback;
   try {
     const messages = JSON.parse(body?._server_messages || '[]');
     const last = messages.at(-1);

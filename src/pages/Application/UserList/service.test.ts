@@ -3,7 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { mockRequest } = vi.hoisted(() => ({ mockRequest: vi.fn() }));
 vi.mock('@umijs/max', () => ({ request: mockRequest }));
 
-import { createUser, getCreationOptions, getUsers } from './service';
+import {
+  createUser,
+  getCreationOptions,
+  getRoleAccess,
+  getUserRoles,
+  getUsers,
+  saveUserRoles,
+} from './service';
 
 describe('permission checked user list transport', () => {
   beforeEach(() => {
@@ -126,4 +133,58 @@ describe('native user creation transport', () => {
       'password_confirm',
     );
   });
+});
+
+describe('native user role transport', () => {
+  beforeEach(() => {
+    mockRequest.mockReset();
+  });
+
+  it('reads session capabilities and the selected user separately', async () => {
+    const context = { can_view: true, can_edit: false };
+    mockRequest.mockResolvedValue({ message: context });
+    expect(await getRoleAccess()).toBe(context);
+    expect(mockRequest.mock.calls[0]).toEqual([
+      '/api/method/ione_core.console_user_roles.get_role_access',
+      { method: 'GET', skipErrorHandler: true },
+    ]);
+    expect(await getUserRoles('target@example.test')).toBe(context);
+    expect(mockRequest.mock.calls[1][1]).toEqual({
+      method: 'GET',
+      params: { user: 'target@example.test' },
+      skipErrorHandler: true,
+    });
+  });
+
+  it.each(['direct', 'profiles'] as const)(
+    'sends the version and only the active %s role source',
+    async (mode) => {
+      mockRequest.mockResolvedValue({
+        message: { name: 'target@example.test' },
+      });
+      await saveUserRoles(
+        'target@example.test',
+        '2026-11-09 12:00:00.123456',
+        { mode, roles: ['Desk Role'], role_profiles: ['Clinical Team'] },
+        true,
+      );
+      expect(mockRequest.mock.calls[0]).toEqual([
+        '/api/method/ione_core.console_user_roles.save_user_roles',
+        {
+          method: 'POST',
+          skipErrorHandler: true,
+          data: {
+            data: {
+              user: 'target@example.test',
+              modified: '2026-11-09 12:00:00.123456',
+              mode,
+              roles: mode === 'direct' ? ['Desk Role'] : [],
+              role_profiles: mode === 'profiles' ? ['Clinical Team'] : [],
+              confirm_loss_of_desk_access: true,
+            },
+          },
+        },
+      ]);
+    },
+  );
 });
