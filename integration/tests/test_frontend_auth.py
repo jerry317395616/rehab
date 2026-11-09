@@ -1,5 +1,6 @@
 """Test the console's base identity boundary and native application delegation."""
 import importlib.util
+from hashlib import sha256
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
@@ -40,7 +41,13 @@ class FrontendAuthTests(unittest.TestCase):
         self.sidebar = ModuleType('frappe.desk.doctype.sidebar.sidebar')
         self.sidebar.get_navigable_modules = Mock(return_value=['Build', 'Users', 'Website', 'Selling', 'Empty'])
         self.sidebar.SidebarContext = SimpleNamespace(for_modules=Mock(return_value=SimpleNamespace(bases={'Build': None, 'Build Extra': None, 'Users': None, 'Website': None, 'Empty': None})))
-        self.sidebar.resolve_sidebar = Mock(side_effect=lambda shell, user, context: None if shell == 'Empty' else SimpleNamespace(module='Build' if shell == 'Build Extra' else shell, app='other_app' if shell == 'Website' else 'frappe'))
+        self.rows = {
+            'Build': [{'key': 'section', 'type': 'Section Break', 'label': 'Tools'}, {'key': 'DocType|DocType', 'type': 'Link', 'link_to': 'DocType', 'label': 'Document Types'}, {'key': 'spacer', 'type': 'Spacer'}],
+            'Build Extra': [{'key': 'DocType|DocType', 'type': 'Link', 'link_to': 'DocType', 'label': 'Duplicate'}, {'key': 'Report|Changes', 'type': 'Link', 'link_to': 'Changes', 'label': 'Changes'}],
+            'Users': [{'key': 'DocType|User', 'type': 'Link', 'link_to': 'User', 'label': 'Users'}],
+            'Website': [{'key': 'DocType|Web Page', 'type': 'Link', 'link_to': 'Web Page', 'label': 'Web Pages'}],
+        }
+        self.sidebar.resolve_sidebar = Mock(side_effect=lambda shell, user, context: None if shell == 'Empty' else SimpleNamespace(module='Build' if shell == 'Build Extra' else shell, app='other_app' if shell == 'Website' else 'frappe', items=self.rows[shell]))
         module_utils = ModuleType('frappe.utils.modules')
         module_utils.get_module_placement = Mock(side_effect=lambda name: 'erpnext' if name == 'Selling' else 'frappe')
         self.modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.sessions': sessions, 'frappe.apps': self.native, 'frappe.desk.doctype.sidebar.sidebar': self.sidebar, 'frappe.utils.modules': module_utils})
@@ -55,6 +62,10 @@ class FrontendAuthTests(unittest.TestCase):
     @staticmethod
     def raise_error(message, exception):
         raise exception(message)
+
+    @staticmethod
+    def menu_item(key, title):
+        return {'id': sha256(key.encode()).hexdigest(), 'title': title}
 
     def test_non_rehab_system_user_can_restore_identity(self):
         result = self.api.get_session()
@@ -125,7 +136,10 @@ class FrontendAuthTests(unittest.TestCase):
         result = self.api.get_application('frappe')
         self.assertTrue(result['supported'])
         self.assertEqual(result['app'], {'name': 'frappe', 'title': 'Framework', 'logo': self.framework['logo']})
-        self.assertEqual(result['modules'], [{'name': 'Build', 'title': 'Build'}, {'name': 'Users', 'title': 'Users'}])
+        self.assertEqual(result['modules'], [
+            {'name': 'Build', 'title': 'Build', 'items': [self.menu_item('DocType|DocType', 'Document Types'), self.menu_item('Report|Changes', 'Changes')]},
+            {'name': 'Users', 'title': 'Users', 'items': [self.menu_item('DocType|User', 'Users')]},
+        ])
         self.sidebar.SidebarContext.for_modules.assert_called_once_with(['Build', 'Users', 'Website', 'Empty'], 'staff@example.test')
         self.assertEqual(self.sidebar.resolve_sidebar.call_count, 5)
 
@@ -133,7 +147,7 @@ class FrontendAuthTests(unittest.TestCase):
         self.framework_permission.return_value = True
         self.sidebar.get_navigable_modules.return_value = ['Build']
         self.sidebar.SidebarContext.for_modules.return_value.bases = {'Build': None}
-        self.assertEqual(self.api.get_application('frappe')['modules'], [{'name': 'Build', 'title': 'Build'}])
+        self.assertEqual(self.api.get_application('frappe')['modules'], [{'name': 'Build', 'title': 'Build', 'items': [self.menu_item('DocType|DocType', 'Document Types')]}])
         self.sidebar.SidebarContext.for_modules.assert_called_once_with(['Build'], 'staff@example.test')
 
     def test_no_navigable_modules_is_a_valid_empty_result(self):
@@ -141,6 +155,22 @@ class FrontendAuthTests(unittest.TestCase):
         self.sidebar.get_navigable_modules.return_value = []
         self.assertEqual(self.api.get_application('frappe')['modules'], [])
         self.sidebar.SidebarContext.for_modules.assert_not_called()
+
+    def test_native_items_are_not_mutated_and_section_only_modules_stay_hidden(self):
+        self.framework_permission.return_value = True
+        self.rows['Users'] = [{'key': 'only-section', 'type': 'Section Break', 'label': 'Nothing'}]
+        before = repr(self.rows)
+        result = self.api.get_application('frappe')
+        self.assertEqual([module['name'] for module in result['modules']], ['Build'])
+        self.assertEqual(repr(self.rows), before)
+
+    def test_same_label_different_targets_and_url_items_keep_distinct_local_ids(self):
+        self.framework_permission.return_value = True
+        self.rows['Users'] += [{'key': 'DocType|Role', 'type': 'Link', 'link_to': 'Role', 'label': 'Users'}, {'key': 'URL|https://example.test', 'type': 'Link', 'url': 'https://example.test', 'label': 'Help'}]
+        module = next(module for module in self.api.get_application('frappe')['modules'] if module['name'] == 'Users')
+        self.assertEqual([item['title'] for item in module['items']], ['Users', 'Users', 'Help'])
+        self.assertEqual(len({item['id'] for item in module['items']}), 3)
+        self.assertTrue(all(set(item) == {'id', 'title'} for item in module['items']))
 
     def test_other_permitted_apps_have_only_a_new_frontend_placeholder(self):
         result = self.api.get_application('hrms')

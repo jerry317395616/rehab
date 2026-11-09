@@ -9,8 +9,9 @@
 - `GET /api/method/rehab.frontend_auth.get_apps` 在检查系统账号后调用 Frappe 的 `frappe.apps.get_apps()`，沿用停用应用、初始化状态、配套应用和应用自身权限钩子。原生接口会跳过 `frappe`，因此额外读取框架自身的 `add_to_apps_screen` 注册信息，并通过其 `has_permission` 检查后补入 Framework 入口；当前版本仅系统管理员可见。前端不维护应用名单或角色到应用的映射。
 - 应用桌面展示服务器返回的图标、名称；搜索只过滤当前账号已获准的应用。卡片统一进入新前端 `/console/apps/<app_name>`，不使用原生注册入口跳转，也不嵌入原版页面。尚未开发的应用显示新前端占位页。
 - `GET /api/method/rehab.frontend_auth.get_application?app_name=frappe` 重新校验会话和应用权限，返回应用元数据及当前账号可见的模块。其他获准应用返回 `supported=false` 和空模块列表，未知或未获准应用返回 403。
-- 系统框架调用原生 `get_navigable_modules`、`SidebarContext` 和 `resolve_sidebar`，保留模块屏蔽、停用应用、仅承载代码的模块排除、条目权限和用户侧栏定制；只输出归属 Frappe 且具有可访问入口的模块。同模块的多个侧栏合并为一个一级菜单，前端不接收业务菜单内容。
-- 系统框架使用独立 ProLayout，左侧模块为一级菜单；默认进入第一个可见模块。`/console/apps/frappe/<module_name>` 保留选择并支持刷新，未获准的模块显示 403。右侧只有模块标题和“本模块内容暂未开发”占位，不实现表单、列表、工作区或设置操作。
+- 系统框架调用原生 `get_navigable_modules`、`SidebarContext` 和 `resolve_sidebar`，保留模块屏蔽、停用应用、仅承载代码的模块排除、条目权限和用户侧栏定制。同模块的多个侧栏合并为一个一级菜单，可访问的菜单项放在模块下作为二级菜单，按原侧栏顺序去重；分隔项不生成入口，没有可用菜单的模块不显示。
+- 二级菜单只返回标题与原生菜单身份的 SHA-256 标识，不向前端传递原版 URL、过滤条件或业务数据。相同标题的不同菜单保留独立标识，已有菜单地址不受翻译或排序变化影响。
+- 系统框架使用独立 ProLayout，默认进入第一个可见模块的第一个可用菜单。`/console/apps/frappe/<module_name>/<item_id>` 保留展开的模块与选中项并支持刷新；直接访问模块地址时进入其首个菜单，未获准的模块或菜单显示 403。右侧只有菜单标题、所属模块和“菜单内容暂未开发”占位，不实现表单、列表、工作区或设置操作。
 - 浏览器管理 HttpOnly `sid` Cookie，CSRF Token 仅保存在内存。写请求向同域 `/api/` 附加 `X-Frappe-CSRF-Token`。
 - `POST /api/method/logout` 成功后才清理前端状态。原版和新前端共享同一会话。
 - 邮箱、短信和验证器的二次验证沿用 Frappe 挑战；验证器首次绑定使用官方 QRCode 组件。密码过期时提示联系管理员重置，登录页不显示找回密码或原版登录入口。

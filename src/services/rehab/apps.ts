@@ -7,7 +7,8 @@ export type DesktopApp = {
   route?: string | null;
 };
 
-export type ApplicationModule = { name: string; title: string };
+export type ApplicationMenuItem = { id: string; title: string };
+export type ApplicationModule = { name: string; title: string; items: ApplicationMenuItem[] };
 export type ApplicationContext = {
   app: Pick<DesktopApp, 'name' | 'title' | 'logo'>;
   supported: boolean;
@@ -28,6 +29,10 @@ export function applicationRoute(name: string): string | undefined {
 
 export function moduleRoute(appName: string, moduleName: string): string {
   return `${applicationRoute(appName)}/${encodeURIComponent(moduleName)}`;
+}
+
+export function menuItemRoute(appName: string, moduleName: string, itemId: string): string {
+  return `${moduleRoute(appName, moduleName)}/${encodeURIComponent(itemId)}`;
 }
 
 export async function getApplications(): Promise<DesktopApp[]> {

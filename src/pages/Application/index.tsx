@@ -7,6 +7,7 @@ import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import {
   type ApplicationContext,
   getApplication,
+  menuItemRoute,
   moduleRoute,
   safeApplicationPath,
 } from '@/services/rehab/apps';
@@ -15,7 +16,10 @@ import { localRoute } from '@/services/rehab/session';
 import defaultSettings from '../../../config/defaultSettings';
 
 function Application({ appName, user }: { appName: string; user: RehabUser }) {
-  const { moduleName } = useParams<{ moduleName?: string }>();
+  const { moduleName, itemId } = useParams<{
+    moduleName?: string;
+    itemId?: string;
+  }>();
   const location = useLocation();
   const screens = Grid.useBreakpoint();
   const [data, setData] = useState<ApplicationContext>();
@@ -47,12 +51,21 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
   }, [appName, attempt]);
 
   useEffect(() => {
-    if (!moduleName && data?.supported && data.modules.length)
-      history.replace(moduleRoute(appName, data.modules[0].name));
-  }, [data, appName, moduleName]);
+    if (!data?.supported || itemId) return;
+    const module = moduleName
+      ? data.modules.find((module) => module.name === moduleName)
+      : data.modules[0];
+    const firstItem = module?.items?.[0];
+    if (module && firstItem)
+      history.replace(menuItemRoute(appName, module.name, firstItem.id));
+  }, [data, appName, moduleName, itemId]);
 
   const selected = data?.modules.find((module) => module.name === moduleName);
+  const selectedItem = selected?.items?.find((item) => item.id === itemId);
   const deniedModule = Boolean(moduleName && data && !selected);
+  const deniedItem = Boolean(itemId && selected && !selectedItem);
+  const pageTitle =
+    selectedItem?.title || selected?.title || data?.app.title || '应用';
   const back = (
     <Button
       aria-label="返回应用桌面"
@@ -72,7 +85,7 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
       logo={safeApplicationPath(data?.app.logo) || defaultSettings.logo}
       layout="mix"
       splitMenus={false}
-      menu={{ locale: false }}
+      menu={{ locale: false, defaultOpenAll: false }}
       menuRender={data?.modules.length ? undefined : false}
       menuProps={{ 'aria-label': '应用模块' }}
       location={{ pathname: localRoute(location.pathname) }}
@@ -81,6 +94,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           path: moduleRoute(appName, module.name),
           name: module.title,
           icon: <AppstoreOutlined />,
+          children: (module.items || []).map((item) => ({
+            path: menuItemRoute(appName, module.name, item.id),
+            name: item.title,
+          })),
         })),
       }}
       menuItemRender={(item, dom) => (
@@ -120,24 +137,19 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             }
           : false
       }
-      pageTitleRender={() =>
-        `${selected?.title || data?.app.title || '应用'} - 工作台`
-      }
+      pageTitleRender={() => `${pageTitle} - 工作台`}
       style={{ minHeight: '100vh' }}
     >
       <PageContainer
-        title={
-          <h1 style={{ margin: 0, font: 'inherit' }}>
-            {selected?.title || data?.app.title || '应用'}
-          </h1>
-        }
+        title={<h1 style={{ margin: 0, font: 'inherit' }}>{pageTitle}</h1>}
+        subTitle={selectedItem ? selected?.title : undefined}
         breadcrumbRender={false}
         loading={
           loading ? { spinning: true, description: '正在读取应用模块' } : false
         }
       >
         {!loading &&
-          (failure || deniedModule ? (
+          (failure || deniedModule || deniedItem ? (
             <Result
               status={failure || '403'}
               title={
@@ -145,7 +157,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                   ? '暂时无法读取应用模块'
                   : deniedModule
                     ? '当前账号无法访问该模块'
-                    : '当前账号无法访问该应用'
+                    : deniedItem
+                      ? '当前账号无法访问该菜单'
+                      : '当前账号无法访问该应用'
               }
               subTitle={
                 failure === '500'
@@ -173,7 +187,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                     ? '该应用的新前端暂未开发'
                     : !data.modules.length
                       ? '当前账号没有可用模块，请联系管理员。'
-                      : '本模块内容暂未开发'
+                      : selectedItem
+                        ? '菜单内容暂未开发'
+                        : '当前模块暂无可用菜单'
                 }
               />
             </Card>

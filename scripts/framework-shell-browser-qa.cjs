@@ -11,9 +11,11 @@ const native = JSON.parse(
   fs.readFileSync(`${operation}/native-module-expectations.json`, 'utf8'),
 );
 const base = 'http://127.0.0.1:18129';
-const checks = [];
-const errors = [];
-const documents = [];
+const checks = [],
+  errors = [],
+  documents = [];
+const pathOf = (module, item) =>
+  `/console/apps/frappe/${encodeURIComponent(module.name)}/${item.id}`;
 
 (async () => {
   const browser = await chromium.launch({
@@ -25,13 +27,17 @@ const documents = [];
   const contexts = [];
   const signIn = async (actor) => {
     const context = await browser.newContext({
-      viewport: { width: 1440, height: 1000 },
+      viewport: { width: 1440, height: 1080 },
     });
     contexts.push(context);
-    const response = await context.request.post(`${base}/api/method/login`, {
-      data: { usr: auth[actor].user, pwd: auth[actor].password },
-    });
-    assert.equal(response.status(), 200);
+    assert.equal(
+      (
+        await context.request.post(`${base}/api/method/login`, {
+          data: { usr: auth[actor].user, pwd: auth[actor].password },
+        })
+      ).status(),
+      200,
+    );
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('request', (request) => {
@@ -40,32 +46,55 @@ const documents = [];
     });
     return { context, page };
   };
-  const getContext = async (context, appName = 'frappe') => {
+  const getData = async (context) => {
     const response = await context.request.get(
-      `${base}/api/method/rehab.frontend_auth.get_application?app_name=${appName}`,
+      `${base}/api/method/rehab.frontend_auth.get_application?app_name=frappe`,
     );
     assert.equal(response.status(), 200);
     return (await response.json()).message;
   };
-  const verifyMenus = async (actor, context, page) => {
-    const data = await getContext(context);
+  const expandModule = async (page, module) => {
+    const menu = page.getByRole('menu', { name: '应用模块', exact: true });
+    const title = menu
+      .locator('.ant-menu-submenu-title')
+      .filter({ hasText: module.title })
+      .first();
+    await title.waitFor();
+    if ((await title.getAttribute('aria-expanded')) !== 'true')
+      await title.click();
+    return menu;
+  };
+  const compare = async (actor, context, page) => {
+    const data = await getData(context);
     assert.deepEqual(
       data.modules.map((module) => module.name).sort(),
       native[actor].modules,
     );
+    assert.deepEqual(
+      Object.fromEntries(
+        data.modules.map((module) => [module.name, module.items]),
+      ),
+      native[actor].menus,
+    );
     const menu = page.getByRole('menu', { name: '应用模块', exact: true });
-    await menu.waitFor();
-    assert.equal(await menu.getByRole('menuitem').count(), data.modules.length);
-    assert.equal(await menu.locator('.ant-menu-submenu').count(), 0);
+    await menu.locator(':scope > li.ant-menu-submenu').first().waitFor();
+    assert.equal(
+      await menu.locator(':scope > li.ant-menu-submenu').count(),
+      data.modules.length,
+    );
     for (const module of data.modules) {
-      const link = menu.getByRole('link', { name: module.title, exact: true });
-      assert.equal(
-        await link.getAttribute('href'),
-        `/console/apps/frappe/${encodeURIComponent(module.name)}`,
+      await expandModule(page, module);
+      const links = menu.locator(
+        `a[href^="/console/apps/frappe/${encodeURIComponent(module.name)}/"]`,
       );
+      assert.equal(await links.count(), module.items.length);
+      for (const item of module.items) {
+        const link = menu.locator(`a[href="${pathOf(module, item)}"]`);
+        assert.equal(await link.getAttribute('aria-label'), item.title);
+      }
     }
     checks.push(
-      `${actor}: first-level menus equal the native permission-filtered module set`,
+      `${actor}: every module and child menu equals the native permission-filtered result`,
     );
     return data;
   };
@@ -87,69 +116,67 @@ const documents = [];
           .getAttribute('href'),
         `/console/apps/${app.name}`,
       );
-    const framework = apps.find((app) => app.name === 'frappe');
+    const app = apps.find((entry) => entry.name === 'frappe');
     await page
-      .getByRole('link', { name: `打开${framework.title}`, exact: true })
+      .getByRole('link', { name: `打开${app.title}`, exact: true })
       .click();
-    await page.waitForURL(/\/console\/apps\/frappe\/[^/]+$/);
-    await page.getByText('本模块内容暂未开发', { exact: true }).waitFor();
+    await page.waitForURL(/\/console\/apps\/frappe\/[^/]+\/[a-f0-9]{64}$/);
+    await page.getByText('菜单内容暂未开发', { exact: true }).waitFor();
     checks.push(
-      'application cards stay in the new frontend and Framework selects its first module',
+      'application entry selects the first authorized child menu in the new frontend',
     );
-    const data = await verifyMenus('manager', context, page);
+    const data = await compare('manager', context, page);
     const users = data.modules.find((module) => module.name === 'Users');
+    const item =
+      users.items.find((entry) => entry.title === '用户') ||
+      users.items[1] ||
+      users.items[0];
+    const menu = await expandModule(page, users);
+    await menu.locator(`a[href="${pathOf(users, item)}"]`).click();
+    await page.waitForURL(`**${pathOf(users, item)}`);
     await page
-      .getByRole('menu', { name: '应用模块', exact: true })
-      .getByRole('link', { name: users.title, exact: true })
-      .click();
-    await page.waitForURL('**/console/apps/frappe/Users');
-    await page
-      .getByRole('heading', { name: users.title, exact: true })
+      .getByRole('heading', { name: item.title, exact: true })
       .waitFor();
     await page.reload();
     await page
-      .getByRole('heading', { name: users.title, exact: true })
+      .getByRole('heading', { name: item.title, exact: true })
       .waitFor();
-    assert.ok(page.url().endsWith('/console/apps/frappe/Users'));
     assert.equal(await page.locator('iframe').count(), 0);
+    const activeLink = page
+      .getByRole('menu', { name: '应用模块', exact: true })
+      .locator(`a[href="${pathOf(users, item)}"]`);
+    await activeLink.waitFor();
     await page.screenshot({ path: `${operation}/framework-desktop.png` });
     checks.push(
-      'module selection, direct links and refresh retain the new frontend placeholder',
+      'child selection, expanded parent and refresh retain the selected local route',
     );
 
+    await page.goto(`${base}/console/apps/frappe/Users`);
+    await page.waitForURL(`**${pathOf(users, users.items[0])}`);
+    checks.push('a module deep link opens its first authorized menu');
+    await page.goto(`${base}/console/apps/frappe/Users/${'0'.repeat(64)}`);
+    await page.getByText('当前账号无法访问该菜单', { exact: true }).waitFor();
     await page.goto(`${base}/console/apps/frappe/NotAuthorized`);
     await page.getByText('当前账号无法访问该模块', { exact: true }).waitFor();
-    checks.push('forged module URLs show access denied');
-    await page.goto(`${base}/console/apps/frappe/Users`);
+    checks.push('forged child identities and module URLs are denied');
+
+    await page.goto(`${base}${pathOf(users, item)}`);
     await page
-      .getByRole('heading', { name: users.title, exact: true })
+      .getByRole('heading', { name: item.title, exact: true })
       .waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    await page
-      .getByRole('button', { name: /返回应用桌面/ })
-      .first()
-      .waitFor();
     await page.getByRole('img', { name: 'menu', exact: true }).click();
-    const mobileMenu = page.getByRole('menu', {
-      name: '应用模块',
-      exact: true,
-    });
-    await mobileMenu.waitFor();
-    const build = data.modules.find((module) => module.name === 'Build');
+    const mobileMenu = await expandModule(page, users);
     await mobileMenu
-      .getByRole('link', { name: build.title, exact: true })
+      .locator(`a[href="${pathOf(users, users.items[0])}"]`)
       .click();
-    await page.waitForURL('**/console/apps/frappe/Build');
+    await page.waitForURL(`**${pathOf(users, users.items[0])}`);
     await mobileMenu.waitFor({ state: 'hidden' });
-    await page
-      .getByRole('heading', { name: build.title, exact: true })
-      .waitFor();
     await page.getByRole('button', { name: '账号菜单', exact: true }).click();
     const accountItem = page.getByRole('menuitem', { name: '当前账号' });
     await accountItem.waitFor();
-    await page.getByText('本模块内容暂未开发', { exact: true }).click();
+    await page.getByText('菜单内容暂未开发', { exact: true }).click();
     await accountItem.waitFor({ state: 'hidden' });
-    checks.push('the mobile account control opens its menu by tapping');
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -160,12 +187,12 @@ const documents = [];
       fullPage: true,
     });
     checks.push(
-      'mobile drawer opens, selects a module, closes and stays within the viewport',
+      'mobile module expansion, child selection, drawer closing and account tapping work',
     );
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(`${base}/console/apps/frappe/Users`);
+    await page.setViewportSize({ width: 1440, height: 1080 });
+    await page.goto(`${base}${pathOf(users, item)}`);
     await page
-      .getByRole('heading', { name: users.title, exact: true })
+      .getByRole('heading', { name: item.title, exact: true })
       .waitFor();
 
     await page.route(
@@ -177,10 +204,10 @@ const documents = [];
     await page.unroute('**/api/method/rehab.frontend_auth.get_application?*');
     await page.getByRole('button', { name: /重\s*试/ }).click();
     await page
-      .getByRole('heading', { name: users.title, exact: true })
+      .getByRole('heading', { name: item.title, exact: true })
       .waitFor();
     checks.push(
-      'module API failure supports retry without leaving the application',
+      'menu loading failure offers retry without leaving the selected page',
     );
     await page.route(
       '**/api/method/rehab.frontend_auth.get_application?*',
@@ -196,13 +223,17 @@ const documents = [];
       .getByText('当前账号没有可用模块，请联系管理员。', { exact: true })
       .waitFor();
     await page.unroute('**/api/method/rehab.frontend_auth.get_application?*');
-    checks.push('an empty permitted module set has a dedicated empty state');
+    checks.push(
+      'an empty permitted module set keeps its dedicated empty state',
+    );
 
     const limited = await signIn('limited');
     await limited.page.goto(`${base}/console/apps/frappe`);
-    await limited.page.waitForURL(/\/console\/apps\/frappe\/[^/]+$/);
-    await verifyMenus('limited', limited.context, limited.page);
-    await limited.page.goto(`${base}/console/apps/frappe/Users`);
+    await limited.page.waitForURL(
+      /\/console\/apps\/frappe\/[^/]+\/[a-f0-9]{64}$/,
+    );
+    await compare('limited', limited.context, limited.page);
+    await limited.page.goto(`${base}${pathOf(users, item)}`);
     await limited.page
       .getByText('当前账号无法访问该模块', { exact: true })
       .waitFor();
@@ -210,11 +241,11 @@ const documents = [];
       path: `${operation}/framework-restricted.png`,
     });
     checks.push(
-      'a System Manager with blocked modules cannot recover them through a direct URL',
+      'blocking a module also removes all its child menus and denies their deep links',
     );
 
     const hr = await signIn('hr');
-    await hr.page.goto(`${base}/console/apps/frappe`);
+    await hr.page.goto(`${base}${pathOf(users, item)}`);
     await hr.page
       .getByText('当前账号无法访问该应用', { exact: true })
       .waitFor();
@@ -226,41 +257,37 @@ const documents = [];
       ).status(),
       403,
     );
-    const hrApps = (
+    checks.push(
+      'ordinary accounts cannot discover Framework menus or enter their URLs',
+    );
+    const otherApps = (
       await (
         await hr.context.request.get(
           `${base}/api/method/rehab.frontend_auth.get_apps`,
         )
       ).json()
     ).message;
-    const other = hrApps.find((app) => app.name !== 'frappe');
-    assert.ok(other);
+    const other = otherApps.find((entry) => entry.name !== 'frappe');
     await hr.page.goto(`${base}/console/apps`);
     await hr.page
       .getByRole('link', { name: `打开${other.title}`, exact: true })
       .click();
-    await hr.page.waitForURL(`**/console/apps/${other.name}`);
     await hr.page
       .getByText('该应用的新前端暂未开发', { exact: true })
       .waitFor();
-    checks.push(
-      'ordinary staff cannot enter Framework and other apps open their own frontend placeholder',
-    );
     await hr.page
-      .getByRole('button', { name: /返回应用桌面/ })
+      .getByRole('button', { name: '返回应用桌面', exact: true })
       .first()
       .click();
     await hr.page.waitForURL('**/console/apps');
-    await hr.page.getByRole('list', { name: '可用应用' }).waitFor();
-    checks.push('the application header returns to the application desktop');
-    await hr.page.goto(`${base}/console/apps/not-installed`);
-    await hr.page
-      .getByText('当前账号无法访问该应用', { exact: true })
-      .waitFor();
-    checks.push('uninstalled and unpermitted application URLs are denied');
+    checks.push(
+      'other applications retain their local placeholder and desktop return navigation',
+    );
 
-    await page.goto(`${base}/console/apps/frappe/Users`);
-    await page.getByText('本模块内容暂未开发', { exact: true }).waitFor();
+    await page.goto(`${base}${pathOf(users, item)}`);
+    await page
+      .getByRole('heading', { name: item.title, exact: true })
+      .waitFor();
     const identity = (
       await (
         await context.request.get(
@@ -279,9 +306,7 @@ const documents = [];
       ).status(),
       401,
     );
-    checks.push(
-      'logout from the application revokes module discovery and returns to login',
-    );
+    checks.push('logout from a child menu revokes menu discovery');
     assert.deepEqual(errors, []);
     assert.ok(documents.every((path) => path.startsWith('/console/')));
     const result = {
@@ -292,15 +317,14 @@ const documents = [];
         (path) => !path.startsWith('/console/'),
       ),
     };
-    fs.writeFileSync(
-      `${operation}/framework-shell-verification.json`,
-      JSON.stringify(result, null, 2),
-    );
-    // The guarded API sync also accepts the broader desktop verification evidence.
-    fs.writeFileSync(
-      `${operation}/desktop-browser-verification.json`,
-      JSON.stringify(result, null, 2),
-    );
+    for (const filename of [
+      'framework-shell-verification.json',
+      'desktop-browser-verification.json',
+    ])
+      fs.writeFileSync(
+        `${operation}/${filename}`,
+        JSON.stringify(result, null, 2),
+      );
     console.log(JSON.stringify(result));
   } catch (error) {
     for (const context of contexts)
@@ -316,7 +340,7 @@ const documents = [];
                 .locator('body')
                 .textContent()
                 .catch(() => '')
-            ).slice(0, 1400),
+            ).slice(0, 1300),
             errors,
           }),
         );

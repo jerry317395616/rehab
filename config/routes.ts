@@ -8,6 +8,11 @@ export default [
     layout: false,
     component: './Application',
   },
+  {
+    path: '/apps/:appName/:moduleName/:itemId',
+    layout: false,
+    component: './Application',
+  },
   { path: '/session', component: './Session' },
   { path: '/', redirect: '/apps' },
   { path: '*', component: './exception/404' },
