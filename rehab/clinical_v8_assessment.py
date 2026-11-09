@@ -27,7 +27,7 @@ def initial(task):
 
 def queue(filters,page):
     W.access();native={}
-    for key in ('patient','company','department','stage','assessment_template'):
+    for key in ('patient','company','department','stage','assessment_template','assigned_to','assigned_by'):
         if filters.get(key):native[key]=S.V.ident(filters[key])
     if filters.get('encounter'):
         key=filters['encounter']
@@ -38,6 +38,7 @@ def queue(filters,page):
     if view=='mine':native.update(assigned_to=frappe.session.user,status=['in',['Assigned','In Progress']])
     elif view=='pending':native['status']=['in',['Assigned','In Progress']]
     elif view in ('results','completed'):native.update(status='Completed',docstatus=1)
+    elif view=='cancelled':native['status']='Cancelled'
     elif view=='signing':
         names=frappe.get_all(S.RECORD,filters={'kind':'Assessment','status':'Pending Signature'},pluck='source_name',limit_page_length=2001)
         if len(names)>2000:frappe.throw('请按患者限定待签报告。')
@@ -61,10 +62,14 @@ def queue(filters,page):
     result=[]
     for row in values[:20]:
         row=dict(row);task=A._read_task(row['name']);doc=wrapper(task)
+        owner=A._capabilities(task)['can_edit'];roles=S.roles()
+        delegated=bool(doc and doc.status in ('Draft','Returned') and task.status in ('Assigned','In Progress') and not task.docstatus and any(p.get('user')==frappe.session.user and p.get('role') in roles for p in json.loads(doc.content_json).get('responsibilities',[])))
         row.update(report_status=doc.status if doc else ('内部已归档' if task.docstatus==1 else task.status),clinical_record=doc.name if doc else None,encounter_key=encounter(task),template_digest=task.template_digest,
-            assigned_to_name=frappe.db.get_value('User',task.assigned_to,'full_name'),can_edit=A._capabilities(task)['can_edit'])
+            patient_name=S.V.P.patient_doc(task.patient).patient_name,assigned_to_name=frappe.db.get_value('User',task.assigned_to,'full_name'),can_edit=owner,can_fill=owner or delegated)
         result.append(S.plain(row))
-    return dict(rows=result,page=page,has_more=len(values)>20,total=None,can_assign=A._can_assign())
+    counts=W.query([{'COUNT':'name','as':'total'}],native,search,order_by=None,limit_page_length=0)
+    total=int(counts[0].total) if counts else 0
+    return dict(rows=result,page=page,has_more=page*20<total,total=total,can_assign=A._can_assign())
 
 
 def detail(name):
@@ -173,6 +178,17 @@ def ensure_wrapper(task,episode=''):
 
 
 def command(action,data,request):
+    if action=='assessment_cancel':
+        task=A._read_task(S.V.ident(data['name']),lock=True);doc=wrapper(task)
+        if doc:
+            version(doc,data.get('expected_modified'))
+            if doc.status not in ('Draft','Returned'):frappe.throw('已冻结评估不能取消草稿，请按报告审核流程处理并保留原件。')
+        reason=S.rule(text,data.get('reason'),'取消原因',True,2000)
+        A.cancel_task(task.name,reason,data.get('native_modified'))
+        if doc:
+            doc.status='Cancelled';S.save(doc,'Assessment Cancelled',reason)
+        refs=(S.refs_for(doc) if doc else [])+[dict(kind='assessment',name=task.name)]
+        return dict(name=task.name,status='Cancelled',cancelled=True,message='未完成评估已取消，原草稿、题项和操作历史保留。取消任务不表示已退费；既有收费须按原收费来源核对。'),refs,dict(patient=task.patient,encounter=encounter(task))
     if action=='assessment_assign':
         batch_preview=assignment_preview(data);S.V.validate_token(batch_preview['token'],data['token']);results=[]
         from rehab.patient_v7_effects import snapshot,restore
@@ -183,13 +199,19 @@ def command(action,data,request):
                 plans=batch_plans(row,data);S.V.validate_token(digest(plans),row['token']);tasks=[]
                 for j,p in enumerate(plans):tasks.extend(S.V.assign_plan(p['plan'],data['stage'],p['due_date'],data.get('remarks',''),str(uuid5(NAMESPACE_URL,request+':'+str(i)+':'+str(j)))))
                 if row['episode']:
-                    for task in tasks:S.E.add_source(row['episode'],'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':link:'+task['name'])),evidence='评估责任派工明确关联本疗程',confirmed=True)
+                    for task in tasks:
+                        links=frappe.db.sql(f"select name from `tab{S.E.LINK}` where section='assessments' and source_name=%s and status='Active' for update nowait",(task['name'],),as_dict=True)
+                        if links:
+                            if len(links)!=1:frappe.throw('既有评估存在多份有效疗程关联，请先核对。')
+                            _,parent,_=S.E.read_link(links[0].name,lock=True)
+                            if parent.name!=row['episode']:frappe.throw('既有待评任务已关联其他康复疗程，不能静默改绑。')
+                        else:S.E.add_source(row['episode'],'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':link:'+task['name'])),evidence='评估责任派工明确关联本疗程',confirmed=True)
                 results.append(dict(**row,status='Assigned',tasks=tasks))
             except (frappe.ValidationError,frappe.PermissionError) as error:
                 frappe.db.rollback(save_point=savepoint);restore(state,frappe.local);frappe.clear_messages();results.append(dict(**row,status='Failed',reason=str(error)))
         refs=[dict(kind='assessment',name=t['name']) for row in results if row['status']=='Assigned' for t in row['tasks']]
         refs.extend(dict(kind='visit',patient=r['patient'],name=r['encounter']) for r in results if r['status']=='Assigned')
-        if not refs:frappe.throw('没有成功派出的任务，请核对失败原因后重试。')
+        if not refs:frappe.throw('本次任务未分派，请核对后重试：'+'；'.join(r['patient']+'：'+r.get('reason','未通过当前来源核验') for r in results[:5]))
         return dict(status='Partial' if any(r['status']=='Failed' for r in results) else 'Assigned',results=results,message='已按逐人逐量表返回派工与复用结果。'),refs,{}
     task=A._read_task(S.V.ident(data['name']),lock=True);doc=ensure_wrapper(task,data.get('episode',''))
     refs=S.refs_for(doc)+[dict(kind='assessment',name=task.name)];extra=dict(patient=task.patient,encounter=encounter(task))

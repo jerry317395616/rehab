@@ -13,6 +13,20 @@ class ClinicalRules(unittest.TestCase):
     def test_unanswered_does_not_become_zero(self):
         value=assessment_answers(self.definition,self.answer('Unanswered',None))
         self.assertIsNone(value['total']);self.assertFalse(value['complete']);self.assertEqual(value['native'][0]['answered'],0)
+    def test_answered_without_score_can_be_retained_as_an_incomplete_draft(self):
+        value=assessment_answers(self.definition,self.answer('Answered',None))
+        self.assertEqual(value['answers'][0]['state'],'Answered')
+        self.assertIsNone(value['answers'][0]['score']);self.assertIsNone(value['total'])
+        self.assertFalse(value['complete']);self.assertEqual(value['native'][0]['answered'],0)
+        self.assertTrue(value['errors'])
+    def test_answered_without_score_cannot_be_submitted(self):
+        with self.assertRaises(ValueError):assessment_answers(self.definition,self.answer('Answered',None),True)
+    def test_partial_draft_retains_a_real_zero_and_an_unscored_item_separately(self):
+        definition={'parameters':[self.definition['parameters'][0],dict(self.definition['parameters'][0],idx=2)]}
+        value=assessment_answers(definition,self.answer()+[dict(idx=2,state='Answered',score=None,reason='')])
+        self.assertEqual([r['answered'] for r in value['native']],[1,0])
+        self.assertEqual([r['score'] for r in value['answers']],[0,None])
+        self.assertIsNone(value['total'])
     def test_unable_draft_survives_missing_reason(self):
         value=assessment_answers(self.definition,self.answer('Unable',None))
         self.assertIn('原因',value['errors'][0]['message']);self.assertIsNone(value['total'])

@@ -60,6 +60,7 @@ def no_cache_response(response,request=None):
         '/api/method/rehab.followup_workspace_api.',
         '/api/method/rehab.nursing_workspace_api.',
         '/api/method/rehab.ward_nursing_api.',
+        '/api/method/rehab.assessment_workspace_api.',
     ))):
         response.headers['Cache-Control']='no-store, private'
         response.headers['X-Content-Type-Options']='nosniff'

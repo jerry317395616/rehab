@@ -231,6 +231,7 @@ export function NativePersonal() {
         task: result.name,
       });
       if (result.kind === 'review') q.set('order', result.name);
+      if (bedside) q.set('mode', 'bedside');
       history.push(result.route + '?' + q.toString());
     } catch (e) {
       fail(e);

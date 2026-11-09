@@ -13,7 +13,7 @@ from rehab.patient_v7_policy import request_id
 
 MODULES={'01':'assessment','02':'reports','03':'plans','04':'orders','05':'paths','06':'mdt'}
 ACTIONS={
- 'assessment_start':'assessment','assessment_save':'assessment','assessment_merge':'assessment','assessment_submit':'assessment','assessment_assign':'assessment','assessment_delegate':'assessment',
+ 'assessment_start':'assessment','assessment_save':'assessment','assessment_merge':'assessment','assessment_submit':'assessment','assessment_assign':'assessment','assessment_delegate':'assessment','assessment_cancel':'assessment',
  'report_request_change':'reports','report_update_change':'reports','report_submit_change':'reports','report_review':'reports','report_output':'reports',
  'goal_save':'plans','goal_evaluate':'plans','plan_save':'plans','plan_submit':'plans','plan_review':'plans','plan_copy':'plans','summary_save':'plans','summary_submit':'plans','template_save':'plans','template_submit':'plans','template_review':'plans','template_suspend':'plans',
  'order_save':'orders','order_submit':'orders','order_review':'orders','order_cancel':'orders','order_stop':'orders','order_print':'orders',

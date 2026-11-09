@@ -90,10 +90,11 @@ def probes(root, port, host):
           'message_workspace_api.options','message_workspace_api.queue',
           'department_workspace_api.options','department_workspace_api.overview',
           'nursing_workspace_api.options','nursing_workspace_api.queue',
-          'nursing_workspace_api.sheet_preview','ward_nursing_api.detail')
+          'nursing_workspace_api.sheet_preview','ward_nursing_api.detail',
+          'assessment_workspace_api.options','assessment_workspace_api.queue')
     for name in apis:
         status, _, body=get('/api/method/rehab.'+name)
-        expected=(401,403) if name.startswith(('followup_workspace_api.','workbench_workspace_api.','message_workspace_api.','department_workspace_api.','nursing_workspace_api.','ward_nursing_api.')) else (401,)
+        expected=(401,403) if name.startswith(('followup_workspace_api.','workbench_workspace_api.','message_workspace_api.','department_workspace_api.','nursing_workspace_api.','ward_nursing_api.','assessment_workspace_api.')) else (401,)
         assert status in expected and not isinstance(json.loads(body).get('message'),(list,dict)), name
     for name in ('workbench_v15_api.task?kind=assessment&name=not-owned','operations_v13_api.detail?section=10/02&name=not-owned',
                  'specialty_v14_api.options?menu=01'):

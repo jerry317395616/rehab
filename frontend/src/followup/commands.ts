@@ -98,6 +98,7 @@ export function useFollowupCommands(module = 'followup_workspace_api') {
               'message_workspace_api',
               'department_workspace_api',
               'nursing_workspace_api',
+              'assessment_workspace_api',
             ].includes(module)
               ? { action: request.action }
               : {}),

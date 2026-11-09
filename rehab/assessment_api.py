@@ -8,7 +8,6 @@ from frappe.utils import getdate, now_datetime
 from rehab.assessment_rules import (ACTIVE_STATES, ASSESSOR_ROLES, CARE_SETTINGS, STAGES,
     assessment_operation, build_snapshot, digest, integer, score_responses,
     snapshot_from_task, validate_note)
-from rehab.permissions import is_manager
 
 TASK = "Rehab Assessment Task"
 READ_ROLES = {*ASSESSOR_ROLES, "Rehab Manager", "Rehab Auditor", "Rehab Clinical Reviewer"}
@@ -22,19 +21,36 @@ PUBLIC_FIELDS = (*LIST_FIELDS, "doctype", "creation", "owner", "modified_by", "c
 SCORE_FIELDS = ("idx", "parameter", "description", "minimum_score", "maximum_score", "answered", "score", "allowed_scores_json")
 
 
+def _roles(user=None):
+    user = user or frappe.session.user
+    staff = frappe.db.get_value('User', user, ['enabled', 'user_type'], as_dict=True)
+    if not staff or not staff.enabled or staff.user_type != 'System User':
+        return set()
+    from rehab.patient_v7_api import live_roles
+    return live_roles(user)
+
+
+def is_manager(user=None, roles=None):
+    user = user or frappe.session.user
+    if user == 'Administrator':
+        staff = frappe.db.get_value('User', user, ['enabled', 'user_type'], as_dict=True)
+        return bool(staff and staff.enabled and staff.user_type == 'System User')
+    return 'Rehab Manager' in (_roles(user) if roles is None else roles)
+
+
 def _deny(message="您没有该评估任务的操作权限。"):
     frappe.throw(message, frappe.PermissionError)
 
 
 def _require_access():
     if frappe.session.user == "Guest" or not (
-        is_manager() or READ_ROLES.intersection(frappe.get_roles())
+        is_manager() or READ_ROLES.intersection(_roles())
     ):
         _deny()
 
 
 def _can_assign(user=None):
-    return is_manager(user) or "Rehab Physician" in frappe.get_roles(user or frappe.session.user)
+    return is_manager(user) or "Rehab Physician" in _roles(user)
 
 
 def _visible_link(doctype, name, user=None):
@@ -84,8 +100,8 @@ def task_query(user=None):
     user = user or frappe.session.user
     if user == "Guest":
         return "1=0"
-    roles = set(frappe.get_roles(user))
-    if not is_manager(user) and not READ_ROLES.intersection(roles):
+    roles = _roles(user)
+    if not is_manager(user, roles) and not READ_ROLES.intersection(roles):
         return "1=0"
     try:
         clauses = [f"`tab{TASK}`.patient in ({_query_for('Patient', user)})",
@@ -95,7 +111,7 @@ def task_query(user=None):
     from rehab.assessment_context import episode_query
     clauses.append(episode_query(user))
     if not _scoring_fields_allowed(user):clauses.append("coalesce(`tabRehab Assessment Task`.score_algorithm,'')!='sum-options-integer-v2'")
-    if not is_manager(user) and "Rehab Auditor" not in roles:
+    if not is_manager(user, roles) and "Rehab Auditor" not in roles:
         escaped = frappe.db.escape(user)
         from rehab.clinical_v8_participation import predicate
         clauses.append(f"(`tab{TASK}`.assigned_by={escaped} or `tab{TASK}`.assigned_to={escaped} or ({predicate(user)}))")
@@ -107,8 +123,8 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     action = ptype or permission_type or "read"
     if user == "Guest" or action in ("share", "delete", "cancel", "amend", "create"):
         return False
-    roles = set(frappe.get_roles(user))
-    if not (is_manager(user) or roles.intersection(READ_ROLES)):
+    roles = _roles(user)
+    if not (is_manager(user, roles) or roles.intersection(READ_ROLES)):
         return False
     if doc.get('score_algorithm')=='sum-options-integer-v2' and not _scoring_fields_allowed(user):return False
     if not _visible_link("Patient", doc.get("patient"), user) or not _visible_link("Company", doc.get("company"), user):
@@ -119,7 +135,7 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
         return (doc.get("assigned_to") == user and doc.get("assigned_role") in roles
                 and doc.get("status") in ACTIVE_STATES and not doc.docstatus)
     from rehab.clinical_v8_participation import authorized
-    return bool(is_manager(user) or "Rehab Auditor" in roles
+    return bool(is_manager(user, roles) or "Rehab Auditor" in roles
                 or user in (doc.get("assigned_to"), doc.get("assigned_by")) or authorized(doc,user))
 
 
@@ -136,11 +152,11 @@ def _read_task(name, lock=False):
 
 
 def _capabilities(doc):
-    roles = set(frappe.get_roles())
+    roles = _roles()
     active = doc.status in ACTIVE_STATES and not doc.docstatus
     edit = active and doc.assigned_to == frappe.session.user and doc.assigned_role in roles
     return {"can_edit": edit, "can_submit": edit,
-            "can_cancel": active and (is_manager() or doc.assigned_by == frappe.session.user)}
+            "can_cancel": active and (is_manager(roles=roles) or doc.assigned_by == frappe.session.user and 'Rehab Physician' in roles)}
 
 
 def _public_task(doc):
@@ -166,6 +182,7 @@ def _public_task(doc):
 def _task_result(doc):
     capabilities = _capabilities(doc)
     phrases = frappe.get_list("Rehab Assessment Phrase", filters={"enabled": 1},
+        or_filters=[['assessment_template','=',doc.assessment_template],['assessment_template','is','not set']],
         fields=["name", "title", "kind", "content", "assessment_template"],
         order_by="title asc", limit_page_length=500)
     phrases = [p for p in phrases if not p.assessment_template or p.assessment_template == doc.assessment_template]
@@ -248,7 +265,7 @@ def get_assignment_options(patient):
     # This directory exposes only eligible clinical staff, after checking patient and company visibility.
     for row in frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"},
                                fields=["name", "full_name"], limit_page_length=5000):
-        roles = set(frappe.get_roles(row.name))
+        roles = _roles(row.name)
         if not roles.intersection(ASSESSOR_ROLES) or not _visible_link("Patient", patient, row.name):
             continue
         if not any(_visible_link("Company", company.name, row.name) for company in companies):
@@ -265,7 +282,7 @@ def _assignee(user, role, patient, company):
     if role not in ASSESSOR_ROLES:
         frappe.throw("评估执行角色必须是康复医生、治疗师或护士。")
     enabled = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
-    if not enabled or not enabled.enabled or enabled.user_type != "System User" or role not in frappe.get_roles(user):
+    if not enabled or not enabled.enabled or enabled.user_type != "System User" or role not in _roles(user):
         frappe.throw("指定执行人必须是启用的系统用户，并具有指定康复评估角色。")
     _check_links(patient, company, user)
 
