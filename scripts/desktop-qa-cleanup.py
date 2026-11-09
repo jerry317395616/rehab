@@ -17,7 +17,7 @@ try:
     users = json.loads(credentials.read_text())
     for actor, fixture in users.items():
         user = fixture['user']
-        assert actor in ('manager', 'hr', 'rehab', 'website') and user.startswith('desktop-' + actor + '-20261109-') and user.endswith('@example.test')
+        assert actor in ('manager', 'limited', 'hr', 'rehab', 'website') and user.startswith('desktop-' + actor + '-20261109-') and user.endswith('@example.test')
         frappe.db.set_value('User', user, 'enabled', 0)
         for (sid,) in frappe.db.sql('select sid from tabSessions where user=%s', (user,)):
             delete_session(user=user, sid_hash=sid, reason='Desktop QA completed')

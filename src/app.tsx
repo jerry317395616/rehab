@@ -114,9 +114,6 @@ function AuthGate({ children }: { children: React.ReactNode }) {
           >
             重试
           </Button>,
-          <Button key="desk" href="/desk">
-            返回原版入口
-          </Button>,
         ]}
       />
     );

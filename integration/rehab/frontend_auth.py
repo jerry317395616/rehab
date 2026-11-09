@@ -48,6 +48,36 @@ def get_apps():
     return apps
 
 
+def _framework_modules():
+    from frappe.desk.doctype.sidebar.sidebar import SidebarContext, get_navigable_modules, resolve_sidebar
+    from frappe.utils.modules import get_module_placement
+
+    modules = [name for name in get_navigable_modules() if get_module_placement(name) == 'frappe']
+    if not modules:
+        return []
+    context = SidebarContext.for_modules(modules, frappe.session.user)
+    visible = {}
+    for shell in context.bases:
+        sidebar = resolve_sidebar(shell, frappe.session.user, context)
+        if sidebar and sidebar.app == 'frappe' and sidebar.module not in visible:
+            visible[sidebar.module] = {'name': sidebar.module, 'title': frappe._(sidebar.module)}
+    return list(visible.values())
+
+
+@frappe.whitelist(allow_guest=True, methods=['GET'])
+def get_application(app_name):
+    """Project only applications and module navigation allowed for the session user."""
+    _staff()
+    app = next((app for app in get_apps() if app.get('name') == app_name), None)
+    if not app:
+        frappe.throw('当前账号无法访问该应用。', frappe.PermissionError)
+    return {
+        'app': {key: app.get(key) for key in ('name', 'title', 'logo')},
+        'supported': app_name == 'frappe',
+        'modules': _framework_modules() if app_name == 'frappe' else [],
+    }
+
+
 def no_cache_response(response, request=None):
     request = request or getattr(frappe.local, 'request', None)
     if request and (request.path == '/console' or request.path.startswith('/console/')):

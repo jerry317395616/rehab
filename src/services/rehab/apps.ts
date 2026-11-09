@@ -7,6 +7,29 @@ export type DesktopApp = {
   route?: string | null;
 };
 
+export type ApplicationModule = { name: string; title: string };
+export type ApplicationContext = {
+  app: Pick<DesktopApp, 'name' | 'title' | 'logo'>;
+  supported: boolean;
+  modules: ApplicationModule[];
+};
+
+export async function getApplication(appName: string): Promise<ApplicationContext> {
+  const response = await request<{ message: ApplicationContext }>(
+    '/api/method/rehab.frontend_auth.get_application',
+    { method: 'GET', params: { app_name: appName }, skipErrorHandler: true },
+  );
+  return response.message;
+}
+
+export function applicationRoute(name: string): string | undefined {
+  return /^[a-zA-Z0-9_-]+$/.test(name) ? `/apps/${name}` : undefined;
+}
+
+export function moduleRoute(appName: string, moduleName: string): string {
+  return `${applicationRoute(appName)}/${encodeURIComponent(moduleName)}`;
+}
+
 export async function getApplications(): Promise<DesktopApp[]> {
   const response = await request<{ message: DesktopApp[] }>(
     '/api/method/rehab.frontend_auth.get_apps',

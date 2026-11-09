@@ -1,11 +1,12 @@
 import { AppstoreOutlined } from '@ant-design/icons';
 import { PageContainer } from '@ant-design/pro-components';
-import { useModel } from '@umijs/max';
-import { Avatar, Button, Card, Empty, Grid, Result, Typography } from 'antd';
+import { Link, useModel } from '@umijs/max';
+import { Avatar, Button, Card, Empty, Grid, Result } from 'antd';
 import { createStyles } from 'antd-style';
 import React, { useEffect, useState } from 'react';
 import DesktopSearch from '@/components/DesktopSearch';
 import {
+  applicationRoute,
   type DesktopApp,
   filterApplications,
   getApplications,
@@ -104,7 +105,7 @@ function Applications({ userId }: { userId: string }) {
         ) : (
           <ul className={styles.grid} aria-label="可用应用">
             {visible.map((app) => {
-              const route = safeApplicationPath(app.route);
+              const route = applicationRoute(app.name);
               const logo = safeApplicationPath(app.logo);
               const card = (
                 <Card hoverable={Boolean(route)}>
@@ -118,20 +119,20 @@ function Applications({ userId }: { userId: string }) {
                       />
                     }
                     title={app.title || app.name}
-                    description={route ? undefined : '应用入口尚未配置'}
+                    description={route ? undefined : '应用标识无效'}
                   />
                 </Card>
               );
               return (
                 <li key={`${app.name}:${app.route || ''}`}>
                   {route ? (
-                    <Typography.Link
+                    <Link
                       className={styles.link}
-                      href={route}
+                      to={route}
                       aria-label={`打开${app.title || app.name}`}
                     >
                       {card}
-                    </Typography.Link>
+                    </Link>
                   ) : (
                     card
                   )}

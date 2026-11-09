@@ -7,8 +7,10 @@
 - `POST /api/method/login` 使用 Frappe 原生账号、密码和二次验证。
 - `GET /api/method/rehab.frontend_auth.get_session` 校验已启用的 System User，返回当前用户、能力和 CSRF Token。访客返回 401，停用账号和 Website User 返回 403；没有康复角色的人力、ERP 等系统账号也可登录桌面。
 - `GET /api/method/rehab.frontend_auth.get_apps` 在检查系统账号后调用 Frappe 的 `frappe.apps.get_apps()`，沿用停用应用、初始化状态、配套应用和应用自身权限钩子。原生接口会跳过 `frappe`，因此额外读取框架自身的 `add_to_apps_screen` 注册信息，并通过其 `has_permission` 检查后补入 Framework 入口；当前版本仅系统管理员可见。前端不维护应用名单或角色到应用的映射。
-- 应用桌面展示服务器返回的图标、名称和入口；搜索只过滤当前账号已获准的应用。没有可用应用时显示空状态，接口失败单独提供重试。应用链接只允许站内路径，入口缺失时不生成可点击链接。
-- 应用卡片打开各应用已有的注册入口，可能进入对应的 Frappe Desk 页面；不在本次工作中重做 ERPNext、人力或医疗的业务页面。
+- 应用桌面展示服务器返回的图标、名称；搜索只过滤当前账号已获准的应用。卡片统一进入新前端 `/console/apps/<app_name>`，不使用原生注册入口跳转，也不嵌入原版页面。尚未开发的应用显示新前端占位页。
+- `GET /api/method/rehab.frontend_auth.get_application?app_name=frappe` 重新校验会话和应用权限，返回应用元数据及当前账号可见的模块。其他获准应用返回 `supported=false` 和空模块列表，未知或未获准应用返回 403。
+- 系统框架调用原生 `get_navigable_modules`、`SidebarContext` 和 `resolve_sidebar`，保留模块屏蔽、停用应用、仅承载代码的模块排除、条目权限和用户侧栏定制；只输出归属 Frappe 且具有可访问入口的模块。同模块的多个侧栏合并为一个一级菜单，前端不接收业务菜单内容。
+- 系统框架使用独立 ProLayout，左侧模块为一级菜单；默认进入第一个可见模块。`/console/apps/frappe/<module_name>` 保留选择并支持刷新，未获准的模块显示 403。右侧只有模块标题和“本模块内容暂未开发”占位，不实现表单、列表、工作区或设置操作。
 - 浏览器管理 HttpOnly `sid` Cookie，CSRF Token 仅保存在内存。写请求向同域 `/api/` 附加 `X-Frappe-CSRF-Token`。
 - `POST /api/method/logout` 成功后才清理前端状态。原版和新前端共享同一会话。
 - 邮箱、短信和验证器的二次验证沿用 Frappe 挑战；验证器首次绑定使用官方 QRCode 组件。密码过期时提示联系管理员重置，登录页不显示找回密码或原版登录入口。
@@ -31,6 +33,8 @@
 本次发布使用 `scripts/rehab-console-qa-*` 在固定的隔离测试站验证，测试账户只在测试站创建。`scripts/deploy-rehab-console.py` 在核对测试结果、源版本和资源哈希后部署，保留原文件备份，检查失败时恢复代码并重启康复 Web 服务。
 
 应用桌面在本地源码开发，使用 `scripts/desktop-qa-*` 和 `scripts/desktop-browser-qa.cjs` 比较管理员、人力岗位、康复岗位与 Frappe 原生应用列表。`scripts/sync-desktop-api.py` 只同步配套后端接口，`scripts/verify-desktop-api.py` 核对真实权限结果；前端发布单独进行。
+
+系统框架使用 `scripts/framework-shell-expected.py` 独立读取原生 boot 模块列表，再用 `scripts/framework-shell-browser-qa.cjs` 验证菜单、刷新、伪造地址、普通账号拒绝、受限管理员的模块屏蔽、移动端以及退出。测试账号仅位于静默 QA 站点，结束后禁用并撤销会话、删除临时密码文件。
 
 部署后使用短时验证会话检查正式 HTTPS 页面、原版会话复用与刷新，验证结束撤销该会话。发布操作和证据目录：`/home/zyd/frappe/operations/rehab-discharge-20261102/console-auth-20261109`。
 

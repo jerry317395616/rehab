@@ -37,7 +37,13 @@ class FrontendAuthTests(unittest.TestCase):
         self.frappe.get_hooks = Mock(return_value=[self.framework])
         self.frappe.get_attr = Mock(return_value=self.framework_permission)
         self.frappe._ = lambda text: text
-        self.modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.sessions': sessions, 'frappe.apps': self.native})
+        self.sidebar = ModuleType('frappe.desk.doctype.sidebar.sidebar')
+        self.sidebar.get_navigable_modules = Mock(return_value=['Build', 'Users', 'Website', 'Selling', 'Empty'])
+        self.sidebar.SidebarContext = SimpleNamespace(for_modules=Mock(return_value=SimpleNamespace(bases={'Build': None, 'Build Extra': None, 'Users': None, 'Website': None, 'Empty': None})))
+        self.sidebar.resolve_sidebar = Mock(side_effect=lambda shell, user, context: None if shell == 'Empty' else SimpleNamespace(module='Build' if shell == 'Build Extra' else shell, app='other_app' if shell == 'Website' else 'frappe'))
+        module_utils = ModuleType('frappe.utils.modules')
+        module_utils.get_module_placement = Mock(side_effect=lambda name: 'erpnext' if name == 'Selling' else 'frappe')
+        self.modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.sessions': sessions, 'frappe.apps': self.native, 'frappe.desk.doctype.sidebar.sidebar': self.sidebar, 'frappe.utils.modules': module_utils})
         self.modules.start()
         spec = importlib.util.spec_from_file_location('console_auth_under_test', Path(__file__).parents[1] / 'rehab/frontend_auth.py')
         self.api = importlib.util.module_from_spec(spec)
@@ -113,6 +119,51 @@ class FrontendAuthTests(unittest.TestCase):
     def test_native_errors_do_not_turn_into_a_successful_empty_desktop(self):
         self.native.get_apps.side_effect = RuntimeError('native discovery unavailable')
         with self.assertRaises(RuntimeError): self.api.get_apps()
+
+    def test_framework_context_uses_native_permissions_and_groups_shells_by_module(self):
+        self.framework_permission.return_value = True
+        result = self.api.get_application('frappe')
+        self.assertTrue(result['supported'])
+        self.assertEqual(result['app'], {'name': 'frappe', 'title': 'Framework', 'logo': self.framework['logo']})
+        self.assertEqual(result['modules'], [{'name': 'Build', 'title': 'Build'}, {'name': 'Users', 'title': 'Users'}])
+        self.sidebar.SidebarContext.for_modules.assert_called_once_with(['Build', 'Users', 'Website', 'Empty'], 'staff@example.test')
+        self.assertEqual(self.sidebar.resolve_sidebar.call_count, 5)
+
+    def test_blocked_modules_never_enter_the_resolution_context(self):
+        self.framework_permission.return_value = True
+        self.sidebar.get_navigable_modules.return_value = ['Build']
+        self.sidebar.SidebarContext.for_modules.return_value.bases = {'Build': None}
+        self.assertEqual(self.api.get_application('frappe')['modules'], [{'name': 'Build', 'title': 'Build'}])
+        self.sidebar.SidebarContext.for_modules.assert_called_once_with(['Build'], 'staff@example.test')
+
+    def test_no_navigable_modules_is_a_valid_empty_result(self):
+        self.framework_permission.return_value = True
+        self.sidebar.get_navigable_modules.return_value = []
+        self.assertEqual(self.api.get_application('frappe')['modules'], [])
+        self.sidebar.SidebarContext.for_modules.assert_not_called()
+
+    def test_other_permitted_apps_have_only_a_new_frontend_placeholder(self):
+        result = self.api.get_application('hrms')
+        self.assertFalse(result['supported'])
+        self.assertEqual(result['modules'], [])
+        self.assertNotIn('route', result['app'])
+        self.sidebar.get_navigable_modules.assert_not_called()
+
+    def test_unpermitted_and_unknown_apps_cannot_discover_modules(self):
+        for name in ['frappe', 'not-installed', '../frappe']:
+            with self.subTest(app=name):
+                with self.assertRaises(PermissionError): self.api.get_application(name)
+        self.sidebar.get_navigable_modules.assert_not_called()
+
+    def test_guest_cannot_fetch_application_context(self):
+        self.frappe.session.user = 'Guest'
+        with self.assertRaises(AuthenticationError): self.api.get_application('frappe')
+        self.native.get_apps.assert_not_called()
+
+    def test_module_resolution_errors_are_not_reported_as_no_permission(self):
+        self.framework_permission.return_value = True
+        self.sidebar.resolve_sidebar.side_effect = RuntimeError('sidebar unavailable')
+        with self.assertRaises(RuntimeError): self.api.get_application('frappe')
 
 
 if __name__ == '__main__':

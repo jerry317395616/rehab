@@ -72,7 +72,10 @@ const base = 'http://127.0.0.1:18129';
           name: `打开${app.title}`,
           exact: true,
         });
-        assert.equal(await link.getAttribute('href'), app.route);
+        assert.equal(
+          await link.getAttribute('href'),
+          `/console/apps/${app.name}`,
+        );
       }
       counts[actor] = expected.length;
       checks.push(

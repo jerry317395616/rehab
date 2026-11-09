@@ -21,6 +21,7 @@ try:
     from frappe.utils.password import update_password
     fixtures = {}
     for key, roles, kind in [('manager', ['System Manager'], 'System User'),
+                             ('limited', ['System Manager'], 'System User'),
                              ('hr', ['HR User'], 'System User'),
                              ('rehab', ['Rehab Physician'], 'System User'),
                              ('website', [], 'Website User')]:
@@ -28,6 +29,7 @@ try:
         password = secrets.token_urlsafe(28) + '!A9'
         frappe.get_doc(dict(doctype='User', email=user, first_name='【测试】应用桌面 ' + key,
             enabled=1, user_type=kind, send_welcome_email=0,
+            block_modules=[{'module': name} for name in ['Users', 'Website']] if key == 'limited' else [],
             roles=[{'role': role} for role in roles])).insert(ignore_permissions=True)
         update_password(user, password)
         fixtures[key] = {'user': user, 'password': password}
