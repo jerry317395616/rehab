@@ -1,14 +1,41 @@
-import { type ProColumns, ProTable } from '@ant-design/pro-components';
-import { Button, Result, Tag, Typography } from 'antd';
-import React, { useState } from 'react';
+import { PlusOutlined } from '@ant-design/icons';
+import {
+  type ActionType,
+  type ProColumns,
+  ProTable,
+} from '@ant-design/pro-components';
+import { Button, Dropdown, Result, Tag, Typography } from 'antd';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
+import RoleActionModal, { type RoleAction } from './RoleActionModal';
 import RoleDetailsDrawer from './RoleDetailsDrawer';
-import { getRoles, type RoleRow, type RoleSearch } from './service';
+import RoleEditorDrawer, { type RoleEditor } from './RoleEditorDrawer';
+import {
+  getRoleOptions,
+  getRoles,
+  type ManagedRoleRow,
+  type RoleOptions,
+  type RoleSearch,
+} from './service';
 
 export default function RoleList() {
   const [failure, setFailure] = useState<'403' | '500'>();
   const [role, setRole] = useState<string>();
-  const columns: ProColumns<RoleRow>[] = [
+  const [editor, setEditor] = useState<RoleEditor>();
+  const [action, setAction] = useState<RoleAction>();
+  const [options, setOptions] = useState<RoleOptions>();
+  const actionRef = useRef<ActionType>(undefined);
+  const refreshOptions = useCallback(() => {
+    getRoleOptions()
+      .then(setOptions)
+      .catch(() => setOptions(undefined));
+  }, []);
+  useEffect(refreshOptions, [refreshOptions]);
+  function saved() {
+    void actionRef.current?.reload();
+    refreshOptions();
+  }
+  const columns: ProColumns<ManagedRoleRow>[] = [
     {
       title: '关键词',
       dataIndex: 'keyword',
@@ -71,13 +98,46 @@ export default function RoleList() {
       title: '操作',
       key: 'role_actions',
       valueType: 'option',
-      width: 90,
+      width: 210,
       fixed: 'right',
-      render: (_, row) => (
-        <Button type="link" onClick={() => setRole(row.name)}>
-          查看
-        </Button>
-      ),
+      render: (_, row) => {
+        const items = [
+          ...(row.can_rename ? [{ key: 'rename', label: '重命名' }] : []),
+          ...(row.can_delete
+            ? [{ key: 'delete', label: '删除', danger: true }]
+            : []),
+        ];
+        return [
+          <Button key="view" type="link" onClick={() => setRole(row.name)}>
+            查看
+          </Button>,
+          row.can_edit ? (
+            <Button
+              key="edit"
+              type="link"
+              onClick={() => setEditor({ kind: 'edit', role: row.name })}
+            >
+              编辑
+            </Button>
+          ) : null,
+          items.length ? (
+            <Dropdown
+              key="more"
+              menu={{
+                items,
+                onClick: ({ key }) =>
+                  setAction({
+                    kind: key as 'rename' | 'delete',
+                    role: row.name,
+                  }),
+              }}
+              trigger={['click']}
+            >
+              <Button type="link">更多</Button>
+            </Dropdown>
+          ) : null,
+        ];
+      },
     },
   ];
   if (failure)
@@ -94,11 +154,26 @@ export default function RoleList() {
     );
   return (
     <>
-      <ProTable<RoleRow, RoleSearch>
+      <ProTable<ManagedRoleRow, RoleSearch>
+        actionRef={actionRef}
         rowKey="name"
         columns={columns}
         request={getRoles}
         headerTitle="角色列表"
+        toolBarRender={() =>
+          options?.can_create
+            ? [
+                <Button
+                  key="create"
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => setEditor({ kind: 'create' })}
+                >
+                  新增角色
+                </Button>,
+              ]
+            : []
+        }
         form={{ name: 'role-list-search' }}
         search={{ labelWidth: 'auto', defaultCollapsed: false }}
         pagination={{
@@ -106,7 +181,7 @@ export default function RoleList() {
           pageSizeOptions: [10, 20, 50, 100],
           showSizeChanger: true,
         }}
-        scroll={{ x: 830 }}
+        scroll={{ x: 950 }}
         dateFormatter="string"
         onRequestError={(error) => {
           const status = statusOf(error);
@@ -116,6 +191,16 @@ export default function RoleList() {
         }}
       />
       <RoleDetailsDrawer role={role} onClose={() => setRole(undefined)} />
+      <RoleEditorDrawer
+        editor={editor}
+        onClose={() => setEditor(undefined)}
+        onSaved={saved}
+      />
+      <RoleActionModal
+        action={action}
+        onClose={() => setAction(undefined)}
+        onSaved={saved}
+      />
     </>
   );
 }
