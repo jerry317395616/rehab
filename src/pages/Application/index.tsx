@@ -15,6 +15,7 @@ import { type RehabUser, statusOf } from '@/services/rehab/auth';
 import { localRoute } from '@/services/rehab/session';
 import defaultSettings from '../../../config/defaultSettings';
 import ApplicationNavigation from './ApplicationNavigation';
+import CompanyList from './CompanyList';
 import { navigationEntries, selectedEntry } from './navigation';
 import RoleList from './RoleList';
 import UserList from './UserList';
@@ -203,6 +204,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Role' ? (
             <RoleList key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Company' ? (
+            <CompanyList key={`${appName}:${selectedItem.id}`} />
           ) : (
             <Card>
               <Empty
