@@ -305,8 +305,10 @@ export default function DepartmentList() {
       />
     );
   const saved = () => {
+    // A rename/delete can invalidate the tree scope before the refreshed tree arrives.
+    setDepartment(undefined);
     setAttempt((value) => value + 1);
-    void actionRef.current?.reload();
+    if (!department) void actionRef.current?.reload();
   };
   return (
     <>
