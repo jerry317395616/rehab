@@ -33,6 +33,13 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    const refresh = () => setAttempt((value) => value + 1);
+    window.addEventListener('rehab:permissions-updated', refresh);
+    return () =>
+      window.removeEventListener('rehab:permissions-updated', refresh);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     setLoading(true);
     setData(undefined);

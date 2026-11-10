@@ -4,9 +4,11 @@ import {
   type ProColumns,
   ProTable,
 } from '@ant-design/pro-components';
+import { history, useLocation } from '@umijs/max';
 import { Button, Dropdown, Result, Tag, Typography } from 'antd';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
+import RolePermissions from '../RolePermissions';
 import RoleActionModal, { type RoleAction } from './RoleActionModal';
 import RoleDetailsDrawer from './RoleDetailsDrawer';
 import RoleEditorDrawer, { type RoleEditor } from './RoleEditorDrawer';
@@ -19,6 +21,19 @@ import {
 } from './service';
 
 export default function RoleList() {
+  const location = useLocation();
+  const permissionRole = new URLSearchParams(location.search).get(
+    'permission_role',
+  );
+  function showPermissions(name?: string) {
+    const query = new URLSearchParams(location.search);
+    if (name) query.set('permission_role', name);
+    else query.delete('permission_role');
+    history.push({
+      pathname: location.pathname,
+      search: query.toString() ? `?${query}` : '',
+    });
+  }
   const [failure, setFailure] = useState<'403' | '500'>();
   const [role, setRole] = useState<string>();
   const [editor, setEditor] = useState<RoleEditor>();
@@ -98,7 +113,7 @@ export default function RoleList() {
       title: '操作',
       key: 'role_actions',
       valueType: 'option',
-      width: 210,
+      width: 300,
       fixed: 'right',
       render: (_, row) => {
         const items = [
@@ -118,6 +133,15 @@ export default function RoleList() {
               onClick={() => setEditor({ kind: 'edit', role: row.name })}
             >
               编辑
+            </Button>
+          ) : null,
+          options?.can_configure_permissions ? (
+            <Button
+              key="permissions"
+              type="link"
+              onClick={() => showPermissions(row.name)}
+            >
+              业务权限
             </Button>
           ) : null,
           items.length ? (
@@ -140,6 +164,14 @@ export default function RoleList() {
       },
     },
   ];
+  if (permissionRole)
+    return (
+      <RolePermissions
+        key={permissionRole}
+        role={permissionRole}
+        onClose={() => showPermissions()}
+      />
+    );
   if (failure)
     return (
       <Result

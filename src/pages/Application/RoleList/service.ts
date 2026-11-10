@@ -45,6 +45,7 @@ export type RoleValues = {
   two_factor_auth: boolean;
 };
 export type RoleOptions = {
+  can_configure_permissions: boolean;
   can_create: boolean;
   can_edit: boolean;
   can_delete: boolean;
