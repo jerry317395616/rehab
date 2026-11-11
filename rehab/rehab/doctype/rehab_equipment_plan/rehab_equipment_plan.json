@@ -24,7 +24,8 @@
   "created_at",
   "retired_by",
   "retired_at",
-  "retirement_reason"
+  "retirement_reason",
+  "supersedes_plan"
  ],
  "fields": [
   {
@@ -139,6 +140,14 @@
    "label": "停用原因",
    "fieldtype": "Small Text",
    "read_only": 1
+  },
+  {
+   "fieldname": "supersedes_plan",
+   "label": "替换的原计划",
+   "fieldtype": "Link",
+   "options": "Rehab Equipment Plan",
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [

@@ -338,6 +338,7 @@ def get_device(name):
             "can_change_state": writable and "enabled" in A.fields(RESOURCE, ["enabled"], "write"),
             "can_read_inspections": A.can("Rehab Equipment Inspection", "read"),
             "can_read_events": A.can("Rehab Equipment Event", "read"),
+            "can_read_plans": A.can("Rehab Equipment Plan", "read"),
             "identity_locked": bool(
                 doc.enabled
                 or doc.asset

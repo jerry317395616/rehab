@@ -17,13 +17,18 @@ EVENT = "Rehab Equipment Event"
 
 
 def manager():
+    from rehab.inspection_console import in_console
+    if in_console():
+        return
     require_access()
     if not is_manager():
         frappe.throw("仅康复管理者可维护巡检计划、资产关联及停用复核。", frappe.PermissionError)
 
 
 def resource(name, lock=False):
-    require_access()
+    from rehab.inspection_console import in_console
+    if not in_console():
+        require_access()
     if not isinstance(name, str) or not name or len(name) > 140:
         frappe.throw("设备资源编号无效。")
     value = frappe.get_doc("Rehab Resource", name, for_update=lock)
@@ -179,12 +184,16 @@ def create_plan(name, plan_title, first_due, interval_days, assigned_to, checkli
     if not _visible_link("Company", doc.company, assigned_to) or not _visible_link("Rehab Resource", doc.name, assigned_to):
         frappe.throw("巡检责任人没有设备及机构权限。", frappe.PermissionError)
     staff = frappe.db.get_value("User", assigned_to, ["enabled", "user_type"], as_dict=True)
-    allowed = {"Rehab Manager", "Rehab Physician", "Rehab Therapist", "Rehab Nurse", "Rehab Clinical Reviewer"}
-    if not staff or not staff.enabled or staff.user_type != 'System User' or not allowed.intersection(frappe.get_roles(assigned_to)):
-        frappe.throw("巡检责任人须为已启用且获康复业务授权的系统账号。")
+    from rehab.inspection_console import in_console, validate_assignee, supersedes
+    if in_console():
+        validate_assignee(assigned_to, doc)
+    else:
+        allowed = {"Rehab Manager", "Rehab Physician", "Rehab Therapist", "Rehab Nurse", "Rehab Clinical Reviewer"}
+        if not staff or not staff.enabled or staff.user_type != 'System User' or not allowed.intersection(frappe.get_roles(assigned_to)):
+            frappe.throw("巡检责任人须为已启用且获康复业务授权的系统账号。")
     value = frappe.get_doc(dict(doctype=PLAN, resource=name, company=doc.company, status="Active", plan_title=rule(validate_note, plan_title, "计划名称", required=True, maximum=120),
         first_due=first, interval_days=days, assigned_to=assigned_to, schema_json=json.dumps(schema, ensure_ascii=False, sort_keys=True), schema_digest=digest(schema),
-        reference=rule(validate_note, reference, "院内巡检规范依据", required=True, maximum=2000), created_by=frappe.session.user, created_at=now_datetime()))
+        reference=rule(validate_note, reference, "院内巡检规范依据", required=True, maximum=2000), created_by=frappe.session.user, created_at=now_datetime(), supersedes_plan=supersedes()))
     with equipment_operation("plan_create"):
         value.insert(ignore_permissions=True)
     event(value, "plan_create", value.reference)
@@ -198,6 +207,8 @@ def retire_plan(name, expected_modified, reason):
     doc = _read(PLAN, name, True); check_version(doc, expected_modified)
     if doc.status != "Active":
         frappe.throw("巡检计划已停用。")
+    from rehab.inspection_console import retirement_guard
+    retirement_guard(doc)
     if frappe.db.sql(f"select h.name from `tab{HOLD}` h join `tab{INSPECTION}` i on h.inspection=i.name where i.inspection_plan=%s and h.status='Open' limit 1 for update", (doc.name,)):
         frappe.throw("此计划仍有未完成复核的巡检异常，不能停用。")
     doc.status = "Retired"; doc.retired_by = frappe.session.user; doc.retired_at = now_datetime()
@@ -248,11 +259,10 @@ def affected_tasks(name, start, end=None):
 @controlled_write
 def inspect(name, answers_json, notes="", performed_at=None, request_id=None):
     original = _read(PLAN, name); parent = resource(original.resource, True); plan = _read(PLAN, name, True)
-    if plan.status != "Active" or not (is_manager() or plan.assigned_to == frappe.session.user):
-        frappe.throw("仅启用计划的责任人或康复管理者可登记巡检。", frappe.PermissionError)
+    from rehab.inspection_console import in_console
+    if not (in_console() or is_manager() or plan.assigned_to == frappe.session.user):
+        frappe.throw("仅计划责任人或获授权管理者可登记巡检。", frappe.PermissionError)
     at = rule(get_datetime, performed_at) if performed_at else now_datetime()
-    if at.tzinfo or at > now_datetime() or at < get_datetime(plan.created_at) or at < now_datetime() - timedelta(hours=24):
-        frappe.throw("巡检时间须在计划建立后、最近 24 小时内，且不晚于当前时间。")
     schema = json.loads(plan.schema_json)
     if digest(schema) != plan.schema_digest:
         frappe.throw("巡检清单版本摘要不一致。")
@@ -266,8 +276,15 @@ def inspect(name, answers_json, notes="", performed_at=None, request_id=None):
         if existing[0].request_payload_digest != payload_digest:
             frappe.throw("该巡检请求编号已用于其他内容，请重新打开录入窗口。")
         saved = _read(INSPECTION, existing[0].name, True)
+        if record_digest(saved) != saved.content_digest:
+            frappe.throw("已保存巡检记录摘要不一致。")
         holds = rows(HOLD, 'name', 'inspection=%s', (saved.name,), True)
-        return {'inspection': public(saved), 'hold': public(_read(HOLD, holds[0].name, True)) if holds else None, 'reused': True}
+        hold = ({'name': holds[0].name} if in_console() else public(_read(HOLD, holds[0].name, True))) if holds else None
+        return {'inspection': public(saved), 'hold': hold, 'reused': True}
+    if plan.status != "Active":
+        frappe.throw("巡检计划已停用，请重新加载。")
+    if at.tzinfo or at > now_datetime() or at < get_datetime(plan.created_at) or at < now_datetime() - timedelta(hours=24):
+        frappe.throw("巡检时间须在计划建立后、最近 24 小时内，且不晚于当前时间。")
     doc = frappe.get_doc(dict(doctype=INSPECTION, resource=parent.name, company=parent.company, inspection_plan=name, performed_at=at,
         performed_by=frappe.session.user, schema_snapshot=plan.schema_json, schema_digest=plan.schema_digest,
         answers_json=json.dumps(normalized, ensure_ascii=False, sort_keys=True), result=result, notes=rule(validate_note, notes or "", "巡检说明", maximum=2000), request_key=request_key, request_payload_digest=payload_digest))

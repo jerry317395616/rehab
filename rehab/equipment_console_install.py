@@ -78,6 +78,16 @@ def sync_menu():
                         child=anchor.get("child", 0),
                     ),
                 )
+            last = next((row for row in rows if row.get("link_to") == "Rehab Equipment Type"), anchor)
+            for target, label in (("Rehab Equipment Plan", "巡检计划"), ("Rehab Equipment Inspection", "巡检记录")):
+                existing = next((row for row in rows if row.get("link_type") == "DocType" and row.get("link_to") == target), None)
+                if existing:
+                    last = existing
+                    continue
+                entry = dict(type="Link", label=label, link_type="DocType", link_to=target,
+                             parent_item=anchor.get("parent_item"), child=anchor.get("child", 0))
+                rows.insert(rows.index(last)+1, entry)
+                last = entry
             for index, row in enumerate(rows, 1):
                 row["idx"] = index
             if rows != original:

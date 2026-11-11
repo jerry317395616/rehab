@@ -547,6 +547,22 @@
   },
   {
    "type": "Link",
+   "label": "巡检计划",
+   "link_type": "DocType",
+   "link_to": "Rehab Equipment Plan",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
+   "label": "巡检记录",
+   "link_type": "DocType",
+   "link_to": "Rehab Equipment Inspection",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
    "label": "设备运维",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
