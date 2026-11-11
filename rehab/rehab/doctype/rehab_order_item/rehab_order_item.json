@@ -104,7 +104,7 @@
    "write": 1,
    "create": 1,
    "delete": 1,
-   "submit": 1,
+   "submit": 0,
    "cancel": 0,
    "export": 0,
    "share": 0
@@ -115,7 +115,7 @@
    "write": 1,
    "create": 1,
    "delete": 1,
-   "submit": 1,
+   "submit": 0,
    "cancel": 0,
    "export": 0,
    "share": 0
@@ -126,7 +126,7 @@
    "write": 1,
    "create": 1,
    "delete": 1,
-   "submit": 1,
+   "submit": 0,
    "cancel": 0,
    "export": 0,
    "share": 0

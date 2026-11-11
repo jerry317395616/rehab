@@ -8,6 +8,7 @@ import frappe
 def install():
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+    repair_order_item_permissions()
     extensions = {
         "Item": [
             dict(
@@ -76,6 +77,41 @@ def install():
     migrate_order_catalogue()
     enable_direct_catalogue()
     sync_direct_menu()
+
+
+def repair_order_item_permissions():
+    """Remove invalid submit grants without resetting site-authored role rules."""
+    doctype = "Rehab Order Item"
+    if not frappe.db.exists("DocType", doctype) or frappe.db.get_value(
+        "DocType", doctype, "is_submittable"
+    ):
+        return []
+
+    from frappe.core.doctype.custom_docperm.custom_docperm import update_custom_docperm
+    from frappe.core.doctype.doctype.doctype import clear_permissions_cache
+
+    changed = []
+    for kind in ("DocPerm", "Custom DocPerm"):
+        rows = frappe.qb.get_query(
+            kind,
+            filters={"parent": doctype, "submit": 1},
+            fields=["name"],
+            order_by="name",
+            for_update=True,
+            ignore_permissions=True,
+        ).run(as_dict=True)
+        for row in rows:
+            name = row.name
+            if kind == "Custom DocPerm":
+                # Native saving retains permission logs and the installed
+                # cross-worker cache invalidation hooks for custom role rules.
+                update_custom_docperm(name, {"submit": 0})
+            else:
+                frappe.db.set_value(kind, name, "submit", 0, update_modified=False)
+            changed.append({"doctype": kind, "name": name})
+    if changed:
+        clear_permissions_cache(doctype)
+    return changed
 
 
 def sync_legacy(doc):
