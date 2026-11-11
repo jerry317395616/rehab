@@ -163,7 +163,7 @@ def search_items(keyword=""):
     result = A.query(
         "Item",
         fields=["name", *readable],
-        filters={"is_stock_item": 0, "is_sales_item": 1, "disabled": 0},
+        filters={"is_stock_item": 0, "is_sales_item": 1, "is_fixed_asset": 0, "disabled": 0},
         or_filters={field: ["like", A.like(keyword)] for field in ("name", *readable[:1])},
         order_by="name",
         limit=30,

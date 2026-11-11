@@ -10,7 +10,7 @@ from rehab.care_catalog import require_access, rule, check_version
 from rehab.equipment_availability import PLAN, INSPECTION, HOLD, availability, plan_due, hold_end, rows
 from rehab.equipment_rules import DEFAULT_CHECKLIST, answers, checklist, cycle_days, equipment_operation, record_digest
 from rehab.inpatient_context import readable_document, field_read_allowed
-from rehab.permissions import is_manager, ROLES
+from rehab.permissions import is_manager
 from rehab.scheduling_writes import controlled_write
 
 EVENT = "Rehab Equipment Event"
@@ -35,11 +35,12 @@ def resource(name, lock=False):
 
 def query(user=None):
     user = user or frappe.session.user
-    if user == 'Guest' or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
+    from rehab.equipment_console import explicit, scope_sql
+    if not explicit(user, "Rehab Resource"):
         return '1=0'
     try:
-        resource_query = _query_for("Rehab Resource", user)
-        company_query = _query_for("Company", user)
+        resource_query = scope_sql("Rehab Resource", user)
+        company_query = scope_sql("Company", user)
     except frappe.PermissionError:
         return "1=0"
     # Shared by all equipment tables; Frappe substitutes no table aliases here.
@@ -50,7 +51,8 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     user = user or frappe.session.user
     if user == "Guest" or (ptype or permission_type or "read") not in ("read", "select"):
         return False
-    if not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
+    from rehab.equipment_console import explicit
+    if not explicit(user, "Rehab Resource") or not explicit(user, doc.doctype):
         return False
     return _visible_link("Rehab Resource", doc.resource, user) and _visible_link("Company", doc.company, user)
 

@@ -1,0 +1,11 @@
+{
+ "doctype": "Report",
+ "name": "Rehab Equipment Catalog",
+ "report_name": "Rehab Equipment Catalog",
+ "module": "Rehab",
+ "ref_doctype": "Rehab Resource",
+ "report_type": "Script Report",
+ "is_standard": "Yes",
+ "disabled": 0,
+ "roles": []
+}

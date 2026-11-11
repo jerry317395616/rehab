@@ -283,7 +283,7 @@ def search_scheme_options(field, keyword=""):
         rows = A.query(
             "Item",
             fields=["name", *fields],
-            filters={"is_stock_item": 0, "is_sales_item": 1, "disabled": 0},
+            filters={"is_stock_item": 0, "is_sales_item": 1, "is_fixed_asset": 0, "disabled": 0},
             or_filters={"name": ["like", A.like(keyword)]},
             limit=30,
             order_by="name",

@@ -74,7 +74,9 @@ def intake(company, department, args):
     with equipment_operation('bind'):
         resource = frappe.get_doc(dict(doctype=RESOURCE, resource_type='Equipment', resource_name=body['title'],
                                        display_label=body['code'], company=company, department=department,
-                                       area=body['area'], asset=body['asset'], enabled=0)).insert()
+                                       area=body['area'], asset=body['asset'], enabled=0,
+                                       equipment_vendor=body['vendor'], equipment_model=body['model'],
+                                       equipment_serial=body['serial'], equipment_identifier=body['identifier'])).insert()
     doc = S.create('Intake', body['title'], company, department, 'Awaiting Activation', body, RESOURCE, resource.name)
     doc.device_code_key = digest(body['code'].casefold())
     doc.serial_key = digest(body['serial'].casefold())

@@ -11,7 +11,7 @@ def execute(filters=None):
     return columns, A.query(
         "Item",
         fields=["name", *readable],
-        filters={"is_stock_item": 0, "is_sales_item": 1},
+        filters={"is_stock_item": 0, "is_sales_item": 1, "is_fixed_asset": 0},
         limit=None,
         order_by="name",
     )

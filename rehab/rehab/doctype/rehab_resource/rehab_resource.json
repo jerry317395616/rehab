@@ -21,7 +21,16 @@
   "enabled",
   "native_service_unit",
   "asset",
-  "notes"
+  "notes",
+  "equipment_vendor",
+  "equipment_model",
+  "equipment_serial",
+  "equipment_identifier",
+  "equipment_responsible",
+  "equipment_code_key",
+  "equipment_serial_key",
+  "equipment_identifier_key",
+  "equipment_accepted_inspection"
  ],
  "fields": [
   {
@@ -105,6 +114,68 @@
    "fieldname": "notes",
    "label": "资源说明",
    "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "equipment_vendor",
+   "label": "设备厂家",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "equipment_model",
+   "label": "设备型号",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "equipment_serial",
+   "label": "设备序列号",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "equipment_identifier",
+   "label": "设备标识",
+   "fieldtype": "Data"
+  },
+  {
+   "fieldname": "equipment_responsible",
+   "label": "设备负责人",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "equipment_code_key",
+   "label": "设备编号唯一键",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "equipment_serial_key",
+   "label": "设备序列号唯一键",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "equipment_identifier_key",
+   "label": "设备标识唯一键",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "equipment_accepted_inspection",
+   "label": "设备验收来源",
+   "fieldtype": "Link",
+   "options": "Rehab Equipment Inspection",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
   }
  ],
  "permissions": [

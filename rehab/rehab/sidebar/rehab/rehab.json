@@ -531,9 +531,17 @@
   {
    "type": "Link",
    "label": "设备台账",
-   "link_type": "Page",
-   "link_to": "rehab-equipment",
+   "link_type": "Report",
+   "link_to": "Rehab Equipment Catalog",
    "icon": "monitor",
+   "child": 1,
+   "is_default_module": 1
+  },
+  {
+   "type": "Link",
+   "label": "设备类型",
+   "link_type": "DocType",
+   "link_to": "Rehab Equipment Type",
    "child": 1,
    "is_default_module": 1
   },

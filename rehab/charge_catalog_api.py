@@ -6,12 +6,12 @@ from rehab import charge_access as A
 
 ITEM_FIELDS = ("item_code", "item_name", "item_group", "stock_uom", "description", "disabled")
 EDIT_FIELDS = ("item_name", "item_group", "description", "disabled")
-SERVICE = {"is_stock_item": 0, "is_sales_item": 1}
+SERVICE = {"is_stock_item": 0, "is_sales_item": 1, "is_fixed_asset": 0}
 
 
 def item(name, right="read", lock=False):
     doc = A.checked("Item", name, right, lock)
-    if doc.is_stock_item or not doc.is_sales_item:
+    if doc.is_stock_item or doc.is_fixed_asset or not doc.is_sales_item:
         A.fail("此记录不属于收费服务项目。", frappe.PermissionError)
     return doc
 

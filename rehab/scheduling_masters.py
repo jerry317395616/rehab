@@ -9,7 +9,11 @@ from rehab.scheduling_rules import interval
 def validate_master(doc):
     if doc.docstatus:
         frappe.throw("排程资源和班次只能通过启用状态管理，不能直接作废。", frappe.PermissionError)
-    if not is_manager():
+    old = doc.get_doc_before_save()
+    if doc.doctype == "Rehab Resource" and (doc.resource_type == "Equipment" or old and old.resource_type == "Equipment"):
+        from rehab.equipment_console import validate_device
+        validate_device(doc, old)
+    elif not is_manager():
         frappe.throw("仅康复管理者可维护排程资源和资质班次。", frappe.PermissionError)
     for doctype, name in (("Company", doc.company), ("Medical Department", doc.department)):
         if not _visible_link(doctype, name):
@@ -24,7 +28,11 @@ def validate_master(doc):
             frappe.throw('仅设备资源可设置跨区域移动。')
         if doc.get('area'):
             from rehab.planning_masters import current
-            area=current('Rehab Treatment Area',doc.area,True)
+            if doc.resource_type == "Equipment":
+                from rehab.charge_access import checked
+                area = checked('Rehab Treatment Area', doc.area, lock=True)
+            else:
+                area=current('Rehab Treatment Area',doc.area,True)
             if not area.enabled or area.company!=doc.company or area.department!=doc.department:
                 frappe.throw('资源归属区域须启用并属于同一机构、科室。')
         old = doc.get_doc_before_save()

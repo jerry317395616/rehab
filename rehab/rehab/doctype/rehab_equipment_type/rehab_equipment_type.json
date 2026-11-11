@@ -6,7 +6,11 @@
  "engine": "InnoDB",
  "autoname": "field:equipment_type_name",
  "title_field": "equipment_type_name",
- "field_order": ["equipment_type_name"],
+ "field_order": [
+  "equipment_type_name",
+  "description",
+  "disabled"
+ ],
  "fields": [
   {
    "fieldname": "equipment_type_name",
@@ -15,12 +19,37 @@
    "reqd": 1,
    "unique": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "description",
+   "label": "说明",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "disabled",
+   "label": "停用",
+   "fieldtype": "Check",
+   "default": "0"
   }
  ],
  "permissions": [
-  {"role": "System Manager", "read": 1, "select": 1, "create": 1, "write": 1, "delete": 1},
-  {"role": "Rehab Manager", "read": 1, "select": 1, "create": 1}
+  {
+   "role": "System Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1,
+   "delete": 1
+  },
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1
+  }
  ],
  "sort_field": "name",
- "sort_order": "ASC"
+ "sort_order": "ASC",
+ "track_changes": 1,
+ "allow_rename": 0
 }

@@ -432,6 +432,10 @@ _charge_after_migrate = [after_migrate] if isinstance(after_migrate, str) else l
 after_migrate = [*_charge_after_migrate, 'rehab.charge_install.install']
 _charge_after_install = [after_install] if isinstance(after_install, str) else list(after_install)
 after_install = [*_charge_after_install, 'rehab.charge_install.install']
+after_migrate = [*after_migrate, 'rehab.equipment_console_install.install']
+after_install = [*after_install, 'rehab.equipment_console_install.install']
+permission_query_conditions['Rehab Treatment Area'] = 'rehab.equipment_console.area_query'
+has_permission['Rehab Treatment Area'] = 'rehab.equipment_console.area_permission'
 doc_events.setdefault('Item Price', {}).update({
     'before_validate': 'rehab.charge_native.price_lock',
     'validate': 'rehab.charge_price_api.validate_price',
