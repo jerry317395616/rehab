@@ -16,6 +16,7 @@ import {
   Result,
   Row,
   Select,
+  Space,
   Tree,
 } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
@@ -219,7 +220,7 @@ export default function ChargeCatalog() {
     {
       title: '操作',
       valueType: 'option',
-      fixed: 'right',
+      fixed: screens.lg ? 'right' : undefined,
       width: 240,
       render: (_, row) => [
         <Button
@@ -360,42 +361,45 @@ export default function ChargeCatalog() {
               pageSizeOptions: [10, 20, 50, 100],
             }}
             scroll={{ x: 1250 }}
+            toolbar={{ multipleLine: !screens.lg }}
             toolBarRender={() => [
-              !screens.lg && options?.can_read_groups && (
-                <Button key="groups" onClick={() => setTreeOpen(true)}>
-                  项目分组
-                </Button>
-              ),
-              options?.price.can_read && (
-                <Select
-                  key="prices"
-                  aria-label="收费价目表"
-                  placeholder="选择销售价目表"
-                  style={{ width: 210 }}
-                  allowClear
-                  showSearch={{
-                    filterOption: false,
-                    onSearch: (keyword) => {
-                      void searchPriceOptions('price_list', keyword)
-                        .then(setPriceOptions)
-                        .catch((reason) => setError(errorMessage(reason)));
-                    },
-                  }}
-                  options={priceOptions}
-                  value={priceList}
-                  onChange={setPriceList}
-                />
-              ),
-              options?.item.can_create && (
-                <Button
-                  key="create"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => setEditor({ kind: 'create' })}
-                >
-                  新增收费项目
-                </Button>
-              ),
+              <Space key="actions" wrap>
+                {!screens.lg && options?.can_read_groups && (
+                  <Button key="groups" onClick={() => setTreeOpen(true)}>
+                    项目分组
+                  </Button>
+                )}
+                {options?.price.can_read && (
+                  <Select
+                    key="prices"
+                    aria-label="收费价目表"
+                    placeholder="选择销售价目表"
+                    style={{ width: 210 }}
+                    allowClear
+                    showSearch={{
+                      filterOption: false,
+                      onSearch: (keyword) => {
+                        void searchPriceOptions('price_list', keyword)
+                          .then(setPriceOptions)
+                          .catch((reason) => setError(errorMessage(reason)));
+                      },
+                    }}
+                    options={priceOptions}
+                    value={priceList}
+                    onChange={setPriceList}
+                  />
+                )}
+                {options?.item.can_create && (
+                  <Button
+                    key="create"
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => setEditor({ kind: 'create' })}
+                  >
+                    新增收费项目
+                  </Button>
+                )}
+              </Space>,
             ]}
             onRequestError={(reason) => {
               errorMessage(reason);
