@@ -9,9 +9,10 @@ import {
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form, Input, Result, Tabs } from 'antd';
+import { Alert, App, Button, Form, Grid, Input, Result, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './feedback';
+import OrderItemCharges, { type ChargesHandle } from './OrderItemCharges';
 import SchemeList from './SchemeList';
 import {
   get,
@@ -27,13 +28,17 @@ type OrderOptions = {
   can_create: boolean;
   read_fields: string[];
   write_fields: string[];
-  can_read_schemes: boolean;
+  charge_read_fields: string[];
+  charge_write_fields: string[];
+  can_select_items: boolean;
+  can_read_prices: boolean;
 };
 type Editor =
   | { kind: 'create' }
   | { kind: 'view' | 'edit' | 'schemes'; name: string };
 export default function OrderCatalog() {
   const actionRef = useRef<ActionType>(undefined);
+  const screens = Grid.useBreakpoint();
   const [options, setOptions] = useState<OrderOptions>();
   const [editor, setEditor] = useState<Editor>();
   const [error, setError] = useState<string>();
@@ -48,6 +53,8 @@ export default function OrderCatalog() {
   const { message, modal } = App.useApp();
   const dirty = useRef(false);
   const working = useRef(false);
+  const chargesRef = useRef<ChargesHandle>(null);
+  const chargesDirty = useRef(false);
   useEffect(() => {
     let active = true;
     get<OrderOptions>('charge_order_item', 'get_options')
@@ -70,6 +77,7 @@ export default function OrderCatalog() {
     setContext(undefined);
     setError(undefined);
     dirty.current = false;
+    chargesDirty.current = false;
     setTab(editor?.kind === 'schemes' ? 'schemes' : 'basic');
     if (!editor) return;
     if (editor.kind === 'create') {
@@ -101,7 +109,8 @@ export default function OrderCatalog() {
   const canSave = Boolean(
     creating
       ? options?.can_create
-      : editor?.kind === 'edit' && context?.can_edit,
+      : (editor?.kind === 'edit' || editor?.kind === 'schemes') &&
+          context?.can_edit,
   );
   const fields = creating
     ? options?.write_fields || []
@@ -109,6 +118,18 @@ export default function OrderCatalog() {
   const readable = new Set(options?.read_fields || []);
   const visible = new Set(creating ? fields : context?.read_fields || []);
   const allowed = (field: string) => canSave && fields.includes(field);
+  const chargeContext = creating ? options : context;
+  const chargeFields = chargeContext?.charge_read_fields || [];
+  const canEditCharges =
+    allowed('charge_items') &&
+    chargeContext?.can_select_items &&
+    [
+      'item_code',
+      'default_qty',
+      'quantity_mode',
+      'requirement',
+      'enabled',
+    ].every((field) => chargeContext.charge_write_fields.includes(field));
   function close() {
     if (working.current) return;
     if (canSave && dirty.current)
@@ -198,7 +219,7 @@ export default function OrderCatalog() {
           {
             title: '操作',
             valueType: 'option',
-            fixed: 'right',
+            fixed: screens.md ? 'right' : undefined,
             width: 230,
             render: (_, row) => [
               <Button
@@ -217,7 +238,7 @@ export default function OrderCatalog() {
                   编辑
                 </Button>
               ),
-              options?.can_read_schemes && (
+              readable.has('charge_items') && (
                 <Button
                   key="schemes"
                   type="link"
@@ -269,7 +290,7 @@ export default function OrderCatalog() {
           setError(undefined);
         }}
         submitter={
-          canSave && tab === 'basic'
+          canSave && tab !== 'history' && tab !== 'legacy'
             ? {
                 searchConfig: { submitText: '保存医嘱项目', resetText: '取消' },
                 render: (_, buttons) => [
@@ -320,6 +341,12 @@ export default function OrderCatalog() {
                 });
               });
               if (!accepted) return false;
+            }
+            if (chargesDirty.current && canEditCharges) {
+              const rows = await chargesRef.current?.values();
+              data.charge_items = (rows || []).map(
+                ({ _key, uom, ...row }) => row,
+              );
             }
             await post('charge_order_item', 'save_order_item', {
               name: context?.item.name,
@@ -464,12 +491,108 @@ export default function OrderCatalog() {
                 </>
               ),
             },
-            ...(!creating && context && options?.can_read_schemes
+            ...(visible.has('charge_items')
               ? [
                   {
                     key: 'schemes',
                     label: '关联收费项目',
+                    forceRender: true,
+                    children: (
+                      <>
+                        {context && !context.use_direct_charges && (
+                          <Alert
+                            showIcon
+                            type="warning"
+                            title="该项目保留旧方案配置。保存新的收费关联后，之后提交的医嘱将使用这里的明细。历史医嘱继续保留原方案。"
+                          />
+                        )}
+                        <OrderItemCharges
+                          key={
+                            context?.item.modified ||
+                            `${editor?.kind}-${attempt}`
+                          }
+                          ref={chargesRef}
+                          initial={context?.charge_items || []}
+                          editable={Boolean(canEditCharges && !loading)}
+                          readFields={chargeFields}
+                          canSelectItems={Boolean(
+                            chargeContext?.can_select_items,
+                          )}
+                          canReadPrices={Boolean(
+                            chargeContext?.can_read_prices,
+                          )}
+                          onDirty={() => {
+                            dirty.current = true;
+                            chargesDirty.current = true;
+                          }}
+                        />
+                      </>
+                    ),
+                  },
+                ]
+              : []),
+            ...(!creating && context && !context.use_direct_charges
+              ? [
+                  {
+                    key: 'legacy',
+                    label: '历史收费方案',
                     children: <SchemeList orderItem={context.item.name} />,
+                  },
+                ]
+              : []),
+            ...(!creating && context
+              ? [
+                  {
+                    key: 'history',
+                    label: '修改记录',
+                    children: (
+                      <ProTable<{
+                        name: string;
+                        creation: string;
+                        actor: string;
+                        fields: string[];
+                      }>
+                        rowKey="name"
+                        search={false}
+                        options={false}
+                        pagination={false}
+                        params={{ name: context.item.name }}
+                        request={async (params) =>
+                          get('charge_order_item', 'get_history', params)
+                        }
+                        columns={[
+                          {
+                            title: '修改时间',
+                            dataIndex: 'creation',
+                            valueType: 'dateTime',
+                          },
+                          { title: '操作账号', dataIndex: 'actor' },
+                          {
+                            title: '修改内容',
+                            dataIndex: 'fields',
+                            render: (_, row) =>
+                              row.fields
+                                .map(
+                                  (field) =>
+                                    ({
+                                      code: '编码',
+                                      item_name: '名称',
+                                      therapy_type: '治疗项目',
+                                      order_term: '默认期限',
+                                      default_sessions: '默认次数',
+                                      description: '说明',
+                                      disabled: '状态',
+                                      charge_items: '关联收费项目',
+                                    })[field] || field,
+                                )
+                                .join('、'),
+                          },
+                        ]}
+                        onRequestError={(reason) =>
+                          setError(errorMessage(reason))
+                        }
+                      />
+                    ),
                   },
                 ]
               : []),

@@ -14,6 +14,7 @@ export type ChargeOptions = {
   can_read_groups: boolean;
   can_read_therapies: boolean;
   can_read_schemes: boolean;
+  can_read_order_items: boolean;
 };
 export type ChargeItem = {
   name: string;
@@ -74,6 +75,7 @@ export type ChargeLine = {
   requirement?: 'Required' | 'Optional';
   enabled?: number;
 };
+export type DirectCharge = ChargeLine & { name?: string; item_name?: string };
 export type Scheme = {
   name: string;
   modified: string;
@@ -181,6 +183,12 @@ export const getScheme = (name: string) =>
 export const getOrderItem = (name: string) =>
   get<{
     item: OrderItem;
+    charge_items: DirectCharge[];
+    use_direct_charges: boolean;
+    charge_read_fields: string[];
+    charge_write_fields: string[];
+    can_select_items: boolean;
+    can_read_prices: boolean;
     read_fields: string[];
     write_fields: string[];
     can_edit: boolean;

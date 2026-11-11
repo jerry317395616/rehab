@@ -12,12 +12,12 @@ import { errorMessage } from './feedback';
 import PriceManager from './PriceManager';
 import {
   type ChargeOptions,
+  get,
   getItem,
-  getSchemes,
   type ItemContext,
+  type OrderItem,
   post,
   projectValues,
-  type Scheme,
   searchItemOptions,
 } from './service';
 
@@ -367,25 +367,34 @@ export default function ItemEditor({
                 },
               ]
             : []),
-          ...(!creating && itemCode && options?.can_read_schemes
+          ...(!creating && itemCode && options?.can_read_order_items
             ? [
                 {
                   key: 'schemes',
                   label: '关联医嘱项目',
                   children: (
-                    <ProTable<Scheme>
+                    <ProTable<OrderItem>
                       rowKey="name"
                       search={false}
                       options={false}
                       params={{ item_code: itemCode }}
-                      request={getSchemes}
+                      request={async (params) =>
+                        get('order_item_charges', 'get_references', {
+                          item_code: itemCode,
+                          current: params.current,
+                          page_size: params.pageSize,
+                        })
+                      }
                       pagination={{ defaultPageSize: 10 }}
                       columns={[
-                        { title: '医嘱项目', dataIndex: 'order_item' },
-                        { title: '机构', dataIndex: 'company' },
-                        { title: '方案版本', dataIndex: 'version' },
-                        { title: '生效日期', dataIndex: 'valid_from' },
-                        { title: '截止日期', dataIndex: 'valid_upto' },
+                        { title: '医嘱项目编码', dataIndex: 'name' },
+                        { title: '名称', dataIndex: 'item_name' },
+                        { title: '治疗项目', dataIndex: 'therapy_type' },
+                        {
+                          title: '状态',
+                          dataIndex: 'disabled',
+                          valueEnum: { 0: '启用', 1: '停用' },
+                        },
                       ]}
                       onRequestError={(reason) =>
                         setError(errorMessage(reason))
