@@ -15,6 +15,10 @@ import { type RehabUser, statusOf } from '@/services/rehab/auth';
 import { localRoute } from '@/services/rehab/session';
 import defaultSettings from '../../../config/defaultSettings';
 import ApplicationNavigation from './ApplicationNavigation';
+import ChargeCatalog from './ChargeCatalog';
+import ChargeInvoice from './ChargeCatalog/ChargeInvoice';
+import OrderCatalog from './ChargeCatalog/OrderCatalog';
+import SchemeList from './ChargeCatalog/SchemeList';
 import CompanyList from './CompanyList';
 import DepartmentList from './DepartmentList';
 import { navigationEntries, selectedEntry } from './navigation';
@@ -199,6 +203,19 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                 )
               }
             />
+          ) : appName === 'rehab' &&
+            selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Sales Invoice' ? (
+            <ChargeInvoice key={selectedItem.id} />
+          ) : selectedItem?.target?.type === 'Report' &&
+            selectedItem.target.name === 'Rehab Charge Catalog' ? (
+            <ChargeCatalog key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Rehab Order Item' ? (
+            <OrderCatalog key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Rehab Charge Scheme' ? (
+            <SchemeList key={`${appName}:${selectedItem.id}`} />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'User' ? (
             <UserList key={`${appName}:${selectedItem.id}`} />
