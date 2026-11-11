@@ -31,6 +31,7 @@ export type Context = Options & {
   can_change_state: boolean;
   can_read_inspections: boolean;
   can_read_events: boolean;
+  can_read_plans: boolean;
   identity_locked: boolean;
   health: NonNullable<Device['health']>;
 };

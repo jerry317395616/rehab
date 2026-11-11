@@ -9,6 +9,8 @@ import {
 import { Alert, App, Button, Col, Form, Row, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import AssetPanel from './AssetPanel';
+import InspectionPlans from './InspectionPlans';
+import InspectionRecords from './InspectionRecords';
 import Records from './Records';
 import {
   api,
@@ -50,7 +52,6 @@ export default function DeviceEditor({
     changes.current.clear();
     setContext(undefined);
     setError(undefined);
-    setTab('basic');
     setLoading(Boolean(editor && editor.kind !== 'create'));
     if (!editor) return;
     if (editor.kind === 'create') {
@@ -79,6 +80,9 @@ export default function DeviceEditor({
       active = false;
     };
   }, [editor, form, attempt]);
+  useEffect(() => {
+    setTab('basic');
+  }, [editor]);
   const creating = editor?.kind === 'create';
   const canSave = Boolean(
     creating
@@ -337,13 +341,38 @@ export default function DeviceEditor({
                 },
               ]
             : []),
+          ...(context?.can_read_plans
+            ? [
+                {
+                  key: 'plans',
+                  label: '巡检计划',
+                  children: (
+                    <InspectionPlans
+                      device={context.device.name}
+                      readOnly={editor?.kind !== 'view'}
+                      onChanged={() => {
+                        setAttempt((value) => value + 1);
+                        onSaved();
+                      }}
+                    />
+                  ),
+                },
+              ]
+            : []),
           ...(context?.can_read_inspections
             ? [
                 {
                   key: 'inspections',
                   label: '巡检记录',
                   children: (
-                    <Records name={context.device.name} kind="inspection" />
+                    <InspectionRecords
+                      device={context.device.name}
+                      readOnly={editor?.kind !== 'view'}
+                      onChanged={() => {
+                        setAttempt((value) => value + 1);
+                        onSaved();
+                      }}
+                    />
                   ),
                 },
               ]
