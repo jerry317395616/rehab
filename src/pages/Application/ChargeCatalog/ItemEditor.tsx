@@ -389,7 +389,6 @@ export default function ItemEditor({
                       columns={[
                         { title: '医嘱项目编码', dataIndex: 'name' },
                         { title: '名称', dataIndex: 'item_name' },
-                        { title: '治疗项目', dataIndex: 'therapy_type' },
                         {
                           title: '状态',
                           dataIndex: 'disabled',

@@ -162,7 +162,7 @@ export default forwardRef<ChargesHandle, Props>(function OrderItemCharges(
         choices.current.get(row.item_code || '')?.uom || row.uom,
     },
     {
-      title: '默认数量',
+      title: '每次收费数量',
       dataIndex: 'default_qty',
       valueType: 'digit',
       width: 110,

@@ -21,7 +21,6 @@ import {
   type OrderItem,
   post,
   projectValues,
-  searchTherapies,
 } from './service';
 
 type OrderOptions = {
@@ -186,13 +185,6 @@ export default function OrderCatalog() {
             width: 220,
           },
           {
-            title: '治疗项目',
-            dataIndex: 'therapy_type',
-            search: false,
-            hideInTable: !readable.has('therapy_type'),
-            width: 210,
-          },
-          {
             title: '默认期限',
             dataIndex: 'order_term',
             search: false,
@@ -204,6 +196,28 @@ export default function OrderCatalog() {
             dataIndex: 'default_sessions',
             search: false,
             hideInTable: !readable.has('default_sessions'),
+          },
+          {
+            title: '启用收费项',
+            dataIndex: 'charge_count',
+            search: false,
+            width: 120,
+            hideInTable:
+              !readable.has('charge_items') ||
+              !options?.charge_read_fields.includes('enabled'),
+            render: (_, row) =>
+              row.charge_count === null
+                ? '旧方案'
+                : row.charge_count === 0
+                  ? '未配置'
+                  : row.charge_count,
+          },
+          {
+            title: '更新时间',
+            dataIndex: 'modified',
+            valueType: 'dateTime',
+            search: false,
+            width: 170,
           },
           {
             title: '状态',
@@ -435,22 +449,6 @@ export default function OrderCatalog() {
                       fieldProps={{ maxLength: 140 }}
                     />
                   )}
-                  {visible.has('therapy_type') && (
-                    <ProFormSelect
-                      name="therapy_type"
-                      label="对应治疗项目"
-                      disabled={!allowed('therapy_type')}
-                      showSearch
-                      debounceTime={300}
-                      request={async ({ keyWords }) =>
-                        searchTherapies(
-                          keyWords || form.getFieldValue('therapy_type') || '',
-                        )
-                      }
-                      fieldProps={{ filterOption: false }}
-                      rules={[{ required: true, message: '请选择治疗项目' }]}
-                    />
-                  )}
                   {visible.has('order_term') && (
                     <ProFormSelect
                       name="order_term"
@@ -465,7 +463,8 @@ export default function OrderCatalog() {
                   {visible.has('default_sessions') && (
                     <ProFormDigit
                       name="default_sessions"
-                      label="默认治疗次数"
+                      label="默认次数"
+                      tooltip="开立医嘱时的默认执行次数，可在实际开立时调整。"
                       disabled={!allowed('default_sessions')}
                       min={1}
                       max={10000}
@@ -577,7 +576,6 @@ export default function OrderCatalog() {
                                     ({
                                       code: '编码',
                                       item_name: '名称',
-                                      therapy_type: '治疗项目',
                                       order_term: '默认期限',
                                       default_sessions: '默认次数',
                                       description: '说明',

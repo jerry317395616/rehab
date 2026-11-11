@@ -55,11 +55,11 @@ export type Price = {
   can_change?: boolean;
 };
 export type OrderItem = {
+  charge_count?: number | null;
   name: string;
   modified: string;
   code: string;
   item_name: string;
-  therapy_type: string;
   order_term?: string;
   default_sessions?: number;
   description?: string;
@@ -152,8 +152,6 @@ export const searchSchemeOptions = (field: string, keyword = '') =>
     field,
     keyword,
   });
-export const searchTherapies = (keyword = '') =>
-  get<LinkOption[]>('charge_order_item', 'search_therapies', { keyword });
 export const getPrices = (
   item_code: string,
   params: { current?: number; pageSize?: number },
