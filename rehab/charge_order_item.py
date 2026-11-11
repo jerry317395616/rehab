@@ -6,6 +6,7 @@ import frappe
 from frappe.model.document import Document
 
 from rehab import charge_access as A
+from rehab import order_item_charges as C
 
 FIELDS = (
     "code",
@@ -15,6 +16,7 @@ FIELDS = (
     "default_sessions",
     "description",
     "disabled",
+    "charge_items",
 )
 
 
@@ -26,7 +28,7 @@ def get_options():
             "can_create": A.can("Rehab Order Item", "create"),
             "read_fields": A.fields("Rehab Order Item", FIELDS),
             "write_fields": A.fields("Rehab Order Item", FIELDS, "write"),
-            "can_read_schemes": A.can("Rehab Charge Scheme", "read"),
+            **C.permissions(),
         }
     )
 
@@ -40,6 +42,7 @@ class RehabOrderItem(Document):
             A.fail("请选择长期、临时或未指定的医嘱期限。")
         A.checked("Therapy Type", self.therapy_type)
         old = self.get_doc_before_save()
+        C.validate(self, old)
         if old and (self.code != old.code or self.source_legacy_id != old.source_legacy_id):
             A.fail("医嘱项目编码和原模板来源创建后保持不变。")
         if (
@@ -117,7 +120,7 @@ class RehabOrderItem(Document):
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_order_items(current=1, page_size=20, keyword="", disabled=None):
     A.require("Rehab Order Item", "read")
-    readable = A.fields("Rehab Order Item", FIELDS)
+    readable = A.fields("Rehab Order Item", [f for f in FIELDS if f != "charge_items"])
     filters = {}
     if disabled not in (None, ""):
         filters["disabled"] = A.integer(disabled, 0, 1)
@@ -164,12 +167,49 @@ def get_order_item(name):
     editable = A.can("Rehab Order Item", "write", doc)
     return A.no_store(
         {
-            "item": {field: doc.get(field) for field in ["name", "modified", *readable]},
+            "item": {
+                field: doc.get(field)
+                for field in ["name", "modified", *readable]
+                if field != "charge_items"
+            },
+            "charge_items": C.present(doc) if "charge_items" in readable else [],
+            "use_direct_charges": bool(doc.use_direct_charges),
+            **C.permissions(),
             "can_edit": editable,
             "read_fields": readable,
             "write_fields": A.fields("Rehab Order Item", FIELDS, "write") if editable else [],
         }
     )
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_history(name):
+    doc = A.checked("Rehab Order Item", name)
+    readable = set(A.fields("Rehab Order Item", FIELDS))
+    versions = frappe.get_all(
+        "Version",
+        filters={"ref_doctype": doc.doctype, "docname": doc.name},
+        fields=["name", "creation", "owner", "data"],
+        order_by="creation desc",
+        limit=50,
+    )
+    result = []
+    for version in versions:
+        data = json.loads(version.data or "{}")
+        changed = {row[0] for row in data.get("changed", [])}
+        for kind in ("added", "removed", "row_changed"):
+            changed.update(row[0] for row in data.get(kind, []))
+        visible = sorted(changed & readable)
+        if visible:
+            result.append(
+                dict(
+                    name=version.name,
+                    creation=str(version.creation),
+                    actor=version.owner,
+                    fields=visible,
+                )
+            )
+    return A.no_store({"data": result, "success": True, "total": len(result)})
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
@@ -215,6 +255,8 @@ def save_order_item(data):
             A.fail("变更状态须确认完整医嘱项目编码。")
     if "description" in values:
         values["description"] = A.text(values["description"], 2000, empty=True)
+    if "charge_items" in values:
+        C.set_rows(doc, values.pop("charge_items"))
     doc.update(values)
     doc.save()
     A.audit(doc, "维护康复医嘱项目")

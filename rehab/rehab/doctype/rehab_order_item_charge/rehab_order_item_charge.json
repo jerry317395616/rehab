@@ -1,0 +1,76 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Order Item Charge",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "line_key",
+  "item_code",
+  "uom",
+  "default_qty",
+  "quantity_mode",
+  "requirement",
+  "enabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "line_key",
+   "label": "明细标识",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "item_code",
+   "label": "收费项目",
+   "fieldtype": "Link",
+   "options": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "uom",
+   "label": "计价单位",
+   "fieldtype": "Link",
+   "options": "UOM",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "default_qty",
+   "label": "默认收费数量",
+   "fieldtype": "Float",
+   "default": "1",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "quantity_mode",
+   "label": "数量方式",
+   "fieldtype": "Select",
+   "options": "Fixed\nActual",
+   "default": "Fixed",
+   "reqd": 1
+  },
+  {
+   "fieldname": "requirement",
+   "label": "计费属性",
+   "fieldtype": "Select",
+   "options": "Required\nOptional",
+   "default": "Required",
+   "reqd": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1"
+  }
+ ],
+ "istable": 1,
+ "permissions": []
+}

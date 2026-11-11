@@ -14,7 +14,10 @@
   "default_sessions",
   "description",
   "disabled",
-  "source_legacy_id"
+  "source_legacy_id",
+  "charge_section",
+  "charge_items",
+  "use_direct_charges"
  ],
  "fields": [
   {
@@ -67,6 +70,26 @@
    "fieldname": "source_legacy_id",
    "label": "原模板来源",
    "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "charge_section",
+   "label": "关联收费项目",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "charge_items",
+   "label": "收费项目明细",
+   "fieldtype": "Table",
+   "options": "Rehab Order Item Charge"
+  },
+  {
+   "fieldname": "use_direct_charges",
+   "label": "直接关联收费项目",
+   "fieldtype": "Check",
+   "default": "0",
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1

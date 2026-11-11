@@ -292,3 +292,26 @@ def change_price(data):
     A.audit(old, "调价并保留原价格", reason)
     A.audit(new, "新增调价记录", reason)
     return A.no_store({"name": new.name})
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_item_prices(item_codes, price_list, on_date=None):
+    import json
+
+    if isinstance(item_codes, str):
+        try:
+            item_codes = json.loads(item_codes)
+        except ValueError, TypeError:
+            A.fail("收费项目列表格式无效。")
+    if not isinstance(item_codes, list) or len(item_codes) > 100:
+        A.fail("一次最多查询 100 个收费项目价格。")
+    if "stock_uom" not in A.fields("Item", ["stock_uom"]):
+        A.fail("缺少计价单位查看权限。", frappe.PermissionError)
+    items = [item(code) for code in dict.fromkeys(A.text(code) for code in item_codes)]
+    return A.no_store(
+        current_prices(
+            [frappe._dict(name=doc.name, stock_uom=doc.stock_uom) for doc in items],
+            price_list,
+            on_date,
+        )
+    )

@@ -44,6 +44,7 @@ def get_options():
             "can_read_groups": A.can("Item Group", "read"),
             "can_read_therapies": A.can("Therapy Type", "read"),
             "can_read_schemes": A.can("Rehab Charge Scheme", "read"),
+            "can_read_order_items": A.can("Rehab Order Item", "read"),
         }
     )
 

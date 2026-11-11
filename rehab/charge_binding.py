@@ -7,6 +7,7 @@ from frappe.utils import today
 
 from rehab import charge_access as A
 from rehab.charge_scheme import definition, digest
+from rehab.order_item_charges import rows as direct_rows
 
 FROZEN = ("rehab_charge_scheme", "rehab_charge_snapshot", "rehab_charge_digest")
 
@@ -44,6 +45,12 @@ def validate_order(doc, method=None):
         for field in FROZEN
     ):
         A.fail("医嘱收费快照只能由提交流程生成，不能直接改写。", frappe.PermissionError)
+    if direct_rows(doc, "rehab_charge_items") != (
+        direct_rows(old, "rehab_charge_items") if old else []
+    ) or [row.name for row in doc.get("rehab_charge_items") or []] != (
+        [row.name for row in old.get("rehab_charge_items") or []] if old else []
+    ):
+        A.fail("医嘱收费冻结明细只能由提交流程生成。", frappe.PermissionError)
     if old and old.status != "Draft" and doc.get("rehab_order_item") != old.get("rehab_order_item"):
         A.fail("已提交医嘱的医嘱项目来源不可更换。")
     if (not old or old.status == "Draft") and doc.status != "Cancelled":
@@ -55,10 +62,26 @@ def validate_order(doc, method=None):
                 "Rehab Charge Scheme",
                 {"therapy_type": doc.therapy_type, "company": doc.company, "docstatus": 1},
             )
+            configured = configured or frappe.db.sql(
+                """select c.name from `tabRehab Order Item Charge` c
+                join `tabRehab Order Item` p on p.name=c.parent
+                where c.parenttype='Rehab Order Item' and c.parentfield='charge_items'
+                and p.therapy_type=%s and p.disabled=0 and p.use_direct_charges=1
+                and c.enabled=1 limit 1""",
+                (doc.therapy_type,),
+            )
             if configured and doc.status == "Pending Review":
                 A.fail("此治疗项目已有医嘱项目收费方案，请明确选择康复医嘱项目后提交。")
         if doc.status == "Pending Review" and project:
             frappe.db.get_value("Rehab Order Item", project.name, "name", for_update=True)
+            # Reload under the parent lock so a concurrent catalogue edit cannot
+            # leave the order with a stale pre-lock charge definition.
+            project = frappe.get_doc("Rehab Order Item", project.name, for_update=True)
+            if project.disabled or project.therapy_type != doc.therapy_type:
+                A.fail("医嘱项目已变化，请重新核实。")
+            if project.use_direct_charges:
+                freeze_direct(doc, project)
+                return
             plan = effective(project.name, doc.company, today(), require_read=True)
             configured = frappe.db.exists(
                 "Rehab Charge Scheme",
@@ -95,12 +118,12 @@ def snapshot(order):
         A.fail("医嘱收费关联快照无效。")
     if (
         not isinstance(value, dict)
-        or value.get("schema") != "rehab-multi-charge-v1"
+        or value.get("schema") not in ("rehab-multi-charge-v1", "rehab-order-item-charges-v1")
         or digest(value) != order.get("rehab_charge_digest")
     ):
         A.fail("医嘱收费关联快照摘要不一致。")
     if any(
-        value.get(key) != order.get(field)
+        (value.get(key) or "") != (order.get(field) or "")
         for key, field in (
             ("scheme", "rehab_charge_scheme"),
             ("order", "name"),
@@ -124,7 +147,42 @@ def snapshot(order):
         or not isinstance(plan.get("lines"), list)
     ):
         A.fail("收费关联快照的方案来源不一致。")
+    if value["schema"] == "rehab-order-item-charges-v1" and (
+        plan["lines"] != direct_rows(order, "rehab_charge_items")
+    ):
+        A.fail("医嘱收费冻结明细与快照不一致。")
     return value
+
+
+def freeze_direct(order, project):
+    lines = direct_rows(project)
+    value = {
+        "schema": "rehab-order-item-charges-v1",
+        "scheme": "",
+        "definition": {
+            "order_item": project.name,
+            "therapy_type": project.therapy_type,
+            "company": order.company,
+            "version": str(project.modified),
+            "lines": lines,
+        },
+        "order": order.name,
+        "patient": order.patient,
+        "company": order.company,
+        "therapy_type": order.therapy_type,
+    }
+    order.rehab_charge_scheme = None
+    order.set(
+        "rehab_charge_items",
+        [
+            {"line_key": line["key"], **{key: val for key, val in line.items() if key != "key"}}
+            for line in lines
+        ],
+    )
+    order.rehab_charge_snapshot = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    order.rehab_charge_digest = digest(value)
 
 
 def mapped_lines(order):
@@ -141,7 +199,31 @@ def assert_current_mapping(company, therapy_type, item_code, on=None):
         fields=["name", "order_item", "valid_from", "valid_upto"],
     )
     matched = []
+    direct = frappe.get_all(
+        "Rehab Order Item",
+        filters={
+            "therapy_type": therapy_type,
+            "disabled": 0,
+            "use_direct_charges": 1,
+        },
+        pluck="name",
+    )
+    for name in direct:
+        doc = frappe.get_doc("Rehab Order Item", name)
+        if any(row.enabled and row.item_code == item_code for row in doc.charge_items):
+            A.checked("Rehab Order Item", name)
+            matched.append(
+                {
+                    "doctype": "Rehab Order Item",
+                    "name": name,
+                    "order_item": name,
+                    "content_digest": digest(direct_rows(doc)),
+                    "version": str(doc.modified),
+                }
+            )
     for parent in parents:
+        if frappe.db.get_value("Rehab Order Item", parent.order_item, "use_direct_charges"):
+            continue
         if str(parent.valid_from) > on or parent.valid_upto and str(parent.valid_upto) < on:
             continue
         doc = frappe.get_doc("Rehab Charge Scheme", parent.name)

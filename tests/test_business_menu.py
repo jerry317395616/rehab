@@ -16,7 +16,6 @@ class BusinessMenuTest(unittest.TestCase):
         additions = {
             ('Report', 'Rehab Charge Catalog', ''),
             ('DocType', 'Rehab Order Item', ''),
-            ('DocType', 'Rehab Charge Scheme', ''),
             ('DocType', 'Sales Invoice', ''),
         }
         self.assertTrue(additions.issubset(keys))

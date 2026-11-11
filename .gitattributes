@@ -3,3 +3,4 @@
 # The published SHA-256 values cover the original LF bytes.
 /rehab/data/acupoint-reference-*.csv text eol=lf
 /rehab/data/ear-reference-*.csv text eol=lf
+/rehab/public/console/** -text -diff

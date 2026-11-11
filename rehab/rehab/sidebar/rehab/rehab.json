@@ -457,6 +457,14 @@
   },
   {
    "type": "Link",
+   "label": "医嘱项目管理",
+   "link_type": "DocType",
+   "link_to": "Rehab Order Item",
+   "icon": "clipboard-list",
+   "child": 1
+  },
+  {
+   "type": "Link",
    "label": "医保规则",
    "link_type": "Page",
    "link_to": "rehab-menu-guide",
@@ -631,22 +639,6 @@
    "child": 1,
    "is_default_module": 1,
    "route": "v3-12-03"
-  },
-  {
-   "type": "Link",
-   "label": "康复医嘱项目",
-   "link_type": "DocType",
-   "link_to": "Rehab Order Item",
-   "icon": "clipboard-list",
-   "child": 1
-  },
-  {
-   "type": "Link",
-   "label": "医嘱收费关联方案",
-   "link_type": "DocType",
-   "link_to": "Rehab Charge Scheme",
-   "icon": "list",
-   "child": 1
   },
   {
    "type": "Link",

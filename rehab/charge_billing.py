@@ -48,7 +48,7 @@ def extra_item_codes(codes, company=None):
         return set()
     # Used solely as an enforcement predicate so stripping all clinical markers
     # cannot turn a mapped service into an unguarded ordinary invoice row.
-    return set(
+    legacy = set(
         frappe.db.sql(
             """select distinct c.item_code from `tabRehab Charge Scheme Item` c
         join `tabRehab Charge Scheme` p on p.name=c.parent
@@ -58,6 +58,21 @@ def extra_item_codes(codes, company=None):
             pluck=True,
         )
     )
+    direct = frappe.db.sql(
+        """select distinct c.item_code from `tabRehab Order Item Charge` c
+        join `tabRehab Order Item` p on p.name=c.parent
+        where c.parenttype='Rehab Order Item' and c.parentfield='charge_items'
+        and p.use_direct_charges=1 and c.item_code in %(codes)s
+        union
+        select distinct c.item_code from `tabRehab Order Item Charge` c
+        join `tabRehab Order` o on o.name=c.parent
+        where c.parenttype='Rehab Order' and c.parentfield='rehab_charge_items'
+        and c.item_code in %(codes)s
+        and (%(company)s is null or o.company=%(company)s)""",
+        {"codes": tuple(codes), "company": company},
+        pluck=True,
+    )
+    return legacy | set(direct)
 
 
 def validate_invoice(doc, method=None):
@@ -65,7 +80,10 @@ def validate_invoice(doc, method=None):
     for row in doc.get("items") or []:
         if not row.get("rehab_order"):
             continue
-        if not frappe.db.get_value("Rehab Order", row.rehab_order, "rehab_charge_scheme"):
+        if not (
+            frappe.db.get_value("Rehab Order", row.rehab_order, "rehab_charge_snapshot")
+            or frappe.db.get_value("Rehab Order", row.rehab_order, "rehab_charge_scheme")
+        ):
             if (
                 row.get("rehab_charge_line")
                 or row.get("rehab_charge_price")
@@ -118,7 +136,7 @@ def validate_invoice(doc, method=None):
                 if (
                     not source
                     or source.get("rehab_charge_line") != row.rehab_charge_line
-                    or source.get("rehab_charge_scheme") != row.rehab_charge_scheme
+                    or (source.get("rehab_charge_scheme") or "") != (row.rehab_charge_scheme or "")
                 ):
                     A.fail("退款须保留原收费明细的医嘱关联版本。")
                 if row.get("rehab_charge_price") not in (
@@ -139,6 +157,8 @@ def verify_prices(invoice, session, rows):
     items = []
     for row, _ in sorted(rows, key=lambda pair: pair[0].item_code):
         doc = item(row.item_code, lock=True)
+        if doc.stock_uom != row.uom:
+            A.fail("收费项目的基本计价单位已变化，请先核实医嘱冻结单位与目录配置。")
         if doc.disabled:
             A.fail("收费项目已停用，请核对本次收费。")
         items.append(frappe._dict(name=doc.name, stock_uom=doc.stock_uom))

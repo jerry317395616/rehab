@@ -42,6 +42,7 @@ def install():
                     ("rehab_charge_scheme", "收费关联方案版本", "Link", "Rehab Charge Scheme"),
                     ("rehab_charge_snapshot", "医嘱收费关联快照", "Code", "JSON"),
                     ("rehab_charge_digest", "医嘱收费关联摘要", "Data", None),
+                    ("rehab_charge_items", "医嘱收费冻结明细", "Table", "Rehab Order Item Charge"),
                 )
             ],
         ],
@@ -73,6 +74,8 @@ def install():
     if missing:
         create_custom_fields(missing, update=False)
     migrate_order_catalogue()
+    enable_direct_catalogue()
+    sync_direct_menu()
 
 
 def sync_legacy(doc):
@@ -146,3 +149,76 @@ def migrate_order_catalogue():
             doc.insert()
     finally:
         frappe.flags.rehab_charge_catalog_migration = prior
+
+
+def enable_direct_catalogue():
+    # Keep site-authored legacy schemes and their date/company rules. Adopting
+    # direct children is explicit for such masters. Empty masters need no scheme.
+    frappe.db.sql("""update `tabRehab Order Item` p set p.use_direct_charges=1
+        where coalesce(p.use_direct_charges,0)=0 and not exists
+        (select 1 from `tabRehab Charge Scheme` s where s.order_item=p.name)""")
+
+
+def sync_direct_menu():
+    """Merge only our two catalogue entries, preserving native sidebar edits."""
+    targets = [("Sidebar", "Rehab", "items")] if frappe.db.exists("Sidebar", "Rehab") else []
+    if frappe.db.exists("DocType", "Custom Sidebar"):
+        targets.extend(
+            ("Custom Sidebar", name, "sidebar_items")
+            for name in frappe.get_all(
+                "Custom Sidebar",
+                filters={"module": "Rehab"},
+                pluck="name",
+            )
+        )
+    prior = {key: frappe.flags.get(key) for key in ("in_migrate", "in_import")}
+    frappe.flags.in_migrate = frappe.flags.in_import = True
+    try:
+        for doctype, name, field in targets:
+            doc = frappe.get_doc(doctype, name)
+            original = [dict(row.as_dict()) for row in doc.get(field)]
+            result = [
+                dict(row)
+                for row in original
+                if not (
+                    row.get("link_to") == "Rehab Charge Scheme"
+                    and row.get("label") == "医嘱收费关联方案"
+                )
+            ]
+            master = next(
+                (
+                    row
+                    for row in result
+                    if row.get("link_type") == "DocType"
+                    and row.get("link_to") == "Rehab Order Item"
+                ),
+                None,
+            )
+            anchor = next(
+                (
+                    row
+                    for row in result
+                    if row.get("link_type") == "Report"
+                    and row.get("link_to") == "Rehab Charge Catalog"
+                ),
+                None,
+            )
+            if master:
+                if master.get("label") == "康复医嘱项目":
+                    master["label"] = "医嘱项目管理"
+                preceding = [
+                    row
+                    for row in result[: result.index(master)]
+                    if row.get("type") == "Section Break"
+                ]
+                if anchor and preceding and preceding[-1].get("label") == "系统管理":
+                    result.remove(master)
+                    result.insert(result.index(anchor) + 1, master)
+            for index, row in enumerate(result, 1):
+                row["idx"] = index
+            if result != original:
+                doc.set(field, result)
+                doc.save(ignore_permissions=True)
+    finally:
+        for key, value in prior.items():
+            frappe.flags[key] = value

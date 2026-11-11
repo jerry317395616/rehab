@@ -74,7 +74,7 @@ def policy_sources(value,user=None,active=False):
         if not mapped:
             from rehab.charge_binding import assert_current_mapping
             plans = assert_current_mapping(value['company'],therapy['name'],item['name'],value.get('valid_from'))
-            for plan in plans:cache[('Rehab Charge Scheme',plan['name'])]=plan
+            for plan in plans:cache[(plan.pop('doctype','Rehab Charge Scheme'),plan['name'])]=plan
             mapped = True
         if active:
             if not mapped or therapy['disabled']=='1' or therapy['is_billable']!='1' or item['disabled']=='1' or item['is_sales_item']!='1':frappe.throw('须核对原生可计费康复项目与收费物料的一致、有效映射。')
