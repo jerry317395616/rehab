@@ -11,6 +11,22 @@ FIELDS = ("item_code", "uom", "default_qty", "quantity_mode", "requirement", "en
 EDITABLE = tuple(field for field in FIELDS if field != "uom")
 
 
+def counts(names):
+    if not names:
+        return {}
+    rows = frappe.db.sql(
+        """select p.name,p.use_direct_charges,
+        count(case when c.enabled=1 then 1 end) as charge_count
+        from `tabRehab Order Item` p
+        left join `tabRehab Order Item Charge` c on c.parent=p.name
+        and c.parenttype='Rehab Order Item' and c.parentfield='charge_items'
+        where p.name in %(names)s group by p.name,p.use_direct_charges""",
+        {"names": tuple(names)},
+        as_dict=True,
+    )
+    return {row.name: int(row.charge_count) if row.use_direct_charges else None for row in rows}
+
+
 def rows(doc, field="charge_items"):
     return [
         dict(

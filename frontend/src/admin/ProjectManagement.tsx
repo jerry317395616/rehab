@@ -76,15 +76,10 @@ function ProjectEditor({
   const isOrder = catalog === 'order';
   const options = useRemote(
     () =>
-      isOrder || !project ? api<Option[]>('admin_project_api.options', { catalog }) : Promise.resolve([]),
+      !isOrder && !project ? api<Option[]>('admin_project_api.options', { catalog }) : Promise.resolve([]),
     [catalog, project?.name],
   );
   const choices = options.data || [];
-  const prior = project?.therapy_type;
-  const therapyOptions =
-    prior && !choices.some((item) => item.value === prior)
-      ? [{ value: prior, label: prior }, ...choices]
-      : choices;
   return (
     <ModalForm<ProjectValues>
       open
@@ -105,7 +100,7 @@ function ProjectEditor({
       }}
       initialValues={
         isOrder
-          ? project || { enabled: true }
+          ? project || { enabled: true, sessions: 1 }
           : {
               enabled: true,
               ...project,
@@ -140,7 +135,7 @@ function ProjectEditor({
           label={isOrder ? '项目名称' : '治疗项目名称'}
           rules={[{ required: true, whitespace: true, message: '请输入项目名称' }]}
         >
-          <Input maxLength={100} />
+          <Input maxLength={isOrder ? 140 : 100} />
         </Form.Item>
         <Form.Item
           name="code"
@@ -161,21 +156,10 @@ function ProjectEditor({
         </Form.Item>
         {isOrder ? (
           <>
-            <Form.Item
-              name="therapy_type"
-              label="关联治疗项目"
-              rules={[{ required: true, message: '请选择关联治疗项目' }]}
-            >
-              <Select
-                showSearch={{ optionFilterProp: 'label' }}
-                options={therapyOptions}
-                loading={options.busy}
-              />
-            </Form.Item>
             <Form.Item name="order_term" label="默认医嘱类型">
               <Select allowClear options={terms} />
             </Form.Item>
-            <Form.Item name="sessions" label="默认治疗次数">
+            <Form.Item name="sessions" label="默认次数">
               <InputNumber min={1} max={10000} precision={0} style={{ width: '100%' }} />
             </Form.Item>
             <Form.Item name="reference_amount" label="目录参考金额">
@@ -203,7 +187,7 @@ function ProjectEditor({
           </>
         )}
         <Form.Item name="description" label="项目说明">
-          <Input.TextArea rows={3} maxLength={500} disabled={!!project?.billable} />
+          <Input.TextArea rows={3} maxLength={isOrder ? 2000 : 500} disabled={!!project?.billable} />
         </Form.Item>
         <Form.Item name="enabled" label="启用状态" valuePropName="checked">
           <Switch disabled={!isOrder && !!project} />
@@ -255,13 +239,12 @@ export default function ProjectManagement({
   };
   const detailColumns: ProColumns<Project>[] = isOrder
     ? [
-        { title: '关联治疗项目', dataIndex: 'therapy_type' },
         {
           title: '默认医嘱类型',
           dataIndex: 'order_term',
           valueEnum: { 'Long Term': '长期', Temporary: '临时' },
         },
-        { title: '默认治疗次数', dataIndex: 'sessions' },
+        { title: '默认次数', dataIndex: 'sessions' },
         { title: '目录参考金额', dataIndex: 'reference_amount' },
       ]
     : [

@@ -123,12 +123,7 @@ def directory(catalog, search="", page=1, category="", reservation="", page_size
 def options(catalog):
     access(catalog)
     if catalog == "order":
-        rows = frappe.get_list(THERAPY, fields=["name as value", "therapy_type as label"],
-                               filters=availability.active_filters(), order_by="therapy_type asc", page_length=0)
-        configs = settings_rows()
-        for row in rows:
-            row.label = configs.get(row.value, {}).get("display_label") or row.label
-        return rows
+        return []
     return frappe.get_list("Item Group", fields=["name as value", "name as label"],
                            filters={"is_group": 0}, order_by="name asc", page_length=0)
 
@@ -200,16 +195,18 @@ def template(name):
 
 
 def save_template(value, label, enabled, name, expected_version):
-    therapy = frappe.get_doc(THERAPY, identifier(value.get("therapy_type"), "治疗项目"), for_update=True)
-    therapy.check_permission("read")
-    if enabled and not availability.enabled(therapy):
-        frappe.throw("启用的医嘱项目必须关联启用中的治疗项目。")
     if name:
         doc = template(name)
         check_version(doc, expected_version)
-        code = admin.parsed(doc.data_json, {})["code"]
+        previous = admin.parsed(doc.data_json, {})
+        if value.get("therapy_type") not in (None, "", previous.get("therapy_type")):
+            frappe.throw("历史治疗执行关系不能在医嘱项目中改写。")
+        code = previous["code"]
         before = admin.project(doc)
     else:
+        if value.get("therapy_type"):
+            frappe.throw("医嘱项目已独立维护，请刷新页面后重试。")
+        previous = {}
         code = code_value(value.get("code"))
         doc = frappe.get_doc(dict(doctype=RECORD, module_code="03", kind=ORDER, created_by=frappe.session.user))
         before = {}
@@ -217,10 +214,10 @@ def save_template(value, label, enabled, name, expected_version):
     if term and term not in TERM:
         frappe.throw("请选择有效的医嘱类型。")
     sessions = value.get("sessions")
-    data = dict(code=code, therapy_type=therapy.name, order_term=term,
-                sessions=integer(sessions, "默认治疗次数", 10000) if sessions is not None else None,
+    data = dict(previous, code=code, order_term=term,
+                sessions=integer(1 if sessions is None else sessions, "默认次数", 10000),
                 reference_amount=amount(value.get("reference_amount")),
-                description=label_value(value.get("description") or "", "说明", 500, False))
+                description=label_value(value.get("description") or "", "说明", 2000, False))
     doc.update(dict(title=label, status="Active" if enabled else "Disabled", data_json=canonical(data),
                     last_edited_by=frappe.session.user, revision=cint(doc.revision) + 1))
     if name:
@@ -400,7 +397,7 @@ def save_item(catalog, values, name=None, expected_version=None):
     value = admin.parsed(values, {})
     if not isinstance(value, dict):
         frappe.throw("项目字段无效。")
-    label = label_value(value.get("label"), "项目名称", 100)
+    label = label_value(value.get("label"), "项目名称", 140 if catalog == "order" else 100)
     enabled = value.get("enabled")
     if type(enabled) is not bool:
         frappe.throw("请选择项目启用状态。")
@@ -538,11 +535,11 @@ def enabled_templates(therapy_names):
     if frappe.db.exists('DocType','Rehab Order Item'):
         from rehab import charge_access as charge
         if charge.can('Rehab Order Item','read'):
-            fields = ['code','item_name','therapy_type','order_term','default_sessions','description']
+            fields = ['code','item_name','legacy_therapy_type','order_term','default_sessions','description']
             if not set(fields).issubset(charge.fields('Rehab Order Item',fields)):
                 frappe.throw('缺少医嘱项目默认值字段权限。',frappe.PermissionError)
-            native = charge.query('Rehab Order Item',fields=['name','modified',*fields],filters={'disabled':0,'therapy_type':['in',list(therapy_names)]},limit=None,order_by='item_name,name')
-            return [dict(name=row.name,label=row.item_name,order_item=row.name,code=row.code,therapy_type=row.therapy_type,order_term=row.order_term,sessions=row.default_sessions,description=row.description,version=str(row.modified)) for row in native]
+            native = charge.query('Rehab Order Item',fields=['name','modified',*fields],filters={'disabled':0,'legacy_therapy_type':['in',list(therapy_names)]},limit=None,order_by='item_name,name')
+            return [dict(name=row.name,label=row.item_name,order_item=row.name,code=row.code,therapy_type=row.legacy_therapy_type,order_term=row.order_term,sessions=row.default_sessions,description=row.description,version=str(row.modified)) for row in native]
         return []
     rows = frappe.get_all(RECORD, filters={"module_code": "03", "kind": ORDER, "status": "Active"},
                          fields=["name", "title", "data_json", "status", "modified"],

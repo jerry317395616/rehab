@@ -9,7 +9,6 @@
  "field_order": [
   "code",
   "item_name",
-  "therapy_type",
   "order_term",
   "default_sessions",
   "description",
@@ -17,7 +16,8 @@
   "source_legacy_id",
   "charge_section",
   "charge_items",
-  "use_direct_charges"
+  "use_direct_charges",
+  "legacy_therapy_type"
  ],
  "fields": [
   {
@@ -36,13 +36,6 @@
    "in_list_view": 1
   },
   {
-   "fieldname": "therapy_type",
-   "label": "治疗项目",
-   "fieldtype": "Link",
-   "options": "Therapy Type",
-   "reqd": 1
-  },
-  {
    "fieldname": "order_term",
    "label": "默认医嘱期限",
    "fieldtype": "Select",
@@ -50,7 +43,7 @@
   },
   {
    "fieldname": "default_sessions",
-   "label": "默认治疗次数",
+   "label": "默认次数",
    "fieldtype": "Int",
    "default": "1",
    "reqd": 1
@@ -90,6 +83,14 @@
    "label": "直接关联收费项目",
    "fieldtype": "Check",
    "default": "0",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "legacy_therapy_type",
+   "label": "历史治疗项目标识",
+   "fieldtype": "Data",
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1

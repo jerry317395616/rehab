@@ -56,10 +56,15 @@ class RehabChargeScheme(Document):
         parent = A.checked("Rehab Order Item", self.order_item)
         old = self.get_doc_before_save()
         if not old or old.docstatus != 1:
-            validate_selection(parent.name, parent.therapy_type)
+            validate_selection(parent.name)
         A.validate_link("Company", self.company, DOCTYPE, "company")
         frappe.db.get_value("Rehab Order Item", parent.name, "name", for_update=True)
-        self.therapy_type = parent.therapy_type
+        if old and old.docstatus == 1:
+            self.therapy_type = old.therapy_type
+        else:
+            if not parent.get("legacy_therapy_type"):
+                A.fail("独立医嘱项目请通过关联收费项目子表维护收费。")
+            self.therapy_type = parent.legacy_therapy_type
         self.valid_from = day(self.valid_from, today())
         self.valid_upto = day(self.valid_upto) if self.valid_upto else None
         if self.valid_upto and self.valid_upto < self.valid_from:

@@ -97,6 +97,11 @@ class DirectChargeBindingTest(unittest.TestCase):
         self.assertEqual(self.binding.mapped_lines(self.order)[0]["default_qty"], "2")
         self.assertFalse(self.order.rehab_charge_scheme)
 
+    def test_freeze_uses_the_actual_order_without_a_master_treatment_field(self):
+        self.project.pop("therapy_type")
+        self.binding.freeze_direct(self.order, self.project)
+        self.assertEqual(self.binding.snapshot(self.order)["definition"]["therapy_type"], "THERAPY")
+
     def test_frozen_typed_rows_cannot_be_changed(self):
         self.order.rehab_charge_items[0].default_qty = 3
         with self.assertRaisesRegex(InvalidSnapshot, "冻结明细"):

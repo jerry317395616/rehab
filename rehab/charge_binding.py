@@ -54,9 +54,11 @@ def validate_order(doc, method=None):
     if old and old.status != "Draft" and doc.get("rehab_order_item") != old.get("rehab_order_item"):
         A.fail("已提交医嘱的医嘱项目来源不可更换。")
     if (not old or old.status == "Draft") and doc.status != "Cancelled":
-        from rehab.charge_order_item import validate_selection
+        from rehab.charge_order_item import assert_legacy_therapy, validate_legacy_selection
 
-        project = validate_selection(doc.get("rehab_order_item"), doc.therapy_type, doc.company)
+        project = validate_legacy_selection(
+            doc.get("rehab_order_item"), doc.therapy_type, doc.company
+        )
         if not project:
             configured = frappe.db.exists(
                 "Rehab Charge Scheme",
@@ -66,7 +68,7 @@ def validate_order(doc, method=None):
                 """select c.name from `tabRehab Order Item Charge` c
                 join `tabRehab Order Item` p on p.name=c.parent
                 where c.parenttype='Rehab Order Item' and c.parentfield='charge_items'
-                and p.therapy_type=%s and p.disabled=0 and p.use_direct_charges=1
+                and p.legacy_therapy_type=%s and p.disabled=0 and p.use_direct_charges=1
                 and c.enabled=1 limit 1""",
                 (doc.therapy_type,),
             )
@@ -77,7 +79,8 @@ def validate_order(doc, method=None):
             # Reload under the parent lock so a concurrent catalogue edit cannot
             # leave the order with a stale pre-lock charge definition.
             project = frappe.get_doc("Rehab Order Item", project.name, for_update=True)
-            if project.disabled or project.therapy_type != doc.therapy_type:
+            assert_legacy_therapy(project, doc.therapy_type)
+            if project.disabled:
                 A.fail("医嘱项目已变化，请重新核实。")
             if project.use_direct_charges:
                 freeze_direct(doc, project)
@@ -161,7 +164,7 @@ def freeze_direct(order, project):
         "scheme": "",
         "definition": {
             "order_item": project.name,
-            "therapy_type": project.therapy_type,
+            "therapy_type": order.therapy_type,
             "company": order.company,
             "version": str(project.modified),
             "lines": lines,
@@ -202,7 +205,7 @@ def assert_current_mapping(company, therapy_type, item_code, on=None):
     direct = frappe.get_all(
         "Rehab Order Item",
         filters={
-            "therapy_type": therapy_type,
+            "legacy_therapy_type": therapy_type,
             "disabled": 0,
             "use_direct_charges": 1,
         },

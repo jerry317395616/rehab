@@ -74,6 +74,7 @@ def install():
                 missing.setdefault(doctype, []).append(row)
     if missing:
         create_custom_fields(missing, update=False)
+    archive_order_item_therapy()
     migrate_order_catalogue()
     enable_direct_catalogue()
     sync_direct_menu()
@@ -127,7 +128,6 @@ def sync_legacy(doc):
         dict(
             code=values.get("code"),
             item_name=doc.title,
-            therapy_type=values.get("therapy_type"),
             order_term=values.get("order_term") or "",
             default_sessions=values.get("sessions") or 1,
             description=values.get("description") or "",
@@ -136,6 +136,7 @@ def sync_legacy(doc):
     )
     if target.is_new():
         target.source_legacy_id = doc.name
+        target.legacy_therapy_type = values.get("therapy_type")
     prior = frappe.flags.get("rehab_charge_legacy_sync")
     frappe.flags.rehab_charge_legacy_sync = True
     try:
@@ -174,7 +175,7 @@ def migrate_order_catalogue():
                     doctype="Rehab Order Item",
                     code=code,
                     item_name=source.title,
-                    therapy_type=values["therapy_type"],
+                    legacy_therapy_type=values.get("therapy_type"),
                     order_term=values.get("order_term") or "",
                     default_sessions=values.get("sessions") or 1,
                     description=values.get("description") or "",
@@ -258,3 +259,10 @@ def sync_direct_menu():
     finally:
         for key, value in prior.items():
             frappe.flags[key] = value
+
+
+def archive_order_item_therapy():
+    """Retain old execution provenance without linking new catalogue records."""
+    if frappe.db.has_column("Rehab Order Item", "therapy_type"):
+        frappe.db.sql("""update `tabRehab Order Item` set legacy_therapy_type=therapy_type
+            where coalesce(legacy_therapy_type,'')='' and coalesce(therapy_type,'')!=''""")

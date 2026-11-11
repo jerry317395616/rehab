@@ -91,8 +91,8 @@ def validate_item(item,patient,encounter,company,complete):
     if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label'}:frappe.throw('医嘱项目包含不可编辑字段。')
     value=dict(item)
     if complete:
-        from rehab.charge_order_item import validate_selection
-        validate_selection(value.get('order_item'),value.get('therapy_type'),company)
+        from rehab.charge_order_item import validate_legacy_selection
+        validate_legacy_selection(value.get('order_item'),value.get('therapy_type'),company)
         for key,label in [('therapy_type','医嘱项目'),('team','责任团队'),('clinical_reviewer','临床主管医师'),('notes','临床目的与注意事项')]:S.rule(S.text,value.get(key,''),label,True,4000)
         if value.get('order_term') not in ('Long Term','Temporary'):frappe.throw('请选择长期或临时医嘱。')
         if value.get('execution_role') not in ('Rehab Physician','Rehab Therapist','Rehab Nurse'):frappe.throw('请明确执行岗位。')
