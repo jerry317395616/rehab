@@ -425,3 +425,17 @@ for absence_source in ('Leave Application', 'Travel Request'):
 # Same-origin Ant Design Pro console authentication.
 website_route_rules.append({'from_route': '/console/<path:app_path>', 'to_route': 'console'})
 after_request.append('rehab.frontend_auth.no_cache_response')
+
+# Native-permission charge catalogue and versioned order-item charge mappings.
+extend_doctype_class.setdefault('Therapy Type', []).append('rehab.charge_native.TherapyChargeMixin')
+_charge_after_migrate = [after_migrate] if isinstance(after_migrate, str) else list(after_migrate)
+after_migrate = [*_charge_after_migrate, 'rehab.charge_install.install']
+_charge_after_install = [after_install] if isinstance(after_install, str) else list(after_install)
+after_install = [*_charge_after_install, 'rehab.charge_install.install']
+doc_events.setdefault('Item Price', {}).update({
+    'before_validate': 'rehab.charge_native.price_lock',
+    'validate': 'rehab.charge_price_api.validate_price',
+})
+doc_events.setdefault('Item', {})['before_rename'] = 'rehab.charge_native.protect_item_code'
+doc_events['Rehab Order']['validate'].append('rehab.charge_binding.validate_order')
+extend_doctype_class['Sales Invoice'].append('rehab.charge_native.MultiChargeInvoiceMixin')

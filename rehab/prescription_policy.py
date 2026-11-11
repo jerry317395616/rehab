@@ -204,9 +204,14 @@ def assert_charge(invoice,row,order):
             frappe.throw('收费前须完成该任务的实际治疗记录提交及任务闭环。')
         if invoice.get('is_return'):return
         from decimal import Decimal
-        if Decimal(str(row.get('qty') or 0))!=1:frappe.throw('当前结构化治疗以一次实际治疗为一个收费单位，收费数量须为 1。')
+        from rehab.charge_billing import line_for
+        mapped = line_for(order,row)
+        if not mapped and Decimal(str(row.get('qty') or 0))!=1:frappe.throw('当前结构化治疗以一次实际治疗为一个收费单位，收费数量须为 1。')
         duplicates=[r for r in invoice.get('items',[]) if r.get('reference_dt')=='Therapy Session' and r.get('reference_dn')==session.name]
-        if len(duplicates)!=1:frappe.throw('同一份实际治疗记录不能在同一发票中重复收费。')
+        if mapped:
+            keys = [line_for(order,entry)['key'] for entry in duplicates]
+            if len(keys)!=len(set(keys)):frappe.throw('同一份实际治疗记录的同一收费明细不能重复收费。')
+        elif len(duplicates)!=1:frappe.throw('同一份实际治疗记录不能在同一发票中重复收费。')
         if frappe.db.sql("select i.name from `tabSales Invoice Item` i join `tabSales Invoice` p on p.name=i.parent where i.reference_dt='Therapy Session' and i.reference_dn=%s and i.docstatus!=2 and p.docstatus!=2 and coalesce(p.is_return,0)=0 and i.parent!=%s limit 1 for update nowait",(session.name,invoice.name or '')):
             frappe.throw('此治疗记录已有未撤销的收费或待提交收费，不能重复收费。')
     return check()

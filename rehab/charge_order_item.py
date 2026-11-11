@@ -1,0 +1,230 @@
+"""First-class, native-permission order catalogue with a legacy template projection."""
+
+import json
+
+import frappe
+from frappe.model.document import Document
+
+from rehab import charge_access as A
+
+FIELDS = (
+    "code",
+    "item_name",
+    "therapy_type",
+    "order_term",
+    "default_sessions",
+    "description",
+    "disabled",
+)
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_options():
+    A.staff()
+    return A.no_store(
+        {
+            "can_create": A.can("Rehab Order Item", "create"),
+            "read_fields": A.fields("Rehab Order Item", FIELDS),
+            "write_fields": A.fields("Rehab Order Item", FIELDS, "write"),
+            "can_read_schemes": A.can("Rehab Charge Scheme", "read"),
+        }
+    )
+
+
+class RehabOrderItem(Document):
+    def validate(self):
+        self.code = A.text(self.code, 40)
+        self.item_name = A.text(self.item_name)
+        self.default_sessions = A.integer(self.default_sessions or 1, 1, 10000)
+        if self.order_term not in (None, "", "Long Term", "Temporary"):
+            A.fail("请选择长期、临时或未指定的医嘱期限。")
+        A.checked("Therapy Type", self.therapy_type)
+        old = self.get_doc_before_save()
+        if old and (self.code != old.code or self.source_legacy_id != old.source_legacy_id):
+            A.fail("医嘱项目编码和原模板来源创建后保持不变。")
+        if (
+            old
+            and self.therapy_type != old.therapy_type
+            and (
+                frappe.db.exists("Rehab Charge Scheme", {"order_item": self.name})
+                or frappe.db.exists("Rehab Order", {"rehab_order_item": self.name})
+            )
+        ):
+            A.fail("已有医嘱或收费方案引用，请新建医嘱项目以更换治疗项目。")
+
+    def on_update(self):
+        if frappe.flags.get("rehab_charge_catalog_migration") or frappe.flags.get(
+            "rehab_charge_legacy_sync"
+        ):
+            return
+        from uuid import uuid4
+
+        from rehab.admin_policy import EVENT, RECORD, canonical, controlled
+
+        source = self.source_legacy_id or "ORDER-ITEM-" + self.code
+        existing = frappe.db.exists(RECORD, source)
+        legacy = frappe.get_doc(RECORD, source) if existing else frappe.new_doc(RECORD)
+        if existing and (legacy.kind != "order_item" or legacy.module_code != "03"):
+            A.fail("原医嘱项目模板编号冲突。")
+        data = json.loads(legacy.data_json or "{}") if existing else {}
+        before = dict(title=legacy.title, status=legacy.status, data=dict(data)) if existing else {}
+        data.update(
+            code=self.code,
+            therapy_type=self.therapy_type,
+            order_term=self.order_term or "",
+            sessions=self.default_sessions,
+            description=self.description or "",
+        )
+        legacy.update(
+            dict(
+                module_code="03",
+                kind="order_item",
+                title=self.item_name,
+                status="Disabled" if self.disabled else "Active",
+                data_json=canonical(data),
+                last_edited_by=frappe.session.user,
+                revision=(legacy.revision or 0) + 1,
+            )
+        )
+        with controlled():
+            if existing:
+                legacy.save(ignore_permissions=True)
+            else:
+                legacy.created_by = frappe.session.user
+                legacy.insert(ignore_permissions=True, set_name=source)
+            frappe.get_doc(
+                dict(
+                    doctype=EVENT,
+                    record=legacy.name,
+                    module_code=legacy.module_code,
+                    kind=legacy.kind,
+                    action="原生权限医嘱目录同步",
+                    actor=frappe.session.user,
+                    request_id=str(uuid4()),
+                    before_json=canonical(before),
+                    after_json=canonical(dict(title=legacy.title, status=legacy.status, data=data)),
+                )
+            ).insert(ignore_permissions=True)
+        if not self.source_legacy_id:
+            self.db_set("source_legacy_id", source, update_modified=False)
+
+    def on_trash(self):
+        # Legacy template identifiers may be retained in saved clinical drafts.
+        if self.source_legacy_id or A.linked(self):
+            A.fail("此医嘱项目已有来源或关联，请使用停用操作。")
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_order_items(current=1, page_size=20, keyword="", disabled=None):
+    A.require("Rehab Order Item", "read")
+    readable = A.fields("Rehab Order Item", FIELDS)
+    filters = {}
+    if disabled not in (None, ""):
+        filters["disabled"] = A.integer(disabled, 0, 1)
+    criteria = {"filters": filters}
+    if keyword:
+        criteria["or_filters"] = {
+            field: ["like", A.like(keyword)]
+            for field in ("name", "item_name")
+            if field == "name" or field in readable
+        }
+    rows = A.query(
+        "Rehab Order Item",
+        fields=["name", "modified", *readable],
+        order_by="modified desc,name",
+        offset=(A.integer(current, 1, 1000000) - 1) * A.integer(page_size),
+        limit=A.integer(page_size),
+        **criteria,
+    )
+    for row in rows:
+        doc = frappe.get_lazy_doc("Rehab Order Item", row.name)
+        row["can_edit"] = A.can("Rehab Order Item", "write", doc)
+    counts = A.query(
+        "Rehab Order Item",
+        fields=[{"COUNT": "name", "as": "total"}],
+        limit=1,
+        order_by=None,
+        **criteria,
+    )
+    return A.no_store(
+        {
+            "data": rows,
+            "total": int(counts[0].total) if counts else 0,
+            "success": True,
+            "read_fields": readable,
+            "can_create": A.can("Rehab Order Item", "create"),
+        }
+    )
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_order_item(name):
+    doc = A.checked("Rehab Order Item", name)
+    readable = A.fields("Rehab Order Item", FIELDS)
+    editable = A.can("Rehab Order Item", "write", doc)
+    return A.no_store(
+        {
+            "item": {field: doc.get(field) for field in ["name", "modified", *readable]},
+            "can_edit": editable,
+            "read_fields": readable,
+            "write_fields": A.fields("Rehab Order Item", FIELDS, "write") if editable else [],
+        }
+    )
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def search_therapies(keyword=""):
+    if not (A.can("Rehab Order Item", "read") or A.can("Rehab Order Item", "create")):
+        A.fail("没有医嘱项目权限。", frappe.PermissionError)
+    A.require("Therapy Type", "read")
+    from rehab.project_availability import active_filters
+
+    readable = A.fields("Therapy Type", ["therapy_type"])
+    rows = A.query(
+        "Therapy Type",
+        fields=["name", *readable],
+        filters=active_filters(),
+        or_filters={"name": ["like", A.like(keyword)]},
+        order_by="name",
+        limit=30,
+    )
+    return A.no_store(
+        [{"value": row.name, "label": row.get("therapy_type") or row.name} for row in rows]
+    )
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def save_order_item(data):
+    data = A.payload(data, {"name", "modified", "values", "confirm_name"})
+    if data.get("name"):
+        doc = A.checked("Rehab Order Item", data["name"], "write", True)
+        A.version(doc, data.get("modified"))
+    else:
+        A.require("Rehab Order Item", "create")
+        doc = frappe.new_doc("Rehab Order Item")
+    values = A.payload(data.get("values"), A.fields("Rehab Order Item", FIELDS, "write"))
+    if not doc.is_new() and "code" in values and values["code"] != doc.code:
+        A.fail("编码创建后保持不变。")
+    if "disabled" in values:
+        values["disabled"] = A.switch(values["disabled"])
+        if (
+            not doc.is_new()
+            and values["disabled"] != doc.disabled
+            and data.get("confirm_name") != doc.name
+        ):
+            A.fail("变更状态须确认完整医嘱项目编码。")
+    if "description" in values:
+        values["description"] = A.text(values["description"], 2000, empty=True)
+    doc.update(values)
+    doc.save()
+    A.audit(doc, "维护康复医嘱项目")
+    return A.no_store({"name": doc.name, "modified": str(doc.modified)})
+
+
+def validate_selection(order_item, therapy_type, company=None):
+    if not order_item:
+        return None
+    doc = A.checked("Rehab Order Item", order_item)
+    if doc.disabled or doc.therapy_type != therapy_type:
+        A.fail("医嘱项目已停用或与治疗项目不一致。")
+    return doc

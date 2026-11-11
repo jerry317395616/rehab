@@ -895,16 +895,21 @@ function OrderRow({
                     const selected = catalog.order_items.find((row: Row) => row.name === name);
                     if (!selected) return;
                     form.setFieldValue(['items', path, 'therapy_type'], selected.therapy_type);
+                    form.setFieldValue(['items', path, 'order_item'], selected.order_item || selected.name);
                     if (selected.order_term) form.setFieldValue(['items', path, 'order_term'], selected.order_term);
                     if (selected.sessions) form.setFieldValue(['items', path, 'sessions'], selected.sessions);
                   }}
                 />
               </Form.Item>
             )}
+            <Form.Item name={n('order_item')} hidden>
+              <Input />
+            </Form.Item>
             <Form.Item name={n('therapy_type')} label="有效治疗目录项目" rules={required}>
               <Select
                 showSearch
                 optionFilterProp="label"
+                onChange={() => form.setFieldValue(['items', path, 'order_item'], undefined)}
                 options={catalog?.projects?.map((r: Row) => ({
                   value: r.name,
                   label: r.therapy_type || r.name,
@@ -1139,6 +1144,7 @@ function fromNative(value: Row) {
     kind: 'Treatment',
     care_setting: value.care_setting,
     therapy_type: value.therapy_type,
+    order_item: value.order_item,
     sessions: value.sessions_planned,
     start_date: value.start_date,
     end_date: value.end_date,

@@ -97,7 +97,11 @@ def search_coverages(insurance_case,search='',page_number=1):
 def get_project_source(insurance_case,therapy_type,coverage):
     c=read_case(CASE,insurance_case);therapy_type=checked(text,therapy_type,'原生治疗项目');coverage=checked(text,coverage,'原生患者保障单')
     if c.mode!='Insured' or c.status!='Verified':frappe.throw('须先核对本次医保资费分类。')
-    therapy=native('Therapy Type',therapy_type);item=read_native('Item',therapy['item']);uom=read_native('UOM',item['stock_uom']);row=read_native('Patient Insurance Coverage',coverage)
+    therapy=native('Therapy Type',therapy_type);row=read_native('Patient Insurance Coverage',coverage)
+    item=read_native('Item',row['item_code']);uom=read_native('UOM',item['stock_uom'])
+    if therapy['item'] != item['name']:
+        from rehab.charge_binding import assert_current_mapping
+        assert_current_mapping(c.company,therapy_type,item['name'])
     if (row['company'],row['patient'],row['insurance_policy'],row['item_code'])!=(c.company,c.patient,c.insurance_policy,item['name']):deny('所选原生项目保障不属于本次患者、保单或项目。')
     if (row['template_dt'] or row['template_dn']) and (row['template_dt'],row['template_dn'])!=('Therapy Type',therapy_type):frappe.throw('所选保障单属于其他原生服务。')
     price_list=read_native('Price List',row['price_list']) if row['price_list'] else None

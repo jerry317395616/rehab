@@ -70,8 +70,14 @@ def policy_sources(value,user=None,active=False):
     if active and payor['disabled']=='1':frappe.throw('原生医保支付方已停用。')
     for row in value['catalog']:
         therapy=read('Therapy Type',row['therapy_type']);item=read('Item',row['item_code']);system=read('Code System',row['code_system']);code=read('Code Value',row['code_value'])
+        mapped = therapy['item'] == item['name']
+        if not mapped:
+            from rehab.charge_binding import assert_current_mapping
+            plans = assert_current_mapping(value['company'],therapy['name'],item['name'],value.get('valid_from'))
+            for plan in plans:cache[('Rehab Charge Scheme',plan['name'])]=plan
+            mapped = True
         if active:
-            if therapy['item']!=item['name'] or therapy['disabled']=='1' or therapy['is_billable']!='1' or item['disabled']=='1' or item['is_sales_item']!='1':frappe.throw('须核对原生可计费康复项目与收费物料的一致、有效映射。')
+            if not mapped or therapy['disabled']=='1' or therapy['is_billable']!='1' or item['disabled']=='1' or item['is_sales_item']!='1':frappe.throw('须核对原生可计费康复项目与收费物料的一致、有效映射。')
             if system['disabled']=='1' or code['code_system']!=system['name'] or not code['code_value']:frappe.throw('须核对标准编码所属系统及其当前可用状态。')
             if payor['code_system'] and payor['code_system']!=system['name']:frappe.throw('标准编码系统与原生支付方登记系统不一致。')
         if value['schema']=='rehab-insurance-policy-v2':read('UOM',row['source_uom'])

@@ -47,6 +47,9 @@ class FakeFrappe(types.ModuleType):
     def exists(self, doctype, name):
         return (doctype, name) in self.records
 
+    def table_exists(self, doctype):
+        return False
+
     def get_doc(self, doctype, name, **kwargs):
         if not kwargs.get("for_update"):
             raise AssertionError("References must be read fresh and locked")

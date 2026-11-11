@@ -25,7 +25,8 @@ HEADER_FIELDS=('name','company','patient','customer','currency','is_return','ret
 def managed(name):
     rows=frappe.db.sql('select item_code from `tabPatient Insurance Coverage` where name=%s lock in share mode',(name,))
     if not rows:return False
-    return bool(frappe.db.sql('select name from `tabTherapy Type` where item=%s limit 1 lock in share mode',(rows[0][0],)) or frappe.db.sql('select name from `tabRehab Insurance Coverage Link` where coverage=%s limit 1 lock in share mode',(name,)) or frappe.db.sql(f'select name from `tab{RECEIPT}` where coverage=%s limit 1 lock in share mode',(name,)))
+    from rehab.charge_billing import extra_item_codes
+    return bool(extra_item_codes([rows[0][0]]) or frappe.db.sql('select name from `tabTherapy Type` where item=%s limit 1 lock in share mode',(rows[0][0],)) or frappe.db.sql('select name from `tabRehab Insurance Coverage Link` where coverage=%s limit 1 lock in share mode',(name,)) or frappe.db.sql(f'select name from `tab{RECEIPT}` where coverage=%s limit 1 lock in share mode',(name,)))
 
 
 def facts(name,current=True):

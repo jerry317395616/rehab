@@ -1,0 +1,148 @@
+"""Idempotent additive schema integration; never grants existing roles new business rights."""
+
+import json
+
+import frappe
+
+
+def install():
+    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+    extensions = {
+        "Item": [
+            dict(
+                fieldname="rehab_charge_managed",
+                label="康复收费目录统一维护",
+                fieldtype="Check",
+                default="0",
+                read_only=1,
+                hidden=1,
+                no_copy=1,
+            )
+        ],
+        "Rehab Order": [
+            dict(
+                fieldname="rehab_order_item",
+                label="康复医嘱项目",
+                fieldtype="Link",
+                options="Rehab Order Item",
+                insert_after="therapy_type",
+            ),
+            *[
+                dict(
+                    fieldname=name,
+                    label=label,
+                    fieldtype=kind,
+                    options=option,
+                    read_only=1,
+                    hidden=1,
+                    no_copy=1,
+                )
+                for name, label, kind, option in (
+                    ("rehab_charge_scheme", "收费关联方案版本", "Link", "Rehab Charge Scheme"),
+                    ("rehab_charge_snapshot", "医嘱收费关联快照", "Code", "JSON"),
+                    ("rehab_charge_digest", "医嘱收费关联摘要", "Data", None),
+                )
+            ],
+        ],
+        "Sales Invoice Item": [
+            dict(
+                fieldname=name, label=label, fieldtype=kind, options=option, read_only=1, no_copy=1
+            )
+            for name, label, kind, option in (
+                ("rehab_charge_scheme", "收费关联方案版本", "Link", "Rehab Charge Scheme"),
+                ("rehab_charge_line", "收费关联明细标识", "Data", None),
+                ("rehab_charge_price", "收费目录价格来源", "Link", "Item Price"),
+            )
+        ],
+    }
+    missing = {}
+    for doctype, rows in extensions.items():
+        meta = frappe.get_meta(doctype)
+        for row in rows:
+            existing = meta.get_field(row["fieldname"])
+            if existing:
+                if (
+                    existing.fieldtype != row["fieldtype"]
+                    or bool(existing.read_only) != bool(row.get("read_only"))
+                    or (existing.options or None) != row.get("options")
+                ):
+                    frappe.throw("康复收费扩展字段存在类型或权限配置冲突。")
+            else:
+                missing.setdefault(doctype, []).append(row)
+    if missing:
+        create_custom_fields(missing, update=False)
+    migrate_order_catalogue()
+
+
+def sync_legacy(doc):
+    """Preserve the old editor as a projection of the native-permission master."""
+    if not frappe.db.exists("DocType", "Rehab Order Item"):
+        return
+    values = json.loads(doc.data_json or "{}")
+    name = frappe.db.get_value("Rehab Order Item", {"source_legacy_id": doc.name}, "name")
+    target = (
+        frappe.get_doc("Rehab Order Item", name) if name else frappe.new_doc("Rehab Order Item")
+    )
+    target.update(
+        dict(
+            code=values.get("code"),
+            item_name=doc.title,
+            therapy_type=values.get("therapy_type"),
+            order_term=values.get("order_term") or "",
+            default_sessions=values.get("sessions") or 1,
+            description=values.get("description") or "",
+            disabled=int(doc.status != "Active"),
+        )
+    )
+    if target.is_new():
+        target.source_legacy_id = doc.name
+    prior = frappe.flags.get("rehab_charge_legacy_sync")
+    frappe.flags.rehab_charge_legacy_sync = True
+    try:
+        target.save()
+    finally:
+        frappe.flags.rehab_charge_legacy_sync = prior
+
+
+def migrate_order_catalogue():
+    from rehab.admin_policy import RECORD
+
+    if not frappe.db.exists("DocType", "Rehab Order Item"):
+        return
+    # Source metadata only; signed orders, users and permissions are not rewritten.
+    rows = frappe.get_all(
+        RECORD,
+        filters={
+            "module_code": "03",
+            "kind": "order_item",
+            "status": ["in", ["Active", "Disabled"]],
+        },
+        fields=["name", "title", "data_json", "status"],
+    )
+    prior = frappe.flags.get("rehab_charge_catalog_migration")
+    frappe.flags.rehab_charge_catalog_migration = True
+    try:
+        for source in rows:
+            if frappe.db.exists("Rehab Order Item", {"source_legacy_id": source.name}):
+                continue
+            values = json.loads(source.data_json or "{}")
+            code = values.get("code")
+            if not code or frappe.db.exists("Rehab Order Item", code):
+                frappe.throw("原医嘱项目编码缺失或冲突，请先核实后升级。")
+            doc = frappe.get_doc(
+                dict(
+                    doctype="Rehab Order Item",
+                    code=code,
+                    item_name=source.title,
+                    therapy_type=values["therapy_type"],
+                    order_term=values.get("order_term") or "",
+                    default_sessions=values.get("sessions") or 1,
+                    description=values.get("description") or "",
+                    disabled=int(source.status != "Active"),
+                    source_legacy_id=source.name,
+                )
+            )
+            doc.insert()
+    finally:
+        frappe.flags.rehab_charge_catalog_migration = prior

@@ -229,6 +229,8 @@ def save_template(value, label, enabled, name, expected_version):
         with controlled():
             doc.insert(ignore_permissions=True, set_name="ORDER-ITEM-" + code)
     admin.append_event(doc, "修改医嘱项目" if name else "新增医嘱项目", str(uuid4()), before)
+    from rehab.charge_install import sync_legacy
+    sync_legacy(doc)
     return template_row(doc)
 
 
@@ -532,6 +534,15 @@ def save_combinations(groups, expected_version=None):
 def enabled_templates(therapy_names):
     """Return defaults only for the clinical caller's visible, enabled treatment types."""
     if not therapy_names:
+        return []
+    if frappe.db.exists('DocType','Rehab Order Item'):
+        from rehab import charge_access as charge
+        if charge.can('Rehab Order Item','read'):
+            fields = ['code','item_name','therapy_type','order_term','default_sessions','description']
+            if not set(fields).issubset(charge.fields('Rehab Order Item',fields)):
+                frappe.throw('缺少医嘱项目默认值字段权限。',frappe.PermissionError)
+            native = charge.query('Rehab Order Item',fields=['name','modified',*fields],filters={'disabled':0,'therapy_type':['in',list(therapy_names)]},limit=None,order_by='item_name,name')
+            return [dict(name=row.name,label=row.item_name,order_item=row.name,code=row.code,therapy_type=row.therapy_type,order_term=row.order_term,sessions=row.default_sessions,description=row.description,version=str(row.modified)) for row in native]
         return []
     rows = frappe.get_all(RECORD, filters={"module_code": "03", "kind": ORDER, "status": "Active"},
                          fields=["name", "title", "data_json", "status", "modified"],

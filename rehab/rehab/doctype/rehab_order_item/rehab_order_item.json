@@ -1,0 +1,156 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Order Item",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "code",
+  "item_name",
+  "therapy_type",
+  "order_term",
+  "default_sessions",
+  "description",
+  "disabled",
+  "source_legacy_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "code",
+   "label": "医嘱项目编码",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "item_name",
+   "label": "医嘱项目名称",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "reqd": 1
+  },
+  {
+   "fieldname": "order_term",
+   "label": "默认医嘱期限",
+   "fieldtype": "Select",
+   "options": "\nLong Term\nTemporary"
+  },
+  {
+   "fieldname": "default_sessions",
+   "label": "默认治疗次数",
+   "fieldtype": "Int",
+   "default": "1",
+   "reqd": 1
+  },
+  {
+   "fieldname": "description",
+   "label": "说明",
+   "fieldtype": "Small Text"
+  },
+  {
+   "fieldname": "disabled",
+   "label": "停用",
+   "fieldtype": "Check",
+   "default": "0"
+  },
+  {
+   "fieldname": "source_legacy_id",
+   "label": "原模板来源",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  }
+ ],
+ "autoname": "field:code",
+ "title_field": "item_name",
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "submit": 1,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab System Administrator",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "submit": 1,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "submit": 1,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  }
+ ]
+}

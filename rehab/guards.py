@@ -258,7 +258,7 @@ def _reference_context(row, invoice):
     return _type_context(therapy_type, plan.get("rehab_order"))
 
 
-def _item_mappings(rows):
+def _item_mappings(rows, company=None):
     codes = sorted({row.get("item_code") for row in rows if row.get("item_code")})
     mappings = {}
     if not codes:
@@ -266,6 +266,10 @@ def _item_mappings(rows):
     for doctype, field in (("Therapy Type", "item"), ("Therapy Plan Template", "linked_item")):
         for record in frappe.get_all(doctype, filters={field: ["in", codes]}, fields=["name", field]):
             mappings.setdefault(record.get(field), []).append((doctype, record.get("name")))
+    if frappe.db.table_exists("Rehab Charge Scheme"):
+        from rehab.charge_billing import extra_item_codes
+        for code in extra_item_codes(codes, company):
+            mappings.setdefault(code, []).append(("Rehab Charge Scheme", ""))
     return mappings
 
 
@@ -274,12 +278,17 @@ def _row_context(row, invoice, mappings):
     candidates = mappings.get(row.get("item_code"), [])
     if context:
         if context.item_code != row.get("item_code"):
-            _fail("收费物料与康复来源单据的治疗项目不一致，不能替换物料绕过校验。")
+            if not frappe.db.table_exists("Rehab Charge Scheme"):
+                _fail("收费物料与康复来源单据的治疗项目不一致，不能替换物料绕过校验。")
+            from rehab.charge_billing import accepts
+            if not accepts(row.get("rehab_order") or context.order_name, row):
+                _fail("收费物料与康复来源单据的治疗项目不一致，不能替换物料绕过校验。")
         return context
     if not candidates and not row.get("rehab_order"):
         return None
     if row.get("reference_dt") or row.get("reference_dn"):
         _fail("康复收费物料不能引用无关或不完整的来源单据。")
+    candidates = [candidate for candidate in candidates if candidate[0] != "Rehab Charge Scheme"]
     if len(candidates) != 1:
         _fail("收费物料对应的康复项目不明确，请提供准确的治疗记录或计划引用。")
     doctype, name = candidates[0]
@@ -349,7 +358,7 @@ def _validate_refund(invoice, row, context, originals):
 def validate_sales_invoice(doc, method=None):
     """Hook: Sales Invoice validate and before_submit; non-therapy rows pass."""
     rows = doc.get("items") or []
-    mappings = _item_mappings(rows)
+    mappings = _item_mappings(rows, doc.get("company"))
     originals = {}
     for row in rows:
         context = _row_context(row, doc, mappings)
@@ -374,3 +383,6 @@ def validate_sales_invoice(doc, method=None):
             if _number(row.get("qty")) <= 0:
                 _fail("康复收费数量必须为正数；退款请关联原收费单据办理。")
             _validate_charge(doc, row, context)
+    if frappe.db.table_exists("Rehab Charge Scheme"):
+        from rehab.charge_billing import validate_invoice
+        validate_invoice(doc)

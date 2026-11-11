@@ -13,13 +13,21 @@ class BusinessMenuTest(unittest.TestCase):
         links=[x for x in sidebar['items'] if x['type']=='Link'];self.assertTrue(all(x.get('child') for x in links))
         keys=[(x.get('link_type'),x.get('link_to'),x.get('route','')) for x in links]
         self.assertEqual(len(keys),len(set(keys)))
+        additions = {
+            ('Report', 'Rehab Charge Catalog', ''),
+            ('DocType', 'Rehab Order Item', ''),
+            ('DocType', 'Rehab Charge Scheme', ''),
+            ('DocType', 'Sales Invoice', ''),
+        }
+        self.assertTrue(additions.issubset(keys))
+        original_links = [link for link, key in zip(links, keys) if key not in additions]
         entries={x['key']:x for group in catalog for x in group['items']}
         guides=[x for x in links if x.get('link_to') in ('rehab-menu-guide','rehab-menu-admin')]
         self.assertEqual({x['route'] for x in guides},{k for k,v in entries.items() if v['status']!='available'})
         self.assertTrue(all((x['link_to']=='rehab-menu-admin')==(x['route'].startswith('v3-12-') or entries[x['route']]['status']=='optional') for x in guides))
-        self.assertEqual(len(links),57)
+        self.assertEqual(len(original_links),57)
         manifest=json.loads(Path('docs/ui_v3_manifest.json').read_text(encoding='utf-8'))
-        self.assertEqual([x['label'] for x in links],[x['label'] for group in manifest['navigation'].values() for x in group])
+        self.assertEqual([x['label'] for x in original_links],[x['label'] for group in manifest['navigation'].values() for x in group])
         for guide in guides:
             item=entries[guide['route']]
             if item['status']=='partial':self.assertTrue(item['related'])

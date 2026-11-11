@@ -1,0 +1,184 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Charge Scheme",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "field_order": [
+  "order_item",
+  "therapy_type",
+  "company",
+  "version",
+  "version_key",
+  "valid_from",
+  "valid_upto",
+  "enabled",
+  "change_reason",
+  "lines",
+  "content_digest"
+ ],
+ "fields": [
+  {
+   "fieldname": "order_item",
+   "label": "康复医嘱项目",
+   "fieldtype": "Link",
+   "options": "Rehab Order Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "therapy_type",
+   "label": "关联治疗项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "适用机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "version",
+   "label": "方案版本",
+   "fieldtype": "Int",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "version_key",
+   "label": "版本唯一键",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "unique": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "生效日期",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_upto",
+   "label": "截止日期",
+   "fieldtype": "Date",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1",
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "change_reason",
+   "label": "配置或变更说明",
+   "fieldtype": "Small Text",
+   "reqd": 1,
+   "allow_on_submit": 1
+  },
+  {
+   "fieldname": "lines",
+   "label": "关联收费项目",
+   "fieldtype": "Table",
+   "options": "Rehab Charge Scheme Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "content_digest",
+   "label": "方案内容摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  }
+ ],
+ "autoname": "format:RHB-CHG-{YYYY}-{#####}",
+ "is_submittable": 1,
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "submit": 1,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab System Administrator",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "submit": 1,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "submit": 1,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "submit": 0,
+   "cancel": 0,
+   "export": 0,
+   "share": 0
+  }
+ ]
+}

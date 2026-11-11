@@ -130,7 +130,9 @@ def mapping_value(data,company):
     if therapy.disabled or not therapy.is_billable:frappe.throw('请选择有效可计费的康复项目。')
     cat,row=catalog(data.get('catalog_record'))
     if cat.company!=company:frappe.throw('收费目录与本映射机构不一致。')
-    if row['native_item']!=therapy.item:frappe.throw('HIS目录原生收费项目与康复项目的物料关联不一致。')
+    if row['native_item']!=therapy.item:
+        from rehab.charge_binding import assert_current_mapping
+        assert_current_mapping(company,therapy.name,row['native_item'],data.get('valid_from'))
     category=data.get('category')
     if category not in ('Rehab','TCM'):frappe.throw('请选择康复或中医映射。')
     department=data.get('department') or ''

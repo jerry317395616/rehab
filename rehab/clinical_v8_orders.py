@@ -61,6 +61,8 @@ def detail(name):
         if doc.kind not in ('OrderDraft','AssessmentOrder'):frappe.throw('所选记录不属于医嘱申请。')
         return dict(draft=S.public(doc),can_edit=doc.status in ('Draft','Returned') and doc.author==frappe.session.user,can_review=doc.kind=='AssessmentOrder' and doc.status=='Pending Review' and doc.reviewer==frappe.session.user and S.clinical())
     doc,key=native(name);value=S.plain({k:doc.get(k) for k in ['name','modified',*FIELDS]});value.pop('prescription_json',None)
+    if doc.get('rehab_order_item') and S.V.P.allowed('Rehab Order',{'rehab_order_item'}):
+        value['order_item']=doc.rehab_order_item
     value.update(encounter_key=key,notes=doc.clinical_notes,signature_status='Verified' if doc.signature_verified else 'Not Configured',requested_by_name=frappe.db.get_value('User',doc.requested_by,'full_name'),clinical_reviewer_name=frappe.db.get_value('User',doc.clinical_reviewer,'full_name'),
         prescription=json.loads(doc.prescription_json) if doc.prescription_json else None)
     value['events']=S.plain(frappe.get_list('Rehab Order Event',filters={'rehab_order':doc.name},fields=['name','actor','event_time','action','from_status','to_status','comment','order_digest'],order_by='event_time,name',limit_page_length=1000))
@@ -86,9 +88,11 @@ def validate_item(item,patient,encounter,company,complete):
             if item['clinical_reviewer']!='Administrator' and 'Rehab Clinical Reviewer' not in S.V.live_roles(item['clinical_reviewer']):S.deny('评估医嘱的主管需有实际临床签收岗位。')
             S.rule(S.text,item.get('notes',''),'评估临床目的')
         return dict(item)
-    if set(item)-{'kind','care_setting','therapy_type','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label'}:frappe.throw('医嘱项目包含不可编辑字段。')
+    if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label'}:frappe.throw('医嘱项目包含不可编辑字段。')
     value=dict(item)
     if complete:
+        from rehab.charge_order_item import validate_selection
+        validate_selection(value.get('order_item'),value.get('therapy_type'),company)
         for key,label in [('therapy_type','医嘱项目'),('team','责任团队'),('clinical_reviewer','临床主管医师'),('notes','临床目的与注意事项')]:S.rule(S.text,value.get(key,''),label,True,4000)
         if value.get('order_term') not in ('Long Term','Temporary'):frappe.throw('请选择长期或临时医嘱。')
         if value.get('execution_role') not in ('Rehab Physician','Rehab Therapist','Rehab Nurse'):frappe.throw('请明确执行岗位。')
@@ -121,7 +125,7 @@ def duplicate_preview(data):
             if plan['existing'] and not item.get('reuse_assessment'):frappe.throw('已有相同评估责任任务，请明确选择引用，不能重复派工。')
             result.append(dict(index=i,item=item,action='Reuse Assessment' if plan['existing'] else 'New Assessment Order',plan=plan,candidates=plan['existing']))
             continue
-        key=digest([item['therapy_type'],item['start_date'],item['end_date'],item['sessions'],item['prescription']])
+        key=digest([item['therapy_type'],item.get('order_item'),item['start_date'],item['end_date'],item['sessions'],item['prescription']])
         candidates=[]
         if key in seen:
             result.append(dict(index=i,duplicate_of=seen[key],action='Reuse Batch Row',item=item,candidates=[]));continue
@@ -135,6 +139,7 @@ def duplicate_preview(data):
         if item.get('reuse_order'):
             if item['reuse_order'] not in {c['name'] for c in candidates}:frappe.throw('所选复用医嘱不属于本次同项目有效区间。')
             original,_=native(item['reuse_order']);old=S.rule(normalize,original.prescription_json)
+            if original.get('rehab_order_item') != item.get('order_item'):frappe.throw('复用医嘱须属于相同的医嘱项目及收费关联来源。')
             if (original.start_date and getdate(original.start_date)>getdate(item['start_date'])) or not original.end_date or getdate(original.end_date)<getdate(item['end_date']):frappe.throw('复用区间不能超出原医嘱有效期。')
             if any(old[k]!=item['prescription'][k] for k in ('duration_min','duration_max','period_kind','period_days','period_limit','gap_minutes','weekdays','equipment')):frappe.throw('复用医嘱的频次、时长或资源要求不同，请核对临床方案。')
             action='Reuse'
@@ -182,7 +187,7 @@ def command(action,data,request):
             old,key=native(data['name'],True);version(old,data['expected_modified'])
             if old.status!='Draft' or old.requested_by!=frappe.session.user:S.deny()
             patient,episode,company=old.patient,data.get('episode',''),old.company
-            item=dict(kind='Treatment',care_setting=old.care_setting,therapy_type=old.therapy_type,sessions=old.sessions_planned,start_date=str(old.start_date or ''),end_date=str(old.end_date or ''),order_term=old.order_term,team='',assigned_therapist=old.assigned_therapist,clinical_reviewer=old.clinical_reviewer,notes=old.clinical_notes or '',prescription=json.loads(old.prescription_json) if old.prescription_json else {},execution_role='Rehab Therapist')
+            item=dict(kind='Treatment',care_setting=old.care_setting,therapy_type=old.therapy_type,order_item=old.get('rehab_order_item'),sessions=old.sessions_planned,start_date=str(old.start_date or ''),end_date=str(old.end_date or ''),order_term=old.order_term,team='',assigned_therapist=old.assigned_therapist,clinical_reviewer=old.clinical_reviewer,notes=old.clinical_notes or '',prescription=json.loads(old.prescription_json) if old.prescription_json else {},execution_role='Rehab Therapist')
             value=dict(title='原生医嘱草稿编辑',items=[item],native_draft=old.name,native_draft_modified=str(old.modified))
         S.context(patient,key,episode,True)
         doc=S.create('OrderDraft',value['title'],value,company,patient,key,episode,source_doctype=S.RECORD if action=='order_revise' else 'Rehab Order',source_name=old.name)
@@ -238,7 +243,7 @@ def command(action,data,request):
             elif row['action']=='Reuse':name=item['reuse_order']
             else:
                 visit=S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
-                actual=frappe.get_doc(dict(doctype='Rehab Order',patient=doc.patient,company=doc.company,therapy_type=item['therapy_type'],clinical_department=visit.medical_department,
+                actual=frappe.get_doc(dict(doctype='Rehab Order',patient=doc.patient,company=doc.company,therapy_type=item['therapy_type'],rehab_order_item=item.get('order_item'),clinical_department=visit.medical_department,
                     care_setting=item['care_setting'],inpatient_record=visit.name if doc.encounter_key.startswith('ip:') else None,
                     patient_encounter=visit.name if doc.encounter_key.startswith('pe:') else None,clinical_reviewer=item['clinical_reviewer'],assigned_therapist=item.get('assigned_therapist'),
                     sessions_planned=item['sessions'],start_date=item['start_date'],end_date=item['end_date'],order_term=item['order_term'],clinical_notes=item['notes'],
@@ -248,7 +253,7 @@ def command(action,data,request):
                     if len(previewed['rows'])!=1:frappe.throw('原生草稿编辑只允许一个原始医嘱项目。')
                     original,_=native(value['native_draft'],True);version(original,value['native_draft_modified'])
                     if original.status!='Draft' or original.requested_by!=frappe.session.user:S.deny()
-                    original.update({k:actual.get(k) for k in ('therapy_type','care_setting','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','order_term','clinical_notes','frequency','prescription_json')});original.save();actual=original
+                    original.update({k:actual.get(k) for k in ('therapy_type','rehab_order_item','care_setting','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','order_term','clinical_notes','frequency','prescription_json')});original.save();actual=original
                 else:actual.insert()
                 W.submit_order(actual.name);name=actual.name
             created[i]=name;results.append(dict(index=i,name=name,action=row['action']));refs.append(dict(kind='order',name=name))

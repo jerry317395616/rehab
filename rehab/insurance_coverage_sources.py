@@ -75,7 +75,13 @@ def parent(value,user=None,active=False,service_on=None):
 def collect(value,user=None,active=False,service_on=None):
     user=user or frappe.session.user
     d,c,case_source,identity,policy=parent(value,user,active,service_on)
-    therapy=native('Therapy Type',value['therapy_type'],user);item=read_native('Item',therapy['item'],user);uom=read_native('UOM',value['billing_uom'],user);native('Currency',value['currency'],user)
+    therapy=native('Therapy Type',value['therapy_type'],user)
+    coverage=read_native('Patient Insurance Coverage',value['coverage'],user)
+    item=read_native('Item',coverage['item_code'],user)
+    if therapy['item'] != item['name']:
+        from rehab.charge_binding import assert_current_mapping
+        assert_current_mapping(value['company'],therapy['name'],item['name'],service_on or value['valid_from'])
+    uom=read_native('UOM',value['billing_uom'],user);native('Currency',value['currency'],user)
     if item['stock_uom']!=uom['name']:frappe.throw('须明确使用原生项目的基本计量单位，不能猜测保障数量换算。')
     coverage=read_native('Patient Insurance Coverage',value['coverage'],user)
     if (coverage['patient'],coverage['company'],coverage['insurance_policy'],coverage['insurance_payor'],coverage['item_code'])!=(value['patient'],value['company'],c['insurance_policy'],case_source['payor']['name'],item['name']):frappe.throw('原生保障单的患者、机构、保单、支付方或收费项目不一致。')
