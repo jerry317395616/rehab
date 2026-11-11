@@ -21,6 +21,8 @@ import OrderCatalog from './ChargeCatalog/OrderCatalog';
 import SchemeList from './ChargeCatalog/SchemeList';
 import CompanyList from './CompanyList';
 import DepartmentList from './DepartmentList';
+import EquipmentCatalog from './EquipmentCatalog';
+import EquipmentTypeList from './EquipmentCatalog/TypeList';
 import { navigationEntries, selectedEntry } from './navigation';
 import RoleList from './RoleList';
 import UserList from './UserList';
@@ -207,6 +209,14 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Sales Invoice' ? (
             <ChargeInvoice key={selectedItem.id} />
+          ) : (selectedItem?.target?.type === 'Report' &&
+              selectedItem.target.name === 'Rehab Equipment Catalog') ||
+            (selectedItem?.target?.type === 'Page' &&
+              selectedItem.target.name === 'rehab-equipment') ? (
+            <EquipmentCatalog key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Rehab Equipment Type' ? (
+            <EquipmentTypeList key={`${appName}:${selectedItem.id}`} />
           ) : selectedItem?.target?.type === 'Report' &&
             selectedItem.target.name === 'Rehab Charge Catalog' ? (
             <ChargeCatalog key={`${appName}:${selectedItem.id}`} />
