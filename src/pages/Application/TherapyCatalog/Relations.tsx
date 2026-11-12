@@ -52,7 +52,9 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
                 company: value.company || '',
                 is_default: Number(Boolean(value.is_default)),
               }
-            : {}),
+            : field === 'rehab_equipment_types'
+              ? { quantity: value.quantity || 1 }
+              : {}),
         };
       });
     },
@@ -98,6 +100,21 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
       fieldProps: { showSearch: true, filterOption: false },
       formItemProps: { rules: [{ required: true, message: `请选择${label}` }] },
     },
+    ...(field === 'rehab_equipment_types'
+      ? [
+          {
+            title: '每次所需台数',
+            dataIndex: 'quantity',
+            valueType: 'digit' as const,
+            width: 150,
+            hideInTable: !readFields.includes('quantity'),
+            fieldProps: { min: 1, max: 10, precision: 0 },
+            formItemProps: {
+              rules: [{ required: true, message: '请填写设备数量' }],
+            },
+          },
+        ]
+      : []),
     ...(orders
       ? [
           {
@@ -178,7 +195,7 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
           ? '可承接医嘱项目'
           : department
             ? '执行机构和医疗科室'
-            : '可用设备类型（任选其一）'
+            : '设备类型与每次所需台数'
       }
       columns={columns}
       value={rows}

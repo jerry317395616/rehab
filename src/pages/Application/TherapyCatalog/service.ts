@@ -12,6 +12,7 @@ export type Relation = {
   department?: string;
   is_default?: number | boolean;
   equipment_type?: string;
+  quantity?: number;
 };
 export type Treatment = {
   name: string;
@@ -36,6 +37,12 @@ export type Treatment = {
   rehab_requires_therapist?: number | boolean;
   rehab_requires_equipment?: number | boolean;
   rehab_gap_minutes?: number;
+  rehab_therapist_count?: number;
+  rehab_booking_required?: number | boolean;
+  rehab_equipment_count?: number;
+  rehab_equipment_mode?: 'Any' | 'All';
+  rehab_room_buffer?: number;
+  rehab_equipment_buffer?: number;
   rehab_order_items?: Relation[];
   rehab_departments?: Relation[];
   rehab_equipment_types?: Relation[];
@@ -43,6 +50,7 @@ export type Treatment = {
   enabled?: boolean;
 };
 export type Rights = {
+  can_read_tasks: boolean;
   read_fields: string[];
   write_fields: string[];
   can_create: boolean;

@@ -37,6 +37,7 @@ import {
   relationFields,
   type Treatment,
 } from './service';
+import TreatmentTasks from './TreatmentTasks';
 
 export default function TherapyCatalog() {
   const action = useRef<ActionType>(undefined);
@@ -51,6 +52,9 @@ export default function TherapyCatalog() {
   const [tab, setTab] = useState('basic');
   const [form] = Form.useForm();
   const kind = Form.useWatch('rehab_project_kind', form);
+  const needsTherapist = Form.useWatch('rehab_requires_therapist', form);
+  const needsEquipment = Form.useWatch('rehab_requires_equipment', form);
+  const [tasksFor, setTasksFor] = useState<Treatment>();
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [categoryVersion, setCategoryVersion] = useState(0);
   const dirty = useRef(new Set<string>());
@@ -94,6 +98,12 @@ export default function TherapyCatalog() {
         rehab_requires_therapist: true,
         rehab_requires_equipment: false,
         rehab_gap_minutes: 0,
+        rehab_therapist_count: 1,
+        rehab_booking_required: true,
+        rehab_equipment_count: 1,
+        rehab_equipment_mode: 'Any',
+        rehab_room_buffer: 0,
+        rehab_equipment_buffer: 0,
         rehab_catalog_disabled: false,
         rehab_project_kind: 'Treatment',
         ...Object.fromEntries(
@@ -116,6 +126,7 @@ export default function TherapyCatalog() {
             value.item.rehab_requires_equipment,
           ),
           rehab_catalog_disabled: Boolean(value.item.rehab_catalog_disabled),
+          rehab_booking_required: Boolean(value.item.rehab_booking_required),
           ...Object.fromEntries(
             careSettings.map((setting) => [
               setting.field,
@@ -254,11 +265,48 @@ export default function TherapyCatalog() {
       ),
     },
     {
+      title: '执行要求',
+      key: 'resource_rules',
+      search: false,
+      width: 230,
+      hideInTable: !rights?.read_fields.some((name) =>
+        [
+          'rehab_therapist_count',
+          'rehab_requires_equipment',
+          'rehab_booking_required',
+        ].includes(name),
+      ),
+      render: (_, row) => (
+        <Space wrap>
+          {rights?.read_fields.includes('rehab_requires_therapist') &&
+            rights.read_fields.includes('rehab_therapist_count') && (
+              <Tag>
+                {row.rehab_requires_therapist
+                  ? `${row.rehab_therapist_count || 1} 人全程参与`
+                  : '无需全程治疗师'}
+              </Tag>
+            )}
+          {rights?.read_fields.includes('rehab_requires_equipment') &&
+            Boolean(row.rehab_requires_equipment) && <Tag>需设备</Tag>}
+          {rights?.read_fields.includes('rehab_booking_required') && (
+            <Tag>
+              {row.rehab_booking_required ? '须提前预约' : '可现场安排'}
+            </Tag>
+          )}
+        </Space>
+      ),
+    },
+    {
       title: '操作',
       valueType: 'option',
       fixed: 'right',
-      width: 130,
+      width: 230,
       render: (_, row) => [
+        rights?.can_read_tasks && (
+          <Button key="tasks" type="link" onClick={() => setTasksFor(row)}>
+            排程与任务
+          </Button>
+        ),
         <Button
           key="view"
           type="link"
@@ -355,7 +403,9 @@ export default function TherapyCatalog() {
           !context?.hidden_links &&
           (name === 'rehab_departments'
             ? ['company', 'department', 'is_default']
-            : [name === 'rehab_order_items' ? 'order_item' : 'equipment_type']
+            : name === 'rehab_order_items'
+              ? ['order_item']
+              : ['equipment_type', 'quantity']
           ).every((key) =>
             currentRights?.child_write_fields[name]?.includes(key),
           ) &&
@@ -769,6 +819,88 @@ export default function TherapyCatalog() {
                         disabled={!allowed('rehab_requires_equipment')}
                       />,
                     )}
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="本阶段按单患者安排，治疗师全程参与。设备组合和准备时间会参与实际排程校验。"
+                    />
+                    {needsTherapist &&
+                      field(
+                        'rehab_therapist_count',
+                        <ProFormDigit
+                          name="rehab_therapist_count"
+                          label="全程参与治疗师人数（含主治疗师）"
+                          min={1}
+                          max={50}
+                          fieldProps={{ precision: 0 }}
+                          disabled={!allowed('rehab_therapist_count')}
+                          rules={[{ required: true }]}
+                        />,
+                      )}
+                    {field(
+                      'rehab_booking_required',
+                      <ProFormSwitch
+                        name="rehab_booking_required"
+                        label="须提前预约"
+                        tooltip="关闭后允许当日现场安排，仍须检查人员和资源是否可用。"
+                        disabled={!allowed('rehab_booking_required')}
+                      />,
+                    )}
+                    {needsEquipment &&
+                      field(
+                        'rehab_equipment_mode',
+                        <ProFormSelect
+                          name="rehab_equipment_mode"
+                          label="设备组合"
+                          options={[
+                            {
+                              value: 'Any',
+                              label: '任选一种类型，满足该类型台数',
+                            },
+                            {
+                              value: 'All',
+                              label: '同时使用全部类型，分别满足台数',
+                            },
+                          ]}
+                          disabled={!allowed('rehab_equipment_mode')}
+                          rules={[{ required: true }]}
+                        />,
+                      )}
+                    {needsEquipment &&
+                      field(
+                        'rehab_equipment_count',
+                        <ProFormDigit
+                          name="rehab_equipment_count"
+                          label="未限定设备类型时所需台数"
+                          min={1}
+                          max={10}
+                          fieldProps={{ precision: 0 }}
+                          disabled={!allowed('rehab_equipment_count')}
+                        />,
+                      )}
+                    {field(
+                      'rehab_room_buffer',
+                      <ProFormDigit
+                        name="rehab_room_buffer"
+                        label="场地结束后准备时间（分钟）"
+                        min={0}
+                        max={240}
+                        fieldProps={{ precision: 0 }}
+                        disabled={!allowed('rehab_room_buffer')}
+                      />,
+                    )}
+                    {needsEquipment &&
+                      field(
+                        'rehab_equipment_buffer',
+                        <ProFormDigit
+                          name="rehab_equipment_buffer"
+                          label="设备结束后准备时间（分钟）"
+                          min={0}
+                          max={240}
+                          fieldProps={{ precision: 0 }}
+                          disabled={!allowed('rehab_equipment_buffer')}
+                        />,
+                      )}
                     {field(
                       'rehab_gap_minutes',
                       <ProFormDigit
@@ -832,6 +964,15 @@ export default function TherapyCatalog() {
             action.current?.reload();
           }}
         />
+      </Drawer>
+      <Drawer
+        title={`${tasksFor?.rehab_display_label || '治疗项目'} · 排程与任务`}
+        open={Boolean(tasksFor)}
+        onClose={() => setTasksFor(undefined)}
+        size="large"
+        destroyOnHidden
+      >
+        {tasksFor && <TreatmentTasks therapy={tasksFor} />}
       </Drawer>
     </>
   );
