@@ -127,6 +127,12 @@ def migrate():
 
 
 def sync_menu():
+    from frappe.defaults import get_global_default, set_global_default
+
+    # A native custom sidebar can rename or reorder the base section. Place the
+    # new entry with its order-catalogue sibling on first integration, then
+    # preserve subsequent hospital-authored placement edits.
+    repair_custom = not get_global_default("rehab_therapy_catalog_menu_v1")
     targets = [("Sidebar", "Rehab", "items")] if frappe.db.exists("Sidebar", "Rehab") else []
     targets.extend(
         ("Custom Sidebar", name, "sidebar_items")
@@ -141,7 +147,16 @@ def sync_menu():
             original = [dict(row) for row in rows]
             entry = next((row for row in rows if row.get("link_to") == TYPE), None)
             anchor = next((row for row in rows if row.get("link_to") == "Rehab Order Item"), None)
-            if not entry:
+            if doctype == "Custom Sidebar" and anchor and (not entry or repair_custom):
+                if entry:
+                    rows.remove(entry)
+                else:
+                    entry = dict(
+                        type="Link", label="治疗项目管理", link_type="DocType", link_to=TYPE
+                    )
+                entry.update(child=anchor.get("child", 1), parent_item=anchor.get("parent_item"))
+                rows.insert(rows.index(anchor) + 1, entry)
+            elif not entry:
                 section = next(
                     (
                         row
@@ -177,3 +192,4 @@ def sync_menu():
     finally:
         for key, value in previous.items():
             frappe.flags[key] = value
+    set_global_default("rehab_therapy_catalog_menu_v1", "1")
