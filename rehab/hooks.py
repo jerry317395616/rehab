@@ -455,3 +455,10 @@ after_migrate = [*after_migrate, 'rehab.therapy_properties_install.install']
 after_install = [*after_install, 'rehab.therapy_properties_install.install']
 after_migrate = [*after_migrate, 'rehab.therapy_resources_install.install']
 after_install = [*after_install, 'rehab.therapy_resources_install.install']
+after_migrate = [*after_migrate, 'rehab.booking_install.install']
+after_install = [*after_install, 'rehab.booking_install.install']
+doc_events['Therapy Type']['validate'].append('rehab.booking_settings.validate')
+doc_events['DocShare']['validate'].append('rehab.booking_store.no_share')
+for _booking_record in ('Rehab Booking Series', 'Rehab Group Session', 'Rehab Group Arrival', 'Rehab Booking Operation'):
+    permission_query_conditions[_booking_record] = 'rehab.booking_store.no_query'
+    has_permission[_booking_record] = 'rehab.booking_store.no_permission'

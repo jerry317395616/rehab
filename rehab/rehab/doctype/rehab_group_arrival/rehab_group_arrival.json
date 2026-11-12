@@ -1,0 +1,70 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Group Arrival",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "group_session",
+  "treatment_task",
+  "booking",
+  "actor",
+  "arrived_at",
+  "arrival_key"
+ ],
+ "fields": [
+  {
+   "fieldname": "group_session",
+   "label": "团体场次",
+   "fieldtype": "Link",
+   "options": "Rehab Group Session",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "treatment_task",
+   "label": "患者任务",
+   "fieldtype": "Link",
+   "options": "Rehab Treatment Task",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "booking",
+   "label": "预约版本",
+   "fieldtype": "Link",
+   "options": "Rehab Treatment Booking",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "actor",
+   "label": "登记人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "arrived_at",
+   "label": "到场时间",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "arrival_key",
+   "label": "到场登记键",
+   "fieldtype": "Data",
+   "unique": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

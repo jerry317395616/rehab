@@ -53,6 +53,10 @@ def credentials(task,lock=False):
   rows=frappe.db.sql(f'select name,modified,status from `tab{dt}` where {field}=%s and patient=%s and company=%s and status=%s order by name limit 1001'+(' for update' if lock else ' lock in share mode'),(task.name,task.patient,task.company,status),as_dict=True)
   if len(rows)>1000:frappe.throw('预约有效凭据过多，不能截断后继续处理。')
   result[dt]=[dict(name=r.name,modified=str(r.modified),status=r.status) for r in rows]
+ if task.get('rehab_group_session'):
+  bookings=B.history(task,lock)
+  current=bookings[-1].name if bookings else '__none__'
+  result['Rehab Group Arrival']=[dict(name=r.name,modified=str(r.modified),booking=r.booking,arrived_at=str(r.arrived_at)) for r in frappe.db.sql('select name,modified,booking,arrived_at from `tabRehab Group Arrival` where treatment_task=%s and group_session=%s and booking=%s order by name'+(' for update' if lock else ' lock in share mode'),(task.name,task.rehab_group_session,current),as_dict=True)]
  return result
 
 def invalidate(task,reason):

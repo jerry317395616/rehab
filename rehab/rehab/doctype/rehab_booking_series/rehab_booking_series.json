@@ -1,0 +1,77 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Booking Series",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "therapy_type",
+  "rehab_order",
+  "patient",
+  "company",
+  "created_by",
+  "planned_count",
+  "plan_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "rehab_order",
+   "label": "医嘱",
+   "fieldtype": "Link",
+   "options": "Rehab Order",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "patient",
+   "label": "患者",
+   "fieldtype": "Link",
+   "options": "Patient",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "创建人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "planned_count",
+   "label": "本批成功预约数",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "plan_json",
+   "label": "批量计划快照",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

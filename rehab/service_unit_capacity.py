@@ -82,6 +82,8 @@ def periods(name, start, end, lock=False, exclude_task=None, exclude_appointment
     from datetime import timedelta
     args = [*rooms, end, get_datetime(start)-timedelta(minutes=240)]
     excluded = [exclude_task] if isinstance(exclude_task,str) else list(exclude_task or [])
+    from rehab.booking_context import current
+    excluded = sorted(set(excluded) | set(current().get('change_names') or []))
     if excluded:
         task_sql += ' and name not in ('+','.join(['%s']*len(excluded))+')';args.extend(excluded)
     tasks = frappe.db.sql(task_sql+' limit '+str(MAX_OCCUPANCY+1)+suffix, args, as_dict=True)

@@ -1,0 +1,78 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Booking Operation",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "actor",
+  "kind",
+  "reference",
+  "request_key",
+  "request_digest",
+  "source_json",
+  "outcome_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "actor",
+   "label": "操作人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "kind",
+   "label": "操作类型",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "reference",
+   "label": "场次或批次",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_key",
+   "label": "请求键",
+   "fieldtype": "Data",
+   "unique": 1,
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_json",
+   "label": "操作及确认快照",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "outcome_json",
+   "label": "操作结果",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

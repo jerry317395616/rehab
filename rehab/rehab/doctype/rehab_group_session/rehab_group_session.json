@@ -1,0 +1,122 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Group Session",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "therapy_type",
+  "company",
+  "department",
+  "assigned_to",
+  "room",
+  "starts_at",
+  "ends_at",
+  "capacity",
+  "equipment_mode",
+  "status",
+  "created_by",
+  "plan_json"
+ ],
+ "fields": [
+  {
+   "fieldname": "therapy_type",
+   "label": "治疗项目",
+   "fieldtype": "Link",
+   "options": "Therapy Type",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "医疗科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "主治疗师",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "room",
+   "label": "场地",
+   "fieldtype": "Link",
+   "options": "Rehab Resource",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "starts_at",
+   "label": "开始时间",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "ends_at",
+   "label": "结束时间",
+   "fieldtype": "Datetime",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "capacity",
+   "label": "人数上限",
+   "fieldtype": "Int",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "equipment_mode",
+   "label": "设备使用",
+   "fieldtype": "Select",
+   "options": "Shared\nPerPatient",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "label": "状态",
+   "fieldtype": "Select",
+   "options": "Open\nCancelled",
+   "default": "Open",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "created_by",
+   "label": "创建人",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "plan_json",
+   "label": "人员资源规则快照",
+   "fieldtype": "Long Text",
+   "reqd": 1,
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC"
+}

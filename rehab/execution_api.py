@@ -102,6 +102,8 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
         if existing.actor!=frappe.session.user or existing.request_digest!=payload:frappe.throw('本任务已有不同的实际执行，请先核对原执行。')
         return dict(execution=public(existing),recovered=True,billing_created=False)
     task,order,parent,snapshot=onsite._scope(name,episode,expected_modified,True)
+    from rehab.therapy_bookings import assert_arrived
+    assert_arrived(task)
     existing=by_task(task,True)
     if existing:
         if existing.actor!=frappe.session.user or existing.request_digest!=payload:frappe.throw('本任务已有不同的实际执行，请核对。')

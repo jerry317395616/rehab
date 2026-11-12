@@ -13,6 +13,7 @@ from rehab.permissions import ROLES, is_manager
 from rehab.scheduling_rules import ACTIVE, CLOSED, candidates, interval, scheduling_operation, transition
 from rehab.scheduling_writes import controlled_write,atomic_task_action
 from rehab.team_lead_scope import planning_read
+from rehab import booking_context as booking_context
 
 TASK = "Rehab Treatment Task"
 EVENT = "Rehab Treatment Event"
@@ -212,6 +213,7 @@ def _resource(name, kind, order, lock=False):
     return doc
 
 
+@booking_context.slot_scope
 def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None,conflict_details=False,collaborators=None,equipment_list=None,booking_mode=None):
     from rehab.schedule_conflict_details import guard, occupied
     from rehab.discharge_status import assert_schedulable
@@ -231,6 +233,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
             frappe.throw('该任务仍受其他暂停或停止执行记录影响。')
     else:assert_allowed(order, assignee, task_identity, lock=lock, starts_at=starts_at, ends_at=ends_at)
     start, end = _rule(interval, starts_at, ends_at)
+    from rehab.booking_settings import assert_slot as assert_fixed_slot
+    assert_fixed_slot(order, start, end)
     if not exclude:
         from rehab.assignment_api import assert_assignment
         assert_assignment(order, assignee, therapy_team, start, lock)
@@ -301,7 +305,7 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
         from rehab.native_calendar import assert_no_appointments
         assert_no_appointments(order.patient,assignee if staff_busy else None,start,end,lock,exclude_appointment=native_appointment)
     from rehab.prescription_policy import assert_slot
-    assert_slot(order,start,end,equipment,exclude if dose_exclude is None else dose_exclude,lock)
+    assert_slot(order,start,end,equipment,booking_context.current().get('change_names') or (exclude if dose_exclude is None else dose_exclude),lock)
     from rehab.therapy_resources import assert_slot
     assert_slot(order, assignee, start, end, room, equipment, exclude, lock, therapy_team, collaborators, equipment_list, booking_mode, native_appointment)
     return start, end
@@ -375,7 +379,7 @@ def get_task(name):
         fields=["action", "actor", "event_time", "from_status", "to_status", "reason", "before_snapshot", "after_snapshot"],
         order_by="creation asc, name asc", limit_page_length=100), "capabilities": {
         "can_accept": own and doc.status == "Scheduled", "can_complete": own and doc.status == "Accepted",
-        "can_not_complete": own and active, "can_reschedule": active and not linked and _planner(),
+        "can_not_complete": own and active, "can_reschedule": active and not linked and not doc.get('rehab_group_session') and _planner(),
         "can_cancel": active and _planner(), "can_transfer": active and not linked and (own or _planner())}}
 
 
@@ -439,6 +443,7 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
     if collaborators is not None:payload['collaborators']=checked(identifiers,collaborators,'协作治疗师')
     if equipment_list is not None:payload['equipment_list']=checked(identifiers,equipment_list,'治疗设备')
     if booking_mode != 'Advance':payload['rehab_booking_mode']=booking_mode
+    payload.update(booking_context.schedule_fields())
     if therapy_team:payload['therapy_team']=therapy_team
     if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", request_id):
         frappe.throw("请提供有效的排程请求编号。")
@@ -623,6 +628,7 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     if not _planner():
         _deny()
     doc, order = _locked_task(name, expected_modified)
+    booking_context.individual_change(doc, 'reschedule')
     if doc.get('native_appointment'):frappe.throw('该任务关联原生预约，请先取消任务并协调原预约，不能单独改期。')
     from rehab.prescription_policy import assert_unrecorded
     assert_unrecorded(doc)
@@ -662,6 +668,7 @@ def transfer(name, expected_modified, assigned_to, mode="single", reason="", the
 
 
 def _prepare_transfer(name, expected_modified, assigned_to, mode="single", reason="", therapy_team=None, expected_assignment_token=None):
+    booking_context.individual_change(_read(name), 'transfer')
     _access()
     original = _read(name)
     if not (_planner() or original.assigned_to == frappe.session.user):
@@ -739,6 +746,7 @@ def protect_completed_session(doc, method=None, *args, **kwargs):
         frappe.throw("该治疗记录已关联已完成康复任务。当前版本尚不支持执行后冲正，请先联系康复管理员。")
 
 
+@booking_context.clinical_scope
 def validate_native_reservations(doc, method=None):
     """Native writes serialize with task planning and must respect existing reservations."""
     if not doc.patient:
@@ -781,6 +789,8 @@ def validate_native_reservations(doc, method=None):
         "and (patient in %s or assigned_to=%s) for update", (end, start, patient_members, account or ""), as_dict=True)
     matched=[]
     for row in rows:
+        if doc.get('rehab_treatment_task') and row.name != doc.rehab_treatment_task and booking_context.shares(frappe.get_doc(TASK, row.name)) and row.patient not in patient_members:
+            continue
         matches = (row.status == "Accepted" and row.rehab_order == doc.get("rehab_order")
             and row.patient == doc.patient and row.assigned_to == account
             and (not doc.get('rehab_treatment_task') or row.name==doc.rehab_treatment_task)

@@ -118,7 +118,9 @@ def slot_selection(
     lock=False,
 ):
     old = frappe.get_doc("Rehab Treatment Task", exclude) if isinstance(exclude, str) else None
-    rules = frozen(old) if old else configured(order.therapy_type, lock)
+    from rehab.booking_context import current
+    group = current().get('group')
+    rules = frozen(old) if old else json.loads(group.plan_json)['rules'] if group else configured(order.therapy_type, lock)
     staff = checked(
         R.identifiers,
         collaborators
@@ -265,7 +267,9 @@ def set_plan(doc, collaborators, equipment_list, mode="Advance", rules=None):
             for name in names
         ],
     )
-    doc.rehab_resource_snapshot = R.canonical(rules or configured(doc.therapy_type, True))
+    from rehab.booking_context import current
+    group = current().get('group')
+    doc.rehab_resource_snapshot = R.canonical(rules or (json.loads(group.plan_json)['rules'] if group else configured(doc.therapy_type, True)))
     doc.rehab_resource_plan = R.canonical(dict(collaborators=staff, equipment=names))
     doc.rehab_booking_mode = mode
 
@@ -390,19 +394,23 @@ def assert_participation(task, starting=False, completing=False):
             frappe.throw("请先完成协作治疗师的全程参与登记，再完成治疗任务。")
 
 
-def occupancy_rows(task, start, end, query_start, query_end, patients, users, resources):
+def occupancy_rows(task, start, end, query_start, query_end, patients, users, resources, reference=None):
     """Expand a task into intervals without attributing buffer time to its patient."""
     rules = frozen(task)
+    from rehab.booking_context import shares, shared_devices
+    common = shares(task, reference)
     result = []
     if start < query_end and end > query_start:
         if task.patient in patients:
             result.append(frappe._dict(patient=task.patient, starts_at=start, ends_at=end))
-        for user in set(people(task)) & set(users):
+        for user in (set() if common else set(people(task))) & set(users):
             result.append(frappe._dict(assigned_to=user, starts_at=start, ends_at=end))
     for names, field, buffer in (
         ([task.room], "room", rules["room_buffer"]),
         (devices(task), "equipment", rules["equipment_buffer"]),
     ):
+        if common and (field == 'room' or shared_devices(task)):
+            continue
         until = end + timedelta(minutes=buffer)
         if start < query_end and until > query_start:
             for name in set(names) & set(resources):
@@ -436,7 +444,11 @@ def assert_live(task):
         frappe.throw("实际执行范围过大，请缩小范围核对。")
     for row in rows:
         other = frappe.get_doc("Rehab Treatment Task", row.treatment_task)
-        if set(users) & set(people(other)) or set(names) & set([other.room, *devices(other)]):
+        from rehab.booking_context import shares, shared_devices
+        common = shares(other, task)
+        staff_conflict = not common and set(users) & set(people(other))
+        resource_conflict = set(names) & set(([other.room] if not common else []) + (devices(other) if not common or not shared_devices(other) else []))
+        if staff_conflict or resource_conflict:
             frappe.throw("参与治疗师、场地或设备仍有未结束的实际治疗，请先核对原执行。")
     from rehab.execution_history import occupancy
 

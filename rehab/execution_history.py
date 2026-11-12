@@ -71,6 +71,9 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
     if len(mapped)>MAX or len(all_runs)>MAX:frappe.throw('关联占用来源范围过大，请缩小范围。')
     actual=periods(mapped,list(all_runs.values()))
     excluded={exclude} if isinstance(exclude,str) else set(exclude or ());now=now_datetime();result=[]
+    from rehab.booking_context import current, reference
+    excluded.update(current().get('change_names') or [])
+    group_reference = reference(exclude)
     # Submitted native records are physical facts even before Task completion.
     names=set(mapped);pointed={r.therapy_session for r in mapped.values() if r.therapy_session}
     native=select('Therapy Session','name,rehab_treatment_task,rehab_order,patient,company,therapy_type,docstatus,start_date,start_time,duration',
@@ -100,7 +103,7 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
         if installed():
             from rehab.therapy_resources import occupancy_rows
             full=frappe.get_doc('Rehab Treatment Task',name)
-            expanded_rows=occupancy_rows(full,a,b,start,end,patients,users,resources)
+            expanded_rows=occupancy_rows(full,a,b,start,end,patients,users,resources,group_reference)
             for row in expanded_rows:
                 row.update(actual_end=period['actual_end'] if period else b if session and session.docstatus==1 else None,open=period['open'] if period else False)
             result.extend(expanded_rows)
@@ -128,6 +131,12 @@ def assert_live_resources(task):
         frappe.db.sql('select name from `tabRehab Resource` where name=%s for update nowait',(name,))
     asset=task.get('equipment_asset')
     if asset:frappe.db.sql('select name from tabAsset where name=%s for update nowait',(asset,))
-    matches=frappe.db.sql(f"select r.name from `tab{RUN}` r join `tabRehab Treatment Task` t on t.name=r.treatment_task where r.status='Running' and r.treatment_task!=%s and ((%s!='' and t.room=%s) or (%s!='' and t.equipment=%s) or (%s!='' and t.equipment_asset=%s)) limit 1 for update nowait",
+    matches=frappe.db.sql(f"select r.name,r.treatment_task from `tab{RUN}` r join `tabRehab Treatment Task` t on t.name=r.treatment_task where r.status='Running' and r.treatment_task!=%s and ((%s!='' and t.room=%s) or (%s!='' and t.equipment=%s) or (%s!='' and t.equipment_asset=%s)) limit 20001 for update nowait",
         (task.name,task.get('room') or '',task.get('room') or '',task.get('equipment') or '',task.get('equipment') or '',asset or '',asset or ''))
-    if matches:frappe.throw('所选场地、设备或其关联资产仍有未结束的实际治疗，请先核对原执行；不会以计划结束时间释放资源。')
+    if len(matches)>20000:frappe.throw('实际场地占用范围过大，请缩小范围。')
+    from rehab.booking_context import shares, shared_devices
+    for row in matches:
+        other=frappe.get_doc('Rehab Treatment Task',row[1])
+        common=shares(other,task)
+        equipment_conflict=(task.get('equipment') and task.equipment==other.get('equipment') or asset and asset==other.get('equipment_asset'))
+        if not common or equipment_conflict and not shared_devices(task):frappe.throw('所选场地、设备或其关联资产仍有未结束的实际治疗，请先核对原执行；不会以计划结束时间释放资源。')

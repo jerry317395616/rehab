@@ -125,6 +125,53 @@ class OccupancyTest(unittest.TestCase):
                 )
                 self.assertFalse(self.q.native_right("read", "scoped-account"))
 
+    def test_group_shares_staff_room_but_keeps_each_patient_and_device(self):
+        self.task.update(
+            rehab_group_session="group",
+            department="department",
+            therapy_type="type",
+            starts_at="2026-11-12 10:00:00",
+            ends_at="2026-11-12 10:30:00",
+        )
+        reference = Doc(self.task, name="other-member", patient="another-patient")
+        with patch("rehab.booking_context.shared_devices", return_value=False):
+            rows = self.q.occupancy_rows(
+                self.task,
+                datetime(2026, 11, 12, 10),
+                datetime(2026, 11, 12, 10, 30),
+                datetime(2026, 11, 12, 10),
+                datetime(2026, 11, 12, 11),
+                ["patient"],
+                ["main", "helper"],
+                ["room", "first", "second"],
+                reference,
+            )
+        self.assertEqual({r.patient for r in rows if r.patient}, {"patient"})
+        self.assertEqual({r.equipment for r in rows if r.equipment}, {"first", "second"})
+        self.assertFalse(any(r.assigned_to or r.room for r in rows))
+
+    def test_shared_group_devices_do_not_suppress_patient_conflicts(self):
+        self.task.update(
+            rehab_group_session="group",
+            starts_at="2026-11-12 10:00:00",
+            ends_at="2026-11-12 10:30:00",
+        )
+        reference = Doc(self.task, name="other-member")
+        with patch("rehab.booking_context.shared_devices", return_value=True):
+            rows = self.q.occupancy_rows(
+                self.task,
+                datetime(2026, 11, 12, 10),
+                datetime(2026, 11, 12, 10, 30),
+                datetime(2026, 11, 12, 10),
+                datetime(2026, 11, 12, 11),
+                ["patient"],
+                ["main", "helper"],
+                ["room", "first", "second"],
+                reference,
+            )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].patient, "patient")
+
 
 if __name__ == "__main__":
     unittest.main()

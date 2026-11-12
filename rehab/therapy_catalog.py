@@ -13,6 +13,7 @@ from frappe.utils import cint
 from rehab import charge_access as A, project_availability
 from rehab import therapy_properties as P
 from rehab import therapy_resource_rules as R
+from rehab.booking_install import SETTINGS as BOOKING_SETTINGS
 
 TYPE = "Therapy Type"
 ORDER_TABLE = "Rehab Therapy Order Item"
@@ -399,6 +400,7 @@ def permissions(doc=None):
     return dict(
         **P.rights(),
         can_read_tasks=native_right("read"),
+        can_read_booking_rules=set(BOOKING_SETTINGS).issubset(A.fields(TYPE, BOOKING_SETTINGS)),
         read_fields=read,
         write_fields=write,
         can_read_state=set(("disabled", "rehab_catalog_disabled")).issubset(

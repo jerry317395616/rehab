@@ -1,0 +1,89 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Fixed Slot",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "enabled",
+  "company",
+  "department",
+  "weekday",
+  "starts_at",
+  "ends_at",
+  "valid_from",
+  "valid_to",
+  "assigned_to",
+  "room"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "label": "启用",
+   "fieldtype": "Check",
+   "default": "1"
+  },
+  {
+   "fieldname": "company",
+   "label": "机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "医疗科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1
+  },
+  {
+   "fieldname": "weekday",
+   "label": "星期（周一为0）",
+   "fieldtype": "Int",
+   "reqd": 1
+  },
+  {
+   "fieldname": "starts_at",
+   "label": "开始时间",
+   "fieldtype": "Time",
+   "reqd": 1
+  },
+  {
+   "fieldname": "ends_at",
+   "label": "结束时间",
+   "fieldtype": "Time",
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_from",
+   "label": "生效日期",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "valid_to",
+   "label": "失效日期",
+   "fieldtype": "Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "label": "默认主治疗师",
+   "fieldtype": "Link",
+   "options": "User"
+  },
+  {
+   "fieldname": "room",
+   "label": "默认场地",
+   "fieldtype": "Link",
+   "options": "Rehab Resource"
+  }
+ ],
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "istable": 1
+}

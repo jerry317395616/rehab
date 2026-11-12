@@ -15,6 +15,8 @@ class RehabTreatmentTask(Document):
         if action not in ("schedule", "reschedule", "transfer", "accept", "complete", "not_completed", "cancel", "participation"):
             frappe.throw("治疗任务只能通过康复治疗排程操作。", frappe.PermissionError)
         old = self.get_doc_before_save()
+        from rehab.booking_context import validate_task as validate_booking_source
+        validate_booking_source(self, old, action)
         from rehab.execution_rules import SCHEMA
         if old and self.get('execution_schema')!=old.get('execution_schema'):
             if action!='accept' or old.get('execution_schema') not in (None,'',SCHEMA) or self.get('execution_schema')!=SCHEMA:

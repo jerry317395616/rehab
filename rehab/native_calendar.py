@@ -26,7 +26,14 @@ def therapy_sessions(patients,users,start,end,lock=False,limit=20001):
     clauses=[];params=[]
     for field,values in (('s.patient',patients),('p.user_id',users)):
         values=sorted({value for value in values if value})
-        if values:clauses.append(field+' in ('+','.join(['%s']*len(values))+')');params.extend(values)
+        if values:
+            clause=field+' in ('+','.join(['%s']*len(values))+')';params.extend(values)
+            from rehab.booking_context import current
+            group=current().get('group')
+            if field=='p.user_id' and group:
+                clause+=" and not exists(select 1 from `tabRehab Treatment Task` gt where gt.name=s.rehab_treatment_task and gt.rehab_group_session=%s)"
+                params.append(group.name)
+            clauses.append('('+clause+')')
     if not clauses:return []
     if not isinstance(limit,int) or not 1<=limit<=20001:raise ValueError('Invalid calendar row limit')
     begins='timestamp(s.start_date,s.start_time)'
