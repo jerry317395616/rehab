@@ -1,0 +1,596 @@
+import { PlusOutlined } from '@ant-design/icons';
+import {
+  type ActionType,
+  DrawerForm,
+  type ProColumns,
+  ProFormDigit,
+  ProFormSwitch,
+  ProFormText,
+  ProFormTextArea,
+  ProTable,
+} from '@ant-design/pro-components';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  Popconfirm,
+  Result,
+  Space,
+  Tabs,
+  Tag,
+} from 'antd';
+import React, { useEffect, useRef, useState } from 'react';
+import Relations, { type RelationsHandle } from './Relations';
+import {
+  api,
+  type Context,
+  errorMessage,
+  links,
+  mutate,
+  type RelationField,
+  type Rights,
+  relationFields,
+  type Treatment,
+} from './service';
+
+export default function TherapyCatalog() {
+  const action = useRef<ActionType>(undefined);
+  const [rights, setRights] = useState<Rights>();
+  const [failed, setFailed] = useState(false);
+  const [editor, setEditor] = useState<{ name?: string; readOnly?: boolean }>();
+  const [context, setContext] = useState<Context>();
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState('basic');
+  const [form] = Form.useForm();
+  const dirty = useRef(new Set<string>());
+  const relationRefs = useRef<
+    Partial<Record<RelationField, RelationsHandle | null>>
+  >({});
+  const working = useRef(false);
+  const { message, modal } = App.useApp();
+  useEffect(() => {
+    let active = true;
+    api<Rights>('get_options')
+      .then((value) => {
+        if (active) {
+          setRights(value);
+          setFailed(false);
+        }
+      })
+      .catch((reason) => {
+        if (active) {
+          setError(errorMessage(reason));
+          setFailed(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+  useEffect(() => {
+    let active = true;
+    dirty.current.clear();
+    relationRefs.current = {};
+    setContext(undefined);
+    setError(undefined);
+    setTab('basic');
+    form.resetFields();
+    if (!editor) return;
+    if (!editor.name) {
+      setLoading(false);
+      form.setFieldsValue({
+        default_duration: 30,
+        rehab_requires_therapist: true,
+        rehab_requires_equipment: false,
+        rehab_gap_minutes: 0,
+        rehab_catalog_disabled: false,
+      });
+      return;
+    }
+    setLoading(true);
+    api<Context>('get_treatment', { name: editor.name })
+      .then((value) => {
+        if (!active) return;
+        setContext(value);
+        form.setFieldsValue({
+          ...value.item,
+          rehab_requires_therapist: Boolean(
+            value.item.rehab_requires_therapist,
+          ),
+          rehab_requires_equipment: Boolean(
+            value.item.rehab_requires_equipment,
+          ),
+          rehab_catalog_disabled: Boolean(value.item.rehab_catalog_disabled),
+        });
+      })
+      .catch((reason) => {
+        if (active) setError(errorMessage(reason));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editor, form]);
+  const creating = Boolean(editor && !editor.name);
+  const currentRights = creating ? rights : context;
+  const canSave = Boolean(
+    creating ? rights?.can_create : context?.can_edit && !editor?.readOnly,
+  );
+  const writable = currentRights?.write_fields || [];
+  const visible = new Set(
+    creating ? writable : currentRights?.read_fields || [],
+  );
+  const allowed = (field: string) => canSave && writable.includes(field);
+  function close() {
+    if (working.current) return;
+    if (canSave && dirty.current.size)
+      modal.confirm({
+        title: '放弃尚未保存的治疗项目资料？',
+        okText: '放弃',
+        cancelText: '继续编辑',
+        onOk: () => setEditor(undefined),
+      });
+    else setEditor(undefined);
+  }
+  const field = (name: string, element: React.ReactNode) =>
+    visible.has(name) ? element : null;
+  const columns: ProColumns<Treatment>[] = [
+    { title: '编码或名称', dataIndex: 'keyword', hideInTable: true },
+    {
+      title: '编码',
+      dataIndex: 'rehab_treatment_code',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_treatment_code'),
+      width: 160,
+    },
+    {
+      title: '名称',
+      dataIndex: 'rehab_display_label',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_display_label'),
+      width: 180,
+    },
+    {
+      title: '分类',
+      dataIndex: 'category',
+      hideInTable: true,
+      search: rights?.read_fields.includes('rehab_category')
+        ? undefined
+        : false,
+    },
+    {
+      title: '分类',
+      dataIndex: 'rehab_category',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_category'),
+    },
+    {
+      title: '默认时长（分钟）',
+      dataIndex: 'default_duration',
+      search: false,
+      width: 150,
+      hideInTable: !rights?.read_fields.includes('default_duration'),
+    },
+    {
+      title: '执行科室',
+      dataIndex: 'department',
+      valueType: 'select',
+      hideInTable: true,
+      request: () => links('department'),
+      fieldProps: { showSearch: true },
+    },
+    {
+      title: '执行科室',
+      key: 'departments',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_departments'),
+      render: (_, row) =>
+        row.rehab_departments?.map((entry) => entry.department).join('、') ||
+        '—',
+    },
+    {
+      title: '设备类型',
+      key: 'equipment',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_equipment_types'),
+      render: (_, row) =>
+        row.rehab_equipment_types
+          ?.map((entry) => entry.equipment_type)
+          .join('、') || '—',
+    },
+    {
+      title: '关联医嘱数',
+      key: 'orders',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_order_items'),
+      render: (_, row) => row.rehab_order_items?.length ?? '—',
+    },
+    {
+      title: '状态',
+      dataIndex: 'disabled',
+      valueType: 'select',
+      hideInTable: !rights?.can_read_state,
+      search: rights?.can_read_state ? undefined : false,
+      valueEnum: { '0': '启用', '1': '停用' },
+      render: (_, row) => (
+        <Tag color={row.enabled ? 'success' : 'default'}>
+          {row.enabled ? '启用' : '停用'}
+        </Tag>
+      ),
+    },
+    {
+      title: '操作',
+      valueType: 'option',
+      fixed: 'right',
+      width: 130,
+      render: (_, row) => [
+        <Button
+          key="view"
+          type="link"
+          onClick={() => setEditor({ name: row.name, readOnly: true })}
+        >
+          查看
+        </Button>,
+        row.can_edit && (
+          <Button
+            key="edit"
+            type="link"
+            onClick={() => setEditor({ name: row.name })}
+          >
+            编辑
+          </Button>
+        ),
+      ],
+    },
+  ];
+  const relations = (name: RelationField) =>
+    visible.has(name) ? (
+      <Relations
+        key={`${editor?.name || 'new'}:${name}`}
+        field={name}
+        initial={context?.item[name] || []}
+        readFields={currentRights?.child_read_fields[name] || []}
+        editable={
+          allowed(name) &&
+          !context?.hidden_links &&
+          (name === 'rehab_departments'
+            ? ['company', 'department', 'is_default']
+            : [name === 'rehab_order_items' ? 'order_item' : 'equipment_type']
+          ).every((key) =>
+            currentRights?.child_write_fields[name]?.includes(key),
+          ) &&
+          (name !== 'rehab_order_items' ||
+            Boolean(currentRights?.can_select_orders))
+        }
+        ref={(value) => {
+          relationRefs.current[name] = value;
+        }}
+        onDirty={() => dirty.current.add(name)}
+      />
+    ) : null;
+  if (failed)
+    return (
+      <Result
+        status="403"
+        title={error || '无法读取治疗项目管理'}
+        extra={
+          <Button onClick={() => setAttempt((value) => value + 1)}>
+            重新加载
+          </Button>
+        }
+      />
+    );
+  return (
+    <>
+      <ProTable<Treatment>
+        actionRef={action}
+        rowKey="name"
+        columns={columns}
+        scroll={{ x: 1250 }}
+        request={async ({
+          current,
+          pageSize,
+          keyword,
+          category,
+          department,
+          disabled,
+        }) =>
+          api<{ data: Treatment[]; total: number; success: boolean }>(
+            'get_treatments',
+            {
+              current,
+              page_size: pageSize,
+              keyword,
+              category,
+              department,
+              disabled,
+            },
+          )
+        }
+        onRequestError={(reason) => {
+          setError(errorMessage(reason));
+          setFailed(true);
+        }}
+        toolBarRender={() =>
+          rights?.can_create
+            ? [
+                <Button
+                  key="new"
+                  type="primary"
+                  icon={<PlusOutlined />}
+                  onClick={() => setEditor({})}
+                >
+                  新增治疗项目
+                </Button>,
+              ]
+            : []
+        }
+      />
+      <DrawerForm
+        title={creating ? '新增治疗项目' : '治疗项目详情'}
+        name="therapy-catalog"
+        form={form}
+        open={Boolean(editor)}
+        width="min(1000px, 100vw)"
+        loading={loading}
+        drawerProps={{
+          destroyOnHidden: true,
+          closable: !saving,
+          keyboard: !saving,
+          mask: { closable: !saving },
+        }}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+        onValuesChange={(changes) => {
+          for (const key of Object.keys(changes)) dirty.current.add(key);
+          setError(undefined);
+        }}
+        submitter={
+          canSave
+            ? {
+                searchConfig: { submitText: '保存治疗项目', resetText: '取消' },
+                render: (_, buttons) => [
+                  <Button key="close" disabled={saving} onClick={close}>
+                    取消
+                  </Button>,
+                  buttons[1],
+                ],
+              }
+            : { render: () => <Button onClick={close}>关闭</Button> }
+        }
+        onFinish={async (values: Record<string, unknown>) => {
+          if (!canSave || working.current) return false;
+          working.current = true;
+          setSaving(true);
+          setError(undefined);
+          try {
+            const selected = Object.fromEntries(
+              writable
+                .filter(
+                  (key) =>
+                    !relationFields.includes(key as RelationField) &&
+                    Object.hasOwn(values, key) &&
+                    (creating || dirty.current.has(key)),
+                )
+                .map((key) => [
+                  key,
+                  typeof values[key] === 'boolean'
+                    ? Number(values[key])
+                    : (values[key] ?? ''),
+                ]),
+            );
+            for (const name of relationFields)
+              if (allowed(name) && dirty.current.has(name)) {
+                const rows = await relationRefs.current[name]?.values();
+                selected[name] = (rows || []).map(({ _key, ...row }) => row);
+              }
+            await mutate('save_treatment', {
+              name: context?.item.name,
+              modified: context?.item.modified,
+              values: selected,
+            });
+            dirty.current.clear();
+            setEditor(undefined);
+            action.current?.reload();
+            message.success('治疗项目已保存');
+            return true;
+          } catch (reason) {
+            setError(errorMessage(reason));
+            return false;
+          } finally {
+            working.current = false;
+            setSaving(false);
+          }
+        }}
+      >
+        {error && <Alert type="error" title={error} showIcon />}
+        {context?.native_disabled && (
+          <Alert
+            type="warning"
+            title="原生治疗项目已停用，恢复需通过原有管理流程核对。"
+            showIcon
+          />
+        )}
+        {context?.hidden_links && (
+          <Alert
+            type="info"
+            title="部分关联资料超出当前账号的读取范围，关联清单仅供查看。"
+            showIcon
+          />
+        )}
+        {(creating || context) && (
+          <Tabs
+            activeKey={tab}
+            onChange={setTab}
+            items={[
+              {
+                key: 'basic',
+                label: '基本信息',
+                forceRender: true,
+                children: (
+                  <>
+                    {field(
+                      'rehab_treatment_code',
+                      <ProFormText
+                        name="rehab_treatment_code"
+                        label="治疗项目编码"
+                        disabled={!creating || !allowed('rehab_treatment_code')}
+                        rules={[
+                          { required: true },
+                          {
+                            pattern: /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/,
+                            message:
+                              '请输入 2 至 40 位字母、数字、下划线或连字符',
+                          },
+                        ]}
+                      />,
+                    )}
+                    {field(
+                      'rehab_display_label',
+                      <ProFormText
+                        name="rehab_display_label"
+                        label="治疗项目名称"
+                        disabled={!allowed('rehab_display_label')}
+                        rules={[{ required: true, whitespace: true }]}
+                        fieldProps={{ maxLength: 100 }}
+                      />,
+                    )}
+                    {field(
+                      'rehab_category',
+                      <ProFormText
+                        name="rehab_category"
+                        label="治疗分类"
+                        disabled={!allowed('rehab_category')}
+                        fieldProps={{ maxLength: 60 }}
+                      />,
+                    )}
+                    {field(
+                      'default_duration',
+                      <ProFormDigit
+                        name="default_duration"
+                        label="默认时长（分钟）"
+                        disabled={!allowed('default_duration')}
+                        min={1}
+                        max={1440}
+                        fieldProps={{ precision: 0 }}
+                        rules={[{ required: true }]}
+                      />,
+                    )}
+                    {field(
+                      'description',
+                      <ProFormTextArea
+                        name="description"
+                        label="项目说明"
+                        disabled={!allowed('description')}
+                        fieldProps={{ maxLength: 2000 }}
+                      />,
+                    )}
+                    {field(
+                      'rehab_catalog_disabled',
+                      <ProFormSwitch
+                        name="rehab_catalog_disabled"
+                        label="停用"
+                        disabled={!allowed('rehab_catalog_disabled')}
+                        tooltip="停用后不能用于新医嘱和新排程，已有记录保留。"
+                      />,
+                    )}
+                  </>
+                ),
+              },
+              {
+                key: 'orders',
+                label: '关联医嘱项目',
+                forceRender: true,
+                children: (
+                  <Space orientation="vertical" style={{ width: '100%' }}>
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="关联表示本治疗项目可承接哪些医嘱。执行和计费以患者实际选择的医嘱为准。"
+                    />
+                    {relations('rehab_order_items')}
+                  </Space>
+                ),
+              },
+              {
+                key: 'resources',
+                label: '执行与资源规则',
+                forceRender: true,
+                children: (
+                  <>
+                    {field(
+                      'rehab_requires_therapist',
+                      <ProFormSwitch
+                        name="rehab_requires_therapist"
+                        label="需要治疗师"
+                        disabled={!allowed('rehab_requires_therapist')}
+                      />,
+                    )}
+                    {field(
+                      'rehab_requires_equipment',
+                      <ProFormSwitch
+                        name="rehab_requires_equipment"
+                        label="需要设备"
+                        disabled={!allowed('rehab_requires_equipment')}
+                      />,
+                    )}
+                    {field(
+                      'rehab_gap_minutes',
+                      <ProFormDigit
+                        name="rehab_gap_minutes"
+                        label="同一患者项目前后间隔（分钟）"
+                        disabled={!allowed('rehab_gap_minutes')}
+                        min={0}
+                        max={10080}
+                        fieldProps={{ precision: 0 }}
+                      />,
+                    )}
+                    {relations('rehab_departments')}
+                    {relations('rehab_equipment_types')}
+                  </>
+                ),
+              },
+            ]}
+          />
+        )}
+        {!creating && context?.can_delete && !editor?.readOnly && (
+          <Popconfirm
+            title="删除此治疗项目？"
+            description="已有收费绑定或业务引用的项目需要使用停用。"
+            onConfirm={async () => {
+              if (working.current) return;
+              working.current = true;
+              setSaving(true);
+              try {
+                await mutate('delete_treatment', {
+                  name: context.item.name,
+                  modified: context.item.modified,
+                });
+                dirty.current.clear();
+                setEditor(undefined);
+                action.current?.reload();
+                message.success('治疗项目已删除');
+              } catch (reason) {
+                setError(errorMessage(reason));
+              } finally {
+                working.current = false;
+                setSaving(false);
+              }
+            }}
+          >
+            <Button danger disabled={saving}>
+              删除治疗项目
+            </Button>
+          </Popconfirm>
+        )}
+      </DrawerForm>
+    </>
+  );
+}
