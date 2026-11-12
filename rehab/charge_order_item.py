@@ -183,6 +183,7 @@ def get_order_item(name):
             "use_direct_charges": bool(doc.use_direct_charges),
             **C.permissions(),
             "can_edit": editable,
+            "can_read_treatments": A.can("Therapy Type", "read"),
             "read_fields": readable,
             "write_fields": A.fields("Rehab Order Item", FIELDS, "write") if editable else [],
         }

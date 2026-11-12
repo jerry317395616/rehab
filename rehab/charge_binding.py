@@ -54,6 +54,8 @@ def validate_order(doc, method=None):
     if old and old.status != "Draft" and doc.get("rehab_order_item") != old.get("rehab_order_item"):
         A.fail("已提交医嘱的医嘱项目来源不可更换。")
     if (not old or old.status == "Draft") and doc.status != "Cancelled":
+        from rehab.therapy_properties import assert_care_setting
+        assert_care_setting(doc.therapy_type, doc.care_setting, lock=True)
         from rehab.charge_order_item import assert_legacy_therapy, validate_legacy_selection
 
         project = validate_legacy_selection(

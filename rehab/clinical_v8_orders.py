@@ -92,6 +92,8 @@ def validate_item(item,patient,encounter,company,complete):
     value=dict(item)
     if complete:
         from rehab.charge_order_item import validate_legacy_selection
+        from rehab.therapy_properties import assert_care_setting
+        assert_care_setting(value.get('therapy_type'), value.get('care_setting'))
         validate_legacy_selection(value.get('order_item'),value.get('therapy_type'),company)
         for key,label in [('therapy_type','医嘱项目'),('team','责任团队'),('clinical_reviewer','临床主管医师'),('notes','临床目的与注意事项')]:S.rule(S.text,value.get(key,''),label,True,4000)
         if value.get('order_term') not in ('Long Term','Temporary'):frappe.throw('请选择长期或临时医嘱。')

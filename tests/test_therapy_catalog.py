@@ -54,6 +54,8 @@ class TherapyCatalogTest(unittest.TestCase):
         access.text = lambda value, *args, **kwargs: value or ""
         access.integer = integer
         access.switch = lambda value: int(value)
+        access.can = Mock(return_value=True)
+        access.validate_link = Mock()
         availability = types.ModuleType("rehab.project_availability")
         availability.require_active = Mock()
         self.modules = patch.dict(
@@ -80,6 +82,13 @@ class TherapyCatalogTest(unittest.TestCase):
             therapy_type="Original stable identity",
             default_duration=30,
             rehab_category="",
+            rehab_short_name="",
+            rehab_search_code="T",
+            rehab_project_kind="Treatment",
+            rehab_allow_outpatient=1,
+            rehab_allow_inpatient=1,
+            rehab_allow_bedside=1,
+            rehab_properties_ready=1,
             rehab_gap_minutes=0,
             rehab_requires_therapist=1,
             rehab_requires_equipment=0,
@@ -174,6 +183,63 @@ class TherapyCatalogTest(unittest.TestCase):
         self.assertEqual(effects, [])
         Extended(rehab_independent_catalog=0).after_insert()
         self.assertEqual(effects, ["Item and Item Price"])
+
+    def test_chinese_search_code_is_generated_and_tracks_automatic_name_changes(self):
+        self.doc.rehab_display_label = "言语训练"
+        self.module.P.validate(self.doc, self.old)
+        self.assertEqual(self.doc.rehab_search_code, "YYXL")
+
+    def test_manual_search_code_is_preserved_when_name_changes(self):
+        self.old.rehab_search_code = self.doc.rehab_search_code = "CUSTOM"
+        self.doc.rehab_display_label = "言语训练"
+        self.module.P.validate(self.doc, self.old)
+        self.assertEqual(self.doc.rehab_search_code, "CUSTOM")
+
+    def test_mixed_latin_and_chinese_keeps_the_first_chinese_initial(self):
+        self.assertEqual(self.module.P.search_code("PT言语训练"), "PYYXL")
+
+    def test_assessment_requires_real_template_when_selected(self):
+        self.doc.rehab_project_kind = "Assessment"
+        with self.assertRaisesRegex(Invalid, "须选择评估模板"):
+            self.module.P.validate(self.doc, self.old)
+
+    def test_template_selection_cannot_bypass_source_permissions(self):
+        self.doc.rehab_project_kind = "Assessment"
+        self.doc.rehab_assessment_template = "OTHER-TEMPLATE"
+        self.access.can.return_value = False
+        with self.assertRaisesRegex(Invalid, "读取、选择权限"):
+            self.module.P.validate(self.doc, self.old)
+
+    def test_disabled_category_cannot_be_newly_selected(self):
+        self.doc.rehab_category_ref = "CATEGORY"
+        self.frappe.db.get_value.return_value = Doc(category_name="言语治疗", disabled=1)
+        with self.assertRaisesRegex(Invalid, "启用的治疗分类"):
+            self.module.P.validate(self.doc, self.old)
+
+    def test_no_applicable_scene_is_rejected(self):
+        for field in self.module.P.CARE.values():
+            self.doc[field] = 0
+        with self.assertRaisesRegex(Invalid, "至少选择一种"):
+            self.module.P.validate(self.doc, self.old)
+
+    def test_scene_restriction_is_enforced_for_execution(self):
+        self.doc.rehab_allow_outpatient = 0
+        self.frappe.get_doc.return_value = self.doc
+        with self.assertRaisesRegex(Invalid, "不适用于"):
+            self.module.P.assert_care_setting(self.doc.name, "Outpatient", True)
+
+    def test_treatment_cannot_retain_an_assessment_only_template(self):
+        self.doc.rehab_assessment_template = "TEMPLATE"
+        with self.assertRaisesRegex(Invalid, "只有评估项目"):
+            self.module.P.validate(self.doc, self.old)
+
+    def test_clearing_category_link_clears_the_compatibility_label(self):
+        self.old.rehab_category_ref = "CATEGORY"
+        self.old.rehab_category = self.doc.rehab_category = "Old category"
+        self.doc.rehab_category_ref = ""
+        self.module.P.validate(self.doc, self.old)
+        self.assertEqual(self.doc.rehab_category, "")
+        self.assertIsNone(self.doc.rehab_category_ref)
 
 
 if __name__ == "__main__":

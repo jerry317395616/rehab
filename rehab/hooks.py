@@ -451,3 +451,5 @@ doc_events['Therapy Type']['on_update'] = 'rehab.therapy_catalog.sync_projection
 doc_events['Therapy Type']['on_trash'] = [doc_events['Therapy Type']['on_trash'], 'rehab.therapy_catalog.archive_projection']
 after_migrate = [*after_migrate, 'rehab.therapy_catalog_install.install']
 after_install = [*after_install, 'rehab.therapy_catalog_install.install']
+after_migrate = [*after_migrate, 'rehab.therapy_properties_install.install']
+after_install = [*after_install, 'rehab.therapy_properties_install.install']
