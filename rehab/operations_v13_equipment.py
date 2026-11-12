@@ -164,8 +164,8 @@ def activate(args):
 
 
 def open_tasks(resource, start=None, end=None, lock=False):
-    filters = "equipment=%s and status in ('Scheduled','Accepted')"
-    values = [resource.name]
+    filters = "(equipment=%s or exists(select 1 from `tabRehab Task Equipment` te where te.parent=`tabRehab Treatment Task`.name and te.parenttype='Rehab Treatment Task' and te.equipment=%s)) and status in ('Scheduled','Accepted')"
+    values = [resource.name, resource.name]
     if start:
         filters += ' and ends_at>%s'
         values.append(start)
@@ -181,7 +181,7 @@ def open_tasks(resource, start=None, end=None, lock=False):
 def active_execution(resource):
     active = frappe.db.sql("""select e.name from `tabRehab Treatment Execution` e
         join `tabRehab Treatment Task` t on t.name=e.treatment_task
-        where t.equipment=%s and e.status not in ('Ended','Cancelled') limit 1 lock in share mode""", resource.name)
+        where (t.equipment=%s or exists(select 1 from `tabRehab Task Equipment` te where te.parent=t.name and te.parenttype='Rehab Treatment Task' and te.equipment=%s)) and e.status not in ('Ended','Interrupted','Cancelled') limit 1 lock in share mode""", (resource.name,resource.name))
     if active:
         return True
     return bool(frappe.db.sql(f"""select name from `tab{S.RECORD}` where kind='Collection' and status='Collecting'

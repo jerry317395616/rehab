@@ -12,6 +12,7 @@ from frappe.utils import cint
 
 from rehab import charge_access as A, project_availability
 from rehab import therapy_properties as P
+from rehab import therapy_resource_rules as R
 
 TYPE = "Therapy Type"
 ORDER_TABLE = "Rehab Therapy Order Item"
@@ -28,6 +29,7 @@ SCALARS = (
     "rehab_gap_minutes",
     "rehab_catalog_disabled",
     *P.FIELDS,
+    *R.FIELDS,
 )
 TABLES = {
     "rehab_order_items": (ORDER_TABLE, "order_item", "Rehab Order Item"),
@@ -43,6 +45,7 @@ RULES = (
     "rehab_departments",
     "rehab_equipment_types",
     *P.RULES,
+    *R.FIELDS,
 )
 _writing = ContextVar("rehab_therapy_catalog_write", default=False)
 
@@ -64,7 +67,7 @@ def members(doc, field):
     columns = (
         ("company", "department", "is_default")
         if field == "rehab_departments"
-        else (TABLES[field][1],)
+        else ("equipment_type", "quantity") if field == "rehab_equipment_types" else (TABLES[field][1],)
     )
     return [tuple(row.get(key) or "" for key in columns) for row in doc.get(field) or []]
 
@@ -101,6 +104,7 @@ def validate(doc, method=None):
         or (old and changed(doc, old, "rehab_independent_catalog"))
         or (old and changed(doc, old, "rehab_catalog_ready"))
         or (old and changed(doc, old, "rehab_properties_ready"))
+        or (old and changed(doc, old, "rehab_resources_ready"))
     ):
         A.fail("治疗目录来源标记不能直接改写。", frappe.PermissionError)
     if doc.get("rehab_independent_catalog"):
@@ -121,6 +125,10 @@ def validate(doc, method=None):
     doc.rehab_display_label = A.text(doc.get("rehab_display_label") or doc.therapy_type, 100)
     doc.rehab_category = A.text(doc.get("rehab_category"), 60, empty=True)
     P.validate(doc, old)
+    try:
+        R.requirements(doc)
+    except ValueError as error:
+        A.fail(str(error))
     if not old or changed(doc, old, "default_duration"):
         doc.default_duration = A.integer(doc.default_duration, 1, 1440)
     doc.rehab_gap_minutes = A.integer(doc.get("rehab_gap_minutes") or 0, 0, 10080)
@@ -173,6 +181,7 @@ def validate(doc, method=None):
         ):
             A.fail("移除的关联仍被有效医嘱引用，请保留关联或先处理相关医嘱。")
     doc.rehab_catalog_ready = 1
+    doc.rehab_resources_ready = 1
 
 
 class TherapyCatalogMixin:
@@ -189,6 +198,8 @@ def project_settings(doc, prior=None):
         display_label=doc.rehab_display_label or doc.therapy_type,
         category=doc.rehab_category or "",
         requires_therapist=bool(doc.rehab_requires_therapist),
+        therapist_count=R.requirements(doc)["therapist_count"],
+        reservation_required=bool(doc.rehab_booking_required),
         gap_minutes=cint(doc.rehab_gap_minutes),
         assessment=doc.rehab_project_kind == "Assessment",
         departments=[
@@ -260,11 +271,13 @@ def apply_legacy_settings(doc, settings):
     if "assessment" in settings:
         doc.rehab_project_kind = "Assessment" if settings["assessment"] else "Treatment"
     doc.rehab_requires_therapist = int(bool(settings.get("requires_therapist")))
+    if "therapist_count" in settings:
+        doc.rehab_therapist_count = settings["therapist_count"]
+    if "reservation_required" in settings:
+        doc.rehab_booking_required = int(bool(settings["reservation_required"]))
     doc.rehab_gap_minutes = settings.get("gap_minutes") or 0
-    doc.set(
-        "rehab_equipment_types",
-        [dict(equipment_type=name) for name in settings.get("equipment_categories") or []],
-    )
+    previous_quantities = {row.equipment_type: row.get("quantity") or 1 for row in doc.get("rehab_equipment_types") or []}
+    doc.set("rehab_equipment_types", [dict(equipment_type=name, quantity=previous_quantities.get(name, 1)) for name in settings.get("equipment_categories") or []])
     doc.set(
         "rehab_departments",
         [
@@ -345,7 +358,7 @@ def assert_execution(order, device, start, end, exclude=None, lock=False):
 
 def child_rows(doc, field):
     child, link, source = TABLES[field]
-    columns = ("company", "department", "is_default") if field == "rehab_departments" else (link,)
+    columns = ("company", "department", "is_default") if field == "rehab_departments" else ("equipment_type", "quantity") if field == "rehab_equipment_types" else (link,)
     readable = A.fields(child, columns, parent=TYPE)
     result, hidden = [], False
     for row in doc.get(field) or []:
@@ -367,6 +380,7 @@ def child_rows(doc, field):
 
 
 def permissions(doc=None):
+    from rehab.therapy_resources import native_right
     read = A.fields(TYPE, FIELDS)
     write = A.fields(TYPE, FIELDS, "write")
     write = [field for field in write if field != "rehab_category"]
@@ -384,6 +398,7 @@ def permissions(doc=None):
         write = [field for field in write if field != "description"]
     return dict(
         **P.rights(),
+        can_read_tasks=native_right("read"),
         read_fields=read,
         write_fields=write,
         can_read_state=set(("disabled", "rehab_catalog_disabled")).issubset(
@@ -396,7 +411,7 @@ def permissions(doc=None):
                 child,
                 ("company", "department", "is_default")
                 if field == "rehab_departments"
-                else (link,),
+                else ("equipment_type", "quantity") if field == "rehab_equipment_types" else (link,),
                 parent=TYPE,
             )
             for field, (child, link, _) in TABLES.items()
@@ -406,7 +421,7 @@ def permissions(doc=None):
                 child,
                 ("company", "department", "is_default")
                 if field == "rehab_departments"
-                else (link,),
+                else ("equipment_type", "quantity") if field == "rehab_equipment_types" else (link,),
                 "write",
                 parent=TYPE,
             )
@@ -611,7 +626,7 @@ def search_options(field, keyword=""):
 
 def set_rows(doc, field, rows):
     child, link, _ = TABLES[field]
-    columns = ("company", "department", "is_default") if field == "rehab_departments" else (link,)
+    columns = ("company", "department", "is_default") if field == "rehab_departments" else ("equipment_type", "quantity") if field == "rehab_equipment_types" else (link,)
     allowed = A.fields(child, columns, "write", parent=TYPE)
     if not isinstance(rows, list) or len(rows) > 100:
         A.fail("关联资料格式无效。")
@@ -668,6 +683,7 @@ def save_treatment(data):
         "rehab_catalog_disabled",
         "rehab_requires_therapist",
         "rehab_requires_equipment",
+        "rehab_booking_required",
         *P.CARE.values(),
     ):
         if field in values:

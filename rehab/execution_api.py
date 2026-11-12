@@ -111,6 +111,9 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     # Actual overruns remain running after the planned slot ends. Serialize
     # against them under the same patient/user locks as scheduling.
     from rehab.execution_history import assert_live_people
+    from rehab.therapy_resources import assert_participation, assert_task
+    assert_participation(task, starting=True)
+    assert_task(task, now, task.ends_at, True)
     assert_live_people(task)
     from rehab.insurance_reservation import assert_task as assert_financial_reservation
     assert_financial_reservation(task)
@@ -129,8 +132,10 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     from rehab.admin_qualification import assert_current as assert_credential
     assert_credential(task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at,True)
     from rehab.roster_absence import assert_available as assert_staff_available
-    assert_staff_available(task.company, task.assigned_to, now, task.ends_at, True)
-    if not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",
+    from rehab.therapy_resources import frozen
+    staff_busy = frozen(task)["requires_therapist"]
+    if staff_busy:assert_staff_available(task.company, task.assigned_to, now, task.ends_at, True)
+    if staff_busy and not frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1 for update nowait",
         (task.assigned_to,task.company,task.department,task.therapy_type,now,task.ends_at)):
         frappe.throw('当前至排定结束缺少覆盖本机构、科室及项目的已核验资质班次。')
     from rehab.team_mentoring import execution_snapshot

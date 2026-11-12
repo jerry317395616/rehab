@@ -125,6 +125,8 @@ def _access_condition(user, table):
                        f"where rt.rehab_order={table}.name and (rt.assigned_to={escaped} or "
                        f"(rt.patient={table}.patient and rt.company={table}.company and "
                        f"rt.department={table}.clinical_department and {condition('rt',user)})))")
+        from rehab.therapy_resources import order_condition
+        task_access += " or " + order_condition(table, user)
         from rehab.transfer_rules import reading
         scope=reading(user)
         if scope:task_access+=f" or {table}.name in ("+','.join(frappe.db.escape(n) for n in scope['orders'])+')'
@@ -168,6 +170,9 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
     ):
         return True
     if "Rehab Therapist" in roles and action in ("read", "select", "print", "report"):
+        if action in ("read", "select"):
+            from rehab.therapy_resources import can_read_order
+            if can_read_order(doc, user):return True
         if action in ("read", "select"):
             from rehab.team_dispatch import can_read_source
             if can_read_source(doc):return True

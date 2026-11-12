@@ -28,12 +28,14 @@ def _deny(message="您没有该治疗排程的操作权限。"):
 
 
 def _access():
-    if frappe.session.user == "Guest" or not (is_manager() or ROLES.intersection(frappe.get_roles())):
+    from rehab.therapy_resources import native_right
+    if frappe.session.user == "Guest" or not (is_manager() or ROLES.intersection(frappe.get_roles()) or native_right("read")):
         _deny()
 
 
 def _planner():
-    return is_manager() or "Rehab Physician" in frappe.get_roles()
+    from rehab.therapy_resources import native_right
+    return is_manager() or "Rehab Physician" in frappe.get_roles() or native_right("create")
 
 
 def _rule(fn, *args, **kwargs):
@@ -45,15 +47,18 @@ def _rule(fn, *args, **kwargs):
 
 def task_query(user=None):
     user = user or frappe.session.user
-    if user == "Guest" or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
+    from rehab.therapy_resources import native_right
+    if user == "Guest" or not (is_manager(user) or ROLES.intersection(frappe.get_roles(user)) or native_right("read", user)):
         return "1=0"
     try:
         result = [f"`tab{TASK}`.patient in ({_query_for('Patient', user)})",
                   f"`tab{TASK}`.company in ({_query_for('Company', user)})"]
     except frappe.PermissionError:
         return "1=0"
-    if not is_manager(user) and "Rehab Auditor" not in frappe.get_roles(user):
+    if not is_manager(user) and not native_right("create",user) and "Rehab Auditor" not in frappe.get_roles(user):
         actor = frappe.db.escape(user)
+        from rehab.therapy_resources import installed, STAFF
+        collaboration=(f" or exists(select 1 from `tab{STAFF}` sc where sc.parent=`tab{TASK}`.name and sc.parenttype='Rehab Treatment Task' and sc.therapist={actor})" if installed() else "")
         delegated = (f" or exists (select 1 from `tabRehab Nursing Task` nt where nt.treatment_task=`tab{TASK}`.name and nt.assigned_to={actor})"
                      if "Rehab Nurse" in frappe.get_roles(user) else "")
         from rehab.ward_nursing_scope import condition as ward_condition
@@ -64,7 +69,7 @@ def task_query(user=None):
         pending=' or `tab'+TASK+'`.name in ('+','.join(frappe.db.escape(n) for n in scope['tasks'])+')' if scope and scope['tasks'] else ''
         from rehab.team_lead_scope import condition
         team_lead=f" or {condition(f'`tab{TASK}`',user)}" if 'Rehab Therapist' in frappe.get_roles(user) else ''
-        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated}{pending}{team_lead})")
+        result.append(f"(`tab{TASK}`.assigned_to={actor} or `tab{TASK}`.scheduled_by={actor}{delegated}{pending}{team_lead}{collaboration})")
     return " and ".join(result)
 
 
@@ -73,14 +78,17 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     action = ptype or permission_type or "read"
     if action not in ("read", "select", "report", "print") or user == "Guest":
         return False
-    if not (is_manager(user) or ROLES.intersection(frappe.get_roles(user))):
+    from rehab.therapy_resources import native_right
+    if not (is_manager(user) or ROLES.intersection(frappe.get_roles(user)) or native_right("read",user)):
         return False
     if not _visible_link("Patient", doc.patient, user) or not _visible_link("Company", doc.company, user):
         return False
     from rehab.transfer_rules import reading
     scope=reading(user)
     pending=bool(scope and (doc.patient,doc.company)==(scope['patient'],scope['company']) and doc.rehab_order in scope['orders'] and doc.name in scope['tasks'])
-    if pending or is_manager(user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by):
+    if pending or is_manager(user) or native_right("create",user) or "Rehab Auditor" in frappe.get_roles(user) or user in (doc.assigned_to, doc.scheduled_by):
+        return True
+    if frappe.db.exists("Rehab Task Collaborator", {"parent":doc.name,"parenttype":TASK,"therapist":user}):
         return True
     if "Rehab Nurse" in frappe.get_roles(user) and frappe.db.exists("Rehab Nursing Task",{"treatment_task":doc.name,"assigned_to":user}):
         return True
@@ -128,6 +136,10 @@ def _public(doc):
     result = {key: value[key] for key in DETAIL if key in value}
     for key in ("room", "equipment"):
         result[key + "_label"] = frappe.db.get_value("Rehab Resource", doc.get(key), "resource_name") if doc.get(key) else None
+    from rehab.therapy_resources import PLAN_FIELDS
+    result.update({key: doc.get(key) for key in PLAN_FIELDS})
+    result['rehab_collaborators']=[dict(therapist=r.therapist,joined_at=r.joined_at,left_at=r.left_at) for r in doc.get('rehab_collaborators') or []]
+    result['rehab_equipments']=[dict(equipment=r.equipment) for r in doc.get('rehab_equipments') or []]
     result['current_admission']=_admission_context(doc.rehab_order)
     from rehab.inpatient_context import readable_document
     order=readable_document('Rehab Order',doc.rehab_order)
@@ -144,7 +156,10 @@ def _admission_context(order_name):
 
 
 def _snapshot(doc):
-    return {key: str(doc.get(key) or "") for key in ("assigned_to", "starts_at", "ends_at", "room", "equipment", "status", "therapy_session",'area','area_label','therapy_team','team_label','team_member_alias')}
+    from rehab.therapy_resources import PLAN_FIELDS
+    result = {key: str(doc.get(key) or "") for key in (*PLAN_FIELDS,"assigned_to", "starts_at", "ends_at", "room", "equipment", "status", "therapy_session",'area','area_label','therapy_team','team_label','team_member_alias')}
+    result['participation']=json.dumps([dict(therapist=r.therapist,joined_at=str(r.joined_at or ''),left_at=str(r.left_at or '')) for r in doc.get('rehab_collaborators') or []],sort_keys=True)
+    return result
 
 
 def _save(doc, action, before=None, reason=""):
@@ -197,7 +212,7 @@ def _resource(name, kind, order, lock=False):
     return doc
 
 
-def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None,conflict_details=False):
+def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=None, lock=True, therapy_team=None,dose_exclude=None,native_appointment=None,preview_released_hold=None,conflict_details=False,collaborators=None,equipment_list=None,booking_mode=None):
     from rehab.schedule_conflict_details import guard, occupied
     from rehab.discharge_status import assert_schedulable
     assert_schedulable(order,lock=lock)
@@ -224,6 +239,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     if getdate(start) < getdate(order.start_date) or (order.end_date and getdate(end) > getdate(order.end_date)):
         frappe.throw("治疗时段必须在医嘱有效日期范围内。")
     _therapist(assignee, order)
+    from rehab.therapy_resources import uses_staff
+    staff_busy = uses_staff(order, exclude)
     resources={}
     for name,kind in sorted(((room,'Room'),(equipment,'Equipment')),key=lambda pair:pair[0] or ''):
         with guard(conflict_details,order,kind,name):
@@ -258,33 +275,35 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     assert_admin_schedule(order,start,end,exclude,lock)
     from rehab.roster_absence import assert_available as assert_staff_available
     with guard(conflict_details,order,'Staff',assignee):
-        assert_staff_available(order.company, assignee, start, end, lock)
+        if staff_busy:assert_staff_available(order.company, assignee, start, end, lock)
     shifts = frappe.db.sql("select name from `tabRehab Staff Shift` where therapist=%s and company=%s "
         "and department=%s and therapy_type=%s and enabled=1 and coalesce(credential_reference,'')!='' and coalesce(verified_by,'')!='' and starts_at<=%s and ends_at>=%s limit 1"
         + (" for update" if lock else ""), (assignee, order.company, order.clinical_department, order.therapy_type, start, end))
     with guard(conflict_details,order,'Staff',assignee):
-        if not shifts:
+        if staff_busy and not shifts:
             frappe.throw("执行人在该时段没有覆盖此机构、科室和治疗项目的已核验班次。")
     # Resource conflicts deliberately ignore record visibility. Return no patient/task identifiers.
     from rehab.execution_history import occupancy
     occupied(order,assignee,room,equipment,
-             occupancy([order.patient],[assignee],[room,equipment],start,end,lock,exclude,order.company),
+             occupancy([order.patient],[assignee] if staff_busy else [],[room,equipment],start,end,lock,exclude,order.company),
              "所选时段的患者、治疗师、场地或设备已有占用，请调整排程。",conflict_details)
     # Native treatment records occupy both the patient and practitioner account.
     from rehab.native_calendar import therapy_sessions
     occupied(order,assignee,room,equipment,
-             therapy_sessions([order.patient],[assignee],start,end,lock=lock,limit=100 if conflict_details else 1),
+             therapy_sessions([order.patient],[assignee] if staff_busy else [],start,end,lock=lock,limit=100 if conflict_details else 1),
              "患者或治疗师在所选时段已有原生治疗记录，请核对后调整。",conflict_details)
     if conflict_details:
         from rehab.native_calendar import appointments
         occupied(order,assignee,room,equipment,
-                 appointments([order.patient],[assignee],start,end,lock,100,native_appointment),
+                 appointments([order.patient],[assignee] if staff_busy else [],start,end,lock,100,native_appointment),
                  '患者或治疗师在该时段已有原生预约；未确定时段的排队预约按整日占用，请先协调。',True)
     else:
         from rehab.native_calendar import assert_no_appointments
-        assert_no_appointments(order.patient,assignee,start,end,lock,exclude_appointment=native_appointment)
+        assert_no_appointments(order.patient,assignee if staff_busy else None,start,end,lock,exclude_appointment=native_appointment)
     from rehab.prescription_policy import assert_slot
     assert_slot(order,start,end,equipment,exclude if dose_exclude is None else dose_exclude,lock)
+    from rehab.therapy_resources import assert_slot
+    assert_slot(order, assignee, start, end, room, equipment, exclude, lock, therapy_team, collaborators, equipment_list, booking_mode, native_appointment)
     return start, end
 
 
@@ -409,16 +428,22 @@ def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipm
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None,native_appointment=None):
+def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None,native_appointment=None,collaborators=None,equipment_list=None,booking_mode="Advance"):
+    booking_mode = booking_mode or "Advance"
     _access()
     if not _planner():
         _deny()
     payload = _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged,native_appointment)
+    from rehab.therapy_resources import checked, set_plan
+    from rehab.therapy_resource_rules import identifiers
+    if collaborators is not None:payload['collaborators']=checked(identifiers,collaborators,'协作治疗师')
+    if equipment_list is not None:payload['equipment_list']=checked(identifiers,equipment_list,'治疗设备')
+    if booking_mode != 'Advance':payload['rehab_booking_mode']=booking_mode
     if therapy_team:payload['therapy_team']=therapy_team
     if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", request_id):
         frappe.throw("请提供有效的排程请求编号。")
     order = _order(rehab_order, lock=True, planning=True)
-    _lock_people(order.patient, [assigned_to])
+    _lock_people(order.patient, [assigned_to, *payload.get("collaborators", [])])
     request_key = digest({"actor": frappe.session.user, "request_id": request_id})
     existing_rows = frappe.db.sql(f"select name, request_payload_digest from `tab{TASK}` where request_key=%s for update", (request_key,), as_dict=True)
     existing = existing_rows[0] if existing_rows else None
@@ -429,7 +454,7 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
     count = len(frappe.db.sql(f"select name from `tab{TASK}` where rehab_order=%s and status in ('Scheduled','Accepted','Completed') for update", (order.name,)))
     if count >= order.sessions_planned:
         frappe.throw("有效排程和已完成任务数量已达到医嘱计划次数。")
-    _slot(order, assigned_to, payload["starts_at"], payload["ends_at"], room, equipment, therapy_team=therapy_team,native_appointment=native_appointment)
+    _slot(order, assigned_to, payload["starts_at"], payload["ends_at"], room, equipment, therapy_team=therapy_team,native_appointment=native_appointment,collaborators=payload.get("collaborators"),equipment_list=payload.get("equipment_list"),booking_mode=booking_mode)
     from rehab.planning_masters import booking_labels
     labels=booking_labels(order,assigned_to,room,therapy_team,payload['starts_at'],payload['ends_at'])
     doc = frappe.get_doc({"doctype": TASK, **payload, "patient": order.patient,
@@ -440,6 +465,7 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
         "therapy_type": order.therapy_type, "scheduled_by": frappe.session.user, "status": "Scheduled",
         "clinical_notes_snapshot": order.clinical_notes, "risk_acknowledged_by": frappe.session.user,
         "risk_acknowledged_at": now_datetime(), "request_key": request_key, "request_payload_digest": digest(payload)})
+    set_plan(doc, payload.get("collaborators", []), payload.get("equipment_list", [equipment] if equipment else []), booking_mode)
     return {"task": _save(doc, "schedule"), "reused": False}
 
 
@@ -485,7 +511,8 @@ def suggest_slots(rehab_order, assigned_to, starts_at, ends_at, duration, room, 
 def _locked_task(name, expected_modified):
     original = _read(name)
     order = _order(original.rehab_order, lock=True)
-    _lock_people(order.patient, [original.assigned_to])
+    from rehab.therapy_resources import people
+    _lock_people(order.patient, people(original, occupying=False))
     doc = frappe.get_doc(TASK, name, for_update=True)
     if not expected_modified or str(get_datetime(expected_modified)) != str(get_datetime(doc.modified)):
         frappe.throw("任务已被其他人员修改，请刷新后重新操作。", frappe.TimestampMismatchError)
@@ -532,9 +559,13 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
         assert_ready(doc.name,completing=action=="complete")
     from rehab.care_api import assert_task_change_allowed
     assert_task_change_allowed(doc,action)
+    from rehab.therapy_resources import assert_task, assert_participation
     if action == "accept":
+        assert_task(doc)
         from rehab.roster_absence import assert_available as assert_staff_available
-        assert_staff_available(doc.company, doc.assigned_to, doc.starts_at, doc.ends_at, True)
+        from rehab.therapy_resources import frozen
+        if frozen(doc)["requires_therapist"]:
+            assert_staff_available(doc.company, doc.assigned_to, doc.starts_at, doc.ends_at, True)
         from rehab.treatment_hold_api import assert_replanned
         assert_replanned(order, doc)
         from rehab.equipment_availability import assert_task_equipment
@@ -548,6 +579,7 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
         doc.execution_schema=SCHEMA
         doc.accepted_by, doc.accepted_at = frappe.session.user, now_datetime()
     elif action == "complete":
+        assert_participation(doc, completing=True)
         from rehab.execution_api import require_run
         actual_run=require_run(doc,ended=True)
         from rehab.care_api import assert_clinical_completion
@@ -584,7 +616,7 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None, reason="", risk_acknowledged=0, therapy_team=None):
+def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None, reason="", risk_acknowledged=0, therapy_team=None, collaborators=None, equipment_list=None, booking_mode=None):
     _access()
     from rehab.schedule_change_rules import mutating
     if not mutating(frappe.session.user,name,'reschedule'):frappe.throw('改约须先进入“交接与异常”核对原预约、签到和通知影响。')
@@ -599,11 +631,15 @@ def reschedule(name, expected_modified, starts_at, ends_at, room, equipment=None
     _rule(transition, doc.status, "reschedule", manager=True)
     _planning_payload(order.name, doc.assigned_to, starts_at, ends_at, room, equipment, "", risk_acknowledged)
     reason = _rule(validate_note, reason, "改期原因", required=True, maximum=2000)
+    before = _snapshot(doc)
     team=doc.get('therapy_team') if therapy_team is None else (therapy_team or None)
-    start, end = _slot(order, doc.assigned_to, starts_at, ends_at, room, equipment, exclude=doc.name,therapy_team=team)
+    start, end = _slot(order, doc.assigned_to, starts_at, ends_at, room, equipment, exclude=doc.name,therapy_team=team,collaborators=collaborators,equipment_list=equipment_list,booking_mode=booking_mode)
+    from rehab.therapy_resources import slot_selection,set_plan
+    if doc.get("rehab_resource_snapshot"):
+        rules,staff,names,mode=slot_selection(order,doc.assigned_to,equipment,doc.name,collaborators,equipment_list,booking_mode)
+        set_plan(doc,staff,names,mode,rules)
     from rehab.planning_masters import booking_labels
     labels=booking_labels(order,doc.assigned_to,room,team,start,end)
-    before = _snapshot(doc)
     doc.update(dict(starts_at=start, ends_at=end, room=room, equipment=equipment or None,
                **labels,
                equipment_asset=frappe.db.get_value("Rehab Resource", equipment, "asset") if equipment else None,

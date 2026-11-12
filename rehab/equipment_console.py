@@ -134,10 +134,14 @@ def checked(name, right="read", lock=False):
 
 
 def used(name):
-    return bool(frappe.db.exists("Rehab Treatment Task", {"equipment": name}))
+    from rehab.therapy_resources import installed
+    return bool(frappe.db.exists("Rehab Treatment Task", {"equipment": name}) or installed() and frappe.db.exists("Rehab Task Equipment", {"equipment":name,"parenttype":"Rehab Treatment Task"}))
 
 
 def open_tasks(name):
+    from rehab.therapy_resources import installed
+    if installed():
+        return bool(frappe.db.sql("select t.name from `tabRehab Treatment Task` t where t.status in ('Scheduled','Accepted') and (t.equipment=%s or exists(select 1 from `tabRehab Task Equipment` e where e.parent=t.name and e.parenttype='Rehab Treatment Task' and e.equipment=%s)) limit 1",(name,name)))
     return bool(
         frappe.db.sql(
             """select name from `tabRehab Treatment Task`

@@ -65,7 +65,20 @@ class PermissionPolicyTests(unittest.TestCase):
         context = types.ModuleType('rehab.order_encounter')
         context.query = lambda user: '' if user == 'Administrator' else 'permitted_encounter_scope'
         context.access = lambda doc, user: self.context_allowed
-        patcher = patch.dict(sys.modules, {'rehab.order_encounter': context})
+        self.collaborating = set()
+        resources = types.ModuleType('rehab.therapy_resources')
+        resources.order_condition = lambda table, user: 'collaboration_test_scope' if user in self.collaborating else '1=0'
+        resources.can_read_order = lambda doc, user: user in self.collaborating
+        team = types.ModuleType('rehab.team_lead_scope')
+        team.condition = lambda *args: '1=0'
+        team.allows_order = lambda *args: False
+        transfer = types.ModuleType('rehab.transfer_rules')
+        transfer.reading = lambda *args: None
+        dispatch = types.ModuleType('rehab.team_dispatch')
+        dispatch.can_read_source = lambda *args: False
+        patcher = patch.dict(sys.modules, {'rehab.order_encounter': context,
+            'rehab.therapy_resources': resources, 'rehab.team_lead_scope': team,
+            'rehab.transfer_rules': transfer, 'rehab.team_dispatch': dispatch})
         patcher.start(); self.addCleanup(patcher.stop)
         path = Path(__file__).parents[1] / "rehab" / "permissions.py"
         spec = importlib.util.spec_from_file_location("_rehab_permissions_under_test", path)
@@ -144,6 +157,20 @@ class PermissionPolicyTests(unittest.TestCase):
         self.assertTrue(self.permissions.order_permission(self.order, ptype="read", user="unrelated"))
         self.assertFalse(self.permissions.order_permission(self.order, ptype="write", user="unrelated"))
         self.assertIn("rt.assigned_to='unrelated'", self.permissions.order_query("unrelated"))
+
+    def test_collaborator_has_only_source_read_and_select_access(self):
+        self.collaborating.add('unrelated')
+        for action in ('read', 'select'):
+            self.assertTrue(self.permissions.order_permission(self.order, ptype=action, user='unrelated'))
+        for action in ('write', 'delete', 'submit', 'create', 'print', 'report'):
+            self.assertFalse(self.permissions.order_permission(self.order, ptype=action, user='unrelated'))
+        self.assertIn('collaboration_test_scope', self.permissions.order_query('unrelated'))
+
+    def test_collaborator_still_requires_native_encounter_scope(self):
+        self.collaborating.add('unrelated')
+        self.order['patient_encounter'] = 'PE'
+        self.context_allowed = False
+        self.assertFalse(self.permissions.order_permission(self.order, ptype='read', user='unrelated'))
 
     def test_manager_and_auditor_still_require_encounter_scope(self):
         for user in ("manager", "auditor"):

@@ -79,7 +79,8 @@ def periods(name, start, end, lock=False, exclude_task=None, exclude_appointment
     fields='name,starts_at,ends_at,native_appointment,native_appointment_unit,patient,company,assigned_to,status' if linked else 'name,starts_at,ends_at'
     task_sql = ("select "+fields+" from `tabRehab Treatment Task` where room in ("+','.join(['%s']*len(rooms))+
         ") and status in ('Scheduled','Accepted','Completed') and starts_at<%s and ends_at>%s")
-    args = [*rooms, end, start]
+    from datetime import timedelta
+    args = [*rooms, end, get_datetime(start)-timedelta(minutes=240)]
     excluded = [exclude_task] if isinstance(exclude_task,str) else list(exclude_task or [])
     if excluded:
         task_sql += ' and name not in ('+','.join(['%s']*len(excluded))+')';args.extend(excluded)
@@ -94,7 +95,9 @@ def periods(name, start, end, lock=False, exclude_task=None, exclude_appointment
         sql+=' and name not in ('+','.join(['%s']*len(excluded))+')';args.extend(excluded)
     appointments = frappe.db.sql(sql+' limit '+str(MAX_OCCUPANCY+1)+suffix, args, as_dict=True)
     if len(tasks)+len(appointments)>MAX_OCCUPANCY:frappe.throw('服务单元占用过多，请缩小排程日期范围后重试。')
-    result = [(get_datetime(row.starts_at),get_datetime(row.ends_at)) for row in tasks]
+    from rehab.therapy_resources import installed,frozen
+    result = [(get_datetime(row.starts_at),get_datetime(row.ends_at)+timedelta(minutes=frozen(frappe.get_doc('Rehab Treatment Task',row.name))['room_buffer'] if installed() else 0)) for row in tasks]
+    result = [(left,right) for left,right in result if left<end and right>start]
     bindings={row.native_appointment:row for row in tasks if linked and row.native_appointment}
     for row in appointments:
         period=appointment_period(row);task=bindings.get(row.name)

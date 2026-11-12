@@ -1,0 +1,39 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Task Collaborator",
+ "module": "Rehab",
+ "istable": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "therapist",
+  "joined_at",
+  "left_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "therapist",
+   "label": "协作治疗师",
+   "fieldtype": "Link",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "joined_at",
+   "label": "本人到场时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "left_at",
+   "label": "本人结束参与时间",
+   "fieldtype": "Datetime",
+   "read_only": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": []
+}

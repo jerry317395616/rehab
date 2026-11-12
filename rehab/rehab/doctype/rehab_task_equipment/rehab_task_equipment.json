@@ -1,0 +1,33 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Task Equipment",
+ "module": "Rehab",
+ "istable": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "equipment",
+  "asset"
+ ],
+ "fields": [
+  {
+   "fieldname": "equipment",
+   "label": "治疗设备",
+   "fieldtype": "Link",
+   "options": "Rehab Resource",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "asset",
+   "label": "排程时设备资产",
+   "fieldtype": "Link",
+   "options": "Asset",
+   "read_only": 1,
+   "hidden": 1,
+   "permlevel": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": []
+}

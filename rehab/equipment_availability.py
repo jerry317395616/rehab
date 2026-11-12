@@ -123,6 +123,8 @@ def assert_available(resource, start, end, lock=True):
 def assert_task_equipment(task, start=None, end=None, lock=True):
     from rehab.planning_masters import assert_task_planning
     assert_task_planning(task,start,end,lock)
+    from rehab.therapy_resources import assert_task
+    assert_task(task, start, end, lock)
     if not task.equipment:
         return
     resource = frappe.get_doc("Rehab Resource", task.equipment, for_update=lock)

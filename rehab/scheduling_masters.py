@@ -7,6 +7,8 @@ from rehab.scheduling_rules import interval
 
 
 def validate_master(doc):
+    from rehab.therapy_resources import protect_master
+    protect_master(doc)
     if doc.docstatus:
         frappe.throw("排程资源和班次只能通过启用状态管理，不能直接作废。", frappe.PermissionError)
     old = doc.get_doc_before_save()

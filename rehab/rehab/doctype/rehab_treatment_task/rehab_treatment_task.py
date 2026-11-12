@@ -12,7 +12,7 @@ class RehabTreatmentTask(Document):
         action = operation()
         if bool(self.get('native_appointment')) != bool(self.get('native_appointment_unit')):
             frappe.throw('原生预约与服务单元须同时记录。')
-        if action not in ("schedule", "reschedule", "transfer", "accept", "complete", "not_completed", "cancel"):
+        if action not in ("schedule", "reschedule", "transfer", "accept", "complete", "not_completed", "cancel", "participation"):
             frappe.throw("治疗任务只能通过康复治疗排程操作。", frappe.PermissionError)
         old = self.get_doc_before_save()
         from rehab.execution_rules import SCHEMA
@@ -30,6 +30,8 @@ class RehabTreatmentTask(Document):
                         "native_appointment", "native_appointment_unit"):
                 if str(old.get(key) or "") != str(self.get(key) or ""):
                     frappe.throw("原始医嘱和排程记录不能改写。", frappe.PermissionError)
+        from rehab.therapy_resources import validate_task
+        validate_task(self, old, action)
         if self.docstatus:
             frappe.throw("治疗任务不支持直接提交或作废。", frappe.PermissionError)
 

@@ -43,7 +43,12 @@
   "close_reason",
   "request_key",
   "request_payload_digest",
-  "execution_schema"
+  "execution_schema",
+  "rehab_resource_snapshot",
+  "rehab_resource_plan",
+  "rehab_booking_mode",
+  "rehab_collaborators",
+  "rehab_equipments"
  ],
  "fields": [
   {
@@ -304,6 +309,43 @@
    "fieldname": "execution_schema",
    "label": "实际执行流程版本",
    "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rehab_resource_snapshot",
+   "label": "排程人员资源规则",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rehab_resource_plan",
+   "label": "排程人员资源标识",
+   "fieldtype": "Long Text",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rehab_booking_mode",
+   "label": "安排方式",
+   "fieldtype": "Select",
+   "options": "Advance\nOnsite",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rehab_collaborators",
+   "label": "协作治疗师",
+   "fieldtype": "Table",
+   "options": "Rehab Task Collaborator",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rehab_equipments",
+   "label": "本次全部设备",
+   "fieldtype": "Table",
+   "options": "Rehab Task Equipment",
    "read_only": 1
   }
  ],

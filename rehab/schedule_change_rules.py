@@ -6,7 +6,7 @@ from rehab.patient_portal_rules import canonical,digest
 BOOKING='Rehab Treatment Booking'
 CHANGE='Rehab Schedule Change'
 NOTICE='Rehab Schedule Notice'
-PLAN=('name','patient','company','rehab_order','therapy_type','department','assigned_to','starts_at','ends_at','room','equipment','therapy_team','native_appointment','native_appointment_unit')
+PLAN=('name','patient','company','rehab_order','therapy_type','department','assigned_to','starts_at','ends_at','room','equipment','therapy_team','native_appointment','native_appointment_unit','rehab_resource_snapshot','rehab_resource_plan','rehab_booking_mode')
 SOURCE=(*PLAN,'modified','status','accepted_by','accepted_at','therapy_session','execution_schema')
 FIELDS={
  BOOKING:('treatment_task','patient','company','rehab_order','previous_booking','action','actor','recorded_at','source_json','source_digest','booking_key','predecessor_key'),
@@ -16,7 +16,7 @@ FIELDS={
 _operation=ContextVar('rehab_schedule_change_operation',default=None)
 _mutation=ContextVar('rehab_schedule_change_mutation',default=None)
 
-def freeze(doc,fields):return {k:str(doc.get(k)) if doc.get(k) is not None else None for k in fields}
+def freeze(doc,fields):return {k:str(doc.get(k)) if doc.get(k) is not None else None for k in fields if not k.startswith("rehab_resource_") and k!="rehab_booking_mode" or doc.get(k)}
 def seal(doc):return digest({k:str(doc.get(k) or '') for k in FIELDS[doc.doctype]})
 @contextmanager
 def operation(value):

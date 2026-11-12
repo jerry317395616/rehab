@@ -45,17 +45,25 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
     for field,values in (('patient',patients),('assigned_to',users),('room',resources),('equipment',resources)):
         values=sorted({v for v in values if v})
         if values:clauses.append('t.'+field+' in %s');params.append(tuple(values))
+    from rehab.therapy_resources import installed
+    if installed():
+        for table, field, values in (('Rehab Task Collaborator','therapist',users),('Rehab Task Equipment','equipment',resources)):
+            values=sorted({v for v in values if v})
+            if values:
+                clauses.append(f"exists(select 1 from `tab{table}` rc where rc.parent=t.name and rc.parenttype='Rehab Treatment Task' and rc.{field} in %s)")
+                params.append(tuple(values))
     if not clauses:return []
     suffix=' for update nowait' if lock else '';scope='('+' or '.join(clauses)+')'
     fields=','.join('t.'+f for f in TASK_FIELDS.split(','))
-    tasks=frappe.db.sql(f"select {fields} from `tabRehab Treatment Task` t where t.status in ('Scheduled','Accepted','Completed') and (t.starts_at is null or t.ends_at is null or t.ends_at<=t.starts_at or t.starts_at<%s and t.ends_at>%s) and {scope} order by t.name limit {MAX+1}"+suffix,[end,start,*params],as_dict=True)
+    from datetime import timedelta
+    tasks=frappe.db.sql(f"select {fields} from `tabRehab Treatment Task` t where t.status in ('Scheduled','Accepted','Completed') and (t.starts_at is null or t.ends_at is null or t.ends_at<=t.starts_at or t.starts_at<%s and t.ends_at>%s) and {scope} order by t.name limit {MAX+1}"+suffix,[end,start-timedelta(minutes=240),*params],as_dict=True)
     # Patient and actor predicates on the run catch orphaned task references.
     run_clauses=list(clauses);run_params=list(params)
     for field,values in (('patient',patients),('actor',users)):
         values=sorted({v for v in values if v})
         if values:run_clauses.append('r.'+field+' in %s');run_params.append(tuple(values))
     if company:run_clauses.append('(t.name is null and r.company=%s)');run_params.append(company)
-    raw=frappe.db.sql('select '+','.join('r.'+f for f in RUN_FIELDS.split(','))+f" from `tab{RUN}` r left join `tabRehab Treatment Task` t on t.name=r.treatment_task where ("+' or '.join(run_clauses)+") and (r.status='Running' or r.status not in ('Ended','Interrupted') or r.actual_start is null or r.actual_end is null or r.actual_end<=r.actual_start or r.actual_start<%s and r.actual_end>%s) order by r.name limit "+str(MAX+1)+suffix,[*run_params,end,start],as_dict=True)
+    raw=frappe.db.sql('select '+','.join('r.'+f for f in RUN_FIELDS.split(','))+f" from `tab{RUN}` r left join `tabRehab Treatment Task` t on t.name=r.treatment_task where ("+' or '.join(run_clauses)+") and (r.status='Running' or r.status not in ('Ended','Interrupted') or r.actual_start is null or r.actual_end is null or r.actual_end<=r.actual_start or r.actual_start<%s and r.actual_end>%s) order by r.name limit "+str(MAX+1)+suffix,[*run_params,end,start-timedelta(minutes=240)],as_dict=True)
     if len(tasks)>MAX or len(raw)>MAX:frappe.throw('实际及计划占用范围过大，不能截断记录。')
     mapped={r.name:r for r in tasks};needed={r.treatment_task for r in raw}
     mapped.update({r.name:r for r in task_rows(needed-set(mapped),lock)})
@@ -89,7 +97,14 @@ def occupancy(patients,users,resources,start,end,lock=False,exclude=(),company=N
             a,b=checked(instant,task.starts_at),checked(instant,task.ends_at)
         else:continue
         if not a or not b or b<=a:checked(fail)
-        if a<end and b>start:
+        if installed():
+            from rehab.therapy_resources import occupancy_rows
+            full=frappe.get_doc('Rehab Treatment Task',name)
+            expanded_rows=occupancy_rows(full,a,b,start,end,patients,users,resources)
+            for row in expanded_rows:
+                row.update(actual_end=period['actual_end'] if period else b if session and session.docstatus==1 else None,open=period['open'] if period else False)
+            result.extend(expanded_rows)
+        elif a<end and b>start:
             result.append(frappe._dict(patient=task.patient,assigned_to=task.assigned_to,room=task.room,equipment=task.equipment,
                 starts_at=a,ends_at=b,actual_end=period['actual_end'] if period else b if session and session.docstatus==1 else None,
                 open=period['open'] if period else False))
@@ -99,7 +114,11 @@ def assert_live_people(task):
     """Serialize physical starts across all approved original patient IDs."""
     from rehab.patient_history_scope import capture,lock_patients
     identity=capture(task.patient);lock_patients(identity)
-    if frappe.db.sql(f"select name from `tab{RUN}` where status='Running' and (patient in %s or actor=%s) limit 1 for update",(tuple(identity['patients']),task.assigned_to)):
+    from rehab.therapy_resources import installed, assert_live
+    if installed():assert_live(task)
+    from rehab.therapy_resources import frozen
+    actor=task.assigned_to if not installed() and frozen(task)['requires_therapist'] else '__none__'
+    if frappe.db.sql(f"select name from `tab{RUN}` where status='Running' and (patient in %s or actor=%s) limit 1 for update",(tuple(identity['patients']),actor)):
         frappe.throw('患者或执行人尚有未结束的实际治疗，请先核对原执行及交接情况。')
 
 

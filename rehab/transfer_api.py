@@ -157,7 +157,7 @@ def validate_tasks(docs,orders,receiver,team):
         _unstarted(d)
         from rehab.treatment_hold_api import assert_allowed
         assert_allowed(order,d.assigned_to,d.name)
-        scheduling._slot(order,receiver,d.starts_at,d.ends_at,d.room,d.equipment,exclude=names,dose_exclude=d.name,therapy_team=d.get('therapy_team') if team is None else team or None)
+        scheduling._slot(order,receiver,d.starts_at,d.ends_at,d.room,d.equipment,exclude=names,dose_exclude=d.name,therapy_team=d.get('therapy_team') if team is None else team or None,collaborators=[r.therapist for r in d.get('rehab_collaborators') or []],equipment_list=[r.equipment for r in d.get('rehab_equipments') or []] if d.get('rehab_resource_plan') else None,booking_mode=d.get('rehab_booking_mode'))
 def pending_conflicts(order,names):
     rows=frappe.db.sql(f'select r.name from `tab{REQUEST}` r left join `tab{DECISION}` d on d.transfer_request=r.name where r.patient=%s and r.company=%s and d.name is null order by r.name limit 2001 for update',(order.patient,order.company),as_dict=True)
     if len(rows)>2000:frappe.throw('该患者待处理交接过多，请先核对既有申请。')
