@@ -31,6 +31,10 @@ def managed_write(name):
         _writing.reset(token)
 
 
+def is_managed(parent):
+    return bool(parent and _writing.get() == parent)
+
+
 class StaffProjectScope(RetainedDocument):
     def validate(self):
         identity = key(self.company, self.therapist)
@@ -41,6 +45,8 @@ class StaffProjectScope(RetainedDocument):
         projects = [row.therapy_type for row in self.projects]
         if len(projects) != len(set(projects)) or len(projects) > 1000:
             frappe.throw("治疗项目不得重复，每人最多维护 1000 项。")
+        from rehab.staff_project_console import guard_pending
+        guard_pending(self, self.get_doc_before_save())
 
 
 def lock_account(therapist):

@@ -13,9 +13,13 @@
   {"fieldname": "therapist", "label": "治疗师", "fieldtype": "Link", "options": "User", "reqd": 1},
   {"fieldname": "scope_key", "label": "范围标识", "fieldtype": "Data", "reqd": 1, "unique": 1, "hidden": 1},
   {"fieldname": "scope_mode", "label": "范围方式", "fieldtype": "Select", "options": "Exceptions\nRestricted", "default": "Exceptions", "reqd": 1},
-  {"fieldname": "mentor", "label": "带教老师", "fieldtype": "Link", "options": "User"},
+  {"fieldname": "mentor", "label": "带教老师", "fieldtype": "Link", "options": "User", "search_index": 1},
   {"fieldname": "projects", "label": "项目对照", "fieldtype": "Table", "options": "Rehab Staff Project Scope Item"},
   {"fieldname": "change_reason", "label": "变更原因", "fieldtype": "Small Text", "reqd": 1}
  ],
- "permissions": []
+ "permissions": [
+  {"role": "Rehab Manager", "read": 1, "select": 1, "create": 1, "write": 1},
+  {"role": "System Manager", "read": 1, "select": 1, "create": 1, "write": 1},
+  {"role": "Rehab Auditor", "read": 1, "select": 1}
+ ]
 }
