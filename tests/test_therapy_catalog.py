@@ -108,6 +108,24 @@ class TherapyCatalogTest(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, "待执行任务"):
             self.module.validate(self.doc)
 
+    def test_declarative_flags_do_not_change_active_task_policy(self):
+        self.doc.rehab_fixed_time_booking = 1
+        self.doc.rehab_multi_booking = 1
+        self.doc.rehab_batch_booking = 1
+        self.frappe.db.exists.side_effect = lambda dt, *args: dt == "Rehab Treatment Task"
+        self.module.validate(self.doc)
+        self.assertNotIn("rehab_fixed_slots_only", self.doc)
+        self.assertNotIn("rehab_group_enabled", self.doc)
+        self.assertNotIn("rehab_fixed_slots", self.doc)
+
+    def test_definition_output_does_not_leak_unreadable_attributes(self):
+        result = self.module.D.output(
+            dict(rehab_display_label="Treatment", rehab_booking_limit=3),
+            ["rehab_display_label"],
+        )
+        self.assertEqual(result["schema_version"], 1)
+        self.assertEqual(result["attributes"], {"rehab_display_label": "Treatment"})
+
     def test_display_name_can_change_without_rewriting_native_identity(self):
         self.doc.rehab_display_label = "New display label"
         self.frappe.db.exists.return_value = True

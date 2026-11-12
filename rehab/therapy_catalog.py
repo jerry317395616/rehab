@@ -13,6 +13,7 @@ from frappe.utils import cint
 from rehab import charge_access as A, project_availability
 from rehab import therapy_properties as P
 from rehab import therapy_resource_rules as R
+from rehab import therapy_definition as D
 from rehab.booking_install import SETTINGS as BOOKING_SETTINGS
 
 TYPE = "Therapy Type"
@@ -31,6 +32,7 @@ SCALARS = (
     "rehab_catalog_disabled",
     *P.FIELDS,
     *R.FIELDS,
+    *D.FIELDS,
 )
 TABLES = {
     "rehab_order_items": (ORDER_TABLE, "order_item", "Rehab Order Item"),
@@ -126,6 +128,7 @@ def validate(doc, method=None):
     doc.rehab_display_label = A.text(doc.get("rehab_display_label") or doc.therapy_type, 100)
     doc.rehab_category = A.text(doc.get("rehab_category"), 60, empty=True)
     P.validate(doc, old)
+    D.validate(doc, old)
     try:
         R.requirements(doc)
     except ValueError as error:
@@ -382,6 +385,7 @@ def child_rows(doc, field):
 
 def permissions(doc=None):
     from rehab.therapy_resources import native_right
+    from rehab.therapy_reference_prices import can_read as can_read_prices
     read = A.fields(TYPE, FIELDS)
     write = A.fields(TYPE, FIELDS, "write")
     write = [field for field in write if field != "rehab_category"]
@@ -399,6 +403,7 @@ def permissions(doc=None):
         write = [field for field in write if field != "description"]
     return dict(
         **P.rights(),
+        can_read_reference_prices=can_read_prices(),
         can_read_tasks=native_right("read"),
         can_read_booking_rules=set(BOOKING_SETTINGS).issubset(A.fields(TYPE, BOOKING_SETTINGS)),
         read_fields=read,
@@ -584,6 +589,7 @@ def get_treatment(name):
             can_edit=A.can(TYPE, "write", doc),
             can_delete=A.can(TYPE, "delete", doc),
             hidden_links=hidden,
+            definition=D.output(item, rights["read_fields"]),
             **rights,
         )
     )
