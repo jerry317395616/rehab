@@ -11,6 +11,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Grid, Input, Result, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import TreatmentLookup from '../TherapyCatalog/TreatmentLookup';
 import { errorMessage } from './feedback';
 import OrderItemCharges, { type ChargesHandle } from './OrderItemCharges';
 import SchemeList from './SchemeList';
@@ -413,6 +414,15 @@ export default function OrderCatalog() {
           activeKey={tab}
           onChange={setTab}
           items={[
+            ...(!creating && context?.can_read_treatments
+              ? [
+                  {
+                    key: 'treatments',
+                    label: '可用治疗项目',
+                    children: <TreatmentLookup orderItem={context.item.name} />,
+                  },
+                ]
+              : []),
             {
               key: 'basic',
               label: '医嘱项目资料',

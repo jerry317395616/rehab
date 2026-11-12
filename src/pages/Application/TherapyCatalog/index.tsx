@@ -4,6 +4,7 @@ import {
   DrawerForm,
   type ProColumns,
   ProFormDigit,
+  ProFormSelect,
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
@@ -13,6 +14,7 @@ import {
   Alert,
   App,
   Button,
+  Drawer,
   Form,
   Popconfirm,
   Result,
@@ -21,10 +23,12 @@ import {
   Tag,
 } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import Categories from './Categories';
 import Relations, { type RelationsHandle } from './Relations';
 import {
   api,
   type Context,
+  careSettings,
   errorMessage,
   links,
   mutate,
@@ -46,6 +50,9 @@ export default function TherapyCatalog() {
   const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState('basic');
   const [form] = Form.useForm();
+  const kind = Form.useWatch('rehab_project_kind', form);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [categoryVersion, setCategoryVersion] = useState(0);
   const dirty = useRef(new Set<string>());
   const relationRefs = useRef<
     Partial<Record<RelationField, RelationsHandle | null>>
@@ -88,6 +95,10 @@ export default function TherapyCatalog() {
         rehab_requires_equipment: false,
         rehab_gap_minutes: 0,
         rehab_catalog_disabled: false,
+        rehab_project_kind: 'Treatment',
+        ...Object.fromEntries(
+          careSettings.map((setting) => [setting.field, true]),
+        ),
       });
       return;
     }
@@ -105,6 +116,12 @@ export default function TherapyCatalog() {
             value.item.rehab_requires_equipment,
           ),
           rehab_catalog_disabled: Boolean(value.item.rehab_catalog_disabled),
+          ...Object.fromEntries(
+            careSettings.map((setting) => [
+              setting.field,
+              Boolean(value.item[setting.field]),
+            ]),
+          ),
         });
       })
       .catch((reason) => {
@@ -141,7 +158,7 @@ export default function TherapyCatalog() {
   const field = (name: string, element: React.ReactNode) =>
     visible.has(name) ? element : null;
   const columns: ProColumns<Treatment>[] = [
-    { title: '编码或名称', dataIndex: 'keyword', hideInTable: true },
+    { title: '编码、名称或拼音', dataIndex: 'keyword', hideInTable: true },
     {
       title: '编码',
       dataIndex: 'rehab_treatment_code',
@@ -159,10 +176,18 @@ export default function TherapyCatalog() {
     {
       title: '分类',
       dataIndex: 'category',
+      valueType: 'select',
+      request: async ({ keyWords }) =>
+        rights?.can_select_categories
+          ? links('rehab_category_ref', keyWords || '')
+          : [],
+      fieldProps: { showSearch: true, filterOption: false },
       hideInTable: true,
-      search: rights?.read_fields.includes('rehab_category')
-        ? undefined
-        : false,
+      search:
+        rights?.can_select_categories &&
+        rights?.read_fields.includes('rehab_category_ref')
+          ? undefined
+          : false,
     },
     {
       title: '分类',
@@ -181,8 +206,12 @@ export default function TherapyCatalog() {
       title: '执行科室',
       dataIndex: 'department',
       valueType: 'select',
+      search: rights?.can_select_departments ? undefined : false,
       hideInTable: true,
-      request: () => links('department'),
+      request: () =>
+        rights?.can_select_departments
+          ? links('department')
+          : Promise.resolve([]),
       fieldProps: { showSearch: true },
     },
     {
@@ -249,6 +278,66 @@ export default function TherapyCatalog() {
       ],
     },
   ];
+  columns.splice(
+    3,
+    0,
+    {
+      title: '简称',
+      dataIndex: 'rehab_short_name',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_short_name'),
+    },
+    {
+      title: '拼音码',
+      dataIndex: 'rehab_search_code',
+      search: false,
+      hideInTable: !rights?.read_fields.includes('rehab_search_code'),
+    },
+    {
+      title: '项目性质',
+      dataIndex: 'project_kind',
+      hideInTable: true,
+      valueType: 'select',
+      valueEnum: { Treatment: '治疗', Assessment: '评估' },
+      search: rights?.read_fields.includes('rehab_project_kind')
+        ? undefined
+        : false,
+    },
+    {
+      title: '项目性质',
+      dataIndex: 'rehab_project_kind',
+      search: false,
+      valueEnum: { Treatment: '治疗', Assessment: '评估' },
+      hideInTable: !rights?.read_fields.includes('rehab_project_kind'),
+    },
+    {
+      title: '适用场景',
+      dataIndex: 'care_setting',
+      hideInTable: true,
+      valueType: 'select',
+      valueEnum: Object.fromEntries(
+        careSettings.map((setting) => [setting.value, setting.label]),
+      ),
+      search: careSettings.every((setting) =>
+        rights?.read_fields.includes(setting.field),
+      )
+        ? undefined
+        : false,
+    },
+  );
+  columns.splice(6, 0, {
+    title: '适用场景',
+    key: 'scope',
+    search: false,
+    render: (_, row) =>
+      careSettings
+        .filter(
+          (setting) =>
+            rights?.read_fields.includes(setting.field) && row[setting.field],
+        )
+        .map((setting) => setting.label)
+        .join('、') || '—',
+  });
   const relations = (name: RelationField) =>
     visible.has(name) ? (
       <Relations
@@ -256,8 +345,13 @@ export default function TherapyCatalog() {
         field={name}
         initial={context?.item[name] || []}
         readFields={currentRights?.child_read_fields[name] || []}
+        canSelectCompanies={currentRights?.can_select_companies}
         editable={
           allowed(name) &&
+          (name !== 'rehab_departments' ||
+            Boolean(currentRights?.can_select_departments)) &&
+          (name !== 'rehab_equipment_types' ||
+            Boolean(currentRights?.can_select_equipment_types)) &&
           !context?.hidden_links &&
           (name === 'rehab_departments'
             ? ['company', 'department', 'is_default']
@@ -292,7 +386,7 @@ export default function TherapyCatalog() {
         actionRef={action}
         rowKey="name"
         columns={columns}
-        scroll={{ x: 1250 }}
+        scroll={{ x: 1550 }}
         request={async ({
           current,
           pageSize,
@@ -300,6 +394,8 @@ export default function TherapyCatalog() {
           category,
           department,
           disabled,
+          project_kind,
+          care_setting,
         }) =>
           api<{ data: Treatment[]; total: number; success: boolean }>(
             'get_treatments',
@@ -310,6 +406,8 @@ export default function TherapyCatalog() {
               category,
               department,
               disabled,
+              project_kind,
+              care_setting,
             },
           )
         }
@@ -317,8 +415,13 @@ export default function TherapyCatalog() {
           setError(errorMessage(reason));
           setFailed(true);
         }}
-        toolBarRender={() =>
-          rights?.can_create
+        toolBarRender={() => [
+          rights?.can_read_categories && (
+            <Button key="categories" onClick={() => setCategoriesOpen(true)}>
+              分类管理
+            </Button>
+          ),
+          ...(rights?.can_create
             ? [
                 <Button
                   key="new"
@@ -329,8 +432,8 @@ export default function TherapyCatalog() {
                   新增治疗项目
                 </Button>,
               ]
-            : []
-        }
+            : []),
+        ]}
       />
       <DrawerForm
         title={creating ? '新增治疗项目' : '治疗项目详情'}
@@ -391,6 +494,11 @@ export default function TherapyCatalog() {
                 const rows = await relationRefs.current[name]?.values();
                 selected[name] = (rows || []).map(({ _key, ...row }) => row);
               }
+            if (
+              selected.rehab_project_kind === 'Treatment' &&
+              allowed('rehab_assessment_template')
+            )
+              selected.rehab_assessment_template = '';
             await mutate('save_treatment', {
               name: context?.item.name,
               modified: context?.item.modified,
@@ -422,6 +530,13 @@ export default function TherapyCatalog() {
           <Alert
             type="info"
             title="部分关联资料超出当前账号的读取范围，关联清单仅供查看。"
+            showIcon
+          />
+        )}
+        {context?.item.assessment_setup_required && (
+          <Alert
+            type="warning"
+            title="此历史评估项目尚未选择评估模板，请补齐配置。"
             showIcon
           />
         )}
@@ -463,13 +578,126 @@ export default function TherapyCatalog() {
                       />,
                     )}
                     {field(
-                      'rehab_category',
+                      'rehab_short_name',
                       <ProFormText
-                        name="rehab_category"
-                        label="治疗分类"
-                        disabled={!allowed('rehab_category')}
+                        name="rehab_short_name"
+                        label="项目简称"
+                        disabled={!allowed('rehab_short_name')}
                         fieldProps={{ maxLength: 60 }}
                       />,
+                    )}
+                    {field(
+                      'rehab_search_code',
+                      <ProFormText
+                        name="rehab_search_code"
+                        label="拼音码"
+                        disabled={!allowed('rehab_search_code')}
+                        tooltip="留空时按项目名称自动生成，可手工校正多音字。"
+                        fieldProps={{ maxLength: 60 }}
+                      />,
+                    )}
+                    {field(
+                      'rehab_category_ref',
+                      <ProFormSelect
+                        key={`category-${categoryVersion}`}
+                        name="rehab_category_ref"
+                        label="治疗分类"
+                        disabled={
+                          !allowed('rehab_category_ref') ||
+                          !currentRights?.can_select_categories
+                        }
+                        request={async ({ keyWords }) => {
+                          const options = currentRights?.can_select_categories
+                            ? await links('rehab_category_ref', keyWords || '')
+                            : [];
+                          const selected = context?.item.rehab_category_ref;
+                          return selected &&
+                            !options.some((option) => option.value === selected)
+                            ? [
+                                {
+                                  value: selected,
+                                  label:
+                                    context?.item.category_label ||
+                                    context?.item.rehab_category ||
+                                    selected,
+                                  disabled: true,
+                                },
+                                ...options,
+                              ]
+                            : options;
+                        }}
+                        fieldProps={{ showSearch: true, filterOption: false }}
+                      />,
+                    )}
+                    {field(
+                      'rehab_project_kind',
+                      <ProFormSelect
+                        name="rehab_project_kind"
+                        label="项目性质"
+                        disabled={!allowed('rehab_project_kind')}
+                        options={[
+                          { value: 'Treatment', label: '治疗' },
+                          {
+                            value: 'Assessment',
+                            label: '评估',
+                            disabled:
+                              !currentRights?.can_select_assessment_templates,
+                          },
+                        ]}
+                        rules={[{ required: true }]}
+                        fieldProps={{
+                          onChange: (value) => {
+                            if (
+                              value === 'Treatment' &&
+                              allowed('rehab_assessment_template')
+                            ) {
+                              form.setFieldValue(
+                                'rehab_assessment_template',
+                                undefined,
+                              );
+                              dirty.current.add('rehab_assessment_template');
+                            }
+                          },
+                        }}
+                      />,
+                    )}
+                    {kind === 'Assessment' &&
+                      field(
+                        'rehab_assessment_template',
+                        <ProFormSelect
+                          name="rehab_assessment_template"
+                          label="评估模板"
+                          disabled={
+                            !allowed('rehab_assessment_template') ||
+                            !currentRights?.can_select_assessment_templates
+                          }
+                          request={({ keyWords }) =>
+                            currentRights?.can_select_assessment_templates
+                              ? links(
+                                  'rehab_assessment_template',
+                                  keyWords || '',
+                                )
+                              : Promise.resolve([])
+                          }
+                          fieldProps={{ showSearch: true, filterOption: false }}
+                          rules={
+                            allowed('rehab_assessment_template') &&
+                            currentRights?.can_select_assessment_templates
+                              ? [{ required: true, message: '请选择评估模板' }]
+                              : []
+                          }
+                        />,
+                      )}
+                    {careSettings.map((setting) =>
+                      field(
+                        setting.field,
+                        <ProFormSwitch
+                          key={setting.field}
+                          name={setting.field}
+                          label={`适用${setting.label}`}
+                          disabled={!allowed(setting.field)}
+                        />,
+                      ),
                     )}
                     {field(
                       'default_duration',
@@ -591,6 +819,20 @@ export default function TherapyCatalog() {
           </Popconfirm>
         )}
       </DrawerForm>
+      <Drawer
+        title="治疗分类管理"
+        open={categoriesOpen}
+        onClose={() => setCategoriesOpen(false)}
+        size={760}
+        destroyOnHidden
+      >
+        <Categories
+          onChanged={() => {
+            setCategoryVersion((value) => value + 1);
+            action.current?.reload();
+          }}
+        />
+      </Drawer>
     </>
   );
 }

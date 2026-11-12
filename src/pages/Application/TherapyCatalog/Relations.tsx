@@ -19,9 +19,10 @@ type Props = {
   editable: boolean;
   readFields: string[];
   onDirty: () => void;
+  canSelectCompanies?: boolean;
 };
 export default forwardRef<RelationsHandle, Props>(function Relations(
-  { field, initial, editable, readFields, onDirty },
+  { field, initial, editable, readFields, onDirty, canSelectCompanies = false },
   ref,
 ) {
   const [rows, setRows] = useState<Relation[]>(
@@ -73,8 +74,9 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
             width: 220,
             hideInTable: !readFields.includes('company'),
             request: async ({ keyWords }: { keyWords?: string }) =>
-              links('company', keyWords || ''),
+              canSelectCompanies ? links('company', keyWords || '') : [],
             fieldProps: {
+              disabled: !canSelectCompanies,
               showSearch: true,
               filterOption: false,
               placeholder: '留空表示所有授权机构',

@@ -190,6 +190,7 @@ export const getOrderItem = (name: string) =>
     read_fields: string[];
     write_fields: string[];
     can_edit: boolean;
+    can_read_treatments: boolean;
   }>('charge_order_item', 'get_order_item', { name });
 export function projectValues(
   values: Record<string, unknown>,
