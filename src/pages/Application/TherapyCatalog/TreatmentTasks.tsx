@@ -24,7 +24,17 @@ import {
   taskStatus,
 } from './taskService';
 
-export default function TreatmentTasks({ therapy }: { therapy: Treatment }) {
+export default function TreatmentTasks({
+  therapy,
+  initialTask,
+  detailOnly = false,
+  onDetailClose,
+}: {
+  therapy: Treatment;
+  initialTask?: string;
+  detailOnly?: boolean;
+  onDetailClose?: () => void;
+}) {
   const [rights, setRights] = useState<{
     can_read: boolean;
     can_plan: boolean;
@@ -42,6 +52,12 @@ export default function TreatmentTasks({ therapy }: { therapy: Treatment }) {
   const planningVersion = useRef(0);
   const dirty = useRef(false);
   const { message, modal } = App.useApp();
+  useEffect(() => {
+    if (initialTask)
+      taskGet<TaskDetail>('get_task', { name: initialTask })
+        .then(setDetail)
+        .catch((reason) => message.error(errorMessage(reason)));
+  }, [initialTask, message]);
   useEffect(() => {
     let active = true;
     taskGet<{ can_read: boolean; can_plan: boolean }>('get_context', {
@@ -84,69 +100,75 @@ export default function TreatmentTasks({ therapy }: { therapy: Treatment }) {
     );
   return (
     <>
-      <ProTable<Task>
-        rowKey="name"
-        actionRef={action}
-        loading={!rights}
-        search={false}
-        scroll={{ x: 1080 }}
-        columns={[
-          { title: '患者', dataIndex: 'patient_name' },
-          { title: '医嘱', dataIndex: 'rehab_order', ellipsis: true },
-          {
-            title: '主治疗师／责任人',
-            dataIndex: 'assigned_to',
-            ellipsis: true,
-          },
-          { title: '开始时间', dataIndex: 'starts_at', valueType: 'dateTime' },
-          { title: '结束时间', dataIndex: 'ends_at', valueType: 'dateTime' },
-          { title: '状态', dataIndex: 'status', valueEnum: taskStatus },
-          {
-            title: '操作',
-            valueType: 'option',
-            render: (_, row) => (
-              <Button type="link" onClick={() => readTask(row.name)}>
-                查看任务
-              </Button>
-            ),
-          },
-        ]}
-        request={(params) =>
-          taskGet<{ data: Task[]; total: number; success: boolean }>(
-            'get_tasks',
+      {!detailOnly && (
+        <ProTable<Task>
+          rowKey="name"
+          actionRef={action}
+          loading={!rights}
+          search={false}
+          scroll={{ x: 1080 }}
+          columns={[
+            { title: '患者', dataIndex: 'patient_name' },
+            { title: '医嘱', dataIndex: 'rehab_order', ellipsis: true },
             {
-              therapy_type: therapy.name,
-              current: params.current,
-              page_size: params.pageSize,
+              title: '主治疗师／责任人',
+              dataIndex: 'assigned_to',
+              ellipsis: true,
             },
-          )
-        }
-        toolBarRender={() =>
-          rights?.can_plan
-            ? [
-                <Button
-                  key="new"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => {
-                    dirty.current = false;
-                    setPlanning(undefined);
-                    form.resetFields();
-                    form.setFieldsValue({
-                      booking_mode: 'Advance',
-                      collaborators: [],
-                      equipment_list: [],
-                    });
-                    requestId.current = crypto.randomUUID();
-                    setCreating(true);
-                  }}
-                >
-                  新增单次安排
-                </Button>,
-              ]
-            : []
-        }
-      />
+            {
+              title: '开始时间',
+              dataIndex: 'starts_at',
+              valueType: 'dateTime',
+            },
+            { title: '结束时间', dataIndex: 'ends_at', valueType: 'dateTime' },
+            { title: '状态', dataIndex: 'status', valueEnum: taskStatus },
+            {
+              title: '操作',
+              valueType: 'option',
+              render: (_, row) => (
+                <Button type="link" onClick={() => readTask(row.name)}>
+                  查看任务
+                </Button>
+              ),
+            },
+          ]}
+          request={(params) =>
+            taskGet<{ data: Task[]; total: number; success: boolean }>(
+              'get_tasks',
+              {
+                therapy_type: therapy.name,
+                current: params.current,
+                page_size: params.pageSize,
+              },
+            )
+          }
+          toolBarRender={() =>
+            rights?.can_plan
+              ? [
+                  <Button
+                    key="new"
+                    type="primary"
+                    icon={<PlusOutlined />}
+                    onClick={() => {
+                      dirty.current = false;
+                      setPlanning(undefined);
+                      form.resetFields();
+                      form.setFieldsValue({
+                        booking_mode: 'Advance',
+                        collaborators: [],
+                        equipment_list: [],
+                      });
+                      requestId.current = crypto.randomUUID();
+                      setCreating(true);
+                    }}
+                  >
+                    新增单次安排
+                  </Button>,
+                ]
+              : []
+          }
+        />
+      )}
       <DrawerForm
         title="新增单次治疗安排"
         form={form}
@@ -353,7 +375,10 @@ export default function TreatmentTasks({ therapy }: { therapy: Treatment }) {
       <Drawer
         title="治疗任务"
         open={Boolean(detail)}
-        onClose={() => setDetail(undefined)}
+        onClose={() => {
+          setDetail(undefined);
+          onDetailClose?.();
+        }}
         size="large"
         destroyOnHidden
       >

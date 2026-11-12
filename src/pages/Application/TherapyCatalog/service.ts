@@ -50,6 +50,7 @@ export type Treatment = {
   enabled?: boolean;
 };
 export type Rights = {
+  can_read_booking_rules: boolean;
   can_read_tasks: boolean;
   read_fields: string[];
   write_fields: string[];

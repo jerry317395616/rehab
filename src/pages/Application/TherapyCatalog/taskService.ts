@@ -52,7 +52,13 @@ export type TaskDetail = {
 };
 export type Planning = {
   timezone: string;
-  order: { therapy_type: string; clinical_notes: string; status: string };
+  order: {
+    therapy_type: string;
+    clinical_notes: string;
+    status: string;
+    company: string;
+    clinical_department: string;
+  };
   therapists: { name: string; full_name: string }[];
   resources: { name: string; resource_name: string; resource_type: string }[];
   teams: { name: string; team_name: string }[];

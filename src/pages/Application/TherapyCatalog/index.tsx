@@ -23,6 +23,8 @@ import {
   Tag,
 } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import BookingHub from './BookingHub';
+import BookingSettings from './BookingSettings';
 import Categories from './Categories';
 import Relations, { type RelationsHandle } from './Relations';
 import {
@@ -37,7 +39,6 @@ import {
   relationFields,
   type Treatment,
 } from './service';
-import TreatmentTasks from './TreatmentTasks';
 
 export default function TherapyCatalog() {
   const action = useRef<ActionType>(undefined);
@@ -55,6 +56,7 @@ export default function TherapyCatalog() {
   const needsTherapist = Form.useWatch('rehab_requires_therapist', form);
   const needsEquipment = Form.useWatch('rehab_requires_equipment', form);
   const [tasksFor, setTasksFor] = useState<Treatment>();
+  const [bookingRulesFor, setBookingRulesFor] = useState<Treatment>();
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [categoryVersion, setCategoryVersion] = useState(0);
   const dirty = useRef(new Set<string>());
@@ -305,6 +307,15 @@ export default function TherapyCatalog() {
         rights?.can_read_tasks && (
           <Button key="tasks" type="link" onClick={() => setTasksFor(row)}>
             排程与任务
+          </Button>
+        ),
+        rights?.can_read_booking_rules && (
+          <Button
+            key="booking-rules"
+            type="link"
+            onClick={() => setBookingRulesFor(row)}
+          >
+            预约规则
           </Button>
         ),
         <Button
@@ -972,8 +983,14 @@ export default function TherapyCatalog() {
         size="large"
         destroyOnHidden
       >
-        {tasksFor && <TreatmentTasks therapy={tasksFor} />}
+        {tasksFor && <BookingHub therapy={tasksFor} />}
       </Drawer>
+      {bookingRulesFor && (
+        <BookingSettings
+          therapy={bookingRulesFor}
+          onClose={() => setBookingRulesFor(undefined)}
+        />
+      )}
     </>
   );
 }
