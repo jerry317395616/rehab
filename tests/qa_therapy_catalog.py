@@ -343,6 +343,45 @@ try:
     )
     assert T.get_treatments(keyword=fixture["prefix"])["total"] == 2
     passed("search and catalogue stop/resume work")
+    frappe.db.savepoint("unused_catalogue_lifecycle")
+    try:
+        temporary = T.save_treatment(
+            {
+                "values": {
+                    "rehab_treatment_code": fixture["prefix"] + "-DELETE",
+                    "rehab_display_label": fixture["prefix"] + "-Disposable",
+                    "default_duration": 30,
+                }
+            }
+        )
+        disabled = frappe.get_doc(T.TYPE, temporary["name"])
+        disabled.disabled = 1
+        disabled.save()
+        edited = T.save_treatment(
+            {
+                "name": disabled.name,
+                "modified": str(disabled.modified),
+                "values": {"description": "Synthetic metadata edit while native-disabled"},
+            }
+        )
+        assert frappe.db.get_value(T.TYPE, disabled.name, "disabled") == 1
+        passed("native-disabled treatment metadata remains editable without reactivation")
+        denied(
+            "native disabled state cannot be bypassed",
+            lambda: T.save_treatment(
+                {
+                    "name": disabled.name,
+                    "modified": edited["modified"],
+                    "values": {"rehab_catalog_disabled": 0},
+                }
+            ),
+        )
+        assert T.delete_treatment({"name": disabled.name, "modified": edited["modified"]})[
+            "deleted"
+        ]
+        passed("unused treatment can be deleted")
+    finally:
+        frappe.db.rollback(save_point="unused_catalogue_lifecycle")
     frappe.db.commit()
     record()
     (OP / "api-check.json").write_text(

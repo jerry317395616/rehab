@@ -602,7 +602,8 @@ def save_treatment(data):
             values[field] = A.switch(values[field])
     if (
         not doc.is_new()
-        and not values.get("rehab_catalog_disabled", doc.rehab_catalog_disabled)
+        and "rehab_catalog_disabled" in values
+        and not values["rehab_catalog_disabled"]
         and doc.disabled
     ):
         A.fail("原生治疗项目已停用，请先通过原有流程核对；康复目录不能覆盖原生状态。")
