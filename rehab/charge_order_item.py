@@ -268,7 +268,7 @@ def validate_legacy_selection(order_item, therapy_type, company=None):
 
 
 def assert_legacy_therapy(doc, therapy_type):
-    if not doc.get("legacy_therapy_type"):
-        A.fail("此医嘱项目尚未配置治疗执行关系，请在后续治疗项目配置完成后使用。")
-    if doc.get("legacy_therapy_type") != therapy_type:
-        A.fail("医嘱项目与原治疗执行关系不一致。")
+    # Compatibility name retained for clinical callers. The active relationship
+    # belongs to Therapy Type; the old field is provenance only.
+    from rehab.therapy_catalog import assert_mapping
+    assert_mapping(doc.name, therapy_type)

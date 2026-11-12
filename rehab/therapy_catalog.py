@@ -1,0 +1,632 @@
+"""Treatment-owned execution catalogue. Native DocPerm remains the authority."""
+
+import json
+import re
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import timedelta
+from uuid import uuid4
+
+import frappe
+from frappe.utils import cint
+
+from rehab import charge_access as A, project_availability
+
+TYPE = "Therapy Type"
+ORDER_TABLE = "Rehab Therapy Order Item"
+DEPT_TABLE = "Rehab Therapy Department"
+EQUIPMENT_TABLE = "Rehab Therapy Equipment Type"
+SCALARS = (
+    "rehab_treatment_code",
+    "rehab_display_label",
+    "rehab_category",
+    "default_duration",
+    "description",
+    "rehab_requires_therapist",
+    "rehab_requires_equipment",
+    "rehab_gap_minutes",
+    "rehab_catalog_disabled",
+)
+TABLES = {
+    "rehab_order_items": (ORDER_TABLE, "order_item", "Rehab Order Item"),
+    "rehab_departments": (DEPT_TABLE, "department", "Medical Department"),
+    "rehab_equipment_types": (EQUIPMENT_TABLE, "equipment_type", "Rehab Equipment Type"),
+}
+FIELDS = (*SCALARS, *TABLES)
+RULES = (
+    "default_duration",
+    "rehab_requires_therapist",
+    "rehab_requires_equipment",
+    "rehab_gap_minutes",
+    "rehab_departments",
+    "rehab_equipment_types",
+)
+_writing = ContextVar("rehab_therapy_catalog_write", default=False)
+
+
+@contextmanager
+def writing():
+    token = _writing.set(True)
+    try:
+        yield
+    finally:
+        _writing.reset(token)
+
+
+def is_writing():
+    return _writing.get()
+
+
+def members(doc, field):
+    columns = (
+        ("company", "department", "is_default")
+        if field == "rehab_departments"
+        else (TABLES[field][1],)
+    )
+    return [tuple(row.get(key) or "" for key in columns) for row in doc.get(field) or []]
+
+
+def changed(doc, old, field):
+    if field in TABLES:
+        return members(doc, field) != members(old, field)
+    return str(doc.get(field) or "") != str(old.get(field) or "")
+
+
+def source_visible(doctype, name):
+    return bool(
+        A.can(doctype, "read")
+        and A.query(doctype, fields=["name"], filters={"name": name}, limit=1)
+    )
+
+
+def check_source(doctype, name, child, field):
+    if not (A.can(doctype, "read") or A.can(doctype, "select")):
+        A.fail("缺少关联资料的读取或选择权限。", frappe.PermissionError)
+    A.validate_link(doctype, name, child, field)
+
+
+def validate(doc, method=None):
+    old = doc.get_doc_before_save()
+    if (
+        old
+        and old.get("rehab_treatment_code")
+        and doc.rehab_treatment_code != old.rehab_treatment_code
+    ):
+        A.fail("治疗项目编码创建后保持不变。")
+    if not is_writing() and (
+        (not old and doc.get("rehab_independent_catalog"))
+        or (old and changed(doc, old, "rehab_independent_catalog"))
+        or (old and changed(doc, old, "rehab_catalog_ready"))
+    ):
+        A.fail("治疗目录来源标记不能直接改写。", frappe.PermissionError)
+    if doc.get("rehab_independent_catalog"):
+        if doc.is_billable or doc.item or doc.rate:
+            A.fail("此治疗目录的费用由医嘱项目关联的收费项目维护。")
+    if not doc.get("rehab_treatment_code"):
+        candidate = doc.item_code or "TX-" + uuid4().hex[:12].upper()
+        doc.rehab_treatment_code = (
+            candidate
+            if not frappe.db.exists(
+                TYPE, {"rehab_treatment_code": candidate, "name": ["!=", doc.name or ""]}
+            )
+            else "TX-" + uuid4().hex[:12].upper()
+        )
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{1,39}", doc.rehab_treatment_code or ""):
+        if not old or changed(doc, old, "rehab_treatment_code"):
+            A.fail("治疗项目编码须为 2 至 40 位字母、数字、下划线或连字符。")
+    doc.rehab_display_label = A.text(doc.get("rehab_display_label") or doc.therapy_type, 100)
+    doc.rehab_category = A.text(doc.get("rehab_category"), 60, empty=True)
+    if not old or changed(doc, old, "default_duration"):
+        doc.default_duration = A.integer(doc.default_duration, 1, 1440)
+    doc.rehab_gap_minutes = A.integer(doc.get("rehab_gap_minutes") or 0, 0, 10080)
+    for field in ("rehab_requires_therapist", "rehab_requires_equipment"):
+        doc.set(field, A.switch(cint(doc.get(field))))
+    for field, (child, link, source) in TABLES.items():
+        rows = doc.get(field) or []
+        if len(rows) > 100:
+            A.fail("每组关联资料最多允许 100 行。")
+        keys = members(doc, field)
+        unique = (
+            [(row.company or "", row.department) for row in rows]
+            if field == "rehab_departments"
+            else [row.get(link) for row in rows]
+        )
+        if len(set(unique)) != len(unique):
+            A.fail("关联资料存在重复行。")
+        if field == "rehab_departments" and sum(cint(row.is_default) for row in rows) > 1:
+            A.fail("执行科室只能设置一项默认值。")
+        before = set(members(old, field)) if old else set()
+        for row, key in zip(rows, keys):
+            if not row.get(link):
+                A.fail("请选择完整的关联资料。")
+            if key in before:
+                continue
+            check_source(source, row.get(link), child, link)
+            if field == "rehab_departments":
+                row.is_default = A.switch(cint(row.is_default))
+                if row.company:
+                    check_source("Company", row.company, child, "company")
+            elif frappe.db.get_value(source, row.get(link), "disabled"):
+                A.fail("请选择启用的医嘱项目或设备类型。")
+    if old:
+        # Configuration changes must not invalidate already scheduled work.
+        if any(changed(doc, old, key) for key in RULES) and frappe.db.exists(
+            "Rehab Treatment Task",
+            {"therapy_type": doc.name, "status": ["in", ["Scheduled", "Accepted"]]},
+        ):
+            A.fail("此治疗项目仍有待执行任务，请先处理任务后调整执行规则。")
+        removed = {row.order_item for row in old.get("rehab_order_items") or []} - {
+            row.order_item for row in doc.get("rehab_order_items") or []
+        }
+        if removed and frappe.db.exists(
+            "Rehab Order",
+            {
+                "therapy_type": doc.name,
+                "rehab_order_item": ["in", sorted(removed)],
+                "status": ["not in", ["Cancelled", "Rejected"]],
+            },
+        ):
+            A.fail("移除的关联仍被有效医嘱引用，请保留关联或先处理相关医嘱。")
+    doc.rehab_catalog_ready = 1
+
+
+class TherapyCatalogMixin:
+    def after_insert(self):
+        # Healthcare otherwise creates an Item and Item Price unconditionally.
+        if not self.get("rehab_independent_catalog"):
+            return super().after_insert()
+
+
+def project_settings(doc, prior=None):
+    """Read-only compatibility projection; these keys are owned by Therapy Type."""
+    result = dict(prior or {})
+    result.update(
+        display_label=doc.rehab_display_label or doc.therapy_type,
+        category=doc.rehab_category or "",
+        requires_therapist=bool(doc.rehab_requires_therapist),
+        gap_minutes=cint(doc.rehab_gap_minutes),
+        departments=[
+            dict(name=row.department, default=bool(row.is_default), company=row.company or "")
+            for row in doc.rehab_departments
+        ],
+        equipment_categories=[row.equipment_type for row in doc.rehab_equipment_types],
+    )
+    # Old clients use the legacy identifier to display order catalogue entries.
+    previous_orders = {row["name"]: row for row in result.get("orders") or []}
+    result["orders"] = []
+    for row in doc.rehab_order_items:
+        name = (
+            frappe.db.get_value("Rehab Order Item", row.order_item, "source_legacy_id")
+            or row.order_item
+        )
+        result["orders"].append(
+            dict(
+                previous_orders.get(name, {}),
+                name=name,
+                quantity=previous_orders.get(name, {}).get("quantity", 1),
+            )
+        )
+    result["therapist_count"] = (
+        max(1, cint(result.get("therapist_count"))) if doc.rehab_requires_therapist else 0
+    )
+    return result
+
+
+def sync_projection(doc, method=None):
+    if not doc.get("rehab_catalog_ready"):
+        return
+    from rehab.admin_project_api import settings_doc, save_config, SETTINGS
+    from rehab.project_equipment import settings_name
+
+    config = settings_doc(doc.name, lock=True)
+    before = json.loads(config.data_json or "{}") if config else {}
+    value = project_settings(doc, before)
+    if value != before:
+        save_config(doc.name, settings_name(doc.name), SETTINGS, value, config)
+
+
+def archive_projection(doc, method=None):
+    from rehab.admin_project_api import settings_doc, template_references, combinations_doc
+    from rehab.admin_policy import controlled
+
+    if doc.is_billable:
+        A.fail("已有原生收费绑定的治疗项目请使用停用操作，保留历史追溯。")
+
+    if template_references(doc.name):
+        A.fail("此治疗项目仍被历史医嘱模板引用，请使用停用操作。")
+    combinations = combinations_doc()
+    if combinations and any(
+        doc.name in row.get("projects", [])
+        for row in json.loads(combinations.data_json or "{}").get("groups", [])
+    ):
+        A.fail("此治疗项目仍被执行组合引用，请先调整组合或使用停用。")
+    config = settings_doc(doc.name, lock=True)
+    if config:
+        config.status = "Revoked"
+        with controlled():
+            config.save(ignore_permissions=True)
+
+
+def apply_legacy_settings(doc, settings):
+    """The old editor writes the same master, never a second writable mapping."""
+    doc.rehab_display_label = settings.get("display_label") or doc.therapy_type
+    doc.rehab_category = settings.get("category") or ""
+    doc.rehab_requires_therapist = int(bool(settings.get("requires_therapist")))
+    doc.rehab_gap_minutes = settings.get("gap_minutes") or 0
+    doc.set(
+        "rehab_equipment_types",
+        [dict(equipment_type=name) for name in settings.get("equipment_categories") or []],
+    )
+    doc.set(
+        "rehab_departments",
+        [
+            dict(
+                department=row["name"],
+                company=row.get("company") or "",
+                is_default=int(bool(row.get("default"))),
+            )
+            for row in settings.get("departments") or []
+        ],
+    )
+    orders = []
+    for row in settings.get("orders") or []:
+        name = frappe.db.get_value(
+            "Rehab Order Item", {"source_legacy_id": row["name"]}, "name"
+        ) or frappe.db.exists("Rehab Order Item", row["name"])
+        if not name:
+            A.fail("关联医嘱项目尚未迁移，不能覆盖治疗项目配置。")
+        orders.append(dict(order_item=name))
+    doc.set("rehab_order_items", orders)
+
+
+def order_items(therapy_type, lock=False):
+    # Internal mapping lookup only. Callers still authorize every returned master.
+    if lock:
+        frappe.db.get_value(TYPE, therapy_type, "name", for_update=True)
+    rows = frappe.qb.get_query(
+        ORDER_TABLE,
+        filters={"parent": therapy_type, "parenttype": TYPE, "parentfield": "rehab_order_items"},
+        fields=["order_item"],
+        order_by="idx",
+        ignore_permissions=True,
+        for_update=lock,
+    ).run(as_dict=True)
+    return [row.order_item for row in rows]
+
+
+def assert_mapping(order_item, therapy_type):
+    project_availability.require_active([therapy_type], lock=True)
+    if order_item not in order_items(therapy_type, lock=True):
+        A.fail("所选治疗项目未关联此医嘱项目，请核对治疗项目的可承接医嘱清单。")
+
+
+def assert_execution(order, device, start, end, exclude=None, lock=False):
+    project_availability.require_active([order.therapy_type], lock=lock)
+    doc = frappe.get_doc(TYPE, order.therapy_type, for_update=lock)
+    if doc.rehab_departments and not any(
+        row.department == order.clinical_department
+        and (not row.company or row.company == order.company)
+        for row in doc.rehab_departments
+    ):
+        A.fail("治疗项目未配置为在本机构、医疗科室执行。")
+    if doc.rehab_requires_equipment and not device:
+        A.fail("此治疗项目要求设备，请选择符合条件且可用的设备。")
+    gap = cint(doc.rehab_gap_minutes)
+    if gap:
+        # The treatment lock above serializes real bookings for this rule.
+        filters = {
+            "patient": order.patient,
+            "therapy_type": order.therapy_type,
+            "status": ["in", ["Scheduled", "Accepted", "Completed"]],
+            "starts_at": ["<", end + timedelta(minutes=gap)],
+            "ends_at": [">", start - timedelta(minutes=gap)],
+        }
+        if exclude:
+            filters["name"] = ["not in", [exclude] if isinstance(exclude, str) else list(exclude)]
+        if frappe.qb.get_query(
+            "Rehab Treatment Task",
+            filters=filters,
+            fields=["name"],
+            ignore_permissions=True,
+            for_update=lock,
+            limit=1,
+        ).run(as_dict=True):
+            A.fail("患者同一治疗项目的前后间隔不足，请调整排程时间。")
+
+
+def child_rows(doc, field):
+    child, link, source = TABLES[field]
+    columns = ("company", "department", "is_default") if field == "rehab_departments" else (link,)
+    readable = A.fields(child, columns, parent=TYPE)
+    result, hidden = [], False
+    for row in doc.get(field) or []:
+        if not source_visible(source, row.get(link)) or (
+            field == "rehab_departments"
+            and row.company
+            and not source_visible("Company", row.company)
+        ):
+            hidden = True
+            continue
+        value = {key: row.get(key) for key in readable}
+        value["name"] = row.name
+        if field == "rehab_order_items" and link in readable:
+            detail = A.checked(source, row.get(link))
+            for key in A.fields(source, ("item_name", "order_term", "default_sessions")):
+                value[key] = detail.get(key)
+        result.append(value)
+    return result, hidden
+
+
+def permissions(doc=None):
+    read = A.fields(TYPE, FIELDS)
+    write = A.fields(TYPE, FIELDS, "write")
+    # This native read-only flag is writable only through the checked API and
+    # its scoped context, not through generic document writes.
+    state_field = frappe.get_meta(TYPE).get_field("rehab_catalog_disabled")
+    if (
+        state_field
+        and state_field.permlevel in frappe.get_meta(TYPE).get_permlevel_access("write")
+        and state_field.fieldname in read
+    ):
+        write.append("rehab_catalog_disabled")
+    if doc and doc.is_billable:
+        # Editing native billable descriptions can update an ERP Item indirectly.
+        write = [field for field in write if field != "description"]
+    return dict(
+        read_fields=read,
+        write_fields=write,
+        can_read_state=set(("disabled", "rehab_catalog_disabled")).issubset(
+            A.fields(TYPE, ("disabled", "rehab_catalog_disabled"))
+        ),
+        can_create=A.can(TYPE, "create"),
+        can_select_orders=A.can("Rehab Order Item", "read"),
+        child_read_fields={
+            field: A.fields(
+                child,
+                ("company", "department", "is_default")
+                if field == "rehab_departments"
+                else (link,),
+                parent=TYPE,
+            )
+            for field, (child, link, _) in TABLES.items()
+        },
+        child_write_fields={
+            field: A.fields(
+                child,
+                ("company", "department", "is_default")
+                if field == "rehab_departments"
+                else (link,),
+                "write",
+                parent=TYPE,
+            )
+            for field, (child, link, _) in TABLES.items()
+        },
+    )
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_options():
+    A.require(TYPE, "read")
+    return A.no_store(permissions())
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_treatments(current=1, page_size=20, keyword="", category="", department="", disabled=None):
+    A.require(TYPE, "read")
+    rights = permissions()
+    readable = A.fields(TYPE, SCALARS)
+    criteria = {"filters": {}}
+    if category:
+        if "rehab_category" not in readable:
+            A.fail("缺少分类字段读取权限。", frappe.PermissionError)
+        criteria["filters"]["rehab_category"] = A.text(category, 60)
+    if disabled not in (None, ""):
+        if not rights["can_read_state"]:
+            A.fail("缺少项目状态字段读取权限。", frappe.PermissionError)
+        state = A.integer(disabled, 0, 1)
+        if state:
+            criteria["or_filters"] = {"disabled": 1, "rehab_catalog_disabled": 1}
+        else:
+            criteria["filters"].update(project_availability.active_filters())
+    if keyword:
+        pattern = A.like(keyword)
+        # Keep keyword and status OR groups independent.
+        names = A.query(
+            TYPE,
+            fields=["name"],
+            or_filters={
+                key: ["like", pattern]
+                for key in ("rehab_treatment_code", "rehab_display_label")
+                if key in readable
+            },
+            limit=None,
+        )
+        criteria["filters"]["name"] = ["in", [row.name for row in names]]
+    if department:
+        A.checked("Medical Department", department)
+        names = frappe.get_all(
+            DEPT_TABLE,
+            filters={
+                "department": department,
+                "parenttype": TYPE,
+                "parentfield": "rehab_departments",
+            },
+            pluck="parent",
+        )
+        existing = criteria["filters"].get("name")
+        criteria["filters"]["name"] = [
+            "in",
+            sorted(set(names) & set(existing[1]) if existing else set(names)),
+        ]
+    size = A.integer(page_size)
+    rows = A.query(
+        TYPE,
+        fields=["name", "modified", *readable],
+        offset=(A.integer(current, 1, 1000000) - 1) * size,
+        limit=size,
+        order_by="modified desc,name",
+        **criteria,
+    )
+    for row in rows:
+        doc = frappe.get_doc(TYPE, row.name)
+        if rights["can_read_state"]:
+            row["enabled"] = project_availability.enabled(doc)
+        row["can_edit"] = A.can(TYPE, "write", doc)
+        for field in TABLES:
+            if field in rights["read_fields"]:
+                visible, _ = child_rows(doc, field)
+                row[field] = visible
+    count = A.query(
+        TYPE, fields=[{"COUNT": "name", "as": "total"}], limit=1, order_by=None, **criteria
+    )
+    return A.no_store(dict(data=rows, total=int(count[0].total), success=True, **rights))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_treatment(name):
+    doc = A.checked(TYPE, name)
+    rights = permissions(doc)
+    item = {
+        field: doc.get(field)
+        for field in ("name", "modified", *rights["read_fields"])
+        if field not in TABLES
+    }
+    hidden = False
+    for field in TABLES:
+        if field in rights["read_fields"]:
+            item[field], blocked = child_rows(doc, field)
+            hidden |= blocked
+    return A.no_store(
+        dict(
+            item=item,
+            enabled=project_availability.enabled(doc) if rights["can_read_state"] else None,
+            native_disabled=bool(doc.disabled)
+            if "disabled" in A.fields(TYPE, ["disabled"])
+            else None,
+            can_edit=A.can(TYPE, "write", doc),
+            can_delete=A.can(TYPE, "delete", doc),
+            hidden_links=hidden,
+            **rights,
+        )
+    )
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def search_options(field, keyword=""):
+    A.require(TYPE, "read")
+    choices = {
+        "order_item": ("Rehab Order Item", ORDER_TABLE),
+        "department": ("Medical Department", DEPT_TABLE),
+        "company": ("Company", DEPT_TABLE),
+        "equipment_type": ("Rehab Equipment Type", EQUIPMENT_TABLE),
+    }
+    if field not in choices:
+        A.fail("关联字段无效。")
+    source, reference = choices[field]
+    if not (A.can(source, "read") or A.can(source, "select")):
+        A.fail("缺少关联资料的读取或选择权限。", frappe.PermissionError)
+    options = A.link_options(source, keyword, reference, field)
+    if field in ("order_item", "equipment_type"):
+        options = [
+            row for row in options if not frappe.db.get_value(source, row["value"], "disabled")
+        ]
+    if field == "order_item" and A.can(source, "read"):
+        readable = A.fields(source, ("item_name", "order_term", "default_sessions"))
+        for row in options:
+            if source_visible(source, row["value"]):
+                doc = frappe.get_doc(source, row["value"])
+                row.update({key: doc.get(key) for key in readable})
+                row["label"] = (
+                    f"{row['value']} · {doc.item_name}" if "item_name" in readable else row["value"]
+                )
+    return A.no_store(options)
+
+
+def set_rows(doc, field, rows):
+    child, link, _ = TABLES[field]
+    columns = ("company", "department", "is_default") if field == "rehab_departments" else (link,)
+    allowed = A.fields(child, columns, "write", parent=TYPE)
+    if not isinstance(rows, list) or len(rows) > 100:
+        A.fail("关联资料格式无效。")
+    old = {row.name: row for row in doc.get(field) or []}
+    result = []
+    for value in rows:
+        value = A.payload(value, ("name", *allowed))
+        if value.get("name"):
+            if value["name"] not in old:
+                A.fail("关联行不属于当前治疗项目。", frappe.PermissionError)
+            row = old[value["name"]]
+            row.update({key: value[key] for key in allowed if key in value})
+            result.append(row)
+        else:
+            result.append({key: value[key] for key in allowed if key in value})
+    # Never let a scoped client silently remove rows it could not read.
+    submitted = {value.get("name") for value in rows}
+    for row in old.values():
+        if row.name not in submitted:
+            visible, _ = child_rows(doc, field)
+            if row.name not in {entry["name"] for entry in visible}:
+                A.fail("此关联包含账号无权查看的资料，不能覆盖。", frappe.PermissionError)
+            if set(allowed) != set(columns):
+                A.fail("关联字段权限不足，不能移除关联行。", frappe.PermissionError)
+    doc.set(field, result)
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def save_treatment(data):
+    data = A.payload(data, ("name", "modified", "values"))
+    if data.get("name"):
+        doc = A.checked(TYPE, data["name"], "write", lock=True)
+        A.version(doc, data.get("modified"))
+    else:
+        A.require(TYPE, "create")
+        doc = frappe.new_doc(TYPE)
+        # Technical compatibility fields only; no Item or Item Price is created.
+        group = frappe.db.exists(
+            "Item Group", {"name": "Services", "is_group": 0}
+        ) or frappe.db.get_value("Item Group", {"is_group": 0}, "name")
+        if not group:
+            A.fail("系统尚未初始化项目组，请联系系统管理员。")
+        doc.update(
+            dict(
+                rehab_independent_catalog=1,
+                item_code="REHAB-TX-" + uuid4().hex,
+                item_group=group,
+                is_billable=0,
+                rate=0,
+            )
+        )
+    values = A.payload(data.get("values"), permissions(doc)["write_fields"])
+    for field in ("rehab_catalog_disabled", "rehab_requires_therapist", "rehab_requires_equipment"):
+        if field in values:
+            values[field] = A.switch(values[field])
+    if (
+        not doc.is_new()
+        and not values.get("rehab_catalog_disabled", doc.rehab_catalog_disabled)
+        and doc.disabled
+    ):
+        A.fail("原生治疗项目已停用，请先通过原有流程核对；康复目录不能覆盖原生状态。")
+    if "description" in values:
+        values["description"] = A.text(values["description"], 2000, empty=True)
+    for field in TABLES:
+        if field in values:
+            set_rows(doc, field, values.pop(field))
+    doc.update(values)
+    if doc.is_new():
+        doc.therapy_type = A.text(doc.rehab_display_label, 100)
+        doc.item_name = doc.therapy_type
+    with writing():
+        doc.save()
+    A.audit(doc, "维护治疗项目")
+    return A.no_store(dict(name=doc.name, modified=str(doc.modified)))
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def delete_treatment(data):
+    data = A.payload(data, ("name", "modified"))
+    doc = A.checked(TYPE, data.get("name"), "delete", lock=True)
+    A.version(doc, data.get("modified"))
+    if doc.is_billable or A.linked(doc):
+        A.fail("此治疗项目已有收费绑定或业务引用，请使用停用操作保留历史。")
+    frappe.delete_doc(TYPE, doc.name)
+    return A.no_store(dict(deleted=True))

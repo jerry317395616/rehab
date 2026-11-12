@@ -1,0 +1,26 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Therapy Equipment Type",
+ "module": "Rehab",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "equipment_type"
+ ],
+ "fields": [
+  {
+   "fieldname": "equipment_type",
+   "label": "可用设备类型",
+   "fieldtype": "Link",
+   "options": "Rehab Equipment Type",
+   "reqd": 1,
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

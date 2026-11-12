@@ -48,6 +48,9 @@ def require_active(names, lock=False):
 
 
 def protect_flag(doc, method=None):
+    from rehab.therapy_catalog import is_writing
+    if is_writing():
+        return
     old = doc.get_doc_before_save()
     if cint(doc.get(FIELD)) != (cint(old.get(FIELD)) if old else 0):
         frappe.throw("请在康复治疗项目管理中变更目录状态。", frappe.PermissionError)

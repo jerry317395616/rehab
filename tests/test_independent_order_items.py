@@ -46,6 +46,12 @@ class IndependentOrderItemTest(unittest.TestCase):
         self.access.integer = integer
         self.access.fail = fail
         self.access.checked = Mock()
+        self.mapping = types.ModuleType("rehab.therapy_catalog")
+        self.mappings = set()
+        def assert_mapping(order, therapy):
+            if (order, therapy) not in self.mappings:
+                fail("所选治疗项目未关联此医嘱项目。")
+        self.mapping.assert_mapping = assert_mapping
         charges = types.ModuleType("rehab.order_item_charges")
         charges.validate = Mock()
         self.modules = patch.dict(
@@ -56,6 +62,7 @@ class IndependentOrderItemTest(unittest.TestCase):
                 "frappe.model.document": document,
                 "rehab.charge_access": self.access,
                 "rehab.order_item_charges": charges,
+                "rehab.therapy_catalog": self.mapping,
             },
         )
         self.modules.start()
@@ -100,17 +107,19 @@ class IndependentOrderItemTest(unittest.TestCase):
 
     def test_unmapped_master_cannot_enter_the_legacy_execution_flow(self):
         self.access.checked.return_value = self.doc
-        with self.assertRaisesRegex(InvalidItem, "尚未配置治疗执行关系"):
+        with self.assertRaisesRegex(InvalidItem, "未关联"):
             self.module.validate_legacy_selection("INDEPENDENT", "ARBITRARY")
 
-    def test_archived_execution_mapping_remains_explicit(self):
+    def test_execution_uses_treatment_owned_mapping_instead_of_archived_field(self):
         self.doc.legacy_therapy_type = "OLD-TREATMENT"
         self.access.checked.return_value = self.doc
+        self.doc.name = "INDEPENDENT"
+        self.mappings.add(("INDEPENDENT", "NEW-TREATMENT"))
         self.assertIs(
-            self.module.validate_legacy_selection("INDEPENDENT", "OLD-TREATMENT"), self.doc
+            self.module.validate_legacy_selection("INDEPENDENT", "NEW-TREATMENT"), self.doc
         )
-        with self.assertRaisesRegex(InvalidItem, "不一致"):
-            self.module.validate_legacy_selection("INDEPENDENT", "OTHER-TREATMENT")
+        with self.assertRaisesRegex(InvalidItem, "未关联"):
+            self.module.validate_legacy_selection("INDEPENDENT", "OLD-TREATMENT")
 
     def test_active_schema_removes_treatment_and_protects_historical_identifier(self):
         source = json.loads(

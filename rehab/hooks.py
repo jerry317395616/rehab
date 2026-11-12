@@ -443,3 +443,11 @@ doc_events.setdefault('Item Price', {}).update({
 doc_events.setdefault('Item', {})['before_rename'] = 'rehab.charge_native.protect_item_code'
 doc_events['Rehab Order']['validate'].append('rehab.charge_binding.validate_order')
 extend_doctype_class['Sales Invoice'].append('rehab.charge_native.MultiChargeInvoiceMixin')
+
+# Treatment-owned many-to-many order mappings, managed entirely by Rehab.
+extend_doctype_class['Therapy Type'].append('rehab.therapy_catalog.TherapyCatalogMixin')
+doc_events['Therapy Type']['validate'] = [doc_events['Therapy Type']['validate'], 'rehab.therapy_catalog.validate']
+doc_events['Therapy Type']['on_update'] = 'rehab.therapy_catalog.sync_projection'
+doc_events['Therapy Type']['on_trash'] = [doc_events['Therapy Type']['on_trash'], 'rehab.therapy_catalog.archive_projection']
+after_migrate = [*after_migrate, 'rehab.therapy_catalog_install.install']
+after_install = [*after_install, 'rehab.therapy_catalog_install.install']

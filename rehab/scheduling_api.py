@@ -237,6 +237,8 @@ def _slot(order, assignee, starts_at, ends_at, room, equipment=None, exclude=Non
     with guard(conflict_details,order,'Staff',assignee):
         check_team(therapy_team,assignee,order,start,end,lock,validate_mentor=True)
     device=resources['Equipment']
+    from rehab.therapy_catalog import assert_execution
+    assert_execution(order, device, start, end, exclude, lock)
     from rehab.project_equipment import assert_match
     with guard(conflict_details,order,'Equipment',equipment):
         assert_match(order.therapy_type, device, lock)

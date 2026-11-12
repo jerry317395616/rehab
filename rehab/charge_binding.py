@@ -67,8 +67,10 @@ def validate_order(doc, method=None):
             configured = configured or frappe.db.sql(
                 """select c.name from `tabRehab Order Item Charge` c
                 join `tabRehab Order Item` p on p.name=c.parent
+                join `tabRehab Therapy Order Item` m on m.order_item=p.name
                 where c.parenttype='Rehab Order Item' and c.parentfield='charge_items'
-                and p.legacy_therapy_type=%s and p.disabled=0 and p.use_direct_charges=1
+                and m.parent=%s and m.parenttype='Therapy Type' and m.parentfield='rehab_order_items'
+                and p.disabled=0 and p.use_direct_charges=1
                 and c.enabled=1 limit 1""",
                 (doc.therapy_type,),
             )
@@ -202,10 +204,12 @@ def assert_current_mapping(company, therapy_type, item_code, on=None):
         fields=["name", "order_item", "valid_from", "valid_upto"],
     )
     matched = []
+    from rehab.therapy_catalog import order_items
+    mapped = order_items(therapy_type)
     direct = frappe.get_all(
         "Rehab Order Item",
         filters={
-            "legacy_therapy_type": therapy_type,
+            "name": ["in", mapped],
             "disabled": 0,
             "use_direct_charges": 1,
         },

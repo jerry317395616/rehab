@@ -909,8 +909,18 @@ function OrderRow({
               <Select
                 showSearch
                 optionFilterProp="label"
-                onChange={() => form.setFieldValue(['items', path, 'order_item'], undefined)}
-                options={catalog?.projects?.map((r: Row) => ({
+                onChange={(therapy) => {
+                  const selected = catalog?.order_items?.find((row: Row) =>
+                    (row.order_item || row.name) === form.getFieldValue(['items', path, 'order_item']));
+                  if (selected && !(selected.therapy_types || [selected.therapy_type]).includes(therapy)) {
+                    form.setFieldValue(['items', path, 'order_item'], undefined);
+                  }
+                }}
+                options={catalog?.projects?.filter((r: Row) => {
+                  const selected = catalog?.order_items?.find((row: Row) =>
+                    (row.order_item || row.name) === item.order_item);
+                  return !selected || (selected.therapy_types || [selected.therapy_type]).includes(r.name);
+                }).map((r: Row) => ({
                   value: r.name,
                   label: r.therapy_type || r.name,
                 }))}

@@ -1,0 +1,42 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Therapy Department",
+ "module": "Rehab",
+ "istable": 1,
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "department",
+  "is_default"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "label": "适用机构（留空表示所有授权机构）",
+   "fieldtype": "Link",
+   "options": "Company",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "department",
+   "label": "医疗科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "is_default",
+   "label": "默认科室",
+   "fieldtype": "Check",
+   "default": "0",
+   "in_list_view": 1
+  }
+ ],
+ "permissions": [],
+ "actions": [],
+ "links": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

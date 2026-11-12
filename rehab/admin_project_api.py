@@ -352,13 +352,18 @@ def save_therapy(value, label, enabled, name, expected_version):
     if not name and frappe.db.exists(THERAPY, {"therapy_type": label}):
         frappe.throw("治疗项目名称已存在。")
     settings["display_label"] = label
+    from rehab.therapy_catalog import apply_legacy_settings, project_settings
+    apply_legacy_settings(doc, settings)
     doc.default_duration = duration
     if not doc.is_billable:
         doc.description = description
     doc.save()
     if not name and not enabled:
         doc.db_set(availability.FIELD, 1)
-    save_config(doc.name, settings_name(doc.name), SETTINGS, settings, config or settings_doc(doc.name, lock=True))
+    settings = project_settings(doc, settings)
+    # The on_update hook has already refreshed this projection under the same
+    # treatment lock; reload it rather than saving an obsolete revision.
+    save_config(doc.name, settings_name(doc.name), SETTINGS, settings, settings_doc(doc.name, lock=True))
     after = therapy_row(doc, settings)
     audit_therapy("修改治疗项目" if name else "新增治疗项目", before, after)
     return expose_tcm(after, project_tcm.visible_categories(set(settings.get("tcm_categories", {}).values())))
@@ -535,11 +540,21 @@ def enabled_templates(therapy_names):
     if frappe.db.exists('DocType','Rehab Order Item'):
         from rehab import charge_access as charge
         if charge.can('Rehab Order Item','read'):
-            fields = ['code','item_name','legacy_therapy_type','order_term','default_sessions','description']
+            fields = ['code','item_name','order_term','default_sessions','description']
             if not set(fields).issubset(charge.fields('Rehab Order Item',fields)):
                 frappe.throw('缺少医嘱项目默认值字段权限。',frappe.PermissionError)
-            native = charge.query('Rehab Order Item',fields=['name','modified',*fields],filters={'disabled':0,'legacy_therapy_type':['in',list(therapy_names)]},limit=None,order_by='item_name,name')
-            return [dict(name=row.name,label=row.item_name,order_item=row.name,code=row.code,therapy_type=row.legacy_therapy_type,order_term=row.order_term,sessions=row.default_sessions,description=row.description,version=str(row.modified)) for row in native]
+            from rehab.therapy_catalog import ORDER_TABLE
+            mappings = frappe.get_all(ORDER_TABLE, filters={'parenttype': THERAPY, 'parentfield': 'rehab_order_items', 'parent': ['in', sorted(therapy_names)]}, fields=['parent', 'order_item'])
+            by_order = {}
+            for mapping in mappings:
+                by_order.setdefault(mapping.order_item, set()).add(mapping.parent)
+            if not by_order:
+                return []
+            native = charge.query('Rehab Order Item',fields=['name','modified',*fields],filters={'disabled':0,'name':['in',list(by_order)]},limit=None,order_by='item_name,name')
+            return [dict(name=row.name,label=row.item_name,order_item=row.name,code=row.code,
+                         therapy_types=sorted(by_order[row.name]),
+                         therapy_type=next(iter(by_order[row.name])) if len(by_order[row.name]) == 1 else None,
+                         order_term=row.order_term,sessions=row.default_sessions,description=row.description,version=str(row.modified)) for row in native]
         return []
     rows = frappe.get_all(RECORD, filters={"module_code": "03", "kind": ORDER, "status": "Active"},
                          fields=["name", "title", "data_json", "status", "modified"],

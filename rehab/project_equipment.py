@@ -27,6 +27,13 @@ def category_reference(value):
 
 
 def allowed_categories(therapy_type, lock=False):
+    if frappe.get_meta("Therapy Type").has_field("rehab_equipment_types"):
+        if lock:
+            frappe.db.sql("SELECT name FROM `tabTherapy Type` WHERE name=%s LOCK IN SHARE MODE", therapy_type)
+        rows = frappe.qb.get_query("Rehab Therapy Equipment Type", filters={"parent": therapy_type,
+            "parenttype": "Therapy Type", "parentfield": "rehab_equipment_types"}, fields=["equipment_type"],
+            ignore_permissions=True, for_update=lock).run(as_dict=True)
+        return {row.equipment_type for row in rows}
     if lock:
         # The catalogue locks this same row before updating its settings. Use
         # a current read even when the project did not previously have settings.

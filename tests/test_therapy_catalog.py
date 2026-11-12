@@ -1,0 +1,180 @@
+"""Execution catalogue invariants and preservation of pending clinical work."""
+
+import importlib.util
+from datetime import datetime
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+
+class Invalid(Exception):
+    pass
+
+
+class Doc(dict):
+    __getattr__ = dict.get
+
+    def __setattr__(self, key, value):
+        self[key] = value
+
+    def set(self, key, value):
+        self[key] = value
+
+
+class TherapyCatalogTest(unittest.TestCase):
+    def setUp(self):
+        root = Path(__file__).resolve().parents[1]
+        package = types.ModuleType("rehab")
+        package.__path__ = [str(root / "rehab")]
+        fake = self.frappe = types.ModuleType("frappe")
+        fake.whitelist = lambda **kw: lambda fn: fn
+        fake.PermissionError = Invalid
+        fake.db = types.SimpleNamespace(
+            exists=Mock(return_value=False), get_value=Mock(return_value=0)
+        )
+        fake.get_doc = Mock()
+        fake.qb = types.SimpleNamespace(get_query=Mock())
+        self.query = fake.qb.get_query.return_value
+        self.query.run.return_value = []
+        utils = types.ModuleType("frappe.utils")
+        utils.cint = lambda value: int(value or 0)
+        access = self.access = types.ModuleType("rehab.charge_access")
+
+        def fail(message, *args):
+            raise Invalid(message)
+
+        def integer(value, low, high):
+            if not low <= int(value) <= high:
+                fail("整数范围无效")
+            return int(value)
+
+        access.fail = fail
+        access.text = lambda value, *args, **kwargs: value or ""
+        access.integer = integer
+        access.switch = lambda value: int(value)
+        availability = types.ModuleType("rehab.project_availability")
+        availability.require_active = Mock()
+        self.modules = patch.dict(
+            sys.modules,
+            {
+                "rehab": package,
+                "frappe": fake,
+                "frappe.utils": utils,
+                "rehab.charge_access": access,
+                "rehab.project_availability": availability,
+            },
+        )
+        self.modules.start()
+        spec = importlib.util.spec_from_file_location(
+            "therapy_under_test", root / "rehab/therapy_catalog.py"
+        )
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.module.check_source = Mock()
+        self.old = Doc(
+            name="TX-1",
+            rehab_treatment_code="TX-1",
+            rehab_display_label="Treatment",
+            therapy_type="Original stable identity",
+            default_duration=30,
+            rehab_category="",
+            rehab_gap_minutes=0,
+            rehab_requires_therapist=1,
+            rehab_requires_equipment=0,
+            rehab_catalog_ready=1,
+            rehab_departments=[],
+            rehab_order_items=[],
+            rehab_equipment_types=[],
+        )
+        self.doc = Doc(self.old, get_doc_before_save=lambda: self.old)
+
+    def tearDown(self):
+        self.modules.stop()
+
+    def test_pending_tasks_prevent_execution_rule_changes(self):
+        self.doc.default_duration = 45
+        self.frappe.db.exists.side_effect = lambda dt, *args: dt == "Rehab Treatment Task"
+        with self.assertRaisesRegex(Invalid, "待执行任务"):
+            self.module.validate(self.doc)
+
+    def test_display_name_can_change_without_rewriting_native_identity(self):
+        self.doc.rehab_display_label = "New display label"
+        self.frappe.db.exists.return_value = True
+        self.module.validate(self.doc)
+        self.assertEqual(self.doc.therapy_type, "Original stable identity")
+
+    def test_live_orders_prevent_mapping_removal(self):
+        self.old.rehab_order_items = [Doc(order_item="ORDER-A")]
+        self.frappe.db.exists.side_effect = lambda dt, *args: dt == "Rehab Order"
+        with self.assertRaisesRegex(Invalid, "有效医嘱"):
+            self.module.validate(self.doc)
+
+    def test_duplicate_order_mapping_is_rejected(self):
+        self.doc.rehab_order_items = [Doc(order_item="ORDER-A"), Doc(order_item="ORDER-A")]
+        with self.assertRaisesRegex(Invalid, "重复行"):
+            self.module.validate(self.doc)
+
+    def test_multiple_default_departments_are_rejected(self):
+        self.doc.rehab_departments = [
+            Doc(company="", department="A", is_default=1),
+            Doc(company="", department="B", is_default=1),
+        ]
+        with self.assertRaisesRegex(Invalid, "一项默认"):
+            self.module.validate(self.doc)
+
+    def test_required_equipment_and_execution_department_are_enforced(self):
+        self.doc.rehab_requires_equipment = 1
+        self.doc.rehab_departments = [Doc(company="HOSPITAL-A", department="DEPT-A")]
+        self.frappe.get_doc.return_value = self.doc
+        order = Doc(
+            therapy_type="TX-1",
+            company="HOSPITAL-A",
+            clinical_department="DEPT-A",
+            patient="PATIENT",
+        )
+        start, end = datetime(2026, 11, 12, 10), datetime(2026, 11, 12, 10, 30)
+        with self.assertRaisesRegex(Invalid, "要求设备"):
+            self.module.assert_execution(order, None, start, end)
+        order.company = "HOSPITAL-B"
+        with self.assertRaisesRegex(Invalid, "本机构"):
+            self.module.assert_execution(order, "DEVICE", start, end)
+
+    def test_gap_conflicts_reject_booking_and_use_current_locked_read(self):
+        self.doc.rehab_gap_minutes = 10
+        self.frappe.get_doc.return_value = self.doc
+        self.query.run.return_value = [Doc(name="OTHER-TASK")]
+        order = Doc(therapy_type="TX-1", patient="PATIENT")
+        with self.assertRaisesRegex(Invalid, "间隔不足"):
+            self.module.assert_execution(
+                order,
+                None,
+                datetime(2026, 11, 12, 10),
+                datetime(2026, 11, 12, 10, 30),
+                "CURRENT-TASK",
+                True,
+            )
+        args = self.frappe.qb.get_query.call_args.kwargs
+        self.assertTrue(args["for_update"])
+        self.assertEqual(args["filters"]["name"], ["not in", ["CURRENT-TASK"]])
+        self.assertEqual(args["filters"]["patient"], "PATIENT")
+
+    def test_independent_catalogue_skips_native_billing_side_effects(self):
+        effects = []
+
+        class Native(Doc):
+            def after_insert(self):
+                effects.append("Item and Item Price")
+
+        class Extended(self.module.TherapyCatalogMixin, Native):
+            pass
+
+        Extended(rehab_independent_catalog=1).after_insert()
+        self.assertEqual(effects, [])
+        Extended(rehab_independent_catalog=0).after_insert()
+        self.assertEqual(effects, ["Item and Item Price"])
+
+
+if __name__ == "__main__":
+    unittest.main()
