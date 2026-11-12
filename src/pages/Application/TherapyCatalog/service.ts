@@ -37,6 +37,20 @@ export type Treatment = {
   rehab_requires_therapist?: number | boolean;
   rehab_requires_equipment?: number | boolean;
   rehab_gap_minutes?: number;
+  rehab_execution_mode?: 'Serial' | 'Parallel';
+  rehab_booking_mode?: 'Personnel' | 'Equipment';
+  rehab_booking_limit?: number;
+  rehab_is_package?: number | boolean;
+  rehab_auto_split?: number | boolean;
+  rehab_multi_booking?: number | boolean;
+  rehab_batch_booking?: number | boolean;
+  rehab_online_booking?: number | boolean;
+  rehab_fixed_time_booking?: number | boolean;
+  rehab_independent_booking?: number | boolean;
+  rehab_reverse_association?: number | boolean;
+  rehab_therapist_prescribing?: number | boolean;
+  rehab_charge_on_execution?: number | boolean;
+  rehab_bedside_treatment?: number | boolean;
   rehab_therapist_count?: number;
   rehab_booking_required?: number | boolean;
   rehab_equipment_count?: number;
@@ -50,6 +64,7 @@ export type Treatment = {
   enabled?: boolean;
 };
 export type Rights = {
+  can_read_reference_prices: boolean;
   can_read_booking_rules: boolean;
   can_read_tasks: boolean;
   read_fields: string[];
@@ -68,6 +83,7 @@ export type Rights = {
   can_select_assessment_templates: boolean;
 };
 export type Context = Rights & {
+  definition: { schema_version: number; attributes: Partial<Treatment> };
   item: Treatment;
   can_edit: boolean;
   can_delete: boolean;
@@ -104,3 +120,16 @@ export const relationFields = [
   'rehab_equipment_types',
 ] as const;
 export type RelationField = (typeof relationFields)[number];
+export const definitionFlags = [
+  ['rehab_is_package', '组套'],
+  ['rehab_auto_split', '自拆'],
+  ['rehab_multi_booking', '多人预约'],
+  ['rehab_batch_booking', '批量预约'],
+  ['rehab_online_booking', '线上预约'],
+  ['rehab_fixed_time_booking', '固定时段'],
+  ['rehab_independent_booking', '独立预约'],
+  ['rehab_reverse_association', '反向关联'],
+  ['rehab_therapist_prescribing', '治疗师开单'],
+  ['rehab_charge_on_execution', '执行计费'],
+  ['rehab_bedside_treatment', '床旁治疗'],
+] as const;

@@ -23,14 +23,15 @@ import {
   Tag,
 } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
-import BookingHub from './BookingHub';
-import BookingSettings from './BookingSettings';
 import Categories from './Categories';
+import DefinitionFields from './DefinitionFields';
+import ReferencePrices from './ReferencePrices';
 import Relations, { type RelationsHandle } from './Relations';
 import {
   api,
   type Context,
   careSettings,
+  definitionFlags,
   errorMessage,
   links,
   mutate,
@@ -55,8 +56,6 @@ export default function TherapyCatalog() {
   const kind = Form.useWatch('rehab_project_kind', form);
   const needsTherapist = Form.useWatch('rehab_requires_therapist', form);
   const needsEquipment = Form.useWatch('rehab_requires_equipment', form);
-  const [tasksFor, setTasksFor] = useState<Treatment>();
-  const [bookingRulesFor, setBookingRulesFor] = useState<Treatment>();
   const [categoriesOpen, setCategoriesOpen] = useState(false);
   const [categoryVersion, setCategoryVersion] = useState(0);
   const dirty = useRef(new Set<string>());
@@ -108,6 +107,10 @@ export default function TherapyCatalog() {
         rehab_equipment_buffer: 0,
         rehab_catalog_disabled: false,
         rehab_project_kind: 'Treatment',
+        rehab_execution_mode: 'Serial',
+        rehab_booking_mode: 'Personnel',
+        rehab_booking_limit: 1,
+        ...Object.fromEntries(definitionFlags.map(([name]) => [name, false])),
         ...Object.fromEntries(
           careSettings.map((setting) => [setting.field, true]),
         ),
@@ -129,6 +132,9 @@ export default function TherapyCatalog() {
           ),
           rehab_catalog_disabled: Boolean(value.item.rehab_catalog_disabled),
           rehab_booking_required: Boolean(value.item.rehab_booking_required),
+          ...Object.fromEntries(
+            definitionFlags.map(([name]) => [name, Boolean(value.item[name])]),
+          ),
           ...Object.fromEntries(
             careSettings.map((setting) => [
               setting.field,
@@ -302,22 +308,8 @@ export default function TherapyCatalog() {
       title: '操作',
       valueType: 'option',
       fixed: 'right',
-      width: 230,
+      width: 130,
       render: (_, row) => [
-        rights?.can_read_tasks && (
-          <Button key="tasks" type="link" onClick={() => setTasksFor(row)}>
-            排程与任务
-          </Button>
-        ),
-        rights?.can_read_booking_rules && (
-          <Button
-            key="booking-rules"
-            type="link"
-            onClick={() => setBookingRulesFor(row)}
-          >
-            预约规则
-          </Button>
-        ),
         <Button
           key="view"
           type="link"
@@ -805,12 +797,35 @@ export default function TherapyCatalog() {
                       title="关联表示本治疗项目可承接哪些医嘱。执行和计费以患者实际选择的医嘱为准。"
                     />
                     {relations('rehab_order_items')}
+                    {context &&
+                      visible.has('rehab_order_items') &&
+                      currentRights?.can_read_reference_prices && (
+                        <ReferencePrices
+                          key={context.item.modified}
+                          name={context.item.name}
+                        />
+                      )}
                   </Space>
                 ),
               },
               {
+                key: 'definition',
+                label: '执行与预约属性',
+                forceRender: true,
+                children: (
+                  <>
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="这里维护项目基础属性。保存这些标记不会生成预约、任务、处方或收费记录。"
+                    />
+                    <DefinitionFields visible={visible} allowed={allowed} />
+                  </>
+                ),
+              },
+              {
                 key: 'resources',
-                label: '执行与资源规则',
+                label: '资源配置',
                 forceRender: true,
                 children: (
                   <>
@@ -830,17 +845,12 @@ export default function TherapyCatalog() {
                         disabled={!allowed('rehab_requires_equipment')}
                       />,
                     )}
-                    <Alert
-                      type="info"
-                      showIcon
-                      title="本阶段按单患者安排，治疗师全程参与。设备组合和准备时间会参与实际排程校验。"
-                    />
                     {needsTherapist &&
                       field(
                         'rehab_therapist_count',
                         <ProFormDigit
                           name="rehab_therapist_count"
-                          label="全程参与治疗师人数（含主治疗师）"
+                          label="治疗师数量（含主治疗师）"
                           min={1}
                           max={50}
                           fieldProps={{ precision: 0 }}
@@ -848,15 +858,6 @@ export default function TherapyCatalog() {
                           rules={[{ required: true }]}
                         />,
                       )}
-                    {field(
-                      'rehab_booking_required',
-                      <ProFormSwitch
-                        name="rehab_booking_required"
-                        label="须提前预约"
-                        tooltip="关闭后允许当日现场安排，仍须检查人员和资源是否可用。"
-                        disabled={!allowed('rehab_booking_required')}
-                      />,
-                    )}
                     {needsEquipment &&
                       field(
                         'rehab_equipment_mode',
@@ -912,17 +913,6 @@ export default function TherapyCatalog() {
                           disabled={!allowed('rehab_equipment_buffer')}
                         />,
                       )}
-                    {field(
-                      'rehab_gap_minutes',
-                      <ProFormDigit
-                        name="rehab_gap_minutes"
-                        label="同一患者项目前后间隔（分钟）"
-                        disabled={!allowed('rehab_gap_minutes')}
-                        min={0}
-                        max={10080}
-                        fieldProps={{ precision: 0 }}
-                      />,
-                    )}
                     {relations('rehab_departments')}
                     {relations('rehab_equipment_types')}
                   </>
@@ -976,21 +966,6 @@ export default function TherapyCatalog() {
           }}
         />
       </Drawer>
-      <Drawer
-        title={`${tasksFor?.rehab_display_label || '治疗项目'} · 排程与任务`}
-        open={Boolean(tasksFor)}
-        onClose={() => setTasksFor(undefined)}
-        size="large"
-        destroyOnHidden
-      >
-        {tasksFor && <BookingHub therapy={tasksFor} />}
-      </Drawer>
-      {bookingRulesFor && (
-        <BookingSettings
-          therapy={bookingRulesFor}
-          onClose={() => setBookingRulesFor(undefined)}
-        />
-      )}
     </>
   );
 }
