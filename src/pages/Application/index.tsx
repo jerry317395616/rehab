@@ -32,6 +32,7 @@ import RosterSlots from './RosterSlots';
 import StaffProjects from './StaffProjects';
 import TherapyCatalog from './TherapyCatalog';
 import TherapyTeams from './TherapyTeams';
+import TreatmentDispatch from './TreatmentDispatch';
 import UserList from './UserList';
 
 function Application({ appName, user }: { appName: string; user: RehabUser }) {
@@ -233,6 +234,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'Report' &&
             selectedItem.target.name === 'Rehab Charge Catalog' ? (
             <ChargeCatalog key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Rehab Team Dispatch Item' ? (
+            <TreatmentDispatch key={`${appName}:${selectedItem.id}`} />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Rehab Staff Roster Slot' ? (
             <RosterSlots key={`${appName}:${selectedItem.id}`} />

@@ -29,11 +29,18 @@ export default function TreatmentTasks({
   initialTask,
   detailOnly = false,
   onDetailClose,
+  initialOrder,
 }: {
   therapy: Treatment;
   initialTask?: string;
   detailOnly?: boolean;
   onDetailClose?: () => void;
+  initialOrder?: {
+    name: string;
+    patient_name: string;
+    assigned_to?: string;
+    therapy_team?: string;
+  };
 }) {
   const [rights, setRights] = useState<{
     can_read: boolean;
@@ -78,6 +85,36 @@ export default function TreatmentTasks({
       setDetail(await taskGet<TaskDetail>('get_task', { name }));
     } catch (reason) {
       message.error(errorMessage(reason));
+    }
+  }
+  async function prepareOrder(value: string) {
+    const version = ++planningVersion.current;
+    setPlanning(undefined);
+    setLoadingPlanning(true);
+    form.setFieldsValue({
+      assigned_to: undefined,
+      collaborators: [],
+      equipment_list: [],
+      room: undefined,
+      therapy_team: undefined,
+      risk_acknowledged: false,
+    });
+    try {
+      const result = await taskGet<Planning>('get_planning', {
+        rehab_order: value,
+      });
+      if (version === planningVersion.current) {
+        setPlanning(result);
+        if (initialOrder?.name === value)
+          form.setFieldsValue({
+            assigned_to: initialOrder.assigned_to,
+            therapy_team: initialOrder.therapy_team,
+          });
+      }
+    } catch (reason) {
+      message.error(errorMessage(reason));
+    } finally {
+      if (version === planningVersion.current) setLoadingPlanning(false);
     }
   }
   function closeCreate() {
@@ -137,6 +174,7 @@ export default function TreatmentTasks({
               'get_tasks',
               {
                 therapy_type: therapy.name,
+                rehab_order: initialOrder?.name,
                 current: params.current,
                 page_size: params.pageSize,
               },
@@ -160,6 +198,10 @@ export default function TreatmentTasks({
                       });
                       requestId.current = crypto.randomUUID();
                       setCreating(true);
+                      if (initialOrder) {
+                        form.setFieldValue('rehab_order', initialOrder.name);
+                        void prepareOrder(initialOrder.name);
+                      }
                     }}
                   >
                     新增单次安排
@@ -218,37 +260,24 @@ export default function TreatmentTasks({
           showSearch
           debounceTime={300}
           rules={[{ required: true }]}
+          disabled={Boolean(initialOrder)}
           request={({ keyWords }) =>
-            taskGet('search_orders', {
-              therapy_type: therapy.name,
-              keyword: keyWords || '',
-            })
+            initialOrder
+              ? Promise.resolve([
+                  {
+                    value: initialOrder.name,
+                    label: `${initialOrder.patient_name} · ${initialOrder.name}`,
+                  },
+                ])
+              : taskGet('search_orders', {
+                  therapy_type: therapy.name,
+                  keyword: keyWords || '',
+                })
           }
           fieldProps={{
             filterOption: false,
-            onChange: async (value) => {
-              const version = ++planningVersion.current;
-              setPlanning(undefined);
-              setLoadingPlanning(true);
-              form.setFieldsValue({
-                assigned_to: undefined,
-                collaborators: [],
-                equipment_list: [],
-                room: undefined,
-                therapy_team: undefined,
-                risk_acknowledged: false,
-              });
-              try {
-                const result = await taskGet<Planning>('get_planning', {
-                  rehab_order: value,
-                });
-                if (version === planningVersion.current) setPlanning(result);
-              } catch (reason) {
-                message.error(errorMessage(reason));
-              } finally {
-                if (version === planningVersion.current)
-                  setLoadingPlanning(false);
-              }
+            onChange: (value) => {
+              void prepareOrder(String(value));
             },
           }}
         />
