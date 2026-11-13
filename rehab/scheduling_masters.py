@@ -7,6 +7,12 @@ from rehab.scheduling_rules import interval
 
 
 def validate_master(doc):
+    from rehab.roster_change_guard import allows_retirement
+    if allows_retirement(doc):
+        return
+    previous_shift = doc.get_doc_before_save()
+    if doc.doctype == "Rehab Staff Shift" and previous_shift and previous_shift.get("roster_slot"):
+        frappe.throw("关联可用班次须通过排班明细预览确认后维护。", frappe.PermissionError)
     from rehab.therapy_resources import protect_master
     protect_master(doc)
     if doc.docstatus:

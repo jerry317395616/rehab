@@ -58,11 +58,14 @@ class RosterPlan(RetainedDocument):
 class RosterSlot(RetainedDocument):
     def validate(self):
         if _writing.get() != SLOT or self.docstatus:
-            deny()
+            frappe.throw("排班明细须通过生成或预览确认操作维护。", frappe.PermissionError)
         from rehab.charge_access import require
         require(SLOT, "create" if self.is_new() else "write", self)
         previous = self.get_doc_before_save()
         if previous:
+            from rehab.roster_change_guard import allows_slot
+            if not allows_slot(self):
+                frappe.throw("请通过排班明细的预览确认操作修改班次。", frappe.PermissionError)
             fixed = ("plan", "plan_title", "plan_revision", "company", "department", "work_date",
                      "work_kind", "projects_json")
             if any(self.get(key) != previous.get(key) for key in fixed):

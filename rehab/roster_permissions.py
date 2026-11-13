@@ -61,7 +61,7 @@ def slot_query(user=None):
     if scope == "1=0":
         return scope
     table = "`tab" + SLOT + "`"
-    return scope + " and " + table + ".plan in (" + source_sql(PLAN, user) + ") and " + table + ".therapist in (" + source_sql("User", user) + ") and " + json_scope(table, "projects_json", "$[*]", "$", "Therapy Type", "roster_slot_projects", user)
+    return scope + " and " + table + ".therapist in (" + source_sql("User", user) + ") and " + json_scope(table, "projects_json", "$[*]", "$", "Therapy Type", "roster_slot_projects", user)
 
 
 def references_visible(doctype, names, user):
@@ -86,8 +86,6 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
             people = [r["therapist"] for r in json.loads(doc.people_json or "[]")]
             projects = [p for r in json.loads(doc.slots_json or "[]") for p in r["projects"]]
         else:
-            if not references_visible(PLAN, [doc.plan], user):
-                return False
             people, projects = [doc.therapist], json.loads(doc.projects_json or "[]")
     except (ValueError, TypeError, KeyError):
         return False

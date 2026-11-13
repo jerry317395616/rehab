@@ -106,7 +106,9 @@
    "label": "生成时适用人员",
    "fieldtype": "Link",
    "options": "User",
-   "read_only": 1
+   "read_only": 1,
+   "ignore_user_permissions": 1,
+   "description": "原始人员仅供追溯；班次可见范围以实际排班治疗师为准。"
   },
   {
    "fieldname": "enabled",

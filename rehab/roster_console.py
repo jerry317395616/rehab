@@ -284,7 +284,7 @@ def generation_doc(data, lock=False):
     return doc, start, end, sorted(users), scope
 
 
-def check_candidate(doc, user, start, end, row, lock=False):
+def check_candidate(doc, user, start, end, row, lock=False, exclude_slots=()):
     if not S.can_use_account(user, doc.company) or not _visible_link("Medical Department", doc.department, user):
         A.fail("人员账号、机构或医疗科室授权已变化。")
     from rehab.admin_qualification import assert_current
@@ -295,7 +295,11 @@ def check_candidate(doc, user, start, end, row, lock=False):
         assert_current(user, doc.company, doc.department, project, start, end, lock=lock)
     suffix = " for update nowait" if lock else ""
     for dt, condition in ((R.SLOT, "therapist=%s and enabled=1"), (R.SHIFT, "therapist=%s and enabled=1"), ("Rehab Treatment Task", "assigned_to=%s and status in ('Scheduled','Accepted')")):
-        if frappe.db.sql(f"select name from `tab{dt}` where {condition} and starts_at<%s and ends_at>%s limit 1" + suffix, (user, end, start)):
+        args = [user]
+        if exclude_slots and dt in (R.SLOT, R.SHIFT):
+            condition += " and " + ("name" if dt == R.SLOT else "COALESCE(roster_slot,'')") + " not in %s"
+            args.append(tuple(exclude_slots))
+        if frappe.db.sql(f"select name from `tab{dt}` where {condition} and starts_at<%s and ends_at>%s limit 1" + suffix, (*args, end, start)):
             A.fail("与已有排班、可用班次或未关闭治疗任务冲突。")
     if frappe.db.sql("select t.name from `tabRehab Treatment Task` t join `tabRehab Task Collaborator` c on c.parent=t.name and c.parenttype='Rehab Treatment Task' where c.therapist=%s and t.status in ('Scheduled','Accepted') and t.starts_at<%s and t.ends_at>%s limit 1" + suffix, (user, end, start)):
         A.fail("与该人员参与的未关闭协作治疗任务冲突。")

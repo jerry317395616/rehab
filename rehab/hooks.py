@@ -476,3 +476,6 @@ permission_query_conditions.update({'Rehab Staff Roster Plan': 'rehab.roster_per
 has_permission.update({name: 'rehab.roster_permissions.permission' for name in ('Rehab Staff Roster Plan', 'Rehab Staff Roster Slot')})
 after_migrate = [*after_migrate, 'rehab.roster_console_install.install']
 after_install = [*after_install, 'rehab.roster_console_install.install']
+
+after_migrate = [*after_migrate, 'rehab.roster_detail_install.install']
+after_install = [*after_install, 'rehab.roster_detail_install.install']
