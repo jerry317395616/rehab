@@ -1,0 +1,11 @@
+{
+ "doctype": "Report",
+ "name": "Rehab Patient Registration",
+ "report_name": "Rehab Patient Registration",
+ "module": "Rehab",
+ "ref_doctype": "Patient",
+ "report_type": "Script Report",
+ "is_standard": "Yes",
+ "disabled": 0,
+ "roles": []
+}

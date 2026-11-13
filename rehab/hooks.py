@@ -484,3 +484,8 @@ permission_query_conditions['Rehab Team Dispatch Item'] = 'rehab.dispatch_permis
 has_permission['Rehab Team Dispatch Item'] = 'rehab.dispatch_permissions.permission'
 after_migrate = [*after_migrate, 'rehab.dispatch_install.install']
 after_install = [*after_install, 'rehab.dispatch_install.install']
+
+extend_doctype_class.setdefault('Patient', []).append('rehab.patient_registration_guard.RegistrationPatientMixin')
+doc_events['Patient'].setdefault('before_validate', []).append('rehab.patient_registration_guard.validate')
+after_migrate = [*after_migrate, 'rehab.patient_registration_install.install']
+after_install = [*after_install, 'rehab.patient_registration_install.install']
