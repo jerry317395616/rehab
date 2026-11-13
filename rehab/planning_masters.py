@@ -32,7 +32,7 @@ def current(doctype,name,lock=False):
         names=frappe.db.sql(f'select name from `tab{doctype}` where name=%s for update nowait',(name,))
         if not names:frappe.throw('治疗组或区域不存在。')
     doc=frappe.get_doc(doctype,name,for_update=lock);doc.check_permission('read')
-    if not permission(doc,'read'):deny('无权读取所选治疗组或区域。')
+    if doctype != 'Rehab Therapy Team' and not permission(doc,'read'):deny('无权读取所选治疗组或区域。')
     return doc
 
 
@@ -88,6 +88,9 @@ def assert_task_planning(task,start=None,end=None,lock=True):
 
 class PlanningMaster(Document):
     def validate(self):
+        if self.doctype == 'Rehab Therapy Team':
+            from rehab.team_catalog import validate_master
+            return validate_master(self)
         if not is_manager():deny('仅康复管理者可维护治疗组和区域。')
         for dt,key in (('Company','company'),('Medical Department','department')):
             if not _visible_link(dt,self.get(key)):deny('没有所选机构或科室的读取权限。')

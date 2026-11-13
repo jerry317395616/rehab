@@ -126,7 +126,8 @@ permission_query_conditions = {
     **{name:'rehab.display_scope.native_query' for name in ('Patient','Company','Asset','Therapy Session','Patient Appointment','Clinical Note','Inpatient Record','Healthcare Service Unit')},
     'Rehab Scheduling Run':'rehab.optimization_permissions.query',
     'Rehab Display Scope':'rehab.display_scope.query',
-    **{name: 'rehab.planning_masters.query' for name in ('Rehab Therapy Team','Rehab Treatment Area')},
+    'Rehab Therapy Team': 'rehab.team_catalog.query',
+    'Rehab Treatment Area': 'rehab.planning_masters.query',
     **{name: "rehab.equipment_api.query" for name in ("Rehab Equipment Plan", "Rehab Equipment Inspection", "Rehab Equipment Hold", "Rehab Equipment Event")},
     "Rehab Care Course":"rehab.course_api.course_query",
     "Rehab Course Evaluation":"rehab.course_api.evaluation_query",
@@ -187,7 +188,8 @@ has_permission = {
     **{name:'rehab.display_scope.native_permission' for name in ('Patient','Company','Asset','Therapy Session','Patient Appointment','Clinical Note','Inpatient Record','Healthcare Service Unit')},
     'Rehab Scheduling Run':'rehab.optimization_permissions.permission',
     'Rehab Display Scope':'rehab.display_scope.permission',
-    **{name: 'rehab.planning_masters.permission' for name in ('Rehab Therapy Team','Rehab Treatment Area')},
+    'Rehab Therapy Team': 'rehab.team_catalog.permission',
+    'Rehab Treatment Area': 'rehab.planning_masters.permission',
     **{name: "rehab.equipment_api.permission" for name in ("Rehab Equipment Plan", "Rehab Equipment Inspection", "Rehab Equipment Hold", "Rehab Equipment Event")},
     "Rehab Care Course":"rehab.course_api.course_permission",
     "Rehab Course Evaluation":"rehab.course_api.child_permission",
@@ -466,3 +468,6 @@ doc_events['DocShare']['validate'].append('rehab.booking_store.no_share')
 for _booking_record in ('Rehab Booking Series', 'Rehab Group Session', 'Rehab Group Arrival', 'Rehab Booking Operation'):
     permission_query_conditions[_booking_record] = 'rehab.booking_store.no_query'
     has_permission[_booking_record] = 'rehab.booking_store.no_permission'
+
+after_migrate = [*after_migrate, 'rehab.team_console_install.install']
+after_install = [*after_install, 'rehab.team_console_install.install']
