@@ -26,6 +26,7 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import PatientVisits from '../PatientVisits';
 import * as S from './service';
 
 const labels: Record<string, string> = {
@@ -78,6 +79,10 @@ export default function PatientRegistration() {
   const [revealed, setRevealed] = useState<Record<string, string>>();
   const [revealOpen, setRevealOpen] = useState(false);
   const [tab, setTab] = useState('basic');
+  const [visitPatient, setVisitPatient] = useState<{
+    name: string;
+    key?: string;
+  }>();
 
   const fail = (e: unknown) => message.error(errorMessage(e));
   const load = () => {
@@ -603,6 +608,15 @@ export default function PatientRegistration() {
                   children: (
                     <>
                       <Alert type="info" title={selected.notice} />
+                      {opts?.can_read_visits && (
+                        <Button
+                          onClick={() =>
+                            setVisitPatient({ name: selected.row.name })
+                          }
+                        >
+                          管理本患者就诊
+                        </Button>
+                      )}
                       <Table
                         size="small"
                         rowKey={(r) => `${r.kind}:${r.name}`}
@@ -619,6 +633,25 @@ export default function PatientRegistration() {
                           { title: '机构', dataIndex: 'company' },
                           { title: '科室', dataIndex: 'department' },
                           { title: '日期', dataIndex: 'date' },
+                          {
+                            title: '操作',
+                            render: (_, r) => (
+                              <Button
+                                type="link"
+                                onClick={() =>
+                                  setVisitPatient({
+                                    name: selected.row.name,
+                                    key:
+                                      (r.kind === 'Patient Encounter'
+                                        ? 'pe:'
+                                        : 'ip:') + r.name,
+                                  })
+                                }
+                              >
+                                查看就诊
+                              </Button>
+                            ),
+                          },
                         ]}
                         locale={{
                           emptyText: (
@@ -694,6 +727,21 @@ export default function PatientRegistration() {
           fieldProps={{ maxLength: 1000 }}
         />
       </ModalForm>
+      <Drawer
+        title="本患者就诊"
+        size={screens.md ? 1200 : '100%'}
+        open={!!visitPatient}
+        onClose={() => setVisitPatient(undefined)}
+        destroyOnHidden
+      >
+        {visitPatient && (
+          <PatientVisits
+            key={`${visitPatient.name}:${visitPatient.key}`}
+            patient={visitPatient.name}
+            initialKey={visitPatient.key}
+          />
+        )}
+      </Drawer>
     </>
   );
 }

@@ -18,6 +18,7 @@ export type Options = {
   read_fields: string[];
   write_fields: string[];
   can_create: boolean;
+  can_read_visits: boolean;
 };
 export type Change = {
   field: string;

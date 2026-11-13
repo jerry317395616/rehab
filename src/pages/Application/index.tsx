@@ -27,6 +27,7 @@ import InspectionRecords from './EquipmentCatalog/InspectionRecords';
 import EquipmentTypeList from './EquipmentCatalog/TypeList';
 import { navigationEntries, selectedEntry } from './navigation';
 import PatientRegistration from './PatientRegistration';
+import PatientVisits from './PatientVisits';
 import RoleList from './RoleList';
 import RosterPlans from './RosterPlans';
 import RosterSlots from './RosterSlots';
@@ -235,6 +236,20 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'Report' &&
             selectedItem.target.name === 'Rehab Charge Catalog' ? (
             <ChargeCatalog key={`${appName}:${selectedItem.id}`} />
+          ) : (selectedItem?.target?.type === 'Report' &&
+              selectedItem.target.name === 'Rehab Patient Visits') ||
+            (selectedItem?.target?.type === 'DocType' &&
+              ['Patient Encounter', 'Inpatient Record'].includes(
+                selectedItem.target.name,
+              )) ? (
+            <PatientVisits
+              key={`${appName}:${selectedItem.id}`}
+              initialKind={
+                selectedItem.target.name === 'Inpatient Record'
+                  ? 'inpatient'
+                  : 'all'
+              }
+            />
           ) : (selectedItem?.target?.type === 'DocType' &&
               selectedItem.target.name === 'Patient') ||
             (selectedItem?.target?.type === 'Report' &&
