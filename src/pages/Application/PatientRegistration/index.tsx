@@ -14,6 +14,7 @@ import {
   App,
   Button,
   Checkbox,
+  Col,
   Drawer,
   Empty,
   Form,
@@ -72,6 +73,7 @@ export default function PatientRegistration() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const requestId = useRef('');
+  const detailRequest = useRef(0);
   const [selected, setSelected] = useState<S.Detail>();
   const [revealed, setRevealed] = useState<Record<string, string>>();
   const [revealOpen, setRevealOpen] = useState(false);
@@ -86,13 +88,22 @@ export default function PatientRegistration() {
   };
   useEffect(load, []);
   async function view(name: string) {
+    const current = ++detailRequest.current;
     try {
       setRevealed(undefined);
-      setSelected(await S.detail(name));
+      const result = await S.detail(name);
+      if (current !== detailRequest.current) return;
+      setSelected(result);
       setTab('basic');
     } catch (e) {
       fail(e);
     }
+  }
+  function closeDetail() {
+    detailRequest.current += 1;
+    setSelected(undefined);
+    setRevealed(undefined);
+    setRevealOpen(false);
   }
   async function edit(row?: S.Patient) {
     if (busyRef.current || !opts) return;
@@ -180,7 +191,11 @@ export default function PatientRegistration() {
   const description = (keys: string[], row: S.Patient) => (
     <ProDescriptions
       column={screens.md ? 2 : 1}
-      dataSource={{ ...row, ...revealed }}
+      dataSource={{
+        ...row,
+        ...revealed,
+        sex: opts?.genders.find((g) => g.value === row.sex)?.label || row.sex,
+      }}
       columns={keys.filter(read).map((k) => ({
         title: labels[k],
         dataIndex: k,
@@ -299,6 +314,7 @@ export default function PatientRegistration() {
         ]}
       />
       <DrawerForm
+        key={screens.md ? 'desktop' : 'mobile'}
         title={editing ? '修改患者资料' : '新增患者'}
         form={form}
         open={drawer}
@@ -308,8 +324,8 @@ export default function PatientRegistration() {
             if (!v) setPreview(undefined);
           }
         }}
-        width={screens.md ? 760 : '100%'}
         grid
+        width={screens.md ? 760 : '100%'}
         rowProps={{ gutter: 16 }}
         onValuesChange={() => {
           setPreview(undefined);
@@ -327,14 +343,16 @@ export default function PatientRegistration() {
           resetButtonProps: { disabled: busy },
         }}
       >
-        <Alert
-          type="info"
-          title={
-            editing
-              ? '敏感字段留空表示保留原值；填写新值表示替换，清空请使用下方选项。'
-              : '先查重并核对资料，再确认建档。出生日期未知可留空。'
-          }
-        />
+        <Col span={24}>
+          <Alert
+            type="info"
+            title={
+              editing
+                ? '敏感字段留空表示保留原值；填写新值表示替换，清空请使用下方选项。'
+                : '先查重并核对资料，再确认建档。出生日期未知可留空。'
+            }
+          />
+        </Col>
         {['first_name', 'middle_name', 'last_name'].filter(input).map((k) => (
           <ProFormText
             key={k}
@@ -443,88 +461,82 @@ export default function PatientRegistration() {
           fieldProps={{ maxLength: 1000, rows: 2 }}
         />
         {preview && (
-          <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-            <Alert
-              type={
-                preview.blocked
-                  ? 'error'
-                  : preview.has_possible_duplicates
-                    ? 'warning'
-                    : 'success'
-              }
-              title={preview.notice}
-            />
-            {!!preview.candidates.length && (
+          <Col span={24}>
+            <Space
+              orientation="vertical"
+              size="middle"
+              style={{ width: '100%' }}
+            >
+              <Alert
+                type={
+                  preview.blocked
+                    ? 'error'
+                    : preview.has_possible_duplicates
+                      ? 'warning'
+                      : 'success'
+                }
+                title={preview.notice}
+              />
+              {!!preview.candidates.length && (
+                <Table
+                  size="small"
+                  rowKey="name"
+                  pagination={false}
+                  scroll={{ x: 600 }}
+                  dataSource={preview.candidates}
+                  columns={[
+                    { title: '患者编号', dataIndex: 'name' },
+                    { title: '姓名', dataIndex: 'patient_name' },
+                    { title: '匹配原因', dataIndex: 'match' },
+                    { title: '电话', dataIndex: 'mobile' },
+                    {
+                      title: '核实',
+                      render: (_, r) => (
+                        <Button type="link" onClick={() => view(r.name)}>
+                          查看已有档案
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+              )}
               <Table
                 size="small"
-                rowKey="name"
+                rowKey="field"
+                dataSource={preview.changes}
+                columns={columns}
                 pagination={false}
-                scroll={{ x: 600 }}
-                dataSource={preview.candidates}
-                columns={[
-                  { title: '患者编号', dataIndex: 'name' },
-                  { title: '姓名', dataIndex: 'patient_name' },
-                  { title: '匹配原因', dataIndex: 'match' },
-                  { title: '电话', dataIndex: 'mobile' },
-                  {
-                    title: '核实',
-                    render: (_, r) => (
-                      <Button type="link" onClick={() => view(r.name)}>
-                        查看已有档案
-                      </Button>
-                    ),
-                  },
-                ]}
+                scroll={{ x: 500 }}
               />
-            )}
-            <Table
-              size="small"
-              rowKey="field"
-              dataSource={preview.changes}
-              columns={columns}
-              pagination={false}
-              scroll={{ x: 500 }}
-            />
-            {preview.has_possible_duplicates && !preview.blocked && (
-              <Checkbox
-                checked={ack}
-                onChange={(e) => setAck(e.target.checked)}
+              {preview.has_possible_duplicates && !preview.blocked && (
+                <Checkbox
+                  checked={ack}
+                  onChange={(e) => setAck(e.target.checked)}
+                >
+                  已核实候选档案，确认本次登记属于另一位患者或本次资料修改正确
+                </Checkbox>
+              )}
+              <Button
+                type="primary"
+                loading={busy}
+                disabled={
+                  !preview.can_confirm ||
+                  (preview.has_possible_duplicates && !ack)
+                }
+                onClick={save}
               >
-                已核实候选档案，确认本次登记属于另一位患者或本次资料修改正确
-              </Checkbox>
-            )}
-            <Button
-              type="primary"
-              loading={busy}
-              disabled={
-                !preview.can_confirm ||
-                (preview.has_possible_duplicates && !ack)
-              }
-              onClick={save}
-            >
-              确认{preview.action}
-            </Button>
-          </Space>
+                确认{preview.action}
+              </Button>
+            </Space>
+          </Col>
         )}
       </DrawerForm>
       <Drawer
         title="患者档案详情"
         open={!!selected}
         size={screens.md ? 860 : '100%'}
-        onClose={() => {
-          setSelected(undefined);
-          setRevealed(undefined);
-        }}
-        extra={
-          <Button
-            onClick={() => {
-              setSelected(undefined);
-              setRevealed(undefined);
-            }}
-          >
-            关闭
-          </Button>
-        }
+        onClose={closeDetail}
+        extra={<Button onClick={closeDetail}>关闭</Button>}
         destroyOnHidden
       >
         {selected && (
@@ -659,7 +671,10 @@ export default function PatientRegistration() {
         onFinish={async (v) => {
           try {
             if (!selected) return false;
-            setRevealed(await S.reveal(selected.row.name, v.reason));
+            const current = detailRequest.current;
+            const result = await S.reveal(selected.row.name, v.reason);
+            if (current !== detailRequest.current) return false;
+            setRevealed(result);
             setRevealOpen(false);
             return true;
           } catch (e) {
