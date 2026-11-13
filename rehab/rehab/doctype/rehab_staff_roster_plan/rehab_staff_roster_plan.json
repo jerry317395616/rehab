@@ -87,5 +87,13 @@
    "read_only": 1
   }
  ],
- "permissions": []
+ "permissions": [
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  }
+ ]
 }

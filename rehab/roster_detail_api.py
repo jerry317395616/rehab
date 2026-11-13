@@ -29,7 +29,8 @@ def active(row):
 
 def read(name, lock=False):
     access()
-    row = frappe.get_doc(roster.SLOT, rule(identifier, name, "排班明细"), for_update=lock)
+    from rehab.charge_access import checked
+    row = checked(roster.SLOT, rule(identifier, name, "排班明细"), lock=lock)
     access(row.company, row.department)
     return row
 
@@ -79,6 +80,10 @@ def directory(starts_on=None, ends_on=None, company="", department="", staff_sea
         frappe.throw("查询范围最多 367 天，请缩小日期范围。")
     where = ["s.work_date BETWEEN %s AND %s"]
     params = [start, end]
+    from rehab.charge_access import query as native_query
+    visible = [r.name for r in native_query(roster.SLOT, fields=["name"], limit=None)]
+    where.append("s.name IN %s")
+    params.append(tuple(visible) or ("__unreadable__",))
     for dt, field, value in (("Company", "company", company), ("Medical Department", "department", department)):
         where.append(f"s.{field} IN (" + _query_for(dt, frappe.session.user).replace("%", "%%") + ")")
         if value:

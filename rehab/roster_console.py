@@ -1,0 +1,388 @@
+"""Native-permission roster plans and explicit, previewed availability generation."""
+import hashlib
+import json
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+import frappe
+from frappe.utils import getdate, get_datetime, now_datetime
+from rehab import charge_access as A, roster_api as R, staff_project_scope as S
+from rehab.assessment_api import _visible_link
+from rehab.assessment_rules import validate_note
+from rehab.roster_rules import AVAILABLE, KINDS, expand, normalize_people, normalize_slots, period
+from rehab.scheduling_writes import atomic_task_action, controlled_write
+
+CONFIG = ("plan_title", "company", "department", "starts_on", "ends_on", "people_json", "slots_json")
+FIELDS = (*CONFIG, "enabled", "revision", "status_reason")
+SLOT_FIELDS = ("plan", "plan_title", "plan_revision", "company", "department", "therapist", "work_date", "starts_at", "ends_at", "work_kind", "projects_json", "generated_for", "enabled", "credential_reference", "audit_json")
+_projection = ContextVar("rehab_roster_console_projection", default=None)
+
+
+def access(write=False, doctype=R.PLAN):
+    A.require(doctype, "read")
+    fields = FIELDS if doctype == R.PLAN else SLOT_FIELDS
+    if not set(fields).issubset(A.fields(doctype, fields)):
+        A.fail("缺少排班字段读取权限。", frappe.PermissionError)
+    if write and not set(CONFIG).issubset(A.fields(R.PLAN, CONFIG, "write")):
+        A.fail("缺少排班计划字段修改权限。", frappe.PermissionError)
+
+
+def rights(doc=None):
+    writable = set(CONFIG).issubset(A.fields(R.PLAN, CONFIG, "write"))
+    readable_slots = A.can(R.SLOT, "read") and set(SLOT_FIELDS).issubset(A.fields(R.SLOT, SLOT_FIELDS))
+    return dict(can_create=writable and A.can(R.PLAN, "create"), can_write=writable and A.can(R.PLAN, "write", doc),
+                can_view_generated=readable_slots, can_generate=writable and A.can(R.PLAN, "write", doc) and readable_slots and A.can(R.SLOT, "create") and (not doc or bool(doc.enabled) and getdate(doc.ends_on) >= getdate()))
+
+
+def note(value):
+    try:
+        return validate_note(value, "变更说明", required=True, maximum=1000)
+    except ValueError as error:
+        A.fail(str(error))
+
+
+def normalize(values):
+    for key, allowed in (("slots", {"weekday", "start", "end", "kind", "projects"}), ("people", {"therapist", "evidence"})):
+        if isinstance(values.get(key), list) and any(isinstance(r, dict) and set(r) - allowed for r in values[key]):
+            A.fail("人员或每周班次包含不支持的字段。", frappe.PermissionError)
+    try:
+        start, end = period(values.get("starts_on"), values.get("ends_on"))
+        slots = normalize_slots(values.get("slots"))
+        people = normalize_people(values.get("people"), any(r["kind"] in AVAILABLE for r in slots))
+    except ValueError as error:
+        A.fail(str(error))
+    return start, end, slots, people
+
+
+def validate_plan(doc):
+    access(write=True)
+    A.require(R.PLAN, "create" if doc.is_new() else "write", doc)
+    for dt, field in (("Company", "company"), ("Medical Department", "department")):
+        A.checked(dt, doc.get(field))
+    old = doc.get_doc_before_save()
+    if old and (doc.company, doc.department) != (old.company, old.department):
+        A.fail("已有计划的机构和医疗科室不可更改，请复制为新计划。")
+    start, end, slots, people = normalize(dict(starts_on=str(doc.starts_on), ends_on=str(doc.ends_on), slots=json.loads(doc.slots_json), people=json.loads(doc.people_json)))
+    doc.plan_title = A.text(doc.plan_title)
+    if not doc.is_new() and doc.revision != old.revision + 1 and any(doc.get(k) != old.get(k) for k in CONFIG):
+        A.fail("计划配置变更须保留新的版本。")
+
+
+def readable_users(names):
+    from rehab.team_console import labels
+    return labels(set(names) - {None, ""})
+
+
+def project_labels(names):
+    if not names or not A.can("Therapy Type", "read"):
+        return {}
+    from rehab.staff_project_console import project_rows, project_label
+    return {r.name: project_label(r) for r in project_rows(list(names))}
+
+
+def present(doc, detail=False):
+    people, slots = json.loads(doc.people_json), json.loads(doc.slots_json)
+    result = R.public(doc)
+    result.update(**rights(doc), people_count=len(people), slots_count=len(slots), status_reason=doc.status_reason)
+    if detail:
+        result.update(site_today=str(getdate()), site_timezone=frappe.get_system_settings("time_zone"))
+        users = readable_users([r["therapist"] for r in people])
+        projects = project_labels({p for r in slots for p in r["projects"]})
+        hidden = any(r["therapist"] not in users for r in people) or any(p not in projects for r in slots for p in r["projects"])
+        result.update(people=[dict(r, person=users.get(r["therapist"], "无权查看"), therapist=r["therapist"] if r["therapist"] in users else None) for r in people],
+                      slots=[dict(r, projects=[p for p in r["projects"] if p in projects]) for r in slots],
+                      staff_choices=[dict(value=k, label=v) for k, v in users.items()], project_choices=[dict(value=k, label=v) for k, v in projects.items()], hidden_links=hidden)
+        if hidden:
+            result.update(can_write=False, can_generate=False)
+    return result
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_options():
+    access()
+    from rehab.team_console import options_for
+    return A.no_store(dict(**rights(), companies=options_for("Company"), departments=options_for("Medical Department"), work_kinds=KINDS, site_today=str(getdate())))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def search_options(company, kind, keyword="", department=""):
+    access()
+    A.checked("Company", company)
+    if department:
+        A.checked("Medical Department", department)
+    if kind == "project":
+        from rehab.staff_project_console import project_rows, project_label
+        return A.no_store([dict(value=r.name, label=project_label(r)) for r in project_rows(keyword=keyword, active=True)[:50]])
+    if kind == "team":
+        A.require("Rehab Therapy Team", "read")
+        if "team_name" not in A.fields("Rehab Therapy Team", ["team_name"]):
+            A.fail("缺少治疗组名称读取权限。", frappe.PermissionError)
+        filters = dict(company=company, enabled=1)
+        if department:
+            filters["department"] = department
+        return A.no_store([dict(value=r.name, label=r.team_name) for r in A.query("Rehab Therapy Team", fields=["name", "team_name"], filters=filters, or_filters={"team_name": ["like", A.like(keyword)]}, limit=50, order_by="team_name")])
+    if kind != "person":
+        A.fail("选项类型无效。")
+    from rehab.staff_project_console import visible_users
+    return A.no_store([dict(value=r.name, label=r.get("full_name") or r.name) for r in visible_users(A.text(keyword, 120, empty=True)) if S.can_use_account(r.name, company) and (not department or _visible_link("Medical Department", department, r.name))][:50])
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def team_people(company, department, team):
+    access()
+    A.checked("Company", company)
+    A.checked("Medical Department", department)
+    from rehab.team_console import get_team
+    doc = get_team(team)
+    if doc["hidden_links"] or not doc["enabled"] or (doc["company"], doc["department"]) != (company, department):
+        A.fail("请选择同一机构和医疗科室下、有权查看的启用治疗组。")
+    today = str(getdate())
+    return A.no_store([dict(therapist=r["therapist"], person=r["person"], evidence="") for r in doc["members"] if r["valid_from"] <= today and (not r["valid_to"] or r["valid_to"] >= today) and S.can_use_account(r["therapist"], company)])
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_plans(company="", department="", therapist="", keyword="", enabled="", week="", current=1, page_size=20):
+    access()
+    filters = {}
+    for dt, field, value in (("Company", "company", company), ("Medical Department", "department", department)):
+        if value:
+            filters[field] = A.checked(dt, value).name
+    if enabled != "" and enabled is not None:
+        filters["enabled"] = A.integer(enabled, 0, 1)
+    kwargs = dict(or_filters={"plan_title": ["like", A.like(keyword)]}) if keyword else {}
+    rows = A.query(R.PLAN, fields=["name"], filters=filters, order_by="modified desc,name", limit=None, **kwargs)
+    docs = [frappe.get_doc(R.PLAN, r.name) for r in rows]
+    if therapist:
+        A.checked("User", therapist)
+        docs = [d for d in docs if any(r["therapist"] == therapist for r in json.loads(d.people_json))]
+    if week:
+        from datetime import timedelta
+        day = getdate(week); monday = day - timedelta(days=day.weekday())
+        docs = [d for d in docs if getdate(d.starts_on) <= monday + timedelta(days=6) and getdate(d.ends_on) >= monday]
+    size = A.integer(page_size); start = (A.integer(current, 1, 1000000) - 1) * size
+    return A.no_store(dict(data=[present(d) for d in docs[start:start + size]], total=len(docs), success=True))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_plan(name):
+    access()
+    return A.no_store(present(A.checked(R.PLAN, name), True))
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+@atomic_task_action
+@controlled_write
+def save_plan(data):
+    access(write=True)
+    data = A.payload(data, ("name", "modified", "plan_title", "company", "department", "starts_on", "ends_on", "people", "slots", "reason"))
+    reason = note(data.get("reason"))
+    start, end, slots, people = normalize(data)
+    if data.get("name"):
+        doc = A.checked(R.PLAN, data["name"], "write", lock=True)
+        A.version(doc, data.get("modified"))
+    else:
+        A.require(R.PLAN, "create")
+        doc = frappe.get_doc(dict(doctype=R.PLAN, enabled=1, revision=0))
+    for dt, field in (("Company", "company"), ("Medical Department", "department")):
+        doc.set(field, A.checked(dt, data.get(field)).name)
+    for row in people:
+        A.checked("User", row["therapist"])
+        if not S.can_use_account(row["therapist"], doc.company) or not _visible_link("Medical Department", doc.department, row["therapist"]):
+            A.fail("适用人员须为具有本机构、科室权限的有效康复治疗师。")
+    from rehab.project_availability import require_active
+    for project in {p for r in slots for p in r["projects"]}:
+        A.checked("Therapy Type", project); require_active([project])
+    doc.update(dict(plan_title=A.text(data.get("plan_title")), starts_on=start, ends_on=end,
+                    people_json=json.dumps(people, ensure_ascii=False, sort_keys=True), slots_json=json.dumps(slots, ensure_ascii=False, sort_keys=True), revision=(doc.revision or 0) + 1))
+    with R.writing(R.PLAN):
+        doc.save(ignore_permissions=True)
+    A.audit(doc, "排班计划维护", reason)
+    return A.no_store(dict(name=doc.name, modified=str(doc.modified), revision=doc.revision))
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+@atomic_task_action
+@controlled_write
+def set_enabled(data):
+    access(write=True)
+    data = A.payload(data, ("name", "modified", "enabled", "reason"))
+    doc = A.checked(R.PLAN, data.get("name"), "write", lock=True)
+    A.version(doc, data.get("modified"))
+    if "enabled" not in A.fields(R.PLAN, ["enabled"], "write"):
+        A.fail("缺少启停字段修改权限。", frappe.PermissionError)
+    enabled = A.switch(data.get("enabled")); reason = note(data.get("reason"))
+    if bool(doc.enabled) == bool(enabled):
+        A.fail("请选择与当前不同的启用状态。")
+    doc.enabled, doc.status_reason = enabled, reason
+    with R.writing(R.PLAN):
+        doc.save(ignore_permissions=True)
+    A.audit(doc, "启用排班计划" if enabled else "停用排班计划", reason)
+    return A.no_store(dict(name=doc.name, modified=str(doc.modified)))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_generated(name, current=1, page_size=20):
+    access(); A.checked(R.PLAN, name); access(doctype=R.SLOT)
+    rows = A.query(R.SLOT, fields=["name"], filters={"plan": name}, order_by="work_date desc,starts_at,name", limit=None)
+    size = A.integer(page_size); start = (A.integer(current, 1, 1000000) - 1) * size
+    docs = [frappe.get_doc(R.SLOT, r.name) for r in rows[start:start + size]]
+    users = readable_users([d.therapist for d in docs])
+    projects = project_labels({p for d in docs for p in json.loads(d.projects_json)})
+    result = []
+    for d in docs:
+        result.append(dict(name=d.name, person=users.get(d.therapist, "无权查看"), work_date=str(d.work_date), starts_at=str(d.starts_at), ends_at=str(d.ends_at),
+                           work_kind=d.work_kind, projects=[projects.get(p, "无权查看") for p in json.loads(d.projects_json)], plan_revision=d.plan_revision, enabled=int(bool(d.enabled))))
+    return A.no_store(dict(data=result, total=len(rows), success=True))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def get_history(name):
+    access(); A.checked(R.PLAN, name)
+    from html import unescape
+    import re
+    return A.no_store([dict(name=r.name, creation=r.creation, actor=r.owner, content=unescape(re.sub("<[^>]+>", "", r.content or ""))) for r in frappe.get_all("Comment", filters={"reference_doctype": R.PLAN, "reference_name": name, "comment_type": "Edit"}, fields=["name", "creation", "owner", "content"], order_by="creation desc", limit_page_length=100)])
+
+
+@contextmanager
+def projecting(slot, projects, evidence):
+    token = _projection.set(dict(slot=slot.name, company=slot.company, department=slot.department, therapist=slot.therapist,
+                                 starts_at=get_datetime(slot.starts_at), ends_at=get_datetime(slot.ends_at), projects=set(projects), evidence=evidence, user=frappe.session.user))
+    try:
+        yield
+    finally:
+        _projection.reset(token)
+
+
+def is_projecting(doc):
+    context = _projection.get()
+    return bool(context and doc.doctype == R.SHIFT and doc.is_new() and doc.enabled and doc.roster_slot == context["slot"]
+                and all(doc.get(k) == context[k] for k in ("company", "department", "therapist"))
+                and get_datetime(doc.starts_at) == context["starts_at"] and get_datetime(doc.ends_at) == context["ends_at"]
+                and doc.therapy_type in context["projects"] and doc.credential_reference == context["evidence"] and frappe.session.user == context["user"])
+
+
+def generation_doc(data, lock=False):
+    access(write=True); access(doctype=R.SLOT)
+    doc = A.checked(R.PLAN, data.get("name"), "write", lock=lock)
+    A.version(doc, data.get("modified")); A.require(R.SLOT, "create")
+    if not doc.enabled:
+        A.fail("请先启用排班计划。")
+    try:
+        start, end = period(data.get("starts_on"), data.get("ends_on"))
+    except ValueError as error:
+        A.fail(str(error))
+    if start < getdate() or start < getdate(doc.starts_on) or end > getdate(doc.ends_on) or (end - start).days >= 31:
+        A.fail("请选择计划有效期内、从今天起最多 31 天的生成范围。")
+    scope = {r["therapist"]: r["evidence"] for r in json.loads(doc.people_json)}
+    users = data.get("therapists")
+    if not isinstance(users, list) or not 1 <= len(users) <= 100 or any(not isinstance(u, str) or u not in scope for u in users) or len(set(users)) != len(users):
+        A.fail("请选择计划范围内、不重复的适用人员。")
+    for user in sorted(users):
+        if lock:
+            S.lock_account(user)
+        A.checked("User", user)
+    return doc, start, end, sorted(users), scope
+
+
+def check_candidate(doc, user, start, end, row, lock=False):
+    if not S.can_use_account(user, doc.company) or not _visible_link("Medical Department", doc.department, user):
+        A.fail("人员账号、机构或医疗科室授权已变化。")
+    from rehab.admin_qualification import assert_current
+    from rehab.project_availability import require_active
+    for project in row["projects"]:
+        A.checked("Therapy Type", project)
+        require_active([project])
+        assert_current(user, doc.company, doc.department, project, start, end, lock=lock)
+    suffix = " for update nowait" if lock else ""
+    for dt, condition in ((R.SLOT, "therapist=%s and enabled=1"), (R.SHIFT, "therapist=%s and enabled=1"), ("Rehab Treatment Task", "assigned_to=%s and status in ('Scheduled','Accepted')")):
+        if frappe.db.sql(f"select name from `tab{dt}` where {condition} and starts_at<%s and ends_at>%s limit 1" + suffix, (user, end, start)):
+            A.fail("与已有排班、可用班次或未关闭治疗任务冲突。")
+    if frappe.db.sql("select t.name from `tabRehab Treatment Task` t join `tabRehab Task Collaborator` c on c.parent=t.name and c.parenttype='Rehab Treatment Task' where c.therapist=%s and t.status in ('Scheduled','Accepted') and t.starts_at<%s and t.ends_at>%s limit 1" + suffix, (user, end, start)):
+        A.fail("与该人员参与的未关闭协作治疗任务冲突。")
+    from rehab.native_calendar import appointments, therapy_sessions
+    if appointments([], [user], start, end, lock, 1) or therapy_sessions([], [user], start, end, lock, 1):
+        A.fail("与已有原生预约或治疗记录冲突。")
+    if row["kind"] in AVAILABLE:
+        from rehab.roster_absence import assert_available
+        assert_available(doc.company, user, start, end, lock)
+
+
+def compile_generation(data, lock=False):
+    doc, start, end, users, evidence = generation_doc(data, lock)
+    # Existing days belong to their original version, including ended or swapped rows.
+    previous = frappe.db.sql("select name,COALESCE(NULLIF(generated_for,''),therapist) as original_staff,work_date,plan_revision from `tabRehab Staff Roster Slot` where plan=%s and COALESCE(NULLIF(generated_for,''),therapist) in %s and work_date between %s and %s order by name" + (" for update nowait" if lock else ""), (doc.name, tuple(users), start, end), as_dict=True)
+    days = {(r.original_staff, getdate(r.work_date)) for r in previous}
+    visible = {r.name for r in A.query(R.SLOT, fields=["name"], filters={"plan": doc.name}, limit=None)}
+    candidates = [(u, day, left, right, row) for u in users for day, left, right, row in expand(json.loads(doc.slots_json), start, end)]
+    if len(candidates) > 300 or sum(len(row["projects"]) for _, _, _, _, row in candidates) > 1000:
+        A.fail("每次最多预览 300 条明细及 1000 条可用项目班次，请缩小范围。")
+    names = readable_users(users)
+    project_names = project_labels({p for _, _, _, _, row in candidates for p in row["projects"]})
+    result, ready = [], []
+    for user, day, left, right, row in candidates:
+        status, issue = "Ready", ""
+        versions = sorted({r.plan_revision for r in previous if r.original_staff == user and getdate(r.work_date) == day and r.name in visible})
+        if (user, day) in days:
+            status, issue = "Existing", "该计划在此人员、日期已有明细，保留原记录；不会覆盖或补写。"
+        elif left <= now_datetime():
+            status, issue = "Past", "该时段已经开始，跳过生成。"
+        else:
+            messages = list(frappe.local.message_log or [])
+            try:
+                check_candidate(doc, user, left, right, row, lock)
+            except (frappe.ValidationError, frappe.PermissionError) as error:
+                status, issue = "Blocked", str(error)
+            finally:
+                frappe.local.message_log = messages
+        if status == "Ready":
+            ready.append((user, day, left, right, row))
+        result.append(dict(key=f"{user}:{left}", therapist=user, person=names.get(user, user), work_date=str(day), starts_at=str(left), ends_at=str(right), work_kind=row["kind"],
+                           projects=[project_names.get(p, "无权查看") for p in row["projects"]], status=status, issue=issue, previous_revisions=versions))
+    counts = {key: sum(r["status"] == key for r in result) for key in ("Ready", "Existing", "Past", "Blocked")}
+    return doc, result, counts, ready, evidence
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+@atomic_task_action
+@controlled_write
+def preview_generation(data):
+    data = A.payload(data, ("name", "modified", "starts_on", "ends_on", "therapists", "reason"))
+    data["reason"] = note(data.get("reason"))
+    doc, rows, counts, _, _ = compile_generation(data)
+    token = frappe.generate_hash(length=40)
+    frappe.cache.set_value("rehab_roster_preview:" + token, dict(user=frappe.session.user, sid=frappe.session.sid, intent=data, digest=digest(rows)), expires_in_sec=300)
+    return A.no_store(dict(token=token, rows=rows, counts=counts, revision=doc.revision, can_confirm=bool(counts["Ready"] and not counts["Blocked"])))
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+@atomic_task_action
+@controlled_write
+def confirm_generation(data):
+    data = A.payload(data, ("token",))
+    token = A.text(data.get("token"), 40)
+    cached = frappe.cache.get_value("rehab_roster_preview:" + token)
+    if not cached or (cached["user"], cached["sid"]) != (frappe.session.user, frappe.session.sid):
+        A.fail("预览已失效，请重新预览后生成。", frappe.PermissionError)
+    doc, rows, counts, ready, evidence = compile_generation(cached["intent"], lock=True)
+    if digest(rows) != cached["digest"] or counts["Blocked"]:
+        A.fail("排班条件已变化，请重新预览并核对冲突。")
+    if not ready:
+        A.fail("没有需要生成的新明细。")
+    reason = cached["intent"]["reason"]
+    for user, day, start, end, row in ready:
+        # Reuse the existing slot and shift controllers, with an exact derived-row scope.
+        slot = frappe.get_doc(dict(doctype=R.SLOT, plan=doc.name, plan_title=doc.plan_title, plan_revision=doc.revision, company=doc.company, department=doc.department,
+                                   therapist=user, work_date=day, starts_at=start, ends_at=end, work_kind=row["kind"], projects_json=json.dumps(row["projects"]), generated_for=user,
+                                   credential_reference=evidence[user], enabled=1, audit_json=json.dumps(dict(action="Generate", reason=reason, sequence=1), ensure_ascii=False)))
+        A.require(R.SLOT, "create", slot)
+        with R.writing(R.SLOT):
+            slot.insert(ignore_permissions=True)
+        with projecting(slot, row["projects"], evidence[user]):
+            R.project_slot(slot, row["projects"], evidence[user])
+    A.audit(doc, "生成排班明细", f"计划版本 {doc.revision}，生成 {len(ready)} 条，跳过 {counts['Existing'] + counts['Past']} 条；{reason}")
+    frappe.cache.delete_value("rehab_roster_preview:" + token)
+    return A.no_store(dict(created=len(ready), shifts=sum(len(r["projects"]) for _, _, _, _, r in ready), skipped=counts["Existing"] + counts["Past"], revision=doc.revision, plan=doc.name))

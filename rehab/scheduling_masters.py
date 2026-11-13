@@ -16,7 +16,9 @@ def validate_master(doc):
         from rehab.equipment_console import validate_device
         validate_device(doc, old)
     elif not is_manager():
-        frappe.throw("仅康复管理者可维护排程资源和资质班次。", frappe.PermissionError)
+        from rehab.roster_console import is_projecting
+        if not is_projecting(doc):
+            frappe.throw("仅康复管理者可维护排程资源和资质班次。", frappe.PermissionError)
     for doctype, name in (("Company", doc.company), ("Medical Department", doc.department)):
         if not _visible_link(doctype, name):
             frappe.throw("无权使用所选机构或科室。", frappe.PermissionError)

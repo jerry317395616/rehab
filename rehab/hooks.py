@@ -471,3 +471,8 @@ for _booking_record in ('Rehab Booking Series', 'Rehab Group Session', 'Rehab Gr
 
 after_migrate = [*after_migrate, 'rehab.team_console_install.install']
 after_install = [*after_install, 'rehab.team_console_install.install']
+
+permission_query_conditions.update({'Rehab Staff Roster Plan': 'rehab.roster_permissions.plan_query', 'Rehab Staff Roster Slot': 'rehab.roster_permissions.slot_query'})
+has_permission.update({name: 'rehab.roster_permissions.permission' for name in ('Rehab Staff Roster Plan', 'Rehab Staff Roster Slot')})
+after_migrate = [*after_migrate, 'rehab.roster_console_install.install']
+after_install = [*after_install, 'rehab.roster_console_install.install']
