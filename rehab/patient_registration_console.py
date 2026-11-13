@@ -61,8 +61,9 @@ def options_for(dt,label="name"):
 @frappe.whitelist(allow_guest=True,methods=["GET"])
 def get_options():
     access();genders=options_for("Gender");countries=options_for("Country")
+    from rehab.patient_visit_console import readable
     return A.no_store(dict(genders=genders,countries=countries,identity_types=list(TYPES),sources=list(SOURCES),site_today=str(getdate()),read_fields=fields(),write_fields=fields("write"),
-                          can_create=A.can(PATIENT,"create") and {"first_name","sex"}.issubset(fields("write")) and bool(genders),can_write=A.can(PATIENT,"write")))
+                          can_create=A.can(PATIENT,"create") and {"first_name","sex"}.issubset(fields("write")) and bool(genders),can_write=A.can(PATIENT,"write"),can_read_visits=any(readable(dt) for dt in ("Patient Encounter","Inpatient Record"))))
 
 
 def native_matches(keyword):
@@ -93,8 +94,11 @@ def visits(doc):
     result=[]
     for dt,date_field,extra in (("Patient Encounter","encounter_date",("medical_department",)),("Inpatient Record","admitted_datetime",("medical_department","discharge_datetime"))):
         required=("patient","company",date_field,"status",*extra) if dt=="Inpatient Record" else ("patient","company",date_field,*extra)
+        if dt=="Patient Encounter":required+= ("inpatient_record","emergency_record")
         if not A.can(dt,"read") or not set(required).issubset(A.fields(dt,required)):continue
-        for row in A.query(dt,fields=["name",*required],filters={"patient":doc.name},order_by=date_field+" desc",limit=50):
+        filters={"patient":doc.name}
+        if dt=="Patient Encounter":filters.update(inpatient_record=["is","not set"],emergency_record=["is","not set"])
+        for row in A.query(dt,fields=["name",*required],filters=filters,order_by=date_field+" desc",limit=50):
             source=A.checked(dt,row.name)
             if not A.can("Company","read") or not A.query("Company",fields=["name"],filters={"name":row.company},limit=1):continue
             if row.get("medical_department") and not A.query("Medical Department",fields=["name"],filters={"name":row.medical_department},limit=1):continue
