@@ -11,8 +11,7 @@ from frappe.utils import get_datetime, getdate, now_datetime
 from rehab import assignment_api, scheduling_api as scheduling
 from rehab.admin_policy import identifier
 from rehab.assessment_api import _query_for, _visible_link
-from rehab.assessment_rules import validate_note
-from rehab.care_catalog import check_version, rule
+from rehab.care_catalog import rule
 from rehab.planning_masters import current
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 
@@ -281,61 +280,27 @@ def options(rehab_order=None, name=None, target_team=None, include_people=0):
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def enqueue(rehab_order, origin_team):
-    scheduling._access()
-    if not scheduling._planner():
-        scheduling._deny()
-    order = scheduling._order(rule(identifier, rehab_order, "康复医嘱"), lock=True, planning=True)
-    team = active_team(origin_team, order, lock=True)
-    if not team.team_lead:
-        frappe.throw("请先为治疗组指定组长。")
-    assert_no_pending(order, lock=True)
-    routing = assignment_api.history(order)
-    if routing and routing[-1].action == "Set":
-        frappe.throw("医嘱已有永久派工，请先核对或解除后再加入待分派。")
-    source_available(order)
-    item = frappe.get_doc(dict(doctype=ITEM, rehab_order=order.name, company=order.company, patient=order.patient,
-                               department=order.clinical_department, origin_team=team.name))
-    save(item, "Pending", "加入治疗组待分派队列。")
-    return dict(name=item.name)
+def enqueue(rehab_order, origin_team, preview_token=None):
+    from rehab.dispatch_console import legacy_change
+    return legacy_change(preview_token, dict(name=rehab_order, action="enqueue", team=origin_team))
 
 
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def resolve(name, expected, action, reason, assigned_to=None, target_team=None):
-    scheduling._access()
-    if action not in ("dispatch", "withdraw") or (action == "withdraw" and not scheduling._planner()):
-        scheduling._deny()
-    name = rule(identifier, name, "待分派任务")
-    item = frappe.get_doc(ITEM, name)
-    origin = current(TEAM, item.origin_team)
-    order = item_order(item, origin, lock=True)
-    origin = current(TEAM, item.origin_team, lock=True)
-    item = frappe.get_doc(ITEM, name, for_update=True)
-    if not may_handle(item, origin):
-        scheduling._deny("此待分派任务已不由当前人员处理。")
-    check_version(item, expected)
-    if item.status not in OPEN:
-        frappe.throw("待分派任务已办结，请刷新。")
-    reason = rule(validate_note, reason, "办理说明", required=True, maximum=1000)
-    if action == "withdraw":
-        save(item, "Withdrawn", reason)
+def resolve(name, expected, action, reason, assigned_to=None, target_team=None, preview_token=None):
+    from rehab import charge_access as A
+    from rehab.dispatch_console import legacy_change
+    item = A.checked(ITEM, name, "write")
+    A.version(item, expected)
+    intent = dict(name=item.rehab_order, reason=reason)
+    if action == "dispatch":
+        intent.update(action="assign", team=target_team or item.origin_team, therapist=assigned_to)
+    elif action == "withdraw":
+        intent["action"] = "withdraw"
     else:
-        source_available(order)
-        assigned = rule(identifier, assigned_to, "接收治疗师")
-        target = active_team(target_team, order, lock=True) if target_team else None
-        scheduling._therapist(assigned, order)
-        if assigned not in {row.value for row in available_people(order, target)}:
-            frappe.throw("所选治疗师缺少该项目的核验班次、有效组内关系或项目权限。")
-        rows = assignment_api.history(order)
-        routing = assignment_api.append(order, "Set", now_datetime().replace(second=0, microsecond=0),
-            assignment_api.token(rows), reason, assigned_to=assigned, team_mode="Fixed",
-            therapy_team=target.name if target else None)
-        item.update(dict(assigned_to=assigned, assigned_team=target.name if target else None,
-                         assignment_rule=routing["history"][-1].name))
-        save(item, "Dispatched", reason)
-    return dict(name=item.name, status=item.status)
+        scheduling._deny("分派操作无效。")
+    return legacy_change(preview_token, intent)
 
 
 @frappe.whitelist(methods=["POST"])

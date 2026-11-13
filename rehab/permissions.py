@@ -112,9 +112,11 @@ def has_app_permission():
 def _access_condition(user, table):
     if is_manager(user):
         return ""
+    from rehab.dispatch_permissions import order_scope
+    dispatch = order_scope(table, user)
     roles = set(frappe.get_roles(user))
     if not ROLES.intersection(roles):
-        return "1=0"
+        return dispatch
     if "Rehab Auditor" in roles:
         return ""
     escaped = frappe.db.escape(user)
@@ -136,7 +138,7 @@ def _access_condition(user, table):
         from rehab.ward_nursing_scope import condition
         ward=condition(table,user,'Rehab Order')
         if ward:task_access+=' or '+ward
-    return f"({table}.requested_by={escaped} or {table}.clinical_reviewer={escaped} or {table}.assigned_therapist={escaped}{task_access})"
+    return f"({table}.requested_by={escaped} or {table}.clinical_reviewer={escaped} or {table}.assigned_therapist={escaped}{task_access} or ({dispatch}))"
 
 
 def order_query(user=None):
@@ -158,6 +160,9 @@ def order_permission(doc, ptype=None, user=None, permission_type=None, **kwargs)
         if not access(doc,user):return False
     if is_manager(user):
         return True  # controller hooks may only deny; base role/User Permission checks still apply
+    if action in ("read", "select"):
+        from rehab.dispatch_permissions import allows_order
+        if allows_order(doc, user):return True
     roles = set(frappe.get_roles(user))
     if not ROLES.intersection(roles):
         return False

@@ -3,7 +3,7 @@ from contextvars import ContextVar
 import frappe
 from frappe.model.document import Document
 from frappe.utils import get_datetime, now_datetime
-from rehab.assessment_rules import digest, validate_note
+from rehab.assessment_rules import digest
 from rehab.assignment_rules import matches, selected
 from rehab.scheduling_writes import atomic_task_action, controlled_write
 
@@ -37,9 +37,14 @@ class AssignmentRule(Document):
         self.before_rename()
 
 
-def history(order):
-    rows = frappe.get_all(RULE, filters={'rehab_order': order.name}, fields=list(FIELDS),
-                          order_by='revision asc', limit_page_length=1001)
+def history(order, lock=False):
+    if lock:
+        # A normal read can retain a snapshot from before the order lock.
+        rows = frappe.db.sql("select " + ",".join(FIELDS) + " from `tab" + RULE
+            + "` where rehab_order=%s order by revision asc limit 1001 for update", order.name, as_dict=True)
+    else:
+        rows = frappe.get_all(RULE, filters={'rehab_order': order.name}, fields=list(FIELDS),
+            order_by='revision asc', limit_page_length=1001)
     if len(rows) > 1000:
         frappe.throw('该医嘱派工历史过多，请联系康复管理员核对。')
     previous = None
@@ -59,22 +64,22 @@ def check_token(rows, expected):
         frappe.throw('永久派工规则已变化，请重新读取后操作。', frappe.TimestampMismatchError)
 
 
-def context(order):
-    rows = history(order)
+def context(order, lock=False):
+    rows = history(order, lock)
     return dict(token=token(rows), history=rows, current=selected(rows, now_datetime()))
 
 
 def assert_assignment(order, assigned_to, therapy_team, starts_at, lock=False):
     from rehab.team_dispatch import assert_no_pending
     assert_no_pending(order, lock)
-    if not matches(history(order), assigned_to, therapy_team, starts_at):
+    if not matches(history(order, lock), assigned_to, therapy_team, starts_at):
         frappe.throw('该时段已有永久派工规则，请沿用指定治疗师及治疗组，或先调整、解除永久派工。')
 
 
 def append(order, action, effective_from, expected, reason, assigned_to=None,
            team_mode='Keep', therapy_team=None, source_task=None):
     # All callers must lock the clinical order first. The rule stores no clinical authorization.
-    rows = history(order)
+    rows = history(order, lock=True)
     check_token(rows, expected)
     if action == 'Set' and assigned_to:
         if source_task:
@@ -92,23 +97,12 @@ def append(order, action, effective_from, expected, reason, assigned_to=None,
         frappe.get_doc(value).insert(ignore_permissions=True)
     finally:
         _writing.reset(key)
-    return context(order)
+    return context(order, lock=True)
 
 
 @frappe.whitelist(methods=['POST'])
 @atomic_task_action
 @controlled_write
-def clear(rehab_order, expected_assignment_token, reason):
-    from rehab.scheduling_api import _access, _planner, _deny, _order, _rule
-    _access()
-    if not _planner():
-        _deny()
-    order = _order(rehab_order, lock=True, planning=True)
-    rows = history(order)
-    check_token(rows, expected_assignment_token)
-    if not rows or rows[-1].action == 'Clear':
-        frappe.throw('当前没有可解除的永久派工。')
-    reason = _rule(validate_note, reason, '解除永久派工原因', required=True, maximum=2000)
-    # Use the earliest rule boundary so a pending future rule cannot silently reactivate.
-    effective = min(get_datetime(r.effective_from) for r in rows)
-    return append(order, 'Clear', effective, expected_assignment_token, reason)
+def clear(rehab_order, expected_assignment_token, reason, preview_token=None):
+    from rehab.dispatch_console import legacy_change
+    return legacy_change(preview_token,dict(name=rehab_order,action="clear",assignment_token=expected_assignment_token,reason=reason))

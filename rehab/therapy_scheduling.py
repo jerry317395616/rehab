@@ -24,9 +24,14 @@ def access(therapy_type):
 
 
 @frappe.whitelist()
-def get_tasks(therapy_type, current=1, page_size=20, status=None):
+def get_tasks(therapy_type, current=1, page_size=20, status=None, rehab_order=None):
     access(therapy_type)
     filters = dict(therapy_type=therapy_type)
+    if rehab_order:
+        source = A.checked("Rehab Order", rehab_order)
+        if source.therapy_type != therapy_type:
+            A.fail("医嘱与治疗项目不一致。")
+        filters["rehab_order"] = source.name
     if status:
         if status not in (*S.ACTIVE, *S.CLOSED):
             A.fail("任务状态无效。")

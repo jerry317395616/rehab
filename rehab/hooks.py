@@ -479,3 +479,8 @@ after_install = [*after_install, 'rehab.roster_console_install.install']
 
 after_migrate = [*after_migrate, 'rehab.roster_detail_install.install']
 after_install = [*after_install, 'rehab.roster_detail_install.install']
+
+permission_query_conditions['Rehab Team Dispatch Item'] = 'rehab.dispatch_permissions.query'
+has_permission['Rehab Team Dispatch Item'] = 'rehab.dispatch_permissions.permission'
+after_migrate = [*after_migrate, 'rehab.dispatch_install.install']
+after_install = [*after_install, 'rehab.dispatch_install.install']
