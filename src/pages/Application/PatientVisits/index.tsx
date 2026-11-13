@@ -395,6 +395,7 @@ export default function PatientVisits({
               render: (v: string) =>
                 (
                   ({
+                    ...S.states,
                     Authorized: '已授权',
                     'Pending Review': '待审核',
                     'Awaiting Signature': '待签署',
@@ -411,7 +412,18 @@ export default function PatientVisits({
                 )[v] || v,
             },
             { title: '日期', dataIndex: 'date' },
-            { title: '关联医嘱', dataIndex: 'order' },
+            ...(bucket === 'treatments'
+              ? [{ title: '关联医嘱', dataIndex: 'order' }]
+              : []),
+            ...(bucket === 'consultations'
+              ? [
+                  { title: '接诊医生', dataIndex: 'doctor' },
+                  { title: '接诊说明', dataIndex: 'note' },
+                ]
+              : []),
+            ...(bucket === 'episodes'
+              ? [{ title: '诊疗过程', dataIndex: 'title' }]
+              : []),
           ]}
         />
         {section.truncated && (
@@ -795,18 +807,22 @@ export default function PatientVisits({
                   key: 'clinical',
                   label: '接诊记录',
                   children: (
-                    <ProDescriptions
-                      column={1}
-                      columns={['symptoms', 'diagnosis', 'encounter_comment']
-                        .filter((k) => k in (values || {}))
-                        .map((k) => ({
-                          title: labels[k],
-                          render: () =>
-                            Array.isArray(values?.[k])
-                              ? (values[k] as string[]).join('、') || '—'
-                              : String(values?.[k] || '—'),
-                        }))}
-                    />
+                    <>
+                      <ProDescriptions
+                        column={1}
+                        columns={['symptoms', 'diagnosis', 'encounter_comment']
+                          .filter((k) => k in (values || {}))
+                          .map((k) => ({
+                            title: labels[k],
+                            render: () =>
+                              Array.isArray(values?.[k])
+                                ? (values[k] as string[]).join('、') || '—'
+                                : String(values?.[k] || '—'),
+                          }))}
+                      />
+                      {selected.row.kind === 'inpatient' &&
+                        related('consultations')}
+                    </>
                   ),
                 },
                 {

@@ -51,6 +51,8 @@ export type Change = {
   after: string;
 };
 export type RelatedRow = {
+  note?: string;
+  doctor?: string;
   name: string;
   status: string;
   date?: string;
