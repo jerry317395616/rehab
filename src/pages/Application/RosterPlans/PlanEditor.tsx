@@ -9,6 +9,7 @@ import {
 import { Alert, App, Button, Form, Space, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
+import DetailDrawer from '../RosterSlots/DetailDrawer';
 import { PersonEditor, SlotEditor, TeamImport } from './RuleEditors';
 import {
   api,
@@ -49,6 +50,7 @@ export default function PlanEditor({
   const [personEditor, setPersonEditor] = useState<{ index?: number }>(),
     [slotEditor, setSlotEditor] = useState<{ index?: number }>();
   const [teamImport, setTeamImport] = useState(false);
+  const [slotDetail, setSlotDetail] = useState<string>();
   const [loading, setLoading] = useState(Boolean(name)),
     [saving, setSaving] = useState(false),
     [error, setError] = useState<string>();
@@ -479,6 +481,20 @@ export default function PlanEditor({
                       dataIndex: 'enabled',
                       valueEnum: { 0: '停用', 1: '启用' },
                     },
+                    {
+                      title: '操作',
+                      valueType: 'option',
+                      fixed: 'right',
+                      width: 100,
+                      render: (_, row) => (
+                        <Button
+                          type="link"
+                          onClick={() => setSlotDetail(row.name)}
+                        >
+                          查看明细
+                        </Button>
+                      ),
+                    },
                   ]}
                 />
               ) : (
@@ -600,6 +616,12 @@ export default function PlanEditor({
             mark();
             setTeamImport(false);
           }}
+        />
+      )}
+      {slotDetail && (
+        <DetailDrawer
+          name={slotDetail}
+          onClose={() => setSlotDetail(undefined)}
         />
       )}
     </DrawerForm>
