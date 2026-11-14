@@ -32,6 +32,7 @@ export type Row = {
   assigned_to?: string;
   team?: string;
   team_label: string;
+  requested_team_label?: string;
   effective_from?: string;
   pending_effect?: boolean;
   assignment_token: string;

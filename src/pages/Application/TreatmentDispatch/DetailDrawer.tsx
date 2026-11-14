@@ -101,6 +101,12 @@ export default function DetailDrawer({
                           render: () => row.counts.remaining ?? '待核对',
                         },
                         { title: '责任治疗师', dataIndex: 'responsibility' },
+                        {
+                          title: '开立建议接收组',
+                          dataIndex: 'requested_team_label',
+                          tooltip:
+                            '来自医生原开立记录，仅供分派核对；实际责任以分派记录为准。',
+                        },
                         { title: '治疗组', dataIndex: 'team_label' },
                         { title: '责任生效时间', dataIndex: 'effective_from' },
                         {

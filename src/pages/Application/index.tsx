@@ -21,6 +21,7 @@ import OrderCatalog from './ChargeCatalog/OrderCatalog';
 import SchemeList from './ChargeCatalog/SchemeList';
 import CompanyList from './CompanyList';
 import DepartmentList from './DepartmentList';
+import DoctorWorkstation from './DoctorWorkstation';
 import EquipmentCatalog from './EquipmentCatalog';
 import InspectionPlans from './EquipmentCatalog/InspectionPlans';
 import InspectionRecords from './EquipmentCatalog/InspectionRecords';
@@ -219,6 +220,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Sales Invoice' ? (
             <ChargeInvoice key={selectedItem.id} />
+          ) : selectedItem?.target?.type === 'Report' &&
+            selectedItem.target.name === 'Rehab Doctor Workstation' ? (
+            <DoctorWorkstation key={`${appName}:${selectedItem.id}`} />
           ) : (selectedItem?.target?.type === 'Report' &&
               selectedItem.target.name === 'Rehab Equipment Catalog') ||
             (selectedItem?.target?.type === 'Page' &&
