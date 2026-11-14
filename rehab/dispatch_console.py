@@ -160,6 +160,9 @@ def display(doc, lock=False):
                  effective_from=str(assigned.effective_from) if assigned else None, pending_effect=bool(assigned and get_datetime(assigned.effective_from)>now_datetime()), assignment_token=context["token"], pending_name=item.name if item else None,
                  counts=total, notice=issue or reason, can_assign=writable and not reason and bool(total["remaining"]), can_clear=writable and bool(assigned), can_withdraw=writable and bool(item), can_enqueue=P.native("create") and not item and not assigned and not reason and bool(total["remaining"]),
                  can_book=bool(assigned and not item and not reason and not issue and doc.status=="Authorized" and total["remaining"] and A.can("Rehab Treatment Task","create")))
+    from rehab.doctor_order_sources import receiving_team
+    requested=receiving_team(doc)
+    value.update(requested_team_label=requested["label"] if requested else "未指定")
     return value
 
 

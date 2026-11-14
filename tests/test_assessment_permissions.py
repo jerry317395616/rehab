@@ -26,7 +26,8 @@ class AssessmentPermissionTests(unittest.TestCase):
         self.frappe.get_meta = lambda dt: types.SimpleNamespace(get_permlevel_access=lambda **kw:[0],get_field=lambda k:types.SimpleNamespace(permlevel=self.field_levels.get((dt,k),0)))
         self.frappe.get_doc = lambda doctype, name: Record(name=name, doctype=doctype)
         self.frappe.whitelist = lambda **kw: lambda function: function
-        self.frappe.db = types.SimpleNamespace(escape=lambda value: "'" + value.replace("'", "''") + "'")
+        self.frappe.db = types.SimpleNamespace(escape=lambda value: "'" + value.replace("'", "''") + "'",
+            get_value=lambda *args, **kwargs: types.SimpleNamespace(enabled=1,user_type='System User'))
         self.frappe.get_list = self.get_list
         self.frappe.has_permission = self.has_permission
         fake_utils = types.ModuleType("frappe.utils")
@@ -42,6 +43,8 @@ class AssessmentPermissionTests(unittest.TestCase):
                                      "rehab.permissions": fake_permissions}):
             spec.loader.exec_module(self.api)
         fake_protocol = types.ModuleType('rehab.protocol_permissions')
+        fake_v7 = types.ModuleType('rehab.patient_v7_api')
+        fake_v7.live_roles = lambda user=None: set(self.roles.get(user or self.frappe.session.user, []))
         fake_protocol.fields_allowed = lambda *args, **kwargs: True
         context_spec = importlib.util.spec_from_file_location('_assessment_context_for_policy',
                           Path(__file__).parents[1] / 'rehab' / 'assessment_context.py')
@@ -50,6 +53,7 @@ class AssessmentPermissionTests(unittest.TestCase):
             context_spec.loader.exec_module(context)
         modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.utils': fake_utils,
                              'rehab.permissions': fake_permissions, 'rehab.protocol_permissions': fake_protocol,
+                             'rehab.patient_v7_api': fake_v7,
                              'rehab.assessment_api': self.api, 'rehab.assessment_context': context})
         modules.start(); self.addCleanup(modules.stop)
         self.doc = Record(patient="PATIENT", company="COMPANY", assigned_to="therapist",

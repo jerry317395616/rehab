@@ -497,3 +497,7 @@ for _visit_bound_type in ('Rehab Order', 'Rehab Assessment Task'):
     doc_events.setdefault(_visit_bound_type, {}).setdefault('before_validate', []).append('rehab.patient_visit_guard.lock_binding')
 after_migrate = [*after_migrate, 'rehab.patient_visit_install.install']
 after_install = [*after_install, 'rehab.patient_visit_install.install']
+
+after_migrate = [*after_migrate, 'rehab.doctor_workstation_install.install']
+
+after_install = [*after_install, 'rehab.doctor_workstation_install.install']
