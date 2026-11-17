@@ -13,6 +13,7 @@ before_request = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard","
 auth_hooks = ["rehab.patient_portal_guard.guard","rehab.kiosk_guard.guard"]
 role_home_page = {"Rehab Patient Portal":"/rehab-patient","Rehab Checkin Terminal":"/rehab-kiosk"}
 get_website_user_home_page = "rehab.patient_portal_guard.home_page"
+ione_navigation_filters = ["rehab.console_menu.filter_sidebars"]
 required_apps = ["frappe", "erpnext", "healthcare"]
 app_include_js=['/assets/rehab/js/insurance_action_ui.js?v=booking-20261104','/assets/rehab/js/assistant_widget.js','/assets/rehab/js/task_reminder.js?v=booking-20261104','/assets/rehab/js/clinical_handoff_notice.js?v=20261103','/assets/rehab/js/menu_icons.js?v=20261103']
 extend_doctype_class = {
@@ -510,3 +511,5 @@ after_install = [*after_install, 'rehab.doctor_workstation_install.install']
 # Approved defaults are initialized once; subsequent site changes take priority.
 after_install = [*after_install, 'rehab.system_admin_bootstrap.install']
 after_migrate = [*after_migrate, 'rehab.system_admin_bootstrap.install']
+after_install = [*after_install, 'rehab.console_menu.install']
+after_migrate = [*after_migrate, 'rehab.console_menu.install']

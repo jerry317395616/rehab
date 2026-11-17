@@ -1,0 +1,40 @@
+{
+  "version": "rehab-console-menu-20261117-v1",
+  "module": "Rehab",
+  "label": "康复业务",
+  "sections": [
+    {"label": "患者与临床", "icon": "heart-pulse", "items": [
+      {"label": "患者注册", "link_type": "Report", "link_to": "Rehab Patient Registration"},
+      {"label": "患者就诊", "link_type": "Report", "link_to": "Rehab Patient Visits"},
+      {"label": "医生工作站", "link_type": "Report", "link_to": "Rehab Doctor Workstation"}
+    ]},
+    {"label": "排班与分派", "icon": "calendar-days", "items": [
+      {"label": "排班计划管理", "link_type": "DocType", "link_to": "Rehab Staff Roster Plan"},
+      {"label": "排班明细管理", "link_type": "DocType", "link_to": "Rehab Staff Roster Slot"},
+      {"label": "治疗分派", "link_type": "DocType", "link_to": "Rehab Team Dispatch Item"}
+    ]},
+    {"label": "基础数据", "icon": "database", "items": [
+      {"label": "医嘱项目管理", "link_type": "DocType", "link_to": "Rehab Order Item"},
+      {"label": "治疗项目管理", "link_type": "DocType", "link_to": "Therapy Type"},
+      {"label": "人员项目对照", "link_type": "DocType", "link_to": "Rehab Staff Project Scope"},
+      {"label": "治疗组管理", "link_type": "DocType", "link_to": "Rehab Therapy Team"}
+    ]},
+    {"label": "设备管理", "icon": "stethoscope", "items": [
+      {"label": "设备台账", "link_type": "Report", "link_to": "Rehab Equipment Catalog"},
+      {"label": "设备类型", "link_type": "DocType", "link_to": "Rehab Equipment Type"},
+      {"label": "巡检计划", "link_type": "DocType", "link_to": "Rehab Equipment Plan"},
+      {"label": "巡检记录", "link_type": "DocType", "link_to": "Rehab Equipment Inspection"}
+    ]},
+    {"label": "收费管理", "icon": "receipt", "items": [
+      {"label": "收费项目管理", "link_type": "Report", "link_to": "Rehab Charge Catalog"},
+      {"label": "收费关联方案", "link_type": "DocType", "link_to": "Rehab Charge Scheme"},
+      {"label": "治疗收费", "link_type": "DocType", "link_to": "Sales Invoice"}
+    ]},
+    {"label": "系统管理", "icon": "settings", "items": [
+      {"label": "公司管理", "link_type": "DocType", "link_to": "Company"},
+      {"label": "部门管理", "link_type": "DocType", "link_to": "Department"},
+      {"label": "用户管理", "link_type": "DocType", "link_to": "User"},
+      {"label": "角色管理", "link_type": "DocType", "link_to": "Role"}
+    ]}
+  ]
+}
