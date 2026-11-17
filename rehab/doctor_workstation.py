@@ -163,14 +163,16 @@ def get_context(key):
 def references(key, kind, keyword="", order_item=""):
     clinician();doc=source(key,active=True);keyword=A.text(keyword,120,empty=True)
     if kind=="order_item":
+        from rehab.order_classification import treatment_filters
         fields=("item_name","default_sessions","order_term","disabled")
         if not set(fields).issubset(A.fields("Rehab Order Item",fields)):A.fail("缺少医嘱项目字段权限。",frappe.PermissionError)
         A.require("Rehab Order Item","read")
-        rows=A.query("Rehab Order Item",fields=["name",*fields],filters={"disabled":0},or_filters={"name":["like",A.like(keyword)],"item_name":["like",A.like(keyword)]},limit=50,order_by="item_name")
+        rows=A.query("Rehab Order Item",fields=["name",*fields],filters=treatment_filters(),or_filters={"name":["like",A.like(keyword)],"item_name":["like",A.like(keyword)]},limit=50,order_by="item_name")
         return A.no_store([dict(value=r.name,label=r.item_name+" · "+r.name,sessions=r.default_sessions,order_term=r.order_term) for r in rows])
     if kind=="therapy":
         from rehab.charge_order_item import validate_selection
-        validate_selection(A.text(order_item))
+        from rehab.order_classification import assert_treatment
+        assert_treatment(validate_selection(A.text(order_item)))
         from rehab.therapy_catalog import get_treatments
         data=get_treatments(order_item=order_item,keyword=keyword,page_size=100,disabled=0,care_setting="Inpatient" if doc.doctype==V.IP else "Outpatient")
         return A.no_store([dict(value=r["name"],label=r.get("rehab_display_label") or r.get("therapy_type") or r["name"],duration=r.get("default_duration")) for r in data["data"] if r.get("enabled")])
@@ -241,7 +243,8 @@ def validate_items(items,doc,complete=False,lock=False):
             from rehab.charge_order_item import validate_legacy_selection
             if not item.get("order_item"):A.fail("请先选择医嘱项目。")
             if not item.get("therapy_type"):A.fail("请选择该医嘱项目关联的本次执行治疗项目。")
-            validate_legacy_selection(item["order_item"],item["therapy_type"],doc.company)
+            from rehab.order_classification import assert_treatment
+            assert_treatment(validate_legacy_selection(item["order_item"],item["therapy_type"],doc.company))
         elif not A.can("Rehab Assessment Task","read"):A.fail("缺少评估任务读取权限。",frappe.PermissionError)
         O.validate_item(item,doc.patient,current_context(doc)["key"],doc.company,complete)
     return active_policy(doc,items,lock) if complete else []

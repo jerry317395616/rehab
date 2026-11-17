@@ -1,31 +1,31 @@
 {
   "scripts": [
     "/assets/rehab/console/scripts/loading.js",
-    "/assets/rehab/console/_08-qe5r8hl6is.cfb4febf.async.js",
+    "/assets/rehab/console/_0pu60eqia7-yg.60093b84.async.js",
     "/assets/rehab/console/_01mpkeak_2cpn.a314432b.async.js",
     "/assets/rehab/console/_02_w_l1b1uvt0.2bf8e3fd.async.js",
-    "/assets/rehab/console/umi.c13ee7cb.js"
+    "/assets/rehab/console/umi.6eb10137.js"
   ],
   "styles": [
     "/assets/rehab/console/_0dl27-qp8vovu.9788577d.css"
   ],
   "files": {
-    "404.html": "aa6dcd77b632129dee90d3ffab59b305d1b26308dcb97e0172b2940aaed09e40",
+    "404.html": "1ec94b45ca42df705f125c5fd4dc79aa33020feef50e1eb9da40f5a0363c0096",
     "6f7f9_pro-components_es_layout_components_PageContainer_index_1y48fo1z68a22.2a5e1bd5.async.js": "20ea99fb25e6d88d9511ec75d8ef96e96c0d2283d0a27d976e5344715c274064",
     "_01mpkeak_2cpn.a314432b.async.js": "a2f90c94a63a4febecaf85b665a3f2bd5a933fe40f74d36c88a5c896b0d0abd7",
     "_02_w_l1b1uvt0.2bf8e3fd.async.js": "710fb1ce812173c91456f3be6bab1cdd37abda9aa5825bf215c480331f60bf7d",
-    "_08-qe5r8hl6is.cfb4febf.async.js": "fa16338e37931b7256f9083002f1ce690e5321e09658592704710a3a0b588282",
     "_0dl27-qp8vovu.9788577d.css": "2bb4c9a157f63cc9bfcce4e2e69d6429a4f72e70dd45bccca30400f868892442",
     "_0fdhhf7i6uxos.950db9d0.async.js": "27a828aed02885a89029317d32e041288cc50f6580759f137de7fd30db85487e",
+    "_0pu60eqia7-yg.60093b84.async.js": "1631c17ee2d4019d5c822767afa468bd7d4b220862fb812b1f2204c98973227c",
     "_0teib6xqrs9vf.7bfc8bdc.async.js": "5461cff9dcf6fa8d824ca500f936f76a2c98a3beda7e73297c7036da9ae9d31f",
     "_1m474xx2g92oa.ea9aa44f.async.js": "f0f4640c69f416913488dc012d7fb2d9889a3765a7d6c36fd32f268e929105ae",
-    "apps/index.html": "aa6dcd77b632129dee90d3ffab59b305d1b26308dcb97e0172b2940aaed09e40",
+    "apps/index.html": "1ec94b45ca42df705f125c5fd4dc79aa33020feef50e1eb9da40f5a0363c0096",
     "CNAME": "a4ca8150bc2b52562754650efb0abff4445244adf224b88e7f4786b46cc90afa",
     "favicon.ico": "3294e75a309dc3e2887b44cab0b8a54d9f0a6154079262116536ffac5cab7ffa",
     "icons/icon-128x128.png": "f0b3c274fcfa8ae633431256604cfea5da69e4b965eb5d061b85c51000d2516c",
     "icons/icon-192x192.png": "c560b1a66527a5d560b58d47ace39e0833491ba95b74031f26c189f8f5d711e3",
     "icons/icon-512x512.png": "a27c336115d1210f6670135e4d743b9e750d54e78de930340e1f06d7dd5ac729",
-    "index.html": "aa6dcd77b632129dee90d3ffab59b305d1b26308dcb97e0172b2940aaed09e40",
+    "index.html": "1ec94b45ca42df705f125c5fd4dc79aa33020feef50e1eb9da40f5a0363c0096",
     "logo.svg": "76f974d2754aef631d3ecba91aa1e630e422a18d03ab8dd14968a8d3a6858b54",
     "node_modules_0-qh7nzj2pmca.87c65c39.async.js": "f6cd09dcc09dcb3a88656b2cb361955746724794db76a5976a2be6687dfb7c4d",
     "node_modules_04c-126t4kozu.72f5ed16.async.js": "4b68b5ad7cb349b2cb83e530f0f22b4b283eccac49d6c945f9943341436e4656",
@@ -37,17 +37,17 @@
     "node_modules_antd_es_card_index_00ten-wan1hcd.55caf837.async.js": "ddc51d6ed12687e77521120dd6a107de516f08dc5913d2db1386f05d31f29059",
     "pro_icon.svg": "87dbbc9b7b14d443077ffe715d756b2619cb6e8c0c2793df8a398c9675422713",
     "scripts/loading.js": "4e3c35fc71fc8e1f42f8252cfeb75de8f49dd32c43f63c0bc1a2fdda106c81c1",
-    "session/index.html": "aa6dcd77b632129dee90d3ffab59b305d1b26308dcb97e0172b2940aaed09e40",
+    "session/index.html": "1ec94b45ca42df705f125c5fd4dc79aa33020feef50e1eb9da40f5a0363c0096",
     "src_075v4m3htyl05.9cd6437e.async.js": "4995c0570f8840524b9db0f2982307879ca226eeb932b8681e3dc14eb04d923d",
     "src__umi-production_core_EmptyRoute_tsx_1_e1wmd5wrawv.c506f752.async.js": "58171d4449b90ddddfaf0bdc463f3b8dffaf1c488a87c69298d36437d11f7fae",
     "src__umi-production_plugin-layout_Layout_1fz1b2_opaqit.91ccd189.css": "cabafd17a81b29989b9a047b1aad17eb67cd70a65e65a478ba2494aea7a93229",
-    "src_pages_Application_index_tsx_1vzstcko4m9p1.77f31fa8.async.js": "5402d9768763ff7213a89d4ceefcf928a76d39ba43d4781db5756e4aefc2f65b",
+    "src_pages_Application_index_tsx_1vzstcko4m9p1.a4e4dbe0.async.js": "fad72111dda98c206f9abff043c1aafa7aef5232b0711f09dcb9d0db5668fa80",
     "src_pages_exception_404_index_tsx_0avyuol611pxk.d244f2f4.async.js": "ce550b2f1dee6c6f72f23df5afe5fcf84e1dac618215361c52e28a9a3d2b3c62",
     "static/rehab-collaboration.e8e4a752.png": "c713ba6c083f9a5e58c7d80822c05b32b1517fbcbafe6084025499aba87b3341",
-    "stats.json": "febd97c9533650bd7cff8873e094e8324cefce28989241a9a1e340a342e4399b",
-    "umi.c13ee7cb.js": "82d1687d9504afc2915462c78602b3973a0000e2e9a127fa11137be132c89a59",
-    "user/login/index.html": "aa6dcd77b632129dee90d3ffab59b305d1b26308dcb97e0172b2940aaed09e40"
+    "stats.json": "d8f066843dd5d085855b6dc609d75a1fe3f25f16b42637299dff65fcde6783d0",
+    "umi.6eb10137.js": "5a7d26c866779662c3257f93007565032c53dd71fe36e8333211d2c47419141a",
+    "user/login/index.html": "1ec94b45ca42df705f125c5fd4dc79aa33020feef50e1eb9da40f5a0363c0096"
   },
-  "frontend_commit": "8c6e75439c7a20a29b619b8c9bda244c3d3cbbbd",
-  "ui_revision": "rehab-collaboration-login-20261117"
+  "frontend_commit": "b04d0c6c98b87eb0354793de84d115e04678d610",
+  "ui_revision": "order-classification-20261117"
 }

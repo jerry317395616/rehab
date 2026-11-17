@@ -61,6 +61,9 @@ def validate_order(doc, method=None):
         project = validate_legacy_selection(
             doc.get("rehab_order_item"), doc.therapy_type, doc.company
         )
+        from rehab.order_classification import assert_treatment
+
+        assert_treatment(project)
         if not project:
             configured = frappe.db.exists(
                 "Rehab Charge Scheme",

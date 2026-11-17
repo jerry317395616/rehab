@@ -11,6 +11,8 @@ from rehab import order_item_charges as C
 FIELDS = (
     "code",
     "item_name",
+    "order_type",
+    "order_category",
     "order_term",
     "default_sessions",
     "description",
@@ -42,6 +44,9 @@ class RehabOrderItem(Document):
         if self.order_term not in (None, "", "Long Term", "Temporary"):
             A.fail("请选择长期、临时或未指定的医嘱期限。")
         old = self.get_doc_before_save()
+        from rehab.order_classification import validate_item
+
+        validate_item(self, old)
         C.validate(self, old)
         if old and (self.code != old.code or self.source_legacy_id != old.source_legacy_id):
             A.fail("医嘱项目编码和原模板来源创建后保持不变。")
@@ -75,6 +80,8 @@ class RehabOrderItem(Document):
         before = dict(title=legacy.title, status=legacy.status, data=dict(data)) if existing else {}
         data.update(
             code=self.code,
+            order_type=self.get("order_type") or "",
+            order_category=self.get("order_category") or "",
             order_term=self.order_term or "",
             sessions=self.default_sessions,
             description=self.description or "",
@@ -119,12 +126,17 @@ class RehabOrderItem(Document):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def get_order_items(current=1, page_size=20, keyword="", disabled=None):
+def get_order_items(current=1, page_size=20, keyword="", disabled=None, order_type="", order_category=""):
     A.require("Rehab Order Item", "read")
     readable = A.fields("Rehab Order Item", [f for f in FIELDS if f != "charge_items"])
     filters = {}
     if disabled not in (None, ""):
         filters["disabled"] = A.integer(disabled, 0, 1)
+    for field, value in (("order_type", order_type), ("order_category", order_category)):
+        if value:
+            if field not in readable:
+                A.fail("无权按医嘱类型或分类筛选。", frappe.PermissionError)
+            filters[field] = ["is", "not set"] if value == "__unset__" else A.text(value)
     criteria = {"filters": filters}
     if keyword:
         criteria["or_filters"] = {
@@ -140,6 +152,9 @@ def get_order_items(current=1, page_size=20, keyword="", disabled=None):
         limit=A.integer(page_size),
         **criteria,
     )
+    from rehab.order_classification import present_item_labels
+
+    present_item_labels(rows, readable)
     if "charge_items" in A.fields("Rehab Order Item", FIELDS) and "enabled" in A.fields(
         C.CHILD, ["enabled"], parent="Rehab Order Item"
     ):

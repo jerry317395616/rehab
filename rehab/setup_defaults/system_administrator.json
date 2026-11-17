@@ -1006,6 +1006,48 @@
         "select": 1,
         "mask": 1
       }
+    ],
+    "Rehab Order Type": [
+      {
+        "permlevel": 0,
+        "if_owner": 0,
+        "read": 1,
+        "write": 1,
+        "create": 1,
+        "delete": 1,
+        "submit": 0,
+        "cancel": 0,
+        "amend": 0,
+        "report": 0,
+        "export": 0,
+        "import": 0,
+        "share": 0,
+        "print": 0,
+        "email": 0,
+        "select": 1,
+        "mask": 0
+      }
+    ],
+    "Rehab Order Category": [
+      {
+        "permlevel": 0,
+        "if_owner": 0,
+        "read": 1,
+        "write": 1,
+        "create": 1,
+        "delete": 1,
+        "submit": 0,
+        "cancel": 0,
+        "amend": 0,
+        "report": 0,
+        "export": 0,
+        "import": 0,
+        "share": 0,
+        "print": 0,
+        "email": 0,
+        "select": 1,
+        "mask": 0
+      }
     ]
   },
   "permission_administration": {

@@ -76,7 +76,9 @@ class SystemAdministratorBootstrapTests(unittest.TestCase):
     def test_hooks_run_after_metadata_on_install_and_migrate(self):
         hooks = frappe.get_hooks(app_name="rehab")
         for name in ("after_install", "after_migrate"):
-            self.assertEqual(hooks[name][-1], "rehab.system_admin_bootstrap.install")
+            self.assertIn("rehab.system_admin_bootstrap.install", hooks[name])
+            self.assertLess(hooks[name].index("rehab.system_admin_bootstrap.install"),
+                            hooks[name].index("rehab.order_classification_install.install"))
 
     def test_repeated_install_is_idempotent(self):
         self.fresh()

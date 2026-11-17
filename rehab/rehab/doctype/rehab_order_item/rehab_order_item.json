@@ -9,6 +9,8 @@
  "field_order": [
   "code",
   "item_name",
+  "order_type",
+  "order_category",
   "order_term",
   "default_sessions",
   "description",
@@ -94,6 +96,20 @@
    "read_only": 1,
    "hidden": 1,
    "no_copy": 1
+  },
+  {
+   "fieldname": "order_type",
+   "label": "医嘱类型",
+   "fieldtype": "Link",
+   "options": "Rehab Order Type",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "order_category",
+   "label": "医嘱分类",
+   "fieldtype": "Link",
+   "options": "Rehab Order Category",
+   "in_list_view": 1
   }
  ],
  "autoname": "field:code",
