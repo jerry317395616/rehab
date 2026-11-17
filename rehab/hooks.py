@@ -515,3 +515,16 @@ after_install = [*after_install, 'rehab.console_menu.install']
 after_migrate = [*after_migrate, 'rehab.console_menu.install']
 after_install = [*after_install, 'rehab.order_classification_install.install']
 after_migrate = [*after_migrate, 'rehab.order_classification_install.install']
+after_install = [*after_install, 'rehab.department_mapping_install.install']
+after_migrate = [*after_migrate, 'rehab.department_mapping_install.install']
+permission_query_conditions['Rehab Department Mapping'] = 'rehab.department_mapping.query_condition'
+has_permission['Rehab Department Mapping'] = 'rehab.department_mapping.permission'
+_department_validate = doc_events.setdefault('Department', {}).get('validate', [])
+doc_events['Department']['validate'] = (
+    [_department_validate] if isinstance(_department_validate, str) else list(_department_validate)
+) + ['rehab.department_mapping.guard_department']
+for _department_scoped_type in ('Rehab Therapy Team', 'Rehab Staff Roster Plan', 'Rehab Order'):
+    _prior_validate = doc_events.setdefault(_department_scoped_type, {}).get('validate', [])
+    doc_events[_department_scoped_type]['validate'] = (
+        [_prior_validate] if isinstance(_prior_validate, str) else list(_prior_validate)
+    ) + ['rehab.department_mapping.guard_selection']

@@ -1,0 +1,103 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Department Mapping",
+ "module": "Rehab",
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "engine": "InnoDB",
+ "fields": [
+  {
+   "fieldname": "department",
+   "label": "组织部门",
+   "fieldtype": "Link",
+   "options": "Department",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "company",
+   "label": "所属机构",
+   "fieldtype": "Link",
+   "options": "Company",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "medical_department",
+   "label": "医疗科室",
+   "fieldtype": "Link",
+   "options": "Medical Department",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "disabled",
+   "label": "停用",
+   "fieldtype": "Check",
+   "default": "0",
+   "in_list_view": 1
+  }
+ ],
+ "field_order": [
+  "department",
+  "company",
+  "medical_department",
+  "disabled"
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Manager",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab System Administrator",
+   "read": 1,
+   "select": 1,
+   "create": 1,
+   "write": 1
+  },
+  {
+   "role": "Rehab Physician",
+   "read": 1,
+   "select": 1,
+   "create": 0,
+   "write": 0
+  },
+  {
+   "role": "Rehab Clinical Reviewer",
+   "read": 1,
+   "select": 1,
+   "create": 0,
+   "write": 0
+  },
+  {
+   "role": "Rehab Therapist",
+   "read": 1,
+   "select": 1,
+   "create": 0,
+   "write": 0
+  },
+  {
+   "role": "Rehab Auditor",
+   "read": 1,
+   "select": 1,
+   "create": 0,
+   "write": 0
+  }
+ ],
+ "links": [],
+ "actions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

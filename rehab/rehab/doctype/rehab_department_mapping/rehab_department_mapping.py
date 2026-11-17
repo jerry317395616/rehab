@@ -1,0 +1,1 @@
+from rehab.department_mapping import RehabDepartmentMapping

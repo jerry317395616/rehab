@@ -163,6 +163,8 @@ def validate(doc, method=None):
                 row.is_default = A.switch(cint(row.is_default))
                 if row.company:
                     check_source("Company", row.company, child, "company")
+                    from rehab.department_mapping import assert_scope
+                    assert_scope(row.company, row.department)
             elif frappe.db.get_value(source, row.get(link), "disabled"):
                 A.fail("请选择启用的医嘱项目或设备类型。")
     if old:
@@ -596,7 +598,7 @@ def get_treatment(name):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def search_options(field, keyword=""):
+def search_options(field, keyword="", company=""):
     A.require(TYPE, "read")
     choices = {
         "rehab_category_ref": (P.CATEGORY, TYPE),
@@ -611,6 +613,9 @@ def search_options(field, keyword=""):
     source, reference = choices[field]
     if not (A.can(source, "read") or A.can(source, "select")):
         A.fail("缺少关联资料的读取或选择权限。", frappe.PermissionError)
+    if field == "department" and company:
+        from rehab.department_mapping import choices
+        return A.no_store(choices(company, keyword))
     options = A.link_options(source, keyword, reference, field)
     if field in ("order_item", "equipment_type", "rehab_category_ref"):
         options = [
