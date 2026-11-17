@@ -55,6 +55,10 @@ doctype_js.update({name:'public/js/quality_data_forms.js' for name in ('Rehab Qu
 doctype_js.update({name:'public/js/insurance_action_forms.js' for name in ('Therapy Session','Sales Invoice')})
 
 override_whitelisted_methods = {
+    "frappe.desk.page.setup_wizard.setup_wizard.initialize_system_settings_and_user":
+        "rehab.setup_wizard.initialize_system_settings_and_user",
+    "frappe.desk.page.setup_wizard.setup_wizard.setup_complete":
+        "rehab.setup_wizard.setup_complete",
     "healthcare.healthcare.page.patient_progress.patient_progress.get_therapy_sessions_distribution_data":
         "rehab.compat.patient_progress.get_therapy_sessions_distribution_data",
 }
@@ -222,7 +226,8 @@ doc_events = {
         'on_update':'rehab.task_reminder_events.changed'},
     'Rehab Assessment Task':{event:'rehab.task_reminder_events.changed' for event in ('on_update','on_submit','on_cancel','on_update_after_submit')},
     'Patient Insurance Coverage':{'before_cancel':'rehab.insurance_reservation.protect_pool'},
-    'User':{'validate':['rehab.patient_portal_guard.validate_user','rehab.kiosk_guard.validate_user']},
+    'User':{'before_validate':'rehab.setup_wizard.prepare_staff_roles',
+        'validate':['rehab.patient_portal_guard.validate_user','rehab.kiosk_guard.validate_user']},
     'Patient':{'validate':['rehab.patient_portal_guard.validate_patient','rehab.kiosk_guard.validate_patient','rehab.patient_search.populate'],
         'after_insert':['rehab.patient_search.update_index','rehab.patient_mpi_api.patient_created'],
         'before_rename':'rehab.patient_mpi_api.protect_patient','on_trash':'rehab.patient_mpi_api.protect_patient',
