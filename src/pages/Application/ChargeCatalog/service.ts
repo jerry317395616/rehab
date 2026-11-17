@@ -60,6 +60,10 @@ export type OrderItem = {
   modified: string;
   code: string;
   item_name: string;
+  order_type?: string;
+  order_category?: string;
+  order_type_label?: string;
+  order_category_label?: string;
   order_term?: string;
   default_sessions?: number;
   description?: string;

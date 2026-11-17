@@ -3,6 +3,7 @@ import {
   type ActionType,
   DrawerForm,
   ProFormDigit,
+  type ProFormInstance,
   ProFormSelect,
   ProFormSwitch,
   ProFormText,
@@ -13,6 +14,10 @@ import { Alert, App, Button, Form, Grid, Input, Result, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import TreatmentLookup from '../TherapyCatalog/TreatmentLookup';
 import { errorMessage } from './feedback';
+import OrderDictionaries, {
+  type ClassificationOptions,
+  dictionaryOptions,
+} from './OrderDictionaries';
 import OrderItemCharges, { type ChargesHandle } from './OrderItemCharges';
 import SchemeList from './SchemeList';
 import {
@@ -36,8 +41,66 @@ type OrderOptions = {
 type Editor =
   | { kind: 'create' }
   | { kind: 'view' | 'edit' | 'schemes'; name: string };
-export default function OrderCatalog() {
+export default function OrderManagement() {
+  const [classification, setClassification] = useState<ClassificationOptions>();
+  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    get<ClassificationOptions>('order_classification', 'get_options')
+      .then((value) => {
+        if (active) setClassification(value);
+      })
+      .catch((reason) => {
+        if (active) setError(errorMessage(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return (
+    <>
+      {error && <Alert type="error" title={error} showIcon />}
+      <Tabs
+        items={[
+          {
+            key: 'items',
+            label: '医嘱项目',
+            children: (
+              <OrderCatalog
+                classification={classification}
+                revision={revision}
+              />
+            ),
+          },
+          ...(['type', 'category'] as const)
+            .filter((kind) => classification?.[kind].can_read)
+            .map((kind) => ({
+              key: kind,
+              label: kind === 'type' ? '医嘱类型' : '医嘱分类',
+              children: classification && (
+                <OrderDictionaries
+                  kind={kind}
+                  rights={classification[kind]}
+                  canReadTypes={classification.type.can_read}
+                  onChanged={() => setRevision((value) => value + 1)}
+                />
+              ),
+            })),
+        ]}
+      />
+    </>
+  );
+}
+function OrderCatalog({
+  classification,
+  revision,
+}: {
+  classification?: ClassificationOptions;
+  revision: number;
+}) {
   const actionRef = useRef<ActionType>(undefined);
+  const searchForm = useRef<ProFormInstance>(undefined);
   const screens = Grid.useBreakpoint();
   const [options, setOptions] = useState<OrderOptions>();
   const [editor, setEditor] = useState<Editor>();
@@ -50,6 +113,8 @@ export default function OrderCatalog() {
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [form] = Form.useForm();
+  const selectedType = Form.useWatch('order_type', form);
+  const selectedCategory = Form.useWatch('order_category', form);
   const { message, modal } = App.useApp();
   const dirty = useRef(false);
   const working = useRef(false);
@@ -165,9 +230,16 @@ export default function OrderCatalog() {
       <ProTable<OrderItem>
         rowKey="name"
         actionRef={actionRef}
+        formRef={searchForm}
+        form={{
+          name: 'order-item-search',
+          onValuesChange: (changed) => {
+            if (Object.hasOwn(changed, 'order_type'))
+              searchForm.current?.setFieldsValue({ order_category: undefined });
+          },
+        }}
         headerTitle="康复医嘱项目"
         request={getOrderItems}
-        form={{ name: 'order-item-search' }}
         pagination={{ defaultPageSize: 20, showSizeChanger: true }}
         scroll={{ x: 1100 }}
         columns={[
@@ -185,6 +257,38 @@ export default function OrderCatalog() {
             hideInTable: !readable.has('item_name'),
             width: 220,
           },
+          ...(['order_type', 'order_category'] as const).map((field) => ({
+            title: field === 'order_type' ? '医嘱类型' : '医嘱分类',
+            dataIndex: field,
+            valueType: 'select' as const,
+            hideInTable: !readable.has(field),
+            search:
+              readable.has(field) &&
+              classification?.[field === 'order_type' ? 'type' : 'category']
+                .can_read
+                ? undefined
+                : false,
+            dependencies:
+              field === 'order_category' ? ['order_type'] : undefined,
+            params: { revision },
+            fieldProps: { showSearch: { filterOption: false } },
+            request: async (params: Record<string, unknown>) => [
+              { value: '__unset__', label: '未设置' },
+              ...(field === 'order_category' &&
+              (!params.order_type || params.order_type === '__unset__')
+                ? []
+                : await dictionaryOptions(
+                    field === 'order_type' ? 'type' : 'category',
+                    {
+                      order_type: params.order_type,
+                      keyWords: params.keyWords,
+                      include_disabled: 1,
+                    },
+                  )),
+            ],
+            render: (_: unknown, row: OrderItem) =>
+              row[`${field}_label`] || row[field] || '未设置',
+          })),
           {
             title: '默认期限',
             dataIndex: 'order_term',
@@ -324,6 +428,10 @@ export default function OrderCatalog() {
           setError(undefined);
           try {
             const data = projectValues(values, fields);
+            for (const field of ['order_type', 'order_category']) {
+              if (fields.includes(field) && Object.hasOwn(values, field))
+                data[field] = values[field] || '';
+            }
             if (context && data.disabled !== context.item.disabled) {
               const accepted = await new Promise<boolean>((resolve) => {
                 const dialog = modal.confirm({
@@ -459,6 +567,75 @@ export default function OrderCatalog() {
                       fieldProps={{ maxLength: 140 }}
                     />
                   )}
+                  {(['order_type', 'order_category'] as const).map(
+                    (field) =>
+                      visible.has(field) && (
+                        <ProFormSelect
+                          key={field}
+                          name={field}
+                          label={
+                            field === 'order_type' ? '医嘱类型' : '医嘱分类'
+                          }
+                          disabled={
+                            !allowed(field) ||
+                            !classification?.[
+                              field === 'order_type' ? 'type' : 'category'
+                            ].can_read ||
+                            (field === 'order_category' && !selectedType)
+                          }
+                          params={{
+                            revision,
+                            order_type: selectedType,
+                            current:
+                              field === 'order_type'
+                                ? selectedType
+                                : selectedCategory,
+                          }}
+                          request={(params) =>
+                            classification?.[
+                              field === 'order_type' ? 'type' : 'category'
+                            ].can_read
+                              ? dictionaryOptions(
+                                  field === 'order_type' ? 'type' : 'category',
+                                  params,
+                                )
+                              : Promise.resolve(
+                                  context?.item[field]
+                                    ? [
+                                        {
+                                          value: context.item[field],
+                                          label: context.item[field],
+                                        },
+                                      ]
+                                    : [],
+                                )
+                          }
+                          fieldProps={{
+                            showSearch: { filterOption: false },
+                            onChange: () => {
+                              if (field === 'order_type')
+                                form.setFieldsValue({ order_category: '' });
+                            },
+                          }}
+                          rules={[
+                            {
+                              required: Boolean(
+                                creating ||
+                                  context?.item.order_type ||
+                                  selectedType ||
+                                  selectedCategory,
+                              ),
+                              message: '请选择医嘱类型和分类',
+                            },
+                          ]}
+                          placeholder={
+                            field === 'order_category' && !selectedType
+                              ? '请先选择医嘱类型'
+                              : '请选择'
+                          }
+                        />
+                      ),
+                  )}
                   {visible.has('order_term') && (
                     <ProFormSelect
                       name="order_term"
@@ -585,6 +762,8 @@ export default function OrderCatalog() {
                                   (field) =>
                                     ({
                                       code: '编码',
+                                      order_type: '医嘱类型',
+                                      order_category: '医嘱分类',
                                       item_name: '名称',
                                       order_term: '默认期限',
                                       default_sessions: '默认次数',
