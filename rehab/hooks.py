@@ -501,3 +501,7 @@ after_install = [*after_install, 'rehab.patient_visit_install.install']
 after_migrate = [*after_migrate, 'rehab.doctor_workstation_install.install']
 
 after_install = [*after_install, 'rehab.doctor_workstation_install.install']
+
+# Approved defaults are initialized once; subsequent site changes take priority.
+after_install = [*after_install, 'rehab.system_admin_bootstrap.install']
+after_migrate = [*after_migrate, 'rehab.system_admin_bootstrap.install']
