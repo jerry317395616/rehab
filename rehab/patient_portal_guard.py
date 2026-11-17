@@ -3,6 +3,10 @@ import frappe
 from rehab.patient_portal_rules import ROLE,allowed_request
 
 def home_page(user):
+    # Administrator's effective roles include every portal/terminal role. A
+    # concrete Desk landing prevents Frappe's role_home_page fallback from
+    # mistaking that virtual privilege set for an actual patient identity.
+    if user == 'Administrator':return '/desk'
     from rehab.kiosk_guard import enrolled
     if enrolled(user):return '/rehab-kiosk'
     if user not in ('Guest','Administrator') and ROLE in frappe.get_roles(user):return '/rehab-patient'
