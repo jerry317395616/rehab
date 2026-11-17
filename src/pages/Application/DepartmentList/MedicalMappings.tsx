@@ -19,6 +19,7 @@ type Mapping = {
   medical_department: string;
   disabled: number;
   can_edit: boolean;
+  can_enable: boolean;
 };
 type MappingResult = {
   data: Mapping[];
@@ -31,8 +32,10 @@ type MappingResult = {
 };
 export default function MedicalMappings({
   department,
+  medicalDepartment,
 }: {
-  department: string;
+  department?: string;
+  medicalDepartment?: string;
 }) {
   const action = useRef<ActionType>(undefined);
   const [form] = Form.useForm();
@@ -62,11 +65,17 @@ export default function MedicalMappings({
           showIcon
           type="info"
           title={
-            context.company_configured
-              ? '本机构新的执行科室选择按启用的对应关系筛选。停用关系保留历史，不改写已有资料。'
-              : '建立首条对应关系后，本机构新的执行科室选择将按启用关系筛选。历史资料不会自动匹配或改写。'
+            medicalDepartment
+              ? '对应关系按机构生效。建立某机构首条关系后，新的执行科室选择按启用关系筛选。'
+              : context.company_configured
+                ? '本机构新的执行科室选择按启用的对应关系筛选。停用关系保留历史，不改写已有资料。'
+                : '建立首条对应关系后，本机构新的执行科室选择将按启用关系筛选。历史资料不会自动匹配或改写。'
           }
-          description={`所属机构：${context.company}${context.organization_active ? '' : '。当前部门已停用，仅可查看及停用已有关系。'}`}
+          description={
+            medicalDepartment
+              ? '停用对应关系只影响该机构；医疗科室全局停用则影响所有机构。'
+              : `所属机构：${context.company}${context.organization_active ? '' : '。当前部门已停用，仅可查看及停用已有关系。'}`
+          }
         />
       )}
       <ProTable<Mapping>
@@ -82,6 +91,7 @@ export default function MedicalMappings({
             'get_mappings',
             {
               department,
+              medical_department: medicalDepartment,
               current,
               page_size: pageSize,
             },
@@ -92,7 +102,12 @@ export default function MedicalMappings({
         }}
         onRequestError={(reason) => setError(errorMessage(reason))}
         columns={[
-          { title: '医疗科室', dataIndex: 'medical_department' },
+          ...(medicalDepartment
+            ? [
+                { title: '所属机构', dataIndex: 'company' },
+                { title: '组织部门', dataIndex: 'department' },
+              ]
+            : [{ title: '医疗科室', dataIndex: 'medical_department' }]),
           {
             title: '状态',
             dataIndex: 'disabled',
@@ -113,10 +128,7 @@ export default function MedicalMappings({
               row.can_edit && (
                 <Button
                   type="link"
-                  disabled={
-                    saving ||
-                    Boolean(row.disabled && !context?.organization_active)
-                  }
+                  disabled={saving || Boolean(row.disabled && !row.can_enable)}
                   onClick={() =>
                     modal.confirm({
                       title: `${row.disabled ? '启用' : '停用'}医疗科室对应关系？`,
@@ -131,7 +143,7 @@ export default function MedicalMappings({
                           await post('department_mapping', 'save_mapping', {
                             name: row.name,
                             modified: row.modified,
-                            department,
+                            department: row.department,
                             disabled: row.disabled ? 0 : 1,
                           });
                           action.current?.reload();
@@ -166,7 +178,7 @@ export default function MedicalMappings({
                     setOpen(true);
                   }}
                 >
-                  关联医疗科室
+                  {medicalDepartment ? '关联组织部门' : '关联医疗科室'}
                 </Button>,
               ]
             : []
@@ -175,7 +187,7 @@ export default function MedicalMappings({
       <ModalForm
         name="department-medical-mapping"
         form={form}
-        title="关联医疗科室"
+        title={medicalDepartment ? '关联组织部门' : '关联医疗科室'}
         open={open}
         onOpenChange={(value) => {
           if (!value) close();
@@ -206,8 +218,9 @@ export default function MedicalMappings({
           setSaving(true);
           try {
             await post('department_mapping', 'save_mapping', {
-              department,
-              medical_department: values.medical_department,
+              department: department || values.department,
+              medical_department:
+                medicalDepartment || values.medical_department,
               disabled: 0,
             });
             dirty.current = false;
@@ -226,19 +239,29 @@ export default function MedicalMappings({
       >
         {error && <Alert showIcon type="error" title={error} />}
         <ProFormSelect
-          name="medical_department"
-          label="医疗科室"
-          params={{ department }}
+          name={medicalDepartment ? 'department' : 'medical_department'}
+          label={medicalDepartment ? '组织部门' : '医疗科室'}
+          params={{ department, medicalDepartment }}
           request={({ keyWords }) =>
             get<MedicalChoice[]>(
               'department_mapping',
-              'search_medical_departments',
-              { department, keyword: keyWords || '' },
+              medicalDepartment
+                ? 'search_organizations'
+                : 'search_medical_departments',
+              {
+                department,
+                medical_department: medicalDepartment,
+                keyword: keyWords || '',
+              },
             )
           }
           fieldProps={{ showSearch: { filterOption: false } }}
-          rules={[{ required: true, message: '请选择医疗科室' }]}
-          extra="关联已有的医疗科室资料，不会按组织部门名称自动创建医疗科室。"
+          rules={[{ required: true, message: '请选择关联资料' }]}
+          extra={
+            medicalDepartment
+              ? '仅可选择有维护权限、所属机构可见且启用的组织部门。'
+              : '关联已有的医疗科室资料，不会按组织部门名称自动创建医疗科室。'
+          }
         />
       </ModalForm>
     </>

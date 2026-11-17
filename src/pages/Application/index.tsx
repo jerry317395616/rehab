@@ -26,6 +26,7 @@ import EquipmentCatalog from './EquipmentCatalog';
 import InspectionPlans from './EquipmentCatalog/InspectionPlans';
 import InspectionRecords from './EquipmentCatalog/InspectionRecords';
 import EquipmentTypeList from './EquipmentCatalog/TypeList';
+import MedicalDepartments from './MedicalDepartments';
 import { navigationEntries, selectedEntry } from './navigation';
 import PatientRegistration from './PatientRegistration';
 import PatientVisits from './PatientVisits';
@@ -292,6 +293,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Company' ? (
             <CompanyList key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Medical Department' ? (
+            <MedicalDepartments key={`${appName}:${selectedItem.id}`} />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Department' ? (
             <DepartmentList key={`${appName}:${selectedItem.id}`} />
