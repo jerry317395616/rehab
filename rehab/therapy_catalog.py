@@ -613,7 +613,7 @@ def search_options(field, keyword="", company=""):
     source, reference = choices[field]
     if not (A.can(source, "read") or A.can(source, "select")):
         A.fail("缺少关联资料的读取或选择权限。", frappe.PermissionError)
-    if field == "department" and company:
+    if field == "department":
         from rehab.department_mapping import choices
         return A.no_store(choices(company, keyword))
     options = A.link_options(source, keyword, reference, field)

@@ -517,6 +517,18 @@ after_install = [*after_install, 'rehab.order_classification_install.install']
 after_migrate = [*after_migrate, 'rehab.order_classification_install.install']
 after_install = [*after_install, 'rehab.department_mapping_install.install']
 after_migrate = [*after_migrate, 'rehab.department_mapping_install.install']
+after_install = [*after_install, 'rehab.medical_department_install.install']
+after_migrate = [*after_migrate, 'rehab.medical_department_install.install']
+doc_events.setdefault('Medical Department', {}).update({
+    'validate': 'rehab.medical_departments.validate',
+    'on_trash': 'rehab.medical_departments.protect_identity',
+    'before_rename': 'rehab.medical_departments.protect_identity',
+})
+for _medical_selection_type in ('Therapy Type', 'Rehab Therapy Team', 'Rehab Staff Roster Plan', 'Rehab Order', 'Patient Encounter'):
+    _medical_validate = doc_events.setdefault(_medical_selection_type, {}).get('validate', [])
+    doc_events[_medical_selection_type]['validate'] = (
+        [_medical_validate] if isinstance(_medical_validate, str) else list(_medical_validate)
+    ) + ['rehab.medical_departments.guard_selection']
 permission_query_conditions['Rehab Department Mapping'] = 'rehab.department_mapping.query_condition'
 has_permission['Rehab Department Mapping'] = 'rehab.department_mapping.permission'
 _department_validate = doc_events.setdefault('Department', {}).get('validate', [])

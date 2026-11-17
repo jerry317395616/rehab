@@ -17,7 +17,8 @@
       {"label": "医嘱项目管理", "link_type": "DocType", "link_to": "Rehab Order Item"},
       {"label": "治疗项目管理", "link_type": "DocType", "link_to": "Therapy Type"},
       {"label": "人员项目对照", "link_type": "DocType", "link_to": "Rehab Staff Project Scope"},
-      {"label": "治疗组管理", "link_type": "DocType", "link_to": "Rehab Therapy Team"}
+      {"label": "治疗组管理", "link_type": "DocType", "link_to": "Rehab Therapy Team"},
+      {"label": "医疗科室管理", "link_type": "DocType", "link_to": "Medical Department"}
     ]},
     {"label": "设备管理", "icon": "stethoscope", "items": [
       {"label": "设备台账", "link_type": "Report", "link_to": "Rehab Equipment Catalog"},

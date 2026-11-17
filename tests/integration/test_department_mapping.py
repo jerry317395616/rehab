@@ -279,10 +279,10 @@ class DepartmentMappingTests(unittest.TestCase):
 
         for dt in (M.TYPE, "Company", "Department"):
             add_permission(dt, role, 0, "read")
-        add_permission(M.TYPE, role, 0, "create")
-        add_permission(M.TYPE, role, 0, "write")
+        frappe.db.set_value("Custom DocPerm", {"parent": M.TYPE, "role": role, "permlevel": 0},
+                            {"create": 1, "write": 1})
         if department_write:
-            add_permission("Department", role, 0, "write")
+            frappe.db.set_value("Custom DocPerm", {"parent": "Department", "role": role, "permlevel": 0}, "write", 1)
         if medical_read:
             add_permission("Medical Department", role, 0, "read")
         if medical_select:
@@ -327,6 +327,10 @@ class DepartmentMappingTests(unittest.TestCase):
         self.mapping(self.other_dept)
         self.reader(department_write=True, company_scope=self.company)
         self.assertEqual(M.get_mappings(self.dept.name)["total"], 1)
+        self.assertEqual(M.get_mappings(medical_department=self.medical)["total"], 1)
+        choices = M.search_organizations(self.medical)
+        self.assertIn(self.dept.name, {r["value"] for r in choices})
+        self.assertNotIn(self.other_dept.name, {r["value"] for r in choices})
         with self.assertRaises(frappe.PermissionError):
             M.get_mappings(self.other_dept.name)
         self.assertEqual({r.name for r in frappe.get_list(M.TYPE, fields=["name"])}, {first.name})

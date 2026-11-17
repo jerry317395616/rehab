@@ -81,6 +81,9 @@ class RehabDepartmentMapping(Document):
             A.fail("机构、组织部门与医疗科室创建后不能改绑，请停用原关系后另建。")
         if (not old or (old.disabled and not self.disabled)) and dept.disabled:
             A.fail("只能为启用的组织部门建立或启用对应关系。")
+        if not self.disabled and (not old or old.disabled):
+            from rehab.medical_departments import assert_enabled
+            assert_enabled(self.medical_department)
         if frappe.db.exists(
             TYPE,
             {
@@ -141,6 +144,8 @@ def active_query(company, medical_department=None, lock=False):
 
 
 def assert_scope(company, medical_department):
+    from rehab.medical_departments import assert_enabled
+    assert_enabled(medical_department)
     if not company or not medical_department or not frappe.db.exists("DocType", TYPE):
         return
     lock_company(company)
@@ -163,6 +168,7 @@ def guard_selection(doc, method=None):
 
 
 def choices(company="", keyword="", current="", scoped=True):
+    from rehab.medical_departments import enabled, STATE
     readable = A.can("Medical Department", "read")
     if not readable and not A.can("Medical Department", "select"):
         A.fail("缺少医疗科室读取或选择权限。", frappe.PermissionError)
@@ -176,12 +182,13 @@ def choices(company="", keyword="", current="", scoped=True):
         if restricted:
             eligible = set(active_query(company).run(pluck=True))
             result = [row for row in result if row["value"] in eligible]
+        result = [row for row in result if enabled(row["value"])]
         if current and current not in {row["value"] for row in result}:
             extra = A.link_options(
                 "Medical Department", current, "Rehab Therapy Department", "department", exact=True
             )
             if extra:
-                allowed = not restricted or current in eligible
+                allowed = enabled(current) and (not restricted or current in eligible)
                 result.append(
                     dict(
                         value=current,
@@ -192,6 +199,8 @@ def choices(company="", keyword="", current="", scoped=True):
         return result
     medical = frappe.qb.DocType("Medical Department")
     filters = medical.name.like(A.like(keyword))
+    if frappe.get_meta("Medical Department").has_field(STATE):
+        filters &= medical[STATE] == 0
     if scoped and company and configured(company):
         filters &= medical.name.isin(active_query(company))
     rows = A.query(
@@ -203,9 +212,9 @@ def choices(company="", keyword="", current="", scoped=True):
             "Medical Department", fields=["name"], filters={"name": A.text(current)}, limit=1
         )
         if visible:
-            eligible = not (scoped and company and configured(company)) or bool(
+            eligible = enabled(current) and (not (scoped and company and configured(company)) or bool(
                 active_query(company, current).run()
-            )
+            ))
             result.append(
                 dict(
                     value=current,
@@ -229,13 +238,18 @@ def search_medical_departments(department, keyword=""):
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def get_mappings(department, current=1, page_size=20, disabled=None):
-    dept = parent(department)
+def get_mappings(department="", medical_department="", current=1, page_size=20, disabled=None):
+    from rehab.medical_departments import enabled
+    if bool(department) == bool(medical_department):
+        A.fail("请选择组织部门或医疗科室中的一个作为入口。")
+    dept = parent(department) if department else None
+    if medical_department:
+        A.checked("Medical Department", medical_department)
     A.require("Medical Department", "read")
     A.require(TYPE, "read")
     if not set(FIELDS).issubset(A.fields(TYPE, FIELDS)):
         A.fail("缺少对应关系字段读取权限。", frappe.PermissionError)
-    filters = {"department": dept.name}
+    filters = {"department": dept.name} if dept else {"medical_department": medical_department}
     if disabled not in (None, ""):
         filters["disabled"] = A.integer(disabled, 0, 1)
     rows = A.query(
@@ -250,6 +264,7 @@ def get_mappings(department, current=1, page_size=20, disabled=None):
         row["can_edit"] = A.can(
             TYPE, "write", frappe.get_lazy_doc(TYPE, row.name)
         ) and "disabled" in A.fields(TYPE, ["disabled"], "write")
+        row["can_enable"] = enabled(row.medical_department) and not frappe.db.get_value("Department", row.department, "disabled")
     count = A.query(
         TYPE, fields=[{"COUNT": "name", "as": "total"}], filters=filters, order_by=None, limit=1
     )
@@ -258,19 +273,37 @@ def get_mappings(department, current=1, page_size=20, disabled=None):
             data=rows,
             total=int(count[0].total) if count else 0,
             success=True,
-            company=dept.company,
+            company=dept.company if dept else "",
             can_create=bool(
                 A.can(TYPE, "create")
                 and A.can("Department", "write", dept)
-                and not dept.disabled
+                and (not dept.disabled if dept else enabled(medical_department))
                 and {"department", "medical_department", "disabled"}.issubset(
                     A.fields(TYPE, FIELDS, "write")
                 )
             ),
-            organization_active=not dept.disabled,
-            company_configured=configured(dept.company),
+            organization_active=not dept.disabled if dept else True,
+            company_configured=configured(dept.company) if dept else False,
         )
     )
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET"])
+def search_organizations(medical_department, keyword=""):
+    A.checked("Medical Department", medical_department)
+    A.require(TYPE, "create")
+    A.require("Department", "write")
+    if not {"company", "disabled"}.issubset(A.fields("Department", ["company", "disabled"])):
+        A.fail("缺少组织部门机构或状态字段权限。", frappe.PermissionError)
+    dept = frappe.qb.DocType("Department")
+    # Native query carries user/owner limits, not just global DocPerm.
+    companies = A.ReadQuery().get_query(table="Company", fields=["name"],
+        ignore_permissions=False, db_query_compat=True)
+    filters = ((dept.disabled == 0) & dept.name.like(A.like(keyword))
+               & dept.company.isin(companies))
+    rows = A.query("Department", fields=["name", "company"], filters=filters, order_by="name", limit=50)
+    return A.no_store([dict(value=r.name, label=f"{r.name} · {r.company}") for r in rows
+                       if r.company and A.can("Department", "write", frappe.get_lazy_doc("Department", r.name))])
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
