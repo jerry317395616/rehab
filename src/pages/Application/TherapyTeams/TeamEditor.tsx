@@ -9,6 +9,7 @@ import {
 import { Alert, App, Button, Form, Modal, Space, Spin, Tabs, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
+import { medicalOptions } from '../DepartmentList/medicalService';
 import MemberEditor from './MemberEditor';
 import {
   api,
@@ -108,6 +109,8 @@ export default function TeamEditor({
       onValuesChange={(changed) => {
         dirty.current = true;
         setError(undefined);
+        if (!name && Object.hasOwn(changed, 'company'))
+          form.setFieldValue('department', undefined);
         if (!name && (changed.company || changed.department)) {
           setMembers([]);
           setFormal([]);
@@ -207,7 +210,12 @@ export default function TeamEditor({
                 <ProFormSelect
                   name="department"
                   label="医疗科室"
-                  options={options.departments}
+                  params={{ company, current: team?.department }}
+                  request={({ keyWords, current }) =>
+                    company
+                      ? medicalOptions(company, keyWords || '', current || '')
+                      : Promise.resolve([])
+                  }
                   disabled={Boolean(name) || locked}
                   fieldProps={{ showSearch: true }}
                   rules={[{ required: true }]}

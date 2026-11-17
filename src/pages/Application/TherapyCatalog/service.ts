@@ -101,8 +101,8 @@ export const api = <T>(method: string, params?: Record<string, unknown>) =>
   get<T>('therapy_catalog', method, params);
 export const mutate = (method: string, data: unknown) =>
   post('therapy_catalog', method, data);
-export const links = (field: string, keyword = '') =>
-  api<Link[]>('search_options', { field, keyword });
+export const links = (field: string, keyword = '', company = '') =>
+  api<Link[]>('search_options', { field, keyword, company });
 export const propertiesApi = <T>(
   method: string,
   params?: Record<string, unknown>,

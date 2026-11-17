@@ -60,7 +60,21 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
     },
   }));
   function update(values: readonly Relation[]) {
-    const edited = new Map(values.map((row) => [row._key, row]));
+    const edited = new Map(
+      values.map((row) => {
+        const previous = rows.find((entry) => entry._key === row._key);
+        if (
+          department &&
+          previous &&
+          (previous.company || '') !== (row.company || '')
+        ) {
+          const cleared = { ...row, department: undefined };
+          tableForm.current?.setRowData?.(row._key, cleared);
+          return [row._key, cleared];
+        }
+        return [row._key, row];
+      }),
+    );
     setRows((current) =>
       current.map((row) => ({ ...row, ...edited.get(row._key) })),
     );
@@ -78,6 +92,7 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
             request: async ({ keyWords }: { keyWords?: string }) =>
               canSelectCompanies ? links('company', keyWords || '') : [],
             fieldProps: {
+              'aria-label': '适用机构',
               disabled: !canSelectCompanies,
               showSearch: true,
               filterOption: false,
@@ -92,12 +107,24 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
       valueType: 'select',
       width: 260,
       hideInTable: !readFields.includes(link),
-      request: async ({ keyWords }) => {
-        const values = await links(link, keyWords || '');
+      dependencies: department ? ['company'] : undefined,
+      params: department
+        ? (row: Relation) => ({ company: row.company || '' })
+        : undefined,
+      request: async ({ keyWords, company }) => {
+        const values = await links(
+          link,
+          keyWords || '',
+          department ? company || '' : '',
+        );
         for (const value of values) options.current.set(value.value, value);
         return values;
       },
-      fieldProps: { showSearch: true, filterOption: false },
+      fieldProps: {
+        'aria-label': label,
+        showSearch: true,
+        filterOption: false,
+      },
       formItemProps: { rules: [{ required: true, message: `请选择${label}` }] },
     },
     ...(field === 'rehab_equipment_types'

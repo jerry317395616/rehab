@@ -9,6 +9,7 @@ import {
 import { Alert, App, Button, Form, Space, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
+import { medicalOptions } from '../DepartmentList/medicalService';
 import DetailDrawer from '../RosterSlots/DetailDrawer';
 import { PersonEditor, SlotEditor, TeamImport } from './RuleEditors';
 import {
@@ -138,6 +139,8 @@ export default function PlanEditor({
       }}
       onValuesChange={(changed) => {
         mark();
+        if (!existing && Object.hasOwn(changed, 'company'))
+          form.setFieldValue('department', undefined);
         if (
           !existing &&
           (changed.company || changed.department) &&
@@ -240,7 +243,12 @@ export default function PlanEditor({
                 <ProFormSelect
                   name="department"
                   label="医疗科室"
-                  options={options.departments}
+                  params={{ company, current: plan?.department }}
+                  request={({ keyWords, current }) =>
+                    company
+                      ? medicalOptions(company, keyWords || '', current || '')
+                      : Promise.resolve([])
+                  }
                   disabled={existing || !editable}
                   fieldProps={{ showSearch: true }}
                   rules={[{ required: true }]}

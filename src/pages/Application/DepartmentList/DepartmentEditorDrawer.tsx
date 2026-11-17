@@ -4,10 +4,11 @@ import {
   ProFormSwitch,
   ProFormText,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form, Grid } from 'antd';
+import { Alert, App, Button, Form, Grid, Tabs } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
 import { creationError } from '../UserList/creationErrors';
+import MedicalMappings from './MedicalMappings';
 import {
   createDepartment,
   type DepartmentContext,
@@ -43,6 +44,7 @@ export default function DepartmentEditorDrawer({
   const [context, setContext] = useState<DepartmentContext>();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState('basic');
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const working = useRef(false);
@@ -54,6 +56,7 @@ export default function DepartmentEditorDrawer({
     setError(undefined);
     setLoading(Boolean(editor));
     dirty.current = false;
+    setTab('basic');
     form.resetFields();
     if (!editor) return;
     const task =
@@ -146,7 +149,7 @@ export default function DepartmentEditorDrawer({
         mask: { closable: !saving },
       }}
       submitter={
-        canSave
+        canSave && tab === 'basic'
           ? {
               searchConfig: {
                 submitText: creating ? '创建部门' : '保存',
@@ -162,7 +165,8 @@ export default function DepartmentEditorDrawer({
           : { render: () => <Button onClick={close}>关闭</Button> }
       }
       onFinish={async (values) => {
-        if (!editor || !canSave || working.current) return false;
+        if (!editor || !canSave || tab !== 'basic' || working.current)
+          return false;
         working.current = true;
         setSaving(true);
         setError(undefined);
@@ -251,99 +255,135 @@ export default function DepartmentEditorDrawer({
         )}
       </Form.Item>
       {(options || context) && (
-        <React.Fragment key="department-fields">
-          {context?.is_root && (
-            <Alert
-              type="info"
-              showIcon
-              title="系统公共根节点仅供查看。"
-              style={{ marginBottom: 16 }}
-            />
-          )}
-          {!creating && (
-            <ProFormText
-              name="name"
-              label="部门编号"
-              disabled
-              extra="修改部门名称请使用列表中的“重命名”操作。"
-            />
-          )}
-          {visible.has('department_name') && (
-            <ProFormText
-              name="department_name"
-              label="部门名称"
-              disabled={!creating || !allowed('department_name')}
-              rules={
-                creating
-                  ? [
-                      {
-                        required: true,
-                        whitespace: true,
-                        message: '请输入部门名称',
-                      },
-                    ]
-                  : []
-              }
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-          {visible.has('company') && (
-            <ProFormSelect
-              name="company"
-              label="所属公司"
-              disabled={!creating || !allowed('company')}
-              rules={[{ required: true, message: '请选择公司' }]}
-              showSearch
-              debounceTime={300}
-              request={async ({ keyWords }) =>
-                searchDepartmentCompanies(
-                  keyWords || form.getFieldValue('company') || '',
-                )
-              }
-              fieldProps={{ filterOption: false, allowClear: false }}
-              extra="公司创建后保持不变。"
-            />
-          )}
-          {visible.has('parent_department') && (
-            <ProFormSelect
-              name="parent_department"
-              label="上级部门"
-              disabled={!allowed('parent_department') || !company}
-              params={{ company }}
-              showSearch
-              debounceTime={300}
-              request={async ({ keyWords }) =>
-                company
-                  ? searchDepartmentParents(
-                      company,
-                      keyWords || '',
-                      editor && editor.kind !== 'create'
-                        ? editor.department
-                        : undefined,
-                    )
-                  : []
-              }
-              fieldProps={{ filterOption: false, allowClear: true }}
-              extra="仅可选择同公司启用的分组部门；留空放在公共根节点下。"
-            />
-          )}
-          {visible.has('is_group') && (
-            <ProFormSwitch
-              name="is_group"
-              label="分组部门"
-              disabled={!allowed('is_group')}
-              extra="分组部门可以添加下级；存在下级时不能改为普通部门。"
-            />
-          )}
-          {visible.has('disabled') && (
-            <ProFormSwitch
-              name="disabled"
-              label="停用"
-              disabled={!allowed('disabled')}
-              extra="只修改当前部门状态，下级部门分别管理。"
-            />
-          )}
-        </React.Fragment>
+        <Tabs
+          activeKey={tab}
+          onChange={(next) => {
+            if (dirty.current && canSave) {
+              message.info('请先保存或取消部门资料修改，再维护医疗科室关联。');
+              return;
+            }
+            setTab(next);
+          }}
+          items={[
+            {
+              key: 'basic',
+              label: '部门资料',
+              forceRender: true,
+              children: (
+                <React.Fragment key="department-fields">
+                  {context?.is_root && (
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="系统公共根节点仅供查看。"
+                      style={{ marginBottom: 16 }}
+                    />
+                  )}
+                  {!creating && (
+                    <ProFormText
+                      name="name"
+                      label="部门编号"
+                      disabled
+                      extra="修改部门名称请使用列表中的“重命名”操作。"
+                    />
+                  )}
+                  {visible.has('department_name') && (
+                    <ProFormText
+                      name="department_name"
+                      label="部门名称"
+                      disabled={!creating || !allowed('department_name')}
+                      rules={
+                        creating
+                          ? [
+                              {
+                                required: true,
+                                whitespace: true,
+                                message: '请输入部门名称',
+                              },
+                            ]
+                          : []
+                      }
+                      fieldProps={{ maxLength: 140 }}
+                    />
+                  )}
+                  {visible.has('company') && (
+                    <ProFormSelect
+                      name="company"
+                      label="所属公司"
+                      disabled={!creating || !allowed('company')}
+                      rules={[{ required: true, message: '请选择公司' }]}
+                      showSearch
+                      debounceTime={300}
+                      request={async ({ keyWords }) =>
+                        searchDepartmentCompanies(
+                          keyWords || form.getFieldValue('company') || '',
+                        )
+                      }
+                      fieldProps={{ filterOption: false, allowClear: false }}
+                      extra="公司创建后保持不变。"
+                    />
+                  )}
+                  {visible.has('parent_department') && (
+                    <ProFormSelect
+                      name="parent_department"
+                      label="上级部门"
+                      disabled={!allowed('parent_department') || !company}
+                      params={{ company }}
+                      showSearch
+                      debounceTime={300}
+                      request={async ({ keyWords }) =>
+                        company
+                          ? searchDepartmentParents(
+                              company,
+                              keyWords || '',
+                              editor && editor.kind !== 'create'
+                                ? editor.department
+                                : undefined,
+                            )
+                          : []
+                      }
+                      fieldProps={{ filterOption: false, allowClear: true }}
+                      extra="仅可选择同公司启用的分组部门；留空放在公共根节点下。"
+                    />
+                  )}
+                  {visible.has('is_group') && (
+                    <ProFormSwitch
+                      name="is_group"
+                      label="分组部门"
+                      disabled={!allowed('is_group')}
+                      extra="分组部门可以添加下级；存在下级时不能改为普通部门。"
+                    />
+                  )}
+                  {visible.has('disabled') && (
+                    <ProFormSwitch
+                      name="disabled"
+                      label="停用"
+                      disabled={!allowed('disabled')}
+                      extra="只修改当前部门状态，下级部门分别管理。"
+                    />
+                  )}
+                </React.Fragment>
+              ),
+            },
+            ...(!creating &&
+            context?.department.company &&
+            !context.is_root &&
+            editor
+              ? [
+                  {
+                    key: 'mappings',
+                    label: '关联医疗科室',
+                    children: (
+                      <MedicalMappings
+                        key={editor.department}
+                        department={editor.department}
+                      />
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
       )}
     </DrawerForm>
   );
