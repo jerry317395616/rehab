@@ -14,10 +14,12 @@ import {
   Alert,
   App,
   Button,
+  Col,
   Drawer,
   Form,
   Popconfirm,
   Result,
+  Row,
   Space,
   Tabs,
   Tag,
@@ -176,6 +178,17 @@ export default function TherapyCatalog() {
   }
   const field = (name: string, element: React.ReactNode) =>
     visible.has(name) ? element : null;
+  const basicField = (
+    name: string,
+    element: React.ReactNode,
+    fullWidth = false,
+  ) =>
+    field(
+      name,
+      <Col key={name} xs={24} sm={fullWidth ? 24 : 12}>
+        {element}
+      </Col>,
+    );
   const columns: ProColumns<Treatment>[] = [
     { title: '编码、名称或拼音', dataIndex: 'keyword', hideInTable: true },
     {
@@ -603,8 +616,8 @@ export default function TherapyCatalog() {
                 label: '基本信息',
                 forceRender: true,
                 children: (
-                  <>
-                    {field(
+                  <Row gutter={16}>
+                    {basicField(
                       'rehab_treatment_code',
                       <ProFormText
                         name="rehab_treatment_code"
@@ -620,7 +633,7 @@ export default function TherapyCatalog() {
                         ]}
                       />,
                     )}
-                    {field(
+                    {basicField(
                       'rehab_display_label',
                       <ProFormText
                         name="rehab_display_label"
@@ -630,7 +643,7 @@ export default function TherapyCatalog() {
                         fieldProps={{ maxLength: 100 }}
                       />,
                     )}
-                    {field(
+                    {basicField(
                       'rehab_short_name',
                       <ProFormText
                         name="rehab_short_name"
@@ -639,7 +652,7 @@ export default function TherapyCatalog() {
                         fieldProps={{ maxLength: 60 }}
                       />,
                     )}
-                    {field(
+                    {basicField(
                       'rehab_search_code',
                       <ProFormText
                         name="rehab_search_code"
@@ -649,7 +662,7 @@ export default function TherapyCatalog() {
                         fieldProps={{ maxLength: 60 }}
                       />,
                     )}
-                    {field(
+                    {basicField(
                       'rehab_category_ref',
                       <ProFormSelect
                         key={`category-${categoryVersion}`}
@@ -682,7 +695,7 @@ export default function TherapyCatalog() {
                         fieldProps={{ showSearch: true, filterOption: false }}
                       />,
                     )}
-                    {field(
+                    {basicField(
                       'rehab_project_kind',
                       <ProFormSelect
                         name="rehab_project_kind"
@@ -715,7 +728,7 @@ export default function TherapyCatalog() {
                       />,
                     )}
                     {kind === 'Assessment' &&
-                      field(
+                      basicField(
                         'rehab_assessment_template',
                         <ProFormSelect
                           name="rehab_assessment_template"
@@ -740,19 +753,9 @@ export default function TherapyCatalog() {
                               : []
                           }
                         />,
+                        true,
                       )}
-                    {careSettings.map((setting) =>
-                      field(
-                        setting.field,
-                        <ProFormSwitch
-                          key={setting.field}
-                          name={setting.field}
-                          label={`适用${setting.label}`}
-                          disabled={!allowed(setting.field)}
-                        />,
-                      ),
-                    )}
-                    {field(
+                    {basicField(
                       'default_duration',
                       <ProFormDigit
                         name="default_duration"
@@ -764,16 +767,7 @@ export default function TherapyCatalog() {
                         rules={[{ required: true }]}
                       />,
                     )}
-                    {field(
-                      'description',
-                      <ProFormTextArea
-                        name="description"
-                        label="项目说明"
-                        disabled={!allowed('description')}
-                        fieldProps={{ maxLength: 2000 }}
-                      />,
-                    )}
-                    {field(
+                    {basicField(
                       'rehab_catalog_disabled',
                       <ProFormSwitch
                         name="rehab_catalog_disabled"
@@ -782,7 +776,36 @@ export default function TherapyCatalog() {
                         tooltip="停用后不能用于新医嘱和新排程，已有记录保留。"
                       />,
                     )}
-                  </>
+                    {careSettings.some((setting) =>
+                      visible.has(setting.field),
+                    ) && (
+                      <Col span={24}>
+                        <Space size="large" wrap>
+                          {careSettings.map((setting) =>
+                            field(
+                              setting.field,
+                              <ProFormSwitch
+                                key={setting.field}
+                                name={setting.field}
+                                label={`适用${setting.label}`}
+                                disabled={!allowed(setting.field)}
+                              />,
+                            ),
+                          )}
+                        </Space>
+                      </Col>
+                    )}
+                    {basicField(
+                      'description',
+                      <ProFormTextArea
+                        name="description"
+                        label="项目说明"
+                        disabled={!allowed('description')}
+                        fieldProps={{ maxLength: 2000 }}
+                      />,
+                      true,
+                    )}
+                  </Row>
                 ),
               },
               {
