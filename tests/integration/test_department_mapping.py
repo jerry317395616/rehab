@@ -322,6 +322,21 @@ class DepartmentMappingTests(unittest.TestCase):
         with self.assertRaises(frappe.PermissionError):
             self.mapping(medical=self.second)
 
+    def test_authorized_non_administrator_can_create_and_toggle_mapping(self):
+        dept = self.dept.name
+        self.reader(department_write=True, company_scope=self.company)
+        self.assertTrue(M.get_mappings(department=dept)["can_create"])
+        created = M.save_mapping(dict(department=dept, medical_department=self.medical, disabled=0))
+        name = created["name"]
+        for scope in ({"department": dept}, {"medical_department": self.medical}):
+            rows = M.get_mappings(**scope)["data"]
+            self.assertTrue(any(row.name == name and row.can_edit for row in rows))
+        disabled = M.save_mapping(dict(name=name, department=dept, modified=created["modified"], disabled=1))
+        self.assertEqual(frappe.db.get_value(M.TYPE, name, "disabled"), 1)
+        M.save_mapping(dict(name=name, department=dept, modified=disabled["modified"], disabled=0))
+        self.assertEqual(frappe.db.get_value(M.TYPE, name, "disabled"), 0)
+        self.assertFalse(frappe.has_permission(M.TYPE, "delete", doc=name))
+
     def test_company_user_permissions_apply_to_api_and_native_list(self):
         first = self.mapping()
         self.mapping(self.other_dept)

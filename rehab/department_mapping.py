@@ -49,7 +49,9 @@ def permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
             and not frappe.has_permission(doctype, "write", doc=target, user=user)
         ):
             return False
-    return None  # Native DocPerm/Custom DocPerm still decides the requested right.
+    # Frappe continues to the native role and record checks only when the hook
+    # returns true. Passing these source checks does not itself grant access.
+    return True
 
 
 def parent(department, write=False, lock=False):
