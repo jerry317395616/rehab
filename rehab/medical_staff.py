@@ -23,13 +23,13 @@ def ready():
     return frappe.get_meta(TYPE).has_field(KIND)
 
 
-def _scope(source):
+def _scope(source, applicable_for=TYPE):
     from frappe.core.doctype.user_permission.user_permission import get_user_permissions
 
     if frappe.session.user == "Administrator":
         return set()
     return {row.doc for row in get_user_permissions().get(source, [])
-            if not row.applicable_for or row.applicable_for == TYPE}
+            if not row.applicable_for or row.applicable_for == applicable_for}
 
 
 def _owned_company(doc):
@@ -206,9 +206,13 @@ def _directory_query(profile, *, filters, **kwargs):
     companies = A.ReadQuery().get_query(table="Company", fields=["name"], ignore_permissions=False, db_query_compat=True)
     departments = A.ReadQuery().get_query(table="Medical Department", fields=["name"], ignore_permissions=False, db_query_compat=True)
     hr = frappe.qb.from_(employee).select(employee.name).where(employee.company.isin(companies))
-    company_scope = person.employee.isin(hr) | (
-        (person.employee.isnull() | (person.employee == "")) & person[COMPANY].isin(companies)
-    )
+    unbound = person.employee.isnull() | (person.employee == "")
+    company_scope = person.employee.isin(hr) | (unbound & person[COMPANY].isin(companies))
+    if not (_scope("Company") or _scope("Company", "Company")):
+        # Legacy native records may have a department without a company.
+        legacy = person[KIND].isnull() | (person[KIND] == "")
+        no_company = person[COMPANY].isnull() | (person[COMPANY] == "")
+        company_scope |= unbound & legacy & no_company
     filters &= ((company_scope & person.department.isin(departments)) | (person.name == profile))
     return DirectoryReadQuery().get_query(table=TYPE, filters=filters, ignore_permissions=False,
                                           db_query_compat=True, **kwargs).run(as_dict=True)

@@ -251,6 +251,7 @@ class MedicalStaffTests(unittest.TestCase):
         allowed = self.create(first_name=self.code+" allowed")["name"]
         denied_company = self.create(first_name=self.code+" company B", **{S.COMPANY:self.other})["name"]
         denied_department = self.create(first_name=self.code+" department B", department=dept_b)["name"]
+        legacy = frappe.get_doc(dict(doctype=S.TYPE, first_name=self.code+" native", department=self.dept)).insert().name
         for dt, value in (("Company", self.company), ("Medical Department", self.dept)):
             frappe.get_doc(dict(doctype="User Permission", user=actor, allow=dt, for_value=value,
                                 apply_to_all_doctypes=1)).insert()
@@ -261,9 +262,17 @@ class MedicalStaffTests(unittest.TestCase):
         self.assertEqual(len(listing["data"]), 1)
         first, second = (S.listing(keyword=self.code, page_size=1, current=i)["data"][0].name for i in (1, 2))
         self.assertEqual({first, second}, {own, allowed})
-        for name in (denied_company, denied_department):
+        for name in (denied_company, denied_department, legacy):
             with self.assertRaises(frappe.PermissionError):
                 S.detail(name)
+
+    def test_delegated_directory_reads_legacy_record_without_company_scope(self):
+        actor, _, own = self.self_scoped_admin()
+        legacy = frappe.get_doc(dict(doctype=S.TYPE, first_name=self.code+" native", department=self.dept)).insert().name
+        frappe.set_user(actor)
+        self.assertEqual({row.name for row in S.listing(keyword=self.code)["data"]}, {own, legacy})
+        self.assertEqual(S.detail(legacy)["doc"]["name"], legacy)
+        self.assertNotIn(legacy, frappe.get_list(S.TYPE, pluck="name"))
 
     def test_directory_expansion_respects_read_grant_revocation(self):
         actor, _, own = self.self_scoped_admin()
