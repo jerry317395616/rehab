@@ -1,0 +1,272 @@
+"""Treatment booking list, therapist day view and checked single-slot selection."""
+
+from datetime import timedelta
+
+import frappe
+from frappe.utils import get_datetime, now_datetime, nowdate
+
+from rehab import assignment_api, charge_access as A, dispatch_console
+from rehab import schedule_workbench_api as W, scheduling_api as S, therapy_scheduling
+from rehab.assignment_rules import selected
+from rehab.scheduling_writes import controlled_write
+from rehab.team_console import labels, options_for
+from rehab.team_dispatch import assert_no_pending, open_statuses
+
+
+def can_book():
+    return A.can(S.TASK, "create") and S._planner()
+
+
+def planner():
+    W.access()
+    if not can_book():
+        S._deny()
+
+
+@frappe.whitelist(methods=["GET"])
+def options():
+    W.access()
+    return A.no_store(dict(
+        date=nowdate(), companies=options_for("Company"),
+        departments=options_for("Medical Department"), can_book=can_book(),
+    ))
+
+
+def visible_task(row, names):
+    fields = ("name", "patient_name", "rehab_order", "therapy_type", "assigned_to",
+              "starts_at", "ends_at", "room_label", "status", "start_minute", "end_minute", "lane")
+    return {**{key: row.get(key) for key in fields},
+            "therapist_label": names.get(row.assigned_to) or "治疗师"}
+
+
+@frappe.whitelist(methods=["GET"])
+def day(date=None, company="", department="", keyword="", therapist="", status=""):
+    W.access()
+    keyword = A.text(keyword, 100, empty=True).casefold()
+    therapist = A.text(therapist, empty=True)
+    if status and status not in (*S.ACTIVE, *S.CLOSED):
+        A.fail("预约状态无效。")
+    board = W.get_board(date=date, company=company, department=department, admission_view="all")
+    names = labels([row["key"] for row in board["rows"] if row["key"] != "__unassigned__"])
+    rows, records, therapists = [], [], []
+    for row in board["rows"]:
+        key = row["key"]
+        label = names.get(key) or ("未分配治疗师" if key == "__unassigned__" else "治疗师")
+        if not therapist or therapist == key:
+            events = []
+            for task in row["tasks"]:
+                if not S._visible_link("Medical Department", task.department):
+                    continue
+                match = (not status or status == task.status) and any(
+                    keyword in str(task.get(field) or "").casefold()
+                    for field in ("patient_name", "patient", "rehab_order", "therapy_type", "name")
+                )
+                if match:
+                    record = visible_task(task, names)
+                    records.append(record)
+                    if task.status not in ("Cancelled", "Not Completed"):
+                        events.append(record)
+                elif task.status not in ("Cancelled", "Not Completed"):
+                    events.append(dict(start_minute=task.start_minute, end_minute=task.end_minute,
+                                       lane=task.lane, busy=True))
+            rows.append(dict(key=key, label=label, shifts=row["shifts"], events=events,
+                             lanes=max((event["lane"] for event in events), default=0) + 1))
+        if key != "__unassigned__":
+            therapists.append(dict(value=key, label=label))
+    records.sort(key=lambda row: (row["starts_at"], row["name"]))
+    return A.no_store(dict(
+        date=str(board["date"]), today=board["now"][:10], timezone=board["timezone"],
+        start_minute=board["start_minute"], end_minute=board["end_minute"],
+        shifts_available=board["shifts_available"], therapists=therapists, rows=rows, records=records,
+    ))
+
+
+def checked_order(name):
+    order = A.checked("Rehab Order", name)
+    for dt, field in (("Patient", "patient"), ("Company", "company"),
+                      ("Medical Department", "clinical_department"), ("Therapy Type", "therapy_type")):
+        if not S._visible_link(dt, order.get(field)):
+            S._deny()
+    return order
+
+
+def assignment(order, start, assigned_to=None, therapy_team=None, lock=False):
+    assert_no_pending(order, lock)
+    rule = selected(assignment_api.history(order, lock), start)
+    if not rule:
+        A.fail("所选时段尚无生效的责任治疗师，请先完成治疗分派。")
+    if assigned_to is not None and (
+        rule.assigned_to != assigned_to or (rule.therapy_team or "") != (therapy_team or "")
+    ):
+        A.fail("所选时段的责任分派已变更，请刷新可约时段。")
+    return rule
+
+
+@frappe.whitelist(methods=["GET"])
+def orders(date=None, company="", department="", keyword="", therapist="", at=None,
+           include_blocked=0, current=1, page_size=20):
+    planner()
+    day_start = get_datetime(W.day_value(date or nowdate()))
+    day_end = day_start + timedelta(days=1)
+    start = get_datetime(at) if at else max(day_start, now_datetime())
+    if at and not day_start <= start < day_end:
+        A.fail("所选时段与预约日期不一致。")
+    filters = W.common(company, department)
+    if "department" in filters:
+        filters["clinical_department"] = filters.pop("department")
+    filters.update(status=["in", ["Pending Review", "Awaiting Signature", "Authorized"]],
+                   start_date=["<=", day_start.date()])
+    if not W.allowed("Rehab Order", W.ORDER_FIELDS):
+        S._deny()
+    candidates = W.search_query("Rehab Order", ["name", *sorted(W.ORDER_FIELDS)], filters,
+                                A.text(keyword, 100, empty=True), limit_page_length=501,
+                                order_by="start_date desc,name")
+    if len(candidates) > 500:
+        A.fail("候选医嘱超过 500 条，请按机构、科室或患者缩小范围。")
+    pending = open_statuses([row.name for row in candidates])
+    result = []
+    for row in candidates:
+        if row.end_date and get_datetime(row.end_date) < day_start:
+            continue
+        try:
+            order = checked_order(row.name)
+        except frappe.PermissionError:
+            continue
+        rules = assignment_api.history(order)
+        times = [start] if at else [start, *(get_datetime(r.effective_from) for r in rules
+                                             if start < get_datetime(r.effective_from) < day_end)]
+        applicable = [rule for point in sorted(times) if (rule := selected(rules, point))]
+        rule = next((r for r in applicable if not therapist or r.assigned_to == therapist), None)
+        if therapist and not rule:
+            continue
+        reason = ("医嘱尚未完成授权。" if row.status != "Authorized" else
+                  dispatch_console.source_error(order))
+        if not reason and (not rule or row.name in pending):
+            reason = "医嘱尚无生效的责任分派或仍在待分派队列中。"
+        if reason and not frappe.utils.cint(include_blocked):
+            continue
+        counts = dispatch_console.counts(order)
+        if not counts["remaining"]:
+            continue
+        result.append(dict(
+            name=row.name, patient_name=row.patient_name, therapy_type=row.therapy_type,
+            assigned_to=rule.assigned_to if rule else None,
+            counts=counts, reason=reason, status=row.status,
+        ))
+    names = labels([row["assigned_to"] for row in result if row["assigned_to"]])
+    for row in result:
+        row["therapist_label"] = names.get(row["assigned_to"], "—")
+    size = A.integer(page_size, 1, 100)
+    offset = (A.integer(current, 1, 10000) - 1) * size
+    return A.no_store(dict(data=result[offset:offset + size], total=len(result), success=True))
+
+
+@frappe.whitelist(methods=["GET"])
+def planning(name):
+    planner()
+    order = checked_order(name)
+    value = therapy_scheduling.get_planning(name)
+    value.pop("assignment", None)
+    if not W.allowed("Rehab Order", {"clinical_notes"}):
+        value["order"].pop("clinical_notes", None)
+    if W.allowed("Therapy Type", {"default_duration"}):
+        value["duration"] = frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
+    value.update(counts=dispatch_console.counts(order), date=nowdate())
+    return A.no_store(value)
+
+
+@frappe.whitelist(methods=["POST"])
+def slots(data):
+    from rehab.eligibility import assert_authorized_order
+    from rehab.therapy_resource_rules import identifiers
+    from rehab.therapy_resources import uses_staff
+
+    planner()
+    value = A.payload(data, ("name", "date", "room", "equipment", "collaborators", "at", "therapist", "task"))
+    order = checked_order(value.get("name"))
+    assert_authorized_order(order.name)
+    task = S._read(value["task"]) if value.get("task") else None
+    if task and (task.rehab_order != order.name or task.status not in S.ACTIVE):
+        S._deny()
+    if not task and not dispatch_console.counts(order)["remaining"]:
+        A.fail("医嘱没有剩余可预约次数。")
+    if not W.allowed("Therapy Type", {"default_duration"}):
+        S._deny()
+    duration = (get_datetime(task.ends_at) - get_datetime(task.starts_at)).total_seconds() / 60 if task else (
+        frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
+    )
+    if not duration or not 0 < duration <= 1440:
+        A.fail("治疗项目缺少有效的默认时长。")
+    room = A.text(value.get("room"))
+    equipment = S._rule(identifiers, value.get("equipment") or [], "设备")
+    collaborators = S._rule(identifiers, value.get("collaborators") or [], "协作治疗师")
+    start = get_datetime(W.day_value(value.get("date")))
+    end = start + timedelta(days=1)
+    now = now_datetime().replace(second=0, microsecond=0)
+    rule_history = assignment_api.history(order) if not task else []
+    if not task:
+        assert_no_pending(order)
+    starts = [get_datetime(value["at"])] if value.get("at") else (
+        start + timedelta(minutes=offset) for offset in range(0, 1440, 15)
+    )
+    staff_required = uses_staff(order, task.name if task else None)
+    staff = {task.assigned_to} if task else {r.assigned_to for r in rule_history if r.action == "Set"}
+    shifts = frappe.get_all("Rehab Staff Shift", filters={
+        "company": order.company, "department": order.clinical_department, "therapy_type": order.therapy_type,
+        "therapist": ["in", list(staff)], "enabled": 1, "starts_at": ["<", end], "ends_at": [">", start],
+        "verified_by": ["is", "set"], "credential_reference": ["!=", ""],
+    }, fields=["therapist", "starts_at", "ends_at"]) if staff_required and staff else []
+    mode = task.get("rehab_booking_mode") or "Advance" if task else "Advance"
+    results, reasons = [], {}
+    for left in starts:
+        right = left + timedelta(minutes=duration)
+        if left < max(start, now) or right > end:
+            continue
+        rule = selected(rule_history, left)
+        person = task.assigned_to if task else rule.assigned_to if rule else None
+        team = task.therapy_team if task else rule.therapy_team if rule else None
+        if not person or value.get("therapist") and person != value["therapist"]:
+            continue
+        if staff_required and not any(
+            shift.therapist == person and get_datetime(shift.starts_at) <= left and get_datetime(shift.ends_at) >= right
+            for shift in shifts
+        ):
+            reason = "责任治疗师没有覆盖所选时段和项目的已核验班次。"
+            reasons[reason] = reasons.get(reason, 0) + 1
+            continue
+        messages = list(frappe.local.message_log or [])
+        try:
+            S._slot(order, person, left, right, room, equipment[0] if equipment else None,
+                    exclude=task.name if task else None, lock=False, therapy_team=team,
+                    equipment_list=equipment, collaborators=collaborators,
+                    booking_mode=mode)
+        except frappe.PermissionError:
+            reason = "当前权限无法核对该时段所需资源。"
+        except frappe.ValidationError as error:
+            reason = str(error)
+        else:
+            results.append(dict(starts_at=str(left), ends_at=str(right), assigned_to=person,
+                                therapy_team=team))
+            if len(results) >= 24:
+                break
+            continue
+        finally:
+            frappe.local.message_log = messages
+        reasons[reason] = reasons.get(reason, 0) + 1
+    names = labels([row["assigned_to"] for row in results])
+    for row in results:
+        row["therapist_label"] = names.get(row["assigned_to"], "治疗师")
+    return A.no_store(dict(slots=results, reasons=sorted(reasons, key=reasons.get, reverse=True)[:3]))
+
+
+@frappe.whitelist(methods=["POST"])
+@controlled_write
+def create(data):
+    planner()
+    value = A.payload(data, ("rehab_order", "assigned_to", "starts_at", "ends_at", "room",
+                             "equipment_list", "collaborators", "therapy_team", "risk_acknowledged", "request_id"))
+    checked_order(value.get("rehab_order"))
+    devices = value.get("equipment_list") or []
+    if not isinstance(devices, list):
+        A.fail("治疗设备无效。")
+    return S.schedule(**value, equipment=devices[0] if devices else None, require_assignment=True)

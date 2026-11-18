@@ -432,7 +432,7 @@ def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipm
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None,native_appointment=None,collaborators=None,equipment_list=None,booking_mode="Advance"):
+def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None, notes="", risk_acknowledged=0, request_id=None, therapy_team=None,native_appointment=None,collaborators=None,equipment_list=None,booking_mode="Advance", require_assignment=False):
     booking_mode = booking_mode or "Advance"
     _access()
     if not _planner():
@@ -456,6 +456,14 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
         if existing.request_payload_digest != digest(payload):
             frappe.throw("请求编号已用于不同内容，请重新打开排程窗口。")
         return {"task": _public(_read(existing.name)), "reused": True}
+    if require_assignment:
+        from rehab.booking_console import assignment
+        from rehab.dispatch_console import counts
+
+        assert_authorized_order(order.name, lock=True)
+        assignment(order, payload["starts_at"], assigned_to, therapy_team, lock=True)
+        if not counts(order, lock=True)["remaining"]:
+            frappe.throw("医嘱没有剩余可预约次数。")
     count = len(frappe.db.sql(f"select name from `tab{TASK}` where rehab_order=%s and status in ('Scheduled','Accepted','Completed') for update", (order.name,)))
     if count >= order.sessions_planned:
         frappe.throw("有效排程和已完成任务数量已达到医嘱计划次数。")

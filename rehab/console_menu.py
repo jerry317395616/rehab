@@ -49,3 +49,35 @@ def install():
     from ione_core.sidebar_defaults import install as install_defaults
     config = definition()
     install_defaults(config['module'], config['sections'], config['version'], label=config['label'])
+    install_booking(config["module"])
+
+
+def install_booking(module):
+    """Extend existing site menus while retaining their arrangement."""
+    import frappe
+    from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_customization, save_site_sidebar
+
+    marker = "rehab.console_menu.treatment_booking:v1"
+    if frappe.db.exists("Patch Log", {"patch": marker}):
+        return
+    current = get_customization(module, None)
+    if not current:
+        return
+    sidebar = frappe.get_doc("Custom Sidebar", current.name)
+    rows = [row.as_dict() for row in sidebar.sidebar_items]
+    booking = next((row for row in rows if row.get("link_type") == "DocType"
+                    and row.get("link_to") == "Rehab Treatment Task"
+                    and not row.get("route") and not row.get("filters") and not row.get("route_options")), None)
+    dispatch = next((row for row in rows if row.get("link_to") == "Rehab Team Dispatch Item"
+                     and not row.get("hidden")), None)
+    if not dispatch:
+        return
+    if not booking or booking.get("hidden"):
+        if booking:
+            rows.remove(booking)
+        item = {**(booking or {}), "type": "Link", "label": "治疗预约", "link_type": "DocType",
+                "link_to": "Rehab Treatment Task", "child": dispatch.get("child"), "hidden": 0}
+        item.setdefault("added", 1)
+        rows.insert(rows.index(dispatch) + 1, item)
+        save_site_sidebar(module, items=rows, label=sidebar.get("label"))
+    frappe.get_doc({"doctype": "Patch Log", "patch": marker}).insert(ignore_permissions=True)
