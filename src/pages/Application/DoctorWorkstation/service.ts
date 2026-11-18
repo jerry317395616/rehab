@@ -190,10 +190,43 @@ export const kindName = (kind: string) =>
     OrderDraft: '组合草稿',
   })[kind] || kind;
 export const options = () => get<Options>(api, 'get_options');
-export const patients = (params: Record<string, unknown>) =>
-  get<{ data: Visit[]; total: number; success: boolean }>(
+export type PatientChoice = Pick<
+  Visit,
+  'patient' | 'patient_name' | 'sex' | 'age'
+>;
+export type PatientEncounter = Pick<
+  Visit,
+  | 'key'
+  | 'name'
+  | 'kind'
+  | 'patient_name'
+  | 'company'
+  | 'department'
+  | 'date'
+  | 'time'
+  | 'status'
+>;
+export type VisitKind = Visit['kind'];
+export type PatientScope = 'mine' | 'authorized';
+export type VisitView = 'today' | 'current' | 'history';
+type PickerQuery = {
+  kind: VisitKind;
+  scope: PatientScope;
+  current: number;
+  page_size: number;
+};
+export const patientChoices = (
+  params: PickerQuery & { keyword: string; view: VisitView },
+) =>
+  get<{ data: PatientChoice[]; total: number }>(
     api,
-    'get_patients',
+    'get_patient_choices',
+    params,
+  );
+export const patientEncounters = (params: PickerQuery & { patient: string }) =>
+  get<{ data: PatientEncounter[]; total: number }>(
+    api,
+    'get_patient_encounters',
     params,
   );
 export const context = (key: string) =>

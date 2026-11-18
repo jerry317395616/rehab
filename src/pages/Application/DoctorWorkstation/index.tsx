@@ -29,11 +29,8 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
-import {
-  type Row as Visit,
-  states as visitStates,
-} from '../PatientVisits/service';
 import OrderEditor from './OrderEditor';
+import PatientPicker from './PatientPicker';
 import * as S from './service';
 
 type OrderKind = S.OrderItem['kind'];
@@ -103,9 +100,6 @@ export default function DoctorWorkstation() {
   const [options, setOptions] = useState<S.Options>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [kind, setKind] = useState('outpatient');
-  const [scope, setScope] = useState('mine');
-  const [visitView, setVisitView] = useState('today');
   const [context, setContext] = useState<S.Context>();
   const [selectedKey, setSelectedKey] = useState('');
   const [contextLoading, setContextLoading] = useState(false);
@@ -146,7 +140,6 @@ export default function DoctorWorkstation() {
       .then((value) => {
         if (!active) return;
         setOptions(value);
-        if (!value.doctor.length) setScope('authorized');
         setError('');
       })
       .catch((e) => {
@@ -224,36 +217,68 @@ export default function DoctorWorkstation() {
     setEditorDirty(false);
     setEditorOpen(false);
   };
-  const selectVisit = async (row: Visit) => {
-    if (row.key === selectedKey && context) {
+  const confirmVisitChange = () => {
+    if (!dirty || editorDirty || !pending.length) return confirmLeave();
+    return new Promise<'save' | boolean>((resolve) => {
+      const dialog = modal.confirm({
+        title: '切换前如何处理未保存的医嘱？',
+        content: '可以保存本次待开清单为草稿，或放弃未保存的修改。',
+        okText: '放弃并切换',
+        cancelText: '继续编辑',
+        onOk: () => resolve(true),
+        onCancel: () => resolve(false),
+        footer: (_, { CancelBtn, OkBtn }) => (
+          <Space wrap>
+            <Button
+              type="primary"
+              onClick={() => {
+                resolve('save');
+                dialog.destroy();
+              }}
+            >
+              保存草稿并切换
+            </Button>
+            <OkBtn />
+            <CancelBtn />
+          </Space>
+        ),
+        okButtonProps: { danger: true, type: 'default' },
+      });
+    });
+  };
+  const selectVisit = async (key: string) => {
+    if (locked) return;
+    if (key === selectedKey && context) {
       setPatientPicker(false);
       return;
     }
-    if (!(await confirmLeave())) return;
-    setPatientPicker(false);
-    setReferenceOpen(false);
-    const current = ++generation.current;
-    detailGeneration.current++;
-    actionGeneration.current++;
-    setContext(undefined);
-    setSelectedKey(row.key);
+    const decision = await confirmVisitChange();
+    if (!decision || (decision === 'save' && !(await saveDraft()))) return;
     setContextLoading(true);
-    setPending([]);
-    setDraft(undefined);
-    setChanged(false);
-    resetEditor();
-    setPreview(undefined);
-    setAction(undefined);
-    setRecord(undefined);
-    setAssessment(undefined);
-    setOrderKind('Treatment');
     try {
-      const value = await S.context(row.key);
-      if (current === generation.current) setContext(value);
+      const current = generation.current;
+      const value = await S.context(key);
+      if (current !== generation.current) return;
+      generation.current++;
+      detailGeneration.current++;
+      actionGeneration.current++;
+      setPatientPicker(false);
+      setReferenceOpen(false);
+      setContext(value);
+      setSelectedKey(key);
+      setPending([]);
+      setDraft(undefined);
+      setChanged(false);
+      resetEditor();
+      setPreview(undefined);
+      setAction(undefined);
+      setRecord(undefined);
+      setAssessment(undefined);
+      setOrderKind('Treatment');
     } catch (e) {
-      if (current === generation.current) fail(e);
+      fail(e);
     } finally {
-      if (current === generation.current) setContextLoading(false);
+      setContextLoading(false);
     }
   };
   const refreshContext = async () => {
@@ -290,7 +315,7 @@ export default function DoctorWorkstation() {
     }
   };
   const perform = async (op: Operation) => {
-    if (inFlight.current || operation.current) return;
+    if (inFlight.current || operation.current) return false;
     operation.current = op;
     inFlight.current = true;
     setBusy(true);
@@ -299,6 +324,7 @@ export default function DoctorWorkstation() {
       await op.success(value);
       operation.current = undefined;
       setUncertain(false);
+      return true;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;
       if (status && status >= 400 && status < 500) {
@@ -308,16 +334,17 @@ export default function DoctorWorkstation() {
         setUncertain(true);
         message.warning('办理响应未确认，请核实原请求结果，避免重复开立。');
       }
+      return false;
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
   };
   const saveDraft = async (submitAfter = false) => {
-    if (!context || !pending.length) return;
+    if (!context || !pending.length) return false;
     if (editorDirty) {
       message.warning('请先将当前表单加入待开清单，或明确清除表单。');
-      return;
+      return false;
     }
     const requestId = crypto.randomUUID();
     const payload = {
@@ -328,7 +355,7 @@ export default function DoctorWorkstation() {
       items: pending.map((r) => r.item),
       request_id: requestId,
     };
-    await perform({
+    return perform({
       id: requestId,
       execute: () => S.save(payload),
       success: async (response) => {
@@ -607,41 +634,6 @@ export default function DoctorWorkstation() {
       ],
     },
   ];
-  const patientColumns: ProColumns<Visit>[] = [
-    {
-      title: '姓名或患者号',
-      dataIndex: 'keyword',
-      hideInTable: true,
-      valueType: 'text',
-      fieldProps: { 'aria-label': '姓名或患者号' },
-    },
-    {
-      title: '患者及本次就诊',
-      dataIndex: 'patient_name',
-      search: false,
-      render: (_, row) => (
-        <Space orientation="vertical" size={0}>
-          <Button
-            type={row.key === selectedKey ? 'primary' : 'link'}
-            disabled={locked}
-            onClick={() => selectVisit(row)}
-          >
-            {row.patient_name}
-          </Button>
-          <Typography.Text type="secondary">
-            {row.sex || '—'} · {row.age ?? '—'} 岁 · {row.patient}
-          </Typography.Text>
-          <Typography.Text type="secondary">
-            {row.date} {row.time}
-          </Typography.Text>
-          <Typography.Text type="secondary">
-            {row.department || '未登记科室'}
-          </Typography.Text>
-          <Tag>{visitStates[row.status] || row.status}</Tag>
-        </Space>
-      ),
-    },
-  ];
   const pendingColumns: ProColumns<PendingItem>[] = [
     { title: '项目', render: (_, r) => r.item.order_item || r.item.template },
     {
@@ -898,85 +890,14 @@ export default function DoctorWorkstation() {
           <Empty description="选择患者及本次就诊后查看医嘱" />
         </ProCard>
       )}
-      <Drawer
-        title="选择患者及就诊"
-        open={patientPicker}
-        size="min(520px, 100vw)"
-        onClose={() => setPatientPicker(false)}
-      >
-        <ProTable<Visit>
-          rowKey="key"
-          columns={patientColumns}
-          form={{ name: 'doctor-patient-query' }}
-          options={false}
-          size="small"
-          search={{
-            labelWidth: 'auto',
-            span: 24,
-            defaultCollapsed: false,
-            collapseRender: false,
-          }}
-          pagination={{
-            defaultPageSize: 10,
-            showSizeChanger: false,
-            simple: true,
-            showTotal: (total) => `共 ${total} 条`,
-          }}
-          params={{ kind, scope, view: visitView }}
-          request={(params) =>
-            S.patients({
-              keyword: params.keyword || '',
-              kind,
-              scope,
-              view: visitView,
-              current: params.current,
-              page_size: 10,
-            })
-          }
-          tableExtraRender={() => (
-            <Space orientation="vertical">
-              <SFilter
-                value={kind}
-                disabled={locked}
-                onChange={(value) => {
-                  setKind(value);
-                  setVisitView(value === 'inpatient' ? 'current' : 'today');
-                }}
-                options={[
-                  { label: '门诊患者', value: 'outpatient' },
-                  { label: '在院患者', value: 'inpatient' },
-                ]}
-              />
-              <SFilter
-                value={scope}
-                disabled={locked}
-                onChange={(value) => setScope(value)}
-                options={[
-                  { label: '本人接诊', value: 'mine' },
-                  { label: '授权范围', value: 'authorized' },
-                ]}
-              />
-              <SFilter
-                value={visitView}
-                disabled={locked}
-                onChange={setVisitView}
-                options={
-                  kind === 'inpatient'
-                    ? [
-                        { label: '在院', value: 'current' },
-                        { label: '历史', value: 'history' },
-                      ]
-                    : [
-                        { label: '今日', value: 'today' },
-                        { label: '进行中', value: 'current' },
-                        { label: '历史', value: 'history' },
-                      ]
-                }
-              />
-            </Space>
-          )}
+      {patientPicker && (
+        <PatientPicker
+          hasDoctor={Boolean(options.doctor.length)}
+          locked={locked}
+          onCancel={() => setPatientPicker(false)}
+          onConfirm={selectVisit}
         />
-      </Drawer>
+      )}
       <Drawer
         title="诊疗参考"
         open={referenceOpen}
@@ -1445,31 +1366,6 @@ function PlanDetails({ value }: { value: Record<string, unknown> }) {
         </>
       )}
     </Space>
-  );
-}
-
-function SFilter({
-  value,
-  onChange,
-  options,
-  disabled,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  options: { label: string; value: string }[];
-  disabled?: boolean;
-}) {
-  return (
-    <Tabs
-      size="small"
-      activeKey={value}
-      onChange={onChange}
-      items={options.map((item) => ({
-        key: item.value,
-        label: item.label,
-        disabled,
-      }))}
-    />
   );
 }
 
