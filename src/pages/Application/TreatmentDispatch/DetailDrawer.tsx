@@ -1,4 +1,5 @@
 import { ProDescriptions, ProTable } from '@ant-design/pro-components';
+import { history } from '@umijs/max';
 import { Alert, Button, Drawer, Result, Spin, Tabs } from 'antd';
 import { useEffect, useState } from 'react';
 import TreatmentTasks from '../TherapyCatalog/TreatmentTasks';
@@ -13,9 +14,11 @@ import {
 
 export default function DetailDrawer({
   name,
+  bookingRoute,
   onClose,
 }: {
   name: string;
+  bookingRoute?: string;
   onClose: () => void;
 }) {
   const [detail, setDetail] = useState<Detail>(),
@@ -123,7 +126,19 @@ export default function DetailDrawer({
                       />
                     )}
                     {row.can_book && (
-                      <Button type="primary" onClick={() => setBooking(true)}>
+                      <Button
+                        type="primary"
+                        onClick={() => {
+                          if (!bookingRoute) {
+                            setBooking(true);
+                            return;
+                          }
+                          const [pathname, query] = bookingRoute.split('?');
+                          const params = new URLSearchParams(query);
+                          params.set('order', row.name);
+                          history.push(`${pathname}?${params}`);
+                        }}
+                      >
                         进入本医嘱预约
                       </Button>
                     )}

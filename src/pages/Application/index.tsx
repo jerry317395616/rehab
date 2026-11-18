@@ -39,6 +39,7 @@ import RosterSlots from './RosterSlots';
 import StaffProjects from './StaffProjects';
 import TherapyCatalog from './TherapyCatalog';
 import TherapyTeams from './TherapyTeams';
+import TreatmentBooking from './TreatmentBooking';
 import TreatmentDispatch from './TreatmentDispatch';
 import UserList from './UserList';
 
@@ -275,7 +276,19 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             <PatientRegistration key={`${appName}:${selectedItem.id}`} />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Rehab Team Dispatch Item' ? (
-            <TreatmentDispatch key={`${appName}:${selectedItem.id}`} />
+            <TreatmentDispatch
+              key={`${appName}:${selectedItem.id}`}
+              bookingRoute={routeFor('Rehab Treatment Task')}
+            />
+          ) : appName === 'rehab' &&
+            selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Rehab Treatment Task' ? (
+            <TreatmentBooking
+              key={`${appName}:${selectedItem.id}:${location.search}`}
+              initialOrder={
+                new URLSearchParams(location.search).get('order') || undefined
+              }
+            />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Rehab Staff Roster Slot' ? (
             <RosterSlots key={`${appName}:${selectedItem.id}`} />

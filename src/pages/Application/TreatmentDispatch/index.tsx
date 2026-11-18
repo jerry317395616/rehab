@@ -20,7 +20,11 @@ import {
   states,
 } from './service';
 
-export default function TreatmentDispatch() {
+export default function TreatmentDispatch({
+  bookingRoute,
+}: {
+  bookingRoute?: string;
+}) {
   const [options, setOptions] = useState<Options>(),
     [error, setError] = useState<string>(),
     [attempt, setAttempt] = useState(0);
@@ -260,7 +264,11 @@ export default function TreatmentDispatch() {
         }}
       />
       {detail && (
-        <DetailDrawer name={detail} onClose={() => setDetail(undefined)} />
+        <DetailDrawer
+          name={detail}
+          bookingRoute={bookingRoute}
+          onClose={() => setDetail(undefined)}
+        />
       )}
       {change && (
         <ChangeModal

@@ -6,7 +6,7 @@ import {
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App } from 'antd';
+import { Alert, App, Descriptions } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { errorMessage } from './service';
@@ -25,11 +25,19 @@ type Preview = {
 export default function TaskChange({
   task,
   action,
+  initialSlot,
   onClose,
   onSaved,
 }: {
   task: Task;
   action: 'Reschedule' | 'Cancel';
+  initialSlot?: Pick<
+    Task,
+    'starts_at' | 'ends_at' | 'room' | 'therapy_team'
+  > & {
+    equipment_list: string[];
+    collaborators: string[];
+  };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -64,14 +72,18 @@ export default function TaskChange({
         if (!open) onClose();
       }}
       initialValues={{
-        starts_at: dayjs(task.starts_at),
-        ends_at: dayjs(task.ends_at),
-        room: task.room,
+        starts_at: dayjs(initialSlot?.starts_at || task.starts_at),
+        ends_at: dayjs(initialSlot?.ends_at || task.ends_at),
+        room: initialSlot?.room || task.room,
         equipment_list:
+          initialSlot?.equipment_list ||
           task.rehab_equipments?.map((r) => r.equipment) ||
           (task.equipment ? [task.equipment] : []),
-        collaborators: task.rehab_collaborators?.map((r) => r.therapist) || [],
-        therapy_team: task.therapy_team,
+        collaborators:
+          initialSlot?.collaborators ||
+          task.rehab_collaborators?.map((r) => r.therapist) ||
+          [],
+        therapy_team: initialSlot?.therapy_team || task.therapy_team,
         booking_mode: task.rehab_booking_mode || 'Advance',
       }}
       onValuesChange={(changes) => {
@@ -134,6 +146,24 @@ export default function TaskChange({
       }}
     >
       {error && <Alert type="error" showIcon title={error} />}
+      {initialSlot && (
+        <Descriptions
+          size="small"
+          column={1}
+          items={[
+            {
+              key: 'prior',
+              label: '原预约',
+              children: `${task.starts_at.slice(0, 16)} – ${task.ends_at.slice(11, 16)} · ${task.room}`,
+            },
+            {
+              key: 'next',
+              label: '所选新时段',
+              children: `${initialSlot.starts_at.slice(0, 16)} – ${initialSlot.ends_at.slice(11, 16)} · ${initialSlot.room}`,
+            },
+          ]}
+        />
+      )}
       <ProFormSelect
         name="episode"
         label="关联康复疗程"
