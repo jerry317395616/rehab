@@ -12,6 +12,7 @@ from rehab import charge_access as A, patient_visit_console as V
 from rehab import clinical_v8_store as S, clinical_v8_api as C, clinical_v8_orders as O
 from rehab.assessment_rules import digest
 from rehab.screening_api import atomic
+from rehab.medical_staff import doctor_account
 
 API = "doctor-workstation-v1"
 KINDS = ("Treatment", "Assessment")
@@ -24,9 +25,11 @@ def access():
         A.fail("缺少康复医嘅读取或临床开立权限。", frappe.PermissionError)
 
 
-def identities():
+def identities(company=""):
     fields = ("user_id", "status", "practitioner_name", "department")
     if not A.can("Healthcare Practitioner", "read") or not set(fields).issubset(A.fields("Healthcare Practitioner", fields)):
+        return []
+    if not doctor_account(frappe.session.user, company):
         return []
     return A.query("Healthcare Practitioner", fields=["name", *fields], filters={"user_id": frappe.session.user, "status": "Active"}, limit=101)
 
@@ -44,6 +47,7 @@ def source(key, expected=None, active=False, lock=False):
     if doc.docstatus == 2 or doc.status in ("Cancelled", "Discharged", "Admission Scheduled"):
         if active:A.fail("该就诊已关闭、作废或尚未入院，不能开立新的医嘱。")
     if active:
+        if not identities(doc.company):A.fail("当前医生档案未启用或不属于本次就诊机构。",frappe.PermissionError)
         if doc.doctype == V.PE and not V.occurred(doc):A.fail("就诊尚未实际发生，不能提前开立临床医嘱。")
         S.context(doc.patient, key, active=True)
     return doc
@@ -194,7 +198,7 @@ def references(key, kind, keyword="", order_item=""):
             if kind=="assessment_reviewer" and "Rehab Physician" not in roles:continue
             if kind=="assessor" and not roles.intersection(("Rehab Physician","Rehab Therapist","Rehab Nurse")):continue
             if quiet(lambda:S.staff(row["value"],doc.patient,key,doc.company,professional=kind!="assessor")) is None:continue
-            if kind!="assessor" and not frappe.db.exists("Healthcare Practitioner",{"user_id":row["value"],"status":"Active"}):continue
+            if kind!="assessor" and not doctor_account(row["value"], doc.company):continue
             result.append(row)
         return A.no_store(result)
     if kind=="team":
@@ -233,7 +237,7 @@ def validate_items(items,doc,complete=False,lock=False):
     for item in items:
         if not isinstance(item,dict) or item.get("kind") not in KINDS:A.fail("医嘱类型无效。")
         if complete:
-            if not frappe.db.exists("Healthcare Practitioner",{"user_id":item.get("clinical_reviewer"),"status":"Active"}):A.fail("指定确认医生须关联启用的医生档案。",frappe.PermissionError)
+            if not doctor_account(item.get("clinical_reviewer"), doc.company):A.fail("指定确认医生须关联本机构启用的医生档案。",frappe.PermissionError)
             if item["kind"]=="Assessment" and not __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign(item.get("clinical_reviewer")):A.fail("评估确认医生须同时具有康复医师岗位授权，才能确认后派工。",frappe.PermissionError)
         if item["kind"]=="Treatment":
             A.require("Rehab Order","create")

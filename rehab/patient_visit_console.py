@@ -145,15 +145,18 @@ def references(kind, keyword="", patient="", company="", department="", practiti
     if kind=="patient":
         return A.no_store([dict(value=r.name,label=r.name+" · "+r.patient_name) for r in choices("Patient",("name","patient_name"),{"status":"Active"},keyword)])
     if kind=="practitioner":
+        from rehab.medical_staff import doctor_ok, ready, visit_candidates, KIND, COMPANY
         if patient:R.checked(patient)
         if company:A.checked("Company",company)
         if department:A.checked("Medical Department",department)
-        filters={"status":"Active"}
-        if department:filters["department"]=department
         result=[]
-        for r in choices("Healthcare Practitioner",("name","practitioner_name","department","user_id"),filters,keyword):
+        display = ("name", "practitioner_name", "department", "user_id")
+        for r in choices("Healthcare Practitioner", display, visit_candidates(department), keyword, limit=200):
             user=frappe.db.get_value("User",r.user_id,["enabled","user_type"],as_dict=True) if r.user_id else None
             if not user or not user.enabled or user.user_type!="System User" or not r.department:continue
+            if ready():
+                r.update(frappe.db.get_value("Healthcare Practitioner", r.name, ("status", "employee", KIND, COMPANY), as_dict=True) or {})
+                if not doctor_ok(r, company):continue
             try:A.checked("Medical Department",r.department)
             except frappe.PermissionError:continue
             from rehab.assessment_api import _visible_link
@@ -327,9 +330,11 @@ def prepare(data,lock=False):
     person=R.checked(doc.patient,lock=lock)
     if person.status!="Active":A.fail("该患者档案未启用，请先按原生患者登记规则核实。")
     if person.dob and getdate(person.dob)>at.date():A.fail("接诊日期不能早于患者出生日期。")
-    A.checked("Company",doc.company);doctor=A.checked("Healthcare Practitioner",doc.practitioner)
+    A.checked("Company",doc.company);doctor=A.checked("Healthcare Practitioner",doc.practitioner,lock=lock)
     account=frappe.db.get_value("User",doctor.user_id,["enabled","user_type"],as_dict=True) if doctor.user_id else None
     if doctor.status!="Active" or not account or not account.enabled or account.user_type!="System User" or not doctor.department:A.fail("请选择关联启用系统账号、且已设置科室的启用医生。")
+    from rehab.medical_staff import doctor_ok
+    if not doctor_ok(doctor, doc.company):A.fail("请选择当前机构内符合接诊条件的启用医生。")
     A.checked("Medical Department",doctor.department);A.checked("Appointment Type",doc.appointment_type)
     from rehab.assessment_api import _visible_link
     if not all(_visible_link(dt,name,doctor.user_id) for dt,name in (("Patient",doc.patient),("Company",doc.company),("Medical Department",doctor.department))):A.fail("所选医生不具备本患者、机构或科室的访问权限。",frappe.PermissionError)

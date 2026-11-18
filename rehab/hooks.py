@@ -519,6 +519,12 @@ after_install = [*after_install, 'rehab.department_mapping_install.install']
 after_migrate = [*after_migrate, 'rehab.department_mapping_install.install']
 after_install = [*after_install, 'rehab.medical_department_install.install']
 after_migrate = [*after_migrate, 'rehab.medical_department_install.install']
+after_install = [*after_install, 'rehab.medical_staff_install.install']
+after_migrate = [*after_migrate, 'rehab.medical_staff_install.install']
+extend_doctype_class.setdefault('Healthcare Practitioner', []).append('rehab.medical_staff.StaffPractitionerMixin')
+doc_events.setdefault('Healthcare Practitioner', {}).setdefault('before_validate', []).append('rehab.medical_staff.native_guard')
+doc_events['Healthcare Practitioner']['before_rename'] = 'rehab.medical_staff.protect_name'
+doc_events.setdefault('Patient Encounter', {}).setdefault('before_validate', []).append('rehab.medical_staff.guard_encounter')
 doc_events.setdefault('Medical Department', {}).update({
     'validate': 'rehab.medical_departments.validate',
     'on_trash': 'rehab.medical_departments.protect_identity',

@@ -62,9 +62,12 @@ def profile(company, therapist, lock=False):
 
 
 def can_use_account(therapist, company):
+    from rehab.medical_staff import therapist_available
+
     account = frappe.db.get_value("User", therapist, ["enabled", "user_type"], as_dict=True)
     return bool(account and account.enabled and account.user_type == "System User"
-                and "Rehab Therapist" in frappe.get_roles(therapist) and _visible_link("Company", company, therapist))
+                and "Rehab Therapist" in frappe.get_roles(therapist) and _visible_link("Company", company, therapist)
+                and therapist_available(therapist, company))
 
 
 def local_rule(scope, therapy_type):
