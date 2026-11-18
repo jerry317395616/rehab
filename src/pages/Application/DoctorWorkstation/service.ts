@@ -231,12 +231,13 @@ export const patientEncounters = (params: PickerQuery & { patient: string }) =>
   );
 export const context = (key: string) =>
   get<Context>(api, 'get_context', { key });
+type ReferenceFilters = { therapy_type?: string; care_setting?: string };
 export const references = (
   key: string,
   kind: string,
   keyword = '',
-  order_item = '',
-) => get<Choice[]>(api, 'references', { key, kind, keyword, order_item });
+  filters?: ReferenceFilters,
+) => get<Choice[]>(api, 'references', { key, kind, keyword, ...filters });
 export const save = (data: unknown) => post<Draft>(api, 'save_draft', data);
 export const previewSubmit = (data: unknown) =>
   post<Preview>(api, 'preview_submit', data);

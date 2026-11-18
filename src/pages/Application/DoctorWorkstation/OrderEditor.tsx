@@ -27,6 +27,16 @@ import { errorMessage } from '../ChargeCatalog/feedback';
 import * as S from './service';
 
 type Risk = { key: string; label: string; result?: string; finding?: string };
+type LinkedItems = {
+  therapy: string;
+  care: string;
+  options: S.Choice[];
+  error?: string;
+};
+const itemDefaults = (choice?: S.Choice) => ({
+  sessions: choice?.sessions || 1,
+  order_term: choice?.order_term || undefined,
+});
 const roles: Record<string, string> = {
   'Rehab Physician': '康复医师',
   'Rehab Therapist': '康复治疗师',
@@ -81,48 +91,84 @@ export default function OrderEditor({
     ],
   );
   const [assessors, setAssessors] = useState<S.Choice[]>([]);
-  const [orderItems, setOrderItems] = useState<S.Choice[]>([]);
-  const [therapies, setTherapies] = useState<S.Choice[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [linkedItems, setLinkedItems] = useState<LinkedItems>();
+  const [linkAttempt, setLinkAttempt] = useState(0);
   const [expanded, setExpanded] = useState<string[]>([]);
-  const selectedItem = Form.useWatch('order_item', form);
   const assignee = Form.useWatch('assignee', form);
   const treatment = kind === 'Treatment';
   const visit = context.context;
   const patient = context.visit.row;
+  const initialCare =
+    initial?.care_setting ||
+    (patient.kind === 'inpatient' ? 'Inpatient' : 'Outpatient');
+  const careSetting = Form.useWatch('care_setting', form) || initialCare;
+  const selectedTherapy: string | undefined = Form.useWatch(
+    'therapy_type',
+    form,
+  );
+  const selectedItem: string | undefined = Form.useWatch('order_item', form);
+  const currentLinks =
+    linkedItems?.therapy === selectedTherapy &&
+    linkedItems?.care === careSetting
+      ? linkedItems
+      : undefined;
+  const orderItems = currentLinks?.options ?? [];
+  const loadingLinks = Boolean(selectedTherapy && !currentLinks);
+  const validOrderItem = orderItems.some((row) => row.value === selectedItem);
   const formId = 'doctor-order-editor';
-  const lookup = async (type: string, keyword = '') => {
+  const lookup = async (
+    type: string,
+    keyword = '',
+    filters?: Parameters<typeof S.references>[3],
+  ) => {
     try {
-      return await S.references(visit.key, type, keyword);
+      return await S.references(visit.key, type, keyword, filters);
     } catch (e) {
       message.error(errorMessage(e));
       return [];
     }
   };
   useEffect(() => {
-    if (!selectedItem) {
-      setTherapies([]);
-      return;
-    }
+    if (!treatment || !selectedTherapy) return;
     let active = true;
-    setLoading(true);
-    S.references(visit.key, 'therapy', '', selectedItem)
-      .then((rows) => {
-        if (active) setTherapies(rows);
-      })
-      .catch((e) => {
-        if (active) message.error(errorMessage(e));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const request = { therapy: selectedTherapy, care: careSetting };
+    S.references(visit.key, 'linked_order_item', '', {
+      therapy_type: selectedTherapy,
+      care_setting: careSetting,
+    }).then(
+      (options) => {
+        if (!active) return;
+        setLinkedItems({ ...request, options });
+        if (
+          options.length === 1 &&
+          form.getFieldValue('therapy_type') === selectedTherapy &&
+          form.getFieldValue('care_setting') === careSetting &&
+          !form.getFieldValue('order_item')
+        ) {
+          const item = options[0];
+          form.setFieldsValue({
+            order_item: item.value,
+            ...itemDefaults(item),
+          });
+        }
+      },
+      (error) => {
+        if (active)
+          setLinkedItems({
+            ...request,
+            options: [],
+            error: errorMessage(error),
+          });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [selectedItem, visit.key, message]);
+  }, [treatment, selectedTherapy, careSetting, form, visit.key, linkAttempt]);
   const values = initial
     ? {
         ...initial,
+        care_setting: initialCare,
         ...initial.prescription,
         risk_disposition: initial.prescription?.risk.disposition,
         risk_assessed_at: initial.prescription?.risk.assessed_at,
@@ -130,8 +176,7 @@ export default function OrderEditor({
       }
     : {
         sessions: 1,
-        care_setting:
-          context.visit.row.kind === 'inpatient' ? 'Inpatient' : 'Outpatient',
+        care_setting: initialCare,
         weekdays: [0, 1, 2, 3, 4, 5, 6],
         period_kind: 'Calendar',
         period_days: 1,
@@ -157,7 +202,7 @@ export default function OrderEditor({
             type="primary"
             htmlType="submit"
             form={formId}
-            disabled={disabled}
+            disabled={disabled || (treatment && !validOrderItem)}
           >
             {initial ? '更新待开项目' : '加入待开清单'}
           </Button>
@@ -188,6 +233,15 @@ export default function OrderEditor({
         onFinishFailed={() => setExpanded(['rules'])}
         submitter={false}
         onFinish={async (v) => {
+          if (
+            treatment &&
+            (currentLinks?.therapy !== v.therapy_type ||
+              currentLinks?.care !== v.care_setting ||
+              !orderItems.some((row) => row.value === v.order_item))
+          ) {
+            message.error('请选择当前治疗项目可用的医嘱项目。');
+            return false;
+          }
           if (
             treatment &&
             risk.some(
@@ -264,44 +318,76 @@ export default function OrderEditor({
         {treatment ? (
           <>
             <ProFormSelect
-              name="order_item"
-              label="医嘱项目"
+              name="therapy_type"
+              label="治疗项目"
               colProps={{ span: 24 }}
               rules={[{ required: true }]}
               showSearch
-              request={async ({ keyWords }) => {
-                const rows = await lookup('order_item', keyWords);
-                setOrderItems(rows);
-                return rows;
+              params={{
+                care_setting: careSetting,
+                therapy_type: selectedTherapy,
               }}
+              request={({ keyWords, ...filters }) =>
+                lookup('treatment_project', keyWords, filters)
+              }
               fieldProps={{
-                onChange: (value) => {
-                  const row = orderItems.find((r) => r.value === value);
+                placeholder: '搜索治疗项目名称或编码',
+                onChange: () => {
+                  setLinkedItems(undefined);
                   form.setFieldsValue({
-                    therapy_type: undefined,
-                    sessions: row?.sessions || 1,
-                    order_term: row?.order_term || undefined,
+                    order_item: undefined,
+                    ...itemDefaults(),
                   });
                 },
               }}
             />
             <ProFormSelect
-              name="therapy_type"
-              label="本次执行治疗项目"
+              name="order_item"
+              label="医嘱项目"
               colProps={{ span: 24 }}
               rules={[{ required: true }]}
-              options={therapies}
+              options={orderItems}
+              showSearch
               fieldProps={{
-                loading,
-                disabled: disabled || !selectedItem,
-                placeholder: selectedItem
-                  ? '选择关联的治疗项目'
-                  : '先选择医嘱项目',
+                loading: loadingLinks,
+                disabled:
+                  disabled ||
+                  !orderItems.length ||
+                  (orderItems.length === 1 && validOrderItem),
+                placeholder: selectedTherapy
+                  ? '选择关联的医嘱项目'
+                  : '先选择治疗项目',
+                showSearch: { optionFilterProp: 'label' },
+                onChange: (value) =>
+                  form.setFieldsValue(
+                    itemDefaults(orderItems.find((row) => row.value === value)),
+                  ),
               }}
               extra={
-                selectedItem && !loading && therapies.length === 0
-                  ? '暂无获授权且启用的关联治疗项目，请核对基础数据及权限。'
-                  : undefined
+                currentLinks?.error ? (
+                  <Space wrap>
+                    <Typography.Text type="danger">
+                      {currentLinks.error}
+                    </Typography.Text>
+                    <Button
+                      type="link"
+                      size="small"
+                      disabled={disabled}
+                      onClick={() => {
+                        setLinkedItems(undefined);
+                        setLinkAttempt((value) => value + 1);
+                      }}
+                    >
+                      重试
+                    </Button>
+                  </Space>
+                ) : currentLinks && !orderItems.length ? (
+                  '没有可用的关联医嘱项目，请核对项目关联、启用状态和权限。'
+                ) : currentLinks && selectedItem && !validOrderItem ? (
+                  '原医嘱项目已不在可用关联中，请重新选择。'
+                ) : orderItems.length === 1 && validOrderItem ? (
+                  '已带出此治疗项目唯一可用的医嘱项目。'
+                ) : undefined
               }
             />
             <ProFormSelect
