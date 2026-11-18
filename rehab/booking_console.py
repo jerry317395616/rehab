@@ -76,7 +76,7 @@ def day(date=None, company="", department="", keyword="", therapist="", status="
             therapists.append(dict(value=key, label=label))
     records.sort(key=lambda row: (row["starts_at"], row["name"]))
     return A.no_store(dict(
-        date=str(board["date"]), today=board["now"][:10], timezone=board["timezone"],
+        date=str(board["date"]), today=board["now"][:10], now=board["now"], timezone=board["timezone"],
         start_minute=board["start_minute"], end_minute=board["end_minute"],
         shifts_available=board["shifts_available"], therapists=therapists, rows=rows, records=records,
     ))
@@ -150,6 +150,7 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
             continue
         result.append(dict(
             name=row.name, patient_name=row.patient_name, therapy_type=row.therapy_type,
+            company=row.company, department=row.clinical_department,
             assigned_to=rule.assigned_to if rule else None,
             counts=counts, reason=reason, status=row.status,
             booking_confirmed=bool(B.confirmation(order)),
@@ -207,7 +208,12 @@ def slots(data):
     rule_history = assignment_api.history(order) if not task else []
     if not task:
         assert_no_pending(order)
-    starts = [get_datetime(value["at"])] if value.get("at") else (
+    target = get_datetime(value["at"]) if value.get("at") else None
+    if target and not start <= target < end:
+        A.fail("所选时段与预约日期不一致。")
+    if end <= now or (target and target < now):
+        A.fail("不能安排过去的治疗时段。")
+    starts = [target] if target else (
         start + timedelta(minutes=offset) for offset in range(0, 1440, 15)
     )
     staff_required = uses_staff(order, task.name if task else None)
@@ -219,21 +225,29 @@ def slots(data):
     }, fields=["therapist", "starts_at", "ends_at"]) if staff_required and staff else []
     mode = task.get("rehab_booking_mode") or "Advance" if task else "Advance"
     results, reasons = [], {}
+
+    def add_reason(reason):
+        reasons[reason] = reasons.get(reason, 0) + 1
+
     for left in starts:
         right = left + timedelta(minutes=duration)
-        if left < max(start, now) or right > end:
+        if left < now:
+            continue
+        if right > end:
+            if target:
+                add_reason("所选时段无法在当天完成完整治疗时长。")
             continue
         rule = selected(rule_history, left)
         person = task.assigned_to if task else rule.assigned_to if rule else None
         team = task.therapy_team if task else rule.therapy_team if rule else None
         if not person or value.get("therapist") and person != value["therapist"]:
+            add_reason("该时段没有匹配所选治疗师的有效责任分派。")
             continue
         if staff_required and not any(
             shift.therapist == person and get_datetime(shift.starts_at) <= left and get_datetime(shift.ends_at) >= right
             for shift in shifts
         ):
-            reason = "责任治疗师没有覆盖所选时段和项目的已核验班次。"
-            reasons[reason] = reasons.get(reason, 0) + 1
+            add_reason("责任治疗师没有覆盖完整治疗时长和项目的已核验班次。")
             continue
         messages = list(frappe.local.message_log or [])
         try:
@@ -248,12 +262,10 @@ def slots(data):
         else:
             results.append(dict(starts_at=str(left), ends_at=str(right), assigned_to=person,
                                 therapy_team=team))
-            if len(results) >= 24:
-                break
             continue
         finally:
             frappe.local.message_log = messages
-        reasons[reason] = reasons.get(reason, 0) + 1
+        add_reason(reason)
     names = labels([row["assigned_to"] for row in results])
     for row in results:
         row["therapist_label"] = names.get(row["assigned_to"], "治疗师")
