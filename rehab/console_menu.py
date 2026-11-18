@@ -49,15 +49,16 @@ def install():
     from ione_core.sidebar_defaults import install as install_defaults
     config = definition()
     install_defaults(config['module'], config['sections'], config['version'], label=config['label'])
-    install_booking(config["module"])
+    install_link(config["module"], "treatment_booking", "Rehab Treatment Task", "治疗预约", "Rehab Team Dispatch Item")
+    install_link(config["module"], "treatment_resources", "Rehab Resource", "治疗资源档案", "Healthcare Practitioner")
 
 
-def install_booking(module):
+def install_link(module, feature, target, label, after):
     """Extend existing site menus while retaining their arrangement."""
     import frappe
     from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_customization, save_site_sidebar
 
-    marker = "rehab.console_menu.treatment_booking:v1"
+    marker = f"rehab.console_menu.{feature}:v1"
     if frappe.db.exists("Patch Log", {"patch": marker}):
         return
     current = get_customization(module, None)
@@ -65,19 +66,19 @@ def install_booking(module):
         return
     sidebar = frappe.get_doc("Custom Sidebar", current.name)
     rows = [row.as_dict() for row in sidebar.sidebar_items]
-    booking = next((row for row in rows if row.get("link_type") == "DocType"
-                    and row.get("link_to") == "Rehab Treatment Task"
+    existing = next((row for row in rows if row.get("link_type") == "DocType"
+                    and row.get("link_to") == target
                     and not row.get("route") and not row.get("filters") and not row.get("route_options")), None)
-    dispatch = next((row for row in rows if row.get("link_to") == "Rehab Team Dispatch Item"
+    anchor = next((row for row in rows if row.get("link_to") == after
                      and not row.get("hidden")), None)
-    if not dispatch:
+    if not anchor:
         return
-    if not booking or booking.get("hidden"):
-        if booking:
-            rows.remove(booking)
-        item = {**(booking or {}), "type": "Link", "label": "治疗预约", "link_type": "DocType",
-                "link_to": "Rehab Treatment Task", "child": dispatch.get("child"), "hidden": 0}
+    if not existing or existing.get("hidden"):
+        if existing:
+            rows.remove(existing)
+        item = {**(existing or {}), "type": "Link", "label": label, "link_type": "DocType",
+                "link_to": target, "child": anchor.get("child"), "hidden": 0}
         item.setdefault("added", 1)
-        rows.insert(rows.index(dispatch) + 1, item)
+        rows.insert(rows.index(anchor) + 1, item)
         save_site_sidebar(module, items=rows, label=sidebar.get("label"))
     frappe.get_doc({"doctype": "Patch Log", "patch": marker}).insert(ignore_permissions=True)
