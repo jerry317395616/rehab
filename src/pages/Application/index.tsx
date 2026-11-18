@@ -7,6 +7,7 @@ import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import {
   type ApplicationContext,
   getApplication,
+  menuItemRoute,
   moduleRoute,
   navigationRoute,
   safeApplicationPath,
@@ -27,6 +28,7 @@ import InspectionPlans from './EquipmentCatalog/InspectionPlans';
 import InspectionRecords from './EquipmentCatalog/InspectionRecords';
 import EquipmentTypeList from './EquipmentCatalog/TypeList';
 import MedicalDepartments from './MedicalDepartments';
+import MedicalStaff from './MedicalStaff';
 import { navigationEntries, selectedEntry } from './navigation';
 import PatientRegistration from './PatientRegistration';
 import PatientVisits from './PatientVisits';
@@ -293,6 +295,30 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Company' ? (
             <CompanyList key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Healthcare Practitioner' ? (
+            <MedicalStaff
+              key={`${appName}:${selectedItem.id}`}
+              links={Object.fromEntries(
+                (data?.modules ?? []).flatMap((module) =>
+                  module.items.flatMap((item) =>
+                    [
+                      'Rehab Staff Project Scope',
+                      'Rehab Therapy Team',
+                      'Rehab Staff Roster Plan',
+                      'Rehab Staff Roster Slot',
+                    ].includes(item.target?.name || '')
+                      ? [
+                          [
+                            item.title,
+                            menuItemRoute(appName, module.name, item.id),
+                          ],
+                        ]
+                      : [],
+                  ),
+                ),
+              )}
+            />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Medical Department' ? (
             <MedicalDepartments key={`${appName}:${selectedItem.id}`} />
