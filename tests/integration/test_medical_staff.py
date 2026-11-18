@@ -147,3 +147,29 @@ class MedicalStaffTests(unittest.TestCase):
         self.assertTrue(S.doctor_account(user, self.company))
         unbound = self.user("unbound", "Rehab Therapist")
         self.assertTrue(S.therapist_available(unbound, self.company))
+
+    def test_employee_directory_links_and_lifecycle_feed_medical_staff(self):
+        if not frappe.db.exists("DocType", "I-ONE Employee Directory"):
+            self.skipTest("Employee directory metadata is not installed")
+        from ione_core import console_employees as E
+
+        baseline = B.baseline()
+        sources = ("Company", "Department", "Gender", "Medical Department", "User")
+        missing = {dt:baseline["permissions"][dt] for dt in sources
+                   if not frappe.db.exists("Custom DocPerm", {"parent":dt, "role":self.admin_role})}
+        if missing:
+            B.seed_permissions({**baseline, "permissions":missing})
+        actor = self.user("directory", self.admin_role)
+        doctor = self.user("directory-doctor", "Rehab Physician")
+        gender = frappe.get_all("Gender", pluck="name", limit=1)[0]
+        frappe.set_user(actor)
+        employee = E.save(dict(values=dict(first_name=self.code, company=self.company, gender=gender,
+            employee_number=self.code, date_of_birth="1990-01-02", date_of_joining="2025-01-01")))
+        self.assertIn(employee["name"], {row["value"] for row in S.options("employee", self.code, self.company)})
+        person = self.create(user_id=doctor, employee=employee["name"])
+        self.assertEqual(S.detail(person["name"])["doc"]["employee_number"], self.code)
+        self.assertEqual(E.detail(employee["name"])["practitioners"][0]["name"], person["name"])
+        E.set_status(dict(**employee, status="Suspended", confirmed=True))
+        self.assertFalse(S.doctor_account(doctor, self.company))
+        self.assertEqual(frappe.db.get_value(S.TYPE, person["name"], "employee"), employee["name"])
+        self.assertTrue(frappe.db.get_value("User", doctor, "enabled"))

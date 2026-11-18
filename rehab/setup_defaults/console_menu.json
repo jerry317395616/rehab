@@ -35,6 +35,7 @@
     {"label": "系统管理", "icon": "settings", "items": [
       {"label": "公司管理", "link_type": "DocType", "link_to": "Company"},
       {"label": "部门管理", "link_type": "DocType", "link_to": "Department"},
+      {"label": "员工管理", "link_type": "DocType", "link_to": "I-ONE Employee Directory"},
       {"label": "用户管理", "link_type": "DocType", "link_to": "User"},
       {"label": "角色管理", "link_type": "DocType", "link_to": "Role"}
     ]}

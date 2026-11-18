@@ -521,6 +521,9 @@ after_install = [*after_install, 'rehab.medical_department_install.install']
 after_migrate = [*after_migrate, 'rehab.medical_department_install.install']
 after_install = [*after_install, 'rehab.medical_staff_install.install']
 after_migrate = [*after_migrate, 'rehab.medical_staff_install.install']
+after_install = [*after_install, 'rehab.employee_directory.install']
+after_migrate = [*after_migrate, 'rehab.employee_directory.install']
+ione_employee_directory_impact = ['rehab.employee_directory.impact']
 extend_doctype_class.setdefault('Healthcare Practitioner', []).append('rehab.medical_staff.StaffPractitionerMixin')
 doc_events.setdefault('Healthcare Practitioner', {}).setdefault('before_validate', []).append('rehab.medical_staff.native_guard')
 doc_events['Healthcare Practitioner']['before_rename'] = 'rehab.medical_staff.protect_name'

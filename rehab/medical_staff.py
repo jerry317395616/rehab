@@ -37,6 +37,11 @@ def _owned_company(doc):
     return employee_company or doc.get(COMPANY)
 
 
+def _employee_active(doc):
+    employee = doc.get("employee")
+    return not employee or frappe.db.get_value("Employee", employee, "status") == "Active"
+
+
 def _in_scope(doc):
     for source, value in (("Company", _owned_company(doc)), ("Medical Department", doc.department)):
         allowed = _scope(source)
@@ -113,7 +118,7 @@ def _doctor_role(user):
 
 def doctor_ok(doc, company=""):
     kind = doc.get(KIND)
-    if doc.status != "Active" or not doc.department or not _identity_account(doc.user_id):
+    if doc.status != "Active" or not doc.department or not _identity_account(doc.user_id) or not _employee_active(doc):
         return False
     if not kind:
         return True  # Existing unclassified records keep their prior eligibility.
@@ -127,7 +132,8 @@ def doctor_account(user, company=""):
     if not ready():
         return bool(frappe.db.exists(TYPE, {"user_id": user, "status": "Active"}))
     row = frappe.db.get_value(TYPE, {"user_id": user}, ["status", "department", "user_id", "employee", KIND, COMPANY], as_dict=True)
-    return bool(row and (row.status == "Active" if not row.get(KIND) else doctor_ok(row, company)))
+    return bool(row and (row.status == "Active" and _employee_active(row)
+                         if not row.get(KIND) else doctor_ok(row, company)))
 
 
 def visit_candidates(department=""):
@@ -147,7 +153,7 @@ def therapist_available(user, company):
     row = frappe.db.get_value(TYPE, {"user_id": user}, ["status", "department", "employee", KIND, COMPANY], as_dict=True)
     if not row:
         return True  # Legacy scheduling users need not be re-registered.
-    if row.status != "Active":
+    if row.status != "Active" or not _employee_active(row):
         return False
     if not row.get(KIND):
         return True
@@ -163,7 +169,7 @@ def guard_encounter(doc, method=None):
     if old and (doc.practitioner, doc.company) == (old.practitioner, old.company):
         return
     doctor = frappe.get_doc(TYPE, doc.practitioner, for_update=True)
-    if doctor.get(KIND) and not doctor_ok(doctor, doc.company):
+    if (doctor.get(KIND) or doctor.employee) and not doctor_ok(doctor, doc.company):
         A.fail("请选择当前机构内符合接诊条件的启用医生。")
 
 
