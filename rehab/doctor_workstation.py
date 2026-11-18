@@ -118,6 +118,9 @@ def native_row(doc):
     return dict(name=doc.name,doctype="Rehab Order",kind="Treatment",title=doc.get("rehab_order_item") or doc.therapy_type,
         status=doc.status,modified=str(doc.modified),author=doc.requested_by,reviewer=doc.clinical_reviewer,
         date=str(doc.start_date),order_term=doc.order_term,sessions=doc.sessions_planned,
+        order_items=[dict(kind="Treatment", order_item=doc.get("rehab_order_item"), therapy_type=doc.therapy_type,
+                          start_date=str(doc.start_date) if doc.start_date else None,
+                          end_date=str(doc.end_date) if doc.end_date else None, sessions=doc.sessions_planned)],
         can_review=bool(identities() and S.clinical() and doc.clinical_reviewer==frappe.session.user and doc.status=="Pending Review" and A.can("Rehab Order","write",doc)),
         can_signature=False, can_booking_confirm=can_booking_confirm, booking_confirmed=booking_confirmed,
         can_cancel=bool(identities() and doc.requested_by==frappe.session.user and doc.status=="Draft" and A.can("Rehab Order","write",doc)),
@@ -133,7 +136,12 @@ def workspace_row(doc):
         can_review=bool(identities() and S.clinical() and doc.kind=="AssessmentOrder" and doc.status=="Pending Review" and doc.reviewer==frappe.session.user and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()),
         can_cancel=bool(author_allowed(doc) and doc.status in (("Pending Review","Returned") if doc.kind=="AssessmentOrder" else ("Draft",))),
         can_stop=bool(identities() and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and S.clinical() and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
-    row.pop("content",None)
+    content = row.pop("content", {})
+    items = content.get("items", []) if doc.kind == "OrderDraft" else [content.get("item", {})]
+    summary_fields = ("kind", "order_item", "therapy_type", "start_date", "end_date", "sessions",
+                      "template", "stage", "due_date")
+    row["order_items"] = [{key: item.get(key) for key in summary_fields}
+                          for item in items if isinstance(item, dict) and item.get("kind") in KINDS]
     return row
 
 
