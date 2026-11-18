@@ -129,11 +129,11 @@ export default function TherapistDay({
                   row.key !== '__unassigned__' &&
                   day.date >= day.today;
                 return (
-                  <Flex
-                    align="center"
-                    justify="center"
+                  <div
                     key={value}
                     style={{
+                      display: 'grid',
+                      placeItems: 'center',
                       height,
                       borderBottom: border,
                       background: chosen
@@ -160,7 +160,7 @@ export default function TherapistDay({
                           : '查可约'}
                       </Button>
                     )}
-                  </Flex>
+                  </div>
                 );
               })}
               {row.events.map((event, index) => {
