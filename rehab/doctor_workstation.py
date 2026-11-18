@@ -217,9 +217,82 @@ def get_context(key):
     return A.no_store(dict(context=current_context(doc),visit=details,records=records(doc),can_open=can_open,assessment_history=history[:20],history_truncated=len(history)>20))
 
 
+def project_care_field(doc, care_setting):
+    from rehab.therapy_properties import CARE
+
+    allowed = ("Inpatient", "Bedside") if doc.doctype == V.IP else ("Outpatient",)
+    care_setting = care_setting or allowed[0]
+    if care_setting not in allowed:
+        A.fail("医嘱执行场景须与本次门诊或住院一致。")
+    return CARE[care_setting]
+
+
+def treatment_project_choices(keyword, care_field, selected):
+    from rehab.project_availability import active_filters
+    from rehab.therapy_catalog import TYPE
+
+    A.require(TYPE, "read")
+    filters = active_filters(**{care_field: 1})
+    if not set(filters).issubset(A.fields(TYPE, tuple(filters))):
+        A.fail("缺少治疗项目状态或适用场景字段权限。", frappe.PermissionError)
+    labels = A.fields(TYPE, ("rehab_display_label", "rehab_treatment_code", "therapy_type"))
+    pattern = A.like(keyword)
+    rows = A.query(
+        TYPE, fields=["name", *labels], filters=filters,
+        or_filters={field: ["like", pattern] for field in ("name", *labels)} if keyword else None,
+        limit=50, order_by="name",
+    )
+    if selected and selected not in {row.name for row in rows}:
+        rows.extend(A.query(TYPE, fields=["name", *labels], filters={**filters, "name": selected}, limit=1))
+    choices = []
+    for row in rows:
+        label = row.get("rehab_display_label") or row.get("therapy_type") or row.name
+        code = row.get("rehab_treatment_code") or row.name
+        choices.append(dict(value=row.name, label=f"{label} · {code}" if code != label else label))
+    return choices
+
+
+def linked_order_item_choices(therapy_type, care_field):
+    from frappe.utils import cint
+    from rehab.order_classification import treatment_filters
+    from rehab.project_availability import require_active
+    from rehab.therapy_catalog import ORDER_TABLE, TYPE, order_items
+
+    project = A.checked(TYPE, therapy_type)
+    if not {"rehab_order_items", care_field, "disabled", "rehab_catalog_disabled"}.issubset(
+        A.fields(TYPE, ("rehab_order_items", care_field, "disabled", "rehab_catalog_disabled"))
+    ) or "order_item" not in A.fields(ORDER_TABLE, ("order_item",), parent=TYPE):
+        A.fail("缺少治疗项目关联或适用场景字段权限。", frappe.PermissionError)
+    require_active([project.name])
+    if not cint(project.get(care_field)):
+        A.fail("所选治疗项目不适用于当前执行场景，请重新选择。")
+
+    item_type = "Rehab Order Item"
+    A.require(item_type, "read")
+    if not {"item_name", "disabled"}.issubset(A.fields(item_type, ("item_name", "disabled"))):
+        A.fail("缺少医嘱项目名称或状态字段权限。", frappe.PermissionError)
+    names = order_items(project.name)
+    if not names:
+        return []
+    fields = A.fields(item_type, ("item_name", "code", "default_sessions", "order_term"))
+    rows = A.query(
+        item_type, fields=["name", *fields],
+        filters=treatment_filters() & frappe.qb.DocType(item_type).name.isin(names),
+        limit=None, order_by="item_name,name",
+    )
+    return [dict(value=row.name, label=f"{row.item_name} · {row.get('code') or row.name}",
+                 sessions=row.get("default_sessions"), order_term=row.get("order_term")) for row in rows]
+
+
 @frappe.whitelist(allow_guest=True, methods=["GET"])
-def references(key, kind, keyword="", order_item=""):
+def references(key, kind, keyword="", order_item="", therapy_type="", care_setting=""):
     clinician();doc=source(key,active=True);keyword=A.text(keyword,120,empty=True)
+    if kind == "treatment_project":
+        return A.no_store(treatment_project_choices(
+            keyword, project_care_field(doc, care_setting), A.text(therapy_type, empty=True),
+        ))
+    if kind == "linked_order_item":
+        return A.no_store(linked_order_item_choices(A.text(therapy_type), project_care_field(doc, care_setting)))
     if kind=="order_item":
         from rehab.order_classification import treatment_filters
         fields=("item_name","default_sessions","order_term","disabled")
@@ -299,8 +372,8 @@ def validate_items(items,doc,complete=False,lock=False):
             required={"patient","company","clinical_department","therapy_type","rehab_order_item","sessions_planned","start_date","end_date","frequency","clinical_notes","clinical_reviewer","order_term"}
             if not required.issubset(writable):A.fail("缺少开立医嘱所需字段的写入权限。",frappe.PermissionError)
             from rehab.charge_order_item import validate_legacy_selection
-            if not item.get("order_item"):A.fail("请先选择医嘱项目。")
-            if not item.get("therapy_type"):A.fail("请选择该医嘱项目关联的本次执行治疗项目。")
+            if not item.get("therapy_type"):A.fail("请先选择治疗项目。")
+            if not item.get("order_item"):A.fail("请选择该治疗项目关联的医嘱项目。")
             from rehab.order_classification import assert_treatment
             assert_treatment(validate_legacy_selection(item["order_item"],item["therapy_type"],doc.company))
         elif not A.can("Rehab Assessment Task","read"):A.fail("缺少评估任务读取权限。",frappe.PermissionError)
