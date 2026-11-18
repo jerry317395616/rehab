@@ -31,6 +31,7 @@ def event(doc,action,reason):
 
 def read(name,lock=False):
     own_access();name=checked(text,name,'评分规则编号');doc=frappe.get_doc(PROFILE,name,for_update=lock)
+    if doc.status=='Draft' or not doc.template:deny()
     if doc.status in ('Pending Review','Rejected') and not (is_manager() or frappe.session.user in (doc.created_by,doc.reviewer) or 'Rehab Auditor' in frappe.get_roles()):deny()
     source(doc.template)
     if digest(checked(normalize,doc.content_json))!=doc.content_digest:frappe.throw('评分定义摘要不一致。')
@@ -38,7 +39,7 @@ def read(name,lock=False):
 
 
 def result(doc):
-    return dict(profile={k:doc.get(k) for k in PUBLIC},content=json.loads(doc.content_json),source_current=digest(base_snapshot(source(doc.template).as_dict()))==json.loads(doc.content_json)['base_digest'],can_review=doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.created_by!=frappe.session.user and clinical_reviewer(),can_withdraw=writer() and doc.status in ('Pending Review','Published','Superseded') and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),can_copy=writer())
+    return dict(profile={k:doc.get(k) for k in PUBLIC},content=json.loads(doc.content_json),source_current=digest(base_snapshot(source(doc.template).as_dict()))==json.loads(doc.content_json)['base_digest'],can_review=not doc.get('source_stamp') and doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.created_by!=frappe.session.user and clinical_reviewer(),can_withdraw=writer() and doc.status in ('Pending Review','Published','Superseded') and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),can_copy=writer())
 
 
 @frappe.whitelist(methods=['POST'])
@@ -70,7 +71,7 @@ def template_version(name):
 
 @frappe.whitelist(methods=['POST'])
 def get_profiles(template=None,page_number=1):
-    own_access();p=checked(page,page_number);params=[];where='template in ('+_query_for('Patient Assessment Template',frappe.session.user)+')'
+    own_access();p=checked(page,page_number);params=[];where="status<>'Draft' and template in ("+_query_for('Patient Assessment Template',frappe.session.user)+')'
     if template:
         template=checked(text,template,'原生量表');source(template);where+=' and template=%s';params.append(template)
     if not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):where+=" and (status not in ('Pending Review','Rejected') or created_by=%s or reviewer=%s)";params.extend([frappe.session.user]*2)
@@ -116,16 +117,20 @@ def create_profile(template,expected_base_digest,title,source_reference,items,re
 @atomic
 def review_profile(name,expected_modified,decision,reason,clinical_confirmed,rights_confirmed):
     actor_lock();doc=read(name);native=source(doc.template,lock=True);doc=read(name,True);version(doc,expected_modified)
+    if doc.get('source_stamp'):deny('此修订请在量表题库管理中审核。')
     if doc.status!='Pending Review' or doc.reviewer!=frappe.session.user or doc.created_by==frappe.session.user or not clinical_reviewer():deny('须由指定的另一位临床审核人核对。')
     reason=checked(text,reason,'实际审核依据',2000)
     if decision not in ('approve','reject'):frappe.throw('审核决定无效。')
     if decision=='approve':
-        checked(confirmation,clinical_confirmed,'逐项计分、说明及适用范围');checked(confirmation,rights_confirmed,'评分依据及内容权属')
+        if not (checked(confirmation,clinical_confirmed,'逐项计分、说明及适用范围') and checked(confirmation,rights_confirmed,'评分依据及内容权属')):
+            frappe.throw('请确认已核对逐项计分、适用范围及内容权属。')
         if not staff(doc.created_by):deny('评分制定人已失去业务资格，不能继续审批原待审稿。')
         source(doc.template,doc.created_by)
         content=checked(normalize,doc.content_json)
         if digest(base_snapshot(native.as_dict()))!=content['base_digest']:frappe.throw('原生量表版本已变化，请重新制定和审核评分规则。')
-        existing=frappe.db.sql(f"select name from `tab{PROFILE}` where template=%s and status='Published' for update nowait",(doc.template,),as_dict=True)
+        existing=frappe.db.sql(f"select name,version from `tab{PROFILE}` where template=%s and status='Published' for update nowait",(doc.template,),as_dict=True)
+        if any(row.version>=doc.version for row in existing):
+            frappe.throw('已有更新版本发布，请从当前版本重新修订。')
         for row in existing:
             previous=frappe.get_doc(PROFILE,row.name,for_update=True);previous.status='Superseded';previous.active_key=None;save(previous);event(previous,'Superseded','由新版评分规则替代：'+doc.name)
         doc.status='Published';doc.active_key=digest(doc.template)

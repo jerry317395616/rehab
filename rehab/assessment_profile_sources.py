@@ -68,6 +68,12 @@ def resolved_snapshot(doc,user=None):
 
 def native_guard(doc,method=None):
     old=doc.get_doc_before_save();before=old.get(NATIVE_FIELD) if old else None;after=doc.get(NATIVE_FIELD)
+    if before and operation()!='assessment-profile':
+        def structure(value):
+            return (value.scale_min, value.scale_max, value.assessment_description,
+                    tuple(row.assessment_parameter for row in value.parameters))
+        if structure(old)!=structure(doc):
+            deny('已有评分版本的量表须通过量表题库管理修订题目及说明。')
     if str(before or '')!=str(after or ''):
         if operation()!='assessment-profile':deny('已审核逐项评分只能通过量表规则的独立审核或停用流程更新。')
         if before and not after:deny('不能清空已审核评分并自动回退原生分值，请审核明确的新评分版本。')

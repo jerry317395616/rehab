@@ -21,6 +21,9 @@
   "content_json",
   "content_digest",
   "active_key",
+  "source_stamp",
+  "baseline_profile",
+  "baseline_json",
   "request_key",
   "request_digest"
  ],
@@ -32,7 +35,6 @@
    "read_only": 1,
    "ignore_xss_filter": 1,
    "options": "Patient Assessment Template",
-   "reqd": 1,
    "search_index": 1
   },
   {
@@ -67,7 +69,7 @@
    "fieldtype": "Select",
    "read_only": 1,
    "ignore_xss_filter": 1,
-   "options": "Pending Review\nPublished\nRejected\nWithdrawn\nSuperseded",
+   "options": "Draft\nPending Review\nPublished\nRejected\nWithdrawn\nSuperseded",
    "reqd": 1
   },
   {
@@ -86,7 +88,7 @@
    "read_only": 1,
    "ignore_xss_filter": 1,
    "options": "User",
-   "reqd": 1
+   "reqd": 0
   },
   {
    "fieldname": "reviewed_by",
@@ -135,6 +137,30 @@
    "ignore_xss_filter": 1,
    "hidden": 1,
    "unique": 1
+  },
+  {
+   "fieldname": "source_stamp",
+   "label": "修订时来源摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "baseline_profile",
+   "label": "修订前发布版本",
+   "fieldtype": "Link",
+   "options": "Rehab Assessment Profile",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "baseline_json",
+   "label": "修订前原生量表快照",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "read_only": 1,
+   "hidden": 1,
+   "ignore_xss_filter": 1
   },
   {
    "fieldname": "request_key",

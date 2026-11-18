@@ -19,6 +19,12 @@ class AssessmentProfileDocument(Document):
             parent=frappe.get_doc(PROFILE,self.profile)
             if self.content_digest!=parent.content_digest:frappe.throw('评分规则事件与原版本不一致。')
             return
+        if self.get('source_stamp'):
+            from rehab.scale_bank import validate_revision_document
+            validate_revision_document(self, old)
+            return
+        if old and old.get('source_stamp'):
+            frappe.throw('量表的修订来源不能移除。', frappe.PermissionError)
         value=normalize(self.content_json)
         if self.content_json!=canonical(value) or self.content_digest!=digest(value) or self.template!=value['base_snapshot']['template'] or self.title!=value['title']:frappe.throw('量表评分定义与其原始版本不一致。')
         if self.version_key!=digest([self.template,self.version]):frappe.throw('量表评分版本键不一致。')

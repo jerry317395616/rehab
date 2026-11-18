@@ -51,9 +51,10 @@ def install():
     install_defaults(config['module'], config['sections'], config['version'], label=config['label'])
     install_link(config["module"], "treatment_booking", "Rehab Treatment Task", "治疗预约", "Rehab Team Dispatch Item")
     install_link(config["module"], "treatment_resources", "Rehab Resource", "治疗资源档案", "Healthcare Practitioner")
+    install_link(config["module"], "scale_bank", "rehab-assessment-library", "量表题库管理", "Therapy Type", link_type="Page")
 
 
-def install_link(module, feature, target, label, after):
+def install_link(module, feature, target, label, after, link_type="DocType"):
     """Extend existing site menus while retaining their arrangement."""
     import frappe
     from frappe.desk.doctype.custom_sidebar.custom_sidebar import get_customization, save_site_sidebar
@@ -66,7 +67,7 @@ def install_link(module, feature, target, label, after):
         return
     sidebar = frappe.get_doc("Custom Sidebar", current.name)
     rows = [row.as_dict() for row in sidebar.sidebar_items]
-    existing = next((row for row in rows if row.get("link_type") == "DocType"
+    existing = next((row for row in rows if row.get("link_type") == link_type
                     and row.get("link_to") == target
                     and not row.get("route") and not row.get("filters") and not row.get("route_options")), None)
     anchor = next((row for row in rows if row.get("link_to") == after
@@ -76,7 +77,7 @@ def install_link(module, feature, target, label, after):
     if not existing or existing.get("hidden"):
         if existing:
             rows.remove(existing)
-        item = {**(existing or {}), "type": "Link", "label": label, "link_type": "DocType",
+        item = {**(existing or {}), "type": "Link", "label": label, "link_type": link_type,
                 "link_to": target, "child": anchor.get("child"), "hidden": 0}
         item.setdefault("added", 1)
         rows.insert(rows.index(anchor) + 1, item)
