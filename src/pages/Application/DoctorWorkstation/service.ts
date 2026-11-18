@@ -59,6 +59,18 @@ export type OrderItem = {
   due_date?: string;
   reuse_assessment?: boolean;
 };
+export type OrderSummary = Pick<
+  OrderItem,
+  | 'kind'
+  | 'order_item'
+  | 'therapy_type'
+  | 'start_date'
+  | 'end_date'
+  | 'sessions'
+  | 'template'
+  | 'stage'
+  | 'due_date'
+>;
 export type OrderRow = {
   name: string;
   doctype: string;
@@ -68,6 +80,8 @@ export type OrderRow = {
   modified: string;
   author: string;
   reviewer: string;
+  reviewer_name?: string;
+  order_items?: OrderSummary[];
   can_edit: boolean;
   can_review: boolean;
   can_cancel: boolean;
@@ -198,8 +212,8 @@ export const previewAction = (data: unknown) =>
 export const confirm = (data: unknown) => post<Receipt>(api, 'confirm', data);
 export const receipt = (request_id: string) =>
   get<Receipt>(api, 'get_receipt', { request_id });
-export const order = (row: Pick<OrderRow, 'name' | 'doctype'>) =>
-  get<OrderDetail>(api, 'get_order', row);
+export const order = ({ name, doctype }: Pick<OrderRow, 'name' | 'doctype'>) =>
+  get<OrderDetail>(api, 'get_order', { name, doctype });
 export const editOriginal = (
   row: OrderRow,
   request_id: string,
