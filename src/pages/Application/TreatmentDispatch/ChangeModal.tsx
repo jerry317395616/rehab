@@ -7,7 +7,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form } from 'antd';
 import dayjs from 'dayjs';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type Action,
   actions,
@@ -34,22 +34,46 @@ export default function ChangeModal({
   onSaved: () => void;
 }) {
   const [form] = Form.useForm();
+  const choose = action === 'assign' || action === 'adjust';
+  const [loadingTime, setLoadingTime] = useState(choose);
+  const [clockAttempt, setClockAttempt] = useState(0);
+  const [lookupError, setLookupError] = useState<string>();
   const team = Form.useWatch('team', form),
     effective = Form.useWatch('effective_from', form);
-  const at = effective
-    ? dayjs(effective).format('YYYY-MM-DD HH:mm:00')
-    : undefined;
+  const at =
+    effective && !loadingTime
+      ? dayjs(effective).format('YYYY-MM-DD HH:mm:00')
+      : undefined;
   const [preview, setPreview] = useState<Preview>(),
     [error, setError] = useState<string>(),
     [working, setWorking] = useState(false);
   const [candidate, setCandidate] = useState<Choice>();
   const busy = useRef(false);
+  const lookup = useRef(0);
   const { message } = App.useApp();
   const close = () => {
     if (!busy.current) onClose();
   };
-  const choose = action === 'assign' || action === 'adjust';
-  const earliest = dayjs(options.site_now).add(5, 'minute');
+  useEffect(() => {
+    if (!choose) return;
+    let active = true;
+    api<Options>('get_options')
+      .then(({ site_now }) => {
+        if (!active) return;
+        const earliest = dayjs(site_now).add(5, 'minute');
+        form.setFieldValue(
+          'effective_from',
+          dayjs(row.starts_on).isAfter(earliest)
+            ? `${row.starts_on} 00:00:00`
+            : earliest.format('YYYY-MM-DD HH:mm:00'),
+        );
+      })
+      .catch((reason) => active && setLookupError(errorMessage(reason)))
+      .finally(() => active && setLoadingTime(false));
+    return () => {
+      active = false;
+    };
+  }, [choose, clockAttempt, form, row.starts_on]);
   return (
     <ModalForm
       name="treatment-dispatch-change"
@@ -57,12 +81,7 @@ export default function ChangeModal({
       open
       form={form}
       width="min(900px, 100vw)"
-      initialValues={{
-        team: row.team,
-        effective_from: dayjs(row.starts_on).isAfter(earliest)
-          ? `${row.starts_on} 00:00:00`
-          : earliest.format('YYYY-MM-DD HH:mm:00'),
-      }}
+      initialValues={{ team: row.team }}
       modalProps={{
         destroyOnHidden: true,
         closable: !working,
@@ -76,6 +95,8 @@ export default function ChangeModal({
         setPreview(undefined);
         setError(undefined);
         if ('team' in changed || 'effective_from' in changed) {
+          lookup.current += 1;
+          setLookupError(undefined);
           form.setFieldValue('therapist', undefined);
           setCandidate(undefined);
         }
@@ -87,7 +108,7 @@ export default function ChangeModal({
           </Button>,
           <Button
             key="preview"
-            disabled={working}
+            disabled={working || loadingTime}
             loading={working && !preview}
             onClick={() => props.form?.submit()}
           >
@@ -159,6 +180,33 @@ export default function ChangeModal({
         description={`仅维护这条医嘱的责任分派。时间按站点设置（${options.timezone}）；已有预约、治疗任务和收费不随本次操作改变。`}
       />
       {error && <Alert type="error" showIcon title={error} />}
+      {lookupError && (
+        <Alert
+          type="warning"
+          showIcon
+          title={lookupError}
+          action={
+            <Button
+              size="small"
+              disabled={working || loadingTime}
+              onClick={() => {
+                lookup.current += 1;
+                setLookupError(undefined);
+                setLoadingTime(true);
+                setPreview(undefined);
+                setCandidate(undefined);
+                form.setFieldsValue({
+                  effective_from: undefined,
+                  therapist: undefined,
+                });
+                setClockAttempt((attempt) => attempt + 1);
+              }}
+            >
+              刷新生效时间
+            </Button>
+          }
+        />
+      )}
       {(choose || action === 'enqueue') && (
         <ProFormSelect
           name="team"
@@ -178,27 +226,38 @@ export default function ChangeModal({
             name="effective_from"
             label="分派生效时间"
             rules={[{ required: true }]}
-            fieldProps={{ format: 'YYYY-MM-DD HH:mm' }}
-            disabled={working}
+            fieldProps={{
+              format: 'YYYY-MM-DD HH:mm',
+              placeholder: loadingTime ? '正在读取站点时间' : '请选择生效时间',
+            }}
+            disabled={working || loadingTime}
           />
           <ProFormSelect
             name="therapist"
             label="责任治疗师"
             rules={[{ required: true }]}
             params={{ team, at }}
-            request={({ keyWords }) =>
-              team && at
-                ? api<Choice[]>('people', {
-                    name: row.name,
-                    team,
-                    effective_from: at,
-                    keyword: keyWords || '',
-                  })
-                : Promise.resolve([])
-            }
+            request={async ({ keyWords }) => {
+              if (!team || !at) return [];
+              const requestId = ++lookup.current;
+              setLookupError(undefined);
+              try {
+                return await api<Choice[]>('people', {
+                  name: row.name,
+                  team,
+                  effective_from: at,
+                  keyword: keyWords || '',
+                });
+              } catch (reason) {
+                if (requestId === lookup.current)
+                  setLookupError(errorMessage(reason));
+                return [];
+              }
+            }}
             fieldProps={{
               showSearch: true,
               filterOption: false,
+              notFoundContent: lookupError ? '候选人查询失败' : undefined,
               onChange: (_, option) =>
                 setCandidate(
                   option && !Array.isArray(option)
@@ -206,7 +265,7 @@ export default function ChangeModal({
                     : undefined,
                 ),
             }}
-            disabled={working || !team || !at}
+            disabled={working || loadingTime || !team || !at}
           />
           {candidate && (
             <Alert
