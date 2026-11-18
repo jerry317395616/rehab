@@ -181,11 +181,29 @@ def references(kind, keyword="", patient="", company="", department="", practiti
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_visits(keyword="",patient="",company="",department="",practitioner="",kind="all",view="all",status="",date_from="",date_to="",current=1,page_size=20):
+    rows = visit_rows(keyword, patient, company, department, (practitioner,) if practitioner else (),
+                      kind, view, status, date_from, date_to)
+    return visit_page(rows, current, page_size)
+
+
+def visit_rows(keyword="", patient="", company="", department="", practitioners=(), kind="all",
+               view="all", status="", date_from="", date_to="", patient_search=False):
     access()
     if kind not in ("all","outpatient","inpatient") or view not in ("all","today","current","history"):A.fail("就诊筛选无效。")
-    for dt,value in (("Patient",patient),("Company",company),("Medical Department",department),("Healthcare Practitioner",practitioner)):
+    for dt,value in (("Patient",patient),("Company",company),("Medical Department",department)):
         if value:A.checked(dt,value)
+    for practitioner in practitioners:
+        A.checked("Healthcare Practitioner", practitioner)
     keyword=A.text(keyword,120,empty=True);rows=[];scope_cache={}
+    patient_names = None
+    if patient_search and keyword:
+        pattern = A.like(keyword)
+        patient_names = [row.name for row in A.query(
+            "Patient", fields=["name"], or_filters={"name": ["like", pattern], "patient_name": ["like", pattern]},
+            limit=None,
+        )]
+        if not patient_names:
+            return []
     if date_from and date_to and getdate(date_from)>getdate(date_to):A.fail("开始日期不能晚于结束日期。")
     for dt,label,date_field,doctor_field in ((PE,"outpatient","encounter_date","practitioner"),(IP,"inpatient","admitted_datetime","primary_practitioner")):
         if kind not in ("all",label) or not readable(dt):continue
@@ -194,7 +212,9 @@ def get_visits(keyword="",patient="",company="",department="",practitioner="",ki
         date_allowed=date_field in A.fields(dt,(date_field,))
         if not date_allowed and (view=="today" or date_from or date_to):A.fail("缺少该就诊来源的日期字段读取权限，请移除日期条件或联系管理员。",frappe.PermissionError)
         filters={"inpatient_record":["is","not set"],"emergency_record":["is","not set"]} if dt==PE else {}
-        for field,value in (("patient",patient),("company",company),("medical_department",department),(doctor_field,practitioner),("status",status)):
+        doctor_filter = ["in", list(practitioners)] if practitioners else None
+        patient_filter = patient or (["in", patient_names] if patient_names is not None else None)
+        for field,value in (("patient",patient_filter),("company",company),("medical_department",department),(doctor_field,doctor_filter),("status",status)):
             if value:
                 if field not in A.fields(dt,(field,)):A.fail("缺少筛选字段权限。",frappe.PermissionError)
                 filters[field]=value
@@ -213,7 +233,7 @@ def get_visits(keyword="",patient="",company="",department="",practitioner="",ki
             if len(rows)>10000:A.fail("就诊记录超过完整查询范围，请按机构或日期缩小范围。")
             try:doc=A.checked(dt,r.name);person=source(doc,scope_cache)
             except frappe.PermissionError:continue
-            if keyword and not any(keyword.casefold() in str(v or "").casefold() for v in (doc.name,person.name,person.patient_name)):continue
+            if keyword and not patient_search and not any(keyword.casefold() in str(v or "").casefold() for v in (doc.name,person.name,person.patient_name)):continue
             order=str(doc.get(date_field) or "") if date_allowed else ""
             if dt==PE and "encounter_time" in A.fields(dt,("encounter_time",)) and doc.encounter_time is not None:
                 try:order+=" "+str(get_time(doc.encounter_time))
@@ -221,6 +241,10 @@ def get_visits(keyword="",patient="",company="",department="",practitioner="",ki
             rows.append((doc,person,order))
     if len(rows)>10000:A.fail("就诊记录超过完整查询范围，请按机构或日期缩小范围。")
     rows.sort(key=lambda r:(r[2],r[0].name,r[0].doctype),reverse=True)
+    return rows
+
+
+def visit_page(rows, current, page_size):
     size=A.integer(page_size);offset=(A.integer(current,1,100000)-1)*size
     return A.no_store(dict(data=[public(doc,person) for doc,person,_ in rows[offset:offset+size]],total=len(rows),success=True))
 

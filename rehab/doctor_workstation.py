@@ -96,6 +96,45 @@ def get_patients(keyword="", kind="outpatient", scope="mine", view="today", curr
     return A.no_store(dict(data=rows[offset:offset+size],total=len(rows),success=True))
 
 
+def _picker_visits(kind, scope, view, **filters):
+    access()
+    if kind not in ("outpatient", "inpatient"):
+        A.fail("就诊类型无效。")
+    if scope not in ("mine", "authorized"):
+        A.fail("患者范围无效。")
+    practitioners = tuple(doctor.name for doctor in identities()) if scope == "mine" else ()
+    if scope == "mine" and not practitioners:
+        return []
+    return V.visit_rows(kind=kind, view=view, practitioners=practitioners, **filters)
+
+
+@frappe.whitelist(methods=["GET"])
+def get_patient_choices(keyword="", kind="outpatient", scope="mine", view="today", current=1, page_size=10):
+    if view not in ("today", "current", "history"):
+        A.fail("就诊视图无效。")
+    rows = _picker_visits(kind, scope, view, keyword=keyword, patient_search=True)
+    patients = {}
+    for _, patient, _ in rows:
+        patients.setdefault(patient.name, patient)
+    size = A.integer(page_size)
+    offset = (A.integer(current, 1, 100000) - 1) * size
+    data = []
+    for patient in list(patients.values())[offset:offset + size]:
+        info = V.R.public(patient)
+        data.append(dict(patient=patient.name, patient_name=patient.patient_name,
+                         sex=frappe._(info["sex"]) if info.get("sex") else None, age=info.get("age")))
+    return A.no_store(dict(data=data, total=len(patients)))
+
+
+@frappe.whitelist(methods=["GET"])
+def get_patient_encounters(patient, kind="outpatient", scope="mine", current=1, page_size=10):
+    rows = _picker_visits(kind, scope, "all", patient=A.text(patient))
+    page = V.visit_page(rows, current, page_size)
+    fields = ("key", "name", "kind", "patient_name", "company", "department", "date", "time", "status")
+    page["data"] = [{key: row[key] for key in fields} for row in page["data"]]
+    return page
+
+
 def quiet(fn, validation=False):
     messages=list(frappe.local.message_log or [])
     try:return fn()
