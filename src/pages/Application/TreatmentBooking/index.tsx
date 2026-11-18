@@ -1,4 +1,5 @@
 import {
+  ProCard,
   type ProColumns,
   ProDescriptions,
   ProTable,
@@ -18,14 +19,14 @@ import {
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import TaskChange from '../TherapyCatalog/TaskChange';
 import {
   type Task,
   type TaskDetail,
   taskGet,
 } from '../TherapyCatalog/taskService';
-import BookingDrawer from './BookingDrawer';
+import BookingPanel from './BookingPanel';
 import type {
   Booking,
   Day,
@@ -57,7 +58,8 @@ export default function TreatmentBooking({
   const [includeBlocked, setIncludeBlocked] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [verified, setVerified] = useState<Slot[]>([]);
-  const [pickedSlot, setPickedSlot] = useState<string>();
+  const [pickedSlot, setPickedSlot] = useState<Slot>();
+  const [orderSelected, setOrderSelected] = useState(false);
   const [rescheduling, setRescheduling] = useState<Task>();
   const [detailName, setDetailName] = useState<string>();
   const [detail, setDetail] = useState<TaskDetail>();
@@ -76,7 +78,11 @@ export default function TreatmentBooking({
         if (!active) return;
         setOptions(value);
         setFilters({ date: value.date });
-        if (value.can_book && initialOrder) setDraft({ order: initialOrder });
+        if (value.can_book && initialOrder) {
+          setView('day');
+          setOrderSelected(true);
+          setDraft({ order: initialOrder });
+        }
       })
       .catch((reason) => active && setError(errorMessage(reason)));
     return () => {
@@ -121,9 +127,39 @@ export default function TreatmentBooking({
     };
   }, [detailName, revision]);
 
+  const updateSlots = useCallback((slots: Slot[]) => {
+    setVerified(slots);
+    setPickedSlot(undefined);
+  }, []);
+
   function filter(values: Partial<Filters>) {
-    setVerified([]);
+    if (
+      ('date' in values && values.date !== filters.date) ||
+      ('therapist' in values && values.therapist !== filters.therapist)
+    )
+      updateSlots([]);
     setFilters((previous) => ({ ...previous, ...values }));
+  }
+
+  function openBooking(next: Draft, scope: Partial<Filters> = {}) {
+    updateSlots([]);
+    setTab('records');
+    setView('day');
+    filter({
+      status: undefined,
+      keyword: undefined,
+      date: filters.date < (day?.today || '') ? day?.today : filters.date,
+      ...scope,
+    });
+    setKeyword('');
+    setOrderSelected(Boolean(next.order || next.task));
+    setDraft(next);
+  }
+
+  function closeBooking() {
+    setDraft(undefined);
+    setOrderSelected(false);
+    updateSlots([]);
   }
 
   function showDetail(name: string) {
@@ -133,15 +169,20 @@ export default function TreatmentBooking({
   }
 
   function selectOrder(order: Order) {
-    setTab('records');
-    setView('day');
-    filter({ therapist: order.assigned_to, status: undefined });
-    setDraft({ order: order.name });
+    setRescheduling(undefined);
+    openBooking(
+      { order: order.name },
+      {
+        company: order.company,
+        department: order.department,
+        therapist: order.assigned_to,
+      },
+    );
   }
 
   function refreshed() {
     setRevision((value) => value + 1);
-    setVerified([]);
+    updateSlots([]);
   }
 
   const bookingColumns: ProColumns<Booking>[] = [
@@ -218,6 +259,12 @@ export default function TreatmentBooking({
               aria-label="预约日期"
               allowClear={false}
               value={dayjs(filters.date)}
+              disabledDate={
+                draft
+                  ? (date) =>
+                      date.format('YYYY-MM-DD') < (day?.today || options.date)
+                  : undefined
+              }
               onChange={(date) => {
                 if (date) filter({ date: date.format('YYYY-MM-DD') });
               }}
@@ -234,6 +281,7 @@ export default function TreatmentBooking({
               allowClear
               style={{ minWidth: 145 }}
               value={filters.company}
+              disabled={orderSelected || Boolean(draft?.at)}
               onChange={(company) =>
                 filter({ company, department: undefined, therapist: undefined })
               }
@@ -245,6 +293,7 @@ export default function TreatmentBooking({
               allowClear
               style={{ minWidth: 145 }}
               value={filters.department}
+              disabled={orderSelected || Boolean(draft?.at)}
               onChange={(department) =>
                 filter({ department, therapist: undefined })
               }
@@ -256,9 +305,10 @@ export default function TreatmentBooking({
               allowClear
               style={{ minWidth: 145 }}
               value={filters.therapist}
+              disabled={Boolean(draft?.therapist || draft?.task)}
               onChange={(therapist) => filter({ therapist })}
             />
-            {tab === 'records' && (
+            {tab === 'records' && !draft && (
               <Select
                 aria-label="预约状态"
                 placeholder="全部状态"
@@ -272,28 +322,32 @@ export default function TreatmentBooking({
                 onChange={(status) => filter({ status })}
               />
             )}
-            <Input.Search
-              aria-label="患者、医嘱或项目"
-              placeholder="患者、医嘱或项目"
-              value={keyword}
-              style={{ width: 220 }}
-              allowClear
-              onChange={(event) => {
-                setKeyword(event.target.value);
-                if (!event.target.value) filter({ keyword: undefined });
-              }}
-              onSearch={(value) => filter({ keyword: value })}
-            />
-            <Button
-              aria-label="重置预约筛选"
-              onClick={() => {
-                setKeyword('');
-                setVerified([]);
-                setFilters({ date: day?.today || options.date });
-              }}
-            >
-              重置
-            </Button>
+            {!draft && (
+              <>
+                <Input.Search
+                  aria-label="患者、医嘱或项目"
+                  placeholder="患者、医嘱或项目"
+                  value={keyword}
+                  style={{ width: 220 }}
+                  allowClear
+                  onChange={(event) => {
+                    setKeyword(event.target.value);
+                    if (!event.target.value) filter({ keyword: undefined });
+                  }}
+                  onSearch={(value) => filter({ keyword: value })}
+                />
+                <Button
+                  aria-label="重置预约筛选"
+                  onClick={() => {
+                    setKeyword('');
+                    updateSlots([]);
+                    setFilters({ date: day?.today || options.date });
+                  }}
+                >
+                  重置
+                </Button>
+              </>
+            )}
           </Flex>
           {rescheduling && (
             <Alert
@@ -304,7 +358,7 @@ export default function TreatmentBooking({
                 <Flex gap={8}>
                   <Button
                     size="small"
-                    onClick={() => setDraft({ task: rescheduling })}
+                    onClick={() => openBooking({ task: rescheduling })}
                   >
                     选择其他时段
                   </Button>
@@ -312,7 +366,7 @@ export default function TreatmentBooking({
                     size="small"
                     onClick={() => {
                       setRescheduling(undefined);
-                      setVerified([]);
+                      closeBooking();
                     }}
                   >
                     退出改约
@@ -323,10 +377,13 @@ export default function TreatmentBooking({
           )}
           <Tabs
             activeKey={tab}
-            onChange={setTab}
+            onChange={(value) => {
+              closeBooking();
+              setTab(value);
+            }}
             tabBarExtraContent={
               <Flex align="center" gap={8} wrap>
-                {tab === 'records' && (
+                {tab === 'records' && !draft && (
                   <Segmented
                     value={view}
                     onChange={setView}
@@ -336,12 +393,12 @@ export default function TreatmentBooking({
                     ]}
                   />
                 )}
-                {options.can_book && (
+                {options.can_book && !draft && (
                   <Button
                     type="primary"
                     onClick={() => {
                       setRescheduling(undefined);
-                      setDraft({});
+                      openBooking({});
                     }}
                   >
                     新建预约
@@ -365,32 +422,80 @@ export default function TreatmentBooking({
                       scroll={{ x: 880 }}
                     />
                   ) : (
-                    <Spin spinning={pending}>
-                      {day && (
-                        <TherapistDay
-                          day={day}
-                          verified={verified.filter(
-                            (slot) => slot.starts_at.slice(0, 10) === day.date,
+                    <Flex wrap gap={16} align="start">
+                      <div style={{ flex: '1 1 440px', minWidth: 0 }}>
+                        <Spin spinning={pending}>
+                          {day && (
+                            <TherapistDay
+                              day={day}
+                              verified={verified.filter(
+                                (slot) =>
+                                  slot.starts_at.slice(0, 10) === day.date,
+                              )}
+                              selected={pickedSlot}
+                              choosing={orderSelected}
+                              canBook={
+                                options.can_book &&
+                                !pending &&
+                                day.date === filters.date
+                              }
+                              onCandidate={(therapist, at, therapistLabel) => {
+                                openBooking(
+                                  rescheduling
+                                    ? { task: rescheduling, at }
+                                    : { therapist, at, therapistLabel },
+                                );
+                              }}
+                              onSelect={setPickedSlot}
+                              onDetail={(row) => {
+                                if (!draft) showDetail(row.name);
+                              }}
+                            />
                           )}
-                          choosing={Boolean(draft)}
-                          canBook={options.can_book && !pending}
-                          onGap={(therapist, at) => {
-                            if (draft) {
-                              setPickedSlot(at);
-                              return;
-                            }
-                            setDraft(
-                              rescheduling
-                                ? { task: rescheduling, at }
-                                : { therapist, at },
-                            );
+                        </Spin>
+                      </div>
+                      {draft && (
+                        <div
+                          style={{
+                            flex: '1 1 320px',
+                            minWidth: 0,
+                            maxWidth: 420,
                           }}
-                          onDetail={(row) => {
-                            if (!draft) showDetail(row.name);
-                          }}
-                        />
+                        >
+                          <ProCard>
+                            <BookingPanel
+                              key={
+                                draft.order ||
+                                draft.at ||
+                                draft.task?.name ||
+                                'new'
+                              }
+                              draft={draft}
+                              filters={filters}
+                              pickedSlot={pickedSlot}
+                              onClose={closeBooking}
+                              onOrderChange={setOrderSelected}
+                              onSlots={updateSlots}
+                              onBooked={(name, date) => {
+                                closeBooking();
+                                filter({ date, status: undefined });
+                                refreshed();
+                                showDetail(name);
+                              }}
+                              onReschedule={(slot) => {
+                                if (draft.task)
+                                  setChange({
+                                    task: draft.task,
+                                    action: 'Reschedule',
+                                    slot,
+                                  });
+                                closeBooking();
+                              }}
+                            />
+                          </ProCard>
+                        </div>
                       )}
-                    </Spin>
+                    </Flex>
                   ),
               },
               ...(options.can_book
@@ -464,48 +569,6 @@ export default function TreatmentBooking({
         </>
       )}
       {!options && !error && <Spin />}
-      {draft && (
-        <BookingDrawer
-          draft={draft}
-          calendar={tab === 'records' && view === 'day'}
-          pickedSlot={pickedSlot}
-          date={
-            filters.date >= (day?.today || '')
-              ? filters.date
-              : day?.today || filters.date
-          }
-          onClose={() => {
-            setDraft(undefined);
-            setVerified([]);
-            setPickedSlot(undefined);
-          }}
-          onSlots={(slots) => {
-            setPickedSlot(undefined);
-            if (
-              view === 'day' &&
-              slots[0] &&
-              slots[0].starts_at.slice(0, 10) !== filters.date
-            ) {
-              filter({ date: slots[0].starts_at.slice(0, 10) });
-            }
-            setVerified(slots);
-          }}
-          onBooked={(name, date) => {
-            setDraft(undefined);
-            setPickedSlot(undefined);
-            setTab('records');
-            filter({ date, status: undefined });
-            refreshed();
-            showDetail(name);
-          }}
-          onReschedule={(slot) => {
-            if (draft.task)
-              setChange({ task: draft.task, action: 'Reschedule', slot });
-            setDraft(undefined);
-            setPickedSlot(undefined);
-          }}
-        />
-      )}
       {detailName && (
         <Drawer
           title="治疗预约详情"

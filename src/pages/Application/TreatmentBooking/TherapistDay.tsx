@@ -1,6 +1,9 @@
 import { Alert, Button, Empty, Flex, Tag, Typography, theme } from 'antd';
 import type { Booking, Day, Slot } from './service';
-import { clock, statuses } from './service';
+import { clock, slotKey, statuses } from './service';
+
+const step = 15;
+const height = 32;
 
 function minute(time: string) {
   return Number(time.slice(11, 13)) * 60 + Number(time.slice(14, 16));
@@ -9,29 +12,33 @@ function minute(time: string) {
 export default function TherapistDay({
   day,
   verified,
+  selected,
   choosing,
   canBook,
-  onGap,
+  onCandidate,
+  onSelect,
   onDetail,
 }: {
   day: Day;
   verified: Slot[];
+  selected?: Slot;
   choosing: boolean;
   canBook: boolean;
-  onGap: (therapist: string, at: string) => void;
+  onCandidate: (therapist: string, at: string, label: string) => void;
+  onSelect: (slot: Slot) => void;
   onDetail: (record: Booking) => void;
 }) {
   const { token } = theme.useToken();
   if (!day.rows.length)
     return <Empty description="当天没有可显示的排班或预约" />;
-  const start = Math.floor(day.start_minute / 30) * 30;
-  const end = Math.ceil(day.end_minute / 30) * 30;
+  const start = Math.floor(day.start_minute / step) * step;
+  const end = Math.ceil(day.end_minute / step) * step;
   const intervals = Array.from(
-    { length: (end - start) / 30 },
-    (_, index) => start + index * 30,
+    { length: (end - start) / step },
+    (_, index) => start + index * step,
   );
-  const height = 42;
-  const top = (value: number) => ((value - start) / 30) * height;
+  const top = (value: number) => ((value - start) / step) * height;
+  const now = day.date === day.today && day.now ? minute(day.now) : 0;
   const border = `1px solid ${token.colorBorderSecondary}`;
   return (
     <Flex vertical gap={12}>
@@ -90,7 +97,7 @@ export default function TherapistDay({
             {intervals.map((value) => (
               <div
                 key={value}
-                style={{ height, padding: '8px 12px', borderBottom: border }}
+                style={{ height, padding: '4px 12px', borderBottom: border }}
               >
                 <Typography.Text type="secondary">
                   {clock(value)}
@@ -104,30 +111,33 @@ export default function TherapistDay({
               style={{ position: 'relative', borderLeft: border }}
             >
               {intervals.map((value) => {
-                const chosen = verified.find(
+                const choices = verified.filter(
                   (slot) =>
                     slot.assigned_to === row.key &&
                     minute(slot.starts_at) >= value &&
-                    minute(slot.starts_at) < value + 30,
-                );
-                const booked = row.events.some(
-                  (event) =>
-                    event.start_minute < value + 30 && event.end_minute > value,
+                    minute(slot.starts_at) < value + step,
                 );
                 const shift = row.shifts.find(
                   (segment) =>
-                    segment.start_minute < value + 30 &&
+                    segment.start_minute < value + step &&
                     segment.end_minute > value,
                 );
                 const candidate = Math.max(value, shift?.start_minute ?? value);
-                const editable =
+                const occupied = row.events.some(
+                  (event) =>
+                    event.start_minute <= candidate &&
+                    event.end_minute > candidate,
+                );
+                const available =
                   canBook &&
-                  (chosen ||
-                    (!choosing &&
-                      !booked &&
-                      (shift || !day.shifts_available))) &&
-                  row.key !== '__unassigned__' &&
-                  day.date >= day.today;
+                  day.date >= day.today &&
+                  row.key !== '__unassigned__';
+                const begin =
+                  available &&
+                  !choosing &&
+                  !occupied &&
+                  candidate >= now &&
+                  (shift || !day.shifts_available);
                 return (
                   <div
                     key={value}
@@ -136,28 +146,47 @@ export default function TherapistDay({
                       placeItems: 'center',
                       height,
                       borderBottom: border,
-                      background: chosen
+                      background: choices.length
                         ? token.colorSuccessBg
                         : shift || !day.shifts_available
                           ? token.colorBgContainer
                           : token.colorFillQuaternary,
                     }}
                   >
-                    {editable && (
+                    {available &&
+                      choices.map((slot) => {
+                        const active = Boolean(
+                          selected && slotKey(slot) === slotKey(selected),
+                        );
+                        return (
+                          <Button
+                            key={slotKey(slot)}
+                            size="small"
+                            color="green"
+                            variant={active ? 'solid' : 'text'}
+                            aria-pressed={active}
+                            onClick={() => onSelect(slot)}
+                            style={{ zIndex: 1 }}
+                          >
+                            {slot.starts_at.slice(11, 16)} 可约
+                          </Button>
+                        );
+                      })}
+                    {begin && !choices.length && (
                       <Button
                         type="text"
                         size="small"
+                        aria-label={`${row.label} ${clock(candidate)} 预约`}
                         onClick={() =>
-                          onGap(
+                          onCandidate(
                             row.key,
-                            chosen?.starts_at ||
-                              `${day.date} ${clock(candidate)}:00`,
+                            `${day.date} ${clock(candidate)}:00`,
+                            row.label,
                           )
                         }
+                        style={{ zIndex: 1 }}
                       >
-                        {chosen
-                          ? `可约 ${chosen.starts_at.slice(11, 16)}`
-                          : '查可约'}
+                        预约
                       </Button>
                     )}
                   </div>

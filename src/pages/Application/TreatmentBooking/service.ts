@@ -43,6 +43,7 @@ export type CalendarRow = {
 export type Day = {
   date: string;
   today: string;
+  now: string;
   timezone: string;
   start_minute: number;
   end_minute: number;
@@ -62,6 +63,8 @@ export type Order = {
   patient_name: string;
   therapy_type: string;
   therapist_label: string;
+  company: string;
+  department: string;
   assigned_to?: string;
   reason?: string;
   booking_confirmed?: boolean;
@@ -92,6 +95,7 @@ export type NewSlot = Slot & {
 export type Draft = {
   order?: string;
   therapist?: string;
+  therapistLabel?: string;
   at?: string;
   task?: Task;
 };
@@ -112,6 +116,10 @@ export const slots = (data: Record<string, unknown>) =>
 
 export const create = (data: Record<string, unknown>) =>
   post<{ task: Task }>('booking_console', 'create', data);
+
+export function slotKey(slot: Slot) {
+  return `${slot.starts_at} ${slot.assigned_to}`;
+}
 
 export function clock(minute: number) {
   return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
