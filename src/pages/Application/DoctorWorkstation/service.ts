@@ -73,6 +73,8 @@ export type OrderRow = {
   can_cancel: boolean;
   can_stop: boolean;
   can_signature: boolean;
+  can_booking_confirm?: boolean;
+  booking_confirmed?: boolean;
 };
 export type Options = {
   doctor: Choice[];
@@ -129,6 +131,14 @@ export type Preview = {
     key?: string;
     rows?: PreviewRow[];
     row?: OrderRow;
+    booking_order?: {
+      patient_name: string;
+      therapy_type: string;
+      sessions_planned: number;
+      start_date: string;
+      end_date?: string;
+      clinical_notes?: string;
+    };
     reason?: string;
     decision?: string;
     effective_at?: string;

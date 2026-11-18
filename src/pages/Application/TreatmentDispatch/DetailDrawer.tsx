@@ -122,7 +122,11 @@ export default function DetailDrawer({
                       <Alert
                         type="warning"
                         showIcon
-                        title="医嘱尚未完成授权，分派仅作责任准备，不能据此执行治疗或计费。"
+                        title={
+                          row.booking_confirmed
+                            ? 'CA 待签章 · 已确认可预约'
+                            : '医嘱待临床确认或签章，可先准备责任分派。'
+                        }
                       />
                     )}
                     {row.can_book && (

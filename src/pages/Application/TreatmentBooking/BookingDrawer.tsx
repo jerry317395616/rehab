@@ -226,6 +226,11 @@ export default function BookingDrawer({
       {orderName && !planning && !failure && <Spin />}
       {planning && (
         <>
+          {planning.booking_error ? (
+            <Alert showIcon type="warning" title={planning.booking_error} />
+          ) : planning.booking_confirmed ? (
+            <Alert showIcon type="info" title="CA 待签章 · 已确认可预约" />
+          ) : null}
           <ProDescriptions
             size="small"
             column={2}
@@ -289,12 +294,16 @@ export default function BookingDrawer({
             />
           )}
           <Flex gap={8} align="center" wrap>
-            <Button loading={loading} onClick={() => void findSlots()}>
+            <Button
+              loading={loading}
+              disabled={Boolean(planning.booking_error)}
+              onClick={() => void findSlots()}
+            >
               {target ? `核验 ${target.slice(11, 16)} 时段` : '查询可约时段'}
             </Button>
             {target && (
               <Button
-                disabled={loading}
+                disabled={loading || Boolean(planning.booking_error)}
                 onClick={() => {
                   setTarget(undefined);
                   void findSlots(true);

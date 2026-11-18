@@ -49,6 +49,7 @@ export type Row = {
   can_withdraw: boolean;
   can_enqueue: boolean;
   can_book: boolean;
+  booking_confirmed?: boolean;
 };
 export type Detail = {
   row: Row;

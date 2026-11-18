@@ -168,6 +168,8 @@ export default function TreatmentDispatch({
       render: (_, r) =>
         r.notice ? (
           <Tag color="warning">{r.notice}</Tag>
+        ) : r.booking_confirmed ? (
+          <Tag color="processing">CA 待签章 · 已确认可预约</Tag>
         ) : r.status !== 'Authorized' ? (
           '仅准备责任，待医嘱授权'
         ) : (

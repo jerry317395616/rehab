@@ -64,6 +64,7 @@ export type Order = {
   therapist_label: string;
   assigned_to?: string;
   reason?: string;
+  booking_confirmed?: boolean;
   counts: Counts;
 };
 export type OrderPlanning = Planning & {
@@ -75,6 +76,8 @@ export type OrderPlanning = Planning & {
     start_date: string;
     end_date?: string;
   };
+  booking_confirmed?: boolean;
+  booking_error?: string;
 };
 export type Slot = Period & {
   assigned_to: string;

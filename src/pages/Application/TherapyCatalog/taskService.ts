@@ -40,6 +40,7 @@ export type Task = {
 };
 export type TaskDetail = {
   task: Task;
+  pending_signature?: boolean;
   user: string;
   capabilities: Record<string, boolean>;
   sessions: { name: string }[];

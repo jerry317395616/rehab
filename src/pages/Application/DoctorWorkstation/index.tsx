@@ -50,6 +50,7 @@ const actionNames: Record<string, string> = {
   cancel: '撤销医嘱',
   stop: '停止医嘱',
   signature: '申请签章',
+  booking_confirm: '确认可预约',
 };
 const planNames: Record<string, string> = {
   New: '新开康复医嘱',
@@ -436,7 +437,13 @@ export default function DoctorWorkstation() {
     {
       title: '状态',
       dataIndex: 'status',
-      render: (_, row) => <Tag>{S.states[row.status] || row.status}</Tag>,
+      render: (_, row) => (
+        <Tag color={row.booking_confirmed ? 'processing' : undefined}>
+          {row.booking_confirmed
+            ? 'CA 待签章 · 已确认可预约'
+            : S.states[row.status] || row.status}
+        </Tag>
+      ),
     },
     {
       title: '操作',
@@ -480,6 +487,16 @@ export default function DoctorWorkstation() {
             onClick={() => setAction({ row, action: 'stop' })}
           >
             停止
+          </Button>
+        ) : null,
+        row.can_booking_confirm ? (
+          <Button
+            key="booking-confirm"
+            type="link"
+            disabled={locked}
+            onClick={() => setAction({ row, action: 'booking_confirm' })}
+          >
+            确认可预约
           </Button>
         ) : null,
         row.can_signature ? (
@@ -1117,13 +1134,14 @@ export default function DoctorWorkstation() {
             rules={[{ required: true }]}
           />
         )}
-        {action?.action !== 'signature' && (
-          <ProFormTextArea
-            name="reason"
-            label="意见 / 原因"
-            rules={[{ required: true, whitespace: true, max: 2000 }]}
-          />
-        )}
+        {action?.action !== 'signature' &&
+          action?.action !== 'booking_confirm' && (
+            <ProFormTextArea
+              name="reason"
+              label="意见 / 原因"
+              rules={[{ required: true, whitespace: true, max: 2000 }]}
+            />
+          )}
       </ModalForm>
       <ModalForm
         title="核对本次医嘱办理"
@@ -1228,6 +1246,27 @@ export default function DoctorWorkstation() {
                     title: '原状态',
                     dataIndex: 'status',
                     renderText: (value) => S.states[value] || value,
+                  },
+                ]}
+              />
+            )}
+            {preview.summary.booking_order && (
+              <ProDescriptions
+                column={2}
+                dataSource={preview.summary.booking_order}
+                columns={[
+                  { title: '患者', dataIndex: 'patient_name' },
+                  { title: '治疗项目', dataIndex: 'therapy_type' },
+                  { title: '计划次数', dataIndex: 'sessions_planned' },
+                  {
+                    title: '有效期',
+                    render: (_, row) =>
+                      `${row.start_date} 至 ${row.end_date || '未设结束日期'}`,
+                  },
+                  {
+                    title: '医嘱注意事项',
+                    dataIndex: 'clinical_notes',
+                    span: 2,
                   },
                 ]}
               />
@@ -1535,7 +1574,10 @@ function OrderDetails({ record }: { record: S.OrderDetail }) {
                   {
                     title: '状态',
                     dataIndex: 'status',
-                    renderText: (v) => S.states[v] || v,
+                    renderText: (v) =>
+                      record.row.booking_confirmed
+                        ? 'CA 待签章 · 已确认可预约'
+                        : S.states[v] || v,
                   },
                   { title: '开立人', dataIndex: 'author' },
                 ]}
@@ -1579,7 +1621,12 @@ function OrderDetails({ record }: { record: S.OrderDetail }) {
               dataSource={record.events || []}
               columns={[
                 { title: '记录', dataIndex: 'name' },
-                { title: '动作', dataIndex: 'action' },
+                {
+                  title: '动作',
+                  dataIndex: 'action',
+                  render: (value) =>
+                    value === 'Booking Confirmed' ? '确认可预约' : text(value),
+                },
                 { title: '人员', dataIndex: 'actor' },
                 { title: '时间', dataIndex: 'event_time', render: text },
                 { title: '说明', dataIndex: 'comment' },
