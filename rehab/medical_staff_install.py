@@ -39,7 +39,7 @@ def install_registration_permission():
     if frappe.db.exists("Role", role) and not frappe.db.exists(
         "Custom DocPerm", {"parent": REGISTRATION, "role": role}
     ):
-        enabled = {"read", "create"}
+        enabled = {"read", "create", "write"}
         rules = [{key: int(key in enabled) for key in B.RULE_FIELDS}]
         subset = {**data, "permissions": {REGISTRATION: rules}}
         B.validate_permissions(subset)

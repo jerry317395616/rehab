@@ -190,8 +190,10 @@ class DirectoryReadQuery(A.ReadQuery):
         return fields
 
 
-def _directory_profile():
+def _directory_profile(right="read"):
     if not frappe.db.exists("DocType", REGISTRATION) or not A.can(REGISTRATION, "read"):
+        return None
+    if right == "write" and not A.can(REGISTRATION, "write"):
         return None
     if not A.can("Company", "read") or not A.can("Medical Department", "read"):
         return None
@@ -218,16 +220,16 @@ def _directory_query(profile, *, filters, **kwargs):
                                           db_query_compat=True, **kwargs).run(as_dict=True)
 
 
-def _directory_doc(name):
+def _directory_doc(name, right="read", lock=False):
     A.require(TYPE, "read")
     profile = _directory_profile()
     if not profile:
-        return _doc(name)
+        return _doc(name, right, lock=lock)
     name = A.text(name)
     person = frappe.qb.DocType(TYPE)
     if not _directory_query(profile, filters=person.name == name, fields=["name"], limit=1):
         A.fail("当前账号无权访问此医务人员档案。", frappe.PermissionError)
-    doc = frappe.get_doc(TYPE, name)
+    doc = frappe.get_doc(TYPE, name, for_update=lock)
     _in_scope(doc)
     if not A.can(TYPE, "read", doc):
         from frappe.permissions import has_controller_permissions, has_user_permission
@@ -236,6 +238,8 @@ def _directory_doc(name):
         if (not has_controller_permissions(doc, "read", user=user)
                 or not has_user_permission(_permission_view(doc, profile), user, ptype="read")):
             A.fail("当前账号无权访问此医务人员档案。", frappe.PermissionError)
+    if right == "write" and not _can_edit(doc, _directory_profile("write")):
+        A.fail("当前账号无权修改此医务人员档案。", frappe.PermissionError)
     return doc
 
 
@@ -279,7 +283,7 @@ def _hr_fields():
 
 
 def _rights(doc=None):
-    return dict(can_create=A.can(TYPE, "create"), can_edit=bool(doc and A.can(TYPE, "write", doc)),
+    return dict(can_create=A.can(TYPE, "create"), can_edit=bool(doc and _can_edit(doc, _directory_profile("write"))),
                 read_fields=A.fields(TYPE, FIELDS), write_fields=A.fields(TYPE, (*EDIT, "status"), "write"),
                 can_select_employee=A.can("Employee", "select") or A.can("Employee", "read"),
                 can_select_user=A.can("User", "read"))
@@ -326,9 +330,10 @@ def listing(current=1, page_size=20, keyword="", employee_number="", company="",
     profile = _directory_profile()
     rows = _directory_query(profile, fields=["name", "modified", *readable], filters=filters,
                             order_by="modified desc,name", limit=size, offset=(A.integer(current, 1, 1000000) - 1) * size)
+    write_profile = _directory_profile("write") if profile else None
     for row in rows:
         row.update(_hr_projection(row))
-        row["can_edit"] = A.can(TYPE, "write", frappe.get_lazy_doc(TYPE, row.name))
+        row["can_edit"] = _can_edit(frappe.get_lazy_doc(TYPE, row.name), write_profile)
     total = _directory_query(profile, fields=[{"COUNT": "name", "as": "total"}], filters=filters, order_by=None, limit=1)
     return A.no_store(dict(data=rows, total=total[0].total if total else 0, success=True, **_rights(),
                            can_search_code=can_search_code))
@@ -400,6 +405,21 @@ def _permission_view(doc, profile, owner=None):
     return frappe.get_doc({**doc.as_dict(), "name": profile, "owner": owner or doc.owner})
 
 
+def _delegated_write(doc, profile):
+    from frappe.permissions import has_controller_permissions, has_permission
+
+    if not profile or not A.can(TYPE, "write"):
+        return False
+    if not has_controller_permissions(doc, "write", user=frappe.session.user):
+        return False
+    return has_permission(TYPE, "write", doc=_permission_view(doc, profile),
+                          ignore_share_permissions=True, print_logs=False)
+
+
+def _can_edit(doc, profile):
+    return A.can(TYPE, "write", doc) or _delegated_write(doc, profile)
+
+
 def _scoped_registration(doc):
     """Allow an explicitly delegated insert when the actor has their own profile restriction."""
     from frappe.permissions import has_permission
@@ -415,7 +435,10 @@ def _scoped_registration(doc):
 
 
 def _save(doc):
-    delegated = doc.is_new() and _scoped_registration(doc)
+    if doc.is_new():
+        delegated = _scoped_registration(doc)
+    else:
+        delegated = not A.can(TYPE, "write", doc) and _delegated_write(doc, _directory_profile("write"))
     token = WRITING.set(True)
     try:
         doc.save(ignore_permissions=delegated)
@@ -428,7 +451,7 @@ def save(data):
     data = A.payload(data, {"name", "modified", "values"})
     A.require(TYPE, "read")
     if data.get("name"):
-        doc = _doc(data["name"], "write", lock=True)
+        doc = _directory_doc(data["name"], "write", lock=True)
         A.version(doc, data.get("modified"))
     else:
         A.require(TYPE, "create")
@@ -515,7 +538,7 @@ def relationships(name):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def preview_status(name):
-    doc = _doc(name, "write")
+    doc = _directory_doc(name, "write")
     if "status" not in A.fields(TYPE, ["status"], "write"):
         A.fail("缺少人员启停权限。", frappe.PermissionError)
     return A.no_store(dict(name=doc.name, status=doc.status, modified=str(doc.modified), counts=_relationships(doc)))
@@ -524,7 +547,7 @@ def preview_status(name):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def set_status(data):
     data = A.payload(data, {"name", "modified", "status", "confirmed"})
-    doc = _doc(data.get("name"), "write", lock=True)
+    doc = _directory_doc(data.get("name"), "write", lock=True)
     A.version(doc, data.get("modified"))
     if "status" not in A.fields(TYPE, ["status"], "write"):
         A.fail("缺少人员启停权限。", frappe.PermissionError)

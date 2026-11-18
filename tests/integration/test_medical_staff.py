@@ -182,34 +182,60 @@ class MedicalStaffTests(unittest.TestCase):
                    if not frappe.db.exists("Custom DocPerm", {"parent":dt, "role":self.admin_role})}
         if missing:
             B.seed_permissions({**baseline, "permissions":missing})
-        actor = self.user("scoped-admin", self.admin_role, "Rehab Physician")
+        actor = self.user("scoped-admin", self.admin_role)
         target = self.user("scoped-target", "Rehab Therapist")
         own = self.create(user_id=actor)["name"]
         self.assertTrue(frappe.db.exists("User Permission", {"user":actor, "allow":S.TYPE, "for_value":own}))
         frappe.clear_cache()
         return actor, target, own
 
-    def test_scoped_admin_can_register_other_staff_and_keeps_native_personal_scope(self):
+    def test_scoped_admin_can_manage_other_staff_and_keeps_native_personal_scope(self):
         actor, target, own = self.self_scoped_admin()
-        template = dict(first_name=self.code+" treatment", user_id=target, **{S.KIND:"Therapist"})
+        employee = self.employee(self.company)
+        template = dict(first_name=self.code+" treatment", user_id=target, employee=employee, **{S.KIND:"Therapist"})
         frappe.set_user(actor)
         doc = frappe.get_doc(dict(doctype=S.TYPE, department=self.dept, **template, **{S.COMPANY:self.company}))
         self.assertFalse(frappe.has_permission(S.TYPE, "create", doc=doc))
         created = self.create(**template)
         name = created["name"]
         self.assertEqual(frappe.db.get_value(S.TYPE, name, "user_id"), target)
+        self.assertEqual(frappe.db.get_value(S.TYPE, name, "employee"), employee)
         self.assertTrue(S.therapist_available(target, self.company))
         self.assertTrue(frappe.db.exists("User Permission", {"user":target, "allow":S.TYPE, "for_value":name}))
         self.assertTrue(frappe.db.exists("User Permission", {"user":actor, "allow":S.TYPE, "for_value":own}))
         self.assertFalse(frappe.has_permission(S.TYPE, "read", doc=name))
-        self.assertIn(name, {row.name for row in S.listing(keyword=self.code)["data"]})
+        listed = {row.name: row.can_edit for row in S.listing(keyword=self.code)["data"]}
+        self.assertTrue(listed[name])
         detail = S.detail(name)
         self.assertEqual(detail["doc"]["name"], name)
-        self.assertFalse(detail["can_edit"])
+        self.assertTrue(detail["can_edit"])
         self.assertIsInstance(S.relationships(name), dict)
         self.assertNotIn(name, frappe.get_list(S.TYPE, pluck="name"))
+        self.assertFalse(frappe.has_permission(S.TYPE, "write", doc=name))
+        self.assertFalse(frappe.has_permission(S.TYPE, "delete", doc=name))
+        with self.assertRaises(frappe.PermissionError):
+            S.save(dict(**created, values={"show_in_portal": 1}))
+        with self.assertRaises(frappe.ValidationError):
+            S.save(dict(**created, values={"user_id": ""}))
+        updated = S.save(dict(**created, values={S.POST: "治疗师"}))
+        self.assertEqual(frappe.db.get_value(S.TYPE, name, S.POST), "治疗师")
+        self.assertEqual(S.preview_status(name)["modified"], updated["modified"])
+        stopped = S.set_status(dict(**updated, status="Disabled", confirmed=True))
+        self.assertFalse(S.therapist_available(target, self.company))
+        S.set_status(dict(**stopped, status="Active", confirmed=True))
+        self.assertTrue(S.therapist_available(target, self.company))
+
+    def test_native_write_alone_does_not_bypass_personal_scope(self):
+        actor, _, _ = self.self_scoped_admin()
+        created = self.create()
+        frappe.db.set_value("Custom DocPerm", {"role": self.admin_role, "parent": S.REGISTRATION}, "write", 0)
+        frappe.clear_cache()
+        frappe.set_user(actor)
+        self.assertFalse(S.detail(created["name"])["can_edit"])
         with self.assertRaises(frappe.PermissionError):
             S.save(dict(**created, values={"first_name":"other"}))
+        with self.assertRaises(frappe.PermissionError):
+            S.set_status(dict(**created, status="Disabled", confirmed=True))
 
     def test_native_create_alone_does_not_bypass_personal_scope(self):
         actor, target, _ = self.self_scoped_admin()
@@ -265,6 +291,8 @@ class MedicalStaffTests(unittest.TestCase):
         for name in (denied_company, denied_department, legacy):
             with self.assertRaises(frappe.PermissionError):
                 S.detail(name)
+            with self.assertRaises(frappe.PermissionError):
+                S.preview_status(name)
 
     def test_delegated_directory_reads_legacy_record_without_company_scope(self):
         actor, _, own = self.self_scoped_admin()

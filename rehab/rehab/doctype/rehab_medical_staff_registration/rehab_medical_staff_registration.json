@@ -5,7 +5,7 @@
  "engine": "InnoDB",
  "field_order": ["usage"],
  "fields": [
-  {"fieldname": "usage", "fieldtype": "HTML", "label": "用途", "options": "按授权机构和科室查看医务人员资料，并办理新增。人员档案保存在原生 Healthcare Practitioner。"}
+  {"fieldname": "usage", "fieldtype": "HTML", "label": "用途", "options": "按授权机构和科室查看、新增、编辑及启停医务人员。人员档案保存在原生 Healthcare Practitioner。"}
  ],
  "permissions": [],
  "sort_field": "modified",
