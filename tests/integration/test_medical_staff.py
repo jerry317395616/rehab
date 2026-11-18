@@ -173,3 +173,68 @@ class MedicalStaffTests(unittest.TestCase):
         self.assertFalse(S.doctor_account(doctor, self.company))
         self.assertEqual(frappe.db.get_value(S.TYPE, person["name"], "employee"), employee["name"])
         self.assertTrue(frappe.db.get_value("User", doctor, "enabled"))
+
+    def self_scoped_admin(self):
+        if not frappe.db.exists("DocType", S.REGISTRATION):
+            self.skipTest("Scoped registration metadata is not installed")
+        baseline = B.baseline()
+        missing = {dt:baseline["permissions"][dt] for dt in ("Company", "Medical Department", "User")
+                   if not frappe.db.exists("Custom DocPerm", {"parent":dt, "role":self.admin_role})}
+        if missing:
+            B.seed_permissions({**baseline, "permissions":missing})
+        actor = self.user("scoped-admin", self.admin_role, "Rehab Physician")
+        target = self.user("scoped-target", "Rehab Therapist")
+        own = self.create(user_id=actor)["name"]
+        self.assertTrue(frappe.db.exists("User Permission", {"user":actor, "allow":S.TYPE, "for_value":own}))
+        frappe.clear_cache()
+        return actor, target, own
+
+    def test_scoped_admin_can_register_other_staff_and_keeps_native_personal_scope(self):
+        actor, target, own = self.self_scoped_admin()
+        template = dict(first_name=self.code+" treatment", user_id=target, **{S.KIND:"Therapist"})
+        frappe.set_user(actor)
+        doc = frappe.get_doc(dict(doctype=S.TYPE, department=self.dept, **template, **{S.COMPANY:self.company}))
+        self.assertFalse(frappe.has_permission(S.TYPE, "create", doc=doc))
+        created = self.create(**template)
+        name = created["name"]
+        self.assertEqual(frappe.db.get_value(S.TYPE, name, "user_id"), target)
+        self.assertTrue(S.therapist_available(target, self.company))
+        self.assertTrue(frappe.db.exists("User Permission", {"user":target, "allow":S.TYPE, "for_value":name}))
+        self.assertTrue(frappe.db.exists("User Permission", {"user":actor, "allow":S.TYPE, "for_value":own}))
+        self.assertFalse(frappe.has_permission(S.TYPE, "read", doc=name))
+        with self.assertRaises(frappe.PermissionError):
+            S.save(dict(**created, values={"first_name":"other"}))
+
+    def test_native_create_alone_does_not_bypass_personal_scope(self):
+        actor, target, _ = self.self_scoped_admin()
+        filters = {"role":self.admin_role, "parent":S.REGISTRATION, "permlevel":0}
+        frappe.db.set_value("Custom DocPerm", filters, "create", 0)
+        frappe.clear_cache()
+        frappe.set_user(actor)
+        with self.assertRaises(frappe.PermissionError):
+            self.create(user_id=target)
+
+    def test_scoped_registration_respects_company_and_medical_department_access(self):
+        actor, target, _ = self.self_scoped_admin()
+        other_dept = frappe.get_doc(
+            dict(doctype="Medical Department", department=self.code+" other")).insert().name
+        for dt, value in (("Company", self.company), ("Medical Department", self.dept)):
+            frappe.get_doc(dict(doctype="User Permission", user=actor, allow=dt, for_value=value,
+                                apply_to_all_doctypes=1)).insert()
+        frappe.clear_cache()
+        frappe.set_user(actor)
+        with self.assertRaises(frappe.PermissionError):
+            self.create(user_id=target, **{S.COMPANY:self.other})
+        with self.assertRaises(frappe.PermissionError):
+            self.create(user_id=target, department=other_dept)
+        self.assertTrue(self.create(user_id=target)["name"])
+
+    def test_unrelated_practitioner_user_permission_is_preserved(self):
+        actor, target, _ = self.self_scoped_admin()
+        other = self.create()["name"]
+        frappe.get_doc(dict(doctype="User Permission", user=actor, allow=S.TYPE, for_value=other,
+                            apply_to_all_doctypes=1)).insert()
+        frappe.clear_cache()
+        frappe.set_user(actor)
+        with self.assertRaises(frappe.PermissionError):
+            self.create(user_id=target)

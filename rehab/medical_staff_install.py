@@ -3,10 +3,11 @@
 import frappe
 
 from rehab import system_admin_bootstrap as B
-from rehab.medical_staff import COMPANY, KIND, KINDS, POST, TYPE
+from rehab.medical_staff import COMPANY, KIND, KINDS, POST, REGISTRATION, TYPE
 
 MARKER = "rehab.medical_staff.v1.permissions"
 MENU = "rehab.medical_staff.v1.menu"
+REGISTRATION_MARKER = "rehab.medical_staff.v1.scoped_registration"
 
 
 def install():
@@ -26,7 +27,24 @@ def install():
     if missing:
         create_custom_fields({TYPE: missing}, update=False)
     install_permissions()
+    install_registration_permission()
     install_menu()
+
+
+def install_registration_permission():
+    if B.done(REGISTRATION_MARKER) or not frappe.db.exists("DocType", REGISTRATION):
+        return
+    data = B.baseline()
+    role = data["role"]["role_name"]
+    if frappe.db.exists("Role", role) and not frappe.db.exists(
+        "Custom DocPerm", {"parent": REGISTRATION, "role": role}
+    ):
+        enabled = {"read", "create"}
+        rules = [{key: int(key in enabled) for key in B.RULE_FIELDS}]
+        subset = {**data, "permissions": {REGISTRATION: rules}}
+        B.validate_permissions(subset)
+        B.seed_permissions(subset)
+    B.mark(REGISTRATION_MARKER)
 
 
 def install_permissions():

@@ -1,0 +1,13 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Medical Staff Registration",
+ "module": "Rehab",
+ "engine": "InnoDB",
+ "field_order": ["usage"],
+ "fields": [
+  {"fieldname": "usage", "fieldtype": "HTML", "label": "用途", "options": "授权有本人档案限制的人员在新前端新增医务人员。人员档案仍保存在原生 Healthcare Practitioner。"}
+ ],
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

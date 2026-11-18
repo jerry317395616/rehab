@@ -8,6 +8,7 @@ from frappe.utils import now_datetime
 from rehab import charge_access as A
 
 TYPE = "Healthcare Practitioner"
+REGISTRATION = "Rehab Medical Staff Registration"
 COMPANY = "rehab_staff_company"
 KIND = "rehab_staff_kind"
 POST = "rehab_staff_post"
@@ -317,10 +318,36 @@ def options(field, keyword="", company=""):
                        if source != "Company" or not _scope(source) or r.name in _scope(source)])
 
 
+def _scoped_registration(doc):
+    """Allow an explicitly delegated insert when the actor has their own profile restriction."""
+    from frappe.core.doctype.user_permission.user_permission import get_user_permissions
+    from frappe.permissions import has_permission
+
+    user = frappe.session.user
+    rows = get_user_permissions(user).get(TYPE, [])
+    if len(rows) != 1 or rows[0].applicable_for or rows[0].is_default or rows[0].hide_descendants:
+        return False
+    if not frappe.db.exists("DocType", REGISTRATION) or not A.can(REGISTRATION, "create"):
+        return False
+    own_profile = rows[0].doc
+    if not frappe.db.exists(TYPE, {"name": own_profile, "user_id": user}):
+        return False
+    if not frappe.db.exists("User Permission", {
+        "user": user, "allow": TYPE, "for_value": own_profile, "apply_to_all_doctypes": 1,
+    }):
+        return False
+    # Evaluate the normal native create permission against the same proposed
+    # values. Only the identity used in the self-rule check is substituted.
+    # This object never reaches a save or changes the request's permission cache.
+    permission_view = frappe.get_doc({**doc.as_dict(), "name": own_profile, "owner": user})
+    return has_permission(TYPE, "create", doc=permission_view, ignore_share_permissions=True, print_logs=False)
+
+
 def _save(doc):
+    delegated = doc.is_new() and _scoped_registration(doc)
     token = WRITING.set(True)
     try:
-        doc.save()
+        doc.save(ignore_permissions=delegated)
     finally:
         WRITING.reset(token)
 
