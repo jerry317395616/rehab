@@ -149,6 +149,10 @@ def command(action,request,data):
         if prior.request_digest!=expected:frappe.throw('同一请求号不能提交不同内容。')
         return receipt_for(frappe.get_doc(S.OP,prior.name))
     result,refs,extra=module(ACTIONS[action]).command(action,data,request)
+    return record_receipt(action,request,expected,result,refs,extra)
+
+
+def record_receipt(action, request, expected, result, refs, extra):
     result=S.plain(result);refs=S.plain(refs);extra=S.plain(extra or {})
     if not refs:S.deny('本次办理缺少可复核业务关联。')
     with controlled():

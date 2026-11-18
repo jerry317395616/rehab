@@ -6,6 +6,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime, nowdate
 
 from rehab import assignment_api, charge_access as A, dispatch_console
+from rehab import booking_authorization as B
 from rehab import schedule_workbench_api as W, scheduling_api as S, therapy_scheduling
 from rehab.assignment_rules import selected
 from rehab.scheduling_writes import controlled_write
@@ -139,8 +140,7 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
         rule = next((r for r in applicable if not therapist or r.assigned_to == therapist), None)
         if therapist and not rule:
             continue
-        reason = ("医嘱尚未完成授权。" if row.status != "Authorized" else
-                  dispatch_console.source_error(order))
+        reason = B.error(order) or dispatch_console.source_error(order)
         if not reason and (not rule or row.name in pending):
             reason = "医嘱尚无生效的责任分派或仍在待分派队列中。"
         if reason and not frappe.utils.cint(include_blocked):
@@ -152,6 +152,7 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
             name=row.name, patient_name=row.patient_name, therapy_type=row.therapy_type,
             assigned_to=rule.assigned_to if rule else None,
             counts=counts, reason=reason, status=row.status,
+            booking_confirmed=bool(B.confirmation(order)),
         ))
     names = labels([row["assigned_to"] for row in result if row["assigned_to"]])
     for row in result:
@@ -171,20 +172,20 @@ def planning(name):
         value["order"].pop("clinical_notes", None)
     if W.allowed("Therapy Type", {"default_duration"}):
         value["duration"] = frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
-    value.update(counts=dispatch_console.counts(order), date=nowdate())
+    value.update(counts=dispatch_console.counts(order), date=nowdate(),
+                 booking_confirmed=bool(B.confirmation(order)), booking_error=B.error(order))
     return A.no_store(value)
 
 
 @frappe.whitelist(methods=["POST"])
 def slots(data):
-    from rehab.eligibility import assert_authorized_order
     from rehab.therapy_resource_rules import identifiers
     from rehab.therapy_resources import uses_staff
 
     planner()
     value = A.payload(data, ("name", "date", "room", "equipment", "collaborators", "at", "therapist", "task"))
     order = checked_order(value.get("name"))
-    assert_authorized_order(order.name)
+    B.require(order)
     task = S._read(value["task"]) if value.get("task") else None
     if task and (task.rehab_order != order.name or task.status not in S.ACTIVE):
         S._deny()

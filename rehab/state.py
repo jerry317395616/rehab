@@ -53,7 +53,7 @@ def content_digest(order):
     ).hexdigest()
 
 
-def authorization_error(order):
+def content_error(order):
     schema = order.get("content_schema") or LEGACY_CONTENT_SCHEMA
     if schema not in CONTENT_SCHEMAS:
         return "医嘱签署内容版本无效，不能执行治疗或计费。"
@@ -75,6 +75,13 @@ def authorization_error(order):
             error=safety_error(value)
             if error:return error
         except ValueError as error:return str(error)
+    return None
+
+
+def authorization_error(order):
+    error = content_error(order)
+    if error:
+        return error
     if order.get("status") != "Authorized":
         return "康复医嘱尚未完成临床确认及有效签章，不能执行治疗或计费。"
     if not order.get("reviewed_by") or order.get("reviewed_by") != order.get("clinical_reviewer"):

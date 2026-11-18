@@ -375,10 +375,11 @@ def get_task(name):
     linked = bool(doc.get('native_appointment'))
     own = doc.assigned_to == frappe.session.user and "Rehab Therapist" in frappe.get_roles()
     active = doc.status in ACTIVE
-    return {"task": _public(doc), "events": frappe.get_list(EVENT, filters={"treatment_task": doc.name},
+    pending_signature = frappe.db.get_value("Rehab Order", doc.rehab_order, "status") == "Awaiting Signature"
+    return {"task": _public(doc), "pending_signature": pending_signature, "events": frappe.get_list(EVENT, filters={"treatment_task": doc.name},
         fields=["action", "actor", "event_time", "from_status", "to_status", "reason", "before_snapshot", "after_snapshot"],
         order_by="creation asc, name asc", limit_page_length=100), "capabilities": {
-        "can_accept": own and doc.status == "Scheduled", "can_complete": own and doc.status == "Accepted",
+        "can_accept": own and doc.status == "Scheduled" and not pending_signature, "can_complete": own and doc.status == "Accepted",
         "can_not_complete": own and active, "can_reschedule": active and not linked and not doc.get('rehab_group_session') and _planner(),
         "can_cancel": active and _planner(), "can_transfer": active and not linked and (own or _planner())}}
 
@@ -457,10 +458,11 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
             frappe.throw("请求编号已用于不同内容，请重新打开排程窗口。")
         return {"task": _public(_read(existing.name)), "reused": True}
     if require_assignment:
+        from rehab.booking_authorization import require
         from rehab.booking_console import assignment
         from rehab.dispatch_console import counts
 
-        assert_authorized_order(order.name, lock=True)
+        require(order, lock=True)
         assignment(order, payload["starts_at"], assigned_to, therapy_team, lock=True)
         if not counts(order, lock=True)["remaining"]:
             frappe.throw("医嘱没有剩余可预约次数。")
