@@ -231,6 +231,16 @@ export default function BookingDrawer({
           ) : planning.booking_confirmed ? (
             <Alert showIcon type="info" title="CA 待签章 · 已确认可预约" />
           ) : null}
+          {!planning.resources.some(
+            (resource) => resource.resource_type === 'Room',
+          ) && (
+            <Alert
+              type="warning"
+              showIcon
+              title="当前机构和科室没有可选治疗场地"
+              description="请在「基础数据 → 治疗资源档案」核对该科室的场地是否已启用。"
+            />
+          )}
           <ProDescriptions
             size="small"
             column={2}

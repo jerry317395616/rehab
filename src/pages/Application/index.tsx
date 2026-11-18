@@ -41,6 +41,7 @@ import TherapyCatalog from './TherapyCatalog';
 import TherapyTeams from './TherapyTeams';
 import TreatmentBooking from './TreatmentBooking';
 import TreatmentDispatch from './TreatmentDispatch';
+import TreatmentResources from './TreatmentResources';
 import UserList from './UserList';
 
 function Application({ appName, user }: { appName: string; user: RehabUser }) {
@@ -289,6 +290,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                 new URLSearchParams(location.search).get('order') || undefined
               }
             />
+          ) : appName === 'rehab' &&
+            selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'Rehab Resource' ? (
+            <TreatmentResources key={`${appName}:${selectedItem.id}`} />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Rehab Staff Roster Slot' ? (
             <RosterSlots key={`${appName}:${selectedItem.id}`} />
