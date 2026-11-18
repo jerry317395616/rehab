@@ -23,6 +23,7 @@ import SchemeList from './ChargeCatalog/SchemeList';
 import CompanyList from './CompanyList';
 import DepartmentList from './DepartmentList';
 import DoctorWorkstation from './DoctorWorkstation';
+import EmployeeList from './EmployeeList';
 import EquipmentCatalog from './EquipmentCatalog';
 import InspectionPlans from './EquipmentCatalog/InspectionPlans';
 import InspectionRecords from './EquipmentCatalog/InspectionRecords';
@@ -99,6 +100,16 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const selectedNavigation = selectedEntry(selected, itemId, nodeKey);
   const deniedModule = Boolean(moduleName && data && !selected);
   const deniedItem = Boolean(itemId && selected && !selectedItem);
+  const routeFor = (target: string): string | undefined => {
+    for (const module of data?.modules || []) {
+      const item = module.items.find(
+        (entry) =>
+          entry.target?.type === 'DocType' && entry.target.name === target,
+      );
+      if (item) return menuItemRoute(appName, module.name, item.id);
+    }
+    return undefined;
+  };
   const pageTitle =
     selectedItem?.title || selected?.title || data?.app.title || '应用';
   const back = (
@@ -295,6 +306,13 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Company' ? (
             <CompanyList key={`${appName}:${selectedItem.id}`} />
+          ) : selectedItem?.target?.type === 'DocType' &&
+            selectedItem.target.name === 'I-ONE Employee Directory' ? (
+            <EmployeeList
+              key={`${appName}:${selectedItem.id}`}
+              userRoute={routeFor('User')}
+              practitionerRoute={routeFor('Healthcare Practitioner')}
+            />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Healthcare Practitioner' ? (
             <MedicalStaff
