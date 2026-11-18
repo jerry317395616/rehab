@@ -202,6 +202,12 @@ class MedicalStaffTests(unittest.TestCase):
         self.assertTrue(frappe.db.exists("User Permission", {"user":target, "allow":S.TYPE, "for_value":name}))
         self.assertTrue(frappe.db.exists("User Permission", {"user":actor, "allow":S.TYPE, "for_value":own}))
         self.assertFalse(frappe.has_permission(S.TYPE, "read", doc=name))
+        self.assertIn(name, {row.name for row in S.listing(keyword=self.code)["data"]})
+        detail = S.detail(name)
+        self.assertEqual(detail["doc"]["name"], name)
+        self.assertFalse(detail["can_edit"])
+        self.assertIsInstance(S.relationships(name), dict)
+        self.assertNotIn(name, frappe.get_list(S.TYPE, pluck="name"))
         with self.assertRaises(frappe.PermissionError):
             S.save(dict(**created, values={"first_name":"other"}))
 
@@ -238,3 +244,33 @@ class MedicalStaffTests(unittest.TestCase):
         frappe.set_user(actor)
         with self.assertRaises(frappe.PermissionError):
             self.create(user_id=target)
+
+    def test_delegated_directory_keeps_company_and_department_limits(self):
+        actor, _, own = self.self_scoped_admin()
+        dept_b = frappe.get_doc(dict(doctype="Medical Department", department=self.code+" scope B")).insert().name
+        allowed = self.create(first_name=self.code+" allowed")["name"]
+        denied_company = self.create(first_name=self.code+" company B", **{S.COMPANY:self.other})["name"]
+        denied_department = self.create(first_name=self.code+" department B", department=dept_b)["name"]
+        for dt, value in (("Company", self.company), ("Medical Department", self.dept)):
+            frappe.get_doc(dict(doctype="User Permission", user=actor, allow=dt, for_value=value,
+                                apply_to_all_doctypes=1)).insert()
+        frappe.clear_cache()
+        frappe.set_user(actor)
+        listing = S.listing(keyword=self.code, page_size=1)
+        self.assertEqual(listing["total"], 2)
+        self.assertEqual(len(listing["data"]), 1)
+        first, second = (S.listing(keyword=self.code, page_size=1, current=i)["data"][0].name for i in (1, 2))
+        self.assertEqual({first, second}, {own, allowed})
+        for name in (denied_company, denied_department):
+            with self.assertRaises(frappe.PermissionError):
+                S.detail(name)
+
+    def test_directory_expansion_respects_read_grant_revocation(self):
+        actor, _, own = self.self_scoped_admin()
+        other = self.create(first_name=self.code+" other")["name"]
+        frappe.db.set_value("Custom DocPerm", {"role":self.admin_role, "parent":S.REGISTRATION}, "read", 0)
+        frappe.clear_cache()
+        frappe.set_user(actor)
+        self.assertEqual({row.name for row in S.listing(keyword=self.code)["data"]}, {own})
+        with self.assertRaises(frappe.PermissionError):
+            S.detail(other)

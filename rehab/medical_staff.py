@@ -180,6 +180,61 @@ def _doc(name, right="read", lock=False):
     return doc
 
 
+class DirectoryReadQuery(A.ReadQuery):
+    def get_doctype_link_fields(self, doctype=None):
+        fields = super().get_doctype_link_fields(doctype)
+        if (doctype or self.permission_doctype) == TYPE:
+            # Drop only the synthetic link to the record's own identity. All
+            # actual links, owner checks and permission query hooks still apply.
+            return [field for field in fields if field.get("fieldname") != "name"]
+        return fields
+
+
+def _directory_profile():
+    if not frappe.db.exists("DocType", REGISTRATION) or not A.can(REGISTRATION, "read"):
+        return None
+    if not A.can("Company", "read") or not A.can("Medical Department", "read"):
+        return None
+    return _own_scope_profile()
+
+
+def _directory_query(profile, *, filters, **kwargs):
+    if not profile:
+        return A.query(TYPE, filters=filters, **kwargs)
+    person = frappe.qb.DocType(TYPE)
+    employee = frappe.qb.DocType("Employee")
+    companies = A.ReadQuery().get_query(table="Company", fields=["name"], ignore_permissions=False, db_query_compat=True)
+    departments = A.ReadQuery().get_query(table="Medical Department", fields=["name"], ignore_permissions=False, db_query_compat=True)
+    hr = frappe.qb.from_(employee).select(employee.name).where(employee.company.isin(companies))
+    company_scope = person.employee.isin(hr) | (
+        (person.employee.isnull() | (person.employee == "")) & person[COMPANY].isin(companies)
+    )
+    filters &= ((company_scope & person.department.isin(departments)) | (person.name == profile))
+    return DirectoryReadQuery().get_query(table=TYPE, filters=filters, ignore_permissions=False,
+                                          db_query_compat=True, **kwargs).run(as_dict=True)
+
+
+def _directory_doc(name):
+    A.require(TYPE, "read")
+    profile = _directory_profile()
+    if not profile:
+        return _doc(name)
+    name = A.text(name)
+    person = frappe.qb.DocType(TYPE)
+    if not _directory_query(profile, filters=person.name == name, fields=["name"], limit=1):
+        A.fail("当前账号无权访问此医务人员档案。", frappe.PermissionError)
+    doc = frappe.get_doc(TYPE, name)
+    _in_scope(doc)
+    if not A.can(TYPE, "read", doc):
+        from frappe.permissions import has_controller_permissions, has_user_permission
+
+        user = frappe.session.user
+        if (not has_controller_permissions(doc, "read", user=user)
+                or not has_user_permission(_permission_view(doc, profile), user, ptype="read")):
+            A.fail("当前账号无权访问此医务人员档案。", frappe.PermissionError)
+    return doc
+
+
 def _employee(name, company):
     if not (A.can("Employee", "read") or A.can("Employee", "select")):
         A.fail("缺少人事档案选择权限。", frappe.PermissionError)
@@ -264,19 +319,20 @@ def listing(current=1, page_size=20, keyword="", employee_number="", company="",
             db_query_compat=True, filters={"employee_number": ["like", A.like(employee_number)]})
         filters &= people.employee.isin(visible)
     size = A.integer(page_size)
-    rows = A.query(TYPE, fields=["name", "modified", *readable], filters=filters, order_by="modified desc,name",
-                   limit=size, offset=(A.integer(current, 1, 1000000) - 1) * size)
+    profile = _directory_profile()
+    rows = _directory_query(profile, fields=["name", "modified", *readable], filters=filters,
+                            order_by="modified desc,name", limit=size, offset=(A.integer(current, 1, 1000000) - 1) * size)
     for row in rows:
         row.update(_hr_projection(row))
         row["can_edit"] = A.can(TYPE, "write", frappe.get_lazy_doc(TYPE, row.name))
-    total = A.query(TYPE, fields=[{"COUNT": "name", "as": "total"}], filters=filters, order_by=None, limit=1)
+    total = _directory_query(profile, fields=[{"COUNT": "name", "as": "total"}], filters=filters, order_by=None, limit=1)
     return A.no_store(dict(data=rows, total=total[0].total if total else 0, success=True, **_rights(),
                            can_search_code=can_search_code))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def detail(name):
-    doc = _doc(name)
+    doc = _directory_doc(name)
     rights = _rights(doc)
     value = {key: doc.get(key) for key in ("name", "modified", *rights["read_fields"])}
     value.update(_hr_projection(frappe._dict(value)))
@@ -318,28 +374,39 @@ def options(field, keyword="", company=""):
                        if source != "Company" or not _scope(source) or r.name in _scope(source)])
 
 
-def _scoped_registration(doc):
-    """Allow an explicitly delegated insert when the actor has their own profile restriction."""
+def _own_scope_profile():
     from frappe.core.doctype.user_permission.user_permission import get_user_permissions
-    from frappe.permissions import has_permission
 
     user = frappe.session.user
     rows = get_user_permissions(user).get(TYPE, [])
     if len(rows) != 1 or rows[0].applicable_for or rows[0].is_default or rows[0].hide_descendants:
-        return False
-    if not frappe.db.exists("DocType", REGISTRATION) or not A.can(REGISTRATION, "create"):
-        return False
+        return None
     own_profile = rows[0].doc
     if not frappe.db.exists(TYPE, {"name": own_profile, "user_id": user}):
-        return False
+        return None
     if not frappe.db.exists("User Permission", {
         "user": user, "allow": TYPE, "for_value": own_profile, "apply_to_all_doctypes": 1,
     }):
+        return None
+    return own_profile
+
+
+def _permission_view(doc, profile, owner=None):
+    # This document is used for a native User Permission check only.
+    return frappe.get_doc({**doc.as_dict(), "name": profile, "owner": owner or doc.owner})
+
+
+def _scoped_registration(doc):
+    """Allow an explicitly delegated insert when the actor has their own profile restriction."""
+    from frappe.permissions import has_permission
+
+    own_profile = _own_scope_profile()
+    if not own_profile or not frappe.db.exists("DocType", REGISTRATION) or not A.can(REGISTRATION, "create"):
         return False
     # Evaluate the normal native create permission against the same proposed
     # values. Only the identity used in the self-rule check is substituted.
     # This object never reaches a save or changes the request's permission cache.
-    permission_view = frappe.get_doc({**doc.as_dict(), "name": own_profile, "owner": user})
+    permission_view = _permission_view(doc, own_profile, owner=frappe.session.user)
     return has_permission(TYPE, "create", doc=permission_view, ignore_share_permissions=True, print_logs=False)
 
 
@@ -439,7 +506,7 @@ def _relationships(doc):
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def relationships(name):
-    return A.no_store(_relationships(_doc(name)))
+    return A.no_store(_relationships(_directory_doc(name)))
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
