@@ -36,6 +36,7 @@ import PatientVisits from './PatientVisits';
 import RoleList from './RoleList';
 import RosterPlans from './RosterPlans';
 import RosterSlots from './RosterSlots';
+import ScaleBank from './ScaleBank';
 import StaffProjects from './StaffProjects';
 import TherapyCatalog from './TherapyCatalog';
 import TherapyTeams from './TherapyTeams';
@@ -239,6 +240,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'Report' &&
             selectedItem.target.name === 'Rehab Doctor Workstation' ? (
             <DoctorWorkstation key={`${appName}:${selectedItem.id}`} />
+          ) : appName === 'rehab' &&
+            selectedItem?.target?.type === 'Page' &&
+            selectedItem.target.name === 'rehab-assessment-library' ? (
+            <ScaleBank key={`${appName}:${selectedItem.id}`} />
           ) : (selectedItem?.target?.type === 'Report' &&
               selectedItem.target.name === 'Rehab Equipment Catalog') ||
             (selectedItem?.target?.type === 'Page' &&
