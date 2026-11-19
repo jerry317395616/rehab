@@ -79,7 +79,7 @@ export default function WriterEditor({
     <Drawer
       open
       title="Writer 模板正文"
-      width="min(100vw, 1320px)"
+      size="min(100vw, 1320px)"
       onClose={onClose}
       closable={!busy}
       mask={{ closable: false }}

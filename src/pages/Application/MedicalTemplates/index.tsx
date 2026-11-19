@@ -578,7 +578,7 @@ export default function MedicalTemplates() {
           title={`示例预览 V${sample.revision}`}
           open
           onClose={() => setSample(undefined)}
-          width={740}
+          size={740}
         >
           {sample.html ? (
             <iframe
