@@ -2,13 +2,13 @@ import frappe
 from frappe.model.document import Document
 
 from rehab.assessment_rules import (ACTIVE_STATES, ALGORITHM, current_operation,
-    digest, score_responses, snapshot_from_task)
+    digest, snapshot_from_task)
 
 IMMUTABLE_FIELDS = ("patient", "patient_name", "company", "department", "care_setting",
     "assessment_template", "stage", "due_date", "assigned_to", "assigned_role", "assigned_by",
     "remarks", "template_name_snapshot", "template_description", "template_digest", "score_algorithm", "scale_min", "scale_max",
     "request_key", "request_payload_digest", "assignment_index", "assignment_key",
-    "inpatient_record", "patient_encounter", "context_schema", "scoring_profile_json")
+    "inpatient_record", "patient_encounter", "context_schema", "scoring_profile_json", "rule_context_json")
 
 
 class RehabAssessmentTask(Document):
@@ -48,7 +48,7 @@ class RehabAssessmentTask(Document):
                 if self.assigned_to != frappe.session.user or old.assigned_to == self.assigned_to:
                     frappe.throw("只能由指定接收人确认评估交接。", frappe.PermissionError)
                 for field in ("status", "docstatus", "conclusion", "recommendations", "total_score",
-                              "submitted_by", "submitted_at", "assessed_at", "signature_status"):
+                              "submitted_by", "submitted_at", "assessed_at", "signature_status", "rule_result_json"):
                     if old.get(field) != self.get(field):
                         frappe.throw("交接不能改写评估结果。", frappe.PermissionError)
                 if [r.as_dict(no_nulls=True) for r in old.responses] != [r.as_dict(no_nulls=True) for r in self.responses]:
@@ -62,7 +62,7 @@ class RehabAssessmentTask(Document):
             elif operation == "cancel":
                 if self.status != "Cancelled" or self.docstatus != 0 or not self.cancel_reason:
                     frappe.throw("取消任务必须填写原因。")
-                for field in ("conclusion", "recommendations", "total_score", "submitted_by", "submitted_at", "assessed_at"):
+                for field in ("conclusion", "recommendations", "total_score", "submitted_by", "submitted_at", "assessed_at", "rule_result_json"):
                     if str(self.get(field) or "") != str(old.get(field) or ""):
                         frappe.throw("取消任务不能改写评估内容。")
                 before = [(r.idx, r.answered, r.score) for r in old.responses]
@@ -85,7 +85,8 @@ class RehabAssessmentTask(Document):
         responses = [{"idx": row.idx, "answered": row.answered,
                       "score": row.score if row.answered else None} for row in self.responses]
         try:
-            _, total = score_responses(snapshot, responses, complete=operation == "submit")
+            from rehab.assessment_runtime import checked_result
+            _, total, _ = checked_result(self, responses, complete=operation == "submit", snapshot=snapshot)
         except ValueError as error:
             frappe.throw(str(error))
         if total != self.total_score:

@@ -592,7 +592,14 @@ def assignment_plan(patient, encounter, assignments, stage, due_date):
             task=A._read_task(rows[0].name)
             if task.template_digest!=template_digest:frappe.throw('既有待评估任务使用不同量表版本，须先核对，不能覆盖。')
             existing.append(task_summary(A._public_task(task)));versions.append([task.name,str(task.modified)])
-        else:missing.append(item)
+        else:
+            from rehab.assessment_runtime import assignment_context
+            context=A._rule(assignment_context,snapshot,patient,setting,stage)
+            if context:
+                if not A._rule_fields_allowed() or not A._rule_fields_allowed(item['assignee']):
+                    A._deny('派工人及执行人须有权读取量表规则结果。')
+                versions.append([template.name,digest(context)])
+            missing.append(item)
         versions.append([template.name,template_digest])
     existing=serial(existing)
     return dict(patient=patient,encounter=encounter,company=native.company,department=native.medical_department,

@@ -2,7 +2,7 @@
 import frappe
 from frappe.utils import now_datetime,get_system_timezone
 from rehab import assessment_api as A
-from rehab.assessment_history_rules import record,episode_filters,chronological
+from rehab.assessment_history_rules import record,episode_filters,chronological,approved_comparisons
 from rehab.protocol_permissions import fields_allowed
 from rehab.protocol_api import checked
 from rehab.patient_portal_rules import canonical
@@ -50,13 +50,14 @@ def history(name,scope='episode',detail='full',version='all'):
     if version=='current':filters['template_digest']=source.template_digest
     rows=frappe.get_list(A.TASK,filters=filters,fields=['name'],order_by='submitted_at asc,name asc',limit_page_length=501)
     if len(rows)>500:frappe.throw('历史记录超过500份，请缩小期间或就诊范围后查看。')
-    groups={};budget=0
+    groups={};definitions={};budget=0
     for candidate in rows:
         # A document-level permission can be narrower than the list predicate.
         doc,value,snapshot,_=read(candidate.name,clock=clock)
         key=value['template_digest']
         if key not in groups:
             groups[key]=dict(template_digest=key,current=key==source.template_digest,company=source.company,records=[],parameters=[{k:p[k] for k in ('idx','parameter','description','minimum_score','maximum_score')} for p in snapshot['parameters']]);budget+=len(canonical(groups[key]).encode('utf-8'))
+            definitions[key]=snapshot
         group=groups[key]
         if detail=='summary':value={k:v for k,v in value.items() if k not in ('responses','conclusion','recommendations')}
         else:value.update(inpatient_record=doc.get('inpatient_record'),patient_encounter=doc.get('patient_encounter'))
@@ -65,4 +66,5 @@ def history(name,scope='episode',detail='full',version='all'):
         group['records'].append(value)
     for group in groups.values():group['records']=chronological(group['records'])
     known=anchor['episode']['kind']!='Unlinked'
-    return dict(groups=list(groups.values()),scope=scope,version=version,timezone=get_system_timezone(),scope_label='本次明确关联就诊' if known and scope=='episode' else '未关联就诊，仅本条评估' if scope=='episode' else '该患者在本机构全部已授权就诊及未关联记录',notice='按实际评估时间排列，未登记时间单列；仅同一明确就诊、同一量表版本及不同实际时间计算分差，分差不自动表示疗效。')
+    converted=approved_comparisons([row for group in groups.values() for row in group["records"]], definitions)
+    return dict(groups=list(groups.values()),approved_differences=converted,scope=scope,version=version,timezone=get_system_timezone(),scope_label='本次明确关联就诊' if known and scope=='episode' else '未关联就诊，仅本条评估' if scope=='episode' else '该患者在本机构全部已授权就诊及未关联记录',notice='按实际评估时间排列。普通分差来自同次就诊的同版记录；已审核的跨版总分换算单独标示。')

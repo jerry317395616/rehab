@@ -2,8 +2,9 @@
 from datetime import datetime
 from collections import Counter
 import re
-from rehab.assessment_rules import digest,integer,score_responses,snapshot_from_task,STAGES
+from rehab.assessment_rules import advanced_rules,digest,integer,snapshot_from_task,STAGES
 from rehab.assessment_profile_rules import frozen_snapshot
+from rehab.assessment_runtime import checked_result
 from rehab.patient_portal_rules import assessment_episode
 
 def stamp(value,label,blank=False):
@@ -44,21 +45,28 @@ def record(task,native,now,complete=True):
     episode=context(task,native);actual=actual_time(task,native,now)
     snapshot=frozen_snapshot(snapshot_from_task(task))
     answers=[dict(idx=r.get('idx'),answered=r.get('answered'),score=r.get('score') if r.get('answered') else None) for r in task.get('responses') or []]
-    ordered,total=score_responses(snapshot,answers,complete=complete)
-    if digest(snapshot)!=task.get('template_digest') or total!=integer(task.get('total_score'),'归档总分'):
+    ordered,total,details=checked_result(task,answers,complete=task.get('docstatus')==1 if advanced_rules(snapshot) is not None else complete,snapshot=snapshot)
+    stored=task.get('total_score')
+    if digest(snapshot)!=task.get('template_digest') or (total!=stored if details else total!=integer(stored,'归档总分')):
         raise ValueError('评估量表版本、项目评分或总分与归档摘要不一致。')
     selected=[]
-    for item,answer in zip(snapshot['parameters'],ordered):
+    for index,(item,answer) in enumerate(zip(snapshot['parameters'],ordered)):
         row=dict(idx=item['idx'],parameter=item['parameter'],description=item['description'],minimum_score=item['minimum_score'],maximum_score=item['maximum_score'],score=answer['score'],answered=answer['answered'])
         row['score_kind']='Choices' if item.get('allowed_scores') else 'Range'
         if item.get('allowed_scores'):row['allowed_values']=[o['score'] for o in item['allowed_scores']]
         if answer['answered'] and item.get('allowed_scores'):row['selected_label']=next(o['label'] for o in item['allowed_scores'] if o['score']==answer['score'])
+        if details:
+            trace=details['trace'][index]
+            row.update(answer_state=trace['state'], transformed_score=trace['transformed'], weighted_score=trace['weighted'])
         selected.append(row)
     value=dict(name=task.get('name'),company=task.get('company'),template=task.get('template_name_snapshot') or task.get('assessment_template'),template_digest=task.get('template_digest'),stage=task.get('stage'),assessed_at=actual,submitted_at=str(task.get('submitted_at') or ''),submitted_by=task.get('submitted_by'),total_score=total,episode=episode,scores=[r['score'] for r in ordered],responses=selected,conclusion=task.get('conclusion') or '',recommendations=task.get('recommendations') or '')
     # Record digest is independent of names, live episode dates and output clocks.
     value['record_digest']=digest(dict(snapshot=snapshot,answers=ordered,stage=value['stage'],episode=episode,assessed_at=actual,submitted_at=value['submitted_at'],submitted_by=value['submitted_by'],conclusion=value['conclusion'],recommendations=value['recommendations']))
     if snapshot.get('scoring_profile'):
         scoring=snapshot['scoring_profile'];value['scoring_rule']=dict(name=scoring['definition'],version=scoring['version'],title=scoring['content']['title'])
+    if details:
+        value['rule_result']={key: val for key,val in details.items() if key!='trace'}
+        value['record_digest']=digest([value['record_digest'],task.get('rule_context_json'),details])
     return value,snapshot
 
 def chronological(records):
@@ -82,8 +90,45 @@ def previous(records,metric=0):
         if prior and row['assessed_at']>prior['assessed_at']:
             a=row['total_score'] if metric==0 else row['scores'][metric-1]
             b=prior['total_score'] if metric==0 else prior['scores'][metric-1]
-            result[row['name']]=dict(name=prior['name'],difference=a-b)
+            if a is not None and b is not None:
+                result[row['name']]=dict(name=prior['name'],difference=a-b)
         by_episode[key]=row
+    return result
+
+
+def approved_comparisons(records, definitions):
+    """Convert only an explicit earlier version, in the same known episode."""
+    from decimal import Decimal
+    from rehab.assessment_advanced import rounding, serial
+
+    result = {}
+    last = {}
+    episode = lambda row, key: (row['company'], *key[2:])
+    counts = Counter((episode(row, comparison_key(row)), row['assessed_at']) for row in records if comparison_key(row))
+    for row in chronological(records):
+        key = comparison_key(row)
+        if not key:
+            continue
+        identifier = episode(row, key)
+        if counts[identifier, row['assessed_at']] > 1:
+            last.pop(identifier, None)
+            continue
+        prior = last.get(identifier)
+        last[identifier] = row
+        if not prior or prior['template_digest'] == row['template_digest']:
+            continue
+        rules = advanced_rules(definitions[row['template_digest']])
+        version = (prior.get('scoring_rule') or {}).get('version')
+        if not rules or not version:
+            continue
+        conversion = next((entry for entry in rules['comparisons'] if entry['version']==version), None)
+        if conversion:
+            exact = Decimal(prior['total_score'])*Decimal(conversion['factor'])+Decimal(conversion['offset'])
+            aligned = int(rounding(exact, 0, rules['rounding']))
+            result[row['name']] = dict(name=prior['name'], from_version=version,
+                                       to_version=row['scoring_rule']['version'], mapped_prior=aligned,
+                                       mapped_exact=serial(exact), difference=row['total_score']-aligned,
+                                       reference=conversion['reference'])
     return result
 
 def episode_filters(source,scope):

@@ -47,7 +47,9 @@
   "request_payload_digest",
   "assignment_index",
   "assignment_key",
-  "scoring_profile_json"
+  "scoring_profile_json",
+  "rule_context_json",
+  "rule_result_json"
  ],
  "fields": [
   {
@@ -337,6 +339,24 @@
    "fieldtype": "Data",
    "read_only": 1,
    "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rule_context_json",
+   "label": "冻结规则上下文",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "rule_result_json",
+   "label": "冻结量表计算结果",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "hidden": 1,
+   "read_only": 1,
    "no_copy": 1
   },
   {

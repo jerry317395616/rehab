@@ -9,9 +9,9 @@
     const prior=new Map(),differences={},segments=[];
     for(const r of chronological(rows)){
       const k=key(r);if(!k)continue;if(counts.get(k+'\0'+r.assessed_at)>1){prior.delete(k);continue;}
-      const p=prior.get(k);if(p&&r.assessed_at>p.assessed_at){differences[r.name]={name:p.name,difference:value(r,metric)-value(p,metric)};segments.push([p,r]);}prior.set(k,r);
+      const p=prior.get(k);if(p&&r.assessed_at>p.assessed_at&&value(r,metric)!=null&&value(p,metric)!=null){differences[r.name]={name:p.name,difference:value(r,metric)-value(p,metric)};segments.push([p,r]);}prior.set(k,r);
     }
-    return {differences,segments,dated:chronological(rows).filter(r=>r.assessed_at),undated:rows.filter(r=>!r.assessed_at)};
+    return {differences,segments,dated:chronological(rows).filter(r=>r.assessed_at&&value(r,metric)!=null),undated:rows.filter(r=>!r.assessed_at)};
   }
   function coordinate(text){const m=String(text).match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?$/);if(!m)throw Error('实际评估时间格式异常。');return Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6])+Number('0.'+(m[7]||'0'))*1000;}
   function plot(host,rows,metric=0,label='总分'){

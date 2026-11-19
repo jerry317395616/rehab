@@ -84,10 +84,15 @@ def snapshot_from_task(task):
     return result
 
 
-def score_responses(snapshot, responses, complete=False):
+def advanced_rules(snapshot):
+    return snapshot.get("scoring_profile", {}).get("content", {}).get("rules")
+
+
+def score_evaluation(snapshot, responses, complete=False, context=None, discard_hidden=False):
     from rehab.assessment_profile_rules import ALGORITHM as OPTIONS,frozen_snapshot
     if snapshot.get('algorithm')==OPTIONS:frozen_snapshot(snapshot)
     parameters = snapshot["parameters"]
+    rules = advanced_rules(snapshot)
     if not isinstance(responses, list) or len(responses) != len(parameters):
         raise ValueError("必须提供量表的全部评分项目，未填写项请标记为未答。")
     values = {}
@@ -112,7 +117,7 @@ def score_responses(snapshot, responses, complete=False):
     total, ordered = 0, []
     for parameter in parameters:
         response = values[parameter["idx"]]
-        if complete and not response["answered"]:
+        if complete and rules is None and not response["answered"]:
             raise ValueError("请完成全部项目后提交评估。")
         if response["answered"]:
             if not parameter["minimum_score"] <= response["score"] <= parameter["maximum_score"]:
@@ -121,7 +126,49 @@ def score_responses(snapshot, responses, complete=False):
                 raise ValueError(f"第 {parameter['idx']} 项必须选择审核版本规定的有效分值。")
             total += response["score"]
         ordered.append(response)
+    if rules is not None:
+        from rehab.assessment_advanced import evaluate
+        result = evaluate(rules, parameters, ordered, complete=complete, context=context, discard_hidden=discard_hidden)
+        return ordered, result["total"], result
+    return ordered, total, None
+
+
+def score_responses(snapshot, responses, complete=False):
+    ordered, total, _ = score_evaluation(snapshot, responses, complete=complete)
     return ordered, total
+
+
+def total_bounds(snapshot):
+    rules = advanced_rules(snapshot)
+    parameters = snapshot["parameters"]
+    if rules is not None:
+        from rehab.assessment_advanced import bounds
+        return tuple(map(int, bounds(rules, parameters)["total"]))
+    return tuple(sum(row[field] for row in parameters) for field in ("minimum_score", "maximum_score"))
+
+
+def named_answers(snapshot, values):
+    return [dict(idx=row["idx"], answered=values.get(row["parameter"]) is not None, score=values.get(row["parameter"]))
+            for row in snapshot["parameters"]]
+
+
+def run_rule_cases(snapshot):
+    from rehab.assessment_advanced import normalize_context
+
+    result = []
+    for case in (advanced_rules(snapshot) or {}).get("cases", []):
+        try:
+            _, total, details = score_evaluation(snapshot, named_answers(snapshot, case["answers"]),
+                                                 context=normalize_context(case["context"]))
+            state = "Complete" if details["ready"] else "Incomplete"
+            grade = (details["grades"].get("total") or {}).get("label")
+            result.append(dict(label=case["label"], state=state, total=total, grade=grade, passes=(
+                state == case["expected_state"] and (case["expected_total"] is None or total == case["expected_total"]) and
+                (not case["expected_grade"] or grade == case["expected_grade"])
+            )))
+        except ValueError as error:
+            result.append(dict(label=case["label"], state="Rejected", error=str(error), passes=case["expected_state"] == "Rejected"))
+    return result
 
 
 def validate_note(value, label, required=False, maximum=10000):

@@ -112,6 +112,8 @@ def create_profile(template,expected_base_digest,title,source_reference,items,re
         if old.request_digest!=payload:frappe.throw('同一请求编号不能登记不同评分定义。')
         return result(read(old.name))
     native=source(template,lock=True);base=base_snapshot(native.as_dict())
+    active=frappe.db.get_value(PROFILE,{'template':native.name,'status':'Published'},'content_json')
+    if active and 'rules' in json.loads(active):deny('含高级规则的量表请通过量表题库管理修订。')
     if digest(base)!=expected_base_digest:frappe.throw('原生量表已变化，请重新载入后制定评分。')
     if reviewer==frappe.session.user or not library_reviewer(reviewer):frappe.throw('须指定另一位具有当前来源权限的量表审核人。')
     source(template,reviewer)
@@ -138,6 +140,8 @@ def review_profile(name,expected_modified,decision,reason,clinical_confirmed,rig
         content=checked(normalize,doc.content_json)
         if digest(base_snapshot(native.as_dict()))!=content['base_digest']:frappe.throw('原生量表版本已变化，请重新制定和审核评分规则。')
         existing=frappe.db.sql(f"select name,version from `tab{PROFILE}` where template=%s and status='Published' for update nowait",(doc.template,),as_dict=True)
+        if any('rules' in json.loads(frappe.db.get_value(PROFILE,row.name,'content_json') or '{}') for row in existing):
+            deny('含高级规则的量表请通过量表题库管理修订。')
         if any(row.version>=doc.version for row in existing):
             frappe.throw('已有更新版本发布，请从当前版本重新修订。')
         for row in existing:

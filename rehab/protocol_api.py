@@ -100,8 +100,9 @@ def template_info(name):
         deny('您没有所选量表的读取权限。')
     from rehab.assessment_profile_sources import source,resolved_snapshot
     snapshot = checked(resolved_snapshot, source(name))
-    return dict(name=name, template_digest=digest(snapshot), total_min=sum(r['minimum_score'] for r in snapshot['parameters']),
-                total_max=sum(r['maximum_score'] for r in snapshot['parameters']))
+    from rehab.assessment_rules import total_bounds
+    low, high = total_bounds(snapshot)
+    return dict(name=name, template_digest=digest(snapshot), total_min=low, total_max=high)
 
 
 def treatment_projects(value):

@@ -9,7 +9,7 @@ from rehab import assessment_profile_api as P, charge_access as A
 from rehab.assessment_api import _visible_link
 from rehab.assessment_profile_rules import EVENT, NATIVE_FIELD, PROFILE, SCHEMA, apply_profile, exported, normalize
 from rehab.assessment_profile_sources import TEMPLATE, library_staff, own_access, set_native, source, template_allowed
-from rehab.assessment_rules import base_snapshot, digest, integer, score_responses
+from rehab.assessment_rules import base_snapshot, digest, integer, named_answers, run_rule_cases, score_evaluation, total_bounds
 from rehab.followup_models import same
 from rehab.patient_portal_rules import canonical, text
 from rehab.screening_api import atomic
@@ -27,7 +27,7 @@ def plain(value, label, limit, blank=False):
 
 
 def proposed(value):
-    value = A.payload(value, ("title", "description", "source_reference", "reviewer", "items"))
+    value = A.payload(value, ("title", "description", "source_reference", "reviewer", "items", "rules"))
     items = value.get("items")
     if not isinstance(items, list) or len(items) > 500:
         A.fail("最多可维护 500 道题目。")
@@ -53,6 +53,11 @@ def proposed(value):
                 description=plain(value.get("description", ""), "量表说明", 4000, True),
                 source_reference=plain(value.get("source_reference", ""), "评分依据及权属", 4000, True),
                 reviewer=plain(value.get("reviewer", ""), "指定审核人", 140, True), items=rows)
+    if value.get("rules") is not None:
+        body["rules"] = A.payload(value["rules"], (
+            "applicability", "questions", "dimensions", "bands", "norms", "missing", "minimum_answered",
+            "total_mode", "rounding", "precision", "direction", "cases", "comparisons",
+        ))
     if any(char in body["title"] for char in "<>") or len(canonical(body)) > 2_000_000:
         A.fail("量表名称含无效字符，或题目内容过大。")
     return body
@@ -93,9 +98,14 @@ def normalized(body, native):
         )]
         data.update(scale_min=min(scores), scale_max=max(scores))
     base = P.checked(base_snapshot, data)
+    extra = {"rules": body["rules"]} if "rules" in body else {}
     return P.checked(normalize, dict(schema=SCHEMA, title=body["title"],
                                     source_reference=body["source_reference"],
-                                    base_snapshot=base, base_digest=digest(base), items=items))
+                                    base_snapshot=base, base_digest=digest(base), items=items, **extra))
+
+
+def content_snapshot(content, name="preview", version=1):
+    return P.checked(apply_profile, content["base_snapshot"], exported(content, name, version))
 
 
 def validate_revision_document(doc, old):
@@ -182,8 +192,8 @@ def seed(native, profile=None):
                                     minimum=data["scale_min"], maximum=data["scale_max"], options=[]))
         items.append({key: value for key, value in item.items() if key != "idx"})
     title = profile.title if profile and profile.get("source_stamp") else native.assessment_name
-    return dict(title=title, description=data["assessment_description"],
-                source_reference=content.get("source_reference", ""), items=items, reviewer="")
+    return dict(title=title, description=data["assessment_description"], source_reference=content.get("source_reference", ""),
+                items=items, reviewer="", **({"rules": content["rules"]} if "rules" in content else {}))
 
 
 def review_candidates(template):
@@ -259,7 +269,10 @@ def get_catalog(keyword="", status="", current=1, page_size=20):
             doc = revision(row["revision"]["name"])
             body = json.loads(doc.content_json)
             label = doc.title
-        data.append({**row, "title": label, "count": len(body["items"]), "range": score_bounds(body["items"])})
+        bounds = score_bounds(body["items"])
+        if doc and doc.status == "Published" and "rules" in body:
+            bounds = total_bounds(content_snapshot(json.loads(doc.content_json), doc.name, doc.version))
+        data.append({**row, "title": label, "count": len(body["items"]), "range": bounds})
     return A.no_store(dict(data=data, total=len(rows), can_author=P.writer(),
                            can_new=P.writer() and A.can(TEMPLATE, "create")))
 
@@ -287,7 +300,8 @@ def get_editor(template="", name="", copy_from=""):
         content = json.loads(copy.content_json)
         values = dict(title=copy.title, description=content["base_snapshot"]["description"],
                       source_reference=content["source_reference"], reviewer=copy.reviewer,
-                      items=[{key: value for key, value in row.items() if key != "idx"} for row in content["items"]])
+                      items=[{key: value for key, value in row.items() if key != "idx"} for row in content["items"]],
+                      **({"rules": content["rules"]} if "rules" in content else {}))
     return A.no_store(dict(template=template, stamp=draft.source_stamp if draft else stamp(native),
                            profile={key: draft.get(key) for key in HEADERS} if draft else None,
                            values=values,
@@ -405,6 +419,7 @@ def submit_revision(data):
     body = json.loads(doc.content_json)
     assert_reviewer(doc.reviewer, doc.template)
     content = normalized(body, native)
+    check_advanced(content, doc)
     if not native and frappe.db.exists(TEMPLATE, body["title"]):
         A.fail("该量表名称已存在，请在原量表上修订。")
     check_structure(content, native, doc.created_by)
@@ -416,6 +431,22 @@ def submit_revision(data):
 
 def review_allowed(doc):
     return doc.status == "Pending Review" and doc.reviewer == frappe.session.user and doc.created_by != frappe.session.user and P.library_reviewer()
+
+
+def check_advanced(content, revision_doc):
+    rules = content.get("rules")
+    if rules is None:
+        return
+    for conversion in rules["comparisons"]:
+        earlier = conversion["version"]
+        if not revision_doc.template or earlier >= revision_doc.version or not frappe.db.exists(PROFILE, {
+            "template": revision_doc.template, "version": earlier, "status": ["in", ["Published", "Superseded"]],
+        }):
+            A.fail("跨版本换算须引用本量表已发布的前序版本。")
+    results = run_rule_cases(content_snapshot(content, revision_doc.name, revision_doc.version))
+    failures = [row["label"] for row in results if not row["passes"]]
+    if failures:
+        A.fail("试算用例未通过：" + "、".join(failures[:10]))
 
 
 @frappe.whitelist(methods=["GET"])
@@ -473,6 +504,7 @@ def review_revision(data):
         if not library_staff(doc.created_by) or not template_allowed(doc.created_by):
             P.deny("编制人已失去量表来源权限。")
         content = json.loads(doc.content_json)
+        check_advanced(content, doc)
         if native:
             source(doc.template, doc.created_by)
         check_structure(content, native, doc.created_by, apply=True)
@@ -518,13 +550,17 @@ def review_revision(data):
 @frappe.whitelist(methods=["POST"])
 def preview_scores(data):
     own_access()
-    data = A.payload(data, ("name", "template", "values", "responses"))
+    from rehab.assessment_advanced import normalize_context
+
+    data = A.payload(data, ("name", "template", "values", "responses", "context", "compare", "cases_only"))
+    prior = None
     if data.get("name"):
         doc = revision(data["name"])
         if doc.status == "Draft":
             P.deny("请从编辑器试算本次草稿。")
         content = json.loads(doc.content_json)
-        export = exported(content, doc.name, doc.version)
+        snapshot = content_snapshot(content, doc.name, doc.version)
+        prior = revision(doc.baseline_profile) if data.get("compare") and doc.baseline_profile else None
     else:
         if not P.writer():
             P.deny()
@@ -532,11 +568,27 @@ def preview_scores(data):
         body = proposed(data.get("values"))
         body["source_reference"] = body["source_reference"] or "编辑器试算"
         content = normalized(body, native)
-        export = exported(content, "preview", 1)
-    snapshot = P.checked(apply_profile, content["base_snapshot"], export)
-    responses, total = P.checked(score_responses, snapshot, data.get("responses"), False)
-    return A.no_store(dict(total=total, answered=sum(row["answered"] for row in responses),
-                           count=len(responses), range=score_bounds(content["items"])))
+        snapshot = content_snapshot(content)
+        prior = baseline(native) if data.get("compare") else None
+    if data.get("cases_only"):
+        return A.no_store(dict(cases=run_rule_cases(snapshot)))
+    context = P.checked(normalize_context, data["context"]) if data.get("context") else None
+    if content.get("rules") and not context:
+        A.fail("请填写本次试算的评估上下文。")
+    responses, total, details = P.checked(score_evaluation, snapshot, data.get("responses"), context=context, discard_hidden=True)
+    result = dict(total=total, answered=details["answered"] if details else sum(row["answered"] for row in responses),
+                  count=details["active"] if details else len(responses), range=list(total_bounds(snapshot)))
+    if details is not None:
+        result.update(details=details)
+    if prior:
+        old = content_snapshot(json.loads(prior.content_json), prior.name, prior.version)
+        values = {item["parameter"]: response["score"] for item, response in zip(snapshot["parameters"], responses)}
+        try:
+            _, old_total, old_details = score_evaluation(old, named_answers(old, values), context=context, discard_hidden=True)
+            result["comparison"] = dict(version=prior.version, total=old_total, details=old_details)
+        except ValueError as error:
+            result["comparison"] = dict(version=prior.version, error=str(error))
+    return A.no_store(result)
 
 
 @frappe.whitelist(methods=["POST"])

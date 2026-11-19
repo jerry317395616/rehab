@@ -27,12 +27,24 @@
       if(data.template.scoring_rule)root.append(el('p',`逐项评分规则：${data.template.scoring_rule.title}　版本：${data.template.scoring_rule.version}`));
       if(data.template.description)root.append(el('p',data.template.description,'ar-text'));
       const a=data.anchor;root.append(el('p',`所选记录：${a.name}　阶段：${stages[a.stage]}　总分：${a.total_score}`),el('p',`实际评估：${a.assessed_at||'未登记'}　系统归档：${a.submitted_at}　归档账号：${a.submitted_by}`),el('p','就诊关联：'+(a.episode.inpatient_record||a.episode.patient_encounter||'未关联就诊，不能推定为某次住院或门诊')));
+      if(a.rule_result){
+        const result=a.rule_result, titles={total:'总分',standard:'标准分',...Object.fromEntries(result.dimensions.map(d=>['dimension:'+d.id,d.label]))};
+        root.append(el('h2','量表规则结果'),el('p',`舍入前总分：${result.exact_total}　适用条件：${result.applicability||'按默认规则'}`));
+        if(result.dimensions.length)root.append(table(['维度','得分'],result.dimensions.map(d=>[d.label,d.score])));
+        if(result.norm){const n=result.norm;root.append(el('p',n.status==='Matched'?`标准分：${n.value}　常模：${n.label} ${n.version}　依据：${n.reference}`:'标准分：未匹配常模或换算区间'));}
+        if(Object.keys(result.grades).length)root.append(table(['指标','等级','解释'],Object.entries(result.grades).map(([metric,grade])=>[titles[metric]||metric,grade?.label||'未匹配',grade?.interpretation||'—'])));
+      }
       if(data.report_kind==='comparison'){
         root.append(el('h2','同版本历史对比 · '+data.metric.parameter),el('p',data.scope==='patient'?'已主动选择本机构全部已授权就诊；跨就诊结果不作为同次疗程变化。':'所选评估同一次明确就诊；未关联就诊时仅本条。','ar-notice'));
         const chart=el('div',undefined,'ar-chart-host');root.append(chart);R.plot(chart,data.records,data.metric.idx,data.metric.parameter);
         root.append(table(['记录 / 阶段','实际评估','系统归档','本项目分值','同次前次分差'],data.records.map(r=>[r.name+' / '+stages[r.stage],r.assessed_at||'未登记',r.submitted_at,R.value(r,data.metric.idx),data.differences[r.name]?String(data.differences[r.name].difference):'不计算'])));
       }
-      root.append(el('h2','所选评估逐项评分'),table(['项目 / 说明','有效分值','实际分值','选项说明'],a.responses.map(r=>[r.parameter+(r.description!==r.parameter?'\n'+r.description:''),r.score_kind==='Choices'?'指定选项：'+r.allowed_values.join('、'):r.minimum_score+'～'+r.maximum_score+'整数',r.score,r.selected_label||'明确整数区间'])),el('h2','评估结论'),el('p',a.conclusion||'未填写','ar-text'),el('h2','后续建议'),el('p',a.recommendations||'未填写','ar-text'));
+      const headings=a.rule_result?['项目 / 说明','有效分值','实际分值','换算 / 加权','作答或选项说明']:['项目 / 说明','有效分值','实际分值','选项说明'];
+      root.append(el('h2','所选评估逐项评分'),table(headings,a.responses.map(r=>[
+        r.parameter+(r.description!==r.parameter?'\n'+r.description:''),r.score_kind==='Choices'?'指定选项：'+r.allowed_values.join('、'):r.minimum_score+'～'+r.maximum_score+'整数',r.score,
+        ...(a.rule_result?[r.transformed_score==null?'—':r.transformed_score+' / '+r.weighted_score]:[]),
+        r.answer_state==='Skipped'?'按规则跳过':r.answer_state==='Unanswered'?'未作答':r.selected_label||'明确整数区间'
+      ])),el('h2','评估结论'),el('p',a.conclusion||'未填写','ar-text'),el('h2','后续建议'),el('p',a.recommendations||'未填写','ar-text'));
     }
     render(doc,data){doc.open();doc.write('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"></head><body></body></html>');doc.close();doc.title=data.report_kind==='single'?'康复评估记录':'康复评估对比记录';const style=doc.createElement('style');style.textContent='body{font-family:Arial,"Microsoft YaHei",sans-serif;color:#162f29;margin:20px;font-size:12px}h1{text-align:center;font-size:22px}h2{font-size:15px;margin:20px 0 8px}p{line-height:1.7;overflow-wrap:anywhere}.ar-text{white-space:pre-wrap}.ar-notice{padding:10px;border:1px solid #839a90;background:#f7faf8}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #b5c4bd;padding:7px;text-align:left;vertical-align:top;overflow-wrap:anywhere;white-space:pre-line}thead{display:table-header-group;break-inside:avoid}tr{break-inside:avoid}h2{break-after:avoid}.ah-chart{width:100%;height:auto;display:block}.ah-chart-note,.ar-footer{font-size:10px;white-space:pre-line}.ar-chart-host{break-inside:avoid}@page{size:A4;margin:12mm;@bottom-center{content:counter(page) " / " counter(pages);font-size:9px;color:#56645e}}@media print{body{margin:0}.ar-notice{background:none}}';doc.head.append(style);const root=doc.createElement('main');doc.body.replaceChildren(root);this.renderBody(root,data);}
     async history(){

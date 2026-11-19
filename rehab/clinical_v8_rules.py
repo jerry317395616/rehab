@@ -1,7 +1,7 @@
 """Clinical workspace rules; drafts, facts, signatures and accounting stay distinct."""
 import json
 from datetime import datetime
-from rehab.assessment_rules import digest,integer,score_responses,validate_note
+from rehab.assessment_rules import digest,integer,score_evaluation,validate_note
 
 KINDS={'Assessment','AssessmentOrder','ReportChange','Goal','Plan','PlanTemplate','PathTemplate','Path','PathTask','PathExit','PathVariance','MDT','MDTOpinion','MDTAction','Summary','OrderDraft','Setting','Output'}
 STATES={'Draft','Returned','Pending Review','Pending Signature','Effective','Published','Suspended','Superseded','Voided','Scheduled','In Progress','Assigned','Completed','Exited','Cancelled','Prepared'}
@@ -51,7 +51,12 @@ def assessment_answers(definition,values,complete=False):
         if missing:errors.append(dict(idx=p['idx'],parameter=p['parameter'],message='已选择已评但尚未登记分值；草稿保留为空，不能按零分或完整结果提交。'))
         if state!='Answered':errors.append(dict(idx=p['idx'],parameter=p['parameter'],message=('请补充无法评估原因；本冻结规则不允许缺失值进入完整总分。' if not reason else '本冻结规则要求全部题项有分值；无法评估保留原因，不能以零分补齐。') if state=='Unable' else '请完成本项评分。'))
         result.append(dict(idx=p['idx'],state=state,score=r.get('score') if state=='Answered' else None,reason=reason))
-    ordered,total=score_responses(definition,native,complete=False)
+    ordered,total,details=score_evaluation(definition,native,complete=False)
+    if details is not None:
+        mandatory=set(details['missing_required'])
+        errors=[error for error in errors if error['idx'] in mandatory or result[error['idx']-1]['state']=='Answered']
+        if not details['ready'] and not errors:
+            errors.append(dict(message='量表作答未达到最低有效题数。'))
     for r,n in zip(result,ordered):r['score']=n['score']
     if complete and errors:raise ValueError('请处理全部缺项及无法评估项，本规则不允许据此形成完整总分。')
     return dict(answers=result,native=ordered,total=total if not errors else None,partial_total=total,errors=errors,complete=not errors)

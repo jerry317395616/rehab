@@ -192,7 +192,7 @@
       if(!Array.isArray(options))throw Error('冻结评分选项异常，请联系量表维护人员核对。');
       if(options.length)controls.classList.add('aw-score-controls-options');
       const field=this.C.field(`${r.parameter} 得分`,options.length?{options:[{value:'',label:'未作答'},...options.map(o=>({value:String(o.score),label:`${o.score}分 · ${o.label}`}))],value:r.answered?String(r.score):''}:{type:'number',value:r.answered?r.score:''});field.wrap.classList.add('aw-number');field.input.step='1';field.input.min=r.minimum_score;field.input.max=r.maximum_score;field.input.disabled=!editable;field.input.inputMode='numeric';
-      const entry={response:r,input:field.input,row,state,buttons:[],choices:options};
+      const entry={response:r,input:field.input,row,state,buttons:[],choices:options,editable};
       if(options.length)field.wrap.classList.add('aw-choice-select');
       const choose=value=>{if(!editable||this.pending)return;field.input.value=String(value);this.markDirty();this.preview();};
       const buttons=options.length?options:r.maximum_score-r.minimum_score<=10?Array.from({length:r.maximum_score-r.minimum_score+1},(_,i)=>({score:r.minimum_score+i,label:''})):[];
@@ -201,11 +201,24 @@
         b.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const sign=['ArrowRight','ArrowDown'].includes(e.key)?1:-1;const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:Math.min(buttons.length-1,Math.max(0,index+sign));choose(buttons[next].score);entry.buttons[next]?.focus();});entry.buttons.push(b);group.append(b);
       }
       field.input.addEventListener('input',()=>{this.markDirty();this.preview();});
-      const clear=this.button('清空',()=>{field.input.value='';this.markDirty();this.preview();});clear.disabled=!editable;
+      const clear=this.button('清空',()=>{field.input.value='';this.markDirty();this.preview();});clear.disabled=!editable;entry.clear=clear;
       controls.append(group,field.wrap,clear);row.append(this.el('p','aw-score-range',options.length?'仅可选择本次派工审核版本规定的分值及说明':`范围 ${r.minimum_score}～${r.maximum_score} 分`),controls);
       entry.error=this.el('p','aw-score-error');entry.error.setAttribute('role','status');row.append(entry.error);this.score_controls.push(entry);parent.append(row);
     }
     preview() {
+      if(this.task_data.task.rule_context){
+        if(this.task_data.task.status==='Completed'||!this.task_data.capabilities.can_edit){
+          this.applyRulePreview(this.task_data.task.rule_result);return;
+        }
+        clearTimeout(this.rulePreviewTimer);
+        const generation=(this.rulePreviewGeneration||0)+1;this.rulePreviewGeneration=generation;
+        if(this.totalLabel)this.totalLabel.textContent='正在按量表规则试算…';
+        this.rulePreviewTimer=setTimeout(async()=>{
+          try{await this.refreshRulePreview(generation);}
+          catch(error){if(generation===this.rulePreviewGeneration&&this.totalLabel)this.totalLabel.textContent=this.C.errorMessage(error);}
+        },200);
+        return;
+      }
       let total=0,answered=0,invalid=0;
       for(const x of this.score_controls){const value=x.input.value,n=Number(value),filled=value!=='';const ok=filled&&this.validScore(x,n);
         if(ok){total+=n;answered++;}if(filled&&!ok)invalid++;
@@ -217,7 +230,39 @@
       this.progressText.textContent=`已完成 ${answered}/${this.score_controls.length} 项`;this.progressBar.max=this.score_controls.length;this.progressBar.value=answered;this.jumpButton.disabled=answered===this.score_controls.length;
       if(this.totalLabel)this.totalLabel.textContent=invalid?'评分有误':`${answered===this.score_controls.length?'总分':'已填项合计'} ${total} 分`;
     }
-    jumpMissing(){const x=this.score_controls.find(x=>x.input.value===''||x.input.getAttribute('aria-invalid')==='true');if(x){x.row.scrollIntoView({block:'center',behavior:'smooth'});x.input.focus({preventScroll:true});}}
+    applyRulePreview(result){
+      if(!result)return;
+      this.rulePreviewResult=result;
+      for(const row of result.trace){
+        const entry=this.score_controls.find(control=>control.response.idx===row.idx);if(!entry)continue;
+        const skipped=row.state==='Skipped',answered=row.state==='Answered';
+        entry.state.textContent=skipped?'按规则跳过':answered?'已填写':row.required?'必答未填写':'可选未填写';
+        entry.row.classList.toggle('aw-question-answered',answered);
+        if(skipped)entry.input.value='';
+        entry.input.disabled=!entry.editable||skipped;entry.clear.disabled=!entry.editable||skipped;
+        for(const button of entry.buttons){
+          const selected=answered&&Number(button.dataset.score)===row.raw;
+          button.disabled=!entry.editable||skipped;button.setAttribute('aria-checked',String(selected));
+          button.tabIndex=selected||(!answered&&button===entry.buttons[0])?0:-1;
+        }
+        entry.error.textContent=answered&&row.weighted!=null?`原始 ${row.raw} 分 · 换算 ${row.transformed} 分 · 加权 ${row.weighted} 分`:'';
+      }
+      this.answered=result.answered;this.invalid=0;this.currentTotal=result.total;
+      this.progressText.textContent=`已作答 ${result.answered}/${result.active} 项`;
+      this.progressBar.max=Math.max(1,result.active);this.progressBar.value=result.answered;
+      this.jumpButton.disabled=!result.missing_required.length;
+      const grade=result.grades?.total?.label;
+      const dimensions=result.dimensions.map(row=>`${row.label} ${row.score}`);
+      const norm=result.norm?.status==='Matched'?`标准分 ${result.norm.value}`:'';
+      if(this.totalLabel)this.totalLabel.textContent=[`${result.ready?'规则总分':'暂计'} ${result.total} 分`,grade,norm,...dimensions].filter(Boolean).join(' · ');
+    }
+    async refreshRulePreview(generation){
+      const token=this.taskRequest,revision=this.revision,data=this.payload(false);
+      const result=await this.C.api('rehab.assessment_api.preview_rule_score',{name:data.name,responses:data.responses,expected_modified:data.expected_modified});
+      if(this.taskRequest!==token||revision!==this.revision||generation!==this.rulePreviewGeneration)throw Error('作答已变化，请重新试算。');
+      this.applyRulePreview(result);return result;
+    }
+    jumpMissing(){const rule=this.task_data?.task.rule_context?this.rulePreviewResult:null;const x=this.score_controls.find(x=>rule?rule.missing_required.includes(x.response.idx):x.input.value===''||x.input.getAttribute('aria-invalid')==='true');if(x){x.row.scrollIntoView({block:'center',behavior:'smooth'});x.input.focus({preventScroll:true});}}
     renderActions() {
       const d=this.task_data,t=d.task;this.actions=this.el('footer','aw-actions');const left=this.el('div','aw-action-state');this.totalLabel=this.el('strong');this.savedLabel=this.el('span','aw-save-state');this.savedLabel.setAttribute('role','status');this.savedLabel.setAttribute('aria-live','polite');left.append(this.totalLabel,this.savedLabel);
       const buttons=this.el('div','aw-action-buttons');
@@ -244,7 +289,7 @@
     scheduleSave(){clearTimeout(this.autosaveTimer);if(!this.autosavePaused&&this.dirty&&frappe.get_route().includes('rehab-assessments'))this.autosaveTimer=setTimeout(()=>this.save(false,true),1800);}
     validScore(control,value){return Number.isInteger(value)&&value>=control.response.minimum_score&&value<=control.response.maximum_score&&(!control.choices.length||control.choices.some(o=>o.score===value));}
     payload(complete=false) {
-      const responses=this.score_controls.map(x=>{const v=x.input.value;if(v===''){if(complete)throw Error('请完成全部评分项目。');return {idx:x.response.idx,answered:0,score:null};}const n=Number(v);if(!this.validScore(x,n))throw Error(`请检查第 ${x.response.idx} 项的有效评分。`);return{idx:x.response.idx,answered:1,score:n};});
+      const responses=this.score_controls.map(x=>{const v=x.input.value;if(v===''){if(complete&&!this.task_data.task.rule_context)throw Error('请完成全部评分项目。');return {idx:x.response.idx,answered:0,score:null};}const n=Number(v);if(!this.validScore(x,n))throw Error(`请检查第 ${x.response.idx} 项的有效评分。`);return{idx:x.response.idx,answered:1,score:n};});
       const conclusion=this.conclusion.input.value.trim(),recommendations=this.recommendations.input.value.trim(),assessed_at=this.actualTime();
       if(complete&&!assessed_at)throw Error('请填写并确认实际评估时间（医院时间）。');if(complete&&!conclusion)throw Error('请填写评估结论。');
       return {name:this.task_data.task.name,responses:JSON.stringify(responses),conclusion,recommendations,assessed_at,expected_modified:this.task_data.task.modified};
@@ -252,12 +297,20 @@
     async save(submit=false,automatic=false) {
       clearTimeout(this.autosaveTimer);if(this.savePromise){if(automatic)return false;await this.savePromise;}
       if(!this.task_data?.capabilities.can_edit||this.pending)return false;if(!submit&&!this.dirty)return true;
-      let payload;try{payload=this.payload(submit);}catch(e){this.savedLabel.textContent=automatic?'有未保存修改，请检查输入':'未保存';if(!automatic){this.taskNotice.replaceChildren(this.C.notice(e.message,true));this.jumpMissing();}return false;}
+      let payload;try{
+        if(this.task_data.task.rule_context){
+          clearTimeout(this.rulePreviewTimer);this.rulePreviewGeneration=(this.rulePreviewGeneration||0)+1;
+          const result=await this.refreshRulePreview(this.rulePreviewGeneration);
+          if(submit&&!result.ready)throw Error('请完成当前规则要求的必答题。');
+        }
+        payload=this.payload(submit);
+      }catch(e){this.savedLabel.textContent=automatic?'有未保存修改，请检查输入':'未保存';if(!automatic){this.taskNotice.replaceChildren(this.C.notice(e.message,true));this.jumpMissing();}return false;}
       const name=payload.name,token=this.taskRequest,revision=this.revision;this.savedLabel.textContent='正在保存…';if(submit)this.setPending(true);
       const promise=(async()=>{
         try{
           const result=await this.call(submit?'submit':'save_draft',payload);if(token!==this.taskRequest||this.selected_task!==name)return false;
           this.task_data.task.modified=result.task.modified;this.task_data.task.status=result.task.status;this.task_data.task.assessed_at=result.task.assessed_at;
+          if(result.task.rule_result)this.task_data.task.rule_result=result.task.rule_result;
           const states=this.workspace.querySelector('.aw-task-states');if(states?.firstChild)states.replaceChild(this.C.badge(result.task.status),states.firstChild);
           this.savedRevision=revision;this.dirty=this.revision!==revision;this.autosavePaused=false;
           if(submit){const next={...this.task_data,...result};this.view='results';this.viewControl.input.value=this.view;this.render(next);this.taskNotice.replaceChildren(this.C.notice('评估已在系统内归档，评分与结论已冻结。CA尚未接入。'));await this.loadQueue();}
@@ -272,7 +325,13 @@
     setPending(value){this.pending=value;for(const e of this.workspace.querySelectorAll('button,input,textarea,select')){if(value){e.dataset.awDisabled=String(e.disabled);e.disabled=true;}else if('awDisabled'in e.dataset){e.disabled=e.dataset.awDisabled==='true';delete e.dataset.awDisabled;}}}
     async confirmSubmit(){
       if(this.pending)return;clearTimeout(this.autosaveTimer);if(this.savePromise)await this.savePromise;
-      try{this.payload(true);}catch(e){this.taskNotice.replaceChildren(this.C.notice(e.message,true));if(this.answered<this.score_controls.length)this.jumpMissing();else if(!this.actualTime())this.timeField.input.focus();else this.conclusion.input.focus();return;}
+      try{
+        this.payload(true);
+        if(this.task_data.task.rule_context){
+          clearTimeout(this.rulePreviewTimer);this.rulePreviewGeneration=(this.rulePreviewGeneration||0)+1;
+          if(!(await this.refreshRulePreview(this.rulePreviewGeneration)).ready)throw Error('请完成当前规则要求的必答题。');
+        }
+      }catch(e){this.taskNotice.replaceChildren(this.C.notice(e.message,true));if(this.answered<this.score_controls.length)this.jumpMissing();else if(!this.actualTime())this.timeField.input.focus();else this.conclusion.input.focus();return;}
       const name=this.task_data.task.name,token=this.taskRequest,content=this.el('div','aw-submit-summary');content.append(this.el('p','',`${this.task_data.identity.patient_name} · ${this.task_data.identity.name}`),this.el('p','',`${this.task_data.task.assessment_template} · ${this.currentTotal}分`),this.el('p','',`实际评估 ${this.actualTime()}（${this.task_data.timezone}）`),this.el('p','','提交后评分、结论和建议将冻结。系统归档与CA电子签章分别记录。'));
       const dialog=new frappe.ui.Dialog({title:'确认提交评估',fields:[{fieldtype:'HTML',fieldname:'summary'}],primary_action_label:'确认归档',primary_action:async()=>{if(token!==this.taskRequest||this.selected_task!==name){dialog.hide();return;}dialog.get_primary_btn().prop('disabled',true);const ok=await this.save(true);if(ok)dialog.hide();else dialog.get_primary_btn().prop('disabled',false);}});dialog.fields_dict.summary.$wrapper[0].append(content);dialog.show();
     }

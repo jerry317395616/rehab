@@ -1,31 +1,31 @@
 {
   "scripts": [
     "/assets/rehab/console/scripts/loading.js",
-    "/assets/rehab/console/_006_pkwvs3b7q.073278e8.async.js",
+    "/assets/rehab/console/_0gf5g9vr-3kv0.b66f5007.async.js",
     "/assets/rehab/console/_01mpkeak_2cpn.a314432b.async.js",
     "/assets/rehab/console/_02_w_l1b1uvt0.2bf8e3fd.async.js",
-    "/assets/rehab/console/umi.de6b7cb5.js"
+    "/assets/rehab/console/umi.c82d67db.js"
   ],
   "styles": [
     "/assets/rehab/console/_0dl27-qp8vovu.5dcff133.css"
   ],
   "files": {
-    "404.html": "3e0b25e8a79d339c8b6482a155c05753321f4f8bc2a1371b8630965c6590c844",
+    "404.html": "d151eb4320abff4793f29885a5edf5b7884b6bb819fe29825fd4e59433dbb547",
     "6f7f9_pro-components_es_layout_components_PageContainer_index_1y48fo1z68a22.2a5e1bd5.async.js": "20ea99fb25e6d88d9511ec75d8ef96e96c0d2283d0a27d976e5344715c274064",
-    "_006_pkwvs3b7q.073278e8.async.js": "cdf9b729c8b69c8cfeaeb69dc9435e0692a1ba53421a2577a49445ce0a70e0b5",
     "_01mpkeak_2cpn.a314432b.async.js": "a2f90c94a63a4febecaf85b665a3f2bd5a933fe40f74d36c88a5c896b0d0abd7",
     "_02_w_l1b1uvt0.2bf8e3fd.async.js": "710fb1ce812173c91456f3be6bab1cdd37abda9aa5825bf215c480331f60bf7d",
     "_0dl27-qp8vovu.5dcff133.css": "22306affae93f3e4af06e4df9b29c3d7ccb7a65b2ee1f7e617c7d1965e669c45",
     "_0fdhhf7i6uxos.950db9d0.async.js": "27a828aed02885a89029317d32e041288cc50f6580759f137de7fd30db85487e",
+    "_0gf5g9vr-3kv0.b66f5007.async.js": "cbe32b395d358bcb248732e007f09fbe390ef09e393900f0990cb068b7f5f9da",
     "_0teib6xqrs9vf.126e8b6d.async.js": "a872c8e61a445df3dfe8245b2fcca7341db84f67dbe533a7297117848904eaca",
     "_1m474xx2g92oa.ea9aa44f.async.js": "f0f4640c69f416913488dc012d7fb2d9889a3765a7d6c36fd32f268e929105ae",
-    "apps/index.html": "3e0b25e8a79d339c8b6482a155c05753321f4f8bc2a1371b8630965c6590c844",
+    "apps/index.html": "d151eb4320abff4793f29885a5edf5b7884b6bb819fe29825fd4e59433dbb547",
     "CNAME": "a4ca8150bc2b52562754650efb0abff4445244adf224b88e7f4786b46cc90afa",
     "favicon.ico": "3294e75a309dc3e2887b44cab0b8a54d9f0a6154079262116536ffac5cab7ffa",
     "icons/icon-128x128.png": "f0b3c274fcfa8ae633431256604cfea5da69e4b965eb5d061b85c51000d2516c",
     "icons/icon-192x192.png": "c560b1a66527a5d560b58d47ace39e0833491ba95b74031f26c189f8f5d711e3",
     "icons/icon-512x512.png": "a27c336115d1210f6670135e4d743b9e750d54e78de930340e1f06d7dd5ac729",
-    "index.html": "3e0b25e8a79d339c8b6482a155c05753321f4f8bc2a1371b8630965c6590c844",
+    "index.html": "d151eb4320abff4793f29885a5edf5b7884b6bb819fe29825fd4e59433dbb547",
     "logo.svg": "76f974d2754aef631d3ecba91aa1e630e422a18d03ab8dd14968a8d3a6858b54",
     "node_modules_04c-126t4kozu.72f5ed16.async.js": "4b68b5ad7cb349b2cb83e530f0f22b4b283eccac49d6c945f9943341436e4656",
     "node_modules_06j8x2pgncxm2.a8d5e343.async.js": "961283873f57ce792af191f4cd8d0c6c5f2acdea80551b52b60b59586180b752",
@@ -37,17 +37,17 @@
     "node_modules_antd_es_card_index_00ten-wan1hcd.55caf837.async.js": "ddc51d6ed12687e77521120dd6a107de516f08dc5913d2db1386f05d31f29059",
     "pro_icon.svg": "87dbbc9b7b14d443077ffe715d756b2619cb6e8c0c2793df8a398c9675422713",
     "scripts/loading.js": "4e3c35fc71fc8e1f42f8252cfeb75de8f49dd32c43f63c0bc1a2fdda106c81c1",
-    "session/index.html": "3e0b25e8a79d339c8b6482a155c05753321f4f8bc2a1371b8630965c6590c844",
+    "session/index.html": "d151eb4320abff4793f29885a5edf5b7884b6bb819fe29825fd4e59433dbb547",
     "src_075v4m3htyl05.dcf15ba6.async.js": "e91ddf23471fc499b2a0d1862786bc20390880dcfdf4d318646f11a480ac4899",
     "src__umi-production_core_EmptyRoute_tsx_1_e1wmd5wrawv.c506f752.async.js": "58171d4449b90ddddfaf0bdc463f3b8dffaf1c488a87c69298d36437d11f7fae",
     "src__umi-production_plugin-layout_Layout_1fz1b2_opaqit.91ccd189.css": "cabafd17a81b29989b9a047b1aad17eb67cd70a65e65a478ba2494aea7a93229",
-    "src_pages_Application_index_tsx_1vzstcko4m9p1.d30823f7.async.js": "11a79f5337faccbd3419ee7fe7201c13bf63ad1d48dafdeb541f48fb746a3579",
+    "src_pages_Application_index_tsx_1vzstcko4m9p1.8f82eb61.async.js": "6b90d1603e5678bc712c5efae1f2832f675c2b221c9a45bda3e0b1ca820cbb2e",
     "src_pages_exception_404_index_tsx_0avyuol611pxk.d244f2f4.async.js": "ce550b2f1dee6c6f72f23df5afe5fcf84e1dac618215361c52e28a9a3d2b3c62",
     "static/rehab-collaboration.e8e4a752.png": "c713ba6c083f9a5e58c7d80822c05b32b1517fbcbafe6084025499aba87b3341",
-    "stats.json": "9560abf127ee96a144af102826794c58f8ec293b6082454f6cec0ba4f8dc2877",
-    "umi.de6b7cb5.js": "d6471d971aa571100eb6f007897a475872f8b4494e8b1cef174bca89819b1610",
-    "user/login/index.html": "3e0b25e8a79d339c8b6482a155c05753321f4f8bc2a1371b8630965c6590c844"
+    "stats.json": "2ac9bcd12b4a524a54ac5e6ce50a81242aa505d17b0d7d45386c94705240be9d",
+    "umi.c82d67db.js": "11de39ce5a32e0dc83e6cb7d053691e21b5606bd8878221f3d90b0210fb3f434",
+    "user/login/index.html": "d151eb4320abff4793f29885a5edf5b7884b6bb819fe29825fd4e59433dbb547"
   },
-  "frontend_commit": "0a6bcd565228c705fff5c7c0e6a8cb76af52ac13",
-  "ui_revision": "scale-question-bank-20261118"
+  "frontend_commit": "e416068c5d5efc79f2beb79e4715196a29a6a03e",
+  "ui_revision": "complete-scale-rules-20261119"
 }

@@ -6,7 +6,7 @@ import frappe
 from frappe.utils import getdate, now_datetime
 
 from rehab.assessment_rules import (ACTIVE_STATES, ASSESSOR_ROLES, CARE_SETTINGS, STAGES,
-    assessment_operation, build_snapshot, digest, integer, score_responses,
+    assessment_operation, digest, integer,
     snapshot_from_task, validate_note)
 
 TASK = "Rehab Assessment Task"
@@ -96,6 +96,11 @@ def _scoring_fields_allowed(user=None):
     return all(meta.get_field(k) and meta.get_field(k).permlevel in levels for k in parent) and all(child.get_field(k) and child.get_field(k).permlevel in levels for k in SCORE_FIELDS if k!='idx')
 
 
+def _rule_fields_allowed(user=None):
+    from rehab.protocol_permissions import fields_allowed
+    return fields_allowed(TASK, {"rule_context_json", "rule_result_json"}, user)
+
+
 def task_query(user=None):
     user = user or frappe.session.user
     if user == "Guest":
@@ -111,6 +116,7 @@ def task_query(user=None):
     from rehab.assessment_context import episode_query
     clauses.append(episode_query(user))
     if not _scoring_fields_allowed(user):clauses.append("coalesce(`tabRehab Assessment Task`.score_algorithm,'')!='sum-options-integer-v2'")
+    if not _rule_fields_allowed(user):clauses.append("coalesce(`tabRehab Assessment Task`.rule_context_json,'')=''")
     if not is_manager(user, roles) and "Rehab Auditor" not in roles:
         escaped = frappe.db.escape(user)
         from rehab.clinical_v8_participation import predicate
@@ -127,6 +133,7 @@ def task_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
     if not (is_manager(user, roles) or roles.intersection(READ_ROLES)):
         return False
     if doc.get('score_algorithm')=='sum-options-integer-v2' and not _scoring_fields_allowed(user):return False
+    if doc.get('rule_context_json') and not _rule_fields_allowed(user):return False
     if not _visible_link("Patient", doc.get("patient"), user) or not _visible_link("Company", doc.get("company"), user):
         return False
     from rehab.assessment_context import episode_access
@@ -162,6 +169,8 @@ def _capabilities(doc):
 def _public_task(doc):
     # Future custom fields are never implicitly exposed by this clinical API.
     if doc.get('score_algorithm')=='sum-options-integer-v2' and not _scoring_fields_allowed():_deny('当前账号不能读取本评估的全部冻结评分规则。')
+    if doc.get("rule_context_json") and not _rule_fields_allowed():
+        _deny("当前账号缺少冻结量表规则结果字段权限。")
     doc.apply_fieldlevel_read_permissions()
     values = doc.as_dict()
     result = {field: values[field] for field in PUBLIC_FIELDS if field in values}
@@ -176,6 +185,10 @@ def _public_task(doc):
     for row in result['responses']:
         if 'score' in row and 'answered' in row and not row['answered']:
             row['score'] = None
+    if values.get("rule_context_json"):
+        result["rule_context"] = json.loads(values["rule_context_json"])
+        if values.get("rule_result_json"):
+            result["rule_result"] = json.loads(values["rule_result_json"])
     return result
 
 
@@ -363,13 +376,20 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
             [patient, template.name, assignment["assignee"], stage, *episode_args])
         if duplicate:
             frappe.throw("所选患者已有相同量表、阶段与执行人的待完成评估任务。")
-        prepared.append((assignment, snapshot))
+        from rehab.assessment_runtime import assignment_context
+        context = _rule(assignment_context, snapshot, patient, care_setting, stage)
+        if context and (not _rule_fields_allowed() or not _rule_fields_allowed(assignment["assignee"])):
+            _deny("派工人及执行人须有权读取量表规则结果。")
+        prepared.append((assignment, snapshot, context))
     # A savepoint also preserves all-or-nothing behavior when a server caller catches errors.
     frappe.db.savepoint("rehab_assessment_batch")
     tasks = []
     try:
         with assessment_operation("assign"):
-            for index, (assignment, snapshot) in enumerate(prepared, 1):
+            from rehab.assessment_runtime import serialized
+            from rehab.assessment_rules import named_answers, score_evaluation
+            for index, (assignment, snapshot, context) in enumerate(prepared, 1):
+                initial_result = _rule(score_evaluation, snapshot, named_answers(snapshot, {}), context=context)[2] if context else None
                 task = frappe.get_doc({"doctype": TASK, "patient": patient, "company": company,
                     "patient_name": frappe.db.get_value("Patient", patient, "patient_name"),
                     "care_setting": care_setting, "department": department, "stage": stage,
@@ -380,6 +400,8 @@ def assign_assessments(patient, company, care_setting, department, stage, due_da
                     "template_name_snapshot": snapshot["template"],
                     "template_description": snapshot["description"], "score_algorithm": snapshot["algorithm"],
                     "scoring_profile_json": json.dumps(snapshot['scoring_profile'],ensure_ascii=False,sort_keys=True,separators=(',',':')) if 'scoring_profile' in snapshot else None,
+                    "rule_context_json": serialized(context),
+                    "rule_result_json": serialized(initial_result),
                     "scale_min": snapshot["scale_min"], "scale_max": snapshot["scale_max"],
                     "template_digest": digest(snapshot), "signature_status": "Not Connected", "signature_verified": 0,
                     "request_key": request_key, "request_payload_digest": payload_digest,
@@ -411,12 +433,14 @@ def _editable_task(name, expected_modified, capability):
 def _save_result(name, responses, conclusion, recommendations, expected_modified, submit, assessed_at=None):
     doc = _editable_task(name, expected_modified, "can_submit" if submit else "can_edit")
     responses = _json_list(responses, "评估评分")
-    ordered, total = _rule(score_responses, snapshot_from_task(doc), responses, complete=submit)
+    from rehab.assessment_runtime import calculate, serialized
+    ordered, total, rule_result = _rule(calculate, doc, responses, complete=submit)
     conclusion = _rule(validate_note, conclusion or "", "评估结论", required=submit)
     recommendations = _rule(validate_note, recommendations or "", "评估建议")
     for row, value in zip(doc.responses, ordered):
         row.answered, row.score = value["answered"], value["score"]
     doc.total_score, doc.conclusion, doc.recommendations = total, conclusion, recommendations
+    doc.rule_result_json = serialized(rule_result)
     if assessed_at is not None:
         doc.assessed_at = assessed_at or None
     doc.status = "Completed" if submit else "In Progress"
@@ -439,6 +463,18 @@ def save_assessment(name, responses, conclusion="", recommendations="", expected
 @frappe.whitelist(methods=["POST"])
 def submit_assessment(name, responses, conclusion="", recommendations="", expected_modified=None, assessed_at=None):
     return _save_result(name, responses, conclusion, recommendations, expected_modified, True, assessed_at)
+
+
+@frappe.whitelist(methods=["POST"])
+def preview_rule_score(name, responses, expected_modified, complete=False):
+    from rehab.assessment_runtime import calculate
+    from frappe.utils import cint
+    doc = _read_task(name)
+    if not _capabilities(doc)["can_edit"] or str(doc.modified) != str(expected_modified):
+        _deny("请刷新当前评估任务后试算。")
+    _, _, result = _rule(calculate, doc, _json_list(responses, "评估作答"),
+                         complete=bool(cint(complete)), discard_hidden=not cint(complete))
+    return result
 
 
 @frappe.whitelist(methods=["POST"])
