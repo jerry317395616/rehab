@@ -19,6 +19,7 @@
       {"label": "治疗项目管理", "link_type": "DocType", "link_to": "Therapy Type"},
       {"label": "量表题库管理", "link_type": "Page", "link_to": "rehab-assessment-library"},
       {"label": "病历模板管理", "link_type": "Page", "link_to": "rehab-medical-templates"},
+      {"label": "病历文档分类", "link_type": "Page", "link_to": "rehab-medical-template-categories"},
       {"label": "人员项目对照", "link_type": "DocType", "link_to": "Rehab Staff Project Scope"},
       {"label": "治疗组管理", "link_type": "DocType", "link_to": "Rehab Therapy Team"},
       {"label": "医疗科室管理", "link_type": "DocType", "link_to": "Medical Department"},
