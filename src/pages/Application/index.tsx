@@ -31,6 +31,7 @@ import EquipmentTypeList from './EquipmentCatalog/TypeList';
 import MedicalDepartments from './MedicalDepartments';
 import MedicalStaff from './MedicalStaff';
 import MedicalTemplates from './MedicalTemplates';
+import CategoryDirectory from './MedicalTemplates/CategoryDirectory';
 import { navigationEntries, selectedEntry } from './navigation';
 import PatientRegistration from './PatientRegistration';
 import PatientVisits from './PatientVisits';
@@ -249,6 +250,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             selectedItem?.target?.type === 'Page' &&
             selectedItem.target.name === 'rehab-medical-templates' ? (
             <MedicalTemplates key={`${appName}:${selectedItem.id}`} />
+          ) : appName === 'rehab' &&
+            selectedItem?.target?.type === 'Page' &&
+            selectedItem.target.name === 'rehab-medical-template-categories' ? (
+            <CategoryDirectory key={`${appName}:${selectedItem.id}`} />
           ) : (selectedItem?.target?.type === 'Report' &&
               selectedItem.target.name === 'Rehab Equipment Catalog') ||
             (selectedItem?.target?.type === 'Page' &&

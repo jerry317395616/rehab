@@ -5,7 +5,6 @@ import {
   type ProColumns,
   ProFormDependency,
   ProFormSelect,
-  ProFormSwitch,
   ProFormText,
   ProFormTextArea,
   ProTable,
@@ -23,6 +22,7 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import CategoryDirectory from './CategoryDirectory';
 import * as S from './service';
 import WriterEditor from './WriterEditor';
 
@@ -37,9 +37,6 @@ const actions = {
   withdraw: '停用版本',
 };
 type Action = keyof typeof actions;
-type CategoryValues = Omit<S.Category, 'name' | 'modified' | 'enabled'> & {
-  enabled: boolean;
-};
 
 export default function MedicalTemplates() {
   const { message, modal } = App.useApp();
@@ -49,7 +46,9 @@ export default function MedicalTemplates() {
   const [optionsError, setOptionsError] = useState('');
   const [draft, setDraft] = useState<{ row?: S.Detail; copy?: S.Detail }>();
   const [previous, setPrevious] = useState<S.Detail>();
-  const [category, setCategory] = useState<S.Category | null>();
+  const [categoryDirectory, setCategoryDirectory] = useState<{
+    company?: string;
+  }>();
   const [sample, setSample] = useState<S.Preview>();
   const [review, setReview] = useState<'approve' | 'reject'>();
   const [writer, setWriter] = useState<S.WriterSession>();
@@ -259,96 +258,41 @@ export default function MedicalTemplates() {
           title="本站尚未安装 Frappe Suite，可维护文本模板。"
         />
       )}
-      <Tabs
-        items={[
-          {
-            key: 'templates',
-            label: '模板列表',
-            children: (
-              <ProTable<S.Header>
-                rowKey="name"
-                columns={columns}
-                actionRef={table}
-                scroll={{ x: 'max-content' }}
-                pagination={{ defaultPageSize: 20 }}
-                onRequestError={(reason) => message.error(errorMessage(reason))}
-                request={async ({ current, pageSize, ...filters }) => {
-                  const result = await S.directory({
-                    ...filters,
-                    page: current,
-                    page_size: pageSize,
-                  });
-                  return {
-                    data: result.rows,
-                    total: result.total,
-                    success: true,
-                  };
-                }}
-                toolBarRender={() => [
-                  <Button
-                    key="new"
-                    type="primary"
-                    disabled={!options}
-                    onClick={() => open({})}
-                  >
-                    新增模板
-                  </Button>,
-                ]}
-              />
-            ),
-          },
-          {
-            key: 'categories',
-            label: '文档分类',
-            children: (
-              <ProTable<S.Category>
-                rowKey="name"
-                search={false}
-                pagination={false}
-                dataSource={categories
-                  .filter((item) => !item.parent_category)
-                  .map((item) => ({
-                    ...item,
-                    children: categories.filter(
-                      (child) => child.parent_category === item.name,
-                    ),
-                  }))}
-                columns={[
-                  { title: '分类名称', dataIndex: 'category_title' },
-                  { title: '机构', dataIndex: 'company' },
-                  {
-                    title: '状态',
-                    render: (_, item) => (
-                      <Tag>{item.enabled ? '已启用' : '已停用'}</Tag>
-                    ),
-                  },
-                  {
-                    title: '操作',
-                    valueType: 'option',
-                    render: (_, item) =>
-                      options?.can_manage_categories && (
-                        <Button type="link" onClick={() => setCategory(item)}>
-                          编辑
-                        </Button>
-                      ),
-                  },
-                ]}
-                toolBarRender={() =>
-                  options?.can_manage_categories
-                    ? [
-                        <Button
-                          key="new"
-                          type="primary"
-                          onClick={() => setCategory(null)}
-                        >
-                          新增分类
-                        </Button>,
-                      ]
-                    : []
-                }
-              />
-            ),
-          },
+      <ProTable<S.Header>
+        rowKey="name"
+        columns={columns}
+        actionRef={table}
+        scroll={{ x: 'max-content' }}
+        pagination={{ defaultPageSize: 20 }}
+        onRequestError={(reason) => message.error(errorMessage(reason))}
+        request={async ({ current, pageSize, ...filters }) => {
+          const result = await S.directory({
+            ...filters,
+            page: current,
+            page_size: pageSize,
+          });
+          return {
+            data: result.rows,
+            total: result.total,
+            success: true,
+          };
+        }}
+        toolBarRender={() => [
+          <Button
+            key="categories"
+            disabled={!options}
+            onClick={() => setCategoryDirectory({})}
+          >
+            管理分类
+          </Button>,
+          <Button
+            key="new"
+            type="primary"
+            disabled={!options}
+            onClick={() => open({})}
+          >
+            新增模板
+          </Button>,
         ]}
       />
       {draft && (
@@ -456,6 +400,17 @@ export default function MedicalTemplates() {
                   label="文档分类"
                   rules={required}
                   disabled={!editable}
+                  extra={
+                    editable &&
+                    options && (
+                      <Button
+                        type="link"
+                        onClick={() => setCategoryDirectory({ company })}
+                      >
+                        管理分类
+                      </Button>
+                    )
+                  }
                   options={categories
                     .filter(
                       (item) =>
@@ -611,68 +566,19 @@ export default function MedicalTemplates() {
           />
         </ModalForm>
       )}
-      {category !== undefined && (
-        <ModalForm<CategoryValues>
+      {categoryDirectory && (
+        <Drawer
+          title="病历文档分类"
+          size="min(100vw, 1100px)"
           open
-          title={category ? '编辑分类' : '新增分类'}
-          initialValues={{
-            ...category,
-            enabled: category ? !!category.enabled : true,
-          }}
-          onOpenChange={(open) => {
-            if (!open) setCategory(undefined);
-          }}
-          onFinish={async (values) => {
-            try {
-              await S.saveCategory({
-                values: { ...values, enabled: Number(values.enabled) },
-                name: category?.name,
-                expected: category?.modified,
-              });
-              setOptions(await S.options());
-              message.success('分类已保存');
-              return true;
-            } catch (reason) {
-              message.error(errorMessage(reason));
-              return false;
-            }
-          }}
+          onClose={() => setCategoryDirectory(undefined)}
         >
-          <ProFormSelect
-            name="company"
-            label="所属机构"
-            options={options?.companies}
-            rules={required}
-            disabled={!!category}
+          <CategoryDirectory
+            company={categoryDirectory.company}
+            initialOptions={options}
+            onOptions={setOptions}
           />
-          <ProFormText
-            name="category_title"
-            label="分类名称"
-            rules={required}
-            fieldProps={{ maxLength: 140 }}
-          />
-          <ProFormDependency name={['company']}>
-            {({ company }) => (
-              <ProFormSelect
-                name="parent_category"
-                label="一级分类"
-                disabled={!!category}
-                options={categories
-                  .filter(
-                    (item) =>
-                      item.company === company &&
-                      !item.parent_category &&
-                      item.enabled,
-                  )
-                  .map((item) => ({
-                    value: item.name,
-                    label: item.category_title,
-                  }))}
-              />
-            )}
-          </ProFormDependency>
-          <ProFormSwitch name="enabled" label="启用" />
-        </ModalForm>
+        </Drawer>
       )}
     </>
   );
