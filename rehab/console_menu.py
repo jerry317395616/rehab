@@ -52,6 +52,7 @@ def install():
     install_link(config["module"], "treatment_booking", "Rehab Treatment Task", "治疗预约", "Rehab Team Dispatch Item")
     install_link(config["module"], "treatment_resources", "Rehab Resource", "治疗资源档案", "Healthcare Practitioner")
     install_link(config["module"], "scale_bank", "rehab-assessment-library", "量表题库管理", "Therapy Type", link_type="Page")
+    install_link(config["module"], "medical_templates", "rehab-medical-templates", "病历模板管理", "Therapy Type", link_type="Page")
 
 
 def install_link(module, feature, target, label, after, link_type="DocType"):

@@ -23,6 +23,8 @@
   "previous_template",
   "copied_from",
   "body",
+  "rich_body",
+  "writer_file",
   "reviewed_by",
   "reviewed_at",
   "review_note"
@@ -130,7 +132,20 @@
    "fieldname": "body",
    "label": "模板正文",
    "fieldtype": "Long Text",
-   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "rich_body",
+   "label": "模板富文本",
+   "fieldtype": "Long Text",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "writer_file",
+   "label": "Writer 草稿",
+   "fieldtype": "Data",
+   "hidden": 1,
    "read_only": 1
   },
   {

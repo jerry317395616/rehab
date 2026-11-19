@@ -1,6 +1,5 @@
 """Scoped and versioned text templates for patient documents."""
 
-import re
 from contextvars import ContextVar
 
 import frappe
@@ -12,8 +11,10 @@ from rehab.assessment_api import _query_for, _visible_link
 from rehab.assessment_rules import digest, validate_note
 from rehab.care_catalog import check_version, rule
 from rehab.care_rules import parse_object
+from rehab.medical_template_format import PLACEHOLDERS, SAMPLE, TOKEN, render_html, verify_tokens
 from rehab.permissions import is_manager
 from rehab.scheduling_writes import atomic_task_action, controlled_write
+from rehab.system_admin_bootstrap import ROLE as SYSTEM_ADMIN_ROLE
 
 TEMPLATE = "Rehab Medical Template"
 CATEGORY = "Rehab Medical Template Category"
@@ -23,11 +24,6 @@ TEXT_LIMITS = {"Communication": 10000, "Plan": 10000, "Consent": 4000, "Treatmen
 KIND_SQL = "COALESCE(NULLIF(document_kind,''),'Communication')"
 STATES = ("Draft", "In Review", "Rejected", "Published", "Superseded", "Withdrawn", "Discarded")
 AUTHORS = {"Rehab Physician", "Rehab Therapist", "Rehab Nurse", "Rehab Clinical Reviewer"}
-PLACEHOLDERS = {
-    "patient_name": "患者姓名", "patient": "患者编号", "encounter": "就诊编号",
-    "episode": "疗程编号", "date": "文书生成日期",
-}
-TOKEN = re.compile(r"\{\{([a-z_]+)\}\}")
 HEADERS = ("name", "template_title", "company", "category", "document_kind", "scope", "department", "status",
            "authored_by", "revision", "modified", "reviewed_by", "reviewed_at", "review_note")
 _writing = ContextVar("rehab_medical_template_write", default=None)
@@ -37,8 +33,12 @@ def deny():
     frappe.throw("当前岗位或机构科室范围不允许此模板操作。", frappe.PermissionError)
 
 
+def catalog_admin():
+    return is_manager() or SYSTEM_ADMIN_ROLE in frappe.get_roles()
+
+
 def can_access():
-    return bool(is_manager() or AUTHORS.intersection(frappe.get_roles()))
+    return bool(catalog_admin() or AUTHORS.intersection(frappe.get_roles()))
 
 
 def access():
@@ -91,8 +91,7 @@ def document_kind(value=None):
 
 def verify_body(value, kind):
     body = text(value, "模板正文", min(8000, TEXT_LIMITS[kind]))
-    if set(TOKEN.findall(body)) - set(PLACEHOLDERS) or re.search(r"\{\{|\}\}", TOKEN.sub("", body)):
-        frappe.throw("模板存在未知或不完整的占位符，请使用界面列出的字段。")
+    rule(verify_tokens, body)
     return body
 
 
@@ -142,7 +141,8 @@ def options(company=None):
     access()
     return dict(companies=frappe.get_list("Company", fields=["name as label", "name as value"], limit_page_length=0),
         departments=frappe.get_list("Medical Department", fields=["name as label", "name as value"], limit_page_length=0),
-        categories=category_rows(company), placeholders=PLACEHOLDERS, can_manage_categories=is_manager())
+        categories=category_rows(company), placeholders=PLACEHOLDERS, can_manage_categories=catalog_admin(),
+        writer_ready="suite" in frappe.get_installed_apps())
 
 
 @frappe.whitelist(methods=["POST"])
@@ -150,7 +150,7 @@ def options(company=None):
 @controlled_write
 def save_category(values, name=None, expected=None):
     access()
-    if not is_manager():
+    if not catalog_admin():
         deny()
     values = rule(parse_object, values, "文档分类")
     company = rule(identifier, values.get("company"), "机构")
@@ -238,7 +238,7 @@ def family(doc, lock=False):
 def detail(name):
     doc = read(name)
     own = doc.authored_by == frappe.session.user
-    out = {key: doc.get(key) for key in (*HEADERS, "body", "copied_from", "previous_template")}
+    out = {key: doc.get(key) for key in (*HEADERS, "body", "rich_body", "copied_from", "previous_template")}
     out["document_kind"] = document_kind(doc.document_kind)
     out.update(
         reviewed_by_name=frappe.db.get_value("User", doc.reviewed_by, "full_name") if doc.reviewed_by else None,
@@ -255,7 +255,7 @@ def detail(name):
 @frappe.whitelist(methods=["POST"])
 @atomic_task_action
 @controlled_write
-def save(values, name=None, expected=None, copied_from=None):
+def save(values, name=None, expected=None, copied_from=None, writer="0"):
     access()
     values = rule(parse_object, values, "病历模板")
     kind = document_kind(values.get("document_kind"))
@@ -282,8 +282,14 @@ def save(values, name=None, expected=None, copied_from=None):
         doc = frappe.get_doc(dict(doctype=TEMPLATE, company=company, scope=scope, department=department,
             authored_by=frappe.session.user, family_key=frappe.generate_hash(length=24), revision=1,
             copied_from=original.name if original else None))
+    allow_empty = str(writer) == "1" and "suite" in frappe.get_installed_apps()
+    submitted_body = values.get("body")
+    body = (doc.body or "") if allow_empty and submitted_body is None else verify_body(submitted_body, kind)
+    if body != (doc.body or ""):
+        doc.rich_body = original.rich_body if not name and original and original.body == body else None
+        doc.writer_file = None
     doc.update(dict(template_title=text(values.get("template_title"), "模板名称", 140), document_kind=kind,
-                    category=target_category.name, body=verify_body(values.get("body"), kind), status="Draft"))
+                    category=target_category.name, body=body, status="Draft"))
     persist(doc)
     return detail(doc.name)
 
@@ -301,7 +307,7 @@ def transition(name, expected, action, note=None):
         if rows[-1].status in ("Draft", "In Review", "Rejected"):
             frappe.throw("本系列已有未办结版本，请先处理该版本。")
         newer = frappe.get_doc(dict(doctype=TEMPLATE, **{key: doc.get(key) for key in
-            ("template_title", "company", "category", "scope", "department", "authored_by", "body", "family_key")}))
+            ("template_title", "company", "category", "scope", "department", "authored_by", "body", "rich_body", "family_key")}))
         newer.update(dict(status="Draft", document_kind=document_kind(doc.document_kind),
                           previous_template=rows[-1].name, revision=rows[-1].revision+1))
         persist(newer)
@@ -322,6 +328,7 @@ def transition(name, expected, action, note=None):
         deny()
     if state in ("In Review", "Published"):
         category(doc.category, doc.company, active=True)
+        verify_body(doc.body, document_kind(doc.document_kind))
     if state == "Published":
         for row in rows:
             if row.status == "Published" and row.name != doc.name:
@@ -339,6 +346,14 @@ def applicable(doc, company, department):
     category(doc.category, company, active=True)
 
 
+@frappe.whitelist(methods=["GET"])
+def preview(name):
+    doc = read(name)
+    return dict(name=doc.name, revision=doc.revision,
+                body=TOKEN.sub(lambda match: SAMPLE[match[1]], doc.body or ""),
+                html=render_html(doc.rich_body, SAMPLE) if doc.rich_body else None)
+
+
 def snapshot(name, company, department, patient, encounter, episode, lock=True, kind="Communication"):
     from rehab.protocol_permissions import fields_allowed
 
@@ -352,8 +367,11 @@ def snapshot(name, company, department, patient, encounter, episode, lock=True, 
                   encounter=encounter, episode=episode or "", date=nowdate())
     rendered = TOKEN.sub(lambda match: str(fields.get(match[1]) or ""), doc.body)
     rendered = text(rendered, "填入后的模板正文", TEXT_LIMITS[kind])
-    return dict(template=doc.name, title=doc.template_title, revision=doc.revision,
-                document_kind=kind, body=doc.body, rendered=rendered)
+    result = dict(template=doc.name, title=doc.template_title, revision=doc.revision,
+                  document_kind=kind, body=doc.body, rendered=rendered)
+    if doc.rich_body:
+        result["rendered_html"] = render_html(doc.rich_body, fields)
+    return result
 
 
 def usable(company, department, kind="Communication"):
