@@ -8,6 +8,7 @@ from rehab.knowledge_permissions import staff
 from rehab.protocol_permissions import fields_allowed
 from rehab.insurance_sources import own_fields
 from rehab.screening_rules import operation
+from rehab.system_admin_bootstrap import ROLE as SYSTEM_ADMIN_ROLE
 
 TEMPLATE='Patient Assessment Template'
 TEMPLATE_FIELDS={'scale_min','scale_max','assessment_description','parameters',NATIVE_FIELD}
@@ -16,6 +17,34 @@ EVENT_FIELDS={'profile','actor','event_time','action','reason','content_digest'}
 
 
 def deny(message='没有量表评分规则及其原生来源的当前权限。'):frappe.throw(message,frappe.PermissionError)
+
+
+def scale_admin(user=None):
+    user = user or frappe.session.user
+    if user in ("Administrator", "Guest") or SYSTEM_ADMIN_ROLE not in frappe.get_roles(user):
+        return False
+    account = frappe.db.get_value("User", user, ("enabled", "user_type"), as_dict=True)
+    return bool(account and account.enabled and account.user_type == "System User"
+                and not frappe.db.get_value("Role", SYSTEM_ADMIN_ROLE, "disabled"))
+
+
+def library_staff(user=None):
+    return scale_admin(user) or staff(user)
+
+
+def admin_fields_allowed(user):
+    if not frappe.has_permission(TEMPLATE, "read", user=user):
+        return False
+    # The application owns these private projections. Their field scope follows
+    # the native scale catalogue for this role, without granting generic access.
+    levels = set(frappe.get_meta(TEMPLATE).get_permlevel_access(permission_type="read", user=user))
+    for doctype, fields in ((PROFILE, FIELDS), (EVENT, EVENT_FIELDS)):
+        meta = frappe.get_meta(doctype)
+        for key in fields - {"name", "modified"}:
+            field = meta.get_field(key)
+            if not field or field.permlevel not in levels:
+                return False
+    return True
 
 
 def template_allowed(user=None):
@@ -40,7 +69,14 @@ def source(name,user=None,lock=False):
 
 
 def own_access(user=None):
-    if not staff(user) or not own_fields(PROFILE,FIELDS,user) or not own_fields(EVENT,EVENT_FIELDS,user) or not template_allowed(user):deny()
+    user = user or frappe.session.user
+    if not template_allowed(user):
+        deny()
+    if scale_admin(user):
+        if not admin_fields_allowed(user):
+            deny()
+    elif not staff(user) or not own_fields(PROFILE,FIELDS,user) or not own_fields(EVENT,EVENT_FIELDS,user):
+        deny()
 
 
 def pointer(value):
@@ -68,6 +104,8 @@ def resolved_snapshot(doc,user=None):
 
 def native_guard(doc,method=None):
     old=doc.get_doc_before_save();before=old.get(NATIVE_FIELD) if old else None;after=doc.get(NATIVE_FIELD)
+    if operation() != "assessment-profile" and scale_admin():
+        deny("请通过量表题库管理新增或修订量表，由指定审核人发布。")
     if before and operation()!='assessment-profile':
         def structure(value):
             return (value.scale_min, value.scale_max, value.assessment_description,

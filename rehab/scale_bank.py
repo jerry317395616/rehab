@@ -8,12 +8,10 @@ from frappe.utils import now_datetime
 from rehab import assessment_profile_api as P, charge_access as A
 from rehab.assessment_api import _visible_link
 from rehab.assessment_profile_rules import EVENT, NATIVE_FIELD, PROFILE, SCHEMA, apply_profile, exported, normalize
-from rehab.assessment_profile_sources import TEMPLATE, own_access, set_native, source, template_allowed
+from rehab.assessment_profile_sources import TEMPLATE, library_staff, own_access, set_native, source, template_allowed
 from rehab.assessment_rules import base_snapshot, digest, integer, score_responses
 from rehab.followup_models import same
-from rehab.knowledge_permissions import reviewer as clinical_reviewer
 from rehab.patient_portal_rules import canonical, text
-from rehab.permissions import is_manager
 from rehab.screening_api import atomic
 from rehab.screening_rules import screening_operation
 
@@ -142,9 +140,9 @@ def validate_revision_document(doc, old):
 
 def visible(row):
     if row.status == "Draft":
-        return row.created_by == frappe.session.user or is_manager()
+        return row.created_by == frappe.session.user or P.library_manager()
     private = row.status in PRIVATE or not row.template
-    return not private or is_manager() or frappe.session.user in (row.created_by, row.reviewer) or "Rehab Auditor" in frappe.get_roles()
+    return not private or P.library_manager() or frappe.session.user in (row.created_by, row.reviewer) or "Rehab Auditor" in frappe.get_roles()
 
 
 def revision(name, lock=False):
@@ -196,7 +194,7 @@ def review_candidates(template):
     if len(users) > 5000:
         A.fail("审核人员目录超出查询范围，请联系管理员。")
     return [dict(name=user.name, label=user.full_name or user.name) for user in users
-            if user.name != frappe.session.user and clinical_reviewer(user.name) and template_allowed(user.name)
+            if user.name != frappe.session.user and P.library_reviewer(user.name) and template_allowed(user.name)
             and (not template or _visible_link(TEMPLATE, template, user.name))]
 
 
@@ -302,8 +300,8 @@ def assert_origin(doc, native):
 
 
 def assert_reviewer(user, template):
-    if user == frappe.session.user or not clinical_reviewer(user) or not template_allowed(user):
-        P.deny("请选择另一位有量表读取权限的临床审核人。")
+    if user == frappe.session.user or not P.library_reviewer(user) or not template_allowed(user):
+        P.deny("请选择另一位有量表审核权限的账号。")
     if template:
         source(template, user)
 
@@ -417,7 +415,7 @@ def submit_revision(data):
 
 
 def review_allowed(doc):
-    return doc.status == "Pending Review" and doc.reviewer == frappe.session.user and doc.created_by != frappe.session.user and clinical_reviewer()
+    return doc.status == "Pending Review" and doc.reviewer == frappe.session.user and doc.created_by != frappe.session.user and P.library_reviewer()
 
 
 @frappe.whitelist(methods=["GET"])
@@ -434,7 +432,7 @@ def get_version(name):
     return A.no_store(dict(profile={key: doc.get(key) for key in HEADERS}, content=json.loads(doc.content_json),
                            source_current=source_current, can_review=review_allowed(doc),
                            can_withdraw=bool(doc.template and P.writer() and doc.status == "Published" and
-                                             (is_manager() or frappe.session.user in (doc.created_by, doc.reviewed_by))),
+                                             (P.library_manager() or frappe.session.user in (doc.created_by, doc.reviewed_by))),
                            baseline=dict(profile={key: previous.get(key) for key in HEADERS}, content=json.loads(previous.content_json)) if previous else None,
                            original=json.loads(doc.baseline_json) if doc.get("baseline_json") else
                            seed(native) if native and not previous and not doc.get("source_stamp") else None,
@@ -472,7 +470,7 @@ def review_revision(data):
                 and P.checked(P.confirmation, data.get("rights_confirmed"), "评分依据及内容权属")):
             A.fail("请确认已核对题目、评分、适用范围及内容权属。")
         assert_origin(doc, native)
-        if not P.staff(doc.created_by) or not template_allowed(doc.created_by):
+        if not library_staff(doc.created_by) or not template_allowed(doc.created_by):
             P.deny("编制人已失去量表来源权限。")
         content = json.loads(doc.content_json)
         if native:
@@ -492,7 +490,8 @@ def review_revision(data):
         data_fields.pop("name")
         if creating:
             native.update(data_fields)
-            native.insert(ignore_permissions=True)
+            with screening_operation("assessment-profile"):
+                native.insert(ignore_permissions=True)
             source(native.name, doc.created_by)
             source(native.name)
             doc.template = native.name

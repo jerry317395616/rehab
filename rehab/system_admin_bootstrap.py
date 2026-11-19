@@ -9,6 +9,7 @@ from pathlib import Path
 import frappe
 
 PREFIX = "rehab.system_admin_bootstrap.v1"
+ROLE = "康复系统管理员"
 CREATED = PREFIX + ".created"
 ADOPTED = PREFIX + ".adopted"
 DELEGATION = PREFIX + ".permission_administration"

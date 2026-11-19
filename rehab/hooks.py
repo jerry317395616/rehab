@@ -511,6 +511,8 @@ after_install = [*after_install, 'rehab.doctor_workstation_install.install']
 # Approved defaults are initialized once; subsequent site changes take priority.
 after_install = [*after_install, 'rehab.system_admin_bootstrap.install']
 after_migrate = [*after_migrate, 'rehab.system_admin_bootstrap.install']
+after_install = [*after_install, 'rehab.scale_bank_install.install_permissions']
+after_migrate = [*after_migrate, 'rehab.scale_bank_install.install_permissions']
 after_install = [*after_install, 'rehab.console_menu.install']
 after_migrate = [*after_migrate, 'rehab.console_menu.install']
 after_install = [*after_install, 'rehab.order_classification_install.install']

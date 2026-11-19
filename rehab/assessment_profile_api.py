@@ -4,10 +4,10 @@ import frappe
 from frappe.utils import now_datetime
 from rehab.assessment_rules import base_snapshot,digest
 from rehab.assessment_profile_rules import PROFILE,EVENT,NATIVE_FIELD,SCHEMA,normalize,exported,unpack
-from rehab.assessment_profile_sources import source,own_access,deny,FIELDS
+from rehab.assessment_profile_sources import TEMPLATE, source, own_access, deny, library_staff, scale_admin
 from rehab.assessment_api import _query_for
 from rehab.protocol_api import actor_lock,checked,request_key,version
-from rehab.knowledge_permissions import staff,reviewer as clinical_reviewer
+from rehab.knowledge_permissions import reviewer as clinical_reviewer
 from rehab.knowledge_rules import confirmation
 from rehab.permissions import is_manager
 from rehab.patient_portal_rules import canonical,text,page
@@ -17,7 +17,16 @@ from rehab.screening_rules import screening_operation
 PUBLIC=['name','template','title','version','status','created_by','reviewer','reviewed_by','reviewed_at','review_note','modified','content_digest']
 
 
-def writer():return bool(staff() and (is_manager() or {'Rehab Physician','Rehab Clinical Reviewer'}.intersection(frappe.get_roles())))
+def library_manager(user=None):
+    return is_manager(user) or scale_admin(user)
+
+
+def library_reviewer(user=None):
+    return clinical_reviewer(user) or (scale_admin(user) and frappe.has_permission(TEMPLATE, "read", user=user))
+
+
+def writer():
+    return bool(library_staff() and (library_manager() or {'Rehab Physician', 'Rehab Clinical Reviewer'}.intersection(frappe.get_roles())))
 
 
 def save(doc):
@@ -32,14 +41,14 @@ def event(doc,action,reason):
 def read(name,lock=False):
     own_access();name=checked(text,name,'评分规则编号');doc=frappe.get_doc(PROFILE,name,for_update=lock)
     if doc.status=='Draft' or not doc.template:deny()
-    if doc.status in ('Pending Review','Rejected') and not (is_manager() or frappe.session.user in (doc.created_by,doc.reviewer) or 'Rehab Auditor' in frappe.get_roles()):deny()
+    if doc.status in ('Pending Review','Rejected') and not (library_manager() or frappe.session.user in (doc.created_by,doc.reviewer) or 'Rehab Auditor' in frappe.get_roles()):deny()
     source(doc.template)
     if digest(checked(normalize,doc.content_json))!=doc.content_digest:frappe.throw('评分定义摘要不一致。')
     return doc
 
 
 def result(doc):
-    return dict(profile={k:doc.get(k) for k in PUBLIC},content=json.loads(doc.content_json),source_current=digest(base_snapshot(source(doc.template).as_dict()))==json.loads(doc.content_json)['base_digest'],can_review=not doc.get('source_stamp') and doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.created_by!=frappe.session.user and clinical_reviewer(),can_withdraw=writer() and doc.status in ('Pending Review','Published','Superseded') and (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),can_copy=writer())
+    return dict(profile={k:doc.get(k) for k in PUBLIC},content=json.loads(doc.content_json),source_current=digest(base_snapshot(source(doc.template).as_dict()))==json.loads(doc.content_json)['base_digest'],can_review=not doc.get('source_stamp') and doc.status=='Pending Review' and doc.reviewer==frappe.session.user and doc.created_by!=frappe.session.user and library_reviewer(),can_withdraw=writer() and doc.status in ('Pending Review','Published','Superseded') and (library_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)),can_copy=writer())
 
 
 @frappe.whitelist(methods=['POST'])
@@ -65,7 +74,7 @@ def template_version(name):
         from rehab.assessment_profile_sources import template_allowed
         from rehab.assessment_api import _visible_link
         for u in users:
-            if u.name!=frappe.session.user and clinical_reviewer(u.name) and template_allowed(u.name) and _visible_link('Patient Assessment Template',name,u.name):reviewers.append(dict(name=u.name,label=u.full_name or u.name))
+            if u.name!=frappe.session.user and library_reviewer(u.name) and template_allowed(u.name) and _visible_link('Patient Assessment Template',name,u.name):reviewers.append(dict(name=u.name,label=u.full_name or u.name))
     return dict(base_snapshot=base,base_digest=digest(base),reviewers=reviewers,has_scoring_profile=bool(doc.get(NATIVE_FIELD)))
 
 
@@ -74,7 +83,7 @@ def get_profiles(template=None,page_number=1):
     own_access();p=checked(page,page_number);params=[];where="status<>'Draft' and template in ("+_query_for('Patient Assessment Template',frappe.session.user)+')'
     if template:
         template=checked(text,template,'原生量表');source(template);where+=' and template=%s';params.append(template)
-    if not (is_manager() or 'Rehab Auditor' in frappe.get_roles()):where+=" and (status not in ('Pending Review','Rejected') or created_by=%s or reviewer=%s)";params.extend([frappe.session.user]*2)
+    if not (library_manager() or 'Rehab Auditor' in frappe.get_roles()):where+=" and (status not in ('Pending Review','Rejected') or created_by=%s or reviewer=%s)";params.extend([frappe.session.user]*2)
     rows=frappe.db.sql('select '+','.join('`'+k+'`' for k in PUBLIC)+f' from `tab{PROFILE}` where '+where+' order by creation desc,name desc limit 21 offset '+str((p-1)*20),params,as_dict=True)
     for row in rows[:20]:source(row.template)
     return dict(profiles=rows[:20],page=p,has_more=len(rows)>20)
@@ -95,7 +104,7 @@ def history(name,page_number=1):
 @atomic
 def create_profile(template,expected_base_digest,title,source_reference,items,reviewer,request_id):
     own_access()
-    if not writer():deny('仅康复管理者、康复医师或临床审核人员可制定逐项评分规则。')
+    if not writer():deny('当前账号缺少量表评分编制权限。')
     actor_lock();template=checked(text,template,'原生量表');items=checked(unpack,items);reviewer=checked(text,reviewer,'独立审核人')
     key=request_key('assessment-profile-create',request_id);payload=digest([template,expected_base_digest,title,source_reference,items,reviewer])
     old=frappe.db.get_value(PROFILE,{'request_key':key},['name','request_digest'],as_dict=True)
@@ -104,7 +113,7 @@ def create_profile(template,expected_base_digest,title,source_reference,items,re
         return result(read(old.name))
     native=source(template,lock=True);base=base_snapshot(native.as_dict())
     if digest(base)!=expected_base_digest:frappe.throw('原生量表已变化，请重新载入后制定评分。')
-    if reviewer==frappe.session.user or not clinical_reviewer(reviewer):frappe.throw('须指定另一位具有当前来源权限的临床审核人。')
+    if reviewer==frappe.session.user or not library_reviewer(reviewer):frappe.throw('须指定另一位具有当前来源权限的量表审核人。')
     source(template,reviewer)
     content=checked(normalize,dict(schema=SCHEMA,title=title,source_reference=source_reference,base_snapshot=base,base_digest=digest(base),items=items))
     count=int(frappe.db.sql(f'select coalesce(max(version),0) from `tab{PROFILE}` where template=%s lock in share mode',(template,))[0][0])+1
@@ -118,13 +127,13 @@ def create_profile(template,expected_base_digest,title,source_reference,items,re
 def review_profile(name,expected_modified,decision,reason,clinical_confirmed,rights_confirmed):
     actor_lock();doc=read(name);native=source(doc.template,lock=True);doc=read(name,True);version(doc,expected_modified)
     if doc.get('source_stamp'):deny('此修订请在量表题库管理中审核。')
-    if doc.status!='Pending Review' or doc.reviewer!=frappe.session.user or doc.created_by==frappe.session.user or not clinical_reviewer():deny('须由指定的另一位临床审核人核对。')
+    if doc.status!='Pending Review' or doc.reviewer!=frappe.session.user or doc.created_by==frappe.session.user or not library_reviewer():deny('须由指定的另一位审核人核对。')
     reason=checked(text,reason,'实际审核依据',2000)
     if decision not in ('approve','reject'):frappe.throw('审核决定无效。')
     if decision=='approve':
         if not (checked(confirmation,clinical_confirmed,'逐项计分、说明及适用范围') and checked(confirmation,rights_confirmed,'评分依据及内容权属')):
             frappe.throw('请确认已核对逐项计分、适用范围及内容权属。')
-        if not staff(doc.created_by):deny('评分制定人已失去业务资格，不能继续审批原待审稿。')
+        if not library_staff(doc.created_by):deny('评分制定人已失去业务资格，不能继续审批原待审稿。')
         source(doc.template,doc.created_by)
         content=checked(normalize,doc.content_json)
         if digest(base_snapshot(native.as_dict()))!=content['base_digest']:frappe.throw('原生量表版本已变化，请重新制定和审核评分规则。')
@@ -147,7 +156,7 @@ def review_profile(name,expected_modified,decision,reason,clinical_confirmed,rig
 def withdraw_profile(name,expected_modified,reason):
     if not writer():deny()
     actor_lock();doc=read(name);native=source(doc.template,lock=True);doc=read(name,True);version(doc,expected_modified)
-    if doc.status not in ('Pending Review','Published','Superseded') or not (is_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)):deny()
+    if doc.status not in ('Pending Review','Published','Superseded') or not (library_manager() or frappe.session.user in (doc.created_by,doc.reviewed_by)):deny()
     reason=checked(text,reason,'停止使用评分规则的实际依据',2000)
     doc.status='Withdrawn';doc.active_key=None;doc.review_note=reason;save(doc)
     current=json.loads(native.get(NATIVE_FIELD)) if native.get(NATIVE_FIELD) else None
