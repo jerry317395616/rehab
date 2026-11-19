@@ -15,6 +15,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import RuleComparison from './RuleComparison';
 import * as S from './service';
 import Trial from './Trial';
 
@@ -314,12 +315,24 @@ export default function ScaleReview({
               : []),
           ]}
         />
+        {(detail.content.rules ||
+          detail.baseline?.content.rules ||
+          detail.original?.rules) && (
+          <RuleComparison
+            before={detail.baseline?.content.rules || detail.original?.rules}
+            after={detail.content.rules}
+          />
+        )}
         {profile.status !== 'Draft' && (
           <>
             <Typography.Title level={5} style={{ margin: 0 }}>
               评分试算
             </Typography.Title>
-            <Trial items={after} source={{ name: profile.name }} />
+            <Trial
+              items={after}
+              rules={detail.content.rules}
+              source={{ name: profile.name }}
+            />
           </>
         )}
         {(detail.can_review || detail.can_withdraw) && (

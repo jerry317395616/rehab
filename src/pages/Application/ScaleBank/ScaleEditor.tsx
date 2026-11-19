@@ -16,6 +16,7 @@ import {
 } from 'antd';
 import { useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import RuleEditor from './RuleEditor';
 import * as S from './service';
 import Trial from './Trial';
 
@@ -484,11 +485,24 @@ export default function ScaleEditor({
               ),
             },
             {
+              key: 'advanced',
+              label: '规则配置',
+              children: (
+                <RuleEditor
+                  items={items}
+                  value={values.rules}
+                  disabled={busy}
+                  onChange={(rules) => change({ rules })}
+                />
+              ),
+            },
+            {
               key: 'trial',
               label: '预览试算',
               children: (
                 <Trial
                   items={items}
+                  rules={values.rules}
                   source={{ template: data.template, values: payload }}
                 />
               ),

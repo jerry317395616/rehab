@@ -33,6 +33,98 @@ export type Values = {
   source_reference: string;
   reviewer: string;
   items: Item[];
+  rules?: RuleDefinition;
+};
+
+export type Context = {
+  care: string;
+  stage: string;
+  age?: number | null;
+  sex?: string;
+};
+export type Cohort = {
+  care?: string[];
+  stages?: string[];
+  sexes?: string[];
+  age_min?: number;
+  age_max?: number;
+};
+type Numeric = string | number;
+type Condition = { item?: string; operator?: string; score?: Numeric };
+type Interval = {
+  min?: Numeric;
+  max?: Numeric;
+  include_min?: boolean;
+  include_max?: boolean;
+};
+export type RuleDefinition = {
+  rounding?: string;
+  precision?: number;
+  missing?: string;
+  minimum_answered?: number;
+  total_mode?: string;
+  direction?: string;
+  applicability?: { label?: string; when?: Cohort }[];
+  questions?: {
+    item?: string;
+    reverse?: boolean;
+    weight?: Numeric;
+    required?: boolean;
+    show_if?: Condition | null;
+    require_if?: Condition | null;
+  }[];
+  dimensions?: {
+    id?: string;
+    label?: string;
+    items?: string[];
+    weight?: Numeric;
+  }[];
+  bands?: (Interval & {
+    metric?: string;
+    label?: string;
+    interpretation?: string;
+  })[];
+  norms?: {
+    id?: string;
+    label?: string;
+    version?: string;
+    reference?: string;
+    when?: Cohort;
+    rows?: (Interval & { value?: Numeric })[];
+  }[];
+  comparisons?: {
+    version?: number;
+    factor?: Numeric;
+    offset?: Numeric;
+    reference?: string;
+  }[];
+  cases?: {
+    label?: string;
+    context?: Context;
+    answers?: Record<string, number>;
+    expected_state?: string;
+    expected_total?: number;
+    expected_grade?: string;
+  }[];
+};
+
+export type ScoreDetails = {
+  total: number;
+  exact_total: string;
+  applicability?: string;
+  ready: boolean;
+  dimensions: { id: string; label: string; score: string }[];
+  norm?: { label?: string; version?: string; value?: string; status: string };
+  grades: Record<string, { label: string; interpretation: string } | null>;
+  trace: {
+    idx: number;
+    item: string;
+    state: 'Answered' | 'Unanswered' | 'Skipped';
+    raw?: number;
+    transformed?: number;
+    weighted?: string;
+    required: boolean;
+  }[];
 };
 
 export type Header = {
@@ -49,7 +141,10 @@ export type Header = {
   review_note?: string;
   mine?: boolean;
 };
-type Content = Pick<Values, 'title' | 'source_reference' | 'items'> & {
+type Content = Pick<
+  Values,
+  'title' | 'source_reference' | 'items' | 'rules'
+> & {
   base_snapshot?: { description: string };
   description?: string;
 };
@@ -94,6 +189,21 @@ export type TrialResult = {
   answered: number;
   count: number;
   range: [number, number];
+  details?: ScoreDetails;
+  comparison?: {
+    version: number;
+    total?: number;
+    details?: ScoreDetails;
+    error?: string;
+  };
+};
+export type CaseResult = {
+  label: string;
+  state: string;
+  total?: number;
+  grade?: string;
+  error?: string;
+  passes: boolean;
 };
 export const catalog = (params: Record<string, unknown>) =>
   get<{
@@ -124,6 +234,11 @@ export const withdraw = (data: {
 }) => post<Version>(api, 'withdraw', data);
 export const preview = (data: Record<string, unknown>) =>
   post<TrialResult>(api, 'preview_scores', data);
+export const runCases = (data: Record<string, unknown>) =>
+  post<{ cases: CaseResult[] }>(api, 'preview_scores', {
+    ...data,
+    cases_only: true,
+  });
 
 export function itemRange(item: Item): [number, number] | undefined {
   if (item.kind === 'Range') {

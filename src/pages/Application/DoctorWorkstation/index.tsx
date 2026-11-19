@@ -29,6 +29,8 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import type { ScoreDetails } from '../ScaleBank/service';
+import { ScoreBreakdown } from '../ScaleBank/Trial';
 import OrderEditor from './OrderEditor';
 import PatientPicker from './PatientPicker';
 import * as S from './service';
@@ -1617,6 +1619,7 @@ function OrderDetails({ record }: { record: S.OrderDetail }) {
 
 function AssessmentDetails({ value }: { value: Record<string, unknown> }) {
   const task = (value.task || value) as Record<string, unknown>;
+  const rules = task.rule_result as ScoreDetails | undefined;
   return (
     <Space orientation="vertical" style={{ width: '100%' }}>
       <ProDescriptions
@@ -1638,25 +1641,29 @@ function AssessmentDetails({ value }: { value: Record<string, unknown> }) {
           { title: '建议', dataIndex: 'recommendations' },
         ]}
       />
-      <Table
-        rowKey="idx"
-        pagination={false}
-        scroll={{ x: 500 }}
-        dataSource={(task.responses || []) as Record<string, unknown>[]}
-        columns={[
-          { title: '评估项目', dataIndex: 'parameter' },
-          {
-            title: '是否已评',
-            dataIndex: 'answered',
-            render: (v) => (v ? '已评' : '未评'),
-          },
-          {
-            title: '分值',
-            dataIndex: 'score',
-            render: (v, row) => (row.answered ? text(v) : '未评'),
-          },
-        ]}
-      />
+      {rules ? (
+        <ScoreBreakdown value={rules} />
+      ) : (
+        <Table
+          rowKey="idx"
+          pagination={false}
+          scroll={{ x: 500 }}
+          dataSource={(task.responses || []) as Record<string, unknown>[]}
+          columns={[
+            { title: '评估项目', dataIndex: 'parameter' },
+            {
+              title: '是否已评',
+              dataIndex: 'answered',
+              render: (v) => (v ? '已评' : '未评'),
+            },
+            {
+              title: '分值',
+              dataIndex: 'score',
+              render: (v, row) => (row.answered ? text(v) : '未评'),
+            },
+          ]}
+        />
+      )}
     </Space>
   );
 }
