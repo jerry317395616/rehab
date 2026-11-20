@@ -140,7 +140,7 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
         rule = next((r for r in applicable if not therapist or r.assigned_to == therapist), None)
         if therapist and not rule:
             continue
-        reason = B.error(order) or dispatch_console.source_error(order)
+        reason = B.error(order, appointment_date=day_start.date()) or dispatch_console.source_error(order)
         if not reason and (not rule or row.name in pending):
             reason = "医嘱尚无生效的责任分派或仍在待分派队列中。"
         if reason and not frappe.utils.cint(include_blocked):
@@ -164,17 +164,19 @@ def orders(date=None, company="", department="", keyword="", therapist="", at=No
 
 
 @frappe.whitelist(methods=["GET"])
-def planning(name):
+def planning(name, date=None):
     planner()
     order = checked_order(name)
+    day = W.day_value(date or nowdate())
     value = therapy_scheduling.get_planning(name)
     value.pop("assignment", None)
     if not W.allowed("Rehab Order", {"clinical_notes"}):
         value["order"].pop("clinical_notes", None)
     if W.allowed("Therapy Type", {"default_duration"}):
         value["duration"] = frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
-    value.update(counts=dispatch_console.counts(order), date=nowdate(),
-                 booking_confirmed=bool(B.confirmation(order)), booking_error=B.error(order))
+    value.update(counts=dispatch_console.counts(order), date=day,
+                 booking_confirmed=bool(B.confirmation(order)),
+                 booking_error=B.error(order, appointment_date=day))
     return A.no_store(value)
 
 
@@ -186,7 +188,8 @@ def slots(data):
     planner()
     value = A.payload(data, ("name", "date", "room", "equipment", "collaborators", "at", "therapist", "task"))
     order = checked_order(value.get("name"))
-    B.require(order)
+    start = get_datetime(W.day_value(value.get("date")))
+    B.require(order, appointment_date=start.date())
     task = S._read(value["task"]) if value.get("task") else None
     if task and (task.rehab_order != order.name or task.status not in S.ACTIVE):
         S._deny()
@@ -202,7 +205,6 @@ def slots(data):
     room = A.text(value.get("room"))
     equipment = S._rule(identifiers, value.get("equipment") or [], "设备")
     collaborators = S._rule(identifiers, value.get("collaborators") or [], "协作治疗师")
-    start = get_datetime(W.day_value(value.get("date")))
     end = start + timedelta(days=1)
     now = now_datetime().replace(second=0, microsecond=0)
     rule_history = assignment_api.history(order) if not task else []

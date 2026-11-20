@@ -462,7 +462,7 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
         from rehab.booking_console import assignment
         from rehab.dispatch_console import counts
 
-        require(order, lock=True)
+        require(order, lock=True, appointment_date=get_datetime(payload["starts_at"]).date())
         assignment(order, payload["starts_at"], assigned_to, therapy_team, lock=True)
         if not counts(order, lock=True)["remaining"]:
             frappe.throw("医嘱没有剩余可预约次数。")
