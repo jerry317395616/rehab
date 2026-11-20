@@ -119,7 +119,8 @@ def receipt_for(doc):
 @frappe.whitelist(methods=['POST'])
 def receipt(request):
     S.access();request=checked(request_id,request)
-    name=frappe.db.get_value(S.OP,{'actor':frappe.session.user,'request_id':request},'name')
+    name=frappe.db.get_value(S.OP,{'actor':frappe.session.user,'request_id':request,
+                                  'action':['not like','execution_charge.%']},'name')
     return receipt_for(frappe.get_doc(S.OP,name)) if name else dict(found=False,request_id=request)
 
 @frappe.whitelist(methods=['POST'])

@@ -25,14 +25,13 @@ def _fail(message):
     frappe.throw(_(message), title=_("康复医嘱校验未通过"))
 
 
-def _authorized_order(name, *, patient, therapy_type, company,historical_refund=False):
+def _authorized_order(name, *, patient, therapy_type, company,historical_refund=False, service_at=None):
     # Import here so dependency-free guard tests do not stub the eligibility
     # module, and all runtime decisions use its authoritative CA verification.
     from rehab.eligibility import assert_authorized_order
 
-    return assert_authorized_order(
-        name, patient=patient, therapy_type=therapy_type, company=company, lock=True,**({'historical_refund':True} if historical_refund else {})
-    )
+    return assert_authorized_order(name, patient=patient, therapy_type=therapy_type, company=company,
+                                   lock=True, historical_refund=historical_refund, service_at=service_at)
 
 
 def _require_context(doc):
@@ -303,10 +302,17 @@ def _validate_charge(invoice, row, context,*,historical_refund=False):
         _fail("康复收费行必须关联已完成临床确认的康复医嘱。")
     if context.order_name and order_name != context.order_name:
         _fail("收费行与来源单据必须关联同一张康复医嘱。")
+    service = {}
+    if row.get("reference_dt") == "Therapy Session" and not historical_refund:
+        source = _read("Therapy Session", row.reference_dn)
+        if source.get("start_date") and source.get("start_time") is not None:
+            from rehab.eligibility import billing_service_at
+
+            service["service_at"] = billing_service_at(source)
     order = _authorized_order(
         order_name, patient=invoice.get("patient"), therapy_type=context.therapy_type,
         company=invoice.get("company"),
-        historical_refund=historical_refund,
+        historical_refund=historical_refund, **service,
     )
     if not historical_refund:
         from rehab.treatment_hold_api import assert_charge

@@ -187,7 +187,7 @@ def preview_session(data):
     session = A.checked("Therapy Session", data.get("session"))
     if session.docstatus != 1:
         A.fail("请选择已提交的实际治疗记录。")
-    from rehab.eligibility import assert_authorized_order
+    from rehab.eligibility import assert_authorized_order, billing_service_at
 
     order = assert_authorized_order(
         session.rehab_order,
@@ -195,6 +195,7 @@ def preview_session(data):
         therapy_type=session.therapy_type,
         company=session.company,
         lock=True,
+        service_at=billing_service_at(session),
     )
     if A.switch(data.get("execution_queue", 0)):
         from rehab.execution_charging import assert_reviewable
@@ -277,7 +278,23 @@ def preview_session(data):
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def create_session_invoice(data):
-    data = A.payload(data, {"session", "price_list", "selections", "confirmation", "execution_queue"})
+    data = A.payload(data, {"session", "price_list", "selections", "confirmation", "execution_queue", "request_id"}).copy()
+    from rehab import execution_charge_receipts as receipts
+
+    request = data.pop("request_id", None)
+    if request:
+        A.require("Sales Invoice", "read")
+        A.require("Sales Invoice", "create")
+        A.checked("Therapy Session", data.get("session"))
+        identifier, fingerprint, previous = receipts.begin("draft", request, data)
+        if previous:
+            result, scope = previous
+            if not frappe.db.exists("Sales Invoice", result["name"]):
+                A.fail("原请求生成的草稿已撤回，请重新预览收费。", frappe.TimestampMismatchError)
+            invoice = A.checked("Sales Invoice", result["name"])
+            if not receipts.matches(scope, invoice, data["session"]):
+                A.fail("原请求生成的草稿已撤回，请重新预览收费。", frappe.TimestampMismatchError)
+            return A.no_store(result)
     checked = preview_session({key: value for key, value in data.items() if key != "confirmation"})
     if not data.get("confirmation") or data["confirmation"] != checked["confirmation"]:
         A.fail("医嘱或价格已变化，请重新预览确认。", frappe.TimestampMismatchError)
@@ -297,7 +314,10 @@ def create_session_invoice(data):
         )
     )
     invoice.insert()
-    return A.no_store({"name": invoice.name, "status": "Draft"})
+    result = {"name": invoice.name, "document": invoice.name, "status": "Draft"}
+    if request:
+        receipts.record("draft", identifier, fingerprint, invoice, data["session"], result)
+    return A.no_store(result)
 
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])

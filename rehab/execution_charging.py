@@ -20,7 +20,7 @@ def invoices(sessions):
         return {}
     rows = frappe.db.sql(
         """select distinct i.reference_dn as session, p.name, p.docstatus, p.is_return,
-                         p.return_against
+                         p.return_against, p.outstanding_amount
            from `tabSales Invoice Item` i join `tabSales Invoice` p on p.name=i.parent
            where i.reference_dt=%s and i.reference_dn in %s and i.docstatus!=2 and p.docstatus!=2
            order by p.docstatus desc, p.name""",
@@ -37,6 +37,8 @@ def invoices(sessions):
         value = results.get(row.session)
         if value and row.is_return and row.docstatus == 1 and row.return_against == value["invoice"]:
             value["has_return"] = True
+            if row.outstanding_amount is not None and row.outstanding_amount < 0:
+                value["has_open_credit"] = True
     return results
 
 
@@ -63,7 +65,7 @@ def task_status(task):
 
 def assert_reviewable(session, order=None):
     from rehab.charge_binding import mapped_lines
-    from rehab.eligibility import assert_authorized_order
+    from rehab.eligibility import assert_authorized_order, billing_service_at
     from rehab.execution_document_gate import invoice_gate
     from rehab.treatment_hold_api import assert_charge
 
@@ -76,7 +78,8 @@ def assert_reviewable(session, order=None):
         A.fail("实际治疗记录缺少完整的治疗日期、时间或时长。")
     if order is None:
         order = assert_authorized_order(session.rehab_order, patient=session.patient,
-                                        therapy_type=session.therapy_type, company=session.company)
+                                        therapy_type=session.therapy_type, company=session.company,
+                                        service_at=billing_service_at(session))
     if not mapped_lines(order):
         A.fail("该医嘱没有冻结的收费项目，请核对原医嘱关联。")
     if not A.checked("Patient", session.patient).customer:
@@ -100,7 +103,7 @@ def review_reason(session):
     return None
 
 
-def queue_query(view, keyword, from_date, to_date):
+def queue_query(view, keyword, from_date, to_date, settlement=None):
     session, task, project, patient, row, invoice = map(frappe.qb.DocType, (
         SESSION, TASK, "Therapy Type", "Patient", "Sales Invoice Item", INVOICE,
     ))
@@ -124,13 +127,39 @@ def queue_query(view, keyword, from_date, to_date):
         enabled = frappe.qb.from_(project).select(project.name).where(getattr(project, FLAG) == 1)
         query = query.where(session.therapy_type.isin(enabled) & session.name.notin(charges))
     else:
+        if settlement:
+            allowed = A.ReadQuery().get_query(table=INVOICE, fields=["name"], ignore_permissions=False,
+                                              db_query_compat=True, order_by=None)
+            credit = frappe.qb.DocType(INVOICE).as_("credit_balance")
+            credit_invoices = frappe.qb.from_(credit).select(credit.return_against).where(
+                (credit.docstatus == 1) & (credit.is_return == 1)
+                & (credit.outstanding_amount < 0) & credit.return_against.notnull())
+            has_credit = invoice.name.isin(credit_invoices)
+            no_credit = invoice.name.notin(credit_invoices)
+            filters = {
+                "Draft": invoice.docstatus == 0,
+                "Unpaid": (invoice.docstatus == 1) & (invoice.outstanding_amount > 0) & no_credit
+                & ((invoice.status != "Partly Paid") | invoice.status.isnull()),
+                "PartlyPaid": (invoice.docstatus == 1) & (invoice.outstanding_amount > 0) & no_credit
+                & (invoice.status == "Partly Paid"),
+                "Settled": (invoice.docstatus == 1) & (invoice.outstanding_amount == 0) & no_credit,
+                "RefundDue": (invoice.docstatus == 1) & ((invoice.outstanding_amount < 0)
+                             | ((invoice.outstanding_amount == 0) & has_credit)),
+                "OffsetDue": (invoice.docstatus == 1) & (invoice.outstanding_amount > 0) & has_credit,
+            }
+            charges = charges.where(invoice.name.isin(allowed) & filters[settlement])
         query = query.where(session.name.isin(charges))
     if keyword:
         pattern = A.like(A.text(keyword, 100))
         matches = readable_patients.where(patient.patient_name.like(pattern))
+        matching_invoices = A.ReadQuery().get_query(table=INVOICE, fields=["name"], ignore_permissions=False,
+                                                     db_query_compat=True, order_by=None)
+        matching_invoices = matching_invoices.where(invoice.name.like(pattern))
+        charged = frappe.qb.from_(row).select(row.reference_dn).where(
+            (row.reference_dt == SESSION) & row.parent.isin(matching_invoices))
         query = query.where(session.name.like(pattern) | session.patient.isin(matches)
                             | session.patient.like(pattern) | session.therapy_type.like(pattern)
-                            | session.rehab_order.like(pattern))
+                            | session.rehab_order.like(pattern) | session.name.isin(charged))
     if from_date:
         query = query.where(session.start_date >= getdate(from_date))
     if to_date:
@@ -139,13 +168,16 @@ def queue_query(view, keyword, from_date, to_date):
 
 
 @frappe.whitelist(methods=["GET"])
-def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=1, page_size=20):
+def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=1, page_size=20, settlement=None):
     for doctype in (INVOICE, SESSION, "Rehab Order", "Patient"):
         A.require(doctype, "read")
     if not set(SOURCE).issubset(A.fields(SESSION, SOURCE)) or not A.fields("Patient", ("patient_name",)):
         A.fail("当前账号缺少治疗记录列表所需字段权限。", frappe.PermissionError)
     if view not in ("Pending", "Billed"):
         A.fail("收费列表类型无效。")
+    if settlement and (view != "Billed" or settlement not in ("Draft", "Unpaid", "PartlyPaid", "Settled", "RefundDue", "OffsetDue")
+                       or len(A.fields(INVOICE, ("status", "outstanding_amount"))) != 2):
+        A.fail("当前结算状态筛选不可用。")
     current = A.integer(current, 1, 10000)
     size = A.integer(page_size, 1, 50)
     try:
@@ -155,7 +187,7 @@ def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=
         A.fail("实际治疗日期无效。")
     if from_date and to_date and from_date > to_date:
         A.fail("实际治疗结束日期须晚于或等于起始日期。")
-    base = queue_query(view, keyword, from_date, to_date)
+    base = queue_query(view, keyword, from_date, to_date, settlement)
     total = frappe.qb.from_(base.as_("sources")).select(Count("*")).run()[0][0]
     rows = base.orderby("start_date", "start_time", "name", order=Order.desc).limit(size).offset(
         (current - 1) * size).run(as_dict=True)
@@ -173,7 +205,7 @@ def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=
     invoice_names = {row["invoice"] for row in existing.values() if row["state"] != "Conflict"}
     readable = {}
     if invoice_names:
-        fields = A.fields(INVOICE, ("outstanding_amount",))
+        fields = A.fields(INVOICE, ("outstanding_amount", "status"))
         readable = {row.name: row for row in A.query(INVOICE, fields=["name", *fields],
                     filters={"name": ["in", sorted(invoice_names)]}, limit=None)}
     can_create = A.can(INVOICE, "create")
@@ -190,6 +222,17 @@ def get_queue(view="Pending", keyword="", from_date=None, to_date=None, current=
                 record["invoice"] = invoice.name
                 if status["state"] == "Invoiced" and invoice.get("outstanding_amount") is not None:
                     record["settled"] = invoice.outstanding_amount == 0
+                    if status.get("has_open_credit"):
+                        record["settled"] = False
+                        record["settlement"] = "OffsetDue" if invoice.outstanding_amount > 0 else "RefundDue"
+                    elif invoice.outstanding_amount < 0:
+                        record["settlement"] = "RefundDue"
+                    elif invoice.outstanding_amount == 0:
+                        record["settlement"] = "Settled"
+                    else:
+                        record["settlement"] = "PartlyPaid" if invoice.get("status") == "Partly Paid" else "Unpaid"
+                elif status["state"] == "Draft":
+                    record["settlement"] = "Draft"
         else:
             reason = review_reason(row)
             record.update(state="Blocked" if reason else "Pending", reason=reason,

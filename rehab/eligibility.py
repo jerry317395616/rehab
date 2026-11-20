@@ -34,7 +34,8 @@ def order_readiness(order):
     return {"effective":not bool(error),"reason":error or "医嘱当前通过授权校验；执行时仍须重新核验。"}
 
 
-def assert_authorized_order(order_name, patient=None, therapy_type=None, company=None, lock=False,historical_refund=False):
+def assert_authorized_order(order_name, patient=None, therapy_type=None, company=None, lock=False,
+                            historical_refund=False, service_at=None):
     if not order_name:
         frappe.throw("必须关联已完成临床确认的康复医嘱。")
     order = frappe.get_doc("Rehab Order", order_name, for_update=lock)
@@ -51,8 +52,22 @@ def assert_authorized_order(order_name, patient=None, therapy_type=None, company
     # A verified credit note corrects an already submitted historical charge;
     # today's discharge/expiry must not turn that correction into new treatment.
     # The confirmed version, identity and chronology are required in both cases.
-    error = execution_time_error(order) or (None if historical_refund else (date_error(order) or admission_error(order,lock=True)))
+    if service_at is not None and service_at > now_datetime():
+        frappe.throw("实际治疗时间不能晚于当前时间。")
+    error = execution_time_error(order, service_at)
+    if not error and not historical_refund and service_at is None:
+        error = date_error(order) or admission_error(order, lock=True)
     if error:
         frappe.throw(error)
     return order
+
+
+def billing_service_at(session):
+    """A submitted session uses the site-local time at which care took place."""
+    from frappe.utils import get_datetime, get_time
+    from datetime import datetime
+
+    if not session.get("start_date") or session.get("start_time") is None:
+        frappe.throw("收费来源缺少实际治疗日期或时间。")
+    return datetime.combine(get_datetime(session.get("start_date")).date(), get_time(session.get("start_time")))
 
