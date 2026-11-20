@@ -313,7 +313,7 @@ export function Records(ctx: Props) {
                       <Card title="独立补记、复核与重签">
                         <Notice
                           warning
-                          title="修订涉及实际量时需关联费用核对；复核通过不等于已完成 CA 签署。"
+                          title="修订涉及实际量时需关联费用核对。"
                         />
                         <CompactTable
                           dataSource={current?.revisions || []}
@@ -350,20 +350,7 @@ export function Records(ctx: Props) {
                                       {r.kind === 'LateEntry' ? '补充原补录' : '继续补记'}
                                     </Button>
                                   )}
-                                  {r.status === 'Pending Signature' && (
-                                    <Button
-                                      disabled={r.can_sign === false}
-                                      onClick={async () => {
-                                        await c.perform('record_signature_request', {
-                                          name: r.name,
-                                          expected_modified: r.modified,
-                                        });
-                                        p.refresh();
-                                      }}
-                                    >
-                                      本人签署与验签
-                                    </Button>
-                                  )}
+
                                   {r.status === 'Pending Review' && (
                                     <Button
                                       disabled={r.can_review === false}

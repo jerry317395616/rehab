@@ -233,13 +233,12 @@ def result(case, snapshot, fresh, party=None, patient=False):
         row['capture']=json.loads(row.pop('capture_json'))
     tpl=frappe.get_doc(TEMPLATE, case.template)
     can_capture=bool(party and case.status=='Open' and fresh and tpl.status=='Published' and not any(row.party==party for row in rows))
-    from rehab.integrations import document_verification
-    verification=document_verification(case,snapshot,fresh)
+    confirmed = bool(fresh and case.status == 'Collected')
     return dict(case={k: case.get(k) for k in ('name', 'status', 'issued_at', 'snapshot_digest', 'closed_at', 'close_reason')},
         snapshot=content, captures=rows, fresh=fresh, can_capture=can_capture, party=party,
         can_withdraw=bool(party=='Patient' and case.status in ('Open', 'Collected')),
         can_cancel=bool(not patient and author() and case.status in ('Open', 'Collected') and (is_manager() or case.issued_by==frappe.session.user)),
-        provider_status=verification['provider_status'], signature_verified=bool(verification.get('verified') and verification.get('scope')=='Clinical'), software_verified=bool(verification.get('verified') and verification.get('scope')=='Demonstration'), verification=verification, warning=verification.get('label') or WARNING,
+        confirmation_complete=confirmed, warning=WARNING,
         events=frappe.get_all(EVENT, filters={'consent_case': case.name}, fields=['action', 'actor_name', 'event_time', 'reason'], order_by='creation asc,name asc', limit_page_length=100))
 
 
@@ -327,26 +326,20 @@ def do_capture(case, snapshot, fresh, party, expected_digest, content):
     old=frappe.db.get_value(SIGNATURE, {'consent_case': case.name, 'party': party}, ['name','capture_digest'], as_dict=True)
     if old:
         if old.capture_digest!=digest(value): frappe.throw('本参与方已有不可覆盖的采集记录。')
-        if fresh and case.status in ('Open','Collected'):
-            from rehab.integrations import verify_capture
-            verify_capture(case,frappe.get_doc(SIGNATURE,old.name))
         return
     if case.status!='Open' or not fresh: frappe.throw('文书已关闭或临床来源已变化，请医院核对并重新发出。')
     tpl=frappe.get_doc(TEMPLATE, case.template, for_update=True)
     if tpl.status!='Published': frappe.throw('医院已撤回该模板，不能继续采集。')
-    signature=save(frappe.get_doc(dict(doctype=SIGNATURE, consent_case=case.name, company=case.company, party=party,
+    save(frappe.get_doc(dict(doctype=SIGNATURE, consent_case=case.name, company=case.company, party=party,
         actor=frappe.session.user, actor_name=actor['name'], captured_at=now_datetime(), snapshot_digest=case.snapshot_digest,
         capture_json=canonical(value), capture_digest=digest(value), signature_verified=0, party_key=digest([case.name, party]))), 'capture')
     if value['decision']=='Decline':
         case.update(dict(status='Declined', closed_by=frappe.session.user, closed_at=now_datetime(), close_reason=value['reason']))
         save(case, 'capture')
     elif frappe.db.count(SIGNATURE, {'consent_case': case.name})==len(snapshot['participants']):
-        case.update(dict(status='Collected', closed_by=frappe.session.user, closed_at=now_datetime(), close_reason='已收齐采集记录；CA未验证。'))
+        case.update(dict(status='Collected', closed_by=frappe.session.user, closed_at=now_datetime(), close_reason='已收齐各方本人确认。'))
         save(case, 'capture')
     event(case, 'Captured '+party+' '+value['decision'], value['reason'])
-    if value['decision']=='Confirm':
-        from rehab.integrations import verify_capture
-        verify_capture(case,signature)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -365,16 +358,3 @@ def cancel_case(name, reason):
     reason=checked(text, reason, '关闭说明', 2000)
     case.update(dict(status='Cancelled', closed_by=frappe.session.user, closed_at=now_datetime(), close_reason=reason))
     save(case, 'cancel'); event(case, 'Cancelled', reason); return get_case(name)
-
-
-@frappe.whitelist(methods=['POST'])
-@atomic
-def request_verification(name):
-    actor_lock();case,snapshot,fresh,party=staff_case(name,True)
-    from rehab.integrations import verify_capture,document_verification,signature_provider
-    if not signature_provider(case.company):frappe.throw('CA服务尚未确定，采集记录保持未验证；接入后须校验文书、来源及每位签署人的摘要。')
-    if not fresh:frappe.throw('文书原文或本人授权已变化，须重新核对。')
-    if party:
-        signature=frappe.db.get_value(SIGNATURE,{'consent_case':case.name,'party':party},'name')
-        if signature:verify_capture(case,frappe.get_doc(SIGNATURE,signature))
-    return document_verification(case,snapshot,fresh)

@@ -1,6 +1,7 @@
 """Hospital-enabled paths with evidence-derived stages and retained exit history."""
 import json
 import frappe
+from rehab.state import authorization_error
 from frappe.utils import get_datetime,getdate,now_datetime,add_days
 from rehab import clinical_v8_store as S
 from rehab.clinical_v8_rules import rows,text
@@ -38,7 +39,7 @@ def tasks(doc):
                 complete=bool(S.evidence(value['reference'],doc.patient,doc.encounter_key,complete=True))
         except (frappe.ValidationError,frappe.PermissionError,frappe.DoesNotExistError):complete=False
         finally:frappe.local.message_log=messages
-        if value['kind']=='order':complete=bool(evidence and evidence['status']=='Authorized' and frappe.db.get_value('Rehab Order',evidence['name'],'signature_verified'))
+        if value['kind']=='order':complete=bool(evidence and not authorization_error(frappe.get_doc('Rehab Order', evidence['name'])))
         result.append(dict(**S.public(task),definition=value,evidence=evidence,actual_status='Completed' if complete else 'Unverified' if value.get('reference') and (not evidence or evidence.get('validity','Current')!='Current') else 'Pending',
             notice='状态来自关联原始业务；路径不能手工勾选为已做。'))
     if len(result)>500:frappe.throw('路径任务过多，须按阶段核对。')

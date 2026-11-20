@@ -9,10 +9,15 @@ class IntegrationRulesTest(unittest.TestCase):
             {'input':{'days_from_today':120,'signature_valid':True,'qualification_valid':True,'capacity_available':True},'expected':'Allow'}])
         self.assertTrue(rows[0]['passed'])
 
-    def test_missing_ca_cannot_be_overridden(self):
-        value={'domain':'医嘱','configuration':{'approval_mode':'ClinicalAndCA'}}
-        self.assertEqual(simulate(value,[{'input':{'clinical_reviewed':True,'override':True},'expected':'Block'}])[0]['actual'],'Block')
-        with self.assertRaises(ValueError):configuration({'domain':'医嘱','configuration':{'require_verified_signature':False}})
+    def test_clinical_review_is_required_without_external_signature(self):
+        value = {'domain': '医嘱', 'configuration': {'approval_mode': 'ClinicalConfirmation'}}
+        cases = [
+            {'input': {'clinical_reviewed': True, 'signature_valid': False}, 'expected': 'Allow'},
+            {'input': {'clinical_reviewed': False, 'override': True}, 'expected': 'Block'},
+        ]
+        self.assertTrue(all(row['passed'] for row in simulate(value, cases)))
+        with self.assertRaises(ValueError):
+            configuration({'domain': '医嘱', 'configuration': {'require_clinical_review': False}})
 
     def test_soft_conflict_requires_authorization_and_reason(self):
         rows=simulate({'domain':'排程','configuration':{}},[

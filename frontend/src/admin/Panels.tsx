@@ -1041,13 +1041,12 @@ function ConfigurationControl({
           aria-label="医嘱确认模式"
           disabled={disabled}
           value={cfg.approval_mode}
-          options={[{ value: 'ClinicalAndCA', label: '临床确认后有效签章' }]}
+          options={[{ value: 'ClinicalConfirmation', label: '指定医生本人确认' }]}
           onChange={(next) =>
             onChange?.({
               ...cfg,
               approval_mode: next,
               require_clinical_review: true,
-              require_verified_signature: true,
             })
           }
           placeholder="选择已支持的确认模式"

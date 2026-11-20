@@ -73,7 +73,7 @@ def clinical_review_workload(first, today):
         parents, links, totals = {}, {}, {}
         for event in events:
             if (not event.actor or event.from_status != "Pending Review" or
-                (event.action, event.to_status) not in (("Accepted", "Awaiting Signature"), ("Rejected", "Rejected"))):
+                (event.action, event.to_status) not in (("Accepted", "Awaiting Signature"), ("Accepted", "Authorized"), ("Rejected", "Rejected"))):
                 continue
             if event.rehab_order not in parents:
                 order = frappe.get_doc("Rehab Order", event.rehab_order)

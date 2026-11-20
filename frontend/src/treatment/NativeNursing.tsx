@@ -1138,7 +1138,7 @@ export function NativeNursing() {
                 showIcon
                 type="info"
                 title="核对与护理执行分别记录，不自动完成治疗或计费"
-                description="当前仅核对康复系统内的已授权医嘱；HIS与医院CA状态以实际接入结果为准。"
+                description="当前核对康复系统内已完成临床确认的医嘱。"
               />
               <Space wrap>
                 <Button disabled={locked} onClick={() => void navigate('/02/02')}>

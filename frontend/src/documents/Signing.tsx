@@ -44,10 +44,10 @@ import {
 
 const headings: Record<string, string> = {
   preview: '签署前文书核对',
-  sign: '本人电子证书签署',
+  sign: '本人确认',
   progress: '多人签署进度与结果',
   evidence: '签名验证与证据详情',
-  unknown: 'CA失败或结果未知',
+  unknown: '历史签署请求',
   revise: '已签文书修订申请',
   diff: '修订差异与重新签署',
   archive: '归档发送与完整性核对',
@@ -144,7 +144,6 @@ export function Signing(ctx: ClinicalContext) {
           ),
         }))
       : []);
-  const caReady = configured(record?.provider?.ca);
   const archiveReady = configured(record?.provider?.archive);
   // biome-ignore lint/correctness/useExhaustiveDependencies: object navigation invalidates all prior confirmations and evidence selection.
   useEffect(() => {
@@ -235,7 +234,7 @@ export function Signing(ctx: ClinicalContext) {
               Clinician: '临床责任人',
             } as Row
           )[row.role] || t(row.role)}
-          <div className="document-muted">{row.evidence_type || '本人CA证书'}</div>
+          <div className="document-muted">{row.evidence_type || '历史签署证据'}</div>
         </>
       ),
     },
@@ -368,7 +367,7 @@ export function Signing(ctx: ClinicalContext) {
                   disabled={!requests.some((r) => r.kind === 'SignatureRequest')}
                   onClick={() => open('unknown')}
                 >
-                  CA原请求核查
+                  历史请求
                 </Button>
                 <Button
                   disabled={!record.previous_record && !record.differences?.length}
@@ -424,20 +423,11 @@ export function Signing(ctx: ClinicalContext) {
                     current={1}
                     items={[
                       { title: '核对文书摘要' },
-                      { title: '本人认证签署' },
-                      { title: '独立验证回执' },
+                      { title: '登录账号本人确认' },
+                      { title: '保存确认记录' },
                       { title: '更新进度' },
                     ]}
                   />
-                  {!caReady && (
-                    <Alert
-                      className="clinical-gap"
-                      type="warning"
-                      showIcon
-                      title="CA签名服务尚未接通"
-                      description="当前版本保持待签，接通真实服务并核验证书主体后才能提交本人签署。"
-                    />
-                  )}
                   <DocumentColumns
                     primary={
                       <Card title="签署前检查">
@@ -466,24 +456,17 @@ export function Signing(ctx: ClinicalContext) {
                                 </Typography.Text>
                               ),
                             },
-                            {
-                              key: 'provider',
-                              label: '证书验证',
-                              children: caReady ? '由安全签名服务核验' : '未配置，禁止签署',
-                            },
                           ]}
                         />
                         <Checkbox checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)}>
-                          我已核对当前全文，并使用本人的电子证书签署
+                          本人已核对并确认当前文书全文
                         </Checkbox>
                       </Card>
                     }
                     secondary={
                       <Card title="本人签署身份">
-                        <Notice title="证书主体、当前登录人员、责任岗位及文书版本必须一致。不在页面收集私钥。" />
-                        <Button disabled={!caReady} onClick={detail.reload}>
-                          重新核验本人证书
-                        </Button>
+                        <Notice title="确认记录将绑定当前账号、责任岗位和文书版本。" />
+
                       </Card>
                     }
                   />
@@ -561,7 +544,7 @@ export function Signing(ctx: ClinicalContext) {
                             {
                               key: 'type',
                               label: '证据类型',
-                              children: evidenceDoc.content?.evidence_type || '本人CA证书签署',
+                              children: evidenceDoc.content?.evidence_type || '历史签署证据',
                             },
                             {
                               key: 'subject',
@@ -575,7 +558,7 @@ export function Signing(ctx: ClinicalContext) {
                               label: '证书序列号',
                               children:
                                 evidenceDoc.content?.provider_response?.certificate_serial ||
-                                '非CA确认不适用',
+                                '不适用',
                             },
                             {
                               key: 'digest',
@@ -597,14 +580,7 @@ export function Signing(ctx: ClinicalContext) {
                           ]}
                         />
                       )}
-                      <Button
-                        disabled={!evidence || !caReady || evidenceDoc?.kind !== 'SignatureEvidence'}
-                        onClick={async () => {
-                          await act('sign_verify', { evidence });
-                        }}
-                      >
-                        重新验证当前证据
-                      </Button>
+
                       {result && (
                         <Notice
                           warning={!!result.blocked || result.verified === false}
@@ -632,7 +608,7 @@ export function Signing(ctx: ClinicalContext) {
                             render: (_: any, r: Row) =>
                               r.content?.response?.message ||
                               (r.content?.verification_status === 'Verified'
-                                ? '正文、签署人及证书证据核验一致'
+                                ? '正文版本和确认人一致'
                                 : '本次未获得有效通过证据，须核查后再归档'),
                           },
                         ]}
@@ -673,14 +649,7 @@ export function Signing(ctx: ClinicalContext) {
                         { title: '时间', dataIndex: 'modified', render: stamp },
                       ]}
                     />
-                    <Button
-                      disabled={!request}
-                      onClick={async () => {
-                        await act('sign_query', { request_name: request });
-                      }}
-                    >
-                      查询原签署结果
-                    </Button>
+
                     <Button
                       disabled={!['Failed', 'Rejected'].includes(selectedRequest?.status)}
                       onClick={() => open('sign')}
@@ -949,7 +918,7 @@ export function Signing(ctx: ClinicalContext) {
                 {pane === 'preview' && (
                   <>
                     <Button type="primary" disabled={!p.sign || detail.busy} onClick={() => open('sign')}>
-                      本人CA签署
+                      本人确认
                     </Button>
                     {(record.source?.url || record.source_url) && (
                       <Button onClick={source}>退回源表单</Button>
@@ -959,7 +928,7 @@ export function Signing(ctx: ClinicalContext) {
                 {pane === 'sign' && (
                   <Button
                     type="primary"
-                    disabled={!p.sign || !caReady || !confirmed || detail.busy || c.writing}
+                    disabled={!p.sign || !confirmed || detail.busy || c.writing}
                     onClick={async () => {
                       const response = await act('sign_request', { confirmed: true });
                       setPane(
@@ -969,7 +938,7 @@ export function Signing(ctx: ClinicalContext) {
                       );
                     }}
                   >
-                    确认本人签署
+                    确认当前版本
                   </Button>
                 )}
                 {['preview', 'progress'].includes(pane) && (

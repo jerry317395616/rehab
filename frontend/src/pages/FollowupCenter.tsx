@@ -1137,7 +1137,7 @@ function Workspace() {
               )}
               {detail?.doctype === RECORD && (
                 <>
-                  <Alert type="info" title="人工登记的联系记录，未连接医院 CA 验签" />
+                  <Alert type="info" title="联系情况由经办人登记" />
                   <ProDescriptions
                     dataSource={current.values}
                     columns={fields([

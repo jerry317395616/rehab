@@ -7,7 +7,7 @@ import json
 SOURCES = {
     'PreDischarge': ('Inpatient Record', 'expected_discharge', 'days', '预出院'),
     'OrderReviewOverdue': ('Rehab Order', 'submitted_at', 'minutes', '医嘱待临床确认超时'),
-    'OrderSignatureOverdue': ('Rehab Order', 'reviewed_at', 'minutes', '已确认医嘱待签章提醒'),
+    'OrderSignatureOverdue': ('Rehab Order', 'reviewed_at', 'minutes', '历史医嘱确认核对提醒'),
     'QualityCaseReviewOverdue': ('Rehab Quality Case', 'review_requested_at', 'minutes', '质控病例待审核超时'),
     'QualityCaseSourceStale': ('Rehab Quality Case', 'reviewed_at', 'event', '质控病例来源需重新核对'),
     'ScreeningReviewOverdue': ('Rehab Screening Case', 'review_requested_at', 'minutes', '早期筛查待复核超时'),

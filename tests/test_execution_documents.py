@@ -115,7 +115,7 @@ class Row(dict):
 
 class ExecutionInvoiceProofGateTests(unittest.TestCase):
     def setUp(self):
-        self.db = types.SimpleNamespace(sql=lambda *a, **kw: [('TASK',)])
+        self.db = types.SimpleNamespace(sql=lambda *a, **kw: [('TASK',)], get_value=lambda *a, **kw: None)
         def fail(message, *args): raise ValueError(message)
         fake = types.SimpleNamespace(db=self.db, throw=fail, get_doc=lambda *a, **kw: self.session)
         spec = importlib.util.spec_from_file_location('_execution_document_gate_test', Path(__file__).parents[1]/'rehab/execution_document_gate.py')
@@ -130,23 +130,41 @@ class ExecutionInvoiceProofGateTests(unittest.TestCase):
         self.db.sql = lambda *a, **kw: []
         self.module.invoice_gate(self.invoice)
 
-    def test_removing_execution_reference_cannot_bypass_required_document_proof(self):
+    def test_removing_execution_reference_blocks_invoice(self):
         for kind, name in [('Therapy Plan', 'PLAN'), ('Therapy Type', 'TYPE'), ('', '')]:
             invoice = copy.deepcopy(self.invoice);invoice['items'][0].update(reference_dt=kind, reference_dn=name)
             with self.assertRaises(ValueError): self.module.invoice_gate(invoice)
 
-    def test_submitted_native_record_and_completed_task_are_not_signature_proof(self):
-        task = Row(name='TASK', status='Completed', patient='P', company='C', rehab_order='O', therapy_type='PT')
-        fake = types.SimpleNamespace(_read=lambda *a: (task, None, Row(name='RUN', status='Ended')),
-            require_run=lambda *a, **kw: Row(name='RUN', status='Ended'))
-        calls=[]
-        def separate_proof(task,run):
-            calls.append((task.name,run.name))
-            raise ValueError('CA接入前不能提交本次收费')
-        verifier=types.SimpleNamespace(assert_execution_document=separate_proof)
-        with patch.dict(sys.modules, {'rehab.execution_api': fake,'rehab.integrations':verifier}):
-            with self.assertRaisesRegex(ValueError, 'CA接入前不能提交本次收费'):
+    def test_completed_task_must_point_to_the_same_session_and_ended_run(self):
+        task = Row(name='TASK', status='Completed', patient='P', company='C', rehab_order='O',
+                   therapy_type='PT', therapy_session='S', modified='previous')
+        run = Row(name='RUN', status='Ended')
+        def require_run(task, ended=False):
+            self.assertTrue(ended)
+            if run.status != 'Ended':
+                raise ValueError('原执行未结束')
+            return run
+        modules = {
+            'rehab.execution_api': types.SimpleNamespace(require_run=require_run),
+            'rehab.scheduling_api': types.SimpleNamespace(_read=lambda name: task,
+                _locked_task=lambda *args: (task, None)),
+            'rehab.execution_history_rules': types.SimpleNamespace(
+                run_period=lambda *args: 'period',
+                match_native=lambda period, session: self.assertEqual((period, session.name), ('period','S'))),
+            'rehab.protocol_api': types.SimpleNamespace(checked=lambda fn, *args: fn(*args)),
+            'frappe.utils': types.SimpleNamespace(now_datetime=lambda: None),
+        }
+        import rehab
+        with patch.dict(sys.modules, modules), patch.object(rehab, 'scheduling_api', modules['rehab.scheduling_api'], create=True):
+            self.module.invoice_gate(self.invoice)
+            run['status'] = 'Interrupted'
+            with self.assertRaisesRegex(ValueError, '原执行未结束'):
                 self.module.invoice_gate(self.invoice)
-        self.assertEqual(self.invoice['docstatus'], 1)
-        self.assertEqual(calls,[('TASK','RUN')])
+            task['therapy_session'] = 'OTHER'
+            with self.assertRaisesRegex(ValueError, '原执行来源不一致'):
+                self.module.invoice_gate(self.invoice)
 
+    def test_exercise_cannot_be_invoiced(self):
+        self.db.get_value = lambda *args: '【演练】治疗师工作站'
+        with self.assertRaisesRegex(ValueError, '演练医嘱不能产生收费'):
+            self.module.invoice_gate(self.invoice)

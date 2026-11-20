@@ -82,8 +82,8 @@ export function SourceEvidence({
                   { label: '实际结束', value: v.actual_end },
                   { label: '实际数量', value: v.quantity },
                   { label: '执行单位', value: v.unit },
-                  { label: '签署核验', value: v.signature_status },
-                  { label: '签署前置与待办', value: v.signature_message },
+                  { label: '执行记录核对', value: v.execution_confirmation_status },
+                  { label: '执行记录核对说明', value: v.execution_confirmation_message },
                   { label: '执行责任人', value: v.actor_name || v.actor },
                   { label: '原始治疗记录', value: v.session },
                 ]}

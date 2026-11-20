@@ -1,7 +1,34 @@
 """Translate transaction contention into a safe, explicit retryable user error."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import wraps
 import frappe
 from frappe.exceptions import QueryDeadlockError, QueryTimeoutError
+
+_confirmed_session = ContextVar('rehab_confirmed_session', default=None)
+
+
+@contextmanager
+def confirmed_session(task, session, plan):
+    key = _confirmed_session.set((task, session, plan, frappe.session.user))
+    try:
+        yield
+    finally:
+        _confirmed_session.reset(key)
+
+
+def session_confirmed_here(task, session):
+    scope = _confirmed_session.get()
+    return bool(scope and scope[:2] == (task, session) and scope[3] == frappe.session.user)
+
+
+class ConfirmedPlanCounterMixin:
+    def _save(self, ignore_permissions=None, *args, **kwargs):
+        scope = _confirmed_session.get()
+        # Healthcare increments this exact locked plan when its native session is submitted.
+        if scope and (self.name, frappe.session.user) == (scope[2], scope[3]):
+            ignore_permissions = True
+        return super()._save(ignore_permissions, *args, **kwargs)
 
 
 def atomic_task_action(function):

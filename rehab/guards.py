@@ -99,7 +99,7 @@ def validate_therapy_session(doc, method=None):
     """Hook: Therapy Session before_insert, validate and before_submit."""
     _require_context(doc)
     if not doc.get("therapy_type") or not doc.get("rehab_order"):
-        _fail("创建或执行治疗记录前，必须关联治疗项目及已完成临床确认和有效签章的康复医嘱。")
+        _fail("创建或执行治疗记录前，必须关联治疗项目及已完成临床确认的康复医嘱。")
     order = _authorized_order(
         doc.get("rehab_order"), patient=doc.get("patient"),
         therapy_type=doc.get("therapy_type"), company=doc.get("company"),
@@ -300,7 +300,7 @@ def _validate_charge(invoice, row, context,*,historical_refund=False):
     _require_context(invoice)
     order_name = row.get("rehab_order") or context.order_name
     if not order_name:
-        _fail("康复收费行必须关联已完成临床确认和有效签章的康复医嘱。")
+        _fail("康复收费行必须关联已完成临床确认的康复医嘱。")
     if context.order_name and order_name != context.order_name:
         _fail("收费行与来源单据必须关联同一张康复医嘱。")
     order = _authorized_order(

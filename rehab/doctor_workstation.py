@@ -10,7 +10,6 @@ import frappe
 from frappe.utils import getdate, now_datetime
 from rehab import charge_access as A, patient_visit_console as V
 from rehab import clinical_v8_store as S, clinical_v8_api as C, clinical_v8_orders as O
-from rehab import booking_authorization as B
 from rehab.assessment_rules import digest
 from rehab.screening_api import atomic
 from rehab.medical_staff import doctor_account
@@ -148,12 +147,6 @@ def quiet(fn, validation=False):
 def native_row(doc):
     A.require("Rehab Order","read",doc)
     if not set(NATIVE_FIELDS).issubset(A.fields("Rehab Order",NATIVE_FIELDS)):A.fail("缺少医嘱临床字段读取权限。",frappe.PermissionError)
-    booking_confirmed = bool(B.confirmation(doc))
-    can_booking_confirm = bool(
-        doc.status == B.PENDING and not booking_confirmed and doc.reviewed_by == frappe.session.user
-        and doc.clinical_reviewer == frappe.session.user and S.clinical() and identities(doc.company)
-        and A.can("Rehab Order", "write", doc)
-    )
     return dict(name=doc.name,doctype="Rehab Order",kind="Treatment",title=doc.get("rehab_order_item") or doc.therapy_type,
         status=doc.status,modified=str(doc.modified),author=doc.requested_by,reviewer=doc.clinical_reviewer,
         date=str(doc.start_date),order_term=doc.order_term,sessions=doc.sessions_planned,
@@ -161,7 +154,6 @@ def native_row(doc):
                           start_date=str(doc.start_date) if doc.start_date else None,
                           end_date=str(doc.end_date) if doc.end_date else None, sessions=doc.sessions_planned)],
         can_review=bool(identities() and S.clinical() and doc.clinical_reviewer==frappe.session.user and doc.status=="Pending Review" and A.can("Rehab Order","write",doc)),
-        can_signature=False, can_booking_confirm=can_booking_confirm, booking_confirmed=booking_confirmed,
         can_cancel=bool(identities() and doc.requested_by==frappe.session.user and doc.status=="Draft" and A.can("Rehab Order","write",doc)),
         can_edit=bool(identities() and S.doctor() and doc.requested_by==frappe.session.user and doc.status in ("Draft","Rejected") and A.can("Rehab Order","write",doc)),
         can_stop=bool(identities() and doc.status in ("Pending Review","Awaiting Signature","Authorized") and __import__('rehab.treatment_hold_api',fromlist=['can_stop']).can_stop()))
@@ -171,7 +163,6 @@ def workspace_row(doc):
     row=S.public(doc);row.update(doctype=S.RECORD,
         title=(row.get("content",{}).get("item",{}).get("template") or doc.title),
         can_edit=bool(author_allowed(doc) and doc.status in ("Draft","Returned")),
-        can_signature=bool(identities() and S.clinical() and doc.reviewer==frappe.session.user and doc.status=="Pending Signature"),
         can_review=bool(identities() and S.clinical() and doc.kind=="AssessmentOrder" and doc.status=="Pending Review" and doc.reviewer==frappe.session.user and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()),
         can_cancel=bool(author_allowed(doc) and doc.status in (("Pending Review","Returned") if doc.kind=="AssessmentOrder" else ("Draft",))),
         can_stop=bool(identities() and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and S.clinical() and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
@@ -554,15 +545,6 @@ def preview_action(data):
             payload.update(evidence=payload["reason"],effective_at=data.get("effective_at"))
             plan=O.preview("stop",payload);payload["token"]=plan["token"]
             if plan["in_progress"]:A.fail("仍有执行中治疗，请先完成安全交接。")
-    elif action == "booking_confirm":
-        if doc.doctype != "Rehab Order" or not row.get("can_booking_confirm"):
-            A.fail("当前医嘱或账号不能确认可预约。", frappe.PermissionError)
-        if problem := B.review_error(doc):
-            A.fail(problem)
-    elif action=="signature":
-        reviewer=doc.clinical_reviewer if doc.doctype=="Rehab Order" else doc.reviewer
-        if reviewer!=frappe.session.user or not S.clinical() or not row.get("can_signature"):A.fail("签署须由本医嘱实际确认医生本人办理，且原医嘱处于待签状态。",frappe.PermissionError)
-        payload["doctype"]=doc.doctype
     else:A.fail("医嘱操作无效。")
     payload["source_doctype"]=doc.doctype
     public_plan={}
@@ -572,14 +554,7 @@ def preview_action(data):
         public_plan.update(existing=plan["plan"]["existing"],missing=plan["plan"]["missing"])
     summary = dict(row=row, plan=public_plan, reason=data.get("reason"), decision=data.get("decision"),
                    effective_at=data.get("effective_at"))
-    if action == "booking_confirm":
-        summary["booking_order"] = {
-            "patient_name": frappe.db.get_value("Patient", visit.patient, "patient_name"),
-            **{key: doc.get(key) for key in ("therapy_type", "sessions_planned", "start_date", "end_date", "clinical_notes")},
-        }
     preview = cache_preview(action,payload,visit,digest([str(doc.modified),plan]),summary)
-    if action == "booking_confirm":
-        preview["notice"] = "医生确认后可安排预约。治疗接单、执行和计费按 CA 签章校验。"
     return A.no_store(preview)
 
 
@@ -597,7 +572,7 @@ def confirm(data):
     prior=frappe.db.get_value(S.OP,{"actor":frappe.session.user,"request_id":data.get("request_id")},["name","action","request_digest"],as_dict=True)
     if prior:
         expected=stored["payload"]["name"];prior_payload=dict(stored["payload"]);prior_payload.pop("source_doctype",None)
-        expected_action="signature_request" if stored["action"]=="signature" else "order_"+stored["action"]
+        expected_action="order_"+stored["action"]
         if prior.action!=expected_action or prior.request_digest!=digest([expected_action,prior_payload]):A.fail("该请求编号已用于不同的医嘱办理。")
         receipt=C.receipt(data["request_id"])
         if receipt.get("name")!=expected:A.fail("请求号已被其他办理使用。")
@@ -617,16 +592,7 @@ def confirm(data):
         if action=="review" and not row.get("can_review"):A.fail("临床确认授权已变化。",frappe.PermissionError)
         if action=="cancel" and not row.get("can_cancel"):A.fail("撤销授权已变化。",frappe.PermissionError)
         if action=="stop" and not row.get("can_stop"):A.fail("停止授权已变化。",frappe.PermissionError)
-        if action == "booking_confirm":
-            if dt != "Rehab Order":
-                A.fail("只有康复治疗医嘱支持确认可预约。", frappe.PermissionError)
-            result = B.record(doc)
-            command = "order_booking_confirm"
-            result = C.record_receipt(
-                command, data["request_id"], digest([command, payload]), result,
-                [dict(kind="order", name=doc.name)], dict(patient=doc.patient, encounter=key),
-            )
-        elif action in ("cancel","stop") and dt==S.RECORD and doc.kind=="AssessmentOrder":
+        if action in ("cancel","stop") and dt==S.RECORD and doc.kind=="AssessmentOrder":
             cancelled=[]
             if action=="stop":
                 from rehab.assessment_api import cancel_task
@@ -650,7 +616,7 @@ def confirm(data):
             if action=="stop":
                 plan=O.preview("stop",payload)
                 if digest([str(doc.modified),plan])!=stored["fingerprint"]:A.fail("停止范围已变化，请重新预览。")
-            result=C.command("signature_request" if action=="signature" else "order_"+action,data["request_id"],payload)
+            result=C.command("order_"+action,data["request_id"],payload)
     return A.no_store(result)
 
 

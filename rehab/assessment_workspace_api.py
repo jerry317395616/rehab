@@ -7,7 +7,7 @@ from rehab.protocol_permissions import fields_allowed
 from rehab.screening_api import atomic
 from rehab.assessment_rules import digest
 
-ACTIONS={'assessment_start','assessment_save','assessment_merge','assessment_submit','assessment_assign','assessment_delegate','assessment_cancel','signature_request'}
+ACTIONS={'assessment_start','assessment_save','assessment_merge','assessment_submit','assessment_assign','assessment_delegate','assessment_cancel'}
 VIEWS={'pending','mine','signing','results','all','cancelled'}
 ASSESSORS={'Rehab Physician','Rehab Therapist','Rehab Nurse'}
 
@@ -262,8 +262,6 @@ def command(action,request_id,data):
     data=S.rule(V.object_value,frappe.parse_json(data))
     parent=None
     if action=='assessment_assign':assignment_access(data)
-    elif action=='signature_request':
-        doc=S.read(data.get('name'),kind='Assessment');action_access(action,scope(doc.source_name))
     else:
         parent=scope(data.get('name'));action_access(action,parent)
     if data.get('entry_mode','desktop') not in ('desktop','bedside'):frappe.throw('评估录入方式无效。')

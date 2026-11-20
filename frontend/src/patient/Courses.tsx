@@ -909,7 +909,7 @@ export function Courses({
                   <Alert
                     type="info"
                     showIcon
-                    title="恢复本条暂停后，其他暂停、医嘱有效性、CA签章、资质和资源限制继续生效。过期原时段须重新排程。"
+                    title="恢复本条暂停后，其他暂停、医嘱有效性、资质和资源限制继续生效。过期原时段须重新排程。"
                   />
                 </>
               )}

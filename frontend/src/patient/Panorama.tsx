@@ -226,7 +226,7 @@ export function Panorama({
                 <Card>
                   <span>待审核医嘱</span>
                   <strong>{w.metrics.review ?? '待核对'}</strong>
-                  <small>临床确认与CA签章分别核对</small>
+                  <small>核对本版医嘱的临床确认</small>
                 </Card>
                 <Card>
                   <span>今日安排</span>
@@ -397,7 +397,7 @@ export function Panorama({
               <Alert
                 type="info"
                 showIcon
-                title="仅比较完整、已归档、同量表同版本且明确关联就诊的评估；归档与CA验签分别显示。"
+                title="仅比较完整、已归档、同量表同版本且明确关联就诊的评估。"
               />
               <Card title="评估报告与功能变化" className="patient-section-gap">
                 {sourceNote(w.reports)}
@@ -489,10 +489,6 @@ export function Panorama({
                     },
                     { title: '临床确认', render: (_: any, r: Row) => <Status value={r.status} /> },
                     {
-                      title: 'CA验签',
-                      render: (_: any, r: Row) => (r.signature_verified ? '已验证' : '尚未验证'),
-                    },
-                    {
                       title: '实际任务',
                       render: (_: any, r: Row) => (
                         <>
@@ -544,7 +540,7 @@ export function Panorama({
           )}
           {tab === 'documents' && (
             <>
-              <Alert type="info" showIcon title="文书版本、实际签署、CA验证及外部归档回执分别核对。" />
+              <Alert type="info" showIcon title="可查阅文书版本、本人确认记录和归档回执。" />
               <Card title="知情同意与签署记录" className="patient-section-gap">
                 {sourceNote(w.signatures)}
                 <CompactTable

@@ -76,8 +76,8 @@ def resource_directory(filters,names=None):
 
 
 def read_order(name):
-    from rehab.state import CONTENT_FIELDS,PROTECTED_FIELDS
-    required=set(CONTENT_FIELDS)|set(PROTECTED_FIELDS)|{'content_schema','order_digest'}
+    from rehab.state import CLINICAL_AUTHORIZATION_FIELDS
+    required=CLINICAL_AUTHORIZATION_FIELDS
     if not allowed('Rehab Order',required):return None
     return readable_document('Rehab Order',name)
 
@@ -100,9 +100,8 @@ def execution(order,status=None):
     from rehab.eligibility import order_readiness
     value=order_readiness(order)
     if order.status=='Pending Review':label='待临床确认'
-    elif order.status=='Awaiting Signature' or not order.get('signature_verified'):label='待CA签章'
     elif not value['effective']:label='执行条件未通过'
-    else:label='医嘱条件通过'
+    else:label='已临床确认'
     return dict(state='ready' if value['effective'] else 'blocked',label=label,reason=value['reason'],order_ready=value['effective'],
                 scope_note='仅医嘱条件；接单及完成时继续核验护理、设备、资质及疗程。')
 

@@ -109,21 +109,14 @@ def _execution(name,lock=False):
         actor=run.actor,session=task.therapy_session,task_modified=task.modified,execution_modified=run.modified,end_digest=run.end_request_digest))
     result['patient_name']=P.native('Patient',task.patient,{'patient_name'}).patient_name
     result['actor_name']=frappe.db.get_value('User',source_actor,'full_name') if (source_actor:=result.get('actor')) else ''
-    from rehab.integrations import signature_provider_error
-    from rehab.state import CONTENT_FIELDS,PROTECTED_FIELDS
-    signature_fields=set(CONTENT_FIELDS)|set(PROTECTED_FIELDS)
-    full_order=projection('Rehab Order',order.name,signature_fields) if fields_allowed('Rehab Order',signature_fields) else None
-    provider_error=signature_provider_error(full_order) if full_order else '当前岗位缺少原医嘱签署内容及证据字段权限。'
-    result['signature_status']='Not Configured' if provider_error else 'Unverified'
-    result['signature_message']=provider_error or '尚未核对完整签章证据。'
-    result['order_signature_status']='Not Configured' if provider_error else 'Unverified'
-    result['order_signature_message']=result['signature_message']
-    if not provider_error:
-        from rehab.state import authorization_error
-        if full_order:
-            from rehab.demo_adapter_scope import PROVIDER
-            error=authorization_error(full_order);result['order_signature_status']='Unverified' if error else 'Demo Verified' if full_order.signature_provider==PROVIDER else 'Verified';result['order_signature_message']=error or ('【演示】原医嘱已通过本地软件验证，不是医院 CA 签章。' if full_order.signature_provider==PROVIDER else '原医嘱签署内容及证据已核验。')
-            result['signature_message']='尚须核对执行文书与患者、治疗师签署；医嘱签章不代表全部收费签署完成。'
+    from rehab.state import CLINICAL_AUTHORIZATION_FIELDS, authorization_error
+    if fields_allowed('Rehab Order', CLINICAL_AUTHORIZATION_FIELDS):
+        order_doc = projection('Rehab Order', order.name, CLINICAL_AUTHORIZATION_FIELDS)
+        confirmation_issue = authorization_error(order_doc)
+    else:
+        confirmation_issue = '当前岗位缺少医嘱临床确认所需字段权限。'
+    result['order_confirmation_status'] = 'Blocked' if confirmation_issue else 'Confirmed'
+    result['order_confirmation_message'] = confirmation_issue or '已核对医生及医嘱确认版本。'
     result['source_digest']=digest(result)
     return result
 

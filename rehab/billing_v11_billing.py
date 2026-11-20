@@ -22,9 +22,13 @@ def mapping(source,name=''):
 def check(task,mapping_name='',strict=False):
     source=dict(execution(task));blockers=[];price=None
     try:
-        billable(source);demo=source.get('order_signature_status')=='Demo Verified';source['signature_status']='Demo Verified' if demo else 'Verified';source['signature_message']='【演示】原医嘱与各方执行文书已通过本地软件验证，不是医院 CA 签章。' if demo else '原生医嘱、执行文书及收费签署前置核验通过。'
+        billable(source)
+        source['execution_confirmation_status'] = 'Confirmed'
+        source['execution_confirmation_message'] = '已核对原医嘱、实际执行和已提交的治疗记录。'
     except frappe.ValidationError as e:
-        blockers.append(str(e));source['signature_status']='Not Configured' if source.get('signature_status')=='Not Configured' else 'Unverified';source['signature_message']=str(e)
+        blockers.append(str(e))
+        source['execution_confirmation_status'] = 'Blocked'
+        source['execution_confirmation_message'] = str(e)
     if frappe.db.get_value('Rehab Order', source['order'], 'rehab_charge_snapshot'):
         blockers.append('该医嘱已关联收费方案，请在新前端的多项目计费页面核价并生成收费草稿。')
     else:

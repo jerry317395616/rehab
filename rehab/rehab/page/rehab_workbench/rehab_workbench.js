@@ -4,7 +4,7 @@
 	const status_labels = {
 		Draft: "草稿",
 		"Pending Review": "待临床确认",
-		"Awaiting Signature": "待 CA 签章",
+		"Awaiting Signature": "待核对原确认",
 		Authorized: "已授权",
 		Rejected: "已退回",
 		Cancelled: "已取消",
@@ -20,7 +20,7 @@
 	const metrics = [
 		{ key: "draft", status: "Draft", label: "待完善草稿", hint: "补全诊疗信息并提交", tone: "neutral" },
 		{ key: "pending_review", status: "Pending Review", label: "待临床确认", hint: "由指定临床医生审核", tone: "blue" },
-		{ key: "awaiting_signature", status: "Awaiting Signature", label: "待 CA 签章", hint: "签章验证后方可授权", tone: "amber" },
+		{ key: "awaiting_signature", status: "Awaiting Signature", label: "待核对原确认", hint: "核对历史确认记录", tone: "amber" },
 		{ key: "authorized", status: "Authorized", label: "已授权医嘱", hint: "治疗与计费仍受服务端校验", tone: "green" },
 	];
 	const node = (tag, class_name, text) => {
@@ -170,11 +170,10 @@
 			const step_details = [
 				["起草医嘱", "选择患者、治疗项目与指定临床审核人。"],
 				["临床确认", "指定医生确认内容；提交后临床内容锁定。"],
-				["CA 签章验证", "接入真实签章服务后，验证身份与医嘱内容。"],
 				["授权治疗与计费", "授权有效且患者、项目等信息一致时方可继续。"],
 			];
 			step_details.forEach(([label, detail], index) => {
-				const step = node("li", index === 2 ? "rehab-step-pending" : "");
+				const step = node("li", "");
 				step.append(node("span", "rehab-step-number", String(index + 1)));
 				const copy = node("div");
 				copy.append(node("strong", "", label), node("p", "", detail));
@@ -270,7 +269,7 @@
 				box.append(node("p", "rehab-muted", "本人任务暂不可用，请刷新并核对当前权限。"));
 				this.personal.append(box); return;
 			}
-			box.append(node("p", "rehab-muted", `仅本人当前授权范围，按医院时间 ${data.timezone}；临床确认不代表 CA 签章；治疗按任务办结时间，护理只计实际执行，随访完成按已归档节点，均不等同薪酬绩效。`));
+			box.append(node("p", "rehab-muted", `仅本人当前授权范围，按医院时间 ${data.timezone}；治疗按任务办结时间，护理只计实际执行，随访完成按已归档节点，均不等同薪酬绩效。`));
 			const groups = [["reviews", "临床确认", "已确认或退回"], ["assessments", "评估", "已归档"], ["treatments", "治疗", "已办结任务"], ["nursing", "护理", "已实际执行"], ["followups", "随访", "已完成节点"]];
 			let shown = 0;
 			for (const [kind, title, completed] of groups) {
@@ -473,14 +472,14 @@
 
 		render_integrations() {
 			this.integration_content.replaceChildren();
-			for (const [key, label] of [["his", "HIS 院内系统"], ["ca", "CA 电子签章"]]) {
+			for (const [key, label] of [["his", "HIS 院内系统"]]) {
 				const status = this.data.integrations?.[key]?.status;
 				const row = node("div", "rehab-integration-row");
 				row.append(node("span", "", label));
 				row.append(node("span", "rehab-status rehab-tone-amber", status === "not_configured" ? "待厂商接入" : "接入状态待核验"));
 				this.integration_content.append(row);
 			}
-			this.integration_content.append(node("p", "rehab-integration-note", "院内厂商尚未确定，当前预留接口。真实 CA 验证接通前，未验证医嘱不能用于治疗或计费。"));
+			this.integration_content.append(node("p", "rehab-integration-note", "院内厂商尚未确定，当前预留接口。"));
 		}
 	}
 

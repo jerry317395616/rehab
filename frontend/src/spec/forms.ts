@@ -133,7 +133,6 @@ export const forms: Record<string, Field[]> = {
     f('system', '对接系统', 'select', true, [
       'HIS',
       'EMR',
-      'CA',
       '档案',
       'LIS',
       'PACS',

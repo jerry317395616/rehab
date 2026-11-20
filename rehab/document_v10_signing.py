@@ -7,7 +7,7 @@ from rehab.assessment_rules import digest
 from rehab.protocol_api import version
 from rehab.patient_portal_rules import canonical
 
-ACTIONS={'sign_request','sign_query','sign_verify','document_revise','archive_send','archive_query','archive_repair','archive_ticket','document_export','terminal_open'}
+ACTIONS={'sign_request','document_revise','archive_send','archive_query','archive_repair','archive_ticket','document_export','terminal_open'}
 def provider(kind):
     hooks=frappe.get_hooks('rehab_document_'+kind+'_provider') or []
     if len(hooks)>1:frappe.throw('文书服务配置不唯一，请联系接口管理员。')
@@ -41,19 +41,24 @@ def evidence_state(evidence,verifications):
 
 def progress(doc,include_evidence=True):
     body=S.value(doc);entries=related(doc,{'SignatureEvidence','SignatureVerification','PatientCapture','SignatureRequest','ArchiveRequest','ArchiveTicket'})
-    signatures=[r for r in entries if r.kind=='SignatureEvidence' and r.status=='Verified']
+    signatures=[r for r in entries if r.kind=='SignatureEvidence' and r.status in ('Verified','Confirmed')]
     verifications=[r for r in entries if r.kind=='SignatureVerification']
     captures=[r for r in entries if r.kind=='PatientCapture' and r.status=='Captured']
     chain=[]
     for signer in body.get('signers',[]):
-        evidence=next((r for r in signatures if S.value(r).get('signer')==signer['user'] and S.value(r).get('document_digest')==doc.content_digest),None)
+        evidence=next((r for r in reversed(signatures) if S.value(r).get('signer')==signer['user']
+                       and S.value(r).get('document_digest')==doc.content_digest
+                       and (r.status=='Confirmed' or evidence_state(r,verifications)=='Verified')),None)
+        internal = bool(evidence and evidence.status == 'Confirmed')
         chain.append(dict(user=signer['user'],role=signer['role'],name=frappe.db.get_value('User',signer['user'],'full_name') or '姓名未登记',
-            status=evidence_state(evidence,verifications) if evidence else 'Pending',evidence=evidence.name if evidence else None,evidence_type='CA' if evidence else None,at=str(evidence.creation) if evidence else None))
+            status=('Confirmed' if internal else evidence_state(evidence,verifications)) if evidence else 'Pending',
+            evidence=evidence.name if evidence else None,evidence_type=('院内本人确认' if internal else '历史签章') if evidence else None,
+            at=str(evidence.creation) if evidence else None))
     if body.get('patient_required'):
         capture=next((r for r in captures if S.value(r)['document_digest']==doc.content_digest),None)
         chain.append(dict(user=None,role='Patient',name='患者或已核验临床代理人',status='Captured' if capture else 'Pending',evidence=capture.name if capture else None,
-            evidence_type='非CA手写确认' if capture else None,at=str(capture.creation) if capture else None))
-    complete=bool(chain) and all(r['status'] in ('Verified','Captured') for r in chain)
+            evidence_type='手写确认' if capture else None,at=str(capture.creation) if capture else None))
+    complete=bool(chain) and all(r['status'] in ('Verified','Captured','Confirmed') for r in chain)
     archives=[r for r in entries if r.kind=='ArchiveRequest'];archive=archives[-1] if archives else None
     signature_status='Complete' if complete else 'Failed' if any(r['status']=='Failed' for r in chain) else 'Unknown' if any(r['status']=='Unknown' for r in chain) else 'Pending Signature' if doc.status=='Pending Signature' else doc.status
     result=dict(signature_status=signature_status,archive_status=archive.status if archive else 'Not Archived',chain=chain,
@@ -62,7 +67,7 @@ def progress(doc,include_evidence=True):
             patient_capture=doc.status=='Pending Signature' and bool(body.get('patient_required')) and not captures and S.can_write(),
             proxy_capture=doc.status=='Pending Signature' and bool(body.get('patient_required')) and not captures and S.doctor(),
             revise=complete and S.can_write(),archive=complete and archive_actor(),print=export_allowed(doc,'print'),export=export_allowed(doc)),
-        provider=dict(ca='Ready' if provider('signature') else 'Not Configured',archive='Ready' if provider('archive') else 'Not Configured'))
+        provider=dict(archive='Ready' if provider('archive') else 'Not Configured'))
     if include_evidence:result.update(requests=[S.public(r) for r in entries if r.kind in ('SignatureRequest','ArchiveRequest','ArchiveTicket')],captures=[S.public(r) for r in captures],evidence=[S.public(r) for r in signatures],verifications=[S.public(r) for r in verifications])
     return result
 
@@ -162,17 +167,6 @@ def service_call(service,method,payload):
         frappe.log_error(title='Document provider request requires reconciliation')
         return dict(status='Unknown',message='外部服务结果未知，请先查询原请求。')
 
-def sign_response(doc,req,response):
-    body=S.value(req);status=response['status'];body['response']=response
-    if status=='Succeeded':
-        valid=response.get('verified') is True and response.get('document_digest')==doc.content_digest and response.get('signer')==body['signer'] and all(response.get(k) for k in ('provider_request','certificate_subject','certificate_serial','verification_time','signature_digest'))
-        if not valid:status='Unknown';body['response']=dict(status='Unknown',message='回执未通过文书摘要、本人证书和验签核对。')
-        else:
-            existing=next((r for r in related(doc,{'SignatureEvidence'}) if S.value(r).get('request')==req.name),None)
-            if not existing:child(doc,'SignatureEvidence','本人CA签署证据',dict(request=req.name,signer=body['signer'],document_digest=doc.content_digest,provider_response=response),'Verified')
-    update_request(req,body,status,'Signature Result Reconciled')
-    return dict(name=doc.name,request_name=req.name,status=status,message=body['response'].get('message') or '已核对本版本签署回执。')
-
 def archive_response(doc,req,response):
     body=S.value(req);status=response['status'];body['response']=response
     if status=='Succeeded':
@@ -187,7 +181,7 @@ def command(action,data,request):
     if doc.kind not in DOCUMENT_KINDS:S.deny('当前对象不是文书正文。')
     # Historical evidence and immutable successful receipts remain inspectable
     # after a source/template change. New clinical effects still require current().
-    body=S.value(doc) if action in ('sign_query','sign_verify','archive_query','archive_ticket','document_revise') else current(doc)
+    body=S.value(doc) if action in ('archive_query','archive_ticket','document_revise') else current(doc)
     if action in ('sign_request','document_revise','archive_send','document_export','terminal_open'):version(doc,data['expected_modified'])
     if action=='terminal_open':
         from rehab.document_v10_terminal import open_session
@@ -196,33 +190,14 @@ def command(action,data,request):
         from rehab.document_v10_output import generate
         result=generate(doc,data)
     elif action=='sign_request':
-        state=progress(doc)
-        if not state['permissions']['sign']:S.deny('只能由本版本所列待签责任人使用本人证书签署。')
-        if data.get('confirmed') is not True or data.get('expected_digest')!=doc.content_digest:frappe.throw('请重新预览并主动核对当前正文。')
-        previous=[r for r in related(doc,{'SignatureRequest'}) if S.value(r)['signer']==frappe.session.user]
-        unresolved=next((r for r in reversed(previous) if r.status in ('Pending','Unknown','Requested','Succeeded')),None)
-        if unresolved:return dict(name=doc.name,request_name=unresolved.name,status=unresolved.status,message='请先查询本版本原签署请求。'),S.refs_for(doc)+S.refs_for(unresolved),{}
-        prior=previous[-1] if previous else None
-        if prior and prior.status in ('Failed','Not Configured'):req=prior
-        else:req=child(doc,'SignatureRequest','本人CA签署请求',dict(signer=frappe.session.user,document_digest=doc.content_digest,client_request=request,external_request_key=external_key(doc,'signature',request)),'Requested')
-        response=service_call(provider('signature'),'sign',dict(request=provider_key(req),signer=frappe.session.user,document=detail(doc.name),document_digest=doc.content_digest))
-        result=sign_response(doc,req,response)
-    elif action=='sign_query':
-        req=S.read(data['request_name'],True,'SignatureRequest')
-        if req.source_name!=doc.name or S.value(req)['signer']!=frappe.session.user:S.deny()
-        if req.status=='Succeeded':result=dict(name=doc.name,request_name=req.name,status=req.status)
-        else:result=sign_response(doc,req,service_call(provider('signature'),'query',dict(request=provider_key(req),signer=frappe.session.user,document_digest=doc.content_digest)))
-    elif action=='sign_verify':
-        evidence=S.read(data['evidence'],kind='SignatureEvidence')
-        if evidence.source_name!=doc.name:S.deny()
-        response=service_call(provider('signature'),'verify',dict(evidence=S.value(evidence),document_digest=doc.content_digest))
-        expected=S.value(evidence);original=expected.get('provider_response',{})
-        bound=response.get('document_digest')==doc.content_digest and response.get('signer')==expected.get('signer') and all(response.get(k)==original.get(k) and response.get(k) for k in ('certificate_serial','signature_digest','provider_request'))
-        verified=response.get('status')=='Succeeded' and response.get('verified') is True and bound
-        verification_status='Verified' if verified else 'Failed' if bound and (response.get('verified') is False or response.get('status')=='Failed') else 'Unknown'
-        audit=child(doc,'SignatureVerification','签名验证追加记录',dict(evidence=evidence.name,document_digest=doc.content_digest,verification_status=verification_status,response=response),'Completed')
-        S.log(evidence,'Verification Appended',canonical(dict(verification=audit.name,verified=verified,status=verification_status)))
-        result=dict(name=doc.name,evidence=evidence.name,verification=audit.name,verified=verified,status=verification_status,message='本次验证已追加保存，原签名证据保留；归档以最新可核验结果为准。')
+        if not progress(doc)['permissions']['sign']:
+            S.deny('只能由本版本所列责任人确认本人文书。')
+        if data.get('confirmed') is not True or data.get('expected_digest')!=doc.content_digest:
+            frappe.throw('请重新预览并主动核对当前正文。')
+        confirmation = child(doc, 'SignatureEvidence', '院内本人确认',
+            dict(signer=frappe.session.user, document_digest=doc.content_digest,
+                 confirmed_at=str(now_datetime()), method='Internal Account'), 'Confirmed')
+        result = dict(name=doc.name, confirmation=confirmation.name, status='Confirmed', message='已保存本版本的本人确认。')
     elif action=='document_revise':
         if not progress(doc)['permissions']['revise']:S.deny('本版本签署尚不完整或无修订权限。')
         reason=S.rule(S.text,data.get('reason',''),'修订原因')
@@ -270,5 +245,6 @@ def command(action,data,request):
             result=dict(name=doc.name,ticket=ticket.name,status=ticket.status)
     else:frappe.throw('签署归档动作无效。')
     refs=S.refs_for(doc)
-    if result.get('request_name'):refs+=S.refs_for(S.read(result['request_name']))
+    if reference := result.get('confirmation') or result.get('request_name'):
+        refs += S.refs_for(S.read(reference))
     return result,refs,dict(patient=doc.patient,encounter=doc.encounter_key)

@@ -35,7 +35,7 @@ def task_context(name, lock=False, for_arrival=False):
         task = frappe.get_doc(N.TASK, task.name, for_update=True)
     order = N._order(task.rehab_order, lock=lock)
     if for_arrival:
-        return task, order, S.arrival_encounter(task, order, lock=lock)
+        return task, order, S.task_encounter(task, order, lock=lock)
     from rehab.treatment_hold_rules import order_encounter
     encounter = order_encounter(order)
     if not encounter:

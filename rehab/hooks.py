@@ -22,6 +22,7 @@ extend_doctype_class = {
     'Rehab Nursing Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin'],
     'Sales Invoice':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin','rehab.insurance_posting.InvoicePostingMixin'],
     'Therapy Session':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin'],
+    'Therapy Plan':['rehab.scheduling_writes.ConfirmedPlanCounterMixin'],
     'Rehab Order':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.funding_guard.FundingAtomicMixin'],
     'Patient Insurance Coverage':['rehab.insurance_posting.CoveragePostingMixin'],
     'Rehab Treatment Task':['rehab.insurance_action_gate.InsuranceActionAtomicMixin','rehab.insurance_reservation.TaskReservationMixin'],

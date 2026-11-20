@@ -20,7 +20,7 @@ ACTIONS={
  'order_edit_original':'orders','order_revise':'orders',
  'path_setting':'paths','path_enroll':'paths','path_variance':'paths','path_adjust':'paths','path_review':'paths','path_exit':'paths','path_supplement':'paths','path_bind_task':'paths',
  'mdt_save':'mdt','mdt_start':'mdt','mdt_save_minutes':'mdt','mdt_opinion':'mdt','mdt_decide':'mdt','mdt_remind':'mdt','mdt_transfer':'mdt','mdt_accept_transfer':'mdt','mdt_link_evidence':'mdt','mdt_summary':'mdt',
- 'signature_request':'integrations','external_query':'integrations',
+ 'external_query':'integrations',
 }
 
 

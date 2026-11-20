@@ -610,7 +610,9 @@ def _prepare_change(name,action,expected_modified,reason='',therapy_session=None
         if not therapy_session:
             frappe.throw("请关联已提交的原生治疗记录。")
         session = frappe.get_doc("Therapy Session", therapy_session, for_update=True)
-        session.check_permission("read")
+        from rehab.scheduling_writes import session_confirmed_here
+        if not session_confirmed_here(doc.name, session.name):
+            session.check_permission("read")
         if session.docstatus != 1 or any(session.get(key) != doc.get(key) for key in ("rehab_order", "patient", "company", "therapy_type")):
             frappe.throw("治疗记录须已提交，并与任务的医嘱、患者、机构和项目一致。")
         from rehab.state import STRUCTURED_CONTENT_SCHEMAS

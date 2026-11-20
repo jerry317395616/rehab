@@ -252,16 +252,7 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
                       </Button>
                     )}
                     {current.status === 'Pending Signature' && (
-                      <Button
-                        onClick={() =>
-                          c.perform('signature_request', {
-                            name: current.name,
-                            expected_modified: current.modified,
-                          })
-                        }
-                      >
-                        进入本人重新签署
-                      </Button>
+                      <Button onClick={() => c.go('/07/02')}>在文书中心核对</Button>
                     )}
                     <Button
                       onClick={async () => {
@@ -324,11 +315,6 @@ export function Reports(ctx: ClinicalContext & { options?: Row }) {
                           key: 'phase',
                           label: '报告流程',
                           children: <State value={original.workspace_report?.status || '内部已归档'} />,
-                        },
-                        {
-                          key: 'ca',
-                          label: 'CA验证',
-                          children: original.signature.verified ? '已验证' : '尚未验证',
                         },
                         { key: 'emr', label: '医院正式归档', children: '须核对真实归档回执' },
                         { key: 'rule', label: '原量表规则', children: task.score_algorithm },

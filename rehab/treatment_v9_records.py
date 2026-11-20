@@ -10,7 +10,7 @@ from rehab.patient_portal_rules import canonical
 from rehab.protocol_api import version
 from rehab.treatment_v9_rules import text,quantity,independent_review,export_fields
 
-ACTIONS={'record_revision_save','record_revision_submit','record_revision_review','record_export','record_signature_request'}
+ACTIONS={'record_revision_save','record_revision_submit','record_revision_review','record_export'}
 LABELS={'name':'执行编号','task':'原任务编号','patient':'患者编码','patient_name':'患者姓名','encounter':'本次就诊','episode':'康复疗程',
         'therapy_type':'治疗项目','actor_name':'实际执行人','status':'实际执行状态','actual_start':'实际开始','actual_end':'实际结束',
         'recorded_at':'录入时间','amount':'实际量','unit':'单位','result':'实际结果','reaction':'患者反应','reason':'未完成原因'}
@@ -287,14 +287,13 @@ def command(action,data,request):
             doc=S.create('RecordAmendment','执行文书补记与修订',value,task.company,task.patient,key,run.episode if run else '',
                          'Rehab Treatment Task',task.name,previous=previous[0] if previous else None)
         return S.public(doc),S.refs_for(doc),dict(patient=doc.patient,encounter=doc.encounter_key)
-    if action in ('record_revision_submit','record_revision_review','record_signature_request'):
+    if action in ('record_revision_submit','record_revision_review'):
         doc=S.read(data['name'],True)
         if doc.kind not in ('RecordAmendment','LateEntry'):frappe.throw('请选择执行补记或补录版本。')
         version(doc,data['expected_modified']);value=json.loads(doc.content_json)
         task,_,_=source_record(doc)
-        if action!='record_signature_request':
-            if value.get('source_stamp') and value['source_stamp']!=clinical_stamp(task):frappe.throw('原执行或文书版本已变化，请重新核对原始事实并建立修订。',frappe.TimestampMismatchError)
-            if data.get('token')!=revision_token(task,value):frappe.throw('原执行或本次拟修订内容已变化，请重新预览。',frappe.TimestampMismatchError)
+        if value.get('source_stamp') and value['source_stamp']!=clinical_stamp(task):frappe.throw('原执行或文书版本已变化，请重新核对原始事实并建立修订。',frappe.TimestampMismatchError)
+        if data.get('token')!=revision_token(task,value):frappe.throw('原执行或本次拟修订内容已变化，请重新预览。',frappe.TimestampMismatchError)
         if action=='record_revision_submit':
             if doc.author!=frappe.session.user or doc.status not in ('Draft','Returned'):S.deny()
             if doc.kind=='LateEntry':frappe.throw('退回的跨日补录请返回原治疗任务，按补录入口核对后重新提交新版本。')
@@ -308,11 +307,8 @@ def command(action,data,request):
             S.rule(independent_review,doc.author,doc.reviewer,frappe.session.user,doc.status)
             note=S.rule(text,data.get('note'),'专业复核意见',True,4000)
             if data.get('decision') not in ('approve','return'):frappe.throw('请选择通过或退回。')
-            doc.status='Pending Signature' if data['decision']=='approve' else 'Returned';doc.reviewed_at=now_datetime();S.save(doc,'Review Approved' if data['decision']=='approve' else 'Review Returned',note)
+            doc.status='Completed' if data['decision']=='approve' else 'Returned';doc.reviewed_at=now_datetime();S.save(doc,'Review Approved' if data['decision']=='approve' else 'Review Returned',note)
             S.notify(doc,doc.author,'执行补记复核结果已保存')
-        else:
-            if doc.status!='Pending Signature' or frappe.session.user not in (doc.author,doc.reviewer):S.deny()
-            return dict(name=doc.name,status='Not Configured',verified=False,message='医院CA未接通，补记继续待本人签署；原执行、原签名和费用未改写。'),S.refs_for(doc),{}
         return S.public(doc),S.refs_for(doc),dict(patient=doc.patient,encounter=doc.encounter_key)
     if action=='record_export':
         rows,fields,filters,mask,token=export_preview(data)

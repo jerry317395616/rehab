@@ -570,7 +570,7 @@ def get_workspace(patient,encounter='current',episode=None):
                 if allowed('Rehab Order',{'status','signature_verified'}):
                     source=visible_rows('Rehab Order',{'name':row.rehab_order,'patient':person.name},fields=['status','signature_verified'])
                     if source:
-                        s=source[0];item['execution_state']='待临床确认' if s.status=='Pending Review' else '待CA签章' if s.status=='Awaiting Signature' or not s.signature_verified else '执行前需重新核验'
+                        s=source[0];item['execution_state']='待临床确认' if s.status=='Pending Review' else '待核对原确认' if s.status=='Awaiting Signature' else '执行前需重新核验'
             todo.append(item)
     todo.sort(key=lambda r:(0 if r['kind']=='orders' and r['status']=='Pending Review' else 1,r['at'] or day,r['name']))
     recent=[]

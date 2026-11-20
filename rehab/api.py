@@ -1,9 +1,8 @@
 import frappe
 from rehab.read_projection import read_view
 from rehab import workflow
-from rehab.integrations import integration_status, request_ca_signature
+from rehab.integrations import integration_status
 from rehab.permissions import has_app_permission, is_manager
-from rehab.screening_api import atomic
 
 
 def _require_access():
@@ -42,18 +41,6 @@ def review_order(name, decision, comment=""):
 def cancel_order(name, reason):
     _require_access()
     return workflow.cancel_order(name, reason)
-
-
-@frappe.whitelist(methods=["POST"])
-@atomic
-def request_signature(name):
-    _require_access()
-    doc = workflow.locked_order(name)
-    if not is_manager() and frappe.session.user not in (doc.requested_by, doc.clinical_reviewer):
-        frappe.throw("您没有该医嘱的签章申请权限。", frappe.PermissionError)
-    if doc.status not in ("Awaiting Signature","Authorized"):
-        frappe.throw("医嘱须先完成临床确认。")
-    return request_ca_signature(doc)
 
 
 @frappe.whitelist()

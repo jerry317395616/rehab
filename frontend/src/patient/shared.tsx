@@ -184,7 +184,7 @@ export const fieldNames: Record<string, string> = {
   measured_at: '测量时间',
   as_of: '核对时间',
   source_digest: '来源摘要',
-  signature_verified: 'CA验签',
+  signature_verified: '历史签章',
   observation: '原始观察',
   signature_status: '签章状态',
   submitted_by: '归档人员',

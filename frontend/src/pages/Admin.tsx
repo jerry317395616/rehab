@@ -796,7 +796,7 @@ function AdminContent() {
           )}
           {module === '05' && (
             <div className="integration-overview">
-              {['HIS', 'CA', '档案', 'LIS / PACS'].map((title) => (
+              {['HIS', '档案', 'LIS / PACS'].map((title) => (
                 <Card key={title} size="small">
                   <Space direction="vertical">
                     <Typography.Text strong>{title}</Typography.Text>

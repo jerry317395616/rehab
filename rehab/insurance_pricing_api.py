@@ -13,7 +13,7 @@ from rehab.insurance_reservation_api import task_read,project
 from rehab.insurance_reservation import by_task,raw_pool,assert_task
 from rehab.insurance_pricing import ROW,verify_hold_pricing,validate_reserved_prices
 from rehab.assessment_api import _visible_link
-from rehab.integrations import signature_provider_error
+from rehab.state import authorization_error
 
 
 def access_prices(task):
@@ -40,7 +40,7 @@ def get_pricing(task):
     if p:
         try:verify_hold_pricing(r,raw_pool(r.coverage));current=True
         except frappe.ValidationError:pass
-    found=existing_invoice(t);blocked=signature_provider_error(frappe.get_doc('Rehab Order',t.rehab_order))
+    found=existing_invoice(t);blocked=authorization_error(frappe.get_doc('Rehab Order',t.rehab_order))
     return dict(task=t.name,status=r.status,reservation_modified=str(r.modified),pricing_current=current,pricing=dict(row=p['row'],currency=p['currency'],billing_uom=p['billing_uom'],price_list=p['price_list'],money_precision=p['environment']['precisions']['insurance_coverage_amount'],rounding_method=p['environment']['settings']['effective_rounding_method']) if p else None,existing_invoice=found,creation_blocked_reason=blocked or '',can_create_invoice=bool(not found and not blocked and is_manager() and t.status=='Completed' and r.status=='Held' and current and frappe.has_permission('Sales Invoice','create')),medical_policy_authorized=False,clinical_execution_authorized=False)
 
 

@@ -12,7 +12,7 @@ DOCTYPES = (TEMPLATE, CASE, SIGNATURE, EVENT)
 OPERATION = ContextVar('rehab_consent_operation', default=None)
 PARTIES = {'Patient': '患者本人', 'Physician': '康复医师', 'Therapist': '治疗师', 'Nurse': '护士'}
 ROLES = {p: 'Rehab ' + p for p in PARTIES if p != 'Patient'}
-WARNING = '签署采集记录未通过CA验签，不代表医嘱授权，不放行治疗或计费。'
+WARNING = '确认记录绑定本次文书版本和参与人账号。'
 
 
 @contextmanager

@@ -19,10 +19,10 @@ def register(task_name):
     value=dict(execution=run.name,end_digest=run.end_request_digest,task=task.name,order=order.name,
         order_digest=order.order_digest,actual_start=str(run.actual_start),actual_end=str(run.actual_end),
         amount=str(run.amount),unit=run.unit,actual_actor=run.actor,created_at=str(now_datetime()),
-        disposition='Partial Execution Review' if run.status=='Interrupted' else 'Awaiting Clinical Signature',
+        disposition='Partial Execution Review' if run.status=='Interrupted' else 'Awaiting Treatment Record',
         amount_source='Actual Execution',price=None,currency=None,invoice=None,his_request=None,his_receipt=None,
         billed=False,sent=False,signature_verified=False,
-        note='本地待核对意图，未计费、未发送HIS。须核对正式签署、价格与原账务后由费用业务办理。')
+        note='费用办理须核对实际治疗记录、收费价格与原账务。')
     doc=S.create('FeeIntent','本次执行费用核对意图',value,task.company,task.patient,run.encounter_key,run.episode,
-        'Rehab Treatment Task',task.name,responsible=run.actor,status='Pending Review' if run.status=='Interrupted' else 'Pending Signature')
+        'Rehab Treatment Task',task.name,responsible=run.actor,status='Pending Review')
     return S.public(doc)

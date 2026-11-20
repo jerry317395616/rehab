@@ -57,12 +57,18 @@ class AuthorizationPolicyTests(unittest.TestCase):
                 doc = self.evidence(); doc["status"] = status
                 self.assertIsNotNone(authorization_error(doc))
 
-    def test_missing_evidence_or_wrong_signer_blocks(self):
-        for field in ("reviewed_by", "reviewed_at", "submitted_at", "signature_verified",
-                      "signature_reference", "signature_provider", "signed_by", "signed_at"):
+    def test_missing_clinical_confirmation_blocks(self):
+        for field in ("reviewed_by", "reviewed_at", "submitted_at", "order_digest"):
             with self.subTest(field=field):
                 doc = self.evidence(); doc[field] = None
                 self.assertIsNotNone(authorization_error(doc))
+
+    def test_confirmed_order_does_not_require_external_signature_fields(self):
+        value = self.evidence()
+        for field in ("signature_verified", "signature_reference", "signature_provider", "signed_by", "signed_at"):
+            value.pop(field)
+        self.assertIsNone(authorization_error(value))
+        self.assertIsNotNone(authorization_error(dict(value, reviewed_by="other-doctor")))
 
     def test_tampered_clinical_content_blocks(self):
         for field in ("patient", "company", "therapy_type", "sessions_planned", "clinical_notes", "clinical_reviewer"):

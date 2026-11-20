@@ -24,6 +24,9 @@ PROTECTED_FIELDS = (
     "review_comment", "order_digest", "signature_provider", "signature_reference",
     "signed_by", "signed_at", "signature_verified", "content_schema",
 )
+CLINICAL_AUTHORIZATION_FIELDS = frozenset(CONTENT_FIELDS) | {
+    'status', 'reviewed_by', 'reviewed_at', 'submitted_at', 'order_digest', 'content_schema',
+}
 _trusted_transition = ContextVar("rehab_trusted_transition", default=False)
 
 
@@ -78,23 +81,21 @@ def content_error(order):
     return None
 
 
-def authorization_error(order):
+def clinical_confirmation_error(order):
     error = content_error(order)
     if error:
         return error
-    if order.get("status") != "Authorized":
-        return "康复医嘱尚未完成临床确认及有效签章，不能执行治疗或计费。"
     if not order.get("reviewed_by") or order.get("reviewed_by") != order.get("clinical_reviewer"):
         return "康复医嘱缺少指定临床医生的确认记录。"
     if not order.get("reviewed_at") or not order.get("submitted_at"):
         return "康复医嘱缺少完整的提交与确认时间。"
-    if not order.get("signature_verified"):
-        return "康复医嘱的 CA 签章尚未通过验证。"
-    if any(not order.get(k) for k in ("signature_provider", "signature_reference", "signed_at")):
-        return "康复医嘱缺少可核验的签章证据。"
-    if order.get("signed_by") != order.get("clinical_reviewer"):
-        return "康复医嘱签署人与指定临床医生不一致。"
     if order.get("order_digest") != content_digest(order):
-        return "康复医嘱内容与签署版本不一致。"
+        return "康复医嘱内容与临床确认版本不一致。"
     return None
+
+
+def authorization_error(order):
+    if order.get('status') != 'Authorized':
+        return '康复医嘱尚未获得有效临床确认，不能执行治疗或计费。'
+    return clinical_confirmation_error(order)
 

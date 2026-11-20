@@ -214,7 +214,7 @@ def evidence(ref,patient,encounter,complete=True):
         if not _visible_link(dt,name):deny()
         doc=frappe.get_doc(dt,name);doc.check_permission('read')
         fields={'patient','company','modified','status'}
-        if dt=='Rehab Order':fields|={'clinical_notes','prescription_json','signature_verified','inpatient_record','patient_encounter'}
+        if dt=='Rehab Order':fields|={'clinical_notes','prescription_json','inpatient_record','patient_encounter'}
         if not V.P.allowed(dt,fields):deny('临床证据字段权限不完整。')
         if dt=='Rehab Order':order=doc
         else:
@@ -224,7 +224,10 @@ def evidence(ref,patient,encounter,complete=True):
             order=frappe.get_doc('Rehab Order',doc.rehab_order)
         key='ip:'+order.inpatient_record if order.inpatient_record else 'pe:'+order.patient_encounter if order.patient_encounter else ''
         if (doc.patient,key)!=(patient,encounter):deny('证据不属于本次患者就诊。')
-        if complete and dt=='Rehab Order' and (doc.status!='Authorized' or not doc.signature_verified):frappe.throw('该医嘱尚未完成临床确认和本人验签，不能作为已完成的临床处置证据。')
+        if complete and dt=='Rehab Order':
+            from rehab.state import authorization_error
+            if problem := authorization_error(doc):
+                frappe.throw(problem)
         if complete and dt!='Rehab Order' and doc.status not in ('Completed','Submitted'):frappe.throw('原始临床业务尚未完成。')
         value=dict(doctype=dt,name=name,modified=str(doc.modified),digest=digest([dt,name,str(doc.modified)]),status=doc.status)
     else:frappe.throw('不支持此证据类型。')

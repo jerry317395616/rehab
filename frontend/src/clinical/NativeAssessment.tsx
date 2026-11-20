@@ -1351,27 +1351,7 @@ export function NativeAssessment() {
                               />
                               <Alert showIcon type="warning" title={ws.signature.notice} />
                               <Space wrap>
-                                <Button
-                                  disabled={
-                                    locked ||
-                                    ws.workspace_record?.status !== 'Pending Signature' ||
-                                    !ws.content.signers?.includes(boot.user)
-                                  }
-                                  onClick={() =>
-                                    void execute(
-                                      'signature_request',
-                                      {
-                                        name: ws.workspace_record.name,
-                                        expected_modified: ws.workspace_record.modified,
-                                      },
-                                      async () => {
-                                        await load(selected);
-                                      },
-                                    )
-                                  }
-                                >
-                                  本人签署状态核对
-                                </Button>
+
                                 <Button onClick={() => go(`/03/02?task=${encodeURIComponent(selected)}`)}>
                                   查看报告与版本
                                 </Button>
@@ -1504,7 +1484,7 @@ export function NativeAssessment() {
                 ]}
               />
               <Typography.Paragraph type="secondary">
-                医院时区：{options.timezone}。草稿、内部归档、医院CA签署和收费状态分别记录。
+                医院时区：{options.timezone}。草稿、内部归档和收费状态分别记录。
               </Typography.Paragraph>
               <Typography.Paragraph type="secondary">{saveState}</Typography.Paragraph>
               <FooterToolbar extra={screens.md ? <Typography.Text>{saveState}</Typography.Text> : undefined}>

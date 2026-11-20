@@ -184,7 +184,6 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
             first_date=str(first_date), starts_in_future=starts_on > today,
             assigned_to=rule.assigned_to if rule else None,
             counts=counts, reason=reason, status=row.status,
-            booking_confirmed=bool(B.confirmation(order)),
         ))
     names = labels(therapists | {row["assigned_to"] for row in result if row["assigned_to"]})
     for row in result:
@@ -209,8 +208,7 @@ def planning(name, date=None):
         value["order"].pop("clinical_notes", None)
     value["duration"] = duration_for_booking(order, value["prescription"])
     value.update(counts=dispatch_console.counts(order), date=day,
-                 booking_confirmed=bool(B.confirmation(order)),
-                 booking_error=B.error(order, appointment_date=day))
+                      booking_error=B.error(order, appointment_date=day))
     return A.no_store(value)
 
 

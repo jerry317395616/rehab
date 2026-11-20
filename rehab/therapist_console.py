@@ -114,7 +114,6 @@ def queue(date=None, tab="", keyword="", scope="", current=1, page_size=20):
 def detail(name, episode=""):
     S.access()
     from rehab import execution_api, execution_charging, onsite_api, treatment_v9_checkin, treatment_workstation_api
-    from rehab.execution_document_api import get_state
 
     value = treatment_workstation_api.get_task(name, episode=episode)
     task = S.scheduling._read(name)
@@ -129,41 +128,12 @@ def detail(name, episode=""):
     run = value["run"]["execution"]
     value["own"] = task.assigned_to == frappe.session.user and "Rehab Therapist" in S.roles()
     value["onsite"] = None
-    value["documents"] = None
+    value["can_finalize"] = bool(value["run"]["can_complete"] and task.status == "Accepted")
     value["plans"] = []
     if value["own"] and task.status == "Accepted" and not run and value.get("episode"):
         value["onsite"] = safe_read(lambda: onsite_api.get_state(name, value["episode"]), {})
-    if run and run["status"] == "Ended" and task.status != "Completed":
-        state = safe_read(lambda: get_state(name), {})
-        document = state.get("document") or {}
-        value["documents"] = {key: state.get(key) for key in ("can_result", "can_create", "reason", "native_records")}
-        value["documents"]["document"] = {key: document.get(key) for key in ("name", "title", "version", "fresh", "verified", "parties")}
-        if state.get("can_result") and value["own"] and A.can("Therapy Plan", "read"):
-            value["plans"] = frappe.get_list("Therapy Plan", filters=dict(
-                rehab_order=task.rehab_order, patient=task.patient, company=task.company,
-                docstatus=int(frappe.get_meta("Therapy Plan").is_submittable), status=["!=", "Cancelled"]),
-                fields=["name"], order_by="creation desc", limit_page_length=100)
+    if value["can_finalize"]:
+        from rehab.execution_document_api import plan_options
+        value["plans"] = [{"name": name} for name in plan_options(task)]
     value["billing"] = execution_charging.task_status(task)
     return A.no_store(value)
-
-
-@frappe.whitelist(methods=["POST"])
-def signing_options(name):
-    S.access()
-    from rehab import consent_api, execution_api
-    from rehab.execution_document_api import get_state
-
-    task, _, run = execution_api._read(name)
-    execution_api._own(task, run)
-    if not get_state(name)["can_create"]:
-        A.fail("当前没有可发出的执行文书，请核对已有文书状态。")
-    candidates = []
-    for page in range(1, 102):
-        result = consent_api.get_templates(task.company, page)
-        candidates.extend(row for row in result["rows"] if row["template"]["status"] == "Published"
-                          and row["content"]["purpose"] == "TreatmentSigning")
-        if not result["has_more"]:
-            break
-    options = consent_api.get_options(task.company, run.doctype, run.name)
-    return A.no_store(dict(templates=candidates, grants=[{"name": grant["name"]} for grant in options["accesses"]],
-                           users=options["users"]))

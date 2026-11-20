@@ -539,17 +539,7 @@ export function Assessment(ctx: ClinicalContext & { options?: Row }) {
                         />
                         <Notice warning title={ws.signature.notice} />
                         <Space wrap>
-                          <Button
-                            disabled={step !== 3}
-                            onClick={async () => {
-                              await c.perform('signature_request', {
-                                name: ws.workspace_record.name,
-                                expected_modified: ws.workspace_record.modified,
-                              });
-                            }}
-                          >
-                            进入本人签署
-                          </Button>
+                          <Button onClick={() => c.go('/07/02')}>在文书中心核对</Button>
                           <Button
                             disabled={false}
                             onClick={() => c.go(`/03/02?task=${encodeURIComponent(selected)}`)}

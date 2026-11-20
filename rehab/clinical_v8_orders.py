@@ -275,10 +275,10 @@ def command(action,data,request):
             item=value['item'];tasks=S.V.assign_plan(checked['plan'],item['stage'],item['due_date'],item['notes'],request)
             if doc.patient_episode:
                 for task in tasks:S.E.add_source(doc.patient_episode,'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':'+task['name'])),evidence='评估医嘱由实际临床主管确认后明确派工',confirmed=True)
-            doc.status='Pending Signature';S.save(doc,'Assessment Order Clinically Confirmed',data.get('note',''))
+            doc.status='Effective';S.save(doc,'Assessment Order Clinically Confirmed',data.get('note',''))
         elif data['decision']=='reject':doc.status='Returned';S.save(doc,'Assessment Order Returned',S.rule(S.text,data.get('note',''),'具体退回原因'))
         else:frappe.throw('确认结论无效。')
-        return dict(name=doc.name,status=doc.status,tasks=tasks,message='临床确认、评估任务派工与本人签章分别记录；未产生治疗执行或费用。'),S.refs_for(doc)+[dict(kind='assessment',name=t['name']) for t in tasks],dict(patient=doc.patient,encounter=doc.encounter_key)
+        return dict(name=doc.name,status=doc.status,tasks=tasks,message='评估医嘱已确认，评估任务已派工。'),S.refs_for(doc)+[dict(kind='assessment',name=t['name']) for t in tasks],dict(patient=doc.patient,encounter=doc.encounter_key)
     doc,key=native(data['name'],True);version(doc,data['expected_modified'])
     if not key:frappe.throw('原医嘱缺少明确就诊，须先按历史核对流程处理。')
     if action=='order_review':

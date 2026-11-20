@@ -133,7 +133,8 @@ def evaluate(rule, ref, as_of):
         from rehab import treatment_v9_records as records
         order,key,run,actual,_=records.facts(doc)
         executed=bool(actual and actual.get('status') in ('Ended','Completed','Submitted'))
-        authorized=order.status=='Authorized' and bool(order.signature_verified)
+        from rehab.state import authorization_error
+        authorized=not authorization_error(order)
         hit=executed and not authorized
         facts=dict(order=order.name,order_status=order.status,signature_verified=bool(order.signature_verified),execution_status=actual.get('status') if actual else 'Not Started',classification='实际执行不一致' if hit else '已阻断' if not authorized else '未命中',fee_state='独立核对')
         reason='发生实际执行但医嘱确认或验签依据不完整。' if hit else '未发现实际违规执行；已阻断风险不记作违规完成。'

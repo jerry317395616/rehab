@@ -278,18 +278,7 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                         本人临床确认或退回
                       </Button>
                     )}
-                    {draft.status === 'Pending Signature' && (
-                      <Button
-                        onClick={() =>
-                          c.perform('signature_request', {
-                            name: draft.name,
-                            expected_modified: draft.modified,
-                          })
-                        }
-                      >
-                        本人评估医嘱签章
-                      </Button>
-                    )}
+
                   </Space>
                   <Notice title="评估医嘱与实际量表任务分别追踪，评估派工不代表治疗已执行或产生治疗费用。" />
                 </>
@@ -320,11 +309,6 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                   { key: 'writer', label: '开立医师', children: current.requested_by_name },
                   { key: 'reviewer', label: '临床主管', children: current.clinical_reviewer_name },
                   { key: 'reviewed', label: '临床确认时间', children: stamp(current.reviewed_at) },
-                  {
-                    key: 'ca',
-                    label: 'CA签章验证',
-                    children: current.signature_verified ? '已验证' : '尚未验证',
-                  },
                   { key: 'his', label: 'HIS同步', children: '尚未接通真实厂商' },
                 ]}
               />
@@ -353,19 +337,7 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                     临床确认与退回
                   </Button>
                 )}
-                {current.status === 'Awaiting Signature' && (
-                  <Button
-                    onClick={() =>
-                      c.perform('signature_request', {
-                        doctype: 'Rehab Order',
-                        name: current.name,
-                        expected_modified: current.modified,
-                      })
-                    }
-                  >
-                    本人电子签章
-                  </Button>
-                )}
+
                 {current.status === 'Rejected' && canCreate && (
                   <Button
                     onClick={() => {
@@ -412,7 +384,6 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                       name: '临床确认',
                       actual: current.execution_gate.clinical_confirmed ? '已确认' : '待确认',
                     },
-                    { name: '本人CA签章', actual: current.signature_verified ? '已验证' : '尚未验证' },
                     { name: '治疗执行与设备会话', actual: '受原生执行校验约束' },
                     { name: '实际量与治疗计费', actual: '不以计划次数或签到替代实际完成' },
                   ]}
@@ -444,7 +415,6 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
                 title: '临床状态',
                 render: (_: any, r: Row) => <State value={r.stopped ? 'Stopped' : r.status} />,
               },
-              { title: '签名', render: (_: any, r: Row) => (r.signature_verified ? '已验证' : '待独立核验') },
               {
                 title: '操作',
                 render: (_: any, r: Row) => (
@@ -686,11 +656,11 @@ export function Orders(ctx: ClinicalContext & { options?: Row }) {
           )}
           {pane === 'review' && (
             <>
-              <Notice warning title="仅本次指定临床主管本人可以确认或退回。临床确认不替代本人CA签章。" />
+              <Notice warning title="仅本次指定临床主管本人可以确认或退回。确认后按治疗业务规则执行。" />
               <Form.Item name="decision" label="本人临床结论" rules={required}>
                 <Radio.Group
                   options={[
-                    { value: 'accept', label: '接受本版本，进入本人签章' },
+                    { value: 'accept', label: '确认本版本' },
                     { value: 'reject', label: '退回开立医师补充' },
                   ]}
                 />

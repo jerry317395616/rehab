@@ -11,10 +11,14 @@ def digest(value):
 def configuration(data):
     domain=data.get('domain');cfg=data.get('configuration') or {}
     if domain not in {'医嘱','筛查','消息','排程'} or not isinstance(cfg,dict):raise ValueError('请选择有效业务域及规则配置。')
-    if any(cfg.get(k) for k in ('bypass_signature','bypass_qualification','ignore_hard_conflicts')):raise ValueError('不可绕过签章、资质或资源硬冲突。')
-    if any(cfg.get(k) is False for k in ('require_clinical_review','require_verified_signature','require_qualification','require_capacity')):raise ValueError('临床与资源硬门禁必须保留。')
+    if any(cfg.get(k) for k in ('bypass_qualification','ignore_hard_conflicts')):raise ValueError('不可绕过资质或资源硬冲突。')
+    if any(cfg.get(k) is False for k in ('require_clinical_review','require_qualification','require_capacity')):raise ValueError('临床与资源硬门禁必须保留。')
     if domain=='医嘱':
-        if cfg.get('approval_mode','ClinicalAndCA')!='ClinicalAndCA':raise ValueError('当前已接通的医嘱模式为临床确认后有效CA验签，不允许降低门禁。')
+        if cfg.get('approval_mode','ClinicalConfirmation') not in ('ClinicalConfirmation','ClinicalAndCA'):
+            raise ValueError('医嘱须由指定医生本人确认。')
+        cfg = dict(cfg, approval_mode='ClinicalConfirmation')
+        for field in ('require_verified_signature','bypass_signature'):
+            cfg.pop(field, None)
     if domain=='排程':
         for key,maximum in (('max_per_day',1000),('window_days',366),('page_size',200)):
             if cfg.get(key) is not None and (type(cfg[key]) is not int or not 1<=cfg[key]<=maximum):raise ValueError('排程次数、默认天数及每页条数须为允许范围的正整数。')
@@ -40,8 +44,8 @@ def simulate(data,cases):
         inp=case['input'];expected=case.get('expected')
         if expected not in {'Allow','Block','Review'}:raise ValueError('预期结果须为允许、阻断或人工复核。')
         reason='满足当前规则；仍须原生业务服务核验实际对象。'
-        if domain=='医嘱' and (inp.get('clinical_reviewed') is not True or inp.get('signature_valid') is not True):actual='Block';reason='临床确认及有效验签缺一不可。'
-        elif any(inp.get(k) is False for k in ('signature_valid','qualification_valid','capacity_available')) or inp.get('hard_conflict') is True:actual='Block';reason='原生硬门禁或资源硬冲突阻断。'
+        if domain=='医嘱' and inp.get('clinical_reviewed') is not True:actual='Block';reason='须由指定医生完成临床确认。'
+        elif any(inp.get(k) is False for k in ('qualification_valid','capacity_available')) or inp.get('hard_conflict') is True:actual='Block';reason='原生硬门禁或资源硬冲突阻断。'
         elif domain=='筛查':
             from rehab.screening_rules import normalize,evaluate
             if not cfg.get('screening_content'):raise ValueError('筛查模拟须使用完整原生筛查配置。')

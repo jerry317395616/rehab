@@ -607,22 +607,14 @@ export function Treatment(ctx: Context) {
                         key: 'fee_intent',
                         label: '费用核对意图',
                         children: d.fee_intent
-                          ? `${d.fee_intent.name} · 未计费，待签署及费用核对`
+                          ? `${d.fee_intent.name} · 待核对实际执行与费用`
                           : '尚无已登记的费用核对意图',
                       },
                     ]}
                   />
                   <Space wrap>
                     <Button onClick={() => open('patient')}>患者确认及无法确认说明</Button>
-                    <Button
-                      onClick={async () =>
-                        setReceipt(
-                          await perform('execution_signature_request', { ...payload(), execution: run.name }),
-                        )
-                      }
-                    >
-                      进入本人签署
-                    </Button>
+
                     <Button onClick={() => c.go(`/04/06?task=${encodeURIComponent(task.name)}`)}>
                       执行记录与原始回执
                     </Button>

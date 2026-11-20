@@ -155,10 +155,9 @@ def display(doc, lock=False):
     except frappe.ValidationError as error:
         total = dict(planned=doc.sessions_planned, used=None, remaining=None, reserved=None, completed=None); reason = str(error)
     writable = managed(doc, item, context)
-    booking_confirmed = bool(booking_authorization.confirmation(doc, lock))
     can_book = bool(
         assigned and not item and not reason and not issue and total["remaining"]
-        and (doc.status == "Authorized" or booking_confirmed)
+        and doc.status == "Authorized"
         and A.can("Rehab Treatment Task", "create") and not booking_authorization.error(doc, lock)
     )
     value = {k: doc.get(k) for k in ORDER_FIELDS if k != "clinical_notes"}
@@ -167,7 +166,7 @@ def display(doc, lock=False):
                  team=team_name if readable_team else None, team_label=frappe.db.get_value(Q.TEAM,team_name,"team_name") if readable_team else "无权查看" if team_name else "未指定",
                  effective_from=str(assigned.effective_from) if assigned else None, pending_effect=bool(assigned and get_datetime(assigned.effective_from)>now_datetime()), assignment_token=context["token"], pending_name=item.name if item else None,
                  counts=total, notice=issue or reason, can_assign=writable and not reason and bool(total["remaining"]), can_clear=writable and bool(assigned), can_withdraw=writable and bool(item), can_enqueue=P.native("create") and not item and not assigned and not reason and bool(total["remaining"]),
-                 can_book=can_book, booking_confirmed=booking_confirmed)
+                 can_book=can_book)
     from rehab.doctor_order_sources import receiving_team
     requested=receiving_team(doc)
     value.update(requested_team_label=requested["label"] if requested else "未指定")

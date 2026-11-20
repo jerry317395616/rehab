@@ -9,7 +9,7 @@ from rehab.assessment_rules import digest
 from rehab.treatment_v9_rules import text,actual_period,quantity
 
 ACTIONS={'execution_claim','execution_identity','execution_risk','execution_start','execution_observe',
-         'execution_finish','execution_draft_save','execution_patient_confirm','execution_supplement','execution_signature_request'}
+         'execution_finish','execution_draft_save','execution_patient_confirm','execution_supplement'}
 
 def invoke(fn,data,request=None,**extra):
     values=dict(data,**extra);parameters=inspect.signature(fn).parameters
@@ -146,19 +146,5 @@ def command(action,data,request):
         doc=S.create('PatientConfirmation','患者确认情况',dict(execution=run.name,execution_digest=digest(S.plain(E.public(run))),reason=reason,
             captured_by=frappe.session.user,recorded_at=str(now_datetime()),patient_signature=False),task.company,task.patient,key,run.episode,'Rehab Treatment Task',name,status=status)
         return S.public(doc),S.refs_for(doc),dict(patient=task.patient,encounter=key)
-    elif action=='execution_signature_request':
-        _,_,run=E._read(name,True);E._own(task,run)
-        if run.status!='Ended':frappe.throw('本次执行尚未登记结束。')
-        from rehab.integrations import signature_provider
-        service=signature_provider(task.company)
-        if service:
-            from rehab.execution_document_api import get_state
-            state=get_state(name);document=state.get('document') or {};verified=bool(state.get('can_result'))
-            result=dict(name=name,status=('Demo Verified' if service.scope=='Demonstration' else 'Verified') if verified else 'Pending Signature',
-                verified=verified,blocked=not verified,scope=service.scope,clinical_CA=bool(verified and service.scope=='Clinical'),
-                document=document.get('name'),provider_request=None,message=state['reason'] if document else '请在原签署工作台选择已发布模板，发出本次执行文书，并由各指定账号分别确认。')
-        else:
-            result=dict(name=name,status='Not Configured',verified=False,blocked=True,provider_request=None,
-                        message='医院 CA 尚未接通，本次执行继续保持待本人签署；未产生验签、归档或费用成功回执。')
     else:frappe.throw('治疗操作无效。')
     return dict(result,name=result.get('name') or name),[dict(kind='task',name=name)],dict(patient=task.patient,encounter=key)

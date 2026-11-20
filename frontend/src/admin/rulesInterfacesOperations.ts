@@ -1280,7 +1280,7 @@ export const screensB: AdminScreen[] = [
     id: '12-05-06',
     source: 'orders',
     mode: 'native',
-    title: 'CA 签名与档案回执联动',
+    title: '文书确认与档案回执',
     kind: 'archive',
     layout: 'detail',
     views: [
@@ -1369,7 +1369,7 @@ export const screensB: AdminScreen[] = [
         requires: 'selection',
       },
     ],
-    note: '本人独立签署权限与接口查询权限分别核验。手写图像不等于 CA 验签；待回执只查询，明确失败且原文书、版本、摘要及请求一致时才允许补传。',
+    note: '本人独立签署权限与接口查询权限分别核验。待回执只查询，明确失败且原文书、版本、摘要及请求一致时才允许补传。',
   },
   {
     id: '12-05-07',

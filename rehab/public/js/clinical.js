@@ -78,7 +78,7 @@
 	const labels = {
 		Assigned: "待评估", "In Progress": "评估中", Completed: "已归档", Cancelled: "已取消",
 		Initial: "初期", Interim: "中期", Final: "末期", Outpatient: "门诊", Inpatient: "住院", Bedside: "床旁",
-		Draft: "草稿", "Pending Review": "待临床确认", "Awaiting Signature": "待 CA 签章",
+		Draft: "草稿", "Pending Review": "待临床确认", "Awaiting Signature": "待核对原确认",
 		Authorized: "已授权", Rejected: "已退回", Open: "进行中", Closed: "已关闭",
 		Physician: "医师", Therapist: "治疗师", Nurse: "护士", Sum: "总和", Average: "平均值",
 		Verified: "核对一致", Mismatch: "核对不符", Submitted: "已归档",

@@ -149,7 +149,7 @@ def activate(doc,data,a):
         return dict(doctype='Rehab Screening Rule',name=native['name'],source_version=str(native['modified']),
             native_status=native['status'],scheduled=native['status']=='Scheduled',notice='依据原生规则的专业审批与有效期执行筛查；不覆盖既往筛查结果。')
     supersession=checked_supersession(doc,data)
-    if domain=='医嘱':return dict(runtime='rehab.integrations.require_signature_provider',constraints=cfg,clinical_gate_preserved=True,supersession=supersession,
+    if domain=='医嘱':return dict(runtime='rehab.eligibility.assert_authorized_order',constraints=cfg,clinical_gate_preserved=True,supersession=supersession,
         provider_status='NotConfigured',notice='独立审核的门禁配置已登记；CA未接入时仍阻断治疗与计费，配置发布不代表医嘱已签署。')
     if domain=='排程':return dict(runtime='rehab.admin_runtime.assert_schedule',defaults_runtime='rehab.admin_runtime.schedule_defaults',constraints=cfg,supersession=supersession,
         notice='每日次数上限与原生硬约束共同核验；默认展示天数和条数仅影响入口，不限制实际可选日期。')

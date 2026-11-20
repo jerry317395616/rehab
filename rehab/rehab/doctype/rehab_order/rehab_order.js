@@ -12,7 +12,7 @@
 	const intro = {
 		Draft: ["草稿可编辑。提交前请确认患者、治疗项目与指定临床审核人；提交后临床内容锁定。", "blue"],
 		"Pending Review": ["等待指定临床医生确认。当前医嘱尚未授权，不能用于治疗或计费。", "blue"],
-		"Awaiting Signature": ["临床确认已完成。CA 服务尚未配置，签章验证通过前不能用于治疗或计费。", "orange"],
+		"Awaiting Signature": ["历史医嘱待核对原临床确认。", "orange"],
 		Authorized: ["医嘱已授权。治疗与计费时，系统仍会校验签章、医嘱内容及患者、项目等信息。", "green"],
 		Rejected: ["医嘱已退回并锁定，请查看审核意见。需要调整方案时，请新建医嘱。", "red"],
 		Cancelled: ["医嘱已取消，不能继续用于治疗或计费。", "gray"],
@@ -87,7 +87,7 @@
 				return;
 			}
 			const status_names = {
-				Draft: "草稿", "Pending Review": "待临床确认", "Awaiting Signature": "待 CA 签章",
+				Draft: "草稿", "Pending Review": "待临床确认", "Awaiting Signature": "待核对原确认",
 				Authorized: "已授权", Rejected: "已退回", Cancelled: "已取消",
 			};
 			const action_names = { Submitted: "提交确认", Accepted: "临床确认", Rejected: "退回", Cancelled: "取消" };
@@ -175,19 +175,14 @@
 			const can_review = assigned_reviewer && (is_administrator() || has_role("Rehab Clinical Reviewer"));
 			if (status === "Pending Review" && can_review) {
 				frm.add_custom_button("确认医嘱", () => reason_dialog(frm, {
-					title: "临床确认 · 确认后进入待 CA 签章",
-					label: "审核意见（选填）", required: false, action: "确认并等待签章",
+					title: "临床确认",
+					label: "审核意见（选填）", required: false, action: "确认本版本",
 					method: "review_order", args: { decision: "accept" },
 				}), "医嘱操作");
 				frm.add_custom_button("退回医嘱", () => reason_dialog(frm, {
 					title: "退回医嘱", label: "退回原因", required: true, action: "确认退回",
 					method: "review_order", args: { decision: "reject" },
 				}), "医嘱操作");
-			}
-			if (status === "Awaiting Signature" && (is_manager() || owns_order || assigned_reviewer)) {
-				frm.add_custom_button("请求 CA 签章", () => {
-					transition(frm, "request_signature", {}, "正在检查 CA 接入状态…");
-				}, "医嘱操作");
 			}
 			if (!["Rejected", "Cancelled"].includes(status) && (is_manager() || owns_order)) {
 				frm.add_custom_button("取消医嘱", () => reason_dialog(frm, {

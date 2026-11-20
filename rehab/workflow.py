@@ -88,7 +88,7 @@ def _prepare_review(name, decision, comment=""):
         try:error=safety_error(normalize(doc.prescription_json),now_datetime())
         except ValueError as failure:frappe.throw(str(failure))
         if error:frappe.throw(error)
-    doc.status = "Awaiting Signature" if decision == "accept" else "Rejected"
+    doc.status = "Authorized" if decision == "accept" else "Rejected"
     doc.reviewed_by = frappe.session.user
     doc.reviewed_at = now_datetime()
     doc.review_comment = comment

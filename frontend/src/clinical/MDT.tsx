@@ -235,16 +235,7 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
                     </>
                   )}
                   {current.status === 'Pending Signature' && (
-                    <Button
-                      onClick={() =>
-                        c.perform('signature_request', {
-                          name: current.name,
-                          expected_modified: current.modified,
-                        })
-                      }
-                    >
-                      进入本人纪要签署
-                    </Button>
+                    <Button onClick={() => c.go('/07/02')}>在文书中心核对</Button>
                   )}
                   {current.can_host && (
                     <Button
@@ -686,7 +677,7 @@ export function MDT(ctx: ClinicalContext & { options?: Row }) {
               >
                 <Checkbox>本人实际参会，并核对以上意见属于本人</Checkbox>
               </Form.Item>
-              <Notice title="本人意见确认与会议纪要的CA签署分别保留，不能代其他人员确认。" />
+              <Notice title="会议纪要由各责任人分别确认。" />
             </>
           )}
           {['minutes', 'decision'].includes(pane) && (

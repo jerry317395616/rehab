@@ -302,13 +302,7 @@ export function Plans(ctx: ClinicalContext & { options?: Row }) {
               </Button>
             )}
             {current.status === 'Pending Signature' && (
-              <Button
-                onClick={() =>
-                  c.perform('signature_request', { name: current.name, expected_modified: current.modified })
-                }
-              >
-                进入本人签署
-              </Button>
+              <Button onClick={() => c.go('/07/02')}>在文书中心核对</Button>
             )}
             {current.kind === 'PlanTemplate' && current.status === 'Published' && (
               <Button
