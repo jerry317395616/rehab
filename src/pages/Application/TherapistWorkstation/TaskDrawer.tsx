@@ -322,6 +322,14 @@ export default function TaskDrawer({
             {content.arrival.reason && (
               <Alert type="warning" showIcon title={content.arrival.reason} />
             )}
+            {content.arrival_blocker && (
+              <Alert
+                type="warning"
+                showIcon
+                title="暂不可登记到诊"
+                description={content.arrival_blocker}
+              />
+            )}
             {content.own &&
               task.status === 'Scheduled' &&
               !content.qualification.passed &&

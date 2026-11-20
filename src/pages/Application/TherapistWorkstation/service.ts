@@ -114,6 +114,7 @@ export type TaskDetail = {
   episode?: string;
   arrival: Arrival;
   can_arrive: boolean;
+  arrival_blocker?: string;
   own: boolean;
   now: string;
   timezone: string;
