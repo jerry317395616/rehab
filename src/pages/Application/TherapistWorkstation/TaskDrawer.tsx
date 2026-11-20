@@ -100,6 +100,17 @@ export default function TaskDrawer({
       (arrived.has(content.arrival.status) ||
         content.identity.care_setting === 'Bedside'),
   );
+  const startBlocker = content?.start_window?.reason;
+
+  useEffect(() => {
+    const refreshAfter = content?.start_window?.refresh_after_ms;
+    if (!refreshAfter || mode || busy) return;
+    const timer = window.setTimeout(
+      () => setVersion((value) => value + 1),
+      Math.min(refreshAfter + 100, 2_147_000_000),
+    );
+    return () => window.clearTimeout(timer);
+  }, [content, mode, busy]);
 
   async function perform(operation: string, payload: Record<string, unknown>) {
     const key = JSON.stringify([operation, payload]);
@@ -368,6 +379,9 @@ export default function TaskDrawer({
                 {onsite?.reason && (
                   <Alert type="info" showIcon title={onsite.reason} />
                 )}
+                {startBlocker && (
+                  <Alert type="info" showIcon title={startBlocker} />
+                )}
                 <Space wrap>
                   {onsite?.identity && <Tag color="success">身份已核对</Tag>}
                   {onsite?.risk_check && <Tag color="success">风险已核对</Tag>}
@@ -427,6 +441,7 @@ export default function TaskDrawer({
                   clinicalReady &&
                   onsite?.identity &&
                   onsite.risk_check &&
+                  !startBlocker &&
                   button('start', true)}
                 {content.run.can_record && (
                   <>

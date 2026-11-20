@@ -107,6 +107,7 @@ export type TaskDetail = {
   arrival: Arrival;
   can_arrive: boolean;
   arrival_blocker?: string;
+  start_window?: { reason?: string; refresh_after_ms?: number };
   own: boolean;
   now: string;
   timezone: string;
