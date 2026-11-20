@@ -11,7 +11,7 @@
       {
         "permlevel": 0,
         "if_owner": 0,
-        "read": 0,
+        "read": 1,
         "write": 0,
         "create": 0,
         "delete": 0,
@@ -179,7 +179,7 @@
       {
         "permlevel": 0,
         "if_owner": 0,
-        "read": 0,
+        "read": 1,
         "write": 0,
         "create": 0,
         "delete": 0,
@@ -444,6 +444,27 @@
         "mask": 0
       }
     ],
+    "Mode of Payment": [
+      {
+        "permlevel": 0,
+        "if_owner": 0,
+        "read": 0,
+        "write": 0,
+        "create": 0,
+        "delete": 0,
+        "submit": 0,
+        "cancel": 0,
+        "amend": 0,
+        "report": 0,
+        "export": 0,
+        "import": 0,
+        "share": 0,
+        "print": 0,
+        "email": 0,
+        "select": 1,
+        "mask": 0
+      }
+    ],
     "Patient": [
       {
         "permlevel": 0,
@@ -546,6 +567,27 @@
         "print": 0,
         "email": 0,
         "select": 1,
+        "mask": 0
+      }
+    ],
+    "Payment Entry": [
+      {
+        "permlevel": 0,
+        "if_owner": 0,
+        "read": 1,
+        "write": 1,
+        "create": 1,
+        "delete": 0,
+        "submit": 1,
+        "cancel": 0,
+        "amend": 0,
+        "report": 0,
+        "export": 0,
+        "import": 0,
+        "share": 0,
+        "print": 0,
+        "email": 0,
+        "select": 0,
         "mask": 0
       }
     ],
@@ -1012,10 +1054,10 @@
         "permlevel": 0,
         "if_owner": 0,
         "read": 1,
-        "write": 0,
+        "write": 1,
         "create": 1,
         "delete": 0,
-        "submit": 0,
+        "submit": 1,
         "cancel": 0,
         "amend": 0,
         "report": 0,

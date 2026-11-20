@@ -11,7 +11,7 @@
 | 生成草稿 | Sales Invoice 读取、新增 |
 | 审核及提交 | Sales Invoice 读取、写入、提交 |
 | 撤回草稿 | Sales Invoice 读取、删除，仅对未提交草稿开放 |
-| 登记实收、登记实退 | Sales Invoice 读取、Payment Entry 新增、写入及提交，以及对收付款方式和同币种现金或银行科目的访问权限 |
+| 登记实收、登记实退 | Sales Invoice、Customer、同币种现金或银行 Account 读取，Payment Entry 新增、写入及提交，Mode of Payment 选择 |
 | 确认退费并生成贷项单 | Sales Invoice 读取、新增、写入及提交 |
 | 核销贷项抵扣应收 | Payment Reconciliation 读取及 Journal Entry 新增、写入、提交 |
 
