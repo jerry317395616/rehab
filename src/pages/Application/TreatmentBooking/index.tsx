@@ -20,6 +20,7 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { chargeProgressText } from '../ChargeCatalog/executionChargeService';
 import TaskChange from '../TherapyCatalog/TaskChange';
 import {
   type Task,
@@ -651,6 +652,16 @@ export default function TreatmentBooking({
                     valueEnum: statuses,
                   },
                   { title: '治疗师', dataIndex: 'assigned_to' },
+                  ...(detail.billing
+                    ? [
+                        {
+                          title: '收费进度',
+                          render: () =>
+                            detail.billing &&
+                            chargeProgressText(detail.billing),
+                        },
+                      ]
+                    : []),
                   { title: '开始时间', dataIndex: 'starts_at' },
                   { title: '结束时间', dataIndex: 'ends_at' },
                   { title: '治疗场地', dataIndex: 'room' },

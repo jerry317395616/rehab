@@ -13,6 +13,7 @@ import {
 import { Alert, App, Button, Drawer, Form, Result, Space, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
+import { chargeProgressText } from '../ChargeCatalog/executionChargeService';
 import { errorMessage, type Treatment } from './service';
 import TaskChange from './TaskChange';
 import {
@@ -421,6 +422,15 @@ export default function TreatmentTasks({
                 { title: '患者', dataIndex: 'patient_name' },
                 { title: '主治疗师／责任人', dataIndex: 'assigned_to' },
                 { title: '状态', dataIndex: 'status', valueEnum: taskStatus },
+                ...(detail.billing
+                  ? [
+                      {
+                        title: '收费进度',
+                        render: () =>
+                          detail.billing && chargeProgressText(detail.billing),
+                      },
+                    ]
+                  : []),
                 { title: '开始时间', dataIndex: 'starts_at' },
                 { title: '结束时间', dataIndex: 'ends_at' },
                 { title: '场地', dataIndex: 'room' },

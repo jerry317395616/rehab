@@ -1,4 +1,5 @@
 import { request } from '@umijs/max';
+import type { ChargeProgress } from '../ChargeCatalog/executionChargeService';
 import { get } from '../ChargeCatalog/service';
 
 export const taskGet = <T>(method: string, params?: Record<string, unknown>) =>
@@ -40,6 +41,7 @@ export type Task = {
 };
 export type TaskDetail = {
   task: Task;
+  billing?: ChargeProgress | null;
   pending_signature?: boolean;
   user: string;
   capabilities: Record<string, boolean>;
