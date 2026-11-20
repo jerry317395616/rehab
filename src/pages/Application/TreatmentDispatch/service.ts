@@ -49,7 +49,6 @@ export type Row = {
   can_withdraw: boolean;
   can_enqueue: boolean;
   can_book: boolean;
-  booking_confirmed?: boolean;
 };
 export type Detail = {
   row: Row;
@@ -107,7 +106,7 @@ export const states = {
 export const orderStates = {
   Draft: '草稿',
   'Pending Review': '待审核',
-  'Awaiting Signature': '待签章',
+  'Awaiting Signature': '待核对原确认',
   Authorized: '已授权',
   Rejected: '已驳回',
   Cancelled: '已取消',

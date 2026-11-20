@@ -318,11 +318,9 @@ export default function BookingPanel({
         {orderName && !planning && !planningError && <Spin />}
         {planning && (
           <Flex vertical gap={12}>
-            {planning.booking_error ? (
+            {planning.booking_error && (
               <Alert showIcon type="warning" title={planning.booking_error} />
-            ) : planning.booking_confirmed ? (
-              <Alert showIcon type="info" title="CA 待签章 · 已确认可预约" />
-            ) : null}
+            )}
             {!roomChoices?.length && (
               <Alert
                 type="warning"

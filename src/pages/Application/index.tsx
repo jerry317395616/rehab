@@ -108,10 +108,7 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const deniedItem = Boolean(itemId && selected && !selectedItem);
   const routeFor = (target: string): string | undefined => {
     for (const module of data?.modules || []) {
-      const item = module.items.find(
-        (entry) =>
-          entry.target?.type === 'DocType' && entry.target.name === target,
-      );
+      const item = module.items.find((entry) => entry.target?.name === target);
       if (item) return menuItemRoute(appName, module.name, item.id);
     }
     return undefined;

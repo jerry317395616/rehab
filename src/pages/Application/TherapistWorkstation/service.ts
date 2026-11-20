@@ -79,14 +79,6 @@ export type Run = {
   reaction?: string;
   clinical_notice?: string;
 };
-export type Document = {
-  name?: string;
-  title?: string;
-  version?: string;
-  fresh?: boolean;
-  verified?: boolean;
-  parties?: { party: string; name: string; role: string; status: string }[];
-};
 export type TaskDetail = {
   task: {
     name: string;
@@ -144,12 +136,6 @@ export type TaskDetail = {
       actor_name: string;
     }[];
   };
-  documents?: {
-    document?: Document;
-    can_result?: boolean;
-    can_create?: boolean;
-    reason?: string;
-    native_records?: { name: string }[];
-  };
+  can_finalize: boolean;
   plans: { name: string }[];
 };

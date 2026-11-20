@@ -249,11 +249,6 @@ export default function TreatmentBooking({
     { title: '已预约', dataIndex: ['counts', 'reserved'] },
     { title: '剩余可约', dataIndex: ['counts', 'remaining'] },
     {
-      title: '签署状态',
-      render: (_, row) =>
-        row.booking_confirmed ? 'CA 待签章 · 已确认可预约' : '—',
-    },
-    {
       title: '操作',
       valueType: 'option',
       render: (_, row) =>
@@ -636,13 +631,6 @@ export default function TreatmentBooking({
           {!detail && !detailError && <Spin />}
           {detail && (
             <Flex vertical gap={16}>
-              {detail.pending_signature && (
-                <Alert
-                  showIcon
-                  type="warning"
-                  title="医嘱待 CA 签章，完成签章后可接单。"
-                />
-              )}
               <ProDescriptions
                 column={2}
                 dataSource={detail.task}

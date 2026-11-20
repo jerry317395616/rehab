@@ -23,7 +23,6 @@ import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { chargeProgressText } from '../ChargeCatalog/executionChargeService';
 import { errorMessage } from '../ChargeCatalog/feedback';
-import Signing from './Signing';
 import { type Choice, call, command, load, type TaskDetail } from './service';
 
 const titles = {
@@ -205,6 +204,7 @@ export default function TaskDrawer({
           await call('execution_document_api', 'register_native', {
             ...base,
             therapy_plan: values.therapy_plan,
+            expected_execution_modified: run?.modified,
             confirmed: values.confirmed,
           });
           break;
@@ -407,9 +407,6 @@ export default function TaskDrawer({
                 ))}
               </Space>
             )}
-            {content.documents && run && (
-              <Signing content={content} reload={reload} />
-            )}
             {!mode && (
               <Space wrap>
                 {content.can_arrive && button('arrival', true)}
@@ -442,20 +439,18 @@ export default function TaskDrawer({
                   !run &&
                   button('unfinished')}
                 {content.own &&
-                  content.documents?.can_result &&
+                  content.can_finalize &&
                   content.plans.length > 0 &&
                   button('finalize', true)}
               </Space>
             )}
-            {content.own &&
-              content.documents?.can_result &&
-              !content.plans.length && (
-                <Alert
-                  type="warning"
-                  showIcon
-                  title="缺少本医嘱可用的原生治疗计划或读取权限"
-                />
-              )}
+            {content.own && content.can_finalize && !content.plans.length && (
+              <Alert
+                type="warning"
+                showIcon
+                title="缺少本医嘱可用的原生治疗计划或读取权限"
+              />
+            )}
             {mode && (
               <ModeForm
                 key={mode}
@@ -673,7 +668,7 @@ function ModeForm({
               rules={required}
             />
             <ProFormCheckbox name="confirmed" rules={acknowledged}>
-              已核对实际治疗记录和已验证签署文书
+              本人已核对并确认本次实际治疗记录
             </ProFormCheckbox>
           </>
         )}

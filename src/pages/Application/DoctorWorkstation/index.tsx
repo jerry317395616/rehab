@@ -69,8 +69,6 @@ const actionNames: Record<string, string> = {
   review: '临床确认',
   cancel: '撤销医嘱',
   stop: '停止医嘱',
-  signature: '申请签章',
-  booking_confirm: '确认可预约',
 };
 const planNames: Record<string, string> = {
   New: '新开康复医嘱',
@@ -561,13 +559,7 @@ export default function DoctorWorkstation() {
     {
       title: '状态',
       dataIndex: 'status',
-      render: (_, row) => (
-        <Tag color={row.booking_confirmed ? 'processing' : undefined}>
-          {row.booking_confirmed
-            ? 'CA 待签章 · 已确认可预约'
-            : S.states[row.status] || row.status}
-        </Tag>
-      ),
+      render: (_, row) => <Tag>{S.states[row.status] || row.status}</Tag>,
     },
     {
       title: '操作',
@@ -611,26 +603,6 @@ export default function DoctorWorkstation() {
             onClick={() => setAction({ row, action: 'stop' })}
           >
             停止
-          </Button>
-        ) : null,
-        row.can_booking_confirm ? (
-          <Button
-            key="booking-confirm"
-            type="link"
-            disabled={locked}
-            onClick={() => setAction({ row, action: 'booking_confirm' })}
-          >
-            确认可预约
-          </Button>
-        ) : null,
-        row.can_signature ? (
-          <Button
-            key="signature"
-            type="link"
-            disabled={locked}
-            onClick={() => setAction({ row, action: 'signature' })}
-          >
-            申请签章
           </Button>
         ) : null,
       ],
@@ -1137,14 +1109,11 @@ export default function DoctorWorkstation() {
             rules={[{ required: true }]}
           />
         )}
-        {action?.action !== 'signature' &&
-          action?.action !== 'booking_confirm' && (
-            <ProFormTextArea
-              name="reason"
-              label="意见 / 原因"
-              rules={[{ required: true, whitespace: true, max: 2000 }]}
-            />
-          )}
+        <ProFormTextArea
+          name="reason"
+          label="意见 / 原因"
+          rules={[{ required: true, whitespace: true, max: 2000 }]}
+        />
       </ModalForm>
       <ModalForm
         title="核对本次医嘱办理"
@@ -1552,10 +1521,7 @@ function OrderDetails({ record }: { record: S.OrderDetail }) {
                   {
                     title: '状态',
                     dataIndex: 'status',
-                    renderText: (v) =>
-                      record.row.booking_confirmed
-                        ? 'CA 待签章 · 已确认可预约'
-                        : S.states[v] || v,
+                    renderText: (v) => S.states[v] || v,
                   },
                   { title: '开立人', dataIndex: 'author' },
                 ]}

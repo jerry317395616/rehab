@@ -94,9 +94,6 @@ export type OrderRow = {
   can_review: boolean;
   can_cancel: boolean;
   can_stop: boolean;
-  can_signature: boolean;
-  can_booking_confirm?: boolean;
-  booking_confirmed?: boolean;
 };
 export type Options = {
   doctor: Choice[];
@@ -177,9 +174,9 @@ export type Receipt = {
 export const states: Record<string, string> = {
   Draft: '草稿',
   'Pending Review': '待临床确认',
-  'Awaiting Signature': '待签章',
-  'Pending Signature': '待签章',
-  Authorized: '已授权',
+  'Awaiting Signature': '待核对原确认',
+  'Pending Signature': '待核对原确认',
+  Authorized: '已临床确认',
   Returned: '已退回',
   Rejected: '已驳回',
   Cancelled: '已撤销',
