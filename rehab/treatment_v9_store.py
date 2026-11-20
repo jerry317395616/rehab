@@ -31,11 +31,36 @@ def order_header(doc):
     if not doc:return {}
     return plain({'name':doc.name,**{field:doc.get(field) for field in ('status','modified','therapy_type','order_digest') if V.P.allowed('Rehab Order',{field})}})
 
-def source(doctype,name):
+def arrival_encounter(task, order, lock=False):
+    from rehab.protocol_permissions import fields_allowed
+    from rehab.treatment_hold_rules import order_encounter
+
+    key = order_encounter(order)
+    if not key:
+        frappe.throw('任务缺少明确的本次就诊，请先核对原医嘱。')
+    if (task.patient, task.company) != (order.patient, order.company):
+        deny('治疗任务与医嘱的患者或机构不一致。')
+    if (key.startswith('pe:') and not task.get('rehab_group_session')
+            and task.assigned_to == frappe.session.user and 'Rehab Therapist' in roles()
+            and fields_allowed(order.doctype, {'patient', 'company', 'care_setting', 'patient_encounter'})):
+        # The assigned therapist can confirm arrival against the linked visit.
+        # Only verify its binding; this grants no access to the encounter form.
+        visit = frappe.db.get_value('Patient Encounter', key[3:], ['patient', 'company', 'docstatus'],
+                                    as_dict=True, for_update=lock)
+        if not visit or (visit.patient, visit.company) != (task.patient, task.company) or visit.docstatus == 2:
+            deny('签到关联的门诊接诊已作废或与本次任务不一致。')
+    else:
+        context(task.patient, key)
+    return key
+
+
+def source(doctype,name,for_arrival=False):
     access();name=V.ident(name)
     if doctype=='Rehab Treatment Task':
         from rehab.treatment_workstation_api import get_task
-        get_task(name);doc=scheduling._read(name);order=scheduling._order(doc.rehab_order)
+        if not for_arrival:get_task(name)
+        doc=scheduling._read(name);order=scheduling._order(doc.rehab_order)
+        if for_arrival:return doc,order,arrival_encounter(doc,order)
     elif doctype=='Rehab Nursing Task':
         from rehab.nursing_workbench_api import nursing_source,sources
         doc=nursing_source(name);_,order=sources(doc)
@@ -59,9 +84,10 @@ def read(name,lock=False,kind=None):
     access();doc=frappe.get_doc(RECORD,V.ident(name),for_update=lock)
     if kind and doc.kind!=kind:frappe.throw('记录类别不一致。')
     value=object_value(doc.content_json)
+    arrival = doc.kind == 'Arrival' and doc.source_doctype == scheduling.TASK and not doc.patient_episode
     if doc.kind=='SchedulePreference':
         if doc.author!=frappe.session.user:deny()
-    elif doc.patient:context(doc.patient,doc.encounter_key,doc.patient_episode)
+    elif doc.patient and not arrival:context(doc.patient,doc.encounter_key,doc.patient_episode)
     elif not doc.company or not _visible_link('Company',doc.company):deny()
     if doc.source_doctype:
         if doc.kind=='Output' and value.get('mode')=='nursing_sheet_print':
@@ -73,9 +99,11 @@ def read(name,lock=False,kind=None):
         elif doc.kind in ('LateEntry','RecordAmendment'):
             from rehab.treatment_v9_records import source_record
             original,_,key=source_record(doc)
-        else:original,_,key=source(doc.source_doctype,doc.source_name)
+        else:original,_,key=source(doc.source_doctype,doc.source_name,for_arrival=arrival)
         if (original.patient,original.company,key)!=(doc.patient,doc.company,doc.encounter_key):deny()
-    for ref in value.get('native_refs',[]):source(ref['doctype'],ref['name'])
+    for ref in value.get('native_refs',[]):
+        if not (arrival and (ref['doctype'],ref['name'])==(doc.source_doctype,doc.source_name)):
+            source(ref['doctype'],ref['name'])
     if doc.kind=='Output' and doc.author!=frappe.session.user:deny('仅本次导出申请人可读取输出。')
     if doc.kind=='InterruptDraft' and doc.author!=frappe.session.user:deny('仅原执行人可读取本人未提交的中断草稿。')
     if doc.kind=='NursingHandoff':
@@ -108,7 +136,10 @@ def create(kind,title,value,company='',patient='',encounter='',episode='',source
     access()
     if not can_write():deny()
     value=rule(object_value,value)
-    if patient:
+    if kind == 'Arrival' and source_doctype == scheduling.TASK and not episode:
+        original,_,key=source(source_doctype,source_name,for_arrival=True)
+        if (original.patient,original.company,key)!=(patient,company,encounter):deny()
+    elif patient:
         visit=context(patient,encounter,episode)
         if visit.company!=company:deny()
     if company and not _visible_link('Company',company):deny()

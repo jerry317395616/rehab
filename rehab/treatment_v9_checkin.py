@@ -27,13 +27,15 @@ def operator():
         S.deny('当前岗位仅可读取签到，不能登记到达或叫号。')
 
 
-def task_context(name, lock=False):
+def task_context(name, lock=False, for_arrival=False):
     task = N._read(name)
     if lock:
         # Same patient lock as kiosk/native arrival, then task: duplicate channels serialize.
         frappe.db.sql('select name from tabPatient where name=%s for update', (task.patient,))
         task = frappe.get_doc(N.TASK, task.name, for_update=True)
     order = N._order(task.rehab_order, lock=lock)
+    if for_arrival:
+        return task, order, S.arrival_encounter(task, order, lock=lock)
     from rehab.treatment_hold_rules import order_encounter
     encounter = order_encounter(order)
     if not encounter:
@@ -42,15 +44,25 @@ def task_context(name, lock=False):
     return task, order, encounter
 
 
-def _ready(task, order):
+def _ready(task, order, lock=True):
     from rehab.patient_service_sources import task_source
     from rehab.patient_service_rules import visit_ready
     from rehab.discharge_status import assert_schedulable
-    from rehab.treatment_hold_api import assert_allowed, assert_replanned
+    from rehab.treatment_hold_api import assert_allowed, assert_replanned, replan_required
     S.rule(visit_ready, task_source(task.name, task.patient, task.company), now_datetime())
-    assert_schedulable(order)
-    assert_allowed(order, task.assigned_to, task.name)
-    assert_replanned(order, task)
+    assert_schedulable(order, lock=lock)
+    assert_allowed(order, task.assigned_to, task.name, lock=lock)
+    if lock:
+        assert_replanned(order, task)
+    elif replan_required(order, task):
+        frappe.throw('暂停跨越原定治疗时间，请先改期或按实际情况处理该任务。')
+
+
+def arrival_preflight(name):
+    operator()
+    task, order, _ = task_context(name, for_arrival=True)
+    _ready(task, order, lock=False)
+    return dict(allowed=True)
 
 
 def _ledger(task, lock=False):
@@ -152,7 +164,7 @@ def preview(action, data):
     operator()
     if action == 'checkin_display':
         return display(data.get('company'), data.get('area'))
-    task, order, encounter = task_context(data.get('name') or data.get('task'))
+    task, order, encounter = task_context(data.get('name') or data.get('task'), for_arrival=action == 'checkin_arrive')
     _ready(task, order)
     return dict(task=task.name, patient=task.patient, patient_name=task.patient_name, encounter=encounter,
                 starts_at=str(task.starts_at), ends_at=str(task.ends_at), arrival=state(task),
@@ -180,7 +192,7 @@ def _create(task, encounter, data, native=None):
 def command(action, data, request):
     operator()
     name = data.get('task') or data.get('name')
-    task, order, encounter = task_context(name, True)
+    task, order, encounter = task_context(name, True, for_arrival=action == 'checkin_arrive')
     _ready(task, order)
     doc = _ledger(task, True)
     native = _native(task)

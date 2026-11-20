@@ -113,16 +113,18 @@ def queue(date=None, tab="", keyword="", scope="", current=1, page_size=20):
 @frappe.whitelist(methods=["GET"])
 def detail(name, episode=""):
     S.access()
-    from rehab import execution_api, execution_charging, onsite_api, treatment_workstation_api
+    from rehab import execution_api, execution_charging, onsite_api, treatment_v9_checkin, treatment_workstation_api
     from rehab.execution_document_api import get_state
 
     value = treatment_workstation_api.get_task(name, episode=episode)
     task = S.scheduling._read(name)
     value["arrival"] = arrival(task)
-    value["can_arrive"] = bool(S.can_write() and task.status in {"Scheduled", "Accepted"}
-                              and not task.get("rehab_group_session")
-                              and str(task.starts_at)[:10] == nowdate()
-                              and value["arrival"]["status"] == "Not Arrived")
+    readiness = {}
+    if (task.status in {"Scheduled", "Accepted"} and not task.get("rehab_group_session")
+            and value["arrival"]["status"] == "Not Arrived"):
+        readiness = safe_read(lambda: treatment_v9_checkin.arrival_preflight(task.name), {})
+    value["can_arrive"] = bool(readiness.get("allowed"))
+    value["arrival_blocker"] = readiness.get("reason")
     value["run"] = execution_api.get_execution(name)
     run = value["run"]["execution"]
     value["own"] = task.assigned_to == frappe.session.user and "Rehab Therapist" in S.roles()
