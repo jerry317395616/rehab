@@ -298,6 +298,24 @@ class GuardTests(unittest.TestCase):
         self.guards.validate_sales_invoice(self.invoice(row))
         self.assertEqual(row.rehab_order, "O1")
 
+    def test_session_invoice_uses_frozen_mapping_without_a_native_therapy_item(self):
+        self.frappe.records["Therapy Type", "T1"].item = None
+        self.store_session(name="S1", docstatus=1)
+        billing = types.ModuleType("rehab.charge_billing")
+        billing.extra_item_codes = lambda codes, company: set()
+        billing.accepts = lambda name, row: name == "O1" and row.item_code == "FROZEN"
+        billing.validate_invoice = lambda invoice: None
+        with patch.dict(sys.modules, {"rehab.charge_billing": billing}), patch.object(
+            self.frappe, "table_exists", return_value=True
+        ):
+            row = self.row(item_code="FROZEN", rehab_order=None, reference_dt="Therapy Session", reference_dn="S1")
+            self.guards.validate_sales_invoice(self.invoice(row))
+            self.assertEqual(row.rehab_order, "O1")
+            with self.assertRaisesRegex(ValidationError, "不能替换物料"):
+                self.guards.validate_sales_invoice(self.invoice(Doc(row, item_code="OTHER")))
+            with self.assertRaisesRegex(ValidationError, "尚未配置"):
+                self.guards.validate_sales_invoice(self.invoice(Doc(row, reference_dt="Therapy Type", reference_dn="T1")))
+
     def test_session_invoice_cannot_replace_order_or_patient(self):
         self.store_session(name="S1", docstatus=1)
         for row, fields in ((self.row(rehab_order="O2", reference_dt="Therapy Session", reference_dn="S1"), {}), (self.row(reference_dt="Therapy Session", reference_dn="S1"), {"patient": "P2"})):

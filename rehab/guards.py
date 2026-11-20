@@ -177,13 +177,13 @@ def validate_therapy_session(doc, method=None):
 @dataclass(frozen=True)
 class TherapyContext:
     therapy_type: str
-    item_code: str
+    item_code: str | None
     order_name: str | None = None
 
 
-def _type_context(name, order_name=None):
+def _type_context(name, order_name=None, *, allow_frozen=False):
     therapy = _read("Therapy Type", name)
-    if not therapy.get("item"):
+    if not therapy.get("item") and not allow_frozen:
         _fail("治疗项目尚未配置有效的收费物料。")
     return TherapyContext(name, therapy.get("item"), order_name)
 
@@ -228,7 +228,8 @@ def _reference_context(row, invoice):
         if not source.get("rehab_order"):
             _fail("治疗记录尚未关联康复医嘱，不能收费。")
         _plan_for_session(source)
-        return _type_context(source.get("therapy_type"), source.get("rehab_order"))
+        # Independent treatment projects can use the order's frozen charge lines.
+        return _type_context(source.get("therapy_type"), source.get("rehab_order"), allow_frozen=True)
 
     # Marley also bills Therapy Type through Service Request / Appointment.
     therapy_type = source.get("therapy_type")
@@ -277,7 +278,7 @@ def _row_context(row, invoice, mappings):
     context = _reference_context(row, invoice)
     candidates = mappings.get(row.get("item_code"), [])
     if context:
-        if context.item_code != row.get("item_code"):
+        if not context.item_code or context.item_code != row.get("item_code"):
             if not frappe.db.table_exists("Rehab Charge Scheme"):
                 _fail("收费物料与康复来源单据的治疗项目不一致，不能替换物料绕过校验。")
             from rehab.charge_billing import accepts

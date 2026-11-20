@@ -131,6 +131,9 @@ def schedule(data):
 def get_task(name):
     result = S.get_task(name)
     task = S._read(name)
+    from rehab.execution_charging import task_status
+
+    result["billing"] = task_status(task)
     row = next(
         (r for r in task.get("rehab_collaborators") or [] if r.therapist == frappe.session.user),
         None,

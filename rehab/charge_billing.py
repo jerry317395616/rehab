@@ -182,7 +182,7 @@ def verify_prices(invoice, session, rows):
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def preview_session(data):
     """Return provenance-complete draft rows; native invoice creation owns totals."""
-    data = A.payload(data, {"session", "price_list", "selections"})
+    data = A.payload(data, {"session", "price_list", "selections", "execution_queue"})
     A.require("Sales Invoice", "create")
     session = A.checked("Therapy Session", data.get("session"))
     if session.docstatus != 1:
@@ -196,6 +196,10 @@ def preview_session(data):
         company=session.company,
         lock=True,
     )
+    if A.switch(data.get("execution_queue", 0)):
+        from rehab.execution_charging import assert_reviewable
+
+        assert_reviewable(session, order)
     lines = mapped_lines(order)
     if lines is None:
         A.fail("此医嘱使用历史单项收费方式。")
@@ -266,12 +270,14 @@ def preview_session(data):
         )
     )
     validate_sales_invoice(invoice)
+    if data.get("execution_queue"):
+        result["execution_queue"] = True
     return A.no_store(result | {"confirmation": digest(result)})
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def create_session_invoice(data):
-    data = A.payload(data, {"session", "price_list", "selections", "confirmation"})
+    data = A.payload(data, {"session", "price_list", "selections", "confirmation", "execution_queue"})
     checked = preview_session({key: value for key, value in data.items() if key != "confirmation"})
     if not data.get("confirmation") or data["confirmation"] != checked["confirmation"]:
         A.fail("医嘱或价格已变化，请重新预览确认。", frappe.TimestampMismatchError)
