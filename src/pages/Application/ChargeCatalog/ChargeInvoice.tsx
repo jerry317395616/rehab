@@ -22,8 +22,10 @@ import {
   chargeProgressText,
   chargeStates,
   type ExecutionChargeRow,
+  settlementStates,
 } from './executionChargeService';
 import { errorMessage } from './feedback';
+import SettlementPanel from './SettlementPanel';
 import { get, post, searchPriceOptions } from './service';
 
 type BillingLine = {
@@ -57,9 +59,7 @@ export default function ChargeInvoice() {
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       {error && <Alert type="error" showIcon title={error} />}
-      {saved && (
-        <Alert type="success" showIcon title={`收费草稿已生成 ${saved}`} />
-      )}
+      {saved && <Alert type="success" showIcon title={saved} />}
       <Tabs
         activeKey={view}
         onChange={(value) => {
@@ -80,7 +80,14 @@ export default function ChargeInvoice() {
         params={{ view }}
         pagination={{ defaultPageSize: 20, pageSizeOptions: [10, 20, 50] }}
         scroll={{ x: 1050 }}
-        request={async ({ current, pageSize, keyword, from_date, to_date }) => {
+        request={async ({
+          current,
+          pageSize,
+          keyword,
+          from_date,
+          to_date,
+          settlement,
+        }) => {
           setError(undefined);
           try {
             return await get<{
@@ -94,6 +101,7 @@ export default function ChargeInvoice() {
               keyword,
               from_date,
               to_date,
+              settlement: view === 'Billed' ? settlement : undefined,
             });
           } catch (reason) {
             setError(errorMessage(reason));
@@ -105,7 +113,7 @@ export default function ChargeInvoice() {
             title: '关键词',
             dataIndex: 'keyword',
             hideInTable: true,
-            fieldProps: { placeholder: '患者、项目或记录编号' },
+            fieldProps: { placeholder: '患者、项目、治疗记录或收费单号' },
           },
           {
             title: '治疗日期',
@@ -139,6 +147,14 @@ export default function ChargeInvoice() {
             dataIndex: 'invoice',
             search: false,
             hideInTable: view !== 'Billed',
+          },
+          {
+            title: '结算状态',
+            dataIndex: 'settlement',
+            valueType: 'select',
+            valueEnum: settlementStates,
+            hideInTable: view !== 'Billed',
+            search: view === 'Billed',
           },
           {
             title: '待核对事项',
@@ -193,12 +209,14 @@ export default function ChargeInvoice() {
                 ...(row.invoice
                   ? [{ title: '费用单据', dataIndex: 'invoice' }]
                   : []),
-                ...(row.settled === undefined
+                ...(!row.settlement
                   ? []
                   : [
                       {
                         title: '结算状态',
-                        render: () => (row.settled ? '已结清' : '尚有未结余额'),
+                        render: () =>
+                          row.settlement &&
+                          settlementStates[row.settlement].text,
                       },
                     ]),
               ]}
@@ -206,13 +224,26 @@ export default function ChargeInvoice() {
             {row.reason && <Alert type="warning" showIcon title={row.reason} />}
           </Space>
         )}
+        {row?.invoice && row.state !== 'Conflict' && (
+          <SettlementPanel
+            key={row.invoice}
+            name={row.invoice}
+            session={row.name}
+            onComplete={(message) => {
+              setSaved(message);
+              setTarget(undefined);
+              action.current?.reload();
+            }}
+          />
+        )}
         {(target === 'manual' || row?.can_review) && (
           <ChargeInvoiceEditor
             key={row?.name || 'manual'}
             session={row?.name}
             onSaved={(name) => {
-              setSaved(name);
+              setSaved(`收费草稿已生成 ${name}`);
               setTarget(undefined);
+              setView('Billed');
               action.current?.reload();
             }}
           />
@@ -238,6 +269,7 @@ function ChargeInvoiceEditor({
   const [busy, setBusy] = useState(false);
   const [loadingLines, setLoadingLines] = useState(Boolean(session));
   const [loadedLines, setLoadedLines] = useState(false);
+  const draftRequest = useRef<{ confirmation: string; id: string }>(undefined);
   useEffect(() => {
     if (!session) return;
     let active = true;
@@ -426,6 +458,12 @@ function ChargeInvoiceEditor({
           setBusy(true);
           setError(undefined);
           try {
+            if (draftRequest.current?.confirmation !== preview.confirmation) {
+              draftRequest.current = {
+                confirmation: preview.confirmation,
+                id: crypto.randomUUID(),
+              };
+            }
             const result = await post(
               'charge_billing',
               'create_session_invoice',
@@ -434,6 +472,7 @@ function ChargeInvoiceEditor({
                 ...(session ? { execution_queue: true } : {}),
                 selections: chosen,
                 confirmation: preview.confirmation,
+                request_id: draftRequest.current.id,
               },
             );
             setSource(undefined);
