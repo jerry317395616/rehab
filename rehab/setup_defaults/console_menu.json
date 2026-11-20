@@ -12,7 +12,8 @@
       {"label": "排班计划管理", "link_type": "DocType", "link_to": "Rehab Staff Roster Plan"},
       {"label": "排班明细管理", "link_type": "DocType", "link_to": "Rehab Staff Roster Slot"},
       {"label": "治疗分派", "link_type": "DocType", "link_to": "Rehab Team Dispatch Item"},
-      {"label": "治疗预约", "link_type": "DocType", "link_to": "Rehab Treatment Task"}
+      {"label": "治疗预约", "link_type": "DocType", "link_to": "Rehab Treatment Task"},
+      {"label": "治疗师工作站", "link_type": "Page", "link_to": "rehab-treatment-workstation"}
     ]},
     {"label": "基础数据", "icon": "database", "items": [
       {"label": "医嘱项目管理", "link_type": "DocType", "link_to": "Rehab Order Item"},
