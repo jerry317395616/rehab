@@ -60,15 +60,23 @@ def document_verification(case,snapshot,fresh):
     return dict(value,provider_status='Demonstration' if adapter.scope=='Demonstration' else 'Configured')
 
 
-def assert_execution_document(task,run):
+def assert_execution_document(task,run, *, billing=False):
     """Same original execution, fresh delegation and every required party."""
     from rehab.consent_rules import CASE
-    from rehab.consent_api import staff_case
     rows=frappe.get_all(CASE,filters={'source_doctype':run.doctype,'source_name':run.name,'status':['in',['Open','Collected']]},pluck='name',limit_page_length=2)
     if len(rows)!=1 or frappe.db.exists(CASE,{'source_doctype':'Rehab Treatment Task','source_name':task.name,'status':['in',['Open','Collected']]}):frappe.throw('本次执行须有唯一、当前有效的原执行文书。')
-    case,snapshot,fresh,_=staff_case(rows[0],True)
+    if billing:
+        from rehab.consent_sources import current
+
+        frappe.db.sql(f'select name from `tab{CASE}` where name=%s for update nowait', (rows[0],))
+        case=frappe.get_doc(CASE, rows[0], for_update=True)
+        _,snapshot,fresh=current(case, True)
+    else:
+        from rehab.consent_api import staff_case
+
+        case,snapshot,fresh,_=staff_case(rows[0],True)
     if (case.company,case.patient,case.source_name)!=(task.company,task.patient,run.name):frappe.throw('签署文书与本次原执行身份不一致。')
     value=document_verification(case,snapshot,fresh)
     if value.get('verified') is not True:frappe.throw(value.get('label') or '本次执行的必需签署尚未验证。')
-    return value
+    return None if billing else value
 

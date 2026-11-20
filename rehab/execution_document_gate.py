@@ -26,14 +26,29 @@ def invoice_gate(doc, method=None):
                 or session.patient != doc.patient or session.company != doc.company
                 or not session.get('rehab_treatment_task')):
             frappe.throw('收费的原治疗记录、医嘱、患者及机构关联不一致。')
+        from rehab import charge_access, scheduling_api, system_admin_bootstrap
         from rehab.execution_api import _read, require_run
-        task, original_order, run = _read(session.rehab_treatment_task, True)
+
+        billing = (system_admin_bootstrap.ROLE in charge_access.roles()
+                   and charge_access.can('Sales Invoice', 'create'))
+        if billing:
+            # The invoice verifies the proof for its exact native source without
+            # granting the operator access to the consent document itself.
+            task = scheduling_api._read(session.rehab_treatment_task)
+            task, _ = scheduling_api._locked_task(task.name, str(task.modified))
+            run = require_run(task, ended=True)
+        else:
+            task, _, run = _read(session.rehab_treatment_task, True)
         if any(task.get(k) != session.get(k) for k in ('patient', 'company', 'rehab_order', 'therapy_type')):
             frappe.throw('收费治疗任务与原执行来源不一致。')
         if task.get('execution_schema') != SCHEMA and not run:
             continue  # An explicit older session keeps its original billing path.
-        run = require_run(task, ended=True)
+        if not billing:
+            run = require_run(task, ended=True)
         if not run:
             frappe.throw('本收费来源未绑定已结束的实际执行，请核对原治疗记录。')
         from rehab.integrations import assert_execution_document
-        assert_execution_document(task,run)
+        if billing:
+            assert_execution_document(task, run, billing=True)
+        else:
+            assert_execution_document(task, run)
