@@ -4,6 +4,7 @@ import {
   ProDescriptions,
   ProTable,
 } from '@ant-design/pro-components';
+import { history } from '@umijs/max';
 import {
   Alert,
   Button,
@@ -45,9 +46,11 @@ import TherapistDay from './TherapistDay';
 export default function TreatmentBooking({
   initialOrder,
   initialDate,
+  workstationRoute,
 }: {
   initialOrder?: string;
   initialDate?: string;
+  workstationRoute?: string;
 }) {
   const [options, setOptions] = useState<Options>();
   const [filters, setFilters] = useState<Filters>({ date: '' });
@@ -677,6 +680,19 @@ export default function TreatmentBooking({
                 ]}
               />
               <Flex gap={8}>
+                {workstationRoute && (
+                  <Button
+                    onClick={() => {
+                      const [pathname, query] = workstationRoute.split('?');
+                      const params = new URLSearchParams(query);
+                      params.set('task', detail.task.name);
+                      params.set('date', detail.task.starts_at.slice(0, 10));
+                      history.push(`${pathname}?${params}`);
+                    }}
+                  >
+                    打开治疗师工作站
+                  </Button>
+                )}
                 {options?.can_book && detail.capabilities.can_reschedule && (
                   <Button
                     onClick={() => {

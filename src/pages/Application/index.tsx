@@ -40,6 +40,7 @@ import RosterPlans from './RosterPlans';
 import RosterSlots from './RosterSlots';
 import ScaleBank from './ScaleBank';
 import StaffProjects from './StaffProjects';
+import TherapistWorkstation from './TherapistWorkstation';
 import TherapyCatalog from './TherapyCatalog';
 import TherapyTeams from './TherapyTeams';
 import TreatmentBooking from './TreatmentBooking';
@@ -301,8 +302,21 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             selectedItem.target.name === 'Rehab Treatment Task' ? (
             <TreatmentBooking
               key={`${appName}:${selectedItem.id}:${location.search}`}
+              workstationRoute={routeFor('rehab-treatment-workstation')}
               initialOrder={
                 new URLSearchParams(location.search).get('order') || undefined
+              }
+              initialDate={
+                new URLSearchParams(location.search).get('date') || undefined
+              }
+            />
+          ) : appName === 'rehab' &&
+            selectedItem?.target?.type === 'Page' &&
+            selectedItem.target.name === 'rehab-treatment-workstation' ? (
+            <TherapistWorkstation
+              key={`${appName}:${selectedItem.id}:${location.search}`}
+              initialTask={
+                new URLSearchParams(location.search).get('task') || undefined
               }
               initialDate={
                 new URLSearchParams(location.search).get('date') || undefined
