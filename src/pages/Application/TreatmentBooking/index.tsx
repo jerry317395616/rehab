@@ -19,7 +19,7 @@ import {
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import TaskChange from '../TherapyCatalog/TaskChange';
 import {
   type Task,
@@ -29,6 +29,7 @@ import {
 import BookingPanel from './BookingPanel';
 import type {
   Booking,
+  Choice,
   Day,
   Draft,
   Filters,
@@ -56,6 +57,8 @@ export default function TreatmentBooking({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const [orderError, setOrderError] = useState<string>();
+  const [queueTherapists, setQueueTherapists] = useState<Choice[]>([]);
+  const queueRequest = useRef(0);
   const [revision, setRevision] = useState(0);
   const [includeBlocked, setIncludeBlocked] = useState(false);
   const [draft, setDraft] = useState<Draft>();
@@ -71,6 +74,7 @@ export default function TreatmentBooking({
     action: 'Cancel' | 'Reschedule';
     slot?: NewSlot;
   }>();
+  const isQueue = tab === 'orders';
 
   useEffect(() => {
     if (options) return;
@@ -100,7 +104,7 @@ export default function TreatmentBooking({
   }, [initialOrder, initialDate, revision, options]);
 
   useEffect(() => {
-    if (!filters.date) return;
+    if (isQueue || !filters.date) return;
     let active = true;
     setPending(true);
     setError(undefined);
@@ -119,7 +123,7 @@ export default function TreatmentBooking({
     return () => {
       active = false;
     };
-  }, [filters, revision]);
+  }, [filters, isQueue, revision]);
 
   useEffect(() => {
     if (!detailName) return;
@@ -182,6 +186,7 @@ export default function TreatmentBooking({
     openBooking(
       { order: order.name },
       {
+        date: order.first_date,
         company: order.company,
         department: order.department,
         therapist: order.assigned_to,
@@ -219,6 +224,23 @@ export default function TreatmentBooking({
     { title: '患者', dataIndex: 'patient_name' },
     { title: '治疗项目', dataIndex: 'therapy_type' },
     { title: '康复医嘱', dataIndex: 'name' },
+    {
+      title: '医嘱有效期',
+      render: (_, row) => (
+        <Flex vertical>
+          <Typography.Text>
+            {row.end_date
+              ? `${row.start_date} 至 ${row.end_date}`
+              : `${row.start_date} 起`}
+          </Typography.Text>
+          {row.starts_in_future && !row.reason && (
+            <Typography.Text type="secondary">
+              {dayjs(row.first_date).format('M 月 D 日')}起可安排
+            </Typography.Text>
+          )}
+        </Flex>
+      ),
+    },
     { title: '责任治疗师', dataIndex: 'therapist_label' },
     { title: '已预约', dataIndex: ['counts', 'reserved'] },
     { title: '剩余可约', dataIndex: ['counts', 'remaining'] },
@@ -243,7 +265,7 @@ export default function TreatmentBooking({
 
   return (
     <Flex vertical gap={16}>
-      {error && (
+      {error && !isQueue && (
         <Alert
           showIcon
           type="error"
@@ -264,25 +286,30 @@ export default function TreatmentBooking({
       {options && (
         <>
           <Flex wrap align="center" gap={12}>
-            <DatePicker
-              aria-label="预约日期"
-              allowClear={false}
-              value={dayjs(filters.date)}
-              disabledDate={
-                draft
-                  ? (date) =>
-                      date.format('YYYY-MM-DD') < (day?.today || options.date)
-                  : undefined
-              }
-              onChange={(date) => {
-                if (date) filter({ date: date.format('YYYY-MM-DD') });
-              }}
-            />
-            <Button
-              onClick={() => filter({ date: day?.today || options.date })}
-            >
-              今天
-            </Button>
+            {!isQueue && (
+              <>
+                <DatePicker
+                  aria-label="预约日期"
+                  allowClear={false}
+                  value={dayjs(filters.date)}
+                  disabledDate={
+                    draft
+                      ? (date) =>
+                          date.format('YYYY-MM-DD') <
+                          (day?.today || options.date)
+                      : undefined
+                  }
+                  onChange={(date) => {
+                    if (date) filter({ date: date.format('YYYY-MM-DD') });
+                  }}
+                />
+                <Button
+                  onClick={() => filter({ date: day?.today || options.date })}
+                >
+                  今天
+                </Button>
+              </>
+            )}
             <Select
               aria-label="机构"
               placeholder="全部机构"
@@ -310,7 +337,7 @@ export default function TreatmentBooking({
             <Select
               aria-label="治疗师"
               placeholder="全部治疗师"
-              options={day?.therapists}
+              options={isQueue ? queueTherapists : day?.therapists}
               allowClear
               style={{ minWidth: 145 }}
               value={filters.therapist}
@@ -350,7 +377,9 @@ export default function TreatmentBooking({
                   onClick={() => {
                     setKeyword('');
                     updateSlots([]);
-                    setFilters({ date: day?.today || options.date });
+                    setFilters({
+                      date: isQueue ? filters.date : day?.today || options.date,
+                    });
                   }}
                 >
                   重置
@@ -521,9 +550,12 @@ export default function TreatmentBooking({
                             rowKey="name"
                             search={false}
                             columns={orderColumns}
-                            scroll={{ x: 940 }}
+                            scroll={{ x: 1150 }}
                             params={{
-                              ...filters,
+                              company: filters.company,
+                              department: filters.department,
+                              keyword: filters.keyword,
+                              therapist: filters.therapist,
                               include_blocked: includeBlocked ? 1 : 0,
                               revision,
                             }}
@@ -543,27 +575,37 @@ export default function TreatmentBooking({
                             request={async ({
                               current,
                               pageSize,
-                              date,
                               company,
                               department,
                               keyword,
                               therapist,
                               include_blocked,
                             }) => {
+                              const request = ++queueRequest.current;
                               setOrderError(undefined);
                               try {
-                                return await read('orders', {
+                                const value = await read<{
+                                  data: Order[];
+                                  total: number;
+                                  success: boolean;
+                                  therapists: Choice[];
+                                }>('pending_orders', {
                                   current,
                                   page_size: pageSize,
-                                  date,
                                   company,
                                   department,
                                   keyword,
                                   therapist,
                                   include_blocked,
                                 });
+                                if (request === queueRequest.current)
+                                  setQueueTherapists(value.therapists);
+                                return value;
                               } catch (reason) {
-                                setOrderError(errorMessage(reason));
+                                if (request === queueRequest.current) {
+                                  setQueueTherapists([]);
+                                  setOrderError(errorMessage(reason));
+                                }
                                 return { success: false, data: [], total: 0 };
                               }
                             }}

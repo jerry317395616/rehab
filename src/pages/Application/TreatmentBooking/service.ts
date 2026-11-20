@@ -65,6 +65,10 @@ export type Order = {
   therapist_label: string;
   company: string;
   department: string;
+  start_date: string;
+  end_date?: string | null;
+  first_date: string;
+  starts_in_future: boolean;
   assigned_to?: string;
   reason?: string;
   booking_confirmed?: boolean;
