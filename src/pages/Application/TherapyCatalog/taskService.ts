@@ -53,6 +53,7 @@ export type TaskDetail = {
 };
 export type Planning = {
   timezone: string;
+  planned_duration?: number | null;
   order: {
     therapy_type: string;
     clinical_notes: string;

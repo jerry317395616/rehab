@@ -13,6 +13,7 @@ import {
   Alert,
   App,
   Button,
+  Checkbox,
   Col,
   Collapse,
   Drawer,
@@ -37,6 +38,11 @@ const itemDefaults = (choice?: S.Choice) => ({
   sessions: choice?.sessions || 1,
   order_term: choice?.order_term || undefined,
 });
+const durationFields = [
+  'planned_duration',
+  'duration_min',
+  'duration_max',
+] as const;
 const roles: Record<string, string> = {
   'Rehab Physician': '康复医师',
   'Rehab Therapist': '康复治疗师',
@@ -94,6 +100,20 @@ export default function OrderEditor({
   const [linkedItems, setLinkedItems] = useState<LinkedItems>();
   const [linkAttempt, setLinkAttempt] = useState(0);
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [durationDefaults, setDurationDefaults] = useState<
+    S.OrderDuration | undefined
+  >(() => {
+    const value = initial?.prescription;
+    return (
+      value && {
+        planned_duration: value.planned_duration ?? value.duration_min,
+        duration_min: value.duration_min,
+        duration_max: value.duration_max,
+      }
+    );
+  });
+  const [durationError, setDurationError] = useState<string>();
+  const [adjustDuration, setAdjustDuration] = useState(false);
   const assignee = Form.useWatch('assignee', form);
   const treatment = kind === 'Treatment';
   const visit = context.context;
@@ -170,6 +190,9 @@ export default function OrderEditor({
         ...initial,
         care_setting: initialCare,
         ...initial.prescription,
+        planned_duration:
+          initial.prescription?.planned_duration ??
+          initial.prescription?.duration_min,
         risk_disposition: initial.prescription?.risk.disposition,
         risk_assessed_at: initial.prescription?.risk.assessed_at,
         precautions: initial.prescription?.risk.precautions,
@@ -202,7 +225,9 @@ export default function OrderEditor({
             type="primary"
             htmlType="submit"
             form={formId}
-            disabled={disabled || (treatment && !validOrderItem)}
+            disabled={
+              disabled || (treatment && (!validOrderItem || !durationDefaults))
+            }
           >
             {initial ? '更新待开项目' : '加入待开清单'}
           </Button>
@@ -263,6 +288,28 @@ export default function OrderEditor({
             clinical_reviewer: String(v.clinical_reviewer),
             notes: String(v.notes || ''),
           };
+          const duration = adjustDuration
+            ? {
+                planned_duration: v.planned_duration as number,
+                duration_min: v.duration_min as number,
+                duration_max: v.duration_max as number,
+              }
+            : durationDefaults;
+          if (
+            treatment &&
+            (!duration ||
+              !durationFields.every((field) => {
+                const minutes = duration[field];
+                return (
+                  Number.isInteger(minutes) && minutes >= 1 && minutes <= 720
+                );
+              }) ||
+              duration.planned_duration < duration.duration_min ||
+              duration.planned_duration > duration.duration_max)
+          ) {
+            message.error('单次预约时长须在最短和最长时长之间。');
+            return;
+          }
           const item: S.OrderItem = treatment
             ? {
                 ...common,
@@ -280,8 +327,7 @@ export default function OrderEditor({
                   ...initial?.prescription,
                   schema:
                     initial?.prescription?.schema || 'rehab-prescription-v1',
-                  duration_min: Number(v.duration_min),
-                  duration_max: Number(v.duration_max),
+                  ...(duration as S.OrderDuration),
                   period_kind: String(v.period_kind),
                   period_days: Number(v.period_days),
                   period_limit: Number(v.period_limit),
@@ -332,7 +378,13 @@ export default function OrderEditor({
               }
               fieldProps={{
                 placeholder: '搜索治疗项目名称或编码',
-                onChange: () => {
+                onChange: (_, option) => {
+                  const choice = Array.isArray(option)
+                    ? undefined
+                    : (option as S.Choice | undefined);
+                  setDurationDefaults(choice?.duration_defaults);
+                  setDurationError(choice?.duration_error);
+                  setAdjustDuration(false);
                   setLinkedItems(undefined);
                   form.setFieldsValue({
                     order_item: undefined,
@@ -341,6 +393,63 @@ export default function OrderEditor({
                 },
               }}
             />
+            {selectedTherapy && (
+              <Col span={24}>
+                {durationDefaults ? (
+                  <Space
+                    orientation="vertical"
+                    style={{ width: '100%', marginBottom: 16 }}
+                  >
+                    <Typography.Text>
+                      单次预约时长 {durationDefaults.planned_duration} 分钟
+                      {durationDefaults.duration_min !==
+                        durationDefaults.duration_max &&
+                        ` · 允许 ${durationDefaults.duration_min}–${durationDefaults.duration_max} 分钟`}
+                    </Typography.Text>
+                    <Checkbox
+                      checked={adjustDuration}
+                      disabled={disabled}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setAdjustDuration(checked);
+                        if (checked) form.setFieldsValue(durationDefaults);
+                        onDirty(true);
+                      }}
+                    >
+                      调整本次医嘱时长
+                    </Checkbox>
+                    {adjustDuration && (
+                      <Row gutter={16}>
+                        {(
+                          [
+                            ['planned_duration', '单次预约时长（分钟）'],
+                            ['duration_min', '单次最短时长（分钟）'],
+                            ['duration_max', '单次最长时长（分钟）'],
+                          ] as const
+                        ).map(([field, label]) => (
+                          <ProFormDigit
+                            key={field}
+                            name={field}
+                            label={label}
+                            min={1}
+                            max={720}
+                            fieldProps={{ precision: 0 }}
+                            colProps={{ xs: 24, md: 8 }}
+                            rules={[{ required: true }]}
+                          />
+                        ))}
+                      </Row>
+                    )}
+                  </Space>
+                ) : (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    title={durationError || '请核对所选治疗项目的默认时长。'}
+                  />
+                )}
+              </Col>
+            )}
             <ProFormSelect
               name="order_item"
               label="医嘱项目"
@@ -458,26 +567,10 @@ export default function OrderEditor({
                 items={[
                   {
                     key: 'rules',
-                    label: '频次、时长与临床风险核对（必填）',
+                    label: '频次与临床风险核对（必填）',
                     forceRender: true,
                     children: (
                       <Row gutter={16}>
-                        <ProFormDigit
-                          name="duration_min"
-                          label="单次最短时长（分钟）"
-                          min={1}
-                          max={720}
-                          fieldProps={{ precision: 0 }}
-                          rules={[{ required: true }]}
-                        />
-                        <ProFormDigit
-                          name="duration_max"
-                          label="单次最长时长（分钟）"
-                          min={1}
-                          max={720}
-                          fieldProps={{ precision: 0 }}
-                          rules={[{ required: true }]}
-                        />
                         <ProFormSelect
                           name="period_kind"
                           label="频次计算方式"

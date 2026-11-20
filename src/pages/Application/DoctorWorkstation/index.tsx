@@ -1412,6 +1412,7 @@ function ItemDetails({ item }: { item: S.OrderItem }) {
           column={1}
           dataSource={item.prescription}
           columns={[
+            { title: '单次预约分钟', dataIndex: 'planned_duration' },
             { title: '单次最短分钟', dataIndex: 'duration_min' },
             { title: '单次最长分钟', dataIndex: 'duration_max' },
             {

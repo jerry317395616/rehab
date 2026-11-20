@@ -126,6 +126,8 @@ export default function TherapyCatalog() {
         setContext(value);
         form.setFieldsValue({
           ...value.item,
+          rehab_duration_min: value.item.rehab_duration_min || null,
+          rehab_duration_max: value.item.rehab_duration_max || null,
           rehab_requires_therapist: Boolean(
             value.item.rehab_requires_therapist,
           ),
@@ -759,13 +761,32 @@ export default function TherapyCatalog() {
                       'default_duration',
                       <ProFormDigit
                         name="default_duration"
-                        label="默认时长（分钟）"
+                        label="默认预约时长（分钟）"
                         disabled={!allowed('default_duration')}
                         min={1}
                         max={1440}
                         fieldProps={{ precision: 0 }}
                         rules={[{ required: true }]}
                       />,
+                    )}
+                    {(
+                      [
+                        ['rehab_duration_min', '单次最短时长（分钟）'],
+                        ['rehab_duration_max', '单次最长时长（分钟）'],
+                      ] as const
+                    ).map(([name, label]) =>
+                      basicField(
+                        name,
+                        <ProFormDigit
+                          name={name}
+                          label={label}
+                          placeholder="两项留空时使用固定时长"
+                          disabled={!allowed(name)}
+                          min={1}
+                          max={720}
+                          fieldProps={{ precision: 0 }}
+                        />,
+                      ),
                     )}
                     {basicField(
                       'rehab_catalog_disabled',

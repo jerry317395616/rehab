@@ -32,6 +32,8 @@ export type Treatment = {
   rehab_allow_inpatient?: number | boolean;
   rehab_allow_bedside?: number | boolean;
   default_duration?: number;
+  rehab_duration_min?: number | null;
+  rehab_duration_max?: number | null;
   description?: string;
   rehab_catalog_disabled?: number | boolean;
   rehab_requires_therapist?: number | boolean;

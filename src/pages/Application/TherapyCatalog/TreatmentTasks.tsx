@@ -226,7 +226,7 @@ export default function TreatmentTasks({
             form.setFieldValue(
               'ends_at',
               dayjs(changes.starts_at).add(
-                therapy.default_duration || 30,
+                planning?.planned_duration || therapy.default_duration || 30,
                 'minute',
               ),
             );

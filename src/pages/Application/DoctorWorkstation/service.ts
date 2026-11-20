@@ -12,6 +12,13 @@ export type Choice = {
   sessions?: number;
   order_term?: string;
   duration?: number;
+  duration_defaults?: OrderDuration;
+  duration_error?: string;
+};
+export type OrderDuration = {
+  planned_duration: number;
+  duration_min: number;
+  duration_max: number;
 };
 export type Prescription = {
   specialty?: {
@@ -22,6 +29,7 @@ export type Prescription = {
   schema: string;
   duration_min: number;
   duration_max: number;
+  planned_duration?: number;
   period_kind: string;
   period_days: number;
   period_limit: number;
