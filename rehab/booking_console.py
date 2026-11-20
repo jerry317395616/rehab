@@ -207,18 +207,29 @@ def planning(name, date=None):
     value.pop("assignment", None)
     if not W.allowed("Rehab Order", {"clinical_notes"}):
         value["order"].pop("clinical_notes", None)
-    if W.allowed("Therapy Type", {"default_duration"}):
-        value["duration"] = frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
+    value["duration"] = duration_for_booking(order, value["prescription"])
     value.update(counts=dispatch_console.counts(order), date=day,
                  booking_confirmed=bool(B.confirmation(order)),
                  booking_error=B.error(order, appointment_date=day))
     return A.no_store(value)
 
 
+def duration_for_booking(order, prescription):
+    from rehab.prescription_rules import saved_duration
+
+    duration = saved_duration(prescription)
+    if duration is not None:
+        return duration
+    if W.allowed("Therapy Type", {"default_duration"}):
+        return frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
+    return None
+
+
 @frappe.whitelist(methods=["POST"])
 def slots(data):
     from rehab.therapy_resource_rules import identifiers
     from rehab.therapy_resources import uses_staff
+    from rehab.prescription_policy import rules
 
     planner()
     value = A.payload(data, ("name", "date", "room", "equipment", "collaborators", "at", "therapist", "task"))
@@ -230,10 +241,8 @@ def slots(data):
         S._deny()
     if not task and not dispatch_console.counts(order)["remaining"]:
         A.fail("医嘱没有剩余可预约次数。")
-    if not W.allowed("Therapy Type", {"default_duration"}):
-        S._deny()
     duration = (get_datetime(task.ends_at) - get_datetime(task.starts_at)).total_seconds() / 60 if task else (
-        frappe.db.get_value("Therapy Type", order.therapy_type, "default_duration")
+        duration_for_booking(order, rules(order))
     )
     if not duration or not 0 < duration <= 1440:
         A.fail("治疗项目缺少有效的默认时长。")

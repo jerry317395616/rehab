@@ -144,6 +144,9 @@ def duplicate_preview(data):
             if original.get('rehab_order_item') != item.get('order_item'):frappe.throw('复用医嘱须属于相同的医嘱项目及收费关联来源。')
             if (original.start_date and getdate(original.start_date)>getdate(item['start_date'])) or not original.end_date or getdate(original.end_date)<getdate(item['end_date']):frappe.throw('复用区间不能超出原医嘱有效期。')
             if any(old[k]!=item['prescription'][k] for k in ('duration_min','duration_max','period_kind','period_days','period_limit','gap_minutes','weekdays','equipment')):frappe.throw('复用医嘱的频次、时长或资源要求不同，请核对临床方案。')
+            if ('planned_duration' in old and 'planned_duration' in item['prescription']
+                    and old['planned_duration'] != item['prescription']['planned_duration']):
+                frappe.throw('复用医嘱的单次预约时长不同，请核对临床方案。')
             action='Reuse'
         else:
             if candidates:S.rule(S.text,item.get('overlap_reason',''),'重复项目仍新开立的临床依据',True,2000)

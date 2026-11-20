@@ -410,12 +410,14 @@ def get_planning_options(rehab_order):
         resources = [row for row in resources if row.resource_type != "Equipment" or types.get(row.name) in categories]
     teams=frappe.get_list("Rehab Therapy Team",filters={"company":order.company,"department":order.clinical_department,"enabled":1},fields=["name","team_name"],order_by="team_name",limit_page_length=501)
     from rehab.prescription_policy import rules
+    from rehab.prescription_rules import saved_duration
     prescription=rules(order)
     if len(teams)>500:frappe.throw("治疗组过多，请先限定机构和科室权限。")
     from rehab.assignment_api import context as assignment_context
     return {"assignment": assignment_context(order), "order": {field: order.get(field) for field in ("name", "patient", "patient_name", "company", "clinical_department",
         "therapy_type", "start_date", "end_date", "sessions_planned", "clinical_notes", "status")},
-        "therapists": users, "resources": resources, "teams":teams, "prescription":prescription,"timezone": frappe.utils.get_system_timezone()}
+        "therapists": users, "resources": resources, "teams":teams, "prescription":prescription,
+        "planned_duration":saved_duration(prescription), "timezone": frappe.utils.get_system_timezone()}
 
 
 def _planning_payload(rehab_order, assigned_to, starts_at, ends_at, room, equipment, notes, risk_acknowledged,native_appointment=None):
@@ -459,10 +461,14 @@ def schedule(rehab_order, assigned_to, starts_at, ends_at, room, equipment=None,
         return {"task": _public(_read(existing.name)), "reused": True}
     if require_assignment:
         from rehab.booking_authorization import require
-        from rehab.booking_console import assignment
+        from rehab.booking_console import assignment, duration_for_booking
         from rehab.dispatch_console import counts
+        from rehab.prescription_policy import rules
 
         require(order, lock=True, appointment_date=get_datetime(payload["starts_at"]).date())
+        duration = (get_datetime(payload["ends_at"]) - get_datetime(payload["starts_at"])).total_seconds()
+        if duration != (duration_for_booking(order, rules(order)) or 0) * 60:
+            frappe.throw("所选时段与医嘱的单次预约时长不一致，请刷新可约时段。")
         assignment(order, payload["starts_at"], assigned_to, therapy_team, lock=True)
         if not counts(order, lock=True)["remaining"]:
             frappe.throw("医嘱没有剩余可预约次数。")

@@ -17,6 +17,7 @@ from rehab import therapy_definition as D
 from rehab.booking_install import SETTINGS as BOOKING_SETTINGS
 
 TYPE = "Therapy Type"
+DURATION_RANGE = ("rehab_duration_min", "rehab_duration_max")
 ORDER_TABLE = "Rehab Therapy Order Item"
 DEPT_TABLE = "Rehab Therapy Department"
 EQUIPMENT_TABLE = "Rehab Therapy Equipment Type"
@@ -25,6 +26,7 @@ SCALARS = (
     "rehab_display_label",
     "rehab_category",
     "default_duration",
+    *DURATION_RANGE,
     "description",
     "rehab_requires_therapist",
     "rehab_requires_equipment",
@@ -41,7 +43,6 @@ TABLES = {
 }
 FIELDS = (*SCALARS, *TABLES)
 RULES = (
-    "default_duration",
     "rehab_requires_therapist",
     "rehab_requires_equipment",
     "rehab_gap_minutes",
@@ -135,6 +136,15 @@ def validate(doc, method=None):
         A.fail(str(error))
     if not old or changed(doc, old, "default_duration"):
         doc.default_duration = A.integer(doc.default_duration, 1, 1440)
+    if not old or any(changed(doc, old, field) for field in ("default_duration", *DURATION_RANGE)):
+        minimum, maximum = (doc.get(field) for field in DURATION_RANGE)
+        if minimum or maximum:
+            from rehab.prescription_rules import project_duration
+
+            try:
+                project_duration(doc.default_duration, minimum, maximum)
+            except ValueError as error:
+                A.fail(str(error))
     doc.rehab_gap_minutes = A.integer(doc.get("rehab_gap_minutes") or 0, 0, 10080)
     for field in ("rehab_requires_therapist", "rehab_requires_equipment"):
         doc.set(field, A.switch(cint(doc.get(field))))

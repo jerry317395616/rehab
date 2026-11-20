@@ -229,26 +229,38 @@ def project_care_field(doc, care_setting):
 
 def treatment_project_choices(keyword, care_field, selected):
     from rehab.project_availability import active_filters
-    from rehab.therapy_catalog import TYPE
+    from rehab.prescription_rules import project_duration
+    from rehab.therapy_catalog import DURATION_RANGE, TYPE
 
     A.require(TYPE, "read")
     filters = active_filters(**{care_field: 1})
     if not set(filters).issubset(A.fields(TYPE, tuple(filters))):
         A.fail("缺少治疗项目状态或适用场景字段权限。", frappe.PermissionError)
     labels = A.fields(TYPE, ("rehab_display_label", "rehab_treatment_code", "therapy_type"))
+    duration_fields = ("default_duration", *DURATION_RANGE)
+    has_duration = set(duration_fields).issubset(A.fields(TYPE, duration_fields))
+    fields = ["name", *labels, *(duration_fields if has_duration else ())]
     pattern = A.like(keyword)
     rows = A.query(
-        TYPE, fields=["name", *labels], filters=filters,
+        TYPE, fields=fields, filters=filters,
         or_filters={field: ["like", pattern] for field in ("name", *labels)} if keyword else None,
         limit=50, order_by="name",
     )
     if selected and selected not in {row.name for row in rows}:
-        rows.extend(A.query(TYPE, fields=["name", *labels], filters={**filters, "name": selected}, limit=1))
+        rows.extend(A.query(TYPE, fields=fields, filters={**filters, "name": selected}, limit=1))
     choices = []
     for row in rows:
         label = row.get("rehab_display_label") or row.get("therapy_type") or row.name
         code = row.get("rehab_treatment_code") or row.name
-        choices.append(dict(value=row.name, label=f"{label} · {code}" if code != label else label))
+        choice = dict(value=row.name, label=f"{label} · {code}" if code != label else label)
+        if has_duration:
+            try:
+                choice['duration_defaults'] = project_duration(*(row.get(field) for field in duration_fields))
+            except ValueError:
+                choice['duration_error'] = '请在治疗项目管理中配置有效的默认时长和允许范围。'
+        else:
+            choice['duration_error'] = '当前账号缺少读取治疗项目时长的权限。'
+        choices.append(choice)
     return choices
 
 

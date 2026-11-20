@@ -1,6 +1,7 @@
 import copy,json,unittest
 from datetime import date,datetime,timedelta
 from rehab.prescription_rules import normalize,canonical,safety_error,interval_error,validate_occurrences,execution_schema_error
+from rehab.prescription_rules import project_duration, saved_duration
 from rehab.state import CURRENT_CONTENT_SCHEMA,authorization_error,content_digest
 
 
@@ -12,6 +13,26 @@ def prescription(**changes):
 
 
 class StructuredPrescriptionTests(unittest.TestCase):
+    def test_appointment_duration_is_canonical_without_rewriting_legacy_content(self):
+        legacy = canonical(prescription())
+        self.assertNotIn('planned_duration', json.loads(legacy))
+        self.assertEqual(canonical(legacy), legacy)
+        self.assertIsNone(saved_duration(json.loads(legacy)))
+        self.assertEqual(saved_duration(normalize(prescription(duration_min=30, duration_max=30))), 30)
+        current = canonical(prescription(planned_duration=30))
+        self.assertEqual(saved_duration(normalize(current)), 30)
+        self.assertEqual(canonical(current), current)
+        for invalid in (None, True, 9, 61):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                normalize(prescription(planned_duration=invalid))
+
+    def test_project_can_define_a_fixed_time_or_a_complete_range(self):
+        self.assertEqual(project_duration(30, 0, 0), dict(planned_duration=30, duration_min=30, duration_max=30))
+        self.assertEqual(project_duration(30, 20, 40), dict(planned_duration=30, duration_min=20, duration_max=40))
+        for values in ((30, 20, 0), (30, 0, 40), (30, 40, 20), (30, 40, 50), (721, 0, 0)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                project_duration(*values)
+
     def test_specialty_scope_is_signed_and_legacy_schema_stays_canonical(self):
         legacy = prescription()
         self.assertNotIn('specialty', normalize(legacy))

@@ -47,6 +47,34 @@ def bounded(value,label,low,high):
     return result
 
 
+def duration_limits(planned, minimum, maximum):
+    low = bounded(minimum, '单次最短分钟', 1, 720)
+    high = bounded(maximum, '单次最长分钟', 1, 720)
+    if high < low:
+        raise ValueError('单次最长时长不能小于最短时长。')
+    result = dict(duration_min=low, duration_max=high)
+    if planned is not None:
+        result['planned_duration'] = bounded(planned, '单次预约分钟', low, high)
+    return result
+
+
+def project_duration(planned, minimum, maximum):
+    planned = bounded(planned, '项目默认时长', 1, 720)
+    if not minimum and not maximum:
+        minimum = maximum = planned
+    return duration_limits(planned, minimum, maximum)
+
+
+def saved_duration(prescription):
+    if not prescription:
+        return None
+    if 'planned_duration' in prescription:
+        return prescription['planned_duration']
+    if prescription['duration_min'] == prescription['duration_max']:
+        return prescription['duration_min']
+    return None
+
+
 def normalize(value):
     if isinstance(value,str):
         if len(value)>60000:raise ValueError('结构化医嘱内容过大。')
@@ -58,12 +86,15 @@ def normalize(value):
     version = value['schema']
     if version == SPECIALTY_SCHEMA:
         allowed.add('specialty')
+    if 'planned_duration' in value:
+        allowed.add('planned_duration')
     if set(value) != allowed:
         raise ValueError('请完整填写本版本结构化治疗规则。')
     result={key:bounded(value.get(key),label,low,high) for key,label,low,high in (
-        ('duration_min','单次最短分钟',1,720),('duration_max','单次最长分钟',1,720),
         ('period_days','频次周期天数',1,366),('period_limit','每周期次数上限',1,10000),('gap_minutes','相邻治疗结束后最少间隔分钟',0,527040))}
-    if result['duration_max']<result['duration_min']:raise ValueError('单次最长时长不能小于最短时长。')
+    if 'planned_duration' in value and value['planned_duration'] is None:
+        raise ValueError('请填写单次预约时长。')
+    result.update(duration_limits(value.get('planned_duration'),value['duration_min'],value['duration_max']))
     if value['period_kind'] not in ('Calendar','Rolling'):raise ValueError('请选择固定日历周期或滚动时间窗。')
     days=value['weekdays']
     if not isinstance(days,list) or not 1<=len(days)<=7:raise ValueError('请选择允许治疗的星期。')

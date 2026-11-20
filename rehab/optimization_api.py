@@ -50,7 +50,7 @@ def get_order_options(rehab_order):
     prescription=rules(doc)
     return {**options,'risk_digest':risk_digest(doc),'remaining':max(0,remaining),'teams':teams,
         'prescription':prescription,
-        'default_duration':(prescription['duration_min'] if prescription['duration_min']==prescription['duration_max'] else None) if prescription else frappe.db.get_value('Therapy Type',doc.therapy_type,'default_duration'),
+        'default_duration':options['planned_duration'] if prescription else frappe.db.get_value('Therapy Type',doc.therapy_type,'default_duration'),
         'warnings':(['此医嘱尚未完成真实 CA 授权；可以预排，不能接单、治疗或计费。'] if doc.status!='Authorized' else [])+
             ['医嘱频次：'+str(doc.frequency or '未填写')+'。本次运营申请不能放宽已签署的结构化规则。' if prescription else '历史医嘱不自动推定结构化剂量；新增治疗和收费前须重新开立结构化医嘱并完成临床确认和签章。']}
 

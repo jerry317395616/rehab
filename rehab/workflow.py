@@ -43,10 +43,15 @@ def _prepare_submit(name):
     if doc.get("content_schema") not in (None, "", *CONTENT_SCHEMAS):
         frappe.throw("医嘱签署内容版本无效，请联系管理员检查。")
     doc.content_schema = CURRENT_CONTENT_SCHEMA
-    from rehab.prescription_rules import canonical,normalize,safety_error
+    from rehab.prescription_rules import canonical,normalize,safety_error,saved_duration
     try:
         value=normalize(doc.get('prescription_json'));error=safety_error(value,now_datetime())
         if error:frappe.throw(error)
+        if 'planned_duration' not in value:
+            planned = saved_duration(value) or frappe.db.get_value('Therapy Type', doc.therapy_type, 'default_duration')
+            if not planned or not value['duration_min'] <= planned <= value['duration_max']:
+                planned = value['duration_min']
+            value['planned_duration'] = planned
         doc.prescription_json=canonical(value)
     except ValueError as error:frappe.throw(str(error))
     doc.status = "Pending Review"

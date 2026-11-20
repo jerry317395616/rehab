@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import frappe
 
-from rehab.therapy_catalog import TYPE, TABLES, apply_legacy_settings, project_settings
+from rehab.therapy_catalog import DURATION_RANGE, TYPE, TABLES, apply_legacy_settings, project_settings
 
 
 def extensions():
@@ -32,6 +32,10 @@ def extensions():
             fieldtype="Int",
             default="0",
         ),
+        *[
+            dict(fieldname=field, label=label, fieldtype="Int", default="0")
+            for field, label in zip(DURATION_RANGE, ("单次最短时长（分钟）", "单次最长时长（分钟）"))
+        ],
         *[
             dict(fieldname=field, label=label, fieldtype="Table", options=TABLES[field][0])
             for field, label in (
@@ -59,7 +63,7 @@ def extensions():
     return fields
 
 
-def install():
+def sync_fields():
     from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
     meta = frappe.get_meta(TYPE)
@@ -77,6 +81,10 @@ def install():
             missing.append(field)
     if missing:
         create_custom_fields({TYPE: missing}, update=False)
+
+
+def install():
+    sync_fields()
     migrate()
     sync_menu()
 

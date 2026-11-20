@@ -436,8 +436,8 @@ def get_planning_options(rehab_order):
             reason='本次住院已出院，不能安排治疗。' if state=='discharged' else '本次就诊关联不完整，不能安排治疗。',order_ready=False)
     from rehab.appointment_link import can_choose,columns_exist
     data['can_link_native_appointment']=bool(columns_exist() and can_choose())
-    data['capacity']=capacity(S._order(rehab_order,planning=True));duration=None
-    if allowed('Therapy Type',{'default_duration'}):duration=frappe.db.get_value('Therapy Type',data['order']['therapy_type'],'default_duration')
+    data['capacity']=capacity(S._order(rehab_order,planning=True));duration=data['planned_duration']
+    if duration is None and allowed('Therapy Type',{'default_duration'}):duration=frappe.db.get_value('Therapy Type',data['order']['therapy_type'],'default_duration')
     rule=data.get('prescription')
     if not duration or not 5<=duration<=720 or rule and not rule['duration_min']<=duration<=rule['duration_max']:duration=None
     data['default_duration']=duration
