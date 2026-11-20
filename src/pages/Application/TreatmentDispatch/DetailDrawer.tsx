@@ -140,6 +140,7 @@ export default function DetailDrawer({
                           const [pathname, query] = bookingRoute.split('?');
                           const params = new URLSearchParams(query);
                           params.set('order', row.name);
+                          params.set('date', row.starts_on);
                           history.push(`${pathname}?${params}`);
                         }}
                       >

@@ -304,6 +304,9 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
               initialOrder={
                 new URLSearchParams(location.search).get('order') || undefined
               }
+              initialDate={
+                new URLSearchParams(location.search).get('date') || undefined
+              }
             />
           ) : appName === 'rehab' &&
             selectedItem?.target?.type === 'DocType' &&

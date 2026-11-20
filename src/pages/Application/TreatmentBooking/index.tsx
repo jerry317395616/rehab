@@ -42,8 +42,10 @@ import TherapistDay from './TherapistDay';
 
 export default function TreatmentBooking({
   initialOrder,
+  initialDate,
 }: {
   initialOrder?: string;
+  initialDate?: string;
 }) {
   const [options, setOptions] = useState<Options>();
   const [filters, setFilters] = useState<Filters>({ date: '' });
@@ -77,7 +79,14 @@ export default function TreatmentBooking({
       .then((value) => {
         if (!active) return;
         setOptions(value);
-        setFilters({ date: value.date });
+        const date =
+          initialOrder &&
+          initialDate &&
+          initialDate > value.date &&
+          dayjs(initialDate).format('YYYY-MM-DD') === initialDate
+            ? initialDate
+            : value.date;
+        setFilters({ date });
         if (value.can_book && initialOrder) {
           setView('day');
           setOrderSelected(true);
@@ -88,7 +97,7 @@ export default function TreatmentBooking({
     return () => {
       active = false;
     };
-  }, [initialOrder, revision, options]);
+  }, [initialOrder, initialDate, revision, options]);
 
   useEffect(() => {
     if (!filters.date) return;

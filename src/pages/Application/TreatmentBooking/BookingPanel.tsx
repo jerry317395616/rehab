@@ -50,8 +50,19 @@ export default function BookingPanel({
   const room = ProForm.useWatch('room', form);
   const equipment = ProForm.useWatch('equipment', form);
   const collaborators = ProForm.useWatch('collaborators', form);
-  const [planning, setPlanning] = useState<OrderPlanning>();
-  const [planningError, setPlanningError] = useState<string>();
+  const [planningResult, setPlanningResult] = useState<{
+    order: string;
+    date: string;
+    value?: OrderPlanning;
+    error?: string;
+  }>();
+  const { date } = filters;
+  const currentPlanning =
+    planningResult?.order === orderName && planningResult?.date === date
+      ? planningResult
+      : undefined;
+  const planning = currentPlanning?.value;
+  const planningError = currentPlanning?.error;
   const [orderError, setOrderError] = useState<string>();
   const [error, setError] = useState<string>();
   const [result, setResult] = useState<{
@@ -102,19 +113,24 @@ export default function BookingPanel({
   );
 
   useEffect(() => {
-    if (!orderName) return;
+    if (!orderName || !date) return;
     let active = true;
-    read<OrderPlanning>('planning', { name: orderName })
+    read<OrderPlanning>('planning', { name: orderName, date })
       .then((value) => {
-        if (active) setPlanning(value);
+        if (active) setPlanningResult({ order: orderName, date, value });
       })
       .catch((reason) => {
-        if (active) setPlanningError(errorMessage(reason));
+        if (active)
+          setPlanningResult({
+            order: orderName,
+            date,
+            error: errorMessage(reason),
+          });
       });
     return () => {
       active = false;
     };
-  }, [orderName]);
+  }, [orderName, date]);
 
   useEffect(() => {
     onSlots([]);
@@ -181,8 +197,7 @@ export default function BookingPanel({
         onValuesChange={(changed) => {
           if (!('risk' in changed)) onSlots([]);
           if ('order' in changed) {
-            setPlanning(undefined);
-            setPlanningError(undefined);
+            setPlanningResult(undefined);
             onOrderChange(Boolean(changed.order));
             form.setFieldsValue({
               room: undefined,
@@ -340,6 +355,14 @@ export default function BookingPanel({
                 {
                   title: '项目时长',
                   render: () => `${planning.duration || '—'} 分钟`,
+                },
+                {
+                  title: '医嘱有效期',
+                  span: 2,
+                  render: () =>
+                    planning.order.end_date
+                      ? `${planning.order.start_date} 至 ${planning.order.end_date}`
+                      : `${planning.order.start_date} 起`,
                 },
               ]}
             />
