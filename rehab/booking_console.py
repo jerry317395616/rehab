@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 import frappe
-from frappe.utils import get_datetime, now_datetime, nowdate
+from frappe.utils import get_datetime, getdate, now_datetime, nowdate
 
 from rehab import assignment_api, charge_access as A, dispatch_console
 from rehab import booking_authorization as B
@@ -106,61 +106,96 @@ def assignment(order, start, assigned_to=None, therapy_team=None, lock=False):
 @frappe.whitelist(methods=["GET"])
 def orders(date=None, company="", department="", keyword="", therapist="", at=None,
            include_blocked=0, current=1, page_size=20):
+    return _orders(company, department, keyword, therapist, include_blocked, current,
+                   page_size, date=date or nowdate(), at=at)
+
+
+@frappe.whitelist(methods=["GET"])
+def pending_orders(company="", department="", keyword="", therapist="",
+                   include_blocked=0, current=1, page_size=20):
+    return _orders(company, department, keyword, therapist, include_blocked, current, page_size)
+
+
+def _orders(company, department, keyword, therapist, include_blocked, current, page_size,
+            date=None, at=None):
     planner()
-    day_start = get_datetime(W.day_value(date or nowdate()))
-    day_end = day_start + timedelta(days=1)
-    start = get_datetime(at) if at else max(day_start, now_datetime())
-    if at and not day_start <= start < day_end:
+    now = now_datetime()
+    today = now.date()
+    date = W.day_value(date) if date else None
+    day_start = get_datetime(date) if date else None
+    day_end = day_start + timedelta(days=1) if day_start else None
+    target = get_datetime(at) if at else None
+    if target and not day_start <= target < day_end:
         A.fail("所选时段与预约日期不一致。")
     filters = W.common(company, department)
     if "department" in filters:
         filters["clinical_department"] = filters.pop("department")
-    filters.update(status=["in", ["Pending Review", "Awaiting Signature", "Authorized"]],
-                   start_date=["<=", day_start.date()])
+    filters["status"] = ["in", ["Pending Review", "Awaiting Signature", "Authorized"]]
+    if date:
+        filters["start_date"] = ["<=", date]
     if not W.allowed("Rehab Order", W.ORDER_FIELDS):
         S._deny()
     candidates = W.search_query("Rehab Order", ["name", *sorted(W.ORDER_FIELDS)], filters,
                                 A.text(keyword, 100, empty=True), limit_page_length=501,
-                                order_by="start_date desc,name")
+                                or_filters=[["end_date", "is", "not set"],
+                                            ["end_date", ">=", date or today]],
+                                order_by="start_date desc,name" if date else "start_date asc,name")
     if len(candidates) > 500:
         A.fail("候选医嘱超过 500 条，请按机构、科室或患者缩小范围。")
     pending = open_statuses([row.name for row in candidates])
     result = []
+    therapists = set()
     for row in candidates:
-        if row.end_date and get_datetime(row.end_date) < day_start:
-            continue
         try:
             order = checked_order(row.name)
         except frappe.PermissionError:
             continue
+        starts_on = getdate(row.start_date) if row.start_date else today
+        first_date = max(today, starts_on)
+        start = target or max(now, day_start or get_datetime(first_date))
+        end = day_end
+        if not date and row.end_date:
+            end = get_datetime(row.end_date) + timedelta(days=1)
         rules = assignment_api.history(order)
-        times = [start] if at else [start, *(get_datetime(r.effective_from) for r in rules
-                                             if start < get_datetime(r.effective_from) < day_end)]
+        times = [start] if target else [start, *(point for r in rules
+                  if (point := get_datetime(r.effective_from)) > start and (end is None or point < end))]
         applicable = [rule for point in sorted(times) if (rule := selected(rules, point))]
         rule = next((r for r in applicable if not therapist or r.assigned_to == therapist), None)
-        if therapist and not rule:
+        if date and therapist and not rule:
             continue
-        reason = B.error(order, appointment_date=day_start.date()) or dispatch_console.source_error(order)
-        if not reason and (not rule or row.name in pending):
+        reason = "医嘱待临床确认。" if row.status == "Pending Review" else (
+            B.error(order, appointment_date=date or first_date) or dispatch_console.source_error(order)
+        )
+        if not reason and (not applicable or row.name in pending):
             reason = "医嘱尚无生效的责任分派或仍在待分派队列中。"
         if reason and not frappe.utils.cint(include_blocked):
             continue
         counts = dispatch_console.counts(order)
         if not counts["remaining"]:
             continue
+        if not date:
+            therapists.update(r.assigned_to for r in applicable if r.assigned_to)
+        if therapist and not rule:
+            continue
         result.append(dict(
             name=row.name, patient_name=row.patient_name, therapy_type=row.therapy_type,
             company=row.company, department=row.clinical_department,
+            start_date=str(starts_on), end_date=str(row.end_date) if row.end_date else None,
+            first_date=str(first_date), starts_in_future=starts_on > today,
             assigned_to=rule.assigned_to if rule else None,
             counts=counts, reason=reason, status=row.status,
             booking_confirmed=bool(B.confirmation(order)),
         ))
-    names = labels([row["assigned_to"] for row in result if row["assigned_to"]])
+    names = labels(therapists | {row["assigned_to"] for row in result if row["assigned_to"]})
     for row in result:
         row["therapist_label"] = names.get(row["assigned_to"], "—")
     size = A.integer(page_size, 1, 100)
     offset = (A.integer(current, 1, 10000) - 1) * size
-    return A.no_store(dict(data=result[offset:offset + size], total=len(result), success=True))
+    value = dict(data=result[offset:offset + size], total=len(result), success=True)
+    if not date:
+        value["therapists"] = [dict(value=user, label=names[user]) for user in
+                               sorted(therapists & names.keys(), key=lambda user: (names[user], user))]
+    return A.no_store(value)
 
 
 @frappe.whitelist(methods=["GET"])
