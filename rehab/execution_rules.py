@@ -18,10 +18,26 @@ def operation(value):
 
 def action():return _action.get()
 
+def start_availability(task, now):
+    try:
+        start, end, accepted = (datetime.fromisoformat(str(task.get(key)))
+                                for key in ('starts_at', 'ends_at', 'accepted_at'))
+        opens = max(start, accepted)
+        if opens >= end:
+            return {'reason': '预约时段或接单时间有误，请核对本次治疗任务。'}
+        if now >= end:
+            return {'reason': f'预约时段已于 {end:%Y-%m-%d %H:%M:%S} 结束，请先处理原预约。'}
+        if now < opens:
+            return {'reason': f'还未到治疗开始时间，请于医院时间 {opens:%Y-%m-%d %H:%M:%S} 开始。',
+                    'refresh_after_ms': math.ceil((opens - now).total_seconds() * 1000)}
+        return {'refresh_after_ms': math.ceil((end - now).total_seconds() * 1000)}
+    except (TypeError, ValueError):
+        return {'reason': '预约时段或接单时间有误，请核对本次治疗任务。'}
+
+
 def start_window(task,now):
-    start=datetime.fromisoformat(str(task.get('starts_at')));end=datetime.fromisoformat(str(task.get('ends_at')))
-    accepted=datetime.fromisoformat(str(task.get('accepted_at')))
-    if not start<=now<end or now<accepted:raise ValueError('当前不在本任务可执行时段内，不能用计划时间或补填时间代替现场开始。')
+    if reason := start_availability(task, now).get('reason'):
+        raise ValueError(reason)
 
 def end_values(amount,unit,result,reaction,interrupted=False):
     if isinstance(amount,bool):raise ValueError('实际完成量无效。')

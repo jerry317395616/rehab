@@ -1,6 +1,6 @@
 from datetime import datetime,timedelta
 import unittest
-from rehab.execution_rules import start_window,end_values,interval_matches
+from rehab.execution_rules import start_availability,start_window,end_values,interval_matches
 from rehab.treatment_workstation_rules import state,tab_matches
 
 class ExecutionRulesTests(unittest.TestCase):
@@ -9,6 +9,15 @@ class ExecutionRulesTests(unittest.TestCase):
         start_window(task,datetime(2026,11,4,9,2))
         for at in (datetime(2026,11,4,8,59),datetime(2026,11,4,9,0),datetime(2026,11,4,9,30)):
             with self.assertRaises(ValueError):start_window(task,at)
+
+    def test_start_availability_reports_next_hospital_time_boundary(self):
+        task = dict(starts_at='2026-11-04 09:00', ends_at='2026-11-04 09:30', accepted_at='2026-11-04 08:55')
+        early = start_availability(task, datetime(2026, 11, 4, 8, 59, 59, 999500))
+        self.assertIn('09:00:00', early['reason'])
+        self.assertEqual(early['refresh_after_ms'], 1)
+        self.assertEqual(start_availability(task, datetime(2026, 11, 4, 9)), {'refresh_after_ms': 1800000})
+        with self.assertRaisesRegex(ValueError, '已于.*结束'):
+            start_window(task, datetime(2026, 11, 4, 9, 30))
 
     def test_actual_amount_result_and_reaction_are_not_implied_by_the_plan(self):
         self.assertEqual(end_values('2','组','完成两组','可耐受'),(2.0,'组','完成两组','可耐受'))

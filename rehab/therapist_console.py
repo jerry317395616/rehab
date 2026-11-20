@@ -1,7 +1,7 @@
 """Treatment progression for the console, using the same workflow commands as Desk."""
 
 import frappe
-from frappe.utils import get_system_timezone, nowdate
+from frappe.utils import get_system_timezone, now_datetime, nowdate
 
 from rehab import charge_access as A, treatment_v9_store as S
 from rehab.screening_api import atomic
@@ -132,6 +132,8 @@ def detail(name, episode=""):
     value["plans"] = []
     if value["own"] and task.status == "Accepted" and not run and value.get("episode"):
         value["onsite"] = safe_read(lambda: onsite_api.get_state(name, value["episode"]), {})
+        from rehab.execution_rules import start_availability
+        value["start_window"] = start_availability(task, now_datetime())
     if value["can_finalize"]:
         from rehab.execution_document_api import plan_options
         value["plans"] = [{"name": name} for name in plan_options(task)]

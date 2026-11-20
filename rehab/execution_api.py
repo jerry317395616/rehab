@@ -108,8 +108,10 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     if existing:
         if existing.actor!=frappe.session.user or existing.request_digest!=payload:frappe.throw('本任务已有不同的实际执行，请核对。')
         return dict(execution=public(existing),recovered=True,billing_created=False)
-    identity,risk_check_doc,risk=ready(task,order,parent,snapshot,identity_check,risk_check)
     now=now_datetime()
+    try:start_window(task,now)
+    except ValueError as error:frappe.throw(str(error))
+    identity,risk_check_doc,risk=ready(task,order,parent,snapshot,identity_check,risk_check)
     # Actual overruns remain running after the planned slot ends. Serialize
     # against them under the same patient/user locks as scheduling.
     from rehab.execution_history import assert_live_people
@@ -125,8 +127,6 @@ def start(name,episode,expected_modified,identity_check,risk_check,actual_locati
     if requires_tcm_record(task.company,task.therapy_type):
         from rehab.course_api import assert_task_gate
         assert_task_gate(task,actual_start=now)
-    try:start_window(task,now)
-    except ValueError as error:frappe.throw(str(error))
     if frappe.db.sql('select name from `tabTherapy Session` where rehab_treatment_task=%s and docstatus!=2 limit 1 for update',(name,)) or frappe.db.sql("select name from `tabRehab Clinical Record` where treatment_task=%s and status in ('Draft','Submitted') limit 1 for update",(name,)):
         frappe.throw('本任务已有实际临床记录，不能补造现场开始；请核对既有执行来源。')
     from rehab.prescription_policy import assert_task
