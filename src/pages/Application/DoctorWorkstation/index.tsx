@@ -27,13 +27,17 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import type { ScoreDetails } from '../ScaleBank/service';
 import { ScoreBreakdown } from '../ScaleBank/Trial';
 import OrderEditor from './OrderEditor';
 import PatientPicker from './PatientPicker';
 import * as S from './service';
+
+const PatientCourse = lazy(() => import('../PatientCourse'));
+const PatientOutcome = lazy(() => import('../PatientOutcome'));
+const clinicalTools = { course: '疗程与治疗计划', outcome: '患者病历与结案' };
 
 type OrderKind = S.OrderItem['kind'];
 type RecordFilter = 'all' | 'mine' | 'review';
@@ -45,7 +49,7 @@ type ListedOrder = S.OrderRow & {
 const recordFilters = [
   { value: 'all', label: '全部' },
   { value: 'mine', label: '本人草稿' },
-  { value: 'review', label: '待本人确认' },
+  { value: 'review', label: '待本人复核' },
 ];
 
 const orderTitle = (item: S.OrderSummary) =>
@@ -66,7 +70,7 @@ type Operation = {
 };
 const actionNames: Record<string, string> = {
   revise: '退回补充，重新开立',
-  review: '临床确认',
+  review: '医嘱复核',
   cancel: '撤销医嘱',
   stop: '停止医嘱',
 };
@@ -106,6 +110,11 @@ export default function DoctorWorkstation() {
   const [orderKind, setOrderKind] = useState<OrderKind>('Treatment');
   const [patientPicker, setPatientPicker] = useState(false);
   const [referenceOpen, setReferenceOpen] = useState(false);
+  const [clinicalTool, setClinicalTool] =
+    useState<keyof typeof clinicalTools>();
+  const [clinicalActivity, setClinicalActivity] = useState<
+    'idle' | 'dirty' | 'saving'
+  >('idle');
   const [editorOpen, setEditorOpen] = useState(false);
   const [draftLoading, setDraftLoading] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
@@ -131,8 +140,9 @@ export default function DoctorWorkstation() {
     Assessment: 'all',
   });
   const fail = (e: unknown) => message.error(errorMessage(e));
-  const dirty = editorDirty || changed;
-  const locked = busy || uncertain || draftLoading;
+  const dirty = editorDirty || changed || clinicalActivity === 'dirty';
+  const locked =
+    busy || uncertain || draftLoading || clinicalActivity === 'saving';
 
   useEffect(() => {
     let active = true;
@@ -150,13 +160,13 @@ export default function DoctorWorkstation() {
     };
   }, [attempt]);
   useEffect(() => {
-    if (!dirty && !uncertain) return;
+    if (!dirty && !uncertain && clinicalActivity !== 'saving') return;
     const prevent = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', prevent);
     return () => window.removeEventListener('beforeunload', prevent);
-  }, [dirty, uncertain]);
+  }, [dirty, uncertain, clinicalActivity]);
   useEffect(() => {
     if (!dirty && !locked) return;
     let dialogOpen = false;
@@ -264,6 +274,8 @@ export default function DoctorWorkstation() {
       actionGeneration.current++;
       setPatientPicker(false);
       setReferenceOpen(false);
+      setClinicalTool(undefined);
+      setClinicalActivity('idle');
       setContext(value);
       setSelectedKey(key);
       setPending([]);
@@ -287,6 +299,22 @@ export default function DoctorWorkstation() {
     if (!key) return;
     const value = await S.context(key);
     if (current === generation.current) setContext(value);
+  };
+  const closeClinicalTool = () => {
+    if (clinicalActivity === 'saving') return;
+    const close = () => {
+      setClinicalTool(undefined);
+      setClinicalActivity('idle');
+      refreshContext().catch(fail);
+    };
+    if (clinicalActivity === 'dirty') {
+      modal.confirm({
+        title: '放弃未保存的内容并关闭？',
+        okText: '放弃并关闭',
+        cancelText: '继续编辑',
+        onOk: close,
+      });
+    } else close();
   };
   const recover = async (retry: boolean) => {
     if (inFlight.current || !operation.current) return;
@@ -376,12 +404,16 @@ export default function DoctorWorkstation() {
         await refreshContext();
         message.success('医嘱草稿已保存。');
         if (submitAfter) {
-          const checked = await S.previewSubmit({
-            name: saved.name,
-            modified: saved.modified,
-          });
-          setPreview(checked);
-          setAck(false);
+          try {
+            const checked = await S.previewSubmit({
+              name: saved.name,
+              modified: saved.modified,
+            });
+            setPreview(checked);
+            setAck(false);
+          } catch (e) {
+            fail(e);
+          }
         }
       },
     });
@@ -550,7 +582,7 @@ export default function DoctorWorkstation() {
               row.summary?.due_date || '—',
           },
           {
-            title: '指定临床确认医生',
+            title: '下达或复核医师',
             render: (_: unknown, row: ListedOrder) =>
               row.reviewer_name || row.reviewer || '—',
           },
@@ -582,7 +614,7 @@ export default function DoctorWorkstation() {
             disabled={locked}
             onClick={() => setAction({ row, action: 'review' })}
           >
-            确认 / 退回
+            复核 / 退回
           </Button>
         ) : null,
         row.can_cancel ? (
@@ -732,6 +764,18 @@ export default function DoctorWorkstation() {
             <Typography.Text>当前患者</Typography.Text>
           )}
           <Space wrap>
+            {context &&
+              (
+                Object.keys(clinicalTools) as Array<keyof typeof clinicalTools>
+              ).map((tool) => (
+                <Button
+                  key={tool}
+                  disabled={locked || contextLoading}
+                  onClick={() => setClinicalTool(tool)}
+                >
+                  {clinicalTools[tool]}
+                </Button>
+              ))}
             {context && (
               <Button onClick={() => setReferenceOpen(true)}>诊疗参考</Button>
             )}
@@ -834,7 +878,7 @@ export default function DoctorWorkstation() {
                   disabled={locked}
                   onClick={() => saveDraft(true)}
                 >
-                  核对并提交
+                  核对待开清单
                 </Button>
                 <Typography.Text type="secondary">
                   康复{' '}
@@ -871,6 +915,34 @@ export default function DoctorWorkstation() {
           onCancel={() => setPatientPicker(false)}
           onConfirm={selectVisit}
         />
+      )}
+      {context && clinicalTool && (
+        <Drawer
+          open
+          title={`${clinicalTools[clinicalTool]} · ${context.visit.row.patient_name} · ${context.visit.row.name}`}
+          size="min(960px, 100vw)"
+          keyboard={clinicalActivity !== 'saving'}
+          closable={clinicalActivity !== 'saving'}
+          onClose={closeClinicalTool}
+        >
+          <Suspense fallback={<Spin />}>
+            {clinicalTool === 'course' ? (
+              <PatientCourse
+                key={context.context.key}
+                patient={context.context.patient}
+                encounterKey={context.context.key}
+                onActivityChange={setClinicalActivity}
+              />
+            ) : (
+              <PatientOutcome
+                key={context.context.key}
+                patient={context.context.patient}
+                encounterKey={context.context.key}
+                onActivityChange={setClinicalActivity}
+              />
+            )}
+          </Suspense>
+        </Drawer>
       )}
       <Drawer
         title="诊疗参考"
@@ -1097,8 +1169,8 @@ export default function DoctorWorkstation() {
         {action?.action === 'review' && (
           <ProFormSelect
             name="decision"
-            label="确认结论"
-            valueEnum={{ accept: '确认', reject: '退回补充' }}
+            label="复核结论"
+            valueEnum={{ accept: '复核通过', reject: '退回补充' }}
             rules={[{ required: true }]}
           />
         )}
@@ -1127,7 +1199,12 @@ export default function DoctorWorkstation() {
           width: 900,
         }}
         submitter={{
-          searchConfig: { submitText: '确认办理' },
+          searchConfig: {
+            submitText:
+              preview?.action === 'submit'
+                ? S.submitLabel(preview.summary.rows)
+                : '确认办理',
+          },
           submitButtonProps: { disabled: !ack || locked, loading: busy },
           resetButtonProps: { disabled: locked },
         }}
@@ -1150,7 +1227,7 @@ export default function DoctorWorkstation() {
               await refreshContext();
               if (receipt.blocked)
                 message.warning(
-                  receipt.message || '签署接口尚未配置，原医嘱保留待签状态。',
+                  receipt.message || '本次办理受限，请核对医嘱详情。',
                 );
               else message.success(receipt.message || '本次办理已保存。');
             },
@@ -1168,7 +1245,7 @@ export default function DoctorWorkstation() {
                 key: context?.context.key,
                 action:
                   preview.action === 'submit'
-                    ? '提交待开清单'
+                    ? S.submitLabel(preview.summary.rows)
                     : actionNames[preview.action],
                 reason: preview.summary.reason,
               }}
@@ -1192,8 +1269,26 @@ export default function DoctorWorkstation() {
                   },
                   {
                     title: '本次处理',
-                    dataIndex: 'action',
-                    render: (value: string) => planNames[value] || value,
+                    render: (_, row) => {
+                      if (
+                        row.action !== 'New' &&
+                        row.action !== 'New Assessment Order'
+                      )
+                        return planNames[row.action] || row.action;
+                      if (row.review_required === false) return '医生本人下达';
+                      if (row.review_required === true)
+                        return (
+                          <Space orientation="vertical" size={0}>
+                            <span>提交复核 · {row.item.clinical_reviewer}</span>
+                            {row.review_reason && (
+                              <Typography.Text type="secondary">
+                                {row.review_reason}
+                              </Typography.Text>
+                            )}
+                          </Space>
+                        );
+                      return planNames[row.action];
+                    },
                   },
                   {
                     title: '已有相关记录',
@@ -1369,7 +1464,9 @@ function ItemDetails({ item }: { item: S.OrderItem }) {
           { title: '计划量', dataIndex: 'quantity' },
           { title: '日期', dataIndex: 'dates' },
           { title: '临床要求', dataIndex: 'notes' },
-          { title: '确认医生账号', dataIndex: 'clinical_reviewer' },
+          ...(item.clinical_reviewer
+            ? [{ title: '下达或复核医师账号', dataIndex: 'clinical_reviewer' }]
+            : []),
           { title: '评估执行人', dataIndex: 'assignee' },
           { title: '接收治疗组', dataIndex: 'team' },
           { title: '原指定治疗师', dataIndex: 'assigned_therapist' },

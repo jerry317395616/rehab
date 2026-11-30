@@ -396,7 +396,7 @@ export default function PatientVisits({
                 (
                   ({
                     ...S.states,
-                    Authorized: '已临床确认',
+                    Authorized: '已下达',
                     'Pending Review': '待审核',
                     'Awaiting Signature': '待核对原确认',
                     Scheduled: '已预约',

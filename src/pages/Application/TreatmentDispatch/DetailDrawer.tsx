@@ -122,7 +122,7 @@ export default function DetailDrawer({
                       <Alert
                         type="warning"
                         showIcon
-                        title="医嘱待临床确认，可先准备责任分派。"
+                        title="医嘱待医生复核，可先准备责任分派。"
                       />
                     )}
                     {row.can_book && (

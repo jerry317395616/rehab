@@ -53,7 +53,7 @@ export type OrderItem = {
   start_date?: string;
   end_date?: string;
   team?: string;
-  clinical_reviewer: string;
+  clinical_reviewer?: string;
   assigned_therapist?: string;
   notes: string;
   prescription?: Prescription;
@@ -139,8 +139,20 @@ export type PreviewRow = {
   index: number;
   item: OrderItem;
   action: string;
+  review_required?: boolean;
+  review_reason?: string;
   candidates: { name: string; status: string }[];
 };
+export function submitLabel(rows: PreviewRow[] = []) {
+  const newOrders = rows.filter(
+    (row) => row.action === 'New' || row.action === 'New Assessment Order',
+  );
+  if (!newOrders.length) return '确认引用';
+  if (newOrders.every((row) => row.review_required === true)) return '提交复核';
+  if (newOrders.every((row) => row.review_required === false))
+    return '确认并下达';
+  return '确认逐项办理';
+}
 export type Preview = {
   token: string;
   action: string;
@@ -173,10 +185,10 @@ export type Receipt = {
 };
 export const states: Record<string, string> = {
   Draft: '草稿',
-  'Pending Review': '待临床确认',
+  'Pending Review': '待医生复核',
   'Awaiting Signature': '待核对原确认',
   'Pending Signature': '待核对原确认',
-  Authorized: '已临床确认',
+  Authorized: '已下达',
   Returned: '已退回',
   Rejected: '已驳回',
   Cancelled: '已撤销',
@@ -236,6 +248,20 @@ export const patientEncounters = (params: PickerQuery & { patient: string }) =>
   );
 export const context = (key: string) =>
   get<Context>(api, 'get_context', { key });
+export type ReviewRequirement = { required: boolean; reason: string };
+export const reviewRequirement = (
+  key: string,
+  kind: OrderItem['kind'],
+  project: string,
+  orderItem?: string,
+) =>
+  get<ReviewRequirement>(api, 'get_review_requirement', {
+    key,
+    kind,
+    ...(kind === 'Treatment'
+      ? { therapy_type: project, order_item: orderItem }
+      : { template: project }),
+  });
 type ReferenceFilters = { therapy_type?: string; care_setting?: string };
 export const references = (
   key: string,

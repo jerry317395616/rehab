@@ -127,6 +127,44 @@ export default function OrderEditor({
     form,
   );
   const selectedItem: string | undefined = Form.useWatch('order_item', form);
+  const template: string | undefined = Form.useWatch('template', form);
+  const project = treatment ? selectedTherapy : template;
+  const ruleItem = treatment ? selectedItem : undefined;
+  const ruleReady = Boolean(project && (!treatment || ruleItem));
+  const [ruleAttempt, setRuleAttempt] = useState(0);
+  const ruleKey = JSON.stringify([
+    visit.key,
+    kind,
+    project,
+    ruleItem,
+    ruleAttempt,
+  ]);
+  const [ruleResult, setRuleResult] = useState<{
+    key: string;
+    rule?: S.ReviewRequirement;
+    error?: string;
+  }>();
+  const currentRule = ruleResult?.key === ruleKey ? ruleResult : undefined;
+  useEffect(() => {
+    if (!ruleReady || !project) return;
+    let active = true;
+    S.reviewRequirement(visit.key, kind, project, ruleItem).then(
+      (rule) => {
+        if (!active) return;
+        setRuleResult(
+          typeof rule?.required === 'boolean'
+            ? { key: ruleKey, rule }
+            : { key: ruleKey, error: '未能取得本项目的复核要求。' },
+        );
+      },
+      (error) => {
+        if (active) setRuleResult({ key: ruleKey, error: errorMessage(error) });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [visit.key, kind, project, ruleItem, ruleReady, ruleKey]);
   const currentLinks =
     linkedItems?.therapy === selectedTherapy &&
     linkedItems?.care === careSetting
@@ -226,7 +264,9 @@ export default function OrderEditor({
             htmlType="submit"
             form={formId}
             disabled={
-              disabled || (treatment && (!validOrderItem || !durationDefaults))
+              disabled ||
+              !currentRule?.rule ||
+              (treatment && (!validOrderItem || !durationDefaults))
             }
           >
             {initial ? '更新待开项目' : '加入待开清单'}
@@ -254,10 +294,29 @@ export default function OrderEditor({
         grid
         rowProps={{ gutter: 16 }}
         colProps={{ xs: 24, md: 12 }}
-        onValuesChange={() => onDirty(true)}
+        onValuesChange={(changes) => {
+          onDirty(true);
+          if (
+            'therapy_type' in changes ||
+            'order_item' in changes ||
+            'template' in changes ||
+            'care_setting' in changes
+          ) {
+            form.setFieldValue('clinical_reviewer', undefined);
+          }
+        }}
         onFinishFailed={() => setExpanded(['rules'])}
         submitter={false}
         onFinish={async (v) => {
+          if (
+            !currentRule?.rule ||
+            (treatment
+              ? v.therapy_type !== project || v.order_item !== ruleItem
+              : v.template !== project)
+          ) {
+            message.warning('请先取得当前项目的院内复核要求。');
+            return false;
+          }
           if (
             treatment &&
             (currentLinks?.therapy !== v.therapy_type ||
@@ -285,7 +344,9 @@ export default function OrderEditor({
           const common = {
             ...initial,
             kind,
-            clinical_reviewer: String(v.clinical_reviewer),
+            clinical_reviewer: currentRule.rule.required
+              ? (v.clinical_reviewer as string)
+              : undefined,
             notes: String(v.notes || ''),
           };
           const duration = adjustDuration
@@ -752,6 +813,8 @@ export default function OrderEditor({
                 return rows;
               }}
               fieldProps={{
+                notFoundContent:
+                  '未找到可选评估人。请核对其评估岗位，以及该人员对本患者和本次就诊的读取权限。',
                 onChange: () => form.setFieldValue('role', undefined),
               }}
               rules={[{ required: true }]}
@@ -776,21 +839,63 @@ export default function OrderEditor({
               <Alert
                 type="info"
                 showIcon
-                title="评估医嘱经指定医生确认后形成评估待办，量表和评分版本随任务冻结。"
+                title="评估医嘱下达后形成评估待办，并锁定本次使用的量表和评分版本。"
               />
             </Col>
           </>
         )}
-        <ProFormSelect
-          name="clinical_reviewer"
-          label="指定临床确认医生"
-          colProps={{ span: 24 }}
-          showSearch
-          request={async ({ keyWords }) =>
-            lookup(treatment ? 'reviewer' : 'assessment_reviewer', keyWords)
-          }
-          rules={[{ required: true }]}
-        />
+        {ruleReady && (
+          <Col span={24} style={{ marginBottom: 16 }}>
+            <Alert
+              showIcon
+              type={
+                currentRule?.error
+                  ? 'error'
+                  : currentRule?.rule?.required
+                    ? 'warning'
+                    : 'info'
+              }
+              title={
+                currentRule?.error ||
+                (currentRule?.rule
+                  ? currentRule.rule.required
+                    ? '本项医嘱需独立复核'
+                    : '由开立医生本人确认并下达'
+                  : '正在核对院内复核规则')
+              }
+              description={
+                currentRule?.rule?.required
+                  ? currentRule.rule.reason
+                  : undefined
+              }
+              action={
+                currentRule?.error && (
+                  <Button
+                    size="small"
+                    onClick={() => setRuleAttempt((value) => value + 1)}
+                  >
+                    重新核对
+                  </Button>
+                )
+              }
+            />
+          </Col>
+        )}
+        {currentRule?.rule?.required && (
+          <ProFormSelect
+            name="clinical_reviewer"
+            label="指定复核医师"
+            colProps={{ span: 24 }}
+            showSearch
+            request={async ({ keyWords }) =>
+              lookup(treatment ? 'reviewer' : 'assessment_reviewer', keyWords)
+            }
+            fieldProps={{ notFoundContent: '暂无有权复核本次医嘱的其他医师' }}
+            rules={[
+              { required: true, message: '请选择另一位有权限的复核医师。' },
+            ]}
+          />
+        )}
         <ProFormTextArea
           name="notes"
           label={treatment ? '临床目的与注意事项' : '评估目的与要求'}

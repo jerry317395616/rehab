@@ -1,7 +1,7 @@
 import { AppstoreOutlined, UserOutlined } from '@ant-design/icons';
 import { PageContainer, ProLayout } from '@ant-design/pro-components';
 import { history, useLocation, useModel, useParams } from '@umijs/max';
-import { Avatar, Button, Card, Empty, Grid, Result } from 'antd';
+import { Avatar, Button, Card, Empty, Grid, Result, Spin } from 'antd';
 import React, { useEffect, useState } from 'react';
 import { AvatarDropdown } from '@/components/RightContent/AvatarDropdown';
 import {
@@ -47,6 +47,10 @@ import TreatmentBooking from './TreatmentBooking';
 import TreatmentDispatch from './TreatmentDispatch';
 import TreatmentResources from './TreatmentResources';
 import UserList from './UserList';
+
+const AssessmentWorkstation = React.lazy(
+  () => import('./AssessmentWorkstation'),
+);
 
 function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const { moduleName, itemId } = useParams<{
@@ -240,6 +244,12 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'Report' &&
             selectedItem.target.name === 'Rehab Doctor Workstation' ? (
             <DoctorWorkstation key={`${appName}:${selectedItem.id}`} />
+          ) : appName === 'rehab' &&
+            selectedItem?.target?.type === 'Page' &&
+            selectedItem.target.name === 'rehab-assessments' ? (
+            <React.Suspense fallback={<Spin />}>
+              <AssessmentWorkstation key={selectedItem.id} />
+            </React.Suspense>
           ) : appName === 'rehab' &&
             selectedItem?.target?.type === 'Page' &&
             selectedItem.target.name === 'rehab-assessment-library' ? (
