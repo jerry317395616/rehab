@@ -41,6 +41,7 @@ import {
 } from './PatientIntake/navigation';
 import PatientRegistration from './PatientRegistration';
 import PatientVisits from './PatientVisits';
+import { viewForTarget } from './Personnel/service';
 import RoleList from './RoleList';
 import RosterPlans from './RosterPlans';
 import RosterSlots from './RosterSlots';
@@ -57,6 +58,7 @@ import UserList from './UserList';
 const AssessmentWorkstation = React.lazy(
   () => import('./AssessmentWorkstation'),
 );
+const Personnel = React.lazy(() => import('./Personnel'));
 
 function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const { moduleName, itemId } = useParams<{
@@ -119,6 +121,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const selected = data?.modules.find((module) => module.name === moduleName);
   const selectedItem = selected?.items?.find((item) => item.id === itemId);
   const intake = appName === 'rehab' ? intakeTab(selectedItem) : undefined;
+  const personnelView =
+    appName === 'rehab' && selectedItem?.target?.type === 'DocType'
+      ? viewForTarget(selectedItem.target.name)
+      : undefined;
   const selectedNavigation =
     intake && selected
       ? navigationEntries(selected).find(({ item }) => intakeTab(item))
@@ -138,9 +144,26 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
     return undefined;
   };
   const workstationRoute = routeFor('Rehab Doctor Workstation');
+  const staffLinks = () =>
+    Object.fromEntries(
+      (data?.modules ?? []).flatMap((module) =>
+        module.items.flatMap((item) =>
+          [
+            'Rehab Staff Project Scope',
+            'Rehab Therapy Team',
+            'Rehab Staff Roster Plan',
+            'Rehab Staff Roster Slot',
+          ].includes(item.target?.name || '')
+            ? [[item.title, menuItemRoute(appName, module.name, item.id)]]
+            : [],
+        ),
+      ),
+    );
   const pageTitle = intake
     ? intakeTitle
-    : selectedItem?.title || selected?.title || data?.app.title || '应用';
+    : personnelView
+      ? '人员管理'
+      : selectedItem?.title || selected?.title || data?.app.title || '应用';
   const back = (
     <Button
       aria-label="返回应用桌面"
@@ -259,6 +282,38 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
                 )
               }
             />
+          ) : personnelView ? (
+            <React.Suspense fallback={<Spin />}>
+              <Personnel
+                key={selectedItem?.id}
+                initialView={personnelView}
+                routes={{
+                  user: routeFor('User'),
+                  employee: routeFor('I-ONE Employee Directory'),
+                  practitioner: routeFor('Healthcare Practitioner'),
+                }}
+                projectRoute={routeFor('Rehab Staff Project Scope')}
+                teamRoute={routeFor('Rehab Therapy Team')}
+                renderDirectory={(source, keyword) => {
+                  if (source === 'user')
+                    return <UserList initialKeyword={keyword} />;
+                  if (source === 'employee')
+                    return (
+                      <EmployeeList
+                        initialKeyword={keyword}
+                        userRoute={routeFor('User')}
+                        practitionerRoute={routeFor('Healthcare Practitioner')}
+                      />
+                    );
+                  return (
+                    <MedicalStaff
+                      initialKeyword={keyword}
+                      links={staffLinks()}
+                    />
+                  );
+                }}
+              />
+            </React.Suspense>
           ) : appName === 'rehab' &&
             selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Sales Invoice' ? (
@@ -416,25 +471,7 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             selectedItem.target.name === 'Healthcare Practitioner' ? (
             <MedicalStaff
               key={`${appName}:${selectedItem.id}`}
-              links={Object.fromEntries(
-                (data?.modules ?? []).flatMap((module) =>
-                  module.items.flatMap((item) =>
-                    [
-                      'Rehab Staff Project Scope',
-                      'Rehab Therapy Team',
-                      'Rehab Staff Roster Plan',
-                      'Rehab Staff Roster Slot',
-                    ].includes(item.target?.name || '')
-                      ? [
-                          [
-                            item.title,
-                            menuItemRoute(appName, module.name, item.id),
-                          ],
-                        ]
-                      : [],
-                  ),
-                ),
-              )}
+              links={staffLinks()}
             />
           ) : selectedItem?.target?.type === 'DocType' &&
             selectedItem.target.name === 'Medical Department' ? (

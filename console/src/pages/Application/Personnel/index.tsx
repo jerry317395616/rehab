@@ -1,0 +1,408 @@
+import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  type ActionType,
+  type ProColumns,
+  ProTable,
+} from '@ant-design/pro-components';
+import { Link } from '@umijs/max';
+import {
+  Alert,
+  Badge,
+  Button,
+  Dropdown,
+  Segmented,
+  Space,
+  Typography,
+} from 'antd';
+import { useRef, useState, type ReactNode } from 'react';
+import { errorMessage } from '../ChargeCatalog/feedback';
+import UserRolesDrawer from '../UserList/UserRolesDrawer';
+import PersonnelDrawer from './PersonnelDrawer';
+import {
+  listPeople,
+  type PersonnelResult,
+  type PersonnelRights,
+  type PersonnelRow,
+  type PersonnelSearch,
+  type PersonnelView,
+} from './service';
+
+type Source = Exclude<PersonnelView, 'all'>;
+const sources: Source[] = ['user', 'employee', 'practitioner'];
+const title = {
+  all: '全部人员',
+  user: '有账号',
+  employee: '员工',
+  practitioner: '医务人员',
+};
+const directories = {
+  user: '用户管理',
+  employee: '员工管理',
+  practitioner: '医务人员管理',
+};
+const kinds: Record<string, string> = {
+  Doctor: '医生',
+  Therapist: '治疗师',
+  Nurse: '护士',
+  Other: '其他医务人员',
+};
+const employeeStatus: Record<string, string> = {
+  Active: '在职',
+  Inactive: '停用',
+  Suspended: '停职',
+  Left: '离职',
+};
+const muted = (label: string) => (
+  <Typography.Text type="secondary">{label}</Typography.Text>
+);
+const columns: ProColumns<PersonnelRow>[] = [
+  {
+    title: '关键词',
+    dataIndex: 'keyword',
+    hideInTable: true,
+    fieldProps: {
+      placeholder: '姓名、工号或账号',
+      maxLength: 120,
+      allowClear: true,
+    },
+  },
+  {
+    title: '姓名',
+    dataIndex: 'display_name',
+    search: false,
+    width: 170,
+    render: (_, row) => (
+      <div>
+        <Typography.Text strong>{row.display_name}</Typography.Text>
+        {row.employee_number && (
+          <div>{muted(`工号 ${row.employee_number}`)}</div>
+        )}
+      </div>
+    ),
+  },
+  {
+    title: '机构 / 科室',
+    dataIndex: 'company',
+    search: false,
+    width: 220,
+    render: (_, row) => (
+      <div>
+        {row.company || '—'}
+        {(row.medical_department || row.department) && (
+          <div>
+            {muted(
+              [row.department, row.medical_department]
+                .filter((v, i, a) => v && a.indexOf(v) === i)
+                .join(' / '),
+            )}
+          </div>
+        )}
+      </div>
+    ),
+  },
+];
+
+type Props = {
+  initialView: Source;
+  routes: Partial<Record<Source, string>>;
+  projectRoute?: string;
+  teamRoute?: string;
+  renderDirectory: (source: Source, keyword?: string) => ReactNode;
+};
+
+export default function Personnel({
+  initialView,
+  routes,
+  projectRoute,
+  teamRoute,
+  renderDirectory,
+}: Props) {
+  const table = useRef<ActionType>(undefined);
+  const [view, setView] = useState<PersonnelView>(initialView);
+  const [rights, setRights] = useState<PersonnelRights>();
+  const [drawer, setDrawer] = useState<{ person?: PersonnelRow }>();
+  const [directory, setDirectory] = useState<{
+    source: Source;
+    keyword?: string;
+  }>();
+  const [failure, setFailure] = useState('');
+  const [lastSaved, setLastSaved] = useState<PersonnelResult>();
+  const [roleUser, setRoleUser] = useState<string>();
+  const visible = sources.filter(
+    (source) => routes[source] && rights?.[`can_read_${source}`] !== false,
+  );
+  const canCreate = sources.some((source) => rights?.[`can_create_${source}`]);
+
+  if (directory) {
+    return (
+      <>
+        <Space style={{ marginBottom: 16 }}>
+          <Button
+            icon={<ArrowLeftOutlined />}
+            onClick={() => setDirectory(undefined)}
+          >
+            返回人员名册
+          </Button>
+          <Typography.Text strong>
+            {directories[directory.source]}
+          </Typography.Text>
+        </Space>
+        {renderDirectory(directory.source, directory.keyword)}
+      </>
+    );
+  }
+
+  const statusColumns: ProColumns<PersonnelRow>[] = [];
+  if (visible.includes('user'))
+    statusColumns.push({
+      title: '登录账号',
+      dataIndex: 'user',
+      width: 220,
+      search: false,
+      render: (_, row) =>
+        row.user ? (
+          <div>
+            <span>{row.user}</span>
+            <div>
+              {row.user_enabled && row.user_type === 'Website User' ? (
+                <Badge status="warning" text="待工作台授权" />
+              ) : row.user_enabled == null ? (
+                muted('已关联')
+              ) : (
+                <Badge
+                  status={row.user_enabled ? 'success' : 'default'}
+                  text={row.user_enabled ? '启用' : '停用'}
+                />
+              )}
+            </div>
+          </div>
+        ) : (
+          muted('—')
+        ),
+    });
+  if (visible.includes('employee'))
+    statusColumns.push({
+      title: '员工状态',
+      dataIndex: 'employee_status',
+      width: 105,
+      search: false,
+      render: (_, row) =>
+        row.employee ? (
+          <Badge
+            status={row.employee_status === 'Active' ? 'success' : 'default'}
+            text={employeeStatus[row.employee_status || ''] || '已关联'}
+          />
+        ) : (
+          muted('—')
+        ),
+    });
+  if (visible.includes('practitioner'))
+    statusColumns.push({
+      title: '医务身份',
+      dataIndex: 'kind',
+      width: 140,
+      search: false,
+      render: (_, row) =>
+        row.practitioner ? (
+          <Badge
+            status={
+              row.practitioner_status === 'Active' ? 'processing' : 'default'
+            }
+            text={[
+              kinds[row.kind || ''] || '医务人员',
+              row.practitioner_status === 'Disabled' ? '停用' : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          />
+        ) : (
+          muted('—')
+        ),
+    });
+
+  return (
+    <>
+      {lastSaved && (
+        <Alert
+          type="success"
+          showIcon
+          closable
+          onClose={() => setLastSaved(undefined)}
+          style={{ marginBottom: 16 }}
+          title="人员资料已保存"
+          description={
+            lastSaved.kind === 'Therapist' && (projectRoute || teamRoute) ? (
+              <Space wrap>
+                {projectRoute && (
+                  <Link to={projectRoute}>配置人员项目对照</Link>
+                )}
+                {teamRoute && <Link to={teamRoute}>管理治疗组</Link>}
+              </Space>
+            ) : undefined
+          }
+        />
+      )}
+      {failure && (
+        <Alert
+          showIcon
+          type="error"
+          title={failure}
+          style={{ marginBottom: 12 }}
+          action={
+            <Button size="small" onClick={() => table.current?.reload()}>
+              重试
+            </Button>
+          }
+        />
+      )}
+      <ProTable<PersonnelRow, PersonnelSearch>
+        rowKey="key"
+        actionRef={table}
+        params={{ view }}
+        headerTitle={
+          <Segmented<PersonnelView>
+            aria-label="人员范围"
+            value={view}
+            options={(['all', ...visible] as PersonnelView[]).map((value) => ({
+              value,
+              label: title[value],
+            }))}
+            onChange={(next) => {
+              setView(next);
+              table.current?.setPageInfo?.({ current: 1 });
+            }}
+          />
+        }
+        search={{ labelWidth: 'auto', defaultCollapsed: false }}
+        pagination={{ defaultPageSize: 20, showSizeChanger: true }}
+        scroll={{ x: 'max-content' }}
+        toolBarRender={() => [
+          <Dropdown
+            key="directories"
+            trigger={['click']}
+            menu={{
+              items: visible.map((key) => ({
+                key,
+                label: directories[key],
+                onClick: () => setDirectory({ source: key }),
+              })),
+            }}
+            disabled={!visible.length}
+          >
+            <Button>专项管理</Button>
+          </Dropdown>,
+          canCreate && (
+            <Button
+              key="add"
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setDrawer({})}
+            >
+              新增人员
+            </Button>
+          ),
+        ]}
+        request={async (params) => {
+          try {
+            const response = await listPeople(params);
+            setRights(response.rights);
+            setFailure('');
+            return response;
+          } catch (reason) {
+            setFailure(errorMessage(reason));
+            setRights(undefined);
+            setDrawer(undefined);
+            setRoleUser(undefined);
+            return { data: [], total: 0, success: true };
+          }
+        }}
+        columns={[
+          ...columns,
+          ...statusColumns,
+          {
+            title: '操作',
+            valueType: 'option',
+            width: 168,
+            fixed: 'right',
+            render: (_, row) => {
+              const existing = visible.filter((source) => row[source]);
+              const missing = sources.filter(
+                (source) => !row[source] && rights?.[`can_create_${source}`],
+              );
+              return (
+                <Space size="small">
+                  {row.user &&
+                    row.user_type === 'Website User' &&
+                    rights?.can_edit_user_roles && (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={() => setRoleUser(row.user)}
+                      >
+                        配置角色
+                      </Button>
+                    )}
+                  {missing.length > 0 && row.user_type !== 'Website User' && (
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={() => setDrawer({ person: row })}
+                    >
+                      {missing.length === 1
+                        ? {
+                            user: '开通账号',
+                            employee: '补建员工档案',
+                            practitioner: '补建医务档案',
+                          }[missing[0]]
+                        : '补全档案'}
+                    </Button>
+                  )}
+                  {existing.length > 0 && (
+                    <Dropdown
+                      trigger={['click']}
+                      menu={{
+                        items: existing.map((source) => ({
+                          key: source,
+                          label: directories[source],
+                          onClick: () =>
+                            setDirectory({ source, keyword: row[source] }),
+                        })),
+                      }}
+                    >
+                      <Button type="link" size="small">
+                        查看档案
+                      </Button>
+                    </Dropdown>
+                  )}
+                </Space>
+              );
+            },
+          },
+        ]}
+      />
+      {rights && drawer && (
+        <PersonnelDrawer
+          open
+          person={drawer.person}
+          initialView={view}
+          rights={rights}
+          onClose={() => setDrawer(undefined)}
+          onSaved={(saved) => {
+            setDrawer(undefined);
+            setLastSaved(saved);
+            void table.current?.reload();
+          }}
+        />
+      )}
+      {roleUser && (
+        <UserRolesDrawer
+          user={roleUser}
+          onClose={() => setRoleUser(undefined)}
+          onSaved={() => {
+            void table.current?.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}

@@ -200,9 +200,10 @@ def _directory_profile(right="read"):
     return _own_scope_profile()
 
 
-def _directory_query(profile, *, filters, **kwargs):
+def directory_select(profile, *, filters, **kwargs):
     if not profile:
-        return A.query(TYPE, filters=filters, **kwargs)
+        return A.ReadQuery().get_query(table=TYPE, filters=filters, ignore_permissions=False,
+                                       db_query_compat=True, **kwargs)
     person = frappe.qb.DocType(TYPE)
     employee = frappe.qb.DocType("Employee")
     companies = A.ReadQuery().get_query(table="Company", fields=["name"], ignore_permissions=False, db_query_compat=True)
@@ -217,7 +218,26 @@ def _directory_query(profile, *, filters, **kwargs):
         company_scope |= unbound & legacy & no_company
     filters &= ((company_scope & person.department.isin(departments)) | (person.name == profile))
     return DirectoryReadQuery().get_query(table=TYPE, filters=filters, ignore_permissions=False,
-                                          db_query_compat=True, **kwargs).run(as_dict=True)
+                                          db_query_compat=True, **kwargs)
+
+
+def _directory_query(profile, *, filters, **kwargs):
+    return directory_select(profile, filters=filters, **kwargs).run(as_dict=True)
+
+
+def directory_scope():
+    person = frappe.qb.DocType(TYPE)
+    employee = frappe.qb.DocType("Employee")
+    filters = person.name.notnull()
+    companies = sorted(_scope("Company"))
+    departments = sorted(_scope("Medical Department"))
+    if companies:
+        employee_ids = frappe.qb.from_(employee).select(employee.name).where(employee.company.isin(companies))
+        unbound = person.employee.isnull() | (person.employee == "")
+        filters &= person.employee.isin(employee_ids) | (unbound & person[COMPANY].isin(companies))
+    if departments:
+        filters &= person.department.isin(departments)
+    return filters
 
 
 def _directory_doc(name, right="read", lock=False):
@@ -311,14 +331,7 @@ def listing(current=1, page_size=20, keyword="", employee_number="", company="",
                 (people.employee.isnull() | (people.employee == "")) & (people[COMPANY] == value)))
         else:
             filters &= people[field] == A.text(value)
-    for source, field in (("Company", COMPANY), ("Medical Department", "department")):
-        allowed = sorted(_scope(source))
-        if allowed:
-            if source == "Company":
-                filters &= hr_in(employees.company.isin(allowed)) | (
-                    (people.employee.isnull() | (people.employee == "")) & people[COMPANY].isin(allowed))
-            else:
-                filters &= people[field].isin(allowed)
+    filters &= directory_scope()
     can_search_code = "employee" in readable and "employee_number" in _hr_fields()
     if employee_number:
         if not can_search_code:

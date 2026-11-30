@@ -1,0 +1,203 @@
+"""Read the staff directory through the same permission scopes as its three source directories."""
+
+import frappe
+from frappe.query_builder.terms import NamedParameterWrapper
+from ione_core import console_employees as hr
+from ione_core.console_user_creation import creation_access
+from ione_core.console_user_roles import access as role_access
+from ione_core.console_users import UserReadQuery
+from ione_core.navigation import NavigationPolicy, require_staff
+
+from rehab import charge_access as access
+from rehab import department_mapping, medical_staff as clinical
+
+USER_FIELDS = ("full_name", "enabled", "user_type")
+EMPLOYEE_FIELDS = ("employee_name", "employee_number", "company", "department", "status", "user_id")
+PRACTITIONER_FIELDS = ("practitioner_name", clinical.COMPANY, clinical.KIND, "department", "status", "employee", "user_id")
+EMPLOYEE_REQUIRED = {"first_name", "gender", "date_of_birth", "company", "date_of_joining"}
+PRACTITIONER_REQUIRED = {"first_name", clinical.KIND, clinical.COMPANY, "department"}
+
+
+def _rights():
+    policy = NavigationPolicy()
+    read_user = policy.administrator or policy.allows("DocType", "User")
+    read_employee = hr.can(hr.ACCESS) and (hr.can(hr.TYPE) or hr.can(hr.TYPE, "select")) and hr.can("Company")
+    read_practitioner = access.can(clinical.TYPE, "read")
+    create_employee = read_employee and hr.can(hr.ACCESS, "create")
+    create_practitioner = read_practitioner and access.can(clinical.TYPE, "create")
+    employee_fields = sorted(set(hr.fields(hr.EDIT)) & set(hr.fields(hr.EDIT, write=True))) if create_employee else []
+    practitioner_fields = sorted(set(access.fields(clinical.TYPE, clinical.EDIT)) &
+                                 set(access.fields(clinical.TYPE, clinical.EDIT, "write"))) if create_practitioner else []
+    operator_roles = set(frappe.get_roles())
+    return dict(
+        can_read_user=read_user, can_read_employee=read_employee, can_read_practitioner=read_practitioner,
+        can_edit_user_roles=bool(read_user and role_access()["can_edit"]),
+        can_create_user=creation_access()[0], can_create_employee=EMPLOYEE_REQUIRED.issubset(employee_fields),
+        can_create_practitioner=PRACTITIONER_REQUIRED.issubset(practitioner_fields),
+        employee_account_roles=None if "System Manager" in operator_roles else sorted(operator_roles | {"Employee"}),
+        employee_write_fields=employee_fields, practitioner_write_fields=practitioner_fields,
+    )
+
+
+def _source(doctype, columns, readable, ids, params):
+    # Source IDs come exclusively from Frappe's owner/share/user-permission query.
+    # All SQL identifiers below are constants. Only project readable, unmasked fields.
+    fields = ["name", *columns]
+    if ids is None:
+        return "SELECT " + ", ".join(f"NULL AS `{f}`" for f in fields) + " WHERE 1=0"
+    projection = ", ".join(f"`{f}`" if f == "name" or f in readable else f"NULL AS `{f}`" for f in fields)
+    visible = ids.get_sql(param_wrapper=params)
+    return f"SELECT {projection} FROM `tab{doctype}` WHERE name IN ({visible})"
+
+
+def _staff_accounts(receipts, patient_access):
+    # This predicate only narrows the IDs approved by UserReadQuery. The receipt
+    # may establish staff origin, but confers no access to either the account or receipt.
+    account = "`tabUser`"
+    kind = f"{account}.user_type = 'System User'"
+    if receipts:
+        kind += f""" OR ({account}.user_type = 'Website User' AND EXISTS (
+            SELECT 1 FROM `tabRehab Personnel Onboarding Receipt` r
+            WHERE r.account = {account}.name AND r.creation >= {account}.creation
+        ) AND NOT EXISTS (
+            SELECT 1 FROM `tabHas Role` r WHERE r.parenttype = 'User' AND r.parent = {account}.name
+            AND r.role = 'Patient'
+        ))"""
+    dedicated = f"""NOT EXISTS (SELECT 1 FROM `tabHas Role` pr WHERE pr.parenttype = 'User'
+        AND pr.parent = {account}.name AND pr.role = 'Rehab Patient Portal')"""
+    if patient_access:
+        dedicated += f" AND NOT EXISTS (SELECT 1 FROM `tabRehab Patient Access` pa WHERE pa.portal_user = {account}.name)"
+    return f" AND ({kind}) AND {dedicated}"
+
+
+def _queries(rights, params):
+    user_ids = employee_ids = practitioner_ids = None
+    user_fields, employee_fields, practitioner_fields = [], [], []
+    opts = dict(fields=["name"], order_by=None, limit=None)
+    if rights["can_read_user"]:
+        user_fields = access.fields("User", USER_FIELDS)
+        user_ids = UserReadQuery().get_query(
+            table="User", ignore_permissions=False, db_query_compat=True,
+            filters={"name": ["not in", ["Guest", "Administrator"]]}, **opts,
+        )
+    if rights["can_read_employee"]:
+        employee_fields = hr.fields(EMPLOYEE_FIELDS)
+        employee_ids = hr.query(hr.TYPE, filters=hr.scope(), **opts)
+    if rights["can_read_practitioner"]:
+        practitioner_fields = access.fields(clinical.TYPE, PRACTITIONER_FIELDS)
+        practitioner_ids = clinical.directory_select(
+            clinical._directory_profile(), filters=clinical.directory_scope(), **opts,
+        )
+    users = _source("User", USER_FIELDS, user_fields, user_ids, params)
+    if user_ids is not None:
+        users += _staff_accounts(frappe.db.table_exists("Rehab Personnel Onboarding Receipt"),
+                                 frappe.db.table_exists("Rehab Patient Access"))
+    return (
+        users,
+        _source(hr.TYPE, EMPLOYEE_FIELDS, employee_fields, employee_ids, params),
+        _source(clinical.TYPE, PRACTITIONER_FIELDS, practitioner_fields, practitioner_ids, params),
+    )
+
+
+def _directory_sql(users, employees, practitioners):
+    # Prefer an explicit employee binding. For legacy unlinked records a visible
+    # shared account can identify the same person only when both sides are unique.
+    # A hidden record/link must never cause visible records to be correlated.
+    return f"""
+    WITH accounts AS ({users}), employees AS ({employees}), clinicians AS ({practitioners}),
+    single_employee AS (
+        SELECT user_id, MIN(name) AS name FROM employees
+        WHERE user_id IS NOT NULL AND user_id <> '' GROUP BY user_id HAVING COUNT(*) = 1
+    ), single_clinician AS (
+        SELECT user_id, MIN(name) AS name FROM clinicians
+        WHERE user_id IS NOT NULL AND user_id <> '' GROUP BY user_id HAVING COUNT(*) = 1
+    ), bindings AS (
+        SELECT p.name AS practitioner, COALESCE(explicit_hr.name, account_hr.name) AS employee
+        FROM clinicians p
+        LEFT JOIN employees explicit_hr ON explicit_hr.name = p.employee
+            AND (NULLIF(explicit_hr.user_id, '') IS NULL OR NULLIF(p.user_id, '') IS NULL
+                 OR explicit_hr.user_id = p.user_id)
+        LEFT JOIN accounts u ON u.name = p.user_id AND NULLIF(p.employee, '') IS NULL
+        LEFT JOIN single_clinician one_p ON one_p.user_id = u.name AND one_p.name = p.name
+        LEFT JOIN single_employee one_e ON one_e.user_id = one_p.user_id
+        LEFT JOIN employees account_hr ON account_hr.name = one_e.name
+            AND (NULLIF(p.{clinical.COMPANY}, '') IS NULL OR account_hr.company = p.{clinical.COMPANY})
+    ), pairs AS (
+        SELECT e.name AS employee, b.practitioner FROM employees e LEFT JOIN bindings b ON b.employee = e.name
+        UNION ALL SELECT NULL, practitioner FROM bindings WHERE employee IS NULL
+    ), identities AS (
+        SELECT x.employee, x.practitioner, u.name AS account
+        FROM pairs x LEFT JOIN employees e ON e.name = x.employee LEFT JOIN clinicians p ON p.name = x.practitioner
+        LEFT JOIN accounts u ON u.name = COALESCE(NULLIF(e.user_id, ''), NULLIF(p.user_id, ''))
+        UNION ALL SELECT NULL, NULL, u.name FROM accounts u
+        WHERE NOT EXISTS (SELECT 1 FROM employees e WHERE e.user_id = u.name)
+          AND NOT EXISTS (SELECT 1 FROM clinicians p WHERE p.user_id = u.name)
+    ), people AS (
+        SELECT COALESCE(CONCAT('practitioner:',p.name), CONCAT('employee:',e.name), CONCAT('user:',u.name)) AS `key`,
+            COALESCE(NULLIF(e.employee_name, ''), NULLIF(p.practitioner_name, ''), NULLIF(u.full_name, ''),
+                     e.name, p.name, u.name) AS display_name,
+            u.name AS user, u.enabled AS user_enabled, u.user_type, e.name AS employee, e.status AS employee_status,
+            e.employee_number, COALESCE(NULLIF(e.company, ''), p.{clinical.COMPANY}) AS company,
+            e.department, p.name AS practitioner, p.status AS practitioner_status,
+            p.department AS medical_department, p.{clinical.KIND} AS kind,
+            e.employee_name, p.practitioner_name, u.full_name
+        FROM identities i LEFT JOIN accounts u ON u.name = i.account
+            LEFT JOIN employees e ON e.name = i.employee LEFT JOIN clinicians p ON p.name = i.practitioner
+    )
+    """
+
+
+@frappe.whitelist(methods=["GET"])
+def list_people(current=1, page_size=20, view="all", keyword=""):
+    require_staff()
+    page = access.integer(current, 1, 1000000)
+    size = access.integer(page_size)
+    keyword = access.text(keyword, 120, empty=True)
+    rights = _rights()
+    views = {"user", "employee", "practitioner"}
+    if view != "all" and view not in views:
+        access.fail("未知人员筛选条件。")
+    if not any(rights["can_read_" + v] for v in views) or (view in views and not rights["can_read_" + view]):
+        access.fail("当前账号无权查看该人员目录。", frappe.PermissionError)
+    collector = NamedParameterWrapper()
+    sql = _directory_sql(*_queries(rights, collector))
+    filters = ["1=1" if view == "all" else f"`{view}` IS NOT NULL"]
+    params = collector.get_parameters()
+    if keyword:
+        params["search"] = access.like(keyword)
+        fields = ("employee_name", "practitioner_name", "full_name", "user", "employee", "employee_number", "practitioner")
+        filters.append("(" + " OR ".join(f"`{f}` LIKE %(search)s" for f in fields) + ")")
+    where = " FROM people WHERE " + " AND ".join(filters)
+    total = frappe.db.sql(sql + "SELECT COUNT(*)" + where, params)[0][0]
+    params.update(limit=size, offset=(page-1)*size)
+    rows = frappe.db.sql(sql + "SELECT *" + where + " ORDER BY display_name, `key` LIMIT %(limit)s OFFSET %(offset)s",
+                         params, as_dict=True)
+    for row in rows:
+        for helper in ("employee_name", "practitioner_name", "full_name"):
+            row.pop(helper)
+    return access.no_store(dict(data=rows, total=int(total), success=True, rights=rights))
+
+
+@frappe.whitelist(methods=["GET"])
+def mapped_departments(company, department):
+    require_staff()
+    # Without mapping visibility, the clinical field can still offer its normal scoped choices.
+    if not access.can(clinical.TYPE, "read") or not access.can(department_mapping.TYPE, "read"):
+        return access.no_store([])
+    if not {"company", "department", "medical_department", "disabled"}.issubset(
+        access.fields(department_mapping.TYPE, department_mapping.FIELDS)
+    ) or not access.can("Department", "read") or not access.can("Medical Department", "read"):
+        return access.no_store([])
+    dept = department_mapping.parent(department)
+    if dept.company != access.text(company) or dept.disabled:
+        return access.no_store([])
+    permitted = clinical._scope("Medical Department")
+    company_scope = clinical._scope("Company")
+    if company_scope and company not in company_scope:
+        return access.no_store([])
+    from rehab.medical_departments import enabled
+    rows = access.query(department_mapping.TYPE, fields=["medical_department"],
+                        filters={"company": company, "department": dept.name, "disabled": 0},
+                        order_by="medical_department", limit=None)
+    return access.no_store([dict(value=row.medical_department, label=row.medical_department) for row in rows
+                            if (not permitted or row.medical_department in permitted) and enabled(row.medical_department)])

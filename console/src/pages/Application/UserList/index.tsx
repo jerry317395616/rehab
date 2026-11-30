@@ -83,7 +83,11 @@ const columns: ProColumns<UserRow>[] = [
   },
 ];
 
-export default function UserList() {
+export default function UserList({
+  initialKeyword,
+}: {
+  initialKeyword?: string;
+} = {}) {
   const actionRef = useRef<ActionType>(undefined);
   const [failure, setFailure] = useState<'403' | '500'>();
   const [roleAccess, setRoleAccess] = useState<RoleAccess>();
@@ -111,6 +115,7 @@ export default function UserList() {
     <>
       <ProTable<UserRow, UserSearch>
         actionRef={actionRef}
+        form={{ initialValues: { keyword: initialKeyword } }}
         toolBarRender={() => [
           <CreateUserDrawer
             key="create-user"

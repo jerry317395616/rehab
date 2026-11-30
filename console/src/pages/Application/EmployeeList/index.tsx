@@ -48,9 +48,11 @@ type StatusValues = { status?: Status; relieving_date?: string };
 export default function EmployeeList({
   userRoute,
   practitionerRoute,
+  initialKeyword,
 }: {
   userRoute?: string;
   practitionerRoute?: string;
+  initialKeyword?: string;
 }) {
   const { message, modal } = App.useApp();
   const table = useRef<ActionType>(undefined);
@@ -129,6 +131,7 @@ export default function EmployeeList({
       {error && !open && <Alert type="error" showIcon title={error} />}
       <ProTable<Employee>
         actionRef={table}
+        form={{ initialValues: { name: initialKeyword } }}
         rowKey="name"
         scroll={{ x: 900 }}
         pagination={{ defaultPageSize: 20 }}

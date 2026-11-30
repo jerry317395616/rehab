@@ -1,0 +1,44 @@
+{
+ "doctype": "DocType",
+ "name": "Rehab Personnel Onboarding Receipt",
+ "module": "Rehab",
+ "custom": 0,
+ "engine": "InnoDB",
+ "autoname": "hash",
+ "allow_rename": 0,
+ "field_order": [
+  "request_digest",
+  "account",
+  "employee",
+  "practitioner"
+ ],
+ "fields": [
+  {
+   "fieldname": "request_digest",
+   "label": "请求摘要",
+   "fieldtype": "Data",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "account",
+   "label": "账号",
+   "fieldtype": "Data",
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "employee",
+   "label": "员工",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "practitioner",
+   "label": "医务人员",
+   "fieldtype": "Data",
+   "read_only": 1
+  }
+ ],
+ "permissions": []
+}

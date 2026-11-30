@@ -49,8 +49,10 @@ type Entry = Awaited<ReturnType<typeof detail>>;
 
 export default function MedicalStaff({
   links,
+  initialKeyword,
 }: {
   links: Record<string, string>;
+  initialKeyword?: string;
 }) {
   const { message, modal } = App.useApp();
   const action = useRef<ActionType>(undefined);
@@ -168,6 +170,7 @@ export default function MedicalStaff({
       {error && !open && <Alert type="error" showIcon title={error} />}
       <ProTable<Person>
         actionRef={action}
+        form={{ initialValues: { name: initialKeyword } }}
         rowKey="name"
         scroll={{ x: 1040 }}
         pagination={{ defaultPageSize: 20 }}
