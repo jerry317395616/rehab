@@ -9,6 +9,7 @@ from unittest.mock import patch
 class PatientProfileTests(unittest.TestCase):
     def load_module(self):
         frappe = types.ModuleType('frappe')
+        frappe.local = types.SimpleNamespace()
         frappe.whitelist = lambda *args, **kwargs: lambda fn: fn
         frappe.get_meta = lambda name: types.SimpleNamespace(has_field=lambda field: field != 'phone')
         utils = types.ModuleType('frappe.utils')

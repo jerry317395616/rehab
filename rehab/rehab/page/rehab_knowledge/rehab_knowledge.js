@@ -3,7 +3,8 @@ frappe.pages['rehab-knowledge'].on_page_load=wrapper=>{
     if(event.target===wrapper)frappe.pages['rehab-knowledge'].on_page_hide(wrapper);
   });
   wrapper.rehab_knowledge_ready=frappe.require(['/assets/rehab/js/clinical.js','/assets/rehab/css/clinical.css','/assets/rehab/css/knowledge.css','/assets/rehab/js/knowledge_view.js'])
-    .then(()=>frappe.require('/assets/rehab/js/knowledge.js?v=menu-data-20261107'))
+    .then(()=>frappe.require('/assets/rehab/js/knowledge.js?v=0.155.0'))
+    .then(()=>frappe.require('/assets/rehab/js/knowledge_import.js?v=0.155.0'))
     .then(()=>{wrapper.rehab_knowledge=new window.RehabKnowledge(wrapper);});
 };
 frappe.pages['rehab-knowledge'].on_page_show=async wrapper=>{
