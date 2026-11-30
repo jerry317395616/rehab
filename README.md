@@ -1,5 +1,23 @@
 # 康复管理应用
 
+## 仓库结构
+
+| 目录 | 用途 |
+| --- | --- |
+| [rehab/](rehab/) | Frappe 康复应用、业务接口和安装资源 |
+| [console/](console/) | 新版康复工作台的 Ant Design Pro 源码，访问路径为 `/console/` |
+| [frontend/](frontend/) | `/rehab/` 工作台的前端源码和构建配置 |
+
+开发新版工作台请使用 Node.js 22 或以上版本，从仓库根目录执行：
+
+```sh
+cd console
+npm ci
+npm run build
+```
+
+构建结果位于 `console/dist/`。要生成随康复应用发布的资源包，可在同一目录运行 `node scripts/package-rehab-console.mjs <输出目录>`，指定一个尚未创建的目录。
+
 ## 收费项目管理
 
 在新前端的「康复 → 费用与医保 → 收费项目管理」维护可销售的非库存服务项目及销售价目表价格。调价通过生效日期分隔新旧记录。收费目录明确区分零元和缺少有效价格。
