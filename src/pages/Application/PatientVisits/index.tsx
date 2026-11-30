@@ -29,6 +29,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import * as S from './service';
+import VisitIntake from './VisitIntake';
 
 const labels: Record<string, string> = {
   patient: '患者',
@@ -58,10 +59,14 @@ export default function PatientVisits({
   patient: fixedPatient,
   initialKey,
   initialKind = 'all',
+  allowRegistration = false,
+  onOpenWorkstation,
 }: {
   patient?: string;
   initialKey?: string;
   initialKind?: string;
+  allowRegistration?: boolean;
+  onOpenWorkstation?: (encounterKey: string) => void;
 }) {
   const { message } = App.useApp(),
     screens = Grid.useBreakpoint();
@@ -73,7 +78,9 @@ export default function PatientVisits({
   const [opts, setOpts] = useState<S.Options>(),
     [error, setError] = useState(''),
     [attempt, setAttempt] = useState(0);
-  const [view, setView] = useState('all'),
+  const [view, setView] = useState(
+      fixedPatient || initialKind === 'inpatient' ? 'all' : 'today',
+    ),
     [selected, setSelected] = useState<S.Detail>(),
     [tab, setTab] = useState('base');
   const [editing, setEditing] = useState<S.Row>(),
@@ -88,6 +95,9 @@ export default function PatientVisits({
     }>(),
     [actionPreview, setActionPreview] = useState<S.Preview>();
   const [appointments, setAppointments] = useState<S.Choice[]>([]);
+  const [intakeOpen, setIntakeOpen] = useState(false);
+  const [intakePatient, setIntakePatient] = useState<S.Choice>();
+  const [saved, setSaved] = useState<{ key: string; patient: S.Choice }>();
   const patient = Form.useWatch('patient', form),
     company = Form.useWatch('company', form),
     department = Form.useWatch('department', form),
@@ -127,15 +137,20 @@ export default function PatientVisits({
     detailId.current++;
     setSelected(undefined);
   }
-  async function edit(row?: S.Row) {
+  async function edit(row?: S.Row, identified?: S.Choice) {
     if (busyRef.current || !opts) return;
     try {
       const ctx = row ? await S.editContext(row.key) : undefined;
-      const current = ctx ? opts : await S.options();
+      const current = ctx || identified ? opts : await S.options();
       if (!ctx) {
         setOpts(current);
         if (!current.can_create) {
           message.warning('新增门诊权限已变化，请核对授权。');
+          return;
+        }
+        if (!identified) {
+          setIntakeOpen(true);
+          setSaved(undefined);
           return;
         }
       }
@@ -147,7 +162,7 @@ export default function PatientVisits({
         ctx
           ? { ...ctx.values, department: ctx.row.department }
           : {
-              patient: fixedPatient,
+              patient: identified?.value,
               encounter_date: current.site_now.slice(0, 10),
               encounter_time: current.site_now.slice(11, 19),
               rehab_visit_type: '初诊',
@@ -155,6 +170,7 @@ export default function PatientVisits({
             },
       );
       setEditing(ctx?.row);
+      setIntakePatient(identified);
       setAllowed(ctx?.write_fields || current.write_fields);
       requestId.current = crypto.randomUUID();
       setEditOpen(true);
@@ -209,7 +225,12 @@ export default function PatientVisits({
       setPreview(undefined);
       table.current?.reload();
       message.success('接诊资料已保存');
-      await openDetail(key);
+      if (!editing && intakePatient) {
+        setIntakeOpen(false);
+        setSaved({ key, patient: intakePatient });
+      } else {
+        await openDetail(key);
+      }
     } catch (e) {
       fail(e);
     } finally {
@@ -438,6 +459,32 @@ export default function PatientVisits({
   const values = selected?.values;
   return (
     <>
+      {saved && (
+        <Alert
+          type="success"
+          showIcon
+          closable={{ afterClose: () => setSaved(undefined) }}
+          title={`${saved.patient.label}的门诊登记已保存 · ${saved.key.replace(/^pe:/, '')}`}
+          action={
+            <Space wrap>
+              <Button onClick={() => openDetail(saved.key)}>
+                查看本次就诊
+              </Button>
+              {onOpenWorkstation && (
+                <Button
+                  type="primary"
+                  onClick={() => onOpenWorkstation(saved.key)}
+                >
+                  进入医生工作站
+                </Button>
+              )}
+              {!fixedPatient && (
+                <Button onClick={() => edit()}>继续登记下一位</Button>
+              )}
+            </Space>
+          }
+        />
+      )}
       <ProTable<S.Row>
         form={{ name: `visit-search-${fixedPatient || 'all'}` }}
         actionRef={table}
@@ -453,8 +500,8 @@ export default function PatientVisits({
             type: 'tab',
             activeKey: view,
             items: [
-              { key: 'all', label: '全部就诊' },
               { key: 'today', label: '今日就诊' },
+              { key: 'all', label: '全部就诊' },
               { key: 'current', label: '进行中／在院' },
               { key: 'history', label: '历史就诊' },
             ],
@@ -465,7 +512,7 @@ export default function PatientVisits({
           opts?.can_create
             ? [
                 <Button key="create" type="primary" onClick={() => edit()}>
-                  新建门诊
+                  登记就诊
                 </Button>,
               ]
             : []
@@ -486,6 +533,20 @@ export default function PatientVisits({
           }
         }}
       />
+      {opts && intakeOpen && (
+        <VisitIntake
+          open={!editOpen}
+          fixedPatient={fixedPatient}
+          today={opts.site_now.slice(0, 10)}
+          allowRegistration={allowRegistration}
+          onClose={() => setIntakeOpen(false)}
+          onCreate={(identified) => edit(undefined, identified)}
+          onContinue={(key) => {
+            setIntakeOpen(false);
+            void openDetail(key);
+          }}
+        />
+      )}
       <DrawerForm
         name="patient-visit-edit"
         disabled={busy}
@@ -540,9 +601,9 @@ export default function PatientVisits({
           <ProFormSelect
             name="patient"
             label="患者"
-            {...request('patient')}
+            options={intakePatient ? [intakePatient] : undefined}
             rules={[{ required: true }]}
-            disabled={!!fixedPatient}
+            disabled
           />
         )}
         {editing && (
@@ -750,7 +811,19 @@ export default function PatientVisits({
         size={screens.md ? 900 : '100%'}
         open={!!selected}
         onClose={closeDetail}
-        extra={<Button onClick={closeDetail}>关闭</Button>}
+        extra={
+          <Space>
+            {selected && onOpenWorkstation && (
+              <Button
+                type="primary"
+                onClick={() => onOpenWorkstation(selected.row.key)}
+              >
+                进入医生工作站
+              </Button>
+            )}
+            <Button onClick={closeDetail}>关闭</Button>
+          </Space>
+        }
         destroyOnHidden
       >
         {selected && (

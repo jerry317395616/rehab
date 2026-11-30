@@ -33,6 +33,12 @@ import MedicalStaff from './MedicalStaff';
 import MedicalTemplates from './MedicalTemplates';
 import CategoryDirectory from './MedicalTemplates/CategoryDirectory';
 import { navigationEntries, selectedEntry } from './navigation';
+import PatientIntake from './PatientIntake';
+import {
+  intakeNavigation,
+  intakeTab,
+  intakeTitle,
+} from './PatientIntake/navigation';
 import PatientRegistration from './PatientRegistration';
 import PatientVisits from './PatientVisits';
 import RoleList from './RoleList';
@@ -79,7 +85,12 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
     setFailure(undefined);
     getApplication(appName)
       .then((result) => {
-        if (active) setData(result);
+        if (active)
+          setData(
+            appName === 'rehab'
+              ? { ...result, modules: result.modules.map(intakeNavigation) }
+              : result,
+          );
       })
       .catch((error) => {
         if (!active) return;
@@ -107,7 +118,16 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
 
   const selected = data?.modules.find((module) => module.name === moduleName);
   const selectedItem = selected?.items?.find((item) => item.id === itemId);
-  const selectedNavigation = selectedEntry(selected, itemId, nodeKey);
+  const intake = appName === 'rehab' ? intakeTab(selectedItem) : undefined;
+  const selectedNavigation =
+    intake && selected
+      ? navigationEntries(selected).find(({ item }) => intakeTab(item))
+      : selectedEntry(selected, itemId, nodeKey);
+  const handoff = location.state as { encounterKey?: unknown } | null;
+  const encounterKey =
+    typeof handoff?.encounterKey === 'string'
+      ? handoff.encounterKey
+      : undefined;
   const deniedModule = Boolean(moduleName && data && !selected);
   const deniedItem = Boolean(itemId && selected && !selectedItem);
   const routeFor = (target: string): string | undefined => {
@@ -117,8 +137,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
     }
     return undefined;
   };
-  const pageTitle =
-    selectedItem?.title || selected?.title || data?.app.title || '应用';
+  const workstationRoute = routeFor('Rehab Doctor Workstation');
+  const pageTitle = intake
+    ? intakeTitle
+    : selectedItem?.title || selected?.title || data?.app.title || '应用';
   const back = (
     <Button
       aria-label="返回应用桌面"
@@ -153,8 +175,8 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           appName={appName}
           userId={user.userid}
           moduleName={moduleName}
-          itemId={itemId}
-          nodeKey={nodeKey}
+          itemId={selectedNavigation?.item.id ?? itemId}
+          nodeKey={selectedNavigation?.item.key ?? nodeKey}
           collapsed={Boolean(props.collapsed && !props.isMobile)}
           onNavigate={() => {
             if (props.isMobile) props.onCollapse?.(true);
@@ -243,7 +265,10 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
             <ChargeInvoice key={selectedItem.id} />
           ) : selectedItem?.target?.type === 'Report' &&
             selectedItem.target.name === 'Rehab Doctor Workstation' ? (
-            <DoctorWorkstation key={`${appName}:${selectedItem.id}`} />
+            <DoctorWorkstation
+              key={`${appName}:${selectedItem.id}:${encounterKey ?? ''}`}
+              initialEncounter={encounterKey}
+            />
           ) : appName === 'rehab' &&
             selectedItem?.target?.type === 'Page' &&
             selectedItem.target.name === 'rehab-assessments' ? (
@@ -279,6 +304,23 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
           ) : selectedItem?.target?.type === 'Report' &&
             selectedItem.target.name === 'Rehab Charge Catalog' ? (
             <ChargeCatalog key={`${appName}:${selectedItem.id}`} />
+          ) : intake && selected && selectedItem ? (
+            <PatientIntake
+              key={selectedItem.id}
+              initialTab={intake}
+              visits={selected.items.some(
+                (item) => intakeTab(item) === 'visits',
+              )}
+              profiles={selected.items.some(
+                (item) => intakeTab(item) === 'profiles',
+              )}
+              onOpenWorkstation={
+                workstationRoute
+                  ? (key) =>
+                      history.push(workstationRoute, { encounterKey: key })
+                  : undefined
+              }
+            />
           ) : (selectedItem?.target?.type === 'Report' &&
               selectedItem.target.name === 'Rehab Patient Visits') ||
             (selectedItem?.target?.type === 'DocType' &&

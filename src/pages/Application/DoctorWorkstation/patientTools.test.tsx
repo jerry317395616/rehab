@@ -10,6 +10,48 @@ vi.mock('@umijs/max', () => ({
   history: { block: () => () => {} },
 }));
 
+it('opens the exact encounter handed over by registration without selecting the patient a second time', async () => {
+  api.mockImplementation(async (url, config) => {
+    if (url.endsWith('.get_options')) return { message: { doctor: [] } };
+    expect(url).toMatch(/\.get_context$/);
+    expect(config.params.key).toBe('pe:V7');
+    const row = {
+      key: 'pe:V7',
+      name: 'V7',
+      kind: 'outpatient',
+      patient_name: '甲',
+      patient: 'P1',
+    };
+    return {
+      message: { context: row, visit: { row, values: {} }, records: [] },
+    };
+  });
+  await render(
+    <App>
+      <DoctorWorkstation initialEncounter="pe:V7" />
+    </App>,
+  );
+  await expect.element(page.getByText('本次就诊 V7')).toBeVisible();
+});
+
+it('leaves the workstation without a selected patient if the encounter lookup is denied', async () => {
+  api.mockImplementation(async (url) => {
+    if (url.endsWith('.get_options')) return { message: { doctor: [] } };
+    throw new Error('无权访问就诊');
+  });
+  await render(
+    <App>
+      <DoctorWorkstation initialEncounter="pe:restricted" />
+    </App>,
+  );
+  await expect
+    .element(page.getByText('无法打开登记时选择的就诊'))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: '选择患者' }))
+    .toBeVisible();
+});
+
 it('keeps both clinical tools on the selected visit and protects an unsaved course', async () => {
   const row = {
     key: 'pe:V42',

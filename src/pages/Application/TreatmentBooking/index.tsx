@@ -1,3 +1,4 @@
+import { FilterOutlined } from '@ant-design/icons';
 import {
   ProCard,
   type ProColumns,
@@ -8,19 +9,18 @@ import { history } from '@umijs/max';
 import {
   Alert,
   Button,
-  DatePicker,
   Drawer,
+  Empty,
   Flex,
   Input,
-  Segmented,
+  Popover,
   Select,
   Spin,
-  Switch,
   Tabs,
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { chargeProgressText } from '../ChargeCatalog/executionChargeService';
 import TaskChange from '../TherapyCatalog/TaskChange';
 import {
@@ -29,6 +29,8 @@ import {
   taskGet,
 } from '../TherapyCatalog/taskService';
 import BookingPanel from './BookingPanel';
+import CalendarToolbar from './CalendarToolbar';
+import OrderQueue from './OrderQueue';
 import type {
   Booking,
   Choice,
@@ -42,6 +44,15 @@ import type {
 } from './service';
 import { errorMessage, read, statuses } from './service';
 import TherapistDay from './TherapistDay';
+import './workbench.css';
+
+type Scope = Pick<Filters, 'company' | 'department' | 'therapist'>;
+type DayResult = {
+  query: Filters;
+  revision: number;
+  value?: Day;
+  error?: string;
+};
 
 export default function TreatmentBooking({
   initialOrder,
@@ -53,23 +64,24 @@ export default function TreatmentBooking({
   workstationRoute?: string;
 }) {
   const [options, setOptions] = useState<Options>();
-  const [filters, setFilters] = useState<Filters>({ date: '' });
-  const [keyword, setKeyword] = useState('');
-  const [tab, setTab] = useState('records');
-  const [view, setView] = useState<'list' | 'day'>('list');
-  const [day, setDay] = useState<Day>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string>();
-  const [orderError, setOrderError] = useState<string>();
-  const [queueTherapists, setQueueTherapists] = useState<Choice[]>([]);
-  const queueRequest = useRef(0);
+  const [optionsError, setOptionsError] = useState<string>();
   const [revision, setRevision] = useState(0);
-  const [includeBlocked, setIncludeBlocked] = useState(false);
+  const [tab, setTab] = useState('workbench');
+  const [scope, setScope] = useState<Scope>({});
+  const [queueTherapists, setQueueTherapists] = useState<Choice[]>([]);
+  const [date, setDate] = useState('');
+  const [recordsDate, setRecordsDate] = useState('');
+  const [status, setStatus] = useState<string>();
+  const [keyword, setKeyword] = useState('');
+  const [searchText, setSearchText] = useState('');
   const [draft, setDraft] = useState<Draft>();
+  const [duration, setDuration] = useState<number>();
+  const [orderScope, setOrderScope] = useState<Scope>();
   const [verified, setVerified] = useState<Slot[]>([]);
   const [pickedSlot, setPickedSlot] = useState<Slot>();
-  const [orderSelected, setOrderSelected] = useState(false);
-  const [rescheduling, setRescheduling] = useState<Task>();
+  const [saving, setSaving] = useState(false);
+  const [booked, setBooked] = useState<string>();
+  const [dayResult, setDayResult] = useState<DayResult>();
   const [detailName, setDetailName] = useState<string>();
   const [detail, setDetail] = useState<TaskDetail>();
   const [detailError, setDetailError] = useState<string>();
@@ -78,56 +90,77 @@ export default function TreatmentBooking({
     action: 'Cancel' | 'Reschedule';
     slot?: NewSlot;
   }>();
-  const isQueue = tab === 'orders';
+  const schedule = useRef<HTMLDivElement>(null);
+  const records = tab === 'records';
+  const calendarFilters = useMemo<Filters>(
+    () => ({
+      ...scope,
+      ...orderScope,
+      date,
+    }),
+    [scope, orderScope, date],
+  );
+  const recordFilters = useMemo<Filters>(
+    () => ({
+      ...scope,
+      date: recordsDate,
+      keyword: keyword || undefined,
+      status,
+    }),
+    [scope, recordsDate, keyword, status],
+  );
+  const filters = records ? recordFilters : calendarFilters;
+  const current =
+    dayResult?.query === filters && dayResult.revision === revision
+      ? dayResult
+      : undefined;
+  const day = current?.value;
+  const today = day?.today || options?.date || '';
 
   useEffect(() => {
     if (options) return;
     let active = true;
+    setOptionsError(undefined);
     read<Options>('options')
       .then((value) => {
         if (!active) return;
         setOptions(value);
-        const date =
+        const routedDate =
           initialOrder &&
           initialDate &&
-          initialDate > value.date &&
+          initialDate >= value.date &&
           dayjs(initialDate).format('YYYY-MM-DD') === initialDate
             ? initialDate
             : value.date;
-        setFilters({ date });
-        if (value.can_book && initialOrder) {
-          setView('day');
-          setOrderSelected(true);
-          setDraft({ order: initialOrder });
-        }
+        setDate(routedDate);
+        setRecordsDate(routedDate);
+        if (value.can_book && initialOrder) setDraft({ order: initialOrder });
       })
-      .catch((reason) => active && setError(errorMessage(reason)));
+      .catch((reason) => active && setOptionsError(errorMessage(reason)));
     return () => {
       active = false;
     };
   }, [initialOrder, initialDate, revision, options]);
 
   useEffect(() => {
-    if (isQueue || !filters.date) return;
+    if (!filters.date) return;
     let active = true;
-    setPending(true);
-    setError(undefined);
     read<Day>('day', filters)
       .then((value) => {
-        if (active) setDay(value);
+        if (active) setDayResult({ query: filters, revision, value });
       })
       .catch((reason) => {
-        if (!active) return;
-        setDay(undefined);
-        setError(errorMessage(reason));
-      })
-      .finally(() => {
-        if (active) setPending(false);
+        if (active)
+          setDayResult({
+            query: filters,
+            revision,
+            error: errorMessage(reason),
+          });
       });
     return () => {
       active = false;
     };
-  }, [filters, isQueue, revision]);
+  }, [filters, revision]);
 
   useEffect(() => {
     if (!detailName) return;
@@ -148,35 +181,35 @@ export default function TreatmentBooking({
     setVerified(slots);
     setPickedSlot(undefined);
   }, []);
-
-  function filter(values: Partial<Filters>) {
-    if (
-      ('date' in values && values.date !== filters.date) ||
-      ('therapist' in values && values.therapist !== filters.therapist)
-    )
+  const changeDate = useCallback(
+    (value: string) => {
+      if (value === date) return;
       updateSlots([]);
-    setFilters((previous) => ({ ...previous, ...values }));
-  }
-
-  function openBooking(next: Draft, scope: Partial<Filters> = {}) {
-    updateSlots([]);
-    setTab('records');
-    setView('day');
-    filter({
-      status: undefined,
-      keyword: undefined,
-      date: filters.date < (day?.today || '') ? day?.today : filters.date,
-      ...scope,
-    });
-    setKeyword('');
-    setOrderSelected(Boolean(next.order || next.task));
-    setDraft(next);
-  }
+      setDate(value);
+    },
+    [date, updateSlots],
+  );
 
   function closeBooking() {
     setDraft(undefined);
-    setOrderSelected(false);
+    setDuration(undefined);
+    setOrderScope(undefined);
     updateSlots([]);
+  }
+
+  function selectOrder(order: Order) {
+    if (saving || order.reason || (order.name === draft?.order && !draft.task))
+      return;
+    updateSlots([]);
+    setBooked(undefined);
+    setDuration(undefined);
+    setDraft({ order: order.name });
+    setOrderScope({ company: order.company, department: order.department });
+    if (date < order.first_date || (order.end_date && date > order.end_date))
+      setDate(order.first_date);
+    if (window.matchMedia('(max-width: 1000px)').matches) {
+      schedule.current?.scrollIntoView({ block: 'start' });
+    }
   }
 
   function showDetail(name: string) {
@@ -185,22 +218,27 @@ export default function TreatmentBooking({
     setDetailName(name);
   }
 
-  function selectOrder(order: Order) {
-    setRescheduling(undefined);
-    openBooking(
-      { order: order.name },
-      {
-        date: order.first_date,
-        company: order.company,
-        department: order.department,
-        therapist: order.assigned_to,
-      },
+  function startReschedule(task: Task) {
+    closeBooking();
+    setBooked(undefined);
+    setDetailName(undefined);
+    setScope({});
+    setTab('workbench');
+    setDate(
+      dayjs(task.starts_at).isBefore(today, 'day')
+        ? today
+        : task.starts_at.slice(0, 10),
     );
+    setDraft({ task, therapist: task.assigned_to });
   }
 
-  function refreshed() {
+  function refresh() {
     setRevision((value) => value + 1);
-    updateSlots([]);
+  }
+
+  function applyScope(next: Scope) {
+    closeBooking();
+    setScope(next);
   }
 
   const bookingColumns: ProColumns<Booking>[] = [
@@ -224,401 +262,302 @@ export default function TreatmentBooking({
       ),
     },
   ];
-  const orderColumns: ProColumns<Order>[] = [
-    { title: '患者', dataIndex: 'patient_name' },
-    { title: '治疗项目', dataIndex: 'therapy_type' },
-    { title: '康复医嘱', dataIndex: 'name' },
-    {
-      title: '医嘱有效期',
-      render: (_, row) => (
-        <Flex vertical>
-          <Typography.Text>
-            {row.end_date
-              ? `${row.start_date} 至 ${row.end_date}`
-              : `${row.start_date} 起`}
-          </Typography.Text>
-          {row.starts_in_future && !row.reason && (
-            <Typography.Text type="secondary">
-              {dayjs(row.first_date).format('M 月 D 日')}起可安排
-            </Typography.Text>
-          )}
-        </Flex>
-      ),
-    },
-    { title: '责任治疗师', dataIndex: 'therapist_label' },
-    { title: '已预约', dataIndex: ['counts', 'reserved'] },
-    { title: '剩余可约', dataIndex: ['counts', 'remaining'] },
-    {
-      title: '操作',
-      valueType: 'option',
-      render: (_, row) =>
-        row.reason ? (
-          <Typography.Text type="secondary">{row.reason}</Typography.Text>
-        ) : (
-          <Button type="link" size="small" onClick={() => selectOrder(row)}>
-            预约
+  const dayError = current?.error || optionsError;
+  const retryAlert = dayError && (
+    <Alert
+      type="error"
+      showIcon
+      title={dayError}
+      action={
+        <Button size="small" onClick={refresh}>
+          重试
+        </Button>
+      }
+    />
+  );
+  const scopeCount = Object.values(scope).filter(Boolean).length;
+  const scopeControls = options && (
+    <Popover
+      trigger="click"
+      placement="bottomRight"
+      title="筛选范围"
+      content={
+        <Flex vertical gap={10} style={{ width: 230 }}>
+          <Select
+            aria-label="机构"
+            placeholder="全部机构"
+            allowClear
+            options={options.companies}
+            value={scope.company}
+            onChange={(company) => applyScope({ company })}
+          />
+          <Select
+            aria-label="科室"
+            placeholder="全部科室"
+            allowClear
+            options={options.departments}
+            value={scope.department}
+            onChange={(department) =>
+              applyScope({ company: scope.company, department })
+            }
+          />
+          <Select
+            aria-label="治疗师"
+            placeholder="全部治疗师"
+            allowClear
+            showSearch={{ optionFilterProp: 'label' }}
+            options={
+              records || !options.can_book
+                ? day?.therapists
+                : Array.from(
+                    new Map(
+                      [...queueTherapists, ...(day?.therapists || [])].map(
+                        (item) => [item.value, item],
+                      ),
+                    ).values(),
+                  )
+            }
+            value={scope.therapist}
+            onChange={(therapist) => applyScope({ ...scope, therapist })}
+          />
+          <Button
+            size="small"
+            disabled={!scopeCount}
+            onClick={() => applyScope({})}
+          >
+            清除范围筛选
           </Button>
-        ),
-    },
-  ];
+        </Flex>
+      }
+    >
+      <Button
+        icon={<FilterOutlined />}
+        disabled={saving}
+        type={scopeCount ? 'primary' : 'default'}
+      >
+        {scopeCount ? `筛选（${scopeCount}）` : '筛选'}
+      </Button>
+    </Popover>
+  );
+  const calendar = day ? (
+    <TherapistDay
+      day={day}
+      therapist={calendarFilters.therapist}
+      verified={verified}
+      selected={pickedSlot}
+      choosing={Boolean(draft)}
+      canBook={Boolean(options?.can_book && !saving && !change)}
+      onSelect={setPickedSlot}
+      onDetail={(row) => {
+        if (!saving) showDetail(row.name);
+      }}
+      onNextDate={
+        saving
+          ? undefined
+          : () => changeDate(dayjs(date).add(1, 'day').format('YYYY-MM-DD'))
+      }
+    />
+  ) : (
+    retryAlert || (
+      <div className="rehab-booking-day-loading">
+        <Spin />
+      </div>
+    )
+  );
 
   return (
-    <Flex vertical gap={16}>
-      {error && !isQueue && (
+    <Flex vertical gap={12}>
+      {booked && (
         <Alert
+          type="success"
           showIcon
-          type="error"
-          title={error}
+          title="治疗预约已确认"
           action={
-            <Button
-              size="small"
-              onClick={() => {
-                setError(undefined);
-                refreshed();
-              }}
-            >
-              重试
+            <Button size="small" onClick={() => showDetail(booked)}>
+              查看预约
             </Button>
           }
+          closable={{ onClose: () => setBooked(undefined) }}
         />
       )}
-      {options && (
-        <>
-          <Flex wrap align="center" gap={12}>
-            {!isQueue && (
-              <>
-                <DatePicker
-                  aria-label="预约日期"
-                  allowClear={false}
-                  value={dayjs(filters.date)}
-                  disabledDate={
-                    draft
-                      ? (date) =>
-                          date.format('YYYY-MM-DD') <
-                          (day?.today || options.date)
-                      : undefined
+      {!options ? (
+        retryAlert || <Spin />
+      ) : (
+        <Tabs
+          activeKey={tab}
+          className="rehab-booking-workspace"
+          tabBarExtraContent={scopeControls}
+          onChange={(value) => {
+            if (!saving) setTab(value);
+          }}
+          items={[
+            {
+              key: 'workbench',
+              label: '预约工作台',
+              disabled: saving && records,
+              children: (
+                <div
+                  className={
+                    options.can_book ? 'rehab-booking-layout' : undefined
                   }
-                  onChange={(date) => {
-                    if (date) filter({ date: date.format('YYYY-MM-DD') });
-                  }}
-                />
-                <Button
-                  onClick={() => filter({ date: day?.today || options.date })}
                 >
-                  今天
-                </Button>
-              </>
-            )}
-            <Select
-              aria-label="机构"
-              placeholder="全部机构"
-              options={options.companies}
-              allowClear
-              style={{ minWidth: 145 }}
-              value={filters.company}
-              disabled={orderSelected || Boolean(draft?.at)}
-              onChange={(company) =>
-                filter({ company, department: undefined, therapist: undefined })
-              }
-            />
-            <Select
-              aria-label="科室"
-              placeholder="全部科室"
-              options={options.departments}
-              allowClear
-              style={{ minWidth: 145 }}
-              value={filters.department}
-              disabled={orderSelected || Boolean(draft?.at)}
-              onChange={(department) =>
-                filter({ department, therapist: undefined })
-              }
-            />
-            <Select
-              aria-label="治疗师"
-              placeholder="全部治疗师"
-              options={isQueue ? queueTherapists : day?.therapists}
-              allowClear
-              style={{ minWidth: 145 }}
-              value={filters.therapist}
-              disabled={Boolean(draft?.therapist || draft?.task)}
-              onChange={(therapist) => filter({ therapist })}
-            />
-            {tab === 'records' && !draft && (
-              <Select
-                aria-label="预约状态"
-                placeholder="全部状态"
-                allowClear
-                style={{ minWidth: 120 }}
-                options={Object.entries(statuses).map(([value, status]) => ({
-                  value,
-                  label: status.text,
-                }))}
-                value={filters.status}
-                onChange={(status) => filter({ status })}
-              />
-            )}
-            {!draft && (
-              <>
-                <Input.Search
-                  aria-label="患者、医嘱或项目"
-                  placeholder="患者、医嘱或项目"
-                  value={keyword}
-                  style={{ width: 220 }}
-                  allowClear
-                  onChange={(event) => {
-                    setKeyword(event.target.value);
-                    if (!event.target.value) filter({ keyword: undefined });
-                  }}
-                  onSearch={(value) => filter({ keyword: value })}
-                />
-                <Button
-                  aria-label="重置预约筛选"
-                  onClick={() => {
-                    setKeyword('');
-                    updateSlots([]);
-                    setFilters({
-                      date: isQueue ? filters.date : day?.today || options.date,
-                    });
-                  }}
-                >
-                  重置
-                </Button>
-              </>
-            )}
-          </Flex>
-          {rescheduling && (
-            <Alert
-              showIcon
-              type="info"
-              title={`正在为 ${rescheduling.patient_name} 选择新时段，原预约继续占用原时段。`}
-              action={
-                <Flex gap={8}>
-                  <Button
-                    size="small"
-                    onClick={() => openBooking({ task: rescheduling })}
-                  >
-                    选择其他时段
-                  </Button>
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      setRescheduling(undefined);
-                      closeBooking();
-                    }}
-                  >
-                    退出改约
-                  </Button>
-                </Flex>
-              }
-            />
-          )}
-          <Tabs
-            activeKey={tab}
-            onChange={(value) => {
-              closeBooking();
-              setTab(value);
-            }}
-            tabBarExtraContent={
-              <Flex align="center" gap={8} wrap>
-                {tab === 'records' && !draft && (
-                  <Segmented
-                    value={view}
-                    onChange={setView}
-                    options={[
-                      { label: '列表', value: 'list' },
-                      { label: '治疗师日程', value: 'day' },
-                    ]}
-                  />
-                )}
-                {options.can_book && !draft && (
-                  <Button
-                    type="primary"
-                    onClick={() => {
-                      setRescheduling(undefined);
-                      openBooking({});
-                    }}
-                  >
-                    新建预约
-                  </Button>
-                )}
-              </Flex>
-            }
-            items={[
-              {
-                key: 'records',
-                label: '预约记录',
-                children:
-                  view === 'list' ? (
-                    <ProTable<Booking>
-                      rowKey="name"
-                      dataSource={day?.records || []}
-                      loading={pending}
-                      columns={bookingColumns}
-                      options={false}
-                      search={false}
-                      scroll={{ x: 880 }}
+                  {options.can_book && (
+                    <OrderQueue
+                      selectedOrder={draft?.task?.rehab_order || draft?.order}
+                      revision={revision}
+                      selectedDuration={duration}
+                      initialOrder={initialOrder}
+                      onSelect={selectOrder}
+                      disabled={saving || Boolean(draft?.task)}
+                      company={scope.company}
+                      department={scope.department}
+                      therapist={scope.therapist}
+                      onTherapists={setQueueTherapists}
                     />
-                  ) : (
-                    <Flex wrap gap={16} align="start">
-                      <div style={{ flex: '1 1 440px', minWidth: 0 }}>
-                        <Spin spinning={pending}>
-                          {day && (
-                            <TherapistDay
-                              day={day}
-                              verified={verified.filter(
-                                (slot) =>
-                                  slot.starts_at.slice(0, 10) === day.date,
-                              )}
-                              selected={pickedSlot}
-                              choosing={orderSelected}
-                              canBook={
-                                options.can_book &&
-                                !pending &&
-                                day.date === filters.date
-                              }
-                              onCandidate={(therapist, at, therapistLabel) => {
-                                openBooking(
-                                  rescheduling
-                                    ? { task: rescheduling, at }
-                                    : { therapist, at, therapistLabel },
-                                );
-                              }}
-                              onSelect={setPickedSlot}
-                              onDetail={(row) => {
-                                if (!draft) showDetail(row.name);
-                              }}
-                            />
-                          )}
-                        </Spin>
-                      </div>
-                      {draft && (
-                        <div
-                          style={{
-                            flex: '1 1 320px',
-                            minWidth: 0,
-                            maxWidth: 420,
+                  )}
+                  <div
+                    className="rehab-booking-schedule"
+                    data-booking-active={Boolean(draft)}
+                    ref={schedule}
+                  >
+                    <ProCard
+                      variant="outlined"
+                      size="small"
+                      styles={{ body: { padding: 16 } }}
+                    >
+                      <CalendarToolbar
+                        date={date}
+                        today={today}
+                        disabled={saving}
+                        onChange={changeDate}
+                        minimum={draft ? today : undefined}
+                      />
+                      {options.can_book && !draft && (
+                        <Typography.Paragraph
+                          type="secondary"
+                          className="rehab-booking-hint"
+                        >
+                          选择一条待预约医嘱，查看该患者可预约的治疗时段。
+                        </Typography.Paragraph>
+                      )}
+                      {options.can_book ? (
+                        <BookingPanel
+                          key={draft?.task?.name || draft?.order || 'idle'}
+                          draft={draft}
+                          filters={calendarFilters}
+                          pickedSlot={pickedSlot}
+                          onSlots={updateSlots}
+                          onDateChange={changeDate}
+                          onDurationChange={setDuration}
+                          onSavingChange={setSaving}
+                          onClose={closeBooking}
+                          onBooked={(name, bookedDate) => {
+                            closeBooking();
+                            setDate(bookedDate);
+                            setRecordsDate(bookedDate);
+                            setBooked(name);
+                            refresh();
+                          }}
+                          onReschedule={(slot) => {
+                            if (draft?.task)
+                              setChange({
+                                task: draft.task,
+                                action: 'Reschedule',
+                                slot,
+                              });
                           }}
                         >
-                          <ProCard>
-                            <BookingPanel
-                              key={
-                                draft.order ||
-                                draft.at ||
-                                draft.task?.name ||
-                                'new'
-                              }
-                              draft={draft}
-                              filters={filters}
-                              pickedSlot={pickedSlot}
-                              onClose={closeBooking}
-                              onOrderChange={setOrderSelected}
-                              onSlots={updateSlots}
-                              onBooked={(name, date) => {
-                                closeBooking();
-                                filter({ date, status: undefined });
-                                refreshed();
-                                showDetail(name);
-                              }}
-                              onReschedule={(slot) => {
-                                if (draft.task)
-                                  setChange({
-                                    task: draft.task,
-                                    action: 'Reschedule',
-                                    slot,
-                                  });
-                                closeBooking();
-                              }}
-                            />
-                          </ProCard>
-                        </div>
+                          {calendar}
+                        </BookingPanel>
+                      ) : (
+                        calendar
                       )}
-                    </Flex>
-                  ),
-              },
-              ...(options.can_book
-                ? [
-                    {
-                      key: 'orders',
-                      label: '待预约医嘱',
-                      children: (
-                        <>
-                          {orderError && (
-                            <Alert type="error" showIcon title={orderError} />
-                          )}
-                          <ProTable<Order>
-                            rowKey="name"
-                            search={false}
-                            columns={orderColumns}
-                            scroll={{ x: 1150 }}
-                            params={{
-                              company: filters.company,
-                              department: filters.department,
-                              keyword: filters.keyword,
-                              therapist: filters.therapist,
-                              include_blocked: includeBlocked ? 1 : 0,
-                              revision,
-                            }}
-                            toolBarRender={() => [
-                              <Flex key="blocked" align="center" gap={8}>
-                                <Switch
-                                  aria-label="查看暂不可约医嘱"
-                                  checked={includeBlocked}
-                                  onChange={setIncludeBlocked}
-                                />
-                                <Typography.Text>查看暂不可约</Typography.Text>
-                              </Flex>,
-                              <Button key="reload" onClick={refreshed}>
-                                刷新
-                              </Button>,
-                            ]}
-                            request={async ({
-                              current,
-                              pageSize,
-                              company,
-                              department,
-                              keyword,
-                              therapist,
-                              include_blocked,
-                            }) => {
-                              const request = ++queueRequest.current;
-                              setOrderError(undefined);
-                              try {
-                                const value = await read<{
-                                  data: Order[];
-                                  total: number;
-                                  success: boolean;
-                                  therapists: Choice[];
-                                }>('pending_orders', {
-                                  current,
-                                  page_size: pageSize,
-                                  company,
-                                  department,
-                                  keyword,
-                                  therapist,
-                                  include_blocked,
-                                });
-                                if (request === queueRequest.current)
-                                  setQueueTherapists(value.therapists);
-                                return value;
-                              } catch (reason) {
-                                if (request === queueRequest.current) {
-                                  setQueueTherapists([]);
-                                  setOrderError(errorMessage(reason));
-                                }
-                                return { success: false, data: [], total: 0 };
-                              }
-                            }}
-                          />
-                        </>
+                    </ProCard>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'records',
+              label: '预约记录',
+              disabled: saving,
+              children: (
+                <ProCard variant="outlined" styles={{ body: { padding: 16 } }}>
+                  <CalendarToolbar
+                    date={recordsDate}
+                    today={today}
+                    disabled={saving}
+                    onChange={setRecordsDate}
+                    records
+                  />
+                  <Flex
+                    align="center"
+                    gap={8}
+                    wrap
+                    className="rehab-booking-record-controls"
+                  >
+                    <Input.Search
+                      aria-label="搜索预约记录"
+                      placeholder="患者、医嘱或项目"
+                      style={{ maxWidth: 270 }}
+                      allowClear
+                      value={searchText}
+                      onChange={(event) => {
+                        setSearchText(event.target.value);
+                        if (!event.target.value) setKeyword('');
+                      }}
+                      onSearch={(value) => setKeyword(value.trim())}
+                    />
+                    <Select
+                      aria-label="预约状态"
+                      placeholder="全部状态"
+                      allowClear
+                      style={{ width: 132 }}
+                      options={Object.entries(statuses).map(
+                        ([value, item]) => ({ value, label: item.text }),
+                      )}
+                      value={status}
+                      onChange={setStatus}
+                    />
+                    <Button
+                      onClick={() => {
+                        setSearchText('');
+                        setKeyword('');
+                        setStatus(undefined);
+                        applyScope({});
+                        setRecordsDate(today);
+                      }}
+                    >
+                      重置
+                    </Button>
+                  </Flex>
+                  {retryAlert}
+                  <ProTable<Booking>
+                    ghost
+                    rowKey="name"
+                    columns={bookingColumns}
+                    dataSource={day?.records || []}
+                    search={false}
+                    options={false}
+                    loading={!current}
+                    scroll={{ x: 800 }}
+                    pagination={{ pageSize: 15, hideOnSinglePage: true }}
+                    locale={{
+                      emptyText: (
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description="当前日期和筛选范围内没有预约记录"
+                        />
                       ),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </>
+                    }}
+                  />
+                </ProCard>
+              ),
+            },
+          ]}
+        />
       )}
-      {!options && !error && <Spin />}
+
       {detailName && (
         <Drawer
           title="治疗预约详情"
@@ -682,23 +621,7 @@ export default function TreatmentBooking({
                   </Button>
                 )}
                 {options?.can_book && detail.capabilities.can_reschedule && (
-                  <Button
-                    onClick={() => {
-                      setRescheduling(detail.task);
-                      setDetailName(undefined);
-                      setTab('records');
-                      setView('day');
-                      filter({
-                        date:
-                          detail.task.starts_at.slice(0, 10) <
-                          (day?.today || '')
-                            ? day?.today
-                            : detail.task.starts_at.slice(0, 10),
-                        therapist: detail.task.assigned_to,
-                        status: undefined,
-                      });
-                    }}
-                  >
+                  <Button onClick={() => startReschedule(detail.task)}>
                     改约
                   </Button>
                 )}
@@ -746,11 +669,13 @@ export default function TreatmentBooking({
           initialSlot={change.slot}
           onClose={() => setChange(undefined)}
           onSaved={() => {
-            if (change.slot)
-              filter({ date: change.slot.starts_at.slice(0, 10) });
+            if (change.slot) {
+              setDate(change.slot.starts_at.slice(0, 10));
+              setRecordsDate(change.slot.starts_at.slice(0, 10));
+            }
             setChange(undefined);
-            setRescheduling(undefined);
-            refreshed();
+            closeBooking();
+            refresh();
             showDetail(change.task.name);
           }}
         />

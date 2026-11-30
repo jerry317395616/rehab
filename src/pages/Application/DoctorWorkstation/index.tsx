@@ -93,7 +93,11 @@ const stageNames: Record<string, string> = {
   Final: '出院 / 终期',
 };
 
-export default function DoctorWorkstation() {
+export default function DoctorWorkstation({
+  initialEncounter,
+}: {
+  initialEncounter?: string;
+} = {}) {
   const { message, modal } = App.useApp();
   const screens = Grid.useBreakpoint();
   const generation = useRef(0);
@@ -103,6 +107,7 @@ export default function DoctorWorkstation() {
   const operation = useRef<Operation | undefined>(undefined);
   const [options, setOptions] = useState<S.Options>();
   const [error, setError] = useState('');
+  const [handoffError, setHandoffError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [context, setContext] = useState<S.Context>();
   const [selectedKey, setSelectedKey] = useState('');
@@ -147,8 +152,25 @@ export default function DoctorWorkstation() {
   useEffect(() => {
     let active = true;
     S.options()
-      .then((value) => {
+      .then(async (value) => {
         if (!active) return;
+        if (initialEncounter) {
+          try {
+            const visit = await S.context(initialEncounter);
+            if (!active) return;
+            if (
+              visit.context.key !== initialEncounter ||
+              visit.visit.row.key !== initialEncounter
+            )
+              throw new Error('返回的就诊与本次登记不一致。');
+            setContext(visit);
+            setSelectedKey(initialEncounter);
+            setHandoffError('');
+          } catch (e) {
+            if (!active) return;
+            setHandoffError(errorMessage(e));
+          }
+        }
         setOptions(value);
         setError('');
       })
@@ -158,7 +180,7 @@ export default function DoctorWorkstation() {
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, initialEncounter]);
   useEffect(() => {
     if (!dirty && !uncertain && clinicalActivity !== 'saving') return;
     const prevent = (event: BeforeUnloadEvent) => {
@@ -277,6 +299,7 @@ export default function DoctorWorkstation() {
       setClinicalTool(undefined);
       setClinicalActivity('idle');
       setContext(value);
+      setHandoffError('');
       setSelectedKey(key);
       setPending([]);
       setDraft(undefined);
@@ -719,6 +742,14 @@ export default function DoctorWorkstation() {
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
       {options.notice && <Alert showIcon type="info" title={options.notice} />}
+      {handoffError && (
+        <Alert
+          showIcon
+          type="warning"
+          title="无法打开登记时选择的就诊"
+          description={handoffError}
+        />
+      )}
       {uncertain && (
         <Alert
           type="warning"

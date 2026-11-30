@@ -1,11 +1,7 @@
 import {
   type ActionType,
-  DrawerForm,
   ModalForm,
   ProDescriptions,
-  ProFormDatePicker,
-  ProFormSelect,
-  ProFormText,
   ProFormTextArea,
   ProTable,
 } from '@ant-design/pro-components';
@@ -13,11 +9,8 @@ import {
   Alert,
   App,
   Button,
-  Checkbox,
-  Col,
   Drawer,
   Empty,
-  Form,
   Grid,
   Space,
   Table,
@@ -27,53 +20,22 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import PatientVisits from '../PatientVisits';
+import { columns, labels } from './fields';
+import PatientEditor, { type RegistrationEditContext } from './PatientEditor';
 import * as S from './service';
 
-const labels: Record<string, string> = {
-  first_name: '姓名／名',
-  middle_name: '中间名',
-  last_name: '姓氏',
-  sex: '性别',
-  dob: '出生日期',
-  uid: '证件号码',
-  mobile: '手机号',
-  phone: '联系电话',
-  email: '电子邮箱',
-  rehab_id_type: '证件类型',
-  rehab_id_country: '证件签发国家或地区',
-  rehab_contact_name: '联系人姓名',
-  rehab_contact_relation: '联系人关系',
-  rehab_contact_phone: '联系人电话',
-  rehab_registration_address: '登记住址',
-  rehab_registration_source: '登记来源',
-  rehab_registration_note: '登记备注',
-};
-const columns = [
-  {
-    title: '属性',
-    dataIndex: 'label',
-    render: (_: unknown, r: S.Change) => r.label || labels[r.field],
-  },
-  { title: '原值', dataIndex: 'before', render: (v: string) => v || '—' },
-  { title: '新值', dataIndex: 'after', render: (v: string) => v || '—' },
-];
-
-export default function PatientRegistration() {
+export default function PatientRegistration({
+  onOpenWorkstation,
+}: {
+  onOpenWorkstation?: (key: string) => void;
+} = {}) {
   const { message } = App.useApp();
   const screens = Grid.useBreakpoint();
   const table = useRef<ActionType>(undefined);
-  const [form] = Form.useForm();
   const [opts, setOpts] = useState<S.Options>();
   const [loadError, setLoadError] = useState('');
-  const [drawer, setDrawer] = useState(false);
-  const [editing, setEditing] = useState<S.Patient>();
-  const [saved, setSaved] = useState<Record<string, string>>({});
-  const [allowed, setAllowed] = useState<string[]>([]);
-  const [preview, setPreview] = useState<S.Preview>();
-  const [ack, setAck] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(false);
-  const requestId = useRef('');
+  const [editor, setEditor] = useState<{ context?: RegistrationEditContext }>();
+  const editRequest = useRef(0);
   const detailRequest = useRef(0);
   const [selected, setSelected] = useState<S.Detail>();
   const [revealed, setRevealed] = useState<Record<string, string>>();
@@ -91,7 +53,9 @@ export default function PatientRegistration() {
       .then(setOpts)
       .catch((e) => setLoadError(errorMessage(e)));
   };
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+  }, []);
   async function view(name: string) {
     const current = ++detailRequest.current;
     try {
@@ -111,87 +75,15 @@ export default function PatientRegistration() {
     setRevealOpen(false);
   }
   async function edit(row?: S.Patient) {
-    if (busyRef.current || !opts) return;
+    if (!opts || (row ? !row.can_edit : !opts.can_create)) return;
+    const current = ++editRequest.current;
     try {
-      const ctx = row ? await S.editContext(row.name) : undefined;
-      form.resetFields();
-      if (ctx) form.setFieldsValue(ctx.values);
-      else
-        form.setFieldsValue({
-          rehab_registration_source: '人工登记',
-          reason: '患者首次建档',
-        });
-      setEditing(ctx?.row);
-      setSaved(ctx?.saved_sensitive || {});
-      setAllowed(ctx?.write_fields || opts.write_fields);
-      requestId.current = crypto.randomUUID();
-      setPreview(undefined);
-      setAck(false);
-      setDrawer(true);
+      const context = row ? await S.editContext(row.name) : undefined;
+      if (current === editRequest.current) setEditor({ context });
     } catch (e) {
-      fail(e);
+      if (current === editRequest.current) fail(e);
     }
   }
-  async function check(values: Record<string, unknown>) {
-    if (busyRef.current) return false;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      const clear = (values.clear_fields || []) as string[];
-      const patch = Object.fromEntries(
-        allowed
-          .filter((k) =>
-            !editing ? values[k] !== undefined : form.isFieldTouched(k),
-          )
-          .map((k) => [k, values[k] ?? null]),
-      );
-      for (const key of clear) patch[key] = null;
-      const result = await S.preview({
-        name: editing?.name,
-        modified: editing?.modified,
-        values: patch,
-        reason: values.reason,
-        request_id: requestId.current,
-      });
-      setPreview(result);
-      setAck(false);
-    } catch (e) {
-      fail(e);
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-    return false;
-  }
-  async function save() {
-    if (!preview || busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      let name: string;
-      try {
-        name = (await S.confirm(preview.token, ack)).name;
-      } catch (e) {
-        // Recover an acknowledged server receipt after an uncertain connection.
-        const result = await S.receipt(requestId.current).catch(
-          () => undefined,
-        );
-        if (!result?.name) throw e;
-        name = result.name;
-      }
-      setDrawer(false);
-      setPreview(undefined);
-      table.current?.reload();
-      message.success(editing ? '患者资料已保存' : '患者建档成功');
-      await view(name);
-    } catch (e) {
-      fail(e);
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }
-  const input = (key: string) => allowed.includes(key);
   const read = (key: string) => opts?.read_fields.includes(key);
   const description = (keys: string[], row: S.Patient) => (
     <ProDescriptions
@@ -318,224 +210,19 @@ export default function PatientRegistration() {
           },
         ]}
       />
-      <DrawerForm
-        key={screens.md ? 'desktop' : 'mobile'}
-        title={editing ? '修改患者资料' : '新增患者'}
-        form={form}
-        open={drawer}
-        onOpenChange={(v) => {
-          if (!busyRef.current) {
-            setDrawer(v);
-            if (!v) setPreview(undefined);
-          }
-        }}
-        grid
-        width={screens.md ? 760 : '100%'}
-        rowProps={{ gutter: 16 }}
-        onValuesChange={() => {
-          setPreview(undefined);
-          setAck(false);
-        }}
-        onFinish={check}
-        drawerProps={{
-          destroyOnHidden: true,
-          maskClosable: !busy,
-          closable: !busy,
-        }}
-        submitter={{
-          searchConfig: { submitText: '查重并预览', resetText: '取消' },
-          submitButtonProps: { loading: busy, disabled: busy },
-          resetButtonProps: { disabled: busy },
-        }}
-      >
-        <Col span={24}>
-          <Alert
-            type="info"
-            title={
-              editing
-                ? '敏感字段留空表示保留原值；填写新值表示替换，清空请使用下方选项。'
-                : '先查重并核对资料，再确认建档。出生日期未知可留空。'
-            }
-          />
-        </Col>
-        {['first_name', 'middle_name', 'last_name'].filter(input).map((k) => (
-          <ProFormText
-            key={k}
-            name={k}
-            label={labels[k]}
-            colProps={{ md: 8 }}
-            rules={k === 'first_name' ? [{ required: true }] : []}
-            fieldProps={{ maxLength: 140 }}
-          />
-        ))}
-        {input('sex') && (
-          <ProFormSelect
-            name="sex"
-            label="性别"
-            colProps={{ md: 12 }}
-            options={opts?.genders}
-            rules={[{ required: true }]}
-          />
-        )}
-        {input('dob') && (
-          <ProFormDatePicker
-            name="dob"
-            label="出生日期"
-            colProps={{ md: 12 }}
-          />
-        )}
-        {input('rehab_id_type') && (
-          <ProFormSelect
-            name="rehab_id_type"
-            label={labels.rehab_id_type}
-            colProps={{ md: 12 }}
-            options={opts?.identity_types}
-          />
-        )}
-        {input('rehab_id_country') && (
-          <ProFormSelect
-            name="rehab_id_country"
-            label={labels.rehab_id_country}
-            colProps={{ md: 12 }}
-            options={opts?.countries}
-            showSearch
-          />
-        )}
-        {[
-          'uid',
-          'mobile',
-          'phone',
-          'email',
-          'rehab_contact_name',
-          'rehab_contact_relation',
-          'rehab_contact_phone',
-        ]
-          .filter(input)
-          .map((k) => (
-            <ProFormText
-              key={k}
-              name={k}
-              label={labels[k]}
-              colProps={{ md: k === 'uid' ? 24 : 12 }}
-              placeholder={
-                saved[k] ? `已保存：${saved[k]}；填写以替换` : undefined
-              }
-              fieldProps={{ maxLength: 140 }}
-            />
-          ))}
-        {input('rehab_registration_address') && (
-          <ProFormTextArea
-            name="rehab_registration_address"
-            label={labels.rehab_registration_address}
-            placeholder={
-              saved.rehab_registration_address
-                ? '已登记；填写以替换'
-                : undefined
-            }
-            fieldProps={{ maxLength: 1000, rows: 2 }}
-          />
-        )}
-        {input('rehab_registration_source') && (
-          <ProFormSelect
-            name="rehab_registration_source"
-            label={labels.rehab_registration_source}
-            options={opts?.sources}
-          />
-        )}
-        {input('rehab_registration_note') && (
-          <ProFormTextArea
-            name="rehab_registration_note"
-            label={labels.rehab_registration_note}
-            fieldProps={{ maxLength: 1000, rows: 2 }}
-          />
-        )}
-        {editing && (
-          <ProFormSelect
-            name="clear_fields"
-            label="明确清空以下已保存资料"
-            mode="multiple"
-            options={allowed
-              .filter((k) => !['first_name', 'sex'].includes(k))
-              .map((k) => ({ value: k, label: labels[k] }))}
-          />
-        )}
-        <ProFormTextArea
-          name="reason"
-          label={editing ? '修改原因' : '登记说明'}
-          rules={[{ required: true, whitespace: true }]}
-          fieldProps={{ maxLength: 1000, rows: 2 }}
+      {editor && opts && (
+        <PatientEditor
+          options={opts}
+          context={editor.context}
+          onClose={() => setEditor(undefined)}
+          onViewPatient={view}
+          onSaved={(patient) => {
+            setEditor(undefined);
+            table.current?.reload();
+            void view(patient.value);
+          }}
         />
-        {preview && (
-          <Col span={24}>
-            <Space
-              orientation="vertical"
-              size="middle"
-              style={{ width: '100%' }}
-            >
-              <Alert
-                type={
-                  preview.blocked
-                    ? 'error'
-                    : preview.has_possible_duplicates
-                      ? 'warning'
-                      : 'success'
-                }
-                title={preview.notice}
-              />
-              {!!preview.candidates.length && (
-                <Table
-                  size="small"
-                  rowKey="name"
-                  pagination={false}
-                  scroll={{ x: 600 }}
-                  dataSource={preview.candidates}
-                  columns={[
-                    { title: '患者编号', dataIndex: 'name' },
-                    { title: '姓名', dataIndex: 'patient_name' },
-                    { title: '匹配原因', dataIndex: 'match' },
-                    { title: '电话', dataIndex: 'mobile' },
-                    {
-                      title: '核实',
-                      render: (_, r) => (
-                        <Button type="link" onClick={() => view(r.name)}>
-                          查看已有档案
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
-              )}
-              <Table
-                size="small"
-                rowKey="field"
-                dataSource={preview.changes}
-                columns={columns}
-                pagination={false}
-                scroll={{ x: 500 }}
-              />
-              {preview.has_possible_duplicates && !preview.blocked && (
-                <Checkbox
-                  checked={ack}
-                  onChange={(e) => setAck(e.target.checked)}
-                >
-                  已核实候选档案，确认本次登记属于另一位患者或本次资料修改正确
-                </Checkbox>
-              )}
-              <Button
-                type="primary"
-                loading={busy}
-                disabled={
-                  !preview.can_confirm ||
-                  (preview.has_possible_duplicates && !ack)
-                }
-                onClick={save}
-              >
-                确认{preview.action}
-              </Button>
-            </Space>
-          </Col>
-        )}
-      </DrawerForm>
+      )}
       <Drawer
         title="患者档案详情"
         open={!!selected}
@@ -739,6 +426,7 @@ export default function PatientRegistration() {
             key={`${visitPatient.name}:${visitPatient.key}`}
             patient={visitPatient.name}
             initialKey={visitPatient.key}
+            onOpenWorkstation={onOpenWorkstation}
           />
         )}
       </Drawer>

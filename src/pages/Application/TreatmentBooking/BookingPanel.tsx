@@ -1,187 +1,389 @@
 import {
-  ProDescriptions,
-  ProForm,
-  ProFormCheckbox,
-  ProFormSelect,
-} from '@ant-design/pro-components';
-import { Alert, App, Button, Empty, Flex, Spin, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
-import type {
-  Draft,
-  Filters,
-  NewSlot,
-  Order,
-  OrderPlanning,
-  Slot,
-} from './service';
+  CalendarOutlined,
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  ReloadOutlined,
+} from '@ant-design/icons';
+import { ProForm, ProFormSelect } from '@ant-design/pro-components';
+import { Alert, Button, Checkbox, Flex, Spin, Tag, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import styles from './BookingPanel.module.css';
+import type { Draft, Filters, NewSlot, OrderPlanning, Slot } from './service';
 import { create, errorMessage, read, slotKey, slots } from './service';
 
-type BookingFields = {
-  order?: string;
+type Resources = {
   room?: string;
   equipment?: string[];
   collaborators?: string[];
-  risk?: boolean;
+};
+type SlotQuery = {
+  name: string;
+  date: string;
+  room: string;
+  equipment: string[];
+  collaborators: string[];
+  at?: string;
+  therapist?: string;
+  task?: string;
+};
+type Props = {
+  draft?: Draft;
+  filters: Filters;
+  pickedSlot?: Slot;
+  children: ReactNode;
+  onClose: () => void;
+  onSlots: (verified: Slot[]) => void;
+  onBooked: (name: string, date: string) => void;
+  onReschedule: (slot: NewSlot) => void;
+  onSavingChange?: (saving: boolean) => void;
+  onDateChange?: (date: string) => void;
+  onDurationChange?: (duration: number | undefined) => void;
 };
 
-export default function BookingPanel({
+function availableResources(planning: OrderPlanning, resources: Resources) {
+  const rooms = new Set(
+    planning.resources
+      .filter((item) => item.resource_type === 'Room')
+      .map((item) => item.name),
+  );
+  const devices = new Set(
+    planning.resources
+      .filter((item) => item.resource_type === 'Equipment')
+      .map((item) => item.name),
+  );
+  const therapists = new Set(planning.therapists.map((item) => item.name));
+  return Boolean(
+    resources.room &&
+      rooms.has(resources.room) &&
+      (!planning.rules.requires_equipment || resources.equipment?.length) &&
+      (resources.equipment || []).every((value) => devices.has(value)) &&
+      (resources.collaborators || []).every((value) => therapists.has(value)) &&
+      (resources.collaborators?.length || 0) >=
+        planning.rules.therapist_count - 1,
+  );
+}
+
+export default function BookingPanel(props: Props) {
+  const order = props.draft?.task?.rehab_order || props.draft?.order;
+  if (!order) return <>{props.children}</>;
+  return (
+    <OrderBooking
+      key={props.draft?.task?.name || order}
+      {...props}
+      order={order}
+    />
+  );
+}
+
+function OrderBooking({
+  order,
   draft,
   filters,
   pickedSlot,
+  children,
   onClose,
-  onOrderChange,
   onSlots,
   onBooked,
   onReschedule,
-}: {
-  draft: Draft;
-  filters: Filters;
-  pickedSlot?: Slot;
-  onClose: () => void;
-  onOrderChange: (hasOrder: boolean) => void;
-  onSlots: (slots: Slot[]) => void;
-  onBooked: (name: string, date: string) => void;
-  onReschedule: (slot: NewSlot) => void;
-}) {
-  const task = draft.task;
-  const fixedOrder = task?.rehab_order || draft.order;
-  const [form] = ProForm.useForm<BookingFields>();
-  const orderName = ProForm.useWatch('order', form);
+  onDateChange,
+  onSavingChange,
+  onDurationChange,
+}: Props & { order: string }) {
+  const { date } = filters;
+  const task = draft?.task;
+  const [form] = ProForm.useForm<Resources>();
   const room = ProForm.useWatch('room', form);
   const equipment = ProForm.useWatch('equipment', form);
   const collaborators = ProForm.useWatch('collaborators', form);
-  const [planningResult, setPlanningResult] = useState<{
-    order: string;
+  const [plan, setPlan] = useState<{
     date: string;
     value?: OrderPlanning;
     error?: string;
   }>();
-  const { date } = filters;
-  const currentPlanning =
-    planningResult?.order === orderName && planningResult?.date === date
-      ? planningResult
-      : undefined;
-  const planning = currentPlanning?.value;
-  const planningError = currentPlanning?.error;
-  const [orderError, setOrderError] = useState<string>();
-  const [error, setError] = useState<string>();
+  const planning = plan?.date === date ? plan.value : undefined;
+  const [revision, setRevision] = useState(0);
+  const [planRevision, setPlanRevision] = useState(0);
   const [result, setResult] = useState<{
-    query: string;
+    key: string;
     slots: Slot[];
     reasons: string[];
+    error?: string;
   }>();
   const [wholeDay, setWholeDay] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [checking, setChecking] = useState(false);
+  const [acknowledged, setAcknowledged] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const request = useRef<{ body: string; uuid: string }>(undefined);
-  const { message } = App.useApp();
-  const target = draft.at?.slice(0, 10) === filters.date ? draft.at : undefined;
-  const therapist = task?.assigned_to || draft.therapist || filters.therapist;
-  const exact = wholeDay ? undefined : target;
-  const roomChoices = planning?.resources.filter(
-    (resource) => resource.resource_type === 'Room',
-  );
-  const equipmentChoices = planning?.resources.filter(
-    (resource) => resource.resource_type === 'Equipment',
-  );
-  const query =
+  const submitting = useRef(false);
+  const receipt = useRef<{ body: string; id: string }>(undefined);
+  const lookupId = useRef(0);
+  const [searching, setSearching] = useState(false);
+  const [searchNote, setSearchNote] = useState<string>();
+  const at =
+    !wholeDay && draft?.at?.slice(0, 10) === date ? draft.at : undefined;
+  const therapist = task?.assigned_to || draft?.therapist || filters.therapist;
+  const query: SlotQuery | undefined =
     planning &&
     !planning.booking_error &&
-    room &&
-    orderName &&
     (task || planning.counts.remaining > 0) &&
-    (!planning.rules.requires_equipment || equipment?.length) &&
-    (planning.rules.therapist_count <= 1 ||
-      (collaborators?.length ?? 0) >= planning.rules.therapist_count - 1)
-      ? JSON.stringify({
-          name: orderName,
-          date: filters.date,
+    room &&
+    availableResources(planning, { room, equipment, collaborators })
+      ? {
+          name: order,
+          date,
           room,
           equipment: equipment || [],
           collaborators: collaborators || [],
-          at: exact,
+          at,
           therapist,
           task: task?.name,
-        })
+        }
       : undefined;
-  const checked = query && result?.query === query ? result : undefined;
+  const queryKey = query && JSON.stringify(query);
+  const checked = queryKey && result?.key === queryKey ? result : undefined;
   const selection = checked?.slots.find((slot) =>
     pickedSlot
       ? slotKey(slot) === slotKey(pickedSlot)
-      : Boolean(exact && slot.starts_at === exact),
+      : Boolean(at && at === slot.starts_at),
   );
+  const selectionKey = selection && JSON.stringify([queryKey, selection]);
+  const riskChecked = Boolean(selectionKey && acknowledged === selectionKey);
+  useEffect(() => {
+    setAcknowledged(undefined);
+  }, [selectionKey]);
+  const roomChoices =
+    planning?.resources.filter((r) => r.resource_type === 'Room') || [];
+  const equipmentChoices =
+    planning?.resources.filter((r) => r.resource_type === 'Equipment') || [];
+  const planError = plan?.date === date ? plan.error : undefined;
+  const duration =
+    planning &&
+    (task
+      ? dayjs(task.ends_at).diff(dayjs(task.starts_at), 'minute')
+      : planning.duration);
+  useEffect(() => {
+    onDurationChange?.(duration);
+    return () => onDurationChange?.(undefined);
+  }, [duration, onDurationChange]);
 
   useEffect(() => {
-    if (!orderName || !date) return;
     let active = true;
-    read<OrderPlanning>('planning', { name: orderName, date })
+    read<OrderPlanning>('planning', { name: order, date })
       .then((value) => {
-        if (active) setPlanningResult({ order: orderName, date, value });
+        if (!active) return;
+        const choices = value.resources.filter(
+          (r) => r.resource_type === 'Room',
+        );
+        const devices = value.resources.filter(
+          (r) => r.resource_type === 'Equipment',
+        );
+        const previous = form.getFieldsValue(true);
+        const validDevices = (previous.equipment || []).filter((id: string) =>
+          devices.some((r) => r.name === id),
+        );
+        form.setFieldsValue({
+          room:
+            choices.find((r) => r.name === previous.room)?.name ||
+            (choices.length === 1 ? choices[0].name : undefined),
+          equipment:
+            !validDevices.length &&
+            value.rules.requires_equipment &&
+            devices.length === 1
+              ? [devices[0].name]
+              : validDevices,
+          collaborators: (previous.collaborators || []).filter((id: string) =>
+            value.therapists.some((r) => r.name === id),
+          ),
+        });
+        setPlan({ date, value });
       })
-      .catch((reason) => {
-        if (active)
-          setPlanningResult({
-            order: orderName,
-            date,
-            error: errorMessage(reason),
-          });
+      .catch((err) => {
+        if (active) setPlan({ date, error: errorMessage(err) });
       });
     return () => {
       active = false;
     };
-  }, [orderName, date]);
+  }, [date, order, form, planRevision]);
 
   useEffect(() => {
     onSlots([]);
-    setError(undefined);
+    setAcknowledged(undefined);
     setResult(undefined);
-    setChecking(Boolean(query));
-    if (!query) return;
+    setSearching(false);
+    setSearchNote(undefined);
     let active = true;
-    const timer = window.setTimeout(() => {
-      slots(JSON.parse(query))
-        .then((value) => {
-          if (!active) return;
-          setResult({ ...value, query });
-          onSlots(value.slots);
-        })
-        .catch((reason) => {
-          if (active) setError(errorMessage(reason));
-        })
-        .finally(() => {
-          if (active) setChecking(false);
-        });
-    }, 300);
+    const timer =
+      queryKey &&
+      window.setTimeout(() => {
+        slots(JSON.parse(queryKey))
+          .then((value) => {
+            if (!active) return;
+            setResult({ ...value, key: queryKey });
+            onSlots(value.slots);
+          })
+          .catch((err) => {
+            if (active)
+              setResult({
+                key: queryKey,
+                slots: [],
+                reasons: [],
+                error: errorMessage(err),
+              });
+          });
+      }, 250);
     return () => {
       active = false;
-      window.clearTimeout(timer);
+      lookupId.current++;
+      if (timer) window.clearTimeout(timer);
     };
-  }, [query, retry, onSlots]);
+  }, [queryKey, revision, onSlots]);
 
+  const nextDate = dayjs(date).add(1, 'day').format('YYYY-MM-DD');
+  const lastLookupDate = dayjs(date).add(7, 'day').format('YYYY-MM-DD');
+  const lastValidDate = planning?.order.end_date;
+  const searchUntil =
+    lastValidDate && lastValidDate < lastLookupDate
+      ? lastValidDate
+      : lastLookupDate;
+
+  async function findAvailableDate() {
+    if (!query || !planning || !onDateChange || searching) return;
+    const generation = ++lookupId.current;
+    const active = () => lookupId.current === generation;
+    setSearching(true);
+    setSearchNote(undefined);
+    try {
+      for (
+        let day = nextDate;
+        day <= searchUntil;
+        day = dayjs(day).add(1, 'day').format('YYYY-MM-DD')
+      ) {
+        if (day < planning.order.start_date) continue;
+        const value = await read<OrderPlanning>('planning', {
+          name: order,
+          date: day,
+        });
+        if (!active()) return;
+        if (
+          value.booking_error ||
+          (!task && !value.counts.remaining) ||
+          !availableResources(value, query)
+        )
+          continue;
+        const matches = await slots({ ...query, date: day, at: undefined });
+        if (!active()) return;
+        if (matches.slots.length > 0) {
+          setWholeDay(true);
+          onDateChange(day);
+          return;
+        }
+      }
+      if (active())
+        setSearchNote(`${nextDate} 至 ${searchUntil}，所选资源没有可约时段。`);
+    } catch (err) {
+      if (active()) setSearchNote(errorMessage(err));
+    } finally {
+      if (active()) setSearching(false);
+    }
+  }
+
+  async function confirm() {
+    if (
+      !selection ||
+      !query ||
+      !queryKey ||
+      submitting.current ||
+      (!task && !riskChecked)
+    )
+      return;
+    const proposed: NewSlot = {
+      ...selection,
+      room: query.room,
+      equipment_list: query.equipment,
+      collaborators: query.collaborators,
+    };
+    if (task) {
+      onReschedule(proposed);
+      return;
+    }
+    const { therapist_label, ...booking } = proposed;
+    const payload = { ...booking, rehab_order: order, risk_acknowledged: true };
+    const body = JSON.stringify(payload);
+    if (receipt.current?.body !== body)
+      receipt.current = { body, id: crypto.randomUUID() };
+    submitting.current = true;
+    setSaving(true);
+    onSavingChange?.(true);
+    try {
+      const saved = await create({
+        ...payload,
+        request_id: receipt.current.id,
+      });
+      onBooked(saved.task.name, selection.starts_at.slice(0, 10));
+    } catch (err) {
+      setResult({
+        key: queryKey,
+        slots: [],
+        reasons: [],
+        error: errorMessage(err),
+      });
+      setAcknowledged(undefined);
+      onSlots([]);
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+      onSavingChange?.(false);
+    }
+  }
+
+  const warnings = planning
+    ? [
+        planning.booking_error,
+        !task && planning.counts.remaining <= 0 && '医嘱没有剩余可预约次数',
+        roomChoices.length === 0 &&
+          '当前科室没有可选场地，请到治疗资源档案核对场地和启用状态。',
+        planning.rules.requires_equipment &&
+          equipmentChoices.length === 0 &&
+          '当前科室没有符合项目要求的治疗设备。',
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : '';
+  const noSlots = checked && !checked.error && checked.slots.length === 0;
   return (
-    <Flex vertical gap={12}>
-      <Flex align="center" justify="space-between" gap={8} wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          {task ? '选择改约时段' : '新建治疗预约'}
-        </Typography.Title>
-        <Button size="small" disabled={saving} onClick={onClose}>
-          关闭
-        </Button>
-      </Flex>
-      {exact && (
-        <Typography.Text type="secondary">
-          日程所选 {exact.slice(0, 16)}
-          {draft.therapist
-            ? ` · ${draft.therapistLabel || draft.therapist}`
-            : ''}
-        </Typography.Text>
+    <div className={styles.panel}>
+      {planError && (
+        <Alert
+          showIcon
+          type="error"
+          title={planError}
+          action={
+            <Flex gap={6} wrap>
+              <Button size="small" onClick={onClose}>
+                {task ? '退出改约' : '取消选择'}
+              </Button>
+              <Button
+                size="small"
+                onClick={() => setPlanRevision((value) => value + 1)}
+              >
+                重试
+              </Button>
+            </Flex>
+          }
+        />
       )}
-      <ProForm<BookingFields>
+      {!planning && !planError && (
+        <Flex align="center" gap={8} className={styles.loading}>
+          <Spin size="small" />
+          加载医嘱与可用资源…
+        </Flex>
+      )}
+      <ProForm<Resources>
         form={form}
+        layout="vertical"
+        submitter={false}
         disabled={saving}
+        style={{ display: planning ? undefined : 'none' }}
         initialValues={{
-          order: fixedOrder,
           room: task?.room,
           equipment:
             task?.rehab_equipments?.map((item) => item.equipment) ||
@@ -189,214 +391,40 @@ export default function BookingPanel({
           collaborators:
             task?.rehab_collaborators?.map((item) => item.therapist) || [],
         }}
-        submitter={{
-          resetButtonProps: false,
-          submitButtonProps: { disabled: !selection || checking },
-          searchConfig: { submitText: task ? '预览改约影响' : '确认预约' },
-        }}
-        onValuesChange={(changed) => {
-          if (!('risk' in changed)) onSlots([]);
-          if ('order' in changed) {
-            setPlanningResult(undefined);
-            onOrderChange(Boolean(changed.order));
-            form.setFieldsValue({
-              room: undefined,
-              equipment: [],
-              collaborators: [],
-              risk: false,
-            });
-          }
-        }}
-        onFinish={async (fields) => {
-          if (!selection || form.getFieldValue('order') !== orderName)
-            return false;
-          const proposed: NewSlot = {
-            ...selection,
-            room: fields.room || '',
-            equipment_list: fields.equipment || [],
-            collaborators: fields.collaborators || [],
-          };
-          if (task) {
-            onReschedule(proposed);
-            return true;
-          }
-          const { therapist_label, ...booking } = proposed;
-          const data = {
-            ...booking,
-            rehab_order: fields.order,
-            risk_acknowledged: fields.risk,
-          };
-          const body = JSON.stringify(data);
-          if (request.current?.body !== body)
-            request.current = { body, uuid: crypto.randomUUID() };
-          setSaving(true);
-          try {
-            const saved = await create({
-              ...data,
-              request_id: request.current.uuid,
-            });
-            message.success('治疗预约已确认');
-            onBooked(saved.task.name, selection.starts_at.slice(0, 10));
-            return true;
-          } catch (reason) {
-            setError(errorMessage(reason));
-            setResult(undefined);
-            onSlots([]);
-            return false;
-          } finally {
-            setSaving(false);
-          }
-        }}
       >
-        <ProFormSelect
-          name="order"
-          label="康复医嘱"
-          showSearch
-          disabled={Boolean(fixedOrder) || saving}
-          params={{
-            date: filters.date,
-            company: filters.company,
-            department: filters.department,
-            therapist,
-            at: target,
-          }}
-          request={async ({
-            keyWords,
-            date,
-            company,
-            department,
-            therapist,
-            at,
-          }) => {
-            if (fixedOrder) return [];
-            try {
-              const result = await read<{ data: Order[] }>('orders', {
-                date,
-                company,
-                department,
-                therapist,
-                at,
-                keyword: keyWords,
-                page_size: 30,
-              });
-              setOrderError(undefined);
-              return result.data.map((row) => ({
-                value: row.name,
-                label: `${row.patient_name} · ${row.therapy_type} · ${row.name}`,
-              }));
-            } catch (reason) {
-              setOrderError(errorMessage(reason));
-              return [];
+        <div className={styles.resourceRow}>
+          <ProFormSelect
+            name="room"
+            label="治疗场地"
+            rules={[{ required: true }]}
+            placeholder="选择治疗场地"
+            options={roomChoices.map((r) => ({
+              value: r.name,
+              label: r.resource_name,
+            }))}
+          />
+          <ProFormSelect
+            name="equipment"
+            label="治疗设备"
+            mode="multiple"
+            placeholder={
+              planning?.rules.requires_equipment ? '选择所需设备' : '选填'
             }
-          }}
-          fieldProps={{
-            filterOption: false,
-            notFoundContent: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  target
-                    ? '该时段没有分派给这位治疗师的待约医嘱'
-                    : '当前条件下没有待预约医嘱'
-                }
-              />
-            ),
-          }}
-          rules={[{ required: true }]}
-        />
-        {!fixedOrder && orderError && (
-          <Alert showIcon type="error" title={orderError} />
-        )}
-        {!orderName && !orderError && (
-          <Typography.Paragraph type="secondary">
-            {target
-              ? '请选择该时段的待约医嘱。'
-              : '可先选待约医嘱，也可直接点击日程中的空档。'}
-          </Typography.Paragraph>
-        )}
-        {planningError && <Alert showIcon type="error" title={planningError} />}
-        {orderName && !planning && !planningError && <Spin />}
-        {planning && (
-          <Flex vertical gap={12}>
-            {planning.booking_error && (
-              <Alert showIcon type="warning" title={planning.booking_error} />
-            )}
-            {!roomChoices?.length && (
-              <Alert
-                type="warning"
-                showIcon
-                title="当前机构和科室没有可选治疗场地"
-                description="请在「基础数据 → 治疗资源档案」核对该科室的场地是否已启用。"
-              />
-            )}
-            {planning.rules.requires_equipment && !equipmentChoices?.length && (
-              <Alert
-                type="warning"
-                showIcon
-                title="当前科室没有符合治疗项目要求的设备"
-              />
-            )}
-            {planning.counts.remaining <= 0 && !task && (
-              <Alert type="warning" showIcon title="医嘱没有剩余可预约次数" />
-            )}
-            <ProDescriptions
-              size="small"
-              column={2}
-              dataSource={planning.order}
-              columns={[
-                { title: '患者', dataIndex: 'patient_name' },
-                { title: '治疗项目', dataIndex: 'therapy_type' },
-                {
-                  title: '剩余可约',
-                  render: () => `${planning.counts.remaining} 次`,
-                },
-                {
-                  title: '项目时长',
-                  render: () => `${planning.duration || '—'} 分钟`,
-                },
-                {
-                  title: '医嘱有效期',
-                  span: 2,
-                  render: () =>
-                    planning.order.end_date
-                      ? `${planning.order.start_date} 至 ${planning.order.end_date}`
-                      : `${planning.order.start_date} 起`,
-                },
-              ]}
-            />
-            {planning.order.clinical_notes && (
-              <Alert
-                type="info"
-                showIcon
-                title="医嘱注意事项"
-                description={planning.order.clinical_notes}
-              />
-            )}
-            <ProFormSelect
-              name="room"
-              label="治疗场地"
-              rules={[{ required: true }]}
-              options={roomChoices?.map((item) => ({
-                label: item.resource_name,
-                value: item.name,
-              }))}
-            />
-            <ProFormSelect
-              name="equipment"
-              mode="multiple"
-              label="治疗设备"
-              rules={[{ required: planning.rules.requires_equipment }]}
-              options={equipmentChoices?.map((item) => ({
-                label: item.resource_name,
-                value: item.name,
-              }))}
-            />
-            {(planning.rules.therapist_count > 1 ||
+            rules={[{ required: Boolean(planning?.rules.requires_equipment) }]}
+            fieldProps={{ maxTagCount: 'responsive' }}
+            options={equipmentChoices.map((r) => ({
+              value: r.name,
+              label: r.resource_name,
+            }))}
+          />
+          {planning &&
+            (planning.rules.therapist_count > 1 ||
               Boolean(task?.rehab_collaborators?.length)) && (
               <ProFormSelect
                 name="collaborators"
-                mode="multiple"
                 label="协作治疗师"
+                mode="multiple"
+                placeholder={`至少选择 ${Math.max(0, planning.rules.therapist_count - 1)} 人`}
                 rules={[
                   {
                     type: 'array',
@@ -404,90 +432,171 @@ export default function BookingPanel({
                     min: Math.max(0, planning.rules.therapist_count - 1),
                   },
                 ]}
-                options={planning.therapists.map((item) => ({
-                  label: item.full_name || item.name,
-                  value: item.name,
+                fieldProps={{ maxTagCount: 'responsive' }}
+                options={planning.therapists.map((r) => ({
+                  value: r.name,
+                  label: r.full_name || r.name,
                 }))}
               />
             )}
-            {checking && (
-              <Spin size="small" description="核验可约时段">
-                <div />
-              </Spin>
-            )}
-            {!selection && checked && checked.slots.length > 0 && (
-              <Typography.Text type="secondary">
-                请在日程上选择绿色时段。
-              </Typography.Text>
-            )}
-            {checked && !checked.slots.length && (
-              <Alert
-                type="warning"
-                showIcon
-                title="所选条件下没有可预约时段"
-                description={
-                  checked.reasons.join(' ') ||
-                  '请核对日期、责任分派和选择的开始时间。'
-                }
-              />
-            )}
-            {error && <Alert showIcon type="error" title={error} />}
-            <Flex gap={8} wrap>
-              {exact && query && (
-                <Button
-                  size="small"
-                  disabled={checking || saving}
-                  onClick={() => setWholeDay(true)}
-                >
+        </div>
+      </ProForm>
+      {warnings && (
+        <Alert
+          showIcon
+          type="warning"
+          title={warnings}
+          action={
+            planning?.booking_error &&
+            onDateChange &&
+            date < planning.order.start_date ? (
+              <Button
+                size="small"
+                onClick={() => onDateChange(planning.order.start_date)}
+              >
+                转到医嘱开始日
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
+      {checked?.error && (
+        <Alert
+          showIcon
+          type="error"
+          title={checked.error}
+          action={
+            <Button size="small" onClick={() => setRevision((v) => v + 1)}>
+              重新核验时段
+            </Button>
+          }
+        />
+      )}
+      {noSlots && (
+        <Alert
+          showIcon
+          type="warning"
+          title="当前条件下没有可约时段"
+          description={
+            checked.reasons.join(' ') || '请核对治疗日期、责任分派与场地安排。'
+          }
+          action={
+            <Flex gap={6} wrap>
+              {at && (
+                <Button size="small" onClick={() => setWholeDay(true)}>
                   查看当天其他时段
                 </Button>
               )}
-              {query && (checked || error) && (
+              {onDateChange && nextDate <= searchUntil && (
                 <Button
                   size="small"
-                  disabled={checking || saving}
-                  onClick={() => setRetry((value) => value + 1)}
+                  loading={searching}
+                  onClick={findAvailableDate}
                 >
-                  刷新可约时段
+                  查找未来 7 天可约日
                 </Button>
               )}
-            </Flex>
-            {selection && (
-              <Alert
-                type="success"
-                showIcon
-                title={`${filters.date} ${selection.starts_at.slice(11, 16)}–${selection.ends_at.slice(11, 16)} · ${selection.therapist_label}`}
-                description={[
-                  roomChoices?.find((choice) => choice.name === room)
-                    ?.resource_name,
-                  ...(equipmentChoices || [])
-                    .filter((choice) => equipment?.includes(choice.name))
-                    .map((choice) => choice.resource_name),
-                  !task &&
-                    `确认后剩余可约 ${Math.max(0, planning.counts.remaining - 1)} 次`,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
+              <Button
+                size="small"
+                aria-label="刷新可约时段"
+                icon={<ReloadOutlined />}
+                onClick={() => setRevision((v) => v + 1)}
               />
-            )}
+            </Flex>
+          }
+        />
+      )}
+      {searchNote && (
+        <Typography.Text role="status" type="secondary">
+          {searchNote}
+        </Typography.Text>
+      )}
+      {query && !checked && (
+        <Flex role="status" align="center" gap={8} className={styles.loading}>
+          <Spin size="small" />
+          核验可约时段…
+        </Flex>
+      )}
+      {children}
+      {planning && (
+        <section className={styles.confirmation} aria-label="预约核对">
+          <Flex align="center" justify="space-between" gap={8} wrap>
+            <Flex align="center" gap={8} wrap>
+              {selection ? (
+                <CheckCircleFilled className={styles.checkedIcon} />
+              ) : (
+                <CalendarOutlined className={styles.icon} />
+              )}
+              <Typography.Text strong>
+                {task ? '改约核对' : '预约核对'}
+              </Typography.Text>
+              <Typography.Text>
+                {planning.order.patient_name} · {planning.order.therapy_type}
+              </Typography.Text>
+              <Tag icon={<ClockCircleOutlined />}>{duration || '—'} 分钟</Tag>
+              <Typography.Text type="secondary">
+                剩余 {planning.counts.remaining} 次
+              </Typography.Text>
+            </Flex>
+            <Typography.Text type="secondary">
+              医嘱有效期 {planning.order.start_date}
+              {planning.order.end_date
+                ? ` 至 ${planning.order.end_date}`
+                : ' 起'}
+            </Typography.Text>
+          </Flex>
+          {selection ? (
+            <Typography.Text strong>
+              {filters.date}　{selection.starts_at.slice(11, 16)}–
+              {selection.ends_at.slice(11, 16)} · {selection.therapist_label} ·{' '}
+              {roomChoices.find((r) => r.name === room)?.resource_name}
+              {equipmentChoices
+                .filter((r) => equipment?.includes(r.name))
+                .map((r) => ` · ${r.resource_name}`)}
+              {planning.therapists
+                .filter((r) => collaborators?.includes(r.name))
+                .map((r) => ` · ${r.full_name || r.name}`)}
+            </Typography.Text>
+          ) : (
+            <Typography.Text type="secondary">
+              {checked?.slots.length
+                ? '点击日程中的可约时段，核对后确认。'
+                : '选择可用资源和时段后，在此核对预约。'}
+            </Typography.Text>
+          )}
+          {planning.order.clinical_notes && (
+            <div className={styles.notes}>
+              <strong>医嘱注意事项</strong>　{planning.order.clinical_notes}
+            </div>
+          )}
+          <Flex align="center" justify="space-between" gap={8} wrap>
             {!task && (
-              <ProFormCheckbox
-                name="risk"
-                rules={[
-                  {
-                    validator: async (_, value) => {
-                      if (!value)
-                        throw new Error('请核对本次预约及医嘱注意事项。');
-                    },
-                  },
-                ]}
+              <Checkbox
+                checked={riskChecked}
+                disabled={!selection || saving}
+                onChange={(e) =>
+                  setAcknowledged(e.target.checked ? selectionKey : undefined)
+                }
               >
                 已核对本次预约及医嘱注意事项
-              </ProFormCheckbox>
+              </Checkbox>
             )}
+            <Flex gap={8} className={styles.actions}>
+              <Button disabled={saving} onClick={onClose}>
+                {task ? '取消改约' : '取消选择'}
+              </Button>
+              <Button
+                type="primary"
+                loading={saving}
+                disabled={!selection || (!task && !riskChecked)}
+                onClick={confirm}
+              >
+                {task ? '预览改约影响' : '确认预约'}
+              </Button>
+            </Flex>
           </Flex>
-        )}
-      </ProForm>
-    </Flex>
+        </section>
+      )}
+    </div>
   );
 }
