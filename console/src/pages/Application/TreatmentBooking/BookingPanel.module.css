@@ -1,0 +1,42 @@
+.panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+.resourceRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
+  align-items: start;
+  gap: 8px 16px;
+}
+.resourceRow > div {
+  margin-bottom: 0;
+}
+.loading {
+  font-size: 13px;
+  color: var(--ant-color-text-secondary, #595959);
+}
+.confirmation {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  background: var(--ant-color-primary-bg, #eaf5ff);
+  border: 1px solid var(--ant-color-primary-border, #b5d6ff);
+  border-radius: 8px;
+}
+.notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ant-color-text-secondary, #595959);
+}
+.confirmation strong,
+.icon {
+  color: var(--ant-color-text-heading, #1f2937);
+}
+.checkedIcon {
+  color: var(--ant-color-success, #389e0d);
+}
+.actions {
+  margin-inline-start: auto;
+}

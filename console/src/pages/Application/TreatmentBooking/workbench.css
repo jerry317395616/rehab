@@ -1,0 +1,59 @@
+.rehab-booking-workspace {
+  min-width: 0;
+}
+.rehab-booking-workspace > .ant-tabs-nav {
+  margin-bottom: 16px;
+}
+.rehab-booking-layout {
+  display: grid;
+  grid-template-columns: clamp(256px, 26%, 358px) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.rehab-booking-layout > *,
+.rehab-booking-schedule {
+  min-width: 0;
+}
+.rehab-booking-schedule {
+  scroll-margin-top: 72px;
+}
+.rehab-booking-schedule[data-booking-active="true"] {
+  --booking-grid-max-height: clamp(260px, calc(100dvh - 475px), 650px);
+}
+.rehab-booking-toolbar {
+  padding-bottom: 16px;
+}
+.rehab-calendar-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: #245ebd;
+  background: #edf4ff;
+  font-size: 17px;
+}
+.rehab-booking-day-loading {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+}
+.rehab-booking-record-controls {
+  margin-bottom: 16px;
+}
+@media (max-width: 1000px) {
+  .rehab-booking-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 575px) {
+  .rehab-booking-workspace > .ant-tabs-nav {
+    margin-bottom: 10px;
+  }
+  .rehab-booking-toolbar {
+    gap: 8px;
+  }
+  .rehab-booking-layout {
+    gap: 12px;
+  }
+}

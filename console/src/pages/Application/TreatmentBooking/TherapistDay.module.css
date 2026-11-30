@@ -1,0 +1,241 @@
+.viewport {
+  overflow: auto;
+  max-height: var(--booking-grid-max-height, clamp(320px, 58vh, 720px));
+  isolation: isolate;
+  background: var(--day-bg);
+  border: 1px solid var(--day-line);
+  border-radius: 10px;
+  scrollbar-gutter: stable;
+}
+.viewport:focus-visible {
+  outline: 2px solid var(--day-selected);
+  outline-offset: 2px;
+}
+.grid {
+  display: grid;
+  min-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.corner,
+.columnHeading {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 49px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--day-line);
+  background-color: var(--day-bg);
+  background-image: linear-gradient(var(--day-heading), var(--day-heading));
+}
+.corner {
+  left: 0;
+  z-index: 5;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  color: var(--day-muted);
+  font-size: 12px;
+}
+.columnHeading,
+.column {
+  border-inline-start: 1px solid var(--day-line);
+}
+.columnHeading {
+  justify-content: center;
+}
+.closedLabel {
+  margin-inline: auto;
+  color: var(--day-muted);
+  font-size: 12px;
+}
+.legend .selectedSwatch {
+  background: var(--day-booked);
+  border: 2px solid var(--day-selected);
+}
+.columnHeading strong,
+.booking > span,
+.booking small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.person {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--day-blue);
+  background: var(--day-booked);
+  border-radius: 8px;
+}
+.ruler {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  color: var(--day-muted);
+  background: var(--day-bg);
+  font-size: 12px;
+}
+.ruler > div,
+.cell {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  height: var(--day-row);
+  border-top: 1px dashed var(--day-line);
+}
+.ruler > div {
+  justify-content: center;
+}
+.ruler > div[data-hour="true"],
+.cell[data-hour="true"] {
+  border-top-style: solid;
+}
+.ruler > div[data-hour="true"] {
+  color: var(--day-blue);
+  font-weight: 600;
+}
+.ruler > div:first-child,
+.cell:first-child {
+  border-top: 0;
+}
+.column {
+  position: relative;
+  min-width: 0;
+}
+.cell {
+  padding-inline: 6px;
+  gap: 2px;
+}
+.cell[data-closed="true"],
+.closedSwatch {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--day-closed) 0 4px,
+    var(--day-hatch) 4px 5px,
+    var(--day-closed) 5px 9px
+  );
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 15px;
+  color: var(--day-muted);
+  font-size: 12px;
+}
+.legend span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.legend i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--day-line);
+  border-radius: 3px;
+}
+.legend .bookedSwatch {
+  background: var(--day-booked);
+  border-color: var(--day-booked-border);
+}
+.busySwatch {
+  background: var(--day-hatch);
+}
+.legend .openSwatch {
+  background: var(--day-open);
+  border-color: var(--day-open-border);
+}
+.cell button.choice {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  height: 28px;
+  padding-inline: 8px;
+  color: var(--day-green);
+  background: var(--day-open);
+  border: 1px solid var(--day-open-border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.cell button.choice:hover,
+.cell button.choice:focus-visible {
+  border-color: var(--day-green);
+}
+.cell button.choice[aria-pressed="true"] {
+  color: var(--day-blue);
+  background: var(--day-booked);
+  border-color: var(--day-selected);
+  font-weight: 600;
+}
+.duration {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  pointer-events: none;
+  border-inline-start: 3px solid var(--day-selected);
+  box-shadow: inset 0 -1px var(--day-booked-border);
+  background: var(--day-booked);
+}
+.event {
+  position: absolute;
+  z-index: 2;
+  padding: 2px 4px;
+  box-sizing: border-box;
+}
+.event button.booking,
+.busy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 2px;
+  height: 100%;
+  padding: 0 8px;
+  overflow: hidden;
+  background: var(--day-booked);
+  border: 1px solid var(--day-booked-border);
+  border-inline-start: 3px solid var(--day-selected);
+  border-radius: 6px;
+  color: var(--day-blue);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+}
+.event button.booking:hover,
+.event button.booking:focus-visible {
+  border-color: var(--day-selected);
+  background: var(--day-booked);
+}
+.booking > span,
+.booking small {
+  display: block;
+  max-width: 100%;
+}
+.booking small {
+  color: var(--day-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+.busy {
+  width: 100%;
+  border-color: var(--day-line);
+  border-inline-start-color: var(--day-faint);
+  color: var(--day-muted);
+  background-color: var(--day-bg);
+  background-image: linear-gradient(var(--day-hatch), var(--day-hatch));
+  font-weight: 400;
+}
+.empty {
+  display: grid;
+  place-items: center;
+  min-height: 250px;
+}
