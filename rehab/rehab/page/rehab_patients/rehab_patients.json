@@ -2,7 +2,7 @@
  "doctype": "Page",
  "name": "rehab-patients",
  "page_name": "rehab-patients",
- "title": "康复患者中心",
+ "title": "康复患者档案",
  "module": "Rehab",
  "standard": "Yes",
  "roles": [

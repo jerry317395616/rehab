@@ -222,6 +222,23 @@ def get_records(patient,section,encounter='current',page=1):
 
 
 @frappe.whitelist()
+def get_profile(patient):
+    """Project only individually permitted fields from the native patient record."""
+    access();person=patient_doc(patient);meta=frappe.get_meta('Patient')
+    groups=(('identity',('patient_name','sex','dob','blood_group','status')),
+            ('contact',('mobile','phone','email')),
+            ('clinical',('allergies','medical_history','surgical_history','medication')))
+    values={}
+    for group,fields in groups:
+        values[group]={}
+        for field in fields:
+            if meta.has_field(field) and fields_allowed('Patient',{field}):
+                value=person.get(field)
+                values[group][field]=str(value) if value is not None else None
+    return dict(groups=values,can_edit=bool(person.has_permission('write')))
+
+
+@frappe.whitelist()
 def get_workspace(patient,encounter='current'):
     access();person=patient_doc(patient);options,selected=encounter_context(person,_text(encounter,'就诊',160))
     day=nowdate();date_range=['between',[day+' 00:00:00',day+' 23:59:59']]

@@ -226,6 +226,30 @@ def get_article(name):
     return article_result(read(ARTICLE,name))
 
 
+@frappe.whitelist(methods=['POST'])
+def preview_import_batch(company,items,batch_note):
+    from rehab.knowledge_import_api import preview
+    return preview(company,items,batch_note)
+
+
+@frappe.whitelist(methods=['POST'])
+def import_draft_batch(company,items,batch_note,expected_digest,request_id,rights_confirmed=False,patient_data_checked=False):
+    from rehab.knowledge_import_api import import_batch
+    return import_batch(company,items,batch_note,expected_digest,request_id,rights_confirmed,patient_data_checked)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_import_batch(name):
+    from rehab.knowledge_import_api import get_batch
+    return get_batch(name)
+
+
+@frappe.whitelist(methods=['POST'])
+def get_import_batches(company,page=1):
+    from rehab.knowledge_import_api import get_batches
+    return get_batches(company,page)
+
+
 @frappe.whitelist()
 @read_view
 def get_materials(name):

@@ -35,3 +35,4 @@
 .pc-case-choice input { margin-right:5px; }
 .pc-case-text { white-space:pre-wrap; overflow-wrap:anywhere; }
 .pc-case-warning { color:var(--red-600, #b42318); }
+.pc-center .rc-pairs dd { white-space:pre-wrap; overflow-wrap:anywhere; }

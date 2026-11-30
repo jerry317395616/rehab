@@ -47,6 +47,8 @@
       this.message=el('div');this.body=el('div');this.root.append(bar,this.message,this.body);this.body.append(notice('正在读取知识资料…'));
       if(this.busy){this.refreshAfterBusy=true;return;}
       try{this.options=await this.api('get_options');if(seq!==this.seq)return;const [,view,name]=frappe.get_route();
+        if(view==='import'){if(!this.options.can_create)throw Error('当前账号没有新建知识草稿的权限。');this.importEditor();return;}
+        if(view==='import-batch'){const data=await this.api('get_import_batch',{name});if(seq===this.seq)this.importReceipt(data);return;}
         if(view==='new'){if(!this.options.can_create)throw Error('当前账号没有新建知识草稿的权限。');this.editor(null);return;}
         if(view==='article'||view==='edit'){const data=await this.api('get_article',{name});if(seq!==this.seq)return;
           const options=await this.api('get_options',{company:data.article.company});if(seq!==this.seq)return;this.options=options;
@@ -64,7 +66,7 @@
       const category=field('资料分类',{value:this.filters.category||''}),impairment=field('功能障碍分类',{value:this.filters.impairment||''}),company=linkField('机构（可选）','Company',this.filters.company||''),mine=checkbox('仅我负责的待审核',!!this.filters.only_my_reviews);
       mine.input.addEventListener('change',()=>{if(mine.input.checked)status.input.value='In Review';});toolbar.append(search.wrap,audience.wrap,status.wrap,category.wrap,impairment.wrap,company.wrap,mine.wrap);box.body.append(toolbar);
       const actions=el('div','rc-actions');actions.append(button('检索',()=>{if(mine.input.checked&&status.input.value!=='In Review'){this.message.replaceChildren(notice('本人待审核筛选须选择待临床审核状态。',true));return;}this.reviewSelection.clear();this.filters={search:search.input.value,audience:audience.input.value,status:status.input.value,category:category.input.value,impairment:impairment.input.value,company:company.get(),only_my_reviews:mine.input.checked};this.pageNumber=1;this.show();}));
-      if(data.can_create)actions.append(button('新建知识',()=>this.go('new')));box.body.append(actions);
+      if(data.can_create)actions.append(button('新建知识',()=>this.go('new')),button('批量导入草稿',()=>this.go('import')));box.body.append(actions);
       const count=kind=>Number.isInteger(data.valid_published_counts?.[kind])?data.valid_published_counts[kind]:'无法核定';
       box.body.append(pairs([['专业资料有效发布',count('Professional')],['患者宣教有效发布',count('Education')]]));
       if(!data.counts_available&&data.counts_reason)box.body.append(notice(data.counts_reason));
