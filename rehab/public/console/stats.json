@@ -3,15 +3,15 @@
     "umi": {
       "name": "umi",
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js",
+        "_07vgds8as2047.491cdd77.async.js",
         "_09nx-818e1vv-.48c9abca.async.js",
         "_02_w_l1b1uvt0.2bf8e3fd.async.js",
         "_0dl27-qp8vovu.5dcff133.css",
-        "umi.09026f80.js"
+        "umi.b6b60d75.js"
       ],
       "assets": [
         {
-          "name": "_1a5-xccn4cgo2.823828a5.async.js"
+          "name": "_07vgds8as2047.491cdd77.async.js"
         },
         {
           "name": "_09nx-818e1vv-.48c9abca.async.js"
@@ -23,7 +23,7 @@
           "name": "_0dl27-qp8vovu.5dcff133.css"
         },
         {
-          "name": "umi.09026f80.js"
+          "name": "umi.b6b60d75.js"
         }
       ]
     }
@@ -418,11 +418,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_index_tsx_1vzstcko4m9p1.98706224.async.js",
-      "size": 648001,
+      "id": "src_pages_Application_index_tsx_1vzstcko4m9p1.8eea18fb.async.js",
+      "size": 655832,
       "hash": "",
       "files": [
-        "src_pages_Application_index_tsx_1vzstcko4m9p1.98706224.async.js"
+        "src_pages_Application_index_tsx_1vzstcko4m9p1.8eea18fb.async.js"
       ]
     },
     {
@@ -478,11 +478,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "_1a5-xccn4cgo2.823828a5.async.js",
+      "id": "_07vgds8as2047.491cdd77.async.js",
       "size": 10459,
       "hash": "",
       "files": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ]
     },
     {
@@ -526,11 +526,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "umi.09026f80.js",
+      "id": "umi.b6b60d75.js",
       "size": 11946,
       "hash": "",
       "files": [
-        "umi.09026f80.js"
+        "umi.b6b60d75.js"
       ]
     }
   ],
@@ -861,14 +861,14 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_index_tsx_1vzstcko4m9p1.98706224.async.js",
+      "name": "src_pages_Application_index_tsx_1vzstcko4m9p1.8eea18fb.async.js",
       "info": {},
-      "size": 648001,
+      "size": 655832,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_index_tsx_1vzstcko4m9p1.98706224.async.js"
+        "src_pages_Application_index_tsx_1vzstcko4m9p1.8eea18fb.async.js"
       ]
     },
     {
@@ -909,14 +909,14 @@
     },
     {
       "type": "asset",
-      "name": "_1a5-xccn4cgo2.823828a5.async.js",
+      "name": "_07vgds8as2047.491cdd77.async.js",
       "info": {},
       "size": 10459,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ]
     },
     {
@@ -957,14 +957,14 @@
     },
     {
       "type": "asset",
-      "name": "umi.09026f80.js",
+      "name": "umi.b6b60d75.js",
       "info": {},
       "size": 11946,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "umi.09026f80.js"
+        "umi.b6b60d75.js"
       ]
     },
     {
@@ -2552,9 +2552,9 @@
       "name": "src/pages/Application/index.tsx",
       "id": 94669,
       "chunks": [
-        "src_pages_Application_index_tsx_1vzstcko4m9p1.98706224.async.js"
+        "src_pages_Application_index_tsx_1vzstcko4m9p1.8eea18fb.async.js"
       ],
-      "size": 1487863
+      "size": 1507781
     },
     {
       "name": "src/pages/Application/TherapyCatalog/taskService.ts",
@@ -2576,7 +2576,7 @@
       "name": "node_modules/antd/es/skeleton/index.js",
       "id": 81867,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 204
     },
@@ -2584,7 +2584,7 @@
       "name": "node_modules/dayjs/plugin/advancedFormat.js",
       "id": 42022,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 1219
     },
@@ -2592,7 +2592,7 @@
       "name": "node_modules/dayjs/plugin/customParseFormat.js",
       "id": 24263,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 4808
     },
@@ -2600,7 +2600,7 @@
       "name": "node_modules/dayjs/plugin/localeData.js",
       "id": 55166,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 2386
     },
@@ -2608,7 +2608,7 @@
       "name": "node_modules/dayjs/plugin/weekOfYear.js",
       "id": 71713,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 864
     },
@@ -2616,7 +2616,7 @@
       "name": "node_modules/dayjs/plugin/weekYear.js",
       "id": 18404,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 437
     },
@@ -2624,7 +2624,7 @@
       "name": "node_modules/dayjs/plugin/weekday.js",
       "id": 50562,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 464
     },
@@ -2632,7 +2632,7 @@
       "name": "src/.umi-production/core/EmptyRoute.tsx",
       "id": 54141,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 289
     },
@@ -2640,7 +2640,7 @@
       "name": "src/.umi-production/plugin-layout/Layout.tsx",
       "id": 20079,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 473
     },
@@ -2648,7 +2648,7 @@
       "name": "src/pages/Application/index.tsx",
       "id": 84649,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 1066
     },
@@ -2656,7 +2656,7 @@
       "name": "src/pages/Apps/index.tsx",
       "id": 29427,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 542
     },
@@ -2664,7 +2664,7 @@
       "name": "src/pages/Session/index.tsx",
       "id": 60158,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 795
     },
@@ -2672,7 +2672,7 @@
       "name": "src/pages/exception/404/index.tsx",
       "id": 55334,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 319
     },
@@ -2680,7 +2680,7 @@
       "name": "src/pages/user/login/index.tsx",
       "id": 50521,
       "chunks": [
-        "_1a5-xccn4cgo2.823828a5.async.js"
+        "_07vgds8as2047.491cdd77.async.js"
       ],
       "size": 622
     },
