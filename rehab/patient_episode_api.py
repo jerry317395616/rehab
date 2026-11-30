@@ -424,7 +424,9 @@ def close_episode(name,expected_modified,reason,confirmed=False):
     for link in links:
         if link.section not in ('assessments','cases'):continue
         source_doc,_=source(link.section,link.source_name)
-        if link.section=='assessments' and source_doc.status=='Completed' and source_doc.docstatus==1 and source_doc.stage=='Final':final_assessment=True
+        if link.section=='assessments' and source_doc.status=='Completed' and source_doc.docstatus==1 and source_doc.stage=='Final':
+            from rehab.clinical_v8_reports import marker
+            if marker(source_doc.name,lock=True)['status']=='Current':final_assessment=True
         if link.section=='cases' and source_doc.kind=='Summary' and source_doc.status=='Archived':summary=True
     for order_name in orders:
         if not frappe.db.sql('select name from `tabRehab Order` where name=%s for update nowait',(order_name,)):deny()
@@ -455,7 +457,7 @@ def close_episode(name,expected_modified,reason,confirmed=False):
             assessment,_=source('assessments',link.source_name)
             if assessment.status in ('Assigned','In Progress'):frappe.throw('仍有未完成的关联评估任务，请先处理。')
     if has_treatment and not (final_assessment and summary):
-        frappe.throw('已有完成的治疗，结束前须关联已归档末期评估和康复小结。')
+        frappe.throw('已有完成的治疗，结束前须关联现行的已归档末期评估和康复小结。')
     doc.update(dict(status='Closed',closed_by=frappe.session.user,closed_at=now_datetime(),close_reason=reason))
     save(doc,'episode_close');log(doc,'Closed',reason=reason)
     return dict(episode=public(doc,PUBLIC_EPISODE))

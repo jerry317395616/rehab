@@ -11,11 +11,14 @@ from rehab.clinical_v8_rules import comparable,assessment_answers
 from rehab.protocol_api import version
 
 
-def marker(name):
+def marker(name,lock=False):
     if not getattr(frappe.db,'table_exists',lambda _:False)(S.RECORD):return dict(status='Current')
-    names=frappe.get_all(S.RECORD,filters={'kind':'ReportChange','source_doctype':'Rehab Assessment Task','source_name':name,'status':['in',['Effective','Voided']]},pluck='name',order_by='creation desc',limit_page_length=1)
+    if lock:
+        names=[r[0] for r in frappe.db.sql("select name from `tabRehab Clinical Workspace` where kind='ReportChange' and source_doctype='Rehab Assessment Task' and source_name=%s and status in ('Effective','Voided') order by creation desc, name desc limit 1 for update",(name,))]
+    else:
+        names=frappe.get_all(S.RECORD,filters={'kind':'ReportChange','source_doctype':'Rehab Assessment Task','source_name':name,'status':['in',['Effective','Voided']]},pluck='name',order_by='creation desc, name desc',limit_page_length=1)
     if not names:return dict(status='Current')
-    doc=frappe.get_doc(S.RECORD,names[0]);value=json.loads(doc.content_json)
+    doc=frappe.get_doc(S.RECORD,names[0],for_update=lock);value=json.loads(doc.content_json)
     return dict(status='Voided' if value['change_type']=='Void' else 'Superseded',record=doc.name,digest=doc.content_digest,modified=str(doc.modified))
 
 

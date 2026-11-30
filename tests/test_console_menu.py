@@ -15,7 +15,7 @@ class ConsoleMenuTests(unittest.TestCase):
 
     def test_unsupported_pages_and_external_links_are_hidden(self):
         source = {'Rehab': dict(app='rehab', items=[
-            link('rehab-assessments', 'Page'), link('help', 'URL'), link('Therapy Type')])}
+            link('rehab-assistant', 'Page'), link('help', 'URL'), link('Therapy Type')])}
         self.assertEqual(filter_sidebars(source)['Rehab']['items'], [link('Therapy Type')])
 
     def test_empty_sections_are_removed_without_flattening_remaining_children(self):
@@ -38,12 +38,15 @@ class ConsoleMenuTests(unittest.TestCase):
     def test_empty_rehab_sidebar_disappears(self):
         self.assertEqual(filter_sidebars({'Rehab': dict(app='rehab', items=[link('legacy', 'Page')])}), {})
 
-    def test_released_menu_is_six_groups_and_twenty_one_distinct_targets(self):
+    def test_assessment_follows_doctor_in_clinical_section_and_targets_are_unique(self):
         groups = definition()['sections']
         entries = [(r['link_type'], r['link_to']) for g in groups for r in g['items']]
         self.assertEqual(len(groups), 6)
-        self.assertEqual(len(entries), 21)
-        self.assertEqual(len(set(entries)), 21)
+        clinical = next(group for group in groups if group['label'] == '患者与临床')
+        targets = [item['link_to'] for item in clinical['items']]
+        self.assertEqual(targets[targets.index('Rehab Doctor Workstation') + 1], 'rehab-assessments')
+        self.assertIn(('Page', 'rehab-assessments'), entries)
+        self.assertEqual(len(set(entries)), len(entries))
 
 
 if __name__ == '__main__':

@@ -49,6 +49,7 @@ def install():
     from ione_core.sidebar_defaults import install as install_defaults
     config = definition()
     install_defaults(config['module'], config['sections'], config['version'], label=config['label'])
+    install_link(config["module"], "assessment_workstation", "rehab-assessments", "评估工作站", "Rehab Doctor Workstation", link_type="Page")
     install_link(config["module"], "treatment_booking", "Rehab Treatment Task", "治疗预约", "Rehab Team Dispatch Item")
     install_link(config["module"], "therapist_console", "rehab-treatment-workstation", "治疗师工作站", "Rehab Treatment Task", link_type="Page")
     install_link(config["module"], "treatment_resources", "Rehab Resource", "治疗资源档案", "Healthcare Practitioner")

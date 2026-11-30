@@ -1,5 +1,7 @@
 """Ant Design order workflow over the original clinical and CA guards."""
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from uuid import uuid5,NAMESPACE_URL
 import frappe
 from frappe.utils import getdate,get_datetime,now_datetime
@@ -13,6 +15,46 @@ from rehab.clinical_v8_rules import rows,stamp
 from rehab.patient_portal_rules import canonical
 from rehab.clinical_v8_assessment import assignment_plan
 from rehab.project_availability import active_filters, require_active
+
+_workstation_issue = ContextVar("rehab_workstation_issue", default=False)
+
+
+@contextmanager
+def workstation_issuance():
+    # Only the encounter-scoped physician console opts into single-action issuing.
+    # Older callers keep their explicit hand-off, never an implicit authorization.
+    token = _workstation_issue.set(True)
+    try:
+        yield
+    finally:
+        _workstation_issue.reset(token)
+
+
+def review_for_item(item, company, lock=False):
+    from rehab.order_review_policy import review_requirement
+    return review_requirement(company, item, issuer=frappe.session.user, lock=lock)
+
+
+def set_authorizing_doctor(item, doc, requirement):
+    from rehab.medical_staff import doctor_account
+    direct = _workstation_issue.get() and not requirement["required"]
+    reviewer = doc.author if direct else item.get("clinical_reviewer")
+    if requirement["required"] and (not reviewer or reviewer == doc.author):
+        frappe.throw("院内规则要求另一位具备权限的医师复核，请选择复核医师并重新预览。" + requirement["reason"])
+    if not reviewer:
+        frappe.throw("请选择确认医生。")
+    if direct and (frappe.session.user != doc.author or not S.doctor()):
+        S.deny("医嘱须由开立医师本人下达。")
+    S.staff(reviewer, doc.patient, doc.encounter_key, doc.company, professional=True)
+    if (_workstation_issue.get() or requirement["required"]) and not doctor_account(reviewer, doc.company):
+        S.deny("医师须关联本机构启用的医务人员档案。")
+    if not direct and reviewer != "Administrator" and "Rehab Clinical Reviewer" not in S.V.live_roles(reviewer):
+        S.deny("所选医生缺少临床复核岗位授权。")
+    if item["kind"] == "Assessment":
+        from rehab.assessment_api import _can_assign
+        if not _can_assign(reviewer):
+            S.deny("评估医嘱的下达或复核医师须有评估派工权限。")
+    item["clinical_reviewer"] = reviewer
 
 FIELDS=['patient','patient_name','company','therapy_type','clinical_department','care_setting','inpatient_record','patient_encounter','status','requested_by','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','clinical_notes','frequency','order_term','prescription_json','order_digest','content_schema','signature_verified','signature_provider','signature_reference','review_comment','reviewed_by','reviewed_at']
 
@@ -82,10 +124,8 @@ def validate_item(item,patient,encounter,company,complete):
         keys={'kind','template','assignee','role','stage','due_date','clinical_reviewer','notes','reuse_assessment'}
         if set(item)-keys:frappe.throw('评估医嘱字段无效。')
         if complete:
-            for key in ('template','assignee','role','stage','due_date','clinical_reviewer'):S.V.ident(item.get(key),key)
+            for key in ('template','assignee','role','stage','due_date'):S.V.ident(item.get(key),key)
             assignment_plan(patient,encounter,[dict(template=item['template'],assignee=item['assignee'],role=item['role'])],item['stage'],item['due_date'])
-            S.staff(item['clinical_reviewer'],patient,encounter,company,professional=True)
-            if item['clinical_reviewer']!='Administrator' and 'Rehab Clinical Reviewer' not in S.V.live_roles(item['clinical_reviewer']):S.deny('评估医嘱的主管需有实际临床签收岗位。')
             S.rule(S.text,item.get('notes',''),'评估临床目的')
         return dict(item)
     if set(item)-{'kind','care_setting','therapy_type','order_item','sessions','start_date','end_date','order_term','team','assigned_therapist','clinical_reviewer','notes','prescription','reuse_order','overlap_reason','execution_role','frequency_label'}:frappe.throw('医嘱项目包含不可编辑字段。')
@@ -95,7 +135,7 @@ def validate_item(item,patient,encounter,company,complete):
         from rehab.therapy_properties import assert_care_setting
         assert_care_setting(value.get('therapy_type'), value.get('care_setting'))
         validate_legacy_selection(value.get('order_item'),value.get('therapy_type'),company)
-        for key,label in [('therapy_type','医嘱项目'),('team','责任团队'),('clinical_reviewer','临床主管医师'),('notes','临床目的与注意事项')]:S.rule(S.text,value.get(key,''),label,True,4000)
+        for key,label in [('therapy_type','医嘱项目'),('team','责任团队'),('notes','临床目的与注意事项')]:S.rule(S.text,value.get(key,''),label,True,4000)
         if value.get('order_term') not in ('Long Term','Temporary'):frappe.throw('请选择长期或临时医嘱。')
         if value.get('execution_role') not in ('Rehab Physician','Rehab Therapist','Rehab Nurse'):frappe.throw('请明确执行岗位。')
         if value.get('care_setting') not in (('Inpatient','Bedside') if encounter.startswith('ip:') else ('Outpatient',)):frappe.throw('医嘱执行场景须与本次门诊或住院一致。')
@@ -105,8 +145,6 @@ def validate_item(item,patient,encounter,company,complete):
         if error:frappe.throw(error)
         value['prescription']=prescription
         S.V.team_metadata(value['team'],company)
-        S.staff(value['clinical_reviewer'],patient,encounter,company,professional=True)
-        if value['clinical_reviewer']!='Administrator' and 'Rehab Clinical Reviewer' not in S.V.live_roles(value['clinical_reviewer']):S.deny('指定临床主管须具有实际临床签收角色。')
     if value.get('therapy_type'):
         if not S._visible_link('Therapy Type',value['therapy_type']):S.deny()
         require_active([value['therapy_type']])
@@ -116,7 +154,7 @@ def validate_item(item,patient,encounter,company,complete):
     return value
 
 
-def duplicate_preview(data):
+def duplicate_preview(data, *, lock=False):
     doc=S.read(data['name'],kind='OrderDraft');version(doc,data['expected_modified']);content=json.loads(doc.content_json)
     S.context(doc.patient,doc.encounter_key,doc.patient_episode,True)
     result=[];seen={}
@@ -152,7 +190,14 @@ def duplicate_preview(data):
             if candidates:S.rule(S.text,item.get('overlap_reason',''),'重复项目仍新开立的临床依据',True,2000)
             action='New'
         result.append(dict(index=i,item=item,candidates=candidates,action=action))
-    return dict(rows=result,token=digest([doc.name,str(doc.modified),result]),new_count=sum(r['action']=='New' for r in result),notice='仅在明确选择复用或说明重复依据后继续；新医嘱仍须临床确认与本人签章。')
+    for row in result:
+        if row["action"] not in ("New", "New Assessment Order"):
+            continue
+        requirement = review_for_item(row["item"], doc.company, lock)
+        set_authorizing_doctor(row["item"], doc, requirement)
+        row["review_required"] = requirement["required"] or not _workstation_issue.get()
+        row["review_reason"] = requirement["reason"]
+    return dict(rows=result,token=digest([doc.name,str(doc.modified),result]),new_count=sum(r['action'] in ('New','New Assessment Order') for r in result),notice='请核对每条新医嘱的下达方式及已有记录的复用情况。')
 
 
 def preview(action,data):
@@ -178,6 +223,25 @@ def preview(action,data):
             row['therapy_type']=settings.get(row['name'],{}).get('display_label') or row['therapy_type']
         return dict(projects=projects,order_items=enabled_templates({row['name'] for row in projects}),teams=S.V.options()['teams'])
     frappe.throw('医嘱预览操作无效。')
+
+
+def dispatch_assessment(doc, item, plan, request, *, direct=False, note=""):
+    tasks = S.V.assign_plan(plan, item["stage"], item["due_date"], item["notes"], request)
+    if doc.patient_episode:
+        for task in tasks:
+            S.E.add_source(doc.patient_episode, "assessments", task["name"],
+                str(uuid5(NAMESPACE_URL, request + ":" + task["name"])),
+                evidence="医师确认下达评估医嘱后派工", confirmed=True)
+    doc.status = "Effective"
+    S.save(doc, "Assessment Order Issued" if direct else "Assessment Order Clinically Confirmed", note)
+    if direct:
+        # Keep per-order task provenance even when the physician issues a mixed batch.
+        from rehab.clinical_v8_api import record_receipt
+        refs = S.refs_for(doc) + [dict(kind="assessment", name=t["name"]) for t in tasks]
+        result = dict(name=doc.name, status=doc.status, tasks=tasks)
+        record_receipt("order_issue", request, digest(["order_issue", doc.name]), result, refs,
+            dict(patient=doc.patient, encounter=doc.encounter_key))
+    return tasks
 
 
 def command(action,data,request):
@@ -232,18 +296,23 @@ def command(action,data,request):
         doc=S.read(data['name'],True,'OrderDraft')
         if doc.author!=frappe.session.user or doc.status!='Draft':S.deny()
         frappe.db.sql('select name from tabPatient where name=%s for update',(doc.patient,))
-        previewed=duplicate_preview(data);S.V.validate_token(previewed['token'],data['token']);value=json.loads(doc.content_json);created={};results=[];refs=S.refs_for(doc)
+        previewed=duplicate_preview(data,lock=True);S.V.validate_token(previewed['token'],data['token']);value=json.loads(doc.content_json);created={};results=[];refs=S.refs_for(doc)
         for row in previewed['rows']:
             i=row['index'];item=row['item']
             if row['action']=='Reuse Assessment':
                 for task in row['plan']['existing']:
-                    results.append(dict(index=i,name=task['name'],doctype='Rehab Assessment Task',action=row['action']));refs.append(dict(kind='assessment',name=task['name']))
+                    results.append(dict(index=i,name=task['name'],doctype='Rehab Assessment Task',action=row['action'],status=task.get('status')));refs.append(dict(kind='assessment',name=task['name']))
                     if doc.patient_episode:S.E.add_source(doc.patient_episode,'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':a:'+task['name'])),evidence='本次组合明确引用已有评估任务',confirmed=True)
                 continue
             if row['action']=='New Assessment Order':
-                actual=S.create('AssessmentOrder','评估医嘱 · '+item['template'],dict(item=item,template_source_digest=digest(row['plan']['versions']),signers=[item['clinical_reviewer']]),doc.company,doc.patient,doc.encounter_key,doc.patient_episode,
+                direct=not row['review_required']
+                actual=S.create('AssessmentOrder','评估医嘱 · '+item['template'],dict(item=item,template_source_digest=digest(row['plan']['versions']),signers=[item['clinical_reviewer']],issue_method='Direct' if direct else 'Review',review_reason=row['review_reason']),doc.company,doc.patient,doc.encounter_key,doc.patient_episode,
                     S.RECORD,doc.name,responsible=item['assignee'],reviewer=item['clinical_reviewer'],previous=value.get('previous_assessment_order'),status='Pending Review')
-                results.append(dict(index=i,name=actual.name,doctype=S.RECORD,action=row['action']));refs.extend(S.refs_for(actual));continue
+                if direct:
+                    task_request = str(uuid5(NAMESPACE_URL, request + ":issue:" + actual.name))
+                    tasks = dispatch_assessment(actual, item, row["plan"], task_request, direct=True, note="开立医师本人确认并下达")
+                    refs.extend(dict(kind="assessment",name=t["name"]) for t in tasks)
+                results.append(dict(index=i,name=actual.name,doctype=S.RECORD,action=row['action'],status=actual.status));refs.extend(S.refs_for(actual));continue
             if row['action']=='Reuse Batch Row':name=created[row['duplicate_of']]
             elif row['action']=='Reuse':name=item['reuse_order']
             else:
@@ -260,11 +329,24 @@ def command(action,data,request):
                     if original.status!='Draft' or original.requested_by!=frappe.session.user:S.deny()
                     original.update({k:actual.get(k) for k in ('therapy_type','rehab_order_item','care_setting','clinical_reviewer','assigned_therapist','sessions_planned','start_date','end_date','order_term','clinical_notes','frequency','prescription_json')});original.save();actual=original
                 else:actual.insert()
-                W.submit_order(actual.name);name=actual.name
-            created[i]=name;results.append(dict(index=i,name=name,action=row['action']));refs.append(dict(kind='order',name=name))
+                if row["review_required"]:
+                    W.submit_order(actual.name)
+                else:
+                    W.issue_by_physician(actual.name)
+                name=actual.name
+            created[i]=name;results.append(dict(index=i,name=name,action=row['action'],status=frappe.db.get_value("Rehab Order",name,"status")));refs.append(dict(kind='order',name=name))
             if doc.patient_episode:S.E.add_source(doc.patient_episode,'orders',name,str(uuid5(NAMESPACE_URL,request+':'+name)),evidence='本疗程医嘱开立或明确引用原医嘱',confirmed=True)
-        value['native_orders']=results;S.edit(doc,data['expected_modified'],value,'Order Sources Created');doc.status='Pending Review';S.save(doc,'Clinical Confirmation Requested')
-        return dict(name=doc.name,status=doc.status,results=results,message='已创建或引用实际医嘱，新增医嘱进入临床待确认。'),refs,dict(patient=doc.patient,encounter=doc.encounter_key)
+        pending=any(r.get("review_required") for r in previewed["rows"])
+        value['native_orders']=results;S.edit(doc,data['expected_modified'],value,'Order Sources Created')
+        doc.status='Pending Review' if pending else 'Completed'
+        S.save(doc,'Clinical Confirmation Requested' if pending else 'Order Batch Issued')
+        if pending:
+            message = '清单已办理，需复核的医嘱已交指定医师。'
+        elif previewed["new_count"]:
+            message = '医嘱清单已办理，新开医嘱已由本人下达。'
+        else:
+            message = '医嘱清单已办理，已引用所选的既有记录。'
+        return dict(name=doc.name,status=doc.status,results=results,message=message),refs,dict(patient=doc.patient,encounter=doc.encounter_key)
     if action=='order_review' and frappe.db.exists(S.RECORD,data['name']):
         doc=S.read(data['name'],True,'AssessmentOrder');version(doc,data['expected_modified']);value=json.loads(doc.content_json)
         if doc.reviewer!=frappe.session.user or not S.clinical() or doc.status!='Pending Review':S.deny()
@@ -272,13 +354,11 @@ def command(action,data,request):
         if data['decision']=='accept':
             checked=preview('assessment_confirmation',data);S.V.validate_token(checked['token'],data['token'])
             if digest(checked['plan']['versions'])!=value['template_source_digest']:frappe.throw('评估规则或待办版本已变化，须由开立人补充后重新确认。')
-            item=value['item'];tasks=S.V.assign_plan(checked['plan'],item['stage'],item['due_date'],item['notes'],request)
-            if doc.patient_episode:
-                for task in tasks:S.E.add_source(doc.patient_episode,'assessments',task['name'],str(uuid5(NAMESPACE_URL,request+':'+task['name'])),evidence='评估医嘱由实际临床主管确认后明确派工',confirmed=True)
-            doc.status='Effective';S.save(doc,'Assessment Order Clinically Confirmed',data.get('note',''))
+            tasks=dispatch_assessment(doc,value['item'],checked['plan'],request,note=data.get('note',''))
         elif data['decision']=='reject':doc.status='Returned';S.save(doc,'Assessment Order Returned',S.rule(S.text,data.get('note',''),'具体退回原因'))
         else:frappe.throw('确认结论无效。')
-        return dict(name=doc.name,status=doc.status,tasks=tasks,message='评估医嘱已确认，评估任务已派工。'),S.refs_for(doc)+[dict(kind='assessment',name=t['name']) for t in tasks],dict(patient=doc.patient,encounter=doc.encounter_key)
+        message = '评估医嘱已确认，评估任务已派工。' if data['decision']=='accept' else '评估医嘱已退回开立人补充。'
+        return dict(name=doc.name,status=doc.status,tasks=tasks,message=message),S.refs_for(doc)+[dict(kind='assessment',name=t['name']) for t in tasks],dict(patient=doc.patient,encounter=doc.encounter_key)
     doc,key=native(data['name'],True);version(doc,data['expected_modified'])
     if not key:frappe.throw('原医嘱缺少明确就诊，须先按历史核对流程处理。')
     if action=='order_review':

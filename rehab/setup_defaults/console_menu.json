@@ -6,7 +6,8 @@
     {"label": "患者与临床", "icon": "heart-pulse", "items": [
       {"label": "患者注册", "link_type": "Report", "link_to": "Rehab Patient Registration"},
       {"label": "患者就诊", "link_type": "Report", "link_to": "Rehab Patient Visits"},
-      {"label": "医生工作站", "link_type": "Report", "link_to": "Rehab Doctor Workstation"}
+      {"label": "医生工作站", "link_type": "Report", "link_to": "Rehab Doctor Workstation"},
+      {"label": "评估工作站", "link_type": "Page", "link_to": "rehab-assessments"}
     ]},
     {"label": "排班与分派", "icon": "calendar-days", "items": [
       {"label": "排班计划管理", "link_type": "DocType", "link_to": "Rehab Staff Roster Plan"},

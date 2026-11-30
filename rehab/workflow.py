@@ -34,12 +34,28 @@ def _save_transition(doc, action, previous, comment=""):
     return {"name": doc.name, "status": doc.status}
 
 
-def _prepare_submit(name):
+def _prepare_submit(name, *, physician_issue=False):
     doc = locked_order(name, "write")
     if doc.status != "Draft":
         frappe.throw("只能提交草稿状态的康复医嘱。")
     if not is_manager() and doc.requested_by != frappe.session.user:
         frappe.throw("只有开立人或康复管理员可以提交医嘱。", frappe.PermissionError)
+    from rehab.order_review_policy import review_requirement
+    requirement = review_requirement(doc.company, dict(kind="Treatment", therapy_type=doc.therapy_type,
+        order_item=doc.get("rehab_order_item")), issuer=doc.requested_by, lock=True)
+    if requirement["required"]:
+        from rehab.medical_staff import doctor_account
+        if (physician_issue or not doc.clinical_reviewer or doc.requested_by == doc.clinical_reviewer
+                or "Rehab Clinical Reviewer" not in frappe.get_roles(doc.clinical_reviewer)
+                or not doctor_account(doc.clinical_reviewer, doc.company)):
+            frappe.throw("本条医嘱须由本机构另一位具备复核权限的医师办理。" + requirement["reason"])
+        from rehab.clinical_v8_store import staff
+        key = "ip:" + doc.inpatient_record if doc.inpatient_record else "pe:" + doc.patient_encounter if doc.patient_encounter else ""
+        if key:
+            staff(doc.clinical_reviewer, doc.patient, key, doc.company, professional=True)
+    elif not physician_issue and doc.clinical_reviewer != "Administrator" and "Rehab Clinical Reviewer" not in frappe.get_roles(doc.clinical_reviewer):
+        frappe.throw("指定医生缺少临床复核岗位授权。", frappe.PermissionError)
+    doc.flags.review_requirement_reason = requirement["reason"]
     if doc.get("content_schema") not in (None, "", *CONTENT_SCHEMAS):
         frappe.throw("医嘱签署内容版本无效，请联系管理员检查。")
     doc.content_schema = CURRENT_CONTENT_SCHEMA
@@ -60,16 +76,23 @@ def _prepare_submit(name):
     return doc
 
 
-def submit_order(name):return _save_transition(_prepare_submit(name),"Submitted","Draft")
+def submit_order(name):
+    doc = _prepare_submit(name)
+    return _save_transition(doc,"Submitted","Draft",doc.flags.review_requirement_reason)
 
 
-def _prepare_review(name, decision, comment=""):
+def _prepare_review(name, decision, comment="", *, physician_issue=False):
     doc = locked_order(name, "write")
     if doc.status != "Pending Review":
         frappe.throw("只能确认待临床签收的医嘱。")
     if frappe.session.user != doc.clinical_reviewer:
         frappe.throw("只有医嘱指定的临床医生可以确认或退回。", frappe.PermissionError)
-    if frappe.session.user != "Administrator" and "Rehab Clinical Reviewer" not in frappe.get_roles():
+    if physician_issue:
+        from rehab.medical_staff import doctor_account
+        from rehab.clinical_v8_store import doctor
+        if decision != "accept" or doc.requested_by != frappe.session.user or not doctor() or not doctor_account(doc.requested_by, doc.company):
+            frappe.throw("本人下达医嘱须具备本机构有效医师身份与开立权限。", frappe.PermissionError)
+    elif frappe.session.user != "Administrator" and "Rehab Clinical Reviewer" not in frappe.get_roles():
         frappe.throw("当前账号没有临床签收权限。", frappe.PermissionError)
     if decision not in ("accept", "reject"):
         frappe.throw("无效的临床确认操作。")
@@ -98,6 +121,15 @@ def _prepare_review(name, decision, comment=""):
 def review_order(name,decision,comment=""):
     doc,comment=_prepare_review(name,decision,comment)
     return _save_transition(doc,"Accepted" if decision=='accept' else 'Rejected','Pending Review',comment)
+
+
+@atomic
+def issue_by_physician(name):
+    """Both native transitions run in one transaction, including their document hooks."""
+    doc = _prepare_submit(name, physician_issue=True)
+    _save_transition(doc, "Submitted", "Draft")
+    doc, comment = _prepare_review(name, "accept", "开立医师本人确认并下达", physician_issue=True)
+    return _save_transition(doc, "Physician Issued", "Pending Review", comment)
 
 
 def cancel_order(name, reason):

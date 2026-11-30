@@ -4,6 +4,15 @@ from rehab.state import content_digest
 
 
 class PatientEpisodeRulesTests(unittest.TestCase):
+    def test_close_reads_dates_from_native_order_document(self):
+        # Frappe Document exposes get(field) but does not support subscripting.
+        class NativeOrder:
+            def get(self, field):
+                return {'status': 'Authorized', 'end_date': '2026-11-30', 'sessions_planned': 2}.get(field)
+
+        self.assertFalse(order_closeable(NativeOrder(), 1, '2026-11-30'))
+        self.assertTrue(order_closeable(NativeOrder(), 2, '2026-11-30'))
+
     def episode(self,key='pe:visit'):
         return dict(patient='patient',company='hospital',encounter_key=key)
 

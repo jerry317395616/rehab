@@ -20,7 +20,7 @@ def ordered_predicate(user):
     encounter=f"case when coalesce({task}.inpatient_record,'')!='' then concat('ip:',{task}.inpatient_record) else concat('pe:',{task}.patient_encounter) end"
     return f"""exists (select 1 from `tabRehab Clinical Workspace` c
         join `tabRehab Clinical Workspace Operation` o on o.target=c.name
-        and o.action='order_review' and o.actor=c.reviewer
+        and o.action in ('order_review','order_issue') and o.actor=c.reviewer
         where c.kind='AssessmentOrder' and c.author={escaped}
         and c.status in ('Pending Signature','Effective','Cancelled','Completed','Superseded')
         and c.patient={task}.patient and c.company={task}.company

@@ -286,7 +286,7 @@ def save(values, name=None, expected=None, copied_from=None, writer="0"):
     submitted_body = values.get("body")
     body = (doc.body or "") if allow_empty and submitted_body is None else verify_body(submitted_body, kind)
     if body != (doc.body or ""):
-        doc.rich_body = original.rich_body if not name and original and original.body == body else None
+        doc.rich_body = original.get("rich_body") if not name and original and original.body == body else None
         doc.writer_file = None
     doc.update(dict(template_title=text(values.get("template_title"), "模板名称", 140), document_kind=kind,
                     category=target_category.name, body=body, status="Draft"))
@@ -351,7 +351,7 @@ def preview(name):
     doc = read(name)
     return dict(name=doc.name, revision=doc.revision,
                 body=TOKEN.sub(lambda match: SAMPLE[match[1]], doc.body or ""),
-                html=render_html(doc.rich_body, SAMPLE) if doc.rich_body else None)
+                html=render_html(doc.rich_body, SAMPLE) if doc.get("rich_body") else None)
 
 
 def snapshot(name, company, department, patient, encounter, episode, lock=True, kind="Communication"):
@@ -369,7 +369,7 @@ def snapshot(name, company, department, patient, encounter, episode, lock=True, 
     rendered = text(rendered, "填入后的模板正文", TEXT_LIMITS[kind])
     result = dict(template=doc.name, title=doc.template_title, revision=doc.revision,
                   document_kind=kind, body=doc.body, rendered=rendered)
-    if doc.rich_body:
+    if doc.get("rich_body"):
         result["rendered_html"] = render_html(doc.rich_body, fields)
     return result
 

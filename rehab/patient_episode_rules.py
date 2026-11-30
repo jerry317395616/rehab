@@ -111,7 +111,8 @@ def order_closeable(order,completed,today):
     if order.get('status')!='Authorized':return False
     try:
         current=date.fromisoformat(str(today))
-        end=date.fromisoformat(str(order['end_date'])) if order.get('end_date') else None
+        end_date=order.get('end_date')
+        end=date.fromisoformat(str(end_date)) if end_date else None
         planned=int(order.get('sessions_planned') or 0)
     except (ValueError,TypeError,OverflowError):raise ValueError('医嘱有效期或计划次数无效，请先核对。') from None
     return bool((end and end<current) or (planned>0 and completed==planned))

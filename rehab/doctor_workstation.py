@@ -63,6 +63,20 @@ def author_allowed(doc):
     return bool(identities() and S.doctor() and doc.author == frappe.session.user)
 
 
+@frappe.whitelist(methods=["GET"])
+def get_review_requirement(key, kind, therapy_type="", template="", order_item=""):
+    clinician()
+    visit = source(key, active=True)
+    if kind not in KINDS:
+        A.fail("医嘱类型无效。")
+    links = (("Therapy Type", therapy_type), ("Rehab Order Item", order_item)) if kind == "Treatment" else (("Patient Assessment Template", template),)
+    for doctype, name in links:
+        if name:
+            A.checked(doctype, A.text(name))
+    item = dict(kind=kind, therapy_type=therapy_type, template=template, order_item=order_item)
+    return A.no_store(O.review_for_item(item, visit.company))
+
+
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_options():
     access(); doctors = identities()
@@ -160,12 +174,14 @@ def native_row(doc):
 
 
 def workspace_row(doc):
-    row=S.public(doc);row.update(doctype=S.RECORD,
+    row=S.public(doc)
+    direct = doc.kind == "AssessmentOrder" and row.get("content", {}).get("issue_method") == "Direct" and doc.author == frappe.session.user
+    row.update(doctype=S.RECORD,
         title=(row.get("content",{}).get("item",{}).get("template") or doc.title),
         can_edit=bool(author_allowed(doc) and doc.status in ("Draft","Returned")),
         can_review=bool(identities() and S.clinical() and doc.kind=="AssessmentOrder" and doc.status=="Pending Review" and doc.reviewer==frappe.session.user and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()),
         can_cancel=bool(author_allowed(doc) and doc.status in (("Pending Review","Returned") if doc.kind=="AssessmentOrder" else ("Draft",))),
-        can_stop=bool(identities() and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and S.clinical() and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
+        can_stop=bool(identities() and doc.kind=="AssessmentOrder" and doc.status in ("Pending Signature","Effective") and doc.reviewer==frappe.session.user and (S.clinical() or direct and S.doctor()) and __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign()))
     content = row.pop("content", {})
     items = content.get("items", []) if doc.kind == "OrderDraft" else [content.get("item", {})]
     summary_fields = ("kind", "order_item", "therapy_type", "start_date", "end_date", "sessions",
@@ -324,7 +340,7 @@ def references(key, kind, keyword="", order_item="", therapy_type="", care_setti
         result=[]
         for row in C.directory(doc.company,keyword):
             roles=set(row["roles"])
-            if kind in ("reviewer","assessment_reviewer") and "Rehab Clinical Reviewer" not in roles:continue
+            if kind in ("reviewer","assessment_reviewer") and (row["value"]==frappe.session.user or "Rehab Clinical Reviewer" not in roles):continue
             if kind=="assessment_reviewer" and "Rehab Physician" not in roles:continue
             if kind=="assessor" and not roles.intersection(("Rehab Physician","Rehab Therapist","Rehab Nurse")):continue
             if quiet(lambda:S.staff(row["value"],doc.patient,key,doc.company,professional=kind!="assessor")) is None:continue
@@ -366,9 +382,6 @@ def validate_items(items,doc,complete=False,lock=False):
     if not isinstance(items,list) or not 1<=len(items)<=30:A.fail("每份待开清单须包含1至30条医嘱。")
     for item in items:
         if not isinstance(item,dict) or item.get("kind") not in KINDS:A.fail("医嘱类型无效。")
-        if complete:
-            if not doctor_account(item.get("clinical_reviewer"), doc.company):A.fail("指定确认医生须关联本机构启用的医生档案。",frappe.PermissionError)
-            if item["kind"]=="Assessment" and not __import__('rehab.assessment_api',fromlist=['_can_assign'])._can_assign(item.get("clinical_reviewer")):A.fail("评估确认医生须同时具有康复医师岗位授权，才能确认后派工。",frappe.PermissionError)
         if item["kind"]=="Treatment":
             A.require("Rehab Order","create")
             writable=set(A.fields("Rehab Order",NATIVE_FIELDS,"write"))
@@ -458,7 +471,8 @@ def cache_preview(action,payload,source_doc,fingerprint,summary):
 def preview_submit(data):
     clinician();data=A.payload(data,{"name","modified"});item=draft(data.get("name"),data.get("modified"),True)
     doc=source(item.encounter_key,active=True);items=json.loads(item.content_json)["items"];policy=validate_items(items,doc,True)
-    plan=O.preview("duplicates",dict(name=item.name,expected_modified=str(item.modified)))
+    with O.workstation_issuance():
+        plan=O.duplicate_preview(dict(name=item.name,expected_modified=str(item.modified)))
     stamp=digest([plan["token"],versions(doc,items),policy])
     return A.no_store(cache_preview("submit",dict(name=item.name,expected_modified=str(item.modified),token=plan["token"]),doc,stamp,dict(patient_name=frappe.db.get_value("Patient",doc.patient,"patient_name"),key=item.encounter_key,rows=plan["rows"],new_count=plan["new_count"])))
 
@@ -501,7 +515,7 @@ def get_order(name,doctype):
 
 def assessment_tasks(doc,lock=False):
     from rehab.assessment_api import _read_task,_public_task,_capabilities
-    operations=frappe.db.sql("select request_id,refs_json from `tabRehab Clinical Workspace Operation` where target=%s and actor=%s and action='order_review' limit 2"+(" for update" if lock else ""),(doc.name,doc.reviewer),as_dict=True)
+    operations=frappe.db.sql("select request_id,refs_json from `tabRehab Clinical Workspace Operation` where target=%s and actor=%s and action in ('order_review','order_issue') limit 2"+(" for update" if lock else ""),(doc.name,doc.reviewer),as_dict=True)
     if len(operations)>1:A.fail("评估确认凭据不唯一，请先核对原始医嘱。")
     result=dict(tasks=[],affected=[],retained_count=0,shared_count=0)
     for operation in operations:
@@ -583,9 +597,10 @@ def confirm(data):
     payload=dict(stored["payload"]);action=stored["action"]
     if action=="submit":
         clinician();item=draft(payload["name"],payload["expected_modified"],True);items=json.loads(item.content_json)["items"];policy=validate_items(items,visit,True,True)
-        plan=O.preview("duplicates",payload)
-        if digest([plan["token"],versions(visit,items),policy])!=stored["fingerprint"]:A.fail("医嘱、来源、目录或重复记录已变化，请重新预览。")
-        result=C.command("order_submit",data["request_id"],payload)
+        with O.workstation_issuance():
+            plan=O.duplicate_preview(payload,lock=True)
+            if digest([plan["token"],versions(visit,items),policy])!=stored["fingerprint"]:A.fail("医嘱、复核规则、来源、目录或重复记录已变化，请重新预览。")
+            result=C.command("order_submit",data["request_id"],payload)
     else:
         dt=payload.pop("source_doctype");doc,row,key=read_record(payload["name"],dt,True);A.version(doc,payload["expected_modified"])
         # Re-run all capability and downstream version checks under the locks.

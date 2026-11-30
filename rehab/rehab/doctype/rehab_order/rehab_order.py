@@ -93,7 +93,7 @@ class RehabOrder(Document):
         if self.clinical_reviewer:
             if not frappe.db.get_value("User", self.clinical_reviewer, "enabled"):
                 frappe.throw("指定临床医生账号未启用。")
-            if self.clinical_reviewer != "Administrator" and "Rehab Clinical Reviewer" not in frappe.get_roles(self.clinical_reviewer):
+            if self.clinical_reviewer not in ("Administrator", self.requested_by) and "Rehab Clinical Reviewer" not in frappe.get_roles(self.clinical_reviewer):
                 frappe.throw("指定用户没有康复临床签收角色。")
         if self.assigned_therapist and self.assigned_therapist != "Administrator":
             if not frappe.db.get_value("User", self.assigned_therapist, "enabled") or "Rehab Therapist" not in frappe.get_roles(self.assigned_therapist):
