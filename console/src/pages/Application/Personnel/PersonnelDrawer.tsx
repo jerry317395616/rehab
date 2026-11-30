@@ -1,8 +1,15 @@
 import {
+  ApartmentOutlined,
+  IdcardOutlined,
+  LinkOutlined,
+  SafetyCertificateOutlined,
+  SolutionOutlined,
+  UserAddOutlined,
+} from '@ant-design/icons';
+import {
   DrawerForm,
   ProFormDatePicker,
   ProFormSelect,
-  ProFormSwitch,
   ProFormText,
 } from '@ant-design/pro-components';
 import {
@@ -11,12 +18,13 @@ import {
   Button,
   Checkbox,
   Form,
-  Grid,
+  Radio,
   Select,
+  Switch,
   Tag,
   Typography,
 } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { choices } from '../EmployeeList/service';
 import { options as clinicalOptions } from '../MedicalStaff/service';
@@ -31,10 +39,11 @@ import {
   kinds,
   operations,
   payload,
-  plans,
   type Values,
   type View,
 } from './personnelForm';
+import styles from './PersonnelDrawer.module.css';
+import { ScenarioChoices, Section } from './PersonnelLayout';
 import {
   getMappedDepartments,
   listPeople,
@@ -79,7 +88,13 @@ export default function PersonnelDrawer(props: Props) {
 function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
   const [form] = Form.useForm<Values>();
   const { message, modal } = App.useApp();
-  const screens = Grid.useBreakpoint();
+  const lookupId = useId();
+  const accountSwitchId = useId();
+  const lookupRef = useRef<HTMLDivElement>(null);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [duplicateField, setDuplicateField] = useState<
+    'user' | 'employee_number'
+  >();
   const [picked, setPicked] = useState<PersonnelRow[]>([]);
   const [candidates, setCandidates] = useState<PersonnelRow[]>([]);
   const [search, setSearch] = useState('');
@@ -291,14 +306,16 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
         view: field === 'user' ? 'user' : 'employee',
         pageSize: 30,
       });
-      if (id === sequence.current)
-        setDuplicate(
-          data.filter(
-            (r) =>
-              !records.some((p) => p.key === r.key) &&
-              r[field]?.toLowerCase() === value.trim().toLowerCase(),
-          ),
+      if (id === sequence.current) {
+        const matches = data.filter(
+          (r) =>
+            !records.some((p) => p.key === r.key) &&
+            r[field]?.toLowerCase() === value.trim().toLowerCase(),
         );
+        setDuplicate(matches);
+        setDuplicateField(field);
+        if (matches.length) setLookupOpen(true);
+      }
     } catch (reason) {
       if (id === sequence.current) setLookupError(errorMessage(reason));
     }
@@ -320,6 +337,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
     setConfirmed(false);
     setDuplicate([]);
     setSearch('');
+    setLookupOpen(false);
     setError(undefined);
     if (!records.length) form.setFieldValue('first_name', row.display_name);
     if (row.company && form.getFieldValue('company') !== row.company) {
@@ -349,6 +367,21 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
     setDuplicate([]);
     setError(undefined);
   }
+  const showMatches = duplicate.length > 0 && (
+    <Button
+      type="link"
+      size="small"
+      className={styles.inlineAction}
+      onClick={() => {
+        setLookupOpen(true);
+        requestAnimationFrame(() =>
+          lookupRef.current?.scrollIntoView({ block: 'center' }),
+        );
+      }}
+    >
+      查看匹配档案
+    </Button>
+  );
   function close() {
     if (busy.current) return;
     if (!dirty.current) {
@@ -364,12 +397,18 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
   }
   return (
     <DrawerForm<Values>
-      title={person ? '补齐人员档案' : '新增人员'}
+      title={
+        <span className={styles.title}>
+          <span className={styles.titleIcon}>
+            <UserAddOutlined />
+          </span>
+          {person ? '补齐人员档案' : '新增人员'}
+        </span>
+      }
       form={form}
       open
-      width={screens.md ? 720 : '100%'}
-      grid
-      rowProps={{ gutter: 16 }}
+      width="min(860px, 100vw)"
+      scrollToFirstError={{ block: 'center', focus: true }}
       initialValues={{
         mode: initial,
         first_name: person?.display_name,
@@ -381,13 +420,25 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
         if (!v) close();
       }}
       drawerProps={{
+        styles: { body: { padding: 0 } },
         destroyOnHidden: true,
         closable: !saving,
         keyboard: !saving,
         mask: { closable: !saving },
       }}
       submitter={{
-        searchConfig: { submitText: saveText, resetText: '取消' },
+        searchConfig: {
+          submitText: isCreating ? '保存人员' : '确认关联',
+          resetText: '取消',
+        },
+        render: (_, buttons) => (
+          <div className={styles.footer}>
+            <span className={styles.footerSummary}>
+              {changesIdentity ? saveText : '请选择需要办理的档案'}
+            </span>
+            <span>{buttons}</span>
+          </div>
+        ),
         submitButtonProps: {
           disabled:
             !changesIdentity ||
@@ -484,355 +535,444 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
         }
       }}
     >
-      {error && (
-        <Alert
-          showIcon
-          title={error}
-          type="error"
-          style={{ marginBottom: 16, width: '100%' }}
-        />
-      )}
-      {person && (
-        <Typography.Paragraph strong>
-          {identityLabel(person)}
-        </Typography.Paragraph>
-      )}
-      <ProFormSelect
-        name="mode"
-        label="本次办理"
-        allowClear={false}
-        options={choicesOfPlan.map((value) => ({ value, label: plans[value] }))}
-        rules={required}
-      />
-      <Form.Item label="查找已有档案" style={{ width: '100%' }}>
-        <Select
-          value={null}
-          allowClear
-          loading={searching}
-          showSearch={{
-            filterOption: false,
-            onSearch: setSearch,
-            searchValue: search,
-          }}
-          placeholder="有账号或档案的人员，可按邮箱、工号或姓名查找"
-          notFoundContent={
-            searching
-              ? '正在查询…'
-              : search
-                ? '未找到可关联的人员'
-                : '请输入邮箱、工号或姓名'
-          }
-          options={candidates
-            .filter(canPick)
-            .map((r) => ({ value: r.key, label: identityLabel(r) }))}
-          onChange={(key) => {
-            const row = candidates.find((r) => r.key === key);
-            if (row) reuse(row);
-          }}
-        />
-        {lookupError && (
-          <Typography.Text type="danger">{lookupError}</Typography.Text>
-        )}
-        {duplicate.map((row) => (
-          <Alert
-            key={row.key}
-            showIcon
-            type="warning"
-            title={`发现已有档案 · ${identityLabel(row)}`}
-            action={
-              canPick(row) && (
-                <Button size="small" onClick={() => reuse(row)}>
-                  使用此档案
-                </Button>
-              )
-            }
-          />
-        ))}
-        {picked.map((r) => (
-          <Tag key={r.key} closable={!saving} onClose={() => remove(r.key)}>
-            {identityLabel(r)}
-          </Tag>
-        ))}
-        {needsConfirmation && (
-          <Checkbox
-            checked={confirmed}
-            onChange={(e) => setConfirmed(e.target.checked)}
-          >
-            已核对所选档案均属于同一人
-          </Checkbox>
-        )}
-      </Form.Item>
-      {createPractitioner && (
-        <ProFormSelect
-          name="kind"
-          label="医务类别"
-          options={Object.entries(kinds).map(([value, label]) => ({
-            value,
-            label,
-          }))}
-          rules={required}
-          colProps={{ xs: 24, md: 12 }}
-        />
-      )}
-      {isCreating && (
-        <ProFormText
-          name="first_name"
-          label="姓名"
-          readonly={!!records.length && !!records[0].display_name}
-          rules={[{ required: true, whitespace: true, message: '请输入姓名' }]}
-          fieldProps={{ maxLength: 140 }}
-          colProps={{ xs: 24, md: 12 }}
-        />
-      )}
-      {(createEmployee || createPractitioner) && (
-        <ProFormSelect
-          name="company"
-          label="所属机构"
-          rules={required}
-          disabled={!!knownCompany}
-          showSearch
-          fieldProps={{ showSearch: { filterOption: false } }}
-          request={({ keyWords }) =>
-            createEmployee
-              ? choices('company', keyWords)
-              : clinicalOptions('rehab_staff_company', keyWords)
-          }
-          colProps={{ xs: 24, md: 12 }}
-        />
-      )}
-      {createEmployee && (
-        <>
-          <ProFormSelect
-            name="gender"
-            label="性别"
-            rules={required}
-            request={({ keyWords }) => choices('gender', keyWords)}
-            colProps={{ xs: 24, md: 12 }}
-          />
-          <ProFormDatePicker
-            name="date_of_birth"
-            label="出生日期"
-            rules={required}
-            colProps={{ xs: 24, md: 12 }}
-          />
-          <ProFormDatePicker
-            name="date_of_joining"
-            label="入职日期"
-            rules={required}
-            colProps={{ xs: 24, md: 12 }}
-          />
-          {hrFields?.includes('employee_number') && (
-            <ProFormText
-              name="employee_number"
-              label="工号"
-              fieldProps={{
-                onBlur: (e) =>
-                  checkDuplicate('employee_number', e.target.value),
-              }}
-              colProps={{ xs: 24, md: 12 }}
-            />
-          )}
-          {hrFields?.includes('department') && (
-            <ProFormSelect
-              name="department"
-              label="组织部门"
-              disabled={!company}
-              params={{ company }}
-              request={({ keyWords, company: c }) =>
-                choices('department', keyWords, c)
-              }
-              fieldProps={{ showSearch: { filterOption: false } }}
-              colProps={{ xs: 24, md: 12 }}
-            />
-          )}
-        </>
-      )}
-      {createPractitioner && (
-        <ProFormSelect
-          name="medical_department"
-          label="医疗科室"
-          rules={required}
-          disabled={!company}
-          params={{ company, mapped }}
-          request={({ keyWords, company: c }) =>
-            mapped.length
-              ? Promise.resolve(
-                  mapped.filter((r) => !keyWords || r.label.includes(keyWords)),
-                )
-              : clinicalOptions('department', keyWords, c)
-          }
-          fieldProps={{ showSearch: { filterOption: false } }}
+      <div className={styles.body}>
+        {error && <Alert showIcon title={error} type="error" />}
+        <Section
+          title="办理类型"
+          icon={<SolutionOutlined />}
           extra={
-            mappingError
-              ? '组织部门映射加载失败，请核对并选择医疗科室。'
-              : mapped.length === 1
-                ? '已按组织部门的对应关系带出。'
-                : undefined
-          }
-          colProps={{ xs: 24, md: 12 }}
-        />
-      )}
-      {mode !== 'account' && !existing.user && rights.can_create_user && (
-        <ProFormSwitch
-          name="open_account"
-          label="开通工作台账号"
-          disabled={!canGrantDesk}
-          extra={
-            !canGrantDesk && roles
-              ? '绑定人员账号需要可授予的桌面角色，可先保存人员档案。'
-              : undefined
-          }
-        />
-      )}
-      {rolesError && !existing.user && (
-        <Alert
-          type="warning"
-          showIcon
-          title={rolesError}
-          action={
-            <Button size="small" onClick={() => setAttempt((v) => v + 1)}>
-              重试获取账号权限
+            <Button
+              type="link"
+              icon={<LinkOutlined />}
+              disabled={saving}
+              aria-expanded={lookupOpen}
+              aria-controls={lookupId}
+              onClick={() => setLookupOpen(!lookupOpen)}
+            >
+              {lookupOpen ? '收起档案查找' : '关联已有档案'}
             </Button>
           }
-          style={{ width: '100%' }}
-        />
-      )}
-      {hasThreeFiles && (
-        <Form.Item
-          name="link_employee_account"
-          valuePropName="checked"
-          style={{ width: '100%' }}
-          extra="账号用于临床工作台。需要使用员工自助服务时，可同时关联人事账号。"
         >
-          <Checkbox>同时关联员工自助账号</Checkbox>
-        </Form.Item>
-      )}
-      {identityError && (
-        <Alert
-          type="warning"
-          showIcon
-          style={{ width: '100%', marginBottom: 12 }}
-          title={identityError}
-          description={
-            incompatibleRoles.length
-              ? hasThreeFiles
-                ? '可取消员工自助，先完成临床工作台建档。'
-                : '可先保存员工档案，由具备相应角色权限的人员补办账号关联。'
-              : undefined
-          }
-        />
-      )}
-      {createAccount && (
-        <>
-          <ProFormText
-            name="email"
-            label="登录邮箱"
-            rules={[
-              ...required,
-              { type: 'email', message: '请输入有效的邮箱地址' },
-            ]}
-            fieldProps={{
-              onBlur: (e) => checkDuplicate('user', e.target.value),
-              maxLength: 140,
-            }}
-          />
-          {roles?.can_assign_roles && (
-            <ProFormSelect
-              name="roles"
-              label="系统角色"
-              mode="multiple"
-              showSearch
-              options={roles.roles.map((r) => ({
-                value: r.name,
-                label: r.label,
-              }))}
-              rules={
-                wantsDesk
-                  ? [
-                      {
-                        validator: (_, assigned: string[] | undefined) =>
-                          roles.roles.some(
-                            (r) => r.desk_access && assigned?.includes(r.name),
-                          )
-                            ? Promise.resolve()
-                            : Promise.reject(
-                                new Error('请选择至少一个可进入工作台的角色'),
-                              ),
-                      },
-                    ]
-                  : []
-              }
-              extra={
-                roleHint && !selectedRoles.includes(roleHint.name) ? (
-                  <Button
-                    size="small"
-                    type="link"
-                    onClick={() => {
-                      requestId.current = undefined;
-                      form.setFieldValue('roles', [
-                        ...selectedRoles,
-                        roleHint.name,
-                      ]);
-                    }}
-                  >
-                    使用推荐角色「{roleHint.label}」
-                  </Button>
-                ) : undefined
-              }
+          <Form.Item name="mode" className={styles.modeBar} rules={required}>
+            <ScenarioChoices choices={choicesOfPlan} disabled={saving} />
+          </Form.Item>
+          <div
+            id={lookupId}
+            ref={lookupRef}
+            hidden={!lookupOpen}
+            className={styles.lookup}
+          >
+            {lookupOpen && (
+              <Form.Item label="查找已有档案" htmlFor={`${lookupId}-search`}>
+                <Select
+                  id={`${lookupId}-search`}
+                  value={null}
+                  allowClear
+                  loading={searching}
+                  showSearch={{
+                    filterOption: false,
+                    onSearch: setSearch,
+                    searchValue: search,
+                  }}
+                  placeholder="有账号或档案的人员，可按邮箱、工号或姓名查找"
+                  notFoundContent={
+                    searching
+                      ? '正在查询…'
+                      : search
+                        ? '未找到可关联的人员'
+                        : '请输入邮箱、工号或姓名'
+                  }
+                  options={candidates
+                    .filter(canPick)
+                    .map((r) => ({ value: r.key, label: identityLabel(r) }))}
+                  onChange={(key) => {
+                    const row = candidates.find((r) => r.key === key);
+                    if (row) reuse(row);
+                  }}
+                />
+              </Form.Item>
+            )}
+            {duplicate.map((row) => (
+              <Alert
+                key={row.key}
+                showIcon
+                type="warning"
+                title={`发现已有档案 · ${identityLabel(row)}`}
+                action={
+                  canPick(row) && (
+                    <Button size="small" onClick={() => reuse(row)}>
+                      使用此档案
+                    </Button>
+                  )
+                }
+              />
+            ))}
+          </div>
+          {lookupError && (
+            <Alert
+              className={styles.wide}
+              showIcon
+              type="warning"
+              title={lookupError}
             />
           )}
-          {needDesk && (
-            <Typography.Paragraph type="secondary">
-              绑定人员档案的账号须拥有工作台角色。
-            </Typography.Paragraph>
+          {(person || picked.length > 0) && (
+            <div className={styles.lookup}>
+              {person && (
+                <Typography.Text strong>
+                  {identityLabel(person)}
+                </Typography.Text>
+              )}
+              {picked.map((r) => (
+                <Tag
+                  key={r.key}
+                  closable={!saving}
+                  onClose={() => remove(r.key)}
+                >
+                  {identityLabel(r)}
+                </Tag>
+              ))}
+              {needsConfirmation && (
+                <Checkbox
+                  checked={confirmed}
+                  onChange={(e) => setConfirmed(e.target.checked)}
+                >
+                  已核对所选档案均属于同一人
+                </Checkbox>
+              )}
+            </div>
           )}
-          {!wantsDesk && !hasDesk && (
-            <Typography.Paragraph type="secondary">
-              账号将标记为待授权，获得桌面角色后可进入工作台。
-            </Typography.Paragraph>
-          )}
-          <ProFormSelect
-            name="credential_mode"
-            label="登录方式"
-            allowClear={false}
-            options={[
-              { value: 'password', label: '设置初始密码' },
-              {
-                value: 'invitation',
-                label: '发送邀请邮件',
-                disabled: !roles?.email_invitation_available,
-              },
-            ]}
-          />
-          {credential === 'password' && (
-            <>
-              <ProFormText.Password
-                name="password"
-                label="初始密码"
+        </Section>
+        {isCreating && (
+          <Section title="基本资料" icon={<IdcardOutlined />}>
+            <ProFormText
+              name="first_name"
+              label="姓名"
+              readonly={!!records.length && !!records[0].display_name}
+              rules={[
+                { required: true, whitespace: true, message: '请输入姓名' },
+              ]}
+              fieldProps={{ maxLength: 140 }}
+            />
+            {createEmployee && (
+              <>
+                <ProFormSelect
+                  name="gender"
+                  label="性别"
+                  rules={required}
+                  request={({ keyWords }) => choices('gender', keyWords)}
+                />
+                <ProFormDatePicker
+                  name="date_of_birth"
+                  label="出生日期"
+                  rules={required}
+                />
+                {hrFields?.includes('employee_number') && (
+                  <ProFormText
+                    name="employee_number"
+                    label="工号"
+                    extra={
+                      duplicateField === 'employee_number'
+                        ? showMatches
+                        : undefined
+                    }
+                    fieldProps={{
+                      onBlur: (e) =>
+                        checkDuplicate('employee_number', e.target.value),
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </Section>
+        )}
+        {(createEmployee || createPractitioner) && (
+          <Section title="机构与科室" icon={<ApartmentOutlined />}>
+            <ProFormSelect
+              name="company"
+              label="所属机构"
+              rules={required}
+              disabled={!!knownCompany}
+              showSearch
+              fieldProps={{ showSearch: { filterOption: false } }}
+              request={({ keyWords }) =>
+                createEmployee
+                  ? choices('company', keyWords)
+                  : clinicalOptions('rehab_staff_company', keyWords)
+              }
+            />
+            {createEmployee && hrFields?.includes('department') && (
+              <ProFormSelect
+                name="department"
+                label="组织部门"
+                disabled={!company}
+                params={{ company }}
+                request={({ keyWords, company: c }) =>
+                  choices('department', keyWords, c)
+                }
+                fieldProps={{ showSearch: { filterOption: false } }}
+              />
+            )}
+            {createPractitioner && (
+              <ProFormSelect
+                name="kind"
+                label="医务类别"
+                options={Object.entries(kinds).map(([value, label]) => ({
+                  value,
+                  label,
+                }))}
                 rules={required}
-                fieldProps={{ autoComplete: 'new-password', maxLength: 512 }}
-                colProps={{ xs: 24, md: 12 }}
               />
-              <ProFormText.Password
-                name="password_confirm"
-                label="确认密码"
-                dependencies={['password']}
-                rules={[
-                  ...required,
-                  ({ getFieldValue }) => ({
-                    validator: (_, v) =>
-                      !v || v === getFieldValue('password')
-                        ? Promise.resolve()
-                        : Promise.reject(new Error('两次输入的密码不一致')),
-                  }),
-                ]}
-                fieldProps={{ autoComplete: 'new-password', maxLength: 512 }}
-                colProps={{ xs: 24, md: 12 }}
+            )}
+            {createPractitioner && (
+              <ProFormSelect
+                name="medical_department"
+                label="医疗科室"
+                rules={required}
+                disabled={!company}
+                params={{ company, mapped }}
+                request={({ keyWords, company: c }) =>
+                  mapped.length
+                    ? Promise.resolve(
+                        mapped.filter(
+                          (r) => !keyWords || r.label.includes(keyWords),
+                        ),
+                      )
+                    : clinicalOptions('department', keyWords, c)
+                }
+                fieldProps={{ showSearch: { filterOption: false } }}
+                extra={
+                  mappingError
+                    ? '组织部门映射加载失败，请核对并选择医疗科室。'
+                    : mapped.length === 1
+                      ? '已按组织部门的对应关系带出。'
+                      : undefined
+                }
               />
-            </>
-          )}
-        </>
-      )}
+            )}
+            {createEmployee && (
+              <ProFormDatePicker
+                name="date_of_joining"
+                label="入职日期"
+                rules={required}
+              />
+            )}
+          </Section>
+        )}
+        {(createAccount ||
+          existing.user ||
+          rights.can_create_user ||
+          identityError) && (
+          <Section
+            title="账号与权限"
+            icon={<SafetyCertificateOutlined />}
+            extra={
+              mode !== 'account' && !existing.user && rights.can_create_user ? (
+                <label
+                  className={styles.accountOptions}
+                  htmlFor={accountSwitchId}
+                >
+                  开通工作台账号
+                  <Form.Item
+                    name="open_account"
+                    valuePropName="checked"
+                    noStyle
+                  >
+                    <Switch
+                      id={accountSwitchId}
+                      aria-label="开通工作台账号"
+                      disabled={!canGrantDesk || saving}
+                    />
+                  </Form.Item>
+                </label>
+              ) : undefined
+            }
+          >
+            {existing.user && (
+              <Typography.Text className={styles.wide}>
+                已关联账号　{existing.user}
+              </Typography.Text>
+            )}
+            {mode !== 'account' &&
+              !existing.user &&
+              rights.can_create_user &&
+              roles &&
+              !canGrantDesk && (
+                <Typography.Text type="secondary" className={styles.wide}>
+                  开通账号需授予工作台角色，当前可先保存人员档案。
+                </Typography.Text>
+              )}
+            {rolesError && !existing.user && (
+              <Alert
+                type="warning"
+                showIcon
+                title={rolesError}
+                action={
+                  <Button size="small" onClick={() => setAttempt((v) => v + 1)}>
+                    重试获取账号权限
+                  </Button>
+                }
+                className={styles.wide}
+              />
+            )}
+            {identityError && (
+              <Alert
+                type="warning"
+                showIcon
+                className={styles.wide}
+                title={identityError}
+                description={
+                  incompatibleRoles.length
+                    ? hasThreeFiles
+                      ? '可取消员工自助，先完成临床工作台建档。'
+                      : '可先保存员工档案，由具备相应角色权限的人员补办账号关联。'
+                    : undefined
+                }
+              />
+            )}
+            {createAccount && (
+              <>
+                <ProFormText
+                  name="email"
+                  label="登录邮箱"
+                  extra={duplicateField === 'user' ? showMatches : undefined}
+                  rules={[
+                    ...required,
+                    { type: 'email', message: '请输入有效的邮箱地址' },
+                  ]}
+                  fieldProps={{
+                    onBlur: (e) => checkDuplicate('user', e.target.value),
+                    maxLength: 140,
+                  }}
+                />
+                {roles?.can_assign_roles && (
+                  <ProFormSelect
+                    name="roles"
+                    label="系统角色"
+                    mode="multiple"
+                    showSearch
+                    options={roles.roles.map((r) => ({
+                      value: r.name,
+                      label: r.label,
+                    }))}
+                    rules={
+                      wantsDesk
+                        ? [
+                            {
+                              validator: (_, assigned: string[] | undefined) =>
+                                roles.roles.some(
+                                  (r) =>
+                                    r.desk_access && assigned?.includes(r.name),
+                                )
+                                  ? Promise.resolve()
+                                  : Promise.reject(
+                                      new Error(
+                                        '请选择至少一个可进入工作台的角色',
+                                      ),
+                                    ),
+                            },
+                          ]
+                        : []
+                    }
+                    extra={
+                      roleHint && !selectedRoles.includes(roleHint.name) ? (
+                        <Button
+                          size="small"
+                          type="link"
+                          onClick={() => {
+                            requestId.current = undefined;
+                            form.setFieldValue('roles', [
+                              ...selectedRoles,
+                              roleHint.name,
+                            ]);
+                          }}
+                        >
+                          使用推荐角色「{roleHint.label}」
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                )}
+                {needDesk && (
+                  <Typography.Paragraph
+                    className={styles.wide}
+                    type="secondary"
+                  >
+                    绑定人员档案的账号须拥有工作台角色。
+                  </Typography.Paragraph>
+                )}
+                {!wantsDesk && !hasDesk && (
+                  <Typography.Paragraph
+                    className={styles.wide}
+                    type="secondary"
+                  >
+                    账号将标记为待授权，获得桌面角色后可进入工作台。
+                  </Typography.Paragraph>
+                )}
+                <Form.Item
+                  className={styles.wide}
+                  label="登录方式"
+                  name="credential_mode"
+                >
+                  <Radio.Group
+                    options={[
+                      { value: 'password', label: '设置初始密码' },
+                      {
+                        value: 'invitation',
+                        label: '发送邀请邮件',
+                        disabled: !roles?.email_invitation_available,
+                      },
+                    ]}
+                  />
+                </Form.Item>
+                {credential === 'password' && (
+                  <>
+                    <ProFormText.Password
+                      name="password"
+                      label="初始密码"
+                      rules={required}
+                      fieldProps={{
+                        autoComplete: 'new-password',
+                        maxLength: 512,
+                      }}
+                    />
+                    <ProFormText.Password
+                      name="password_confirm"
+                      label="确认密码"
+                      dependencies={['password']}
+                      rules={[
+                        ...required,
+                        ({ getFieldValue }) => ({
+                          validator: (_, v) =>
+                            !v || v === getFieldValue('password')
+                              ? Promise.resolve()
+                              : Promise.reject(
+                                  new Error('两次输入的密码不一致'),
+                                ),
+                        }),
+                      ]}
+                      fieldProps={{
+                        autoComplete: 'new-password',
+                        maxLength: 512,
+                      }}
+                    />
+                  </>
+                )}
+              </>
+            )}
+            {hasThreeFiles && (
+              <Form.Item
+                name="link_employee_account"
+                valuePropName="checked"
+                className={styles.wide}
+                extra="勾选后，此账号也用于员工自助服务。"
+              >
+                <Checkbox>同时关联员工自助账号</Checkbox>
+              </Form.Item>
+            )}
+          </Section>
+        )}
+      </div>
     </DrawerForm>
   );
 }

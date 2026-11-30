@@ -3,15 +3,15 @@
     "umi": {
       "name": "umi",
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js",
+        "_030_6o8sxwmqm.567d2c2e.async.js",
         "_0kkf_nsh9d96-.2c57829f.async.js",
         "_02_w_l1b1uvt0.2bf8e3fd.async.js",
         "_0dl27-qp8vovu.5dcff133.css",
-        "umi.a0cc1f51.js"
+        "umi.6a54ba93.js"
       ],
       "assets": [
         {
-          "name": "_09ixqvvkb3hz0.4f2bc695.async.js"
+          "name": "_030_6o8sxwmqm.567d2c2e.async.js"
         },
         {
           "name": "_0kkf_nsh9d96-.2c57829f.async.js"
@@ -23,7 +23,7 @@
           "name": "_0dl27-qp8vovu.5dcff133.css"
         },
         {
-          "name": "umi.a0cc1f51.js"
+          "name": "umi.6a54ba93.js"
         }
       ]
     }
@@ -370,11 +370,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_Personnel_index_tsx_1p_ztug_pzkry.53978b47.async.js",
-      "size": 20076,
+      "id": "src_pages_Application_Personnel_PersonnelDrawer_module_0j-2wsabr9ct3.d7317d60.css",
+      "size": 4220,
       "hash": "",
       "files": [
-        "src_pages_Application_Personnel_index_tsx_1p_ztug_pzkry.53978b47.async.js"
+        "src_pages_Application_Personnel_PersonnelDrawer_module_0j-2wsabr9ct3.d7317d60.css"
       ]
     },
     {
@@ -382,11 +382,23 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js",
-      "size": 739,
+      "id": "src_pages_Application_Personnel_0lf77bg0jb226.82abcdec.async.js",
+      "size": 31467,
       "hash": "",
       "files": [
-        "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js"
+        "src_pages_Application_Personnel_0lf77bg0jb226.82abcdec.async.js"
+      ]
+    },
+    {
+      "rendered": false,
+      "initial": false,
+      "entry": false,
+      "recorded": false,
+      "id": "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js",
+      "size": 813,
+      "hash": "",
+      "files": [
+        "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js"
       ]
     },
     {
@@ -430,11 +442,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "src_pages_Application_1-3i52_tu4-rz.e46aae72.async.js",
-      "size": 491344,
+      "id": "src_pages_Application_1-3i52_tu4-rz.8e89f0b6.async.js",
+      "size": 491408,
       "hash": "",
       "files": [
-        "src_pages_Application_1-3i52_tu4-rz.e46aae72.async.js"
+        "src_pages_Application_1-3i52_tu4-rz.8e89f0b6.async.js"
       ]
     },
     {
@@ -442,11 +454,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "_1ald733xb8itz.c455e85c.async.js",
-      "size": 179229,
+      "id": "_0pkky76p88w9p.fb7e21dd.async.js",
+      "size": 179182,
       "hash": "",
       "files": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ]
     },
     {
@@ -514,11 +526,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "_09ixqvvkb3hz0.4f2bc695.async.js",
+      "id": "_030_6o8sxwmqm.567d2c2e.async.js",
       "size": 10536,
       "hash": "",
       "files": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ]
     },
     {
@@ -562,11 +574,11 @@
       "initial": false,
       "entry": false,
       "recorded": false,
-      "id": "umi.a0cc1f51.js",
+      "id": "umi.6a54ba93.js",
       "size": 11946,
       "hash": "",
       "files": [
-        "umi.a0cc1f51.js"
+        "umi.6a54ba93.js"
       ]
     }
   ],
@@ -885,26 +897,38 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_Personnel_index_tsx_1p_ztug_pzkry.53978b47.async.js",
+      "name": "src_pages_Application_Personnel_PersonnelDrawer_module_0j-2wsabr9ct3.d7317d60.css",
       "info": {},
-      "size": 20076,
+      "size": 4220,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_Personnel_index_tsx_1p_ztug_pzkry.53978b47.async.js"
+        "src_pages_Application_Personnel_PersonnelDrawer_module_0j-2wsabr9ct3.d7317d60.css"
       ]
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js",
+      "name": "src_pages_Application_Personnel_0lf77bg0jb226.82abcdec.async.js",
       "info": {},
-      "size": 739,
+      "size": 31467,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js"
+        "src_pages_Application_Personnel_0lf77bg0jb226.82abcdec.async.js"
+      ]
+    },
+    {
+      "type": "asset",
+      "name": "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js",
+      "info": {},
+      "size": 813,
+      "emitted": false,
+      "comparedForEmit": false,
+      "cached": false,
+      "chunks": [
+        "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js"
       ]
     },
     {
@@ -921,26 +945,26 @@
     },
     {
       "type": "asset",
-      "name": "src_pages_Application_1-3i52_tu4-rz.e46aae72.async.js",
+      "name": "src_pages_Application_1-3i52_tu4-rz.8e89f0b6.async.js",
       "info": {},
-      "size": 491344,
+      "size": 491408,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "src_pages_Application_1-3i52_tu4-rz.e46aae72.async.js"
+        "src_pages_Application_1-3i52_tu4-rz.8e89f0b6.async.js"
       ]
     },
     {
       "type": "asset",
-      "name": "_1ald733xb8itz.c455e85c.async.js",
+      "name": "_0pkky76p88w9p.fb7e21dd.async.js",
       "info": {},
-      "size": 179229,
+      "size": 179182,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ]
     },
     {
@@ -969,14 +993,14 @@
     },
     {
       "type": "asset",
-      "name": "_09ixqvvkb3hz0.4f2bc695.async.js",
+      "name": "_030_6o8sxwmqm.567d2c2e.async.js",
       "info": {},
       "size": 10536,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ]
     },
     {
@@ -1017,14 +1041,14 @@
     },
     {
       "type": "asset",
-      "name": "umi.a0cc1f51.js",
+      "name": "umi.6a54ba93.js",
       "info": {},
       "size": 11946,
       "emitted": false,
       "comparedForEmit": false,
       "cached": false,
       "chunks": [
-        "umi.a0cc1f51.js"
+        "umi.6a54ba93.js"
       ]
     },
     {
@@ -2610,18 +2634,26 @@
       "size": 20912
     },
     {
+      "name": "src/pages/Application/Personnel/PersonnelDrawer.module.css",
+      "id": 13033,
+      "chunks": [
+        "src_pages_Application_Personnel_0lf77bg0jb226.82abcdec.async.js"
+      ],
+      "size": 744
+    },
+    {
       "name": "src/pages/Application/Personnel/index.tsx",
       "id": 29259,
       "chunks": [
-        "src_pages_Application_Personnel_index_tsx_1p_ztug_pzkry.53978b47.async.js"
+        "src_pages_Application_Personnel_0lf77bg0jb226.82abcdec.async.js"
       ],
-      "size": 41306
+      "size": 73828
     },
     {
       "name": "src/pages/Application/AssessmentWorkstation/index.tsx",
       "id": 45680,
       "chunks": [
-        "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js"
+        "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js"
       ],
       "size": 301
     },
@@ -2629,7 +2661,7 @@
       "name": "src/pages/Application/PatientCourse/index.tsx",
       "id": 38289,
       "chunks": [
-        "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js"
+        "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js"
       ],
       "size": 295
     },
@@ -2637,7 +2669,7 @@
       "name": "src/pages/Application/PatientOutcome/index.tsx",
       "id": 42585,
       "chunks": [
-        "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js"
+        "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js"
       ],
       "size": 296
     },
@@ -2645,9 +2677,9 @@
       "name": "src/pages/Application/Personnel/index.tsx",
       "id": 95514,
       "chunks": [
-        "src_pages_Application_1pbh80tdrxlyd.b5df57ee.async.js"
+        "src_pages_Application_0uvdgt6muf4ft.80be6579.async.js"
       ],
-      "size": 291
+      "size": 368
     },
     {
       "name": "node_modules/antd/es/table/index.js",
@@ -2661,7 +2693,7 @@
       "name": "src/pages/Application/TreatmentBooking/BookingPanel.module.css",
       "id": 4742,
       "chunks": [
-        "src_pages_Application_1-3i52_tu4-rz.e46aae72.async.js"
+        "src_pages_Application_1-3i52_tu4-rz.8e89f0b6.async.js"
       ],
       "size": 323
     },
@@ -2669,7 +2701,7 @@
       "name": "src/pages/Application/TreatmentBooking/TherapistDay.module.css",
       "id": 18989,
       "chunks": [
-        "src_pages_Application_1-3i52_tu4-rz.e46aae72.async.js"
+        "src_pages_Application_1-3i52_tu4-rz.8e89f0b6.async.js"
       ],
       "size": 744
     },
@@ -2677,15 +2709,15 @@
       "name": "src/pages/Application/index.tsx",
       "id": 94669,
       "chunks": [
-        "src_pages_Application_1-3i52_tu4-rz.e46aae72.async.js"
+        "src_pages_Application_1-3i52_tu4-rz.8e89f0b6.async.js"
       ],
-      "size": 1076093
+      "size": 1076133
     },
     {
       "name": "node_modules/@ant-design/pro-components/es/form/components/DatePicker/index.js",
       "id": 83473,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 204
     },
@@ -2693,7 +2725,7 @@
       "name": "node_modules/@ant-design/pro-components/es/form/components/Dependency/index.js",
       "id": 93898,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 207
     },
@@ -2701,15 +2733,7 @@
       "name": "node_modules/@ant-design/pro-components/es/form/components/Select/index.js",
       "id": 39217,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
-      ],
-      "size": 207
-    },
-    {
-      "name": "node_modules/@ant-design/pro-components/es/form/components/Switch/index.js",
-      "id": 91931,
-      "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 207
     },
@@ -2717,7 +2741,7 @@
       "name": "node_modules/@ant-design/pro-components/es/table/Table.js",
       "id": 25540,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 450947
     },
@@ -2725,7 +2749,7 @@
       "name": "node_modules/antd/es/tag/index.js",
       "id": 43330,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 24641
     },
@@ -2733,7 +2757,7 @@
       "name": "src/pages/Application/EmployeeList/service.ts",
       "id": 37903,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 2838
     },
@@ -2741,7 +2765,7 @@
       "name": "src/pages/Application/UserList/UserRolesDrawer.tsx",
       "id": 51706,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 10376
     },
@@ -2749,7 +2773,7 @@
       "name": "src/pages/Application/UserList/roleSelection.ts",
       "id": 51817,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 618
     },
@@ -2757,7 +2781,7 @@
       "name": "src/pages/Application/UserList/service.ts",
       "id": 36801,
       "chunks": [
-        "_1ald733xb8itz.c455e85c.async.js"
+        "_0pkky76p88w9p.fb7e21dd.async.js"
       ],
       "size": 2747
     },
@@ -2773,7 +2797,7 @@
       "name": "node_modules/antd/es/skeleton/index.js",
       "id": 81867,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 204
     },
@@ -2781,7 +2805,7 @@
       "name": "node_modules/dayjs/plugin/advancedFormat.js",
       "id": 42022,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 1219
     },
@@ -2789,7 +2813,7 @@
       "name": "node_modules/dayjs/plugin/customParseFormat.js",
       "id": 24263,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 4808
     },
@@ -2797,7 +2821,7 @@
       "name": "node_modules/dayjs/plugin/localeData.js",
       "id": 55166,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 2386
     },
@@ -2805,7 +2829,7 @@
       "name": "node_modules/dayjs/plugin/weekOfYear.js",
       "id": 71713,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 864
     },
@@ -2813,7 +2837,7 @@
       "name": "node_modules/dayjs/plugin/weekYear.js",
       "id": 18404,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 437
     },
@@ -2821,7 +2845,7 @@
       "name": "node_modules/dayjs/plugin/weekday.js",
       "id": 50562,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 464
     },
@@ -2829,7 +2853,7 @@
       "name": "src/.umi-production/core/EmptyRoute.tsx",
       "id": 54141,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 289
     },
@@ -2837,7 +2861,7 @@
       "name": "src/.umi-production/plugin-layout/Layout.tsx",
       "id": 20079,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 473
     },
@@ -2845,7 +2869,7 @@
       "name": "src/pages/Application/index.tsx",
       "id": 84649,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 1115
     },
@@ -2853,7 +2877,7 @@
       "name": "src/pages/Apps/index.tsx",
       "id": 29427,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 518
     },
@@ -2861,7 +2885,7 @@
       "name": "src/pages/Session/index.tsx",
       "id": 60158,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 845
     },
@@ -2869,7 +2893,7 @@
       "name": "src/pages/exception/404/index.tsx",
       "id": 55334,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 319
     },
@@ -2877,7 +2901,7 @@
       "name": "src/pages/user/login/index.tsx",
       "id": 50521,
       "chunks": [
-        "_09ixqvvkb3hz0.4f2bc695.async.js"
+        "_030_6o8sxwmqm.567d2c2e.async.js"
       ],
       "size": 630
     },
