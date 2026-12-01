@@ -34,9 +34,13 @@ def source_dictionaries():
     return all(A.can(dt,"read") for dt in ("Company","Medical Department","Healthcare Practitioner","Appointment Type"))
 
 
+def has_readable_visit_source():
+    return any(readable(dt) for dt in (PE, IP))
+
+
 def access():
     R.access()
-    if not any(readable(dt) for dt in (PE, IP)):A.fail("缺少门诊接诊或住院记录读取权限。", frappe.PermissionError)
+    if not has_readable_visit_source():A.fail("缺少门诊接诊或住院记录读取权限。", frappe.PermissionError)
 
 
 def source(doc,cache=None):

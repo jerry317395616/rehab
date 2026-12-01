@@ -41,6 +41,32 @@ def filter_sidebars(sidebars):
     return result if changed else sidebars
 
 
+def filter_doctor_navigation(module, show_workstation):
+    excluded = set()
+    for item in module["items"]:
+        target = item.get("target") or {}
+        if target.get("type") == "Report" and target.get("name") == "Rehab Doctor Workstation":
+            excluded.add(item["id"])
+    if not excluded or show_workstation():
+        return
+
+    def visible(nodes):
+        for node in nodes:
+            if node.get("id") in excluded:
+                continue
+            if node.get("type") == "section":
+                children = list(visible(node.get("children", ())))
+                if children == node.get("children", []):
+                    yield node
+                elif any(child["type"] in ("section", "item") for child in children):
+                    yield {**node, "children": children}
+            else:
+                yield node
+
+    module["items"] = [item for item in module["items"] if item["id"] not in excluded]
+    module["navigation"] = list(visible(module["navigation"]))
+
+
 def personnel_navigation(module, rights):
     """Show one console entry and keep readable native item IDs for bookmarks."""
     sources = {"User": "user", "I-ONE Employee Directory": "employee", "Healthcare Practitioner": "practitioner"}

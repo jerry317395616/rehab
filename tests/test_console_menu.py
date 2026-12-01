@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from rehab.console_menu import definition, filter_sidebars, personnel_navigation
+from rehab.console_menu import definition, filter_doctor_navigation, filter_sidebars, personnel_navigation
 
 
 def link(name, kind='DocType', **fields):
@@ -9,6 +9,22 @@ def link(name, kind='DocType', **fields):
 
 
 class ConsoleMenuTests(unittest.TestCase):
+    def test_doctor_menu_honours_readable_sources_and_keeps_native_order(self):
+        item = {"id": "doctor", "target": {"type": "Report", "name": "Rehab Doctor Workstation", "source": "native"}}
+        other = {"id": "other", "target": {"type": "DocType", "name": "Rehab Doctor Workstation"}}
+        nodes = [{"type": "item", "id": entry["id"]} for entry in (item, other)]
+        base = {"items": [item, other], "navigation": [
+            {"type": "section", "children": [{"type": "section", "children": nodes[:1]}, *nodes]},
+            {"type": "section", "children": nodes[:1]}]}
+        kept = copy.deepcopy(base)
+        filter_doctor_navigation(kept, lambda: True)
+        self.assertEqual(kept, base)
+        hidden = copy.deepcopy(base)
+        filter_doctor_navigation(hidden, lambda: False)
+        self.assertEqual(hidden["items"], [other])
+        self.assertEqual(hidden["navigation"], [{"type": "section", "children": nodes[1:]}])
+        filter_doctor_navigation(hidden, lambda: self.fail("A missing entry needs no permission query"))
+
     def test_intake_forms_use_the_configured_section_and_keep_other_entries_private(self):
         from rehab.intake_navigation import add_nodes
 
