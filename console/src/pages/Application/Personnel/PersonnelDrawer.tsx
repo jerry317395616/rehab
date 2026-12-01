@@ -74,7 +74,7 @@ function identityLabel(person: PersonnelRow) {
   const ids = identityFields
     .filter((k) => person[k])
     .map((k) => `${identityNames[k]} ${person[k]}`);
-  return [person.display_name, person.company, ...ids]
+  return [person.display_name, person.company, person.username, ...ids]
     .filter(Boolean)
     .join(' · ');
 }
@@ -350,6 +350,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
     if (row.user)
       form.setFieldsValue({
         email: undefined,
+        username: undefined,
         password: undefined,
         password_confirm: undefined,
         roles: [],
@@ -520,6 +521,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
               [
                 'first_name',
                 'email',
+                'username',
                 'roles',
                 'password',
                 'password_confirm',
@@ -574,13 +576,13 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
                     onSearch: setSearch,
                     searchValue: search,
                   }}
-                  placeholder="有账号或档案的人员，可按邮箱、工号或姓名查找"
+                  placeholder="按姓名、工号、用户名或邮箱查找"
                   notFoundContent={
                     searching
                       ? '正在查询…'
                       : search
                         ? '未找到可关联的人员'
-                        : '请输入邮箱、工号或姓名'
+                        : '请输入姓名、工号、用户名或邮箱'
                   }
                   options={candidates
                     .filter(canPick)
@@ -791,6 +793,7 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
             {existing.user && (
               <Typography.Text className={styles.wide}>
                 已关联账号　{existing.user}
+                {accountRecord?.username && `　用户名　${accountRecord.username}`}
               </Typography.Text>
             )}
             {mode !== 'account' &&
@@ -844,6 +847,12 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
                     onBlur: (e) => checkDuplicate('user', e.target.value),
                     maxLength: 140,
                   }}
+                />
+                <ProFormText
+                  name="username"
+                  label="用户名"
+                  placeholder="选填"
+                  fieldProps={{ autoComplete: 'off', maxLength: 140 }}
                 />
                 {roles?.can_assign_roles && (
                   <ProFormSelect

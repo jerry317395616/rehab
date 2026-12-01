@@ -80,6 +80,7 @@ export type Values = {
   date_of_birth?: string;
   date_of_joining?: string;
   email?: string;
+  username?: string;
   roles?: string[];
   credential_mode?: 'password' | 'invitation';
   password?: string;
@@ -142,6 +143,7 @@ export function payload(values: Values, existing: Identity) {
       account: {
         first_name,
         email: values.email?.trim(),
+        ...(values.username?.trim() && { username: values.username.trim() }),
         enabled: true,
         roles: values.roles || [],
         credential_mode: values.credential_mode,

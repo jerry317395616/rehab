@@ -71,6 +71,18 @@ class PersonnelOnboardingTests(unittest.TestCase):
                                            practitioner=self.clinical, link_employee_account=True))
         self.assertEqual(frappe.db.get_value(staff.TYPE, ids["practitioner"], "employee"), ids["employee"])
 
+    def test_username_survives_onboarding_and_duplicate_is_rejected(self):
+        from rehab.personnel_directory import list_people
+        username = "staffalias" + uuid4().hex[:12]
+        account = {**self.account, "username": username}
+        user = onboarding.save(self.request(account=account))["user"]
+        rows = list_people(view="user", keyword=username)["data"]
+        self.assertEqual([(row["user"], row["username"]) for row in rows], [(user, username)])
+        duplicate = {**account, "email": "second-" + self.email}
+        with self.assertRaisesRegex(frappe.ValidationError, "用户名已存在"):
+            onboarding.save(self.request(account=duplicate))
+        self.assertFalse(frappe.db.exists("User", duplicate["email"]))
+
     def test_add_hr_link_to_existing_triad(self):
         ids = onboarding.save(self.request(account=self.account, employee=self.employee, practitioner=self.clinical))
         self.assertEqual(ids, onboarding.save(self.request(existing=ids, link_employee_account=True)))

@@ -49,6 +49,7 @@ export type PersonnelRow = {
   key: string;
   display_name: string;
   user?: string;
+  username?: string | null;
   user_type?: string;
   employee?: string;
   practitioner?: string;

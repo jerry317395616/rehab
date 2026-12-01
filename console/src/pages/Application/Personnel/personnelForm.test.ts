@@ -26,6 +26,7 @@ const clinician: Values = {
   date_of_joining: '2026-03-01',
   employee_number: ' 0001 ',
   email: ' staff@example.com ',
+  username: ' lin.qing ',
   roles: ['Rehab Therapist'],
   credential_mode: 'invitation',
   password: 'should-not-be-sent',
@@ -61,9 +62,13 @@ describe('统一人员建档', () => {
     expect(result.account).toMatchObject({
       first_name: '林青',
       email: 'staff@example.com',
+      username: 'lin.qing',
       credential_mode: 'invitation',
     });
     expect(result.account).not.toHaveProperty('password');
+    expect(
+      payload({ ...clinician, username: ' ' }, {}).account,
+    ).not.toHaveProperty('username');
   });
   it('只为外聘人员建立临床档案', () => {
     expect(

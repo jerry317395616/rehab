@@ -67,7 +67,7 @@ class PersonnelDirectoryTest(unittest.TestCase):
         return self.api.list_people(**kwargs)
 
     def test_complete_person_is_one_searchable_row_and_name_does_not_merge(self):
-        self.insert("User","staff@example.net",full_name="Login name",user_type="System User",enabled=1)
+        self.insert("User","staff@example.net",full_name="Login name",username="staff-alias",user_type="System User",enabled=1)
         self.insert("Employee","E1",employee_name="Shared name",company="C",employee_number="023")
         self.insert("Healthcare Practitioner","P1",practitioner_name="Physician name", employee="E1",
                     user_id="staff@example.net",rehab_staff_kind="Doctor")
@@ -75,9 +75,12 @@ class PersonnelDirectoryTest(unittest.TestCase):
         self.assertEqual(self.read()["total"], 2)
         row = self.read(keyword="023", view="practitioner")["data"][0]
         self.assertEqual((row["employee"],row["practitioner"],row["user"]),("E1","P1","staff@example.net"))
-        for keyword in ("Physician name", "Login name", "staff@example.net"):
+        self.assertEqual(row["username"], "staff-alias")
+        for keyword in ("Physician name", "Login name", "staff@example.net", "staff-alias"):
             self.assertEqual(self.read(keyword=keyword)["total"], 1)
         self.assertEqual(self.read(view="user")["total"], 1)
+        self.assertEqual(self.read(masked=["username"], keyword="staff-alias")["total"], 0)
+        self.assertIsNone(self.read(masked=["username"], view="user")["data"][0]["username"])
 
     def test_no_cross_scope_identity_or_masked_field_search(self):
         self.insert("User","out-of-scope",full_name="Private")

@@ -62,7 +62,7 @@ const columns: ProColumns<PersonnelRow>[] = [
     dataIndex: 'keyword',
     hideInTable: true,
     fieldProps: {
-      placeholder: '姓名、工号或账号',
+      placeholder: '姓名、工号、用户名或邮箱',
       maxLength: 120,
       allowClear: true,
     },
@@ -172,7 +172,14 @@ export default function Personnel({
   }
 
   const statusColumns: ProColumns<PersonnelRow>[] = [];
-  if (visible.includes('user'))
+  if (visible.includes('user')) {
+    statusColumns.push({
+      title: '用户名',
+      dataIndex: 'username',
+      width: 150,
+      ellipsis: true,
+      search: false,
+    });
     statusColumns.push({
       title: '登录账号',
       dataIndex: 'user',
@@ -199,6 +206,7 @@ export default function Personnel({
           muted('—')
         ),
     });
+  }
   if (visible.includes('employee'))
     statusColumns.push({
       title: '员工状态',

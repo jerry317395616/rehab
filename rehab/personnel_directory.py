@@ -11,7 +11,7 @@ from ione_core.navigation import NavigationPolicy, require_staff
 from rehab import charge_access as access
 from rehab import department_mapping, medical_staff as clinical
 
-USER_FIELDS = ("full_name", "enabled", "user_type")
+USER_FIELDS = ("full_name", "username", "enabled", "user_type")
 EMPLOYEE_FIELDS = ("employee_name", "employee_number", "company", "department", "status", "user_id")
 PRACTITIONER_FIELDS = ("practitioner_name", clinical.COMPANY, clinical.KIND, "department", "status", "employee", "user_id")
 EMPLOYEE_REQUIRED = {"first_name", "gender", "date_of_birth", "company", "date_of_joining"}
@@ -157,7 +157,7 @@ def _directory_sql(users, employees, practitioners):
         SELECT COALESCE(CONCAT('practitioner:',p.name), CONCAT('employee:',e.name), CONCAT('user:',u.name)) AS `key`,
             COALESCE(NULLIF(e.employee_name, ''), NULLIF(p.practitioner_name, ''), NULLIF(u.full_name, ''),
                      e.name, p.name, u.name) AS display_name,
-            u.name AS user, u.enabled AS user_enabled, u.user_type, e.name AS employee, e.status AS employee_status,
+            u.name AS user, u.username, u.enabled AS user_enabled, u.user_type, e.name AS employee, e.status AS employee_status,
             e.employee_number, COALESCE(NULLIF(e.company, ''), p.{clinical.COMPANY}) AS company,
             e.department, p.name AS practitioner, p.status AS practitioner_status,
             p.department AS medical_department, p.{clinical.KIND} AS kind,
@@ -186,7 +186,7 @@ def list_people(current=1, page_size=20, view="all", keyword=""):
     params = collector.get_parameters()
     if keyword:
         params["search"] = access.like(keyword)
-        fields = ("employee_name", "practitioner_name", "full_name", "user", "employee", "employee_number", "practitioner")
+        fields = ("employee_name", "practitioner_name", "full_name", "username", "user", "employee", "employee_number", "practitioner")
         filters.append("(" + " OR ".join(f"`{f}` LIKE %(search)s" for f in fields) + ")")
     where = " FROM people WHERE " + " AND ".join(filters)
     total = frappe.db.sql(sql + "SELECT COUNT(*)" + where, params)[0][0]
