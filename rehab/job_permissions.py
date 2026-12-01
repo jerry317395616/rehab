@@ -9,6 +9,7 @@ MARKER = "rehab.six_jobs.initial_permissions.v1"
 
 
 def install():
+    install_intake_dictionary()
     if done(MARKER):
         return
     from frappe.permissions import get_rights, setup_custom_perms
@@ -38,3 +39,21 @@ def install():
                             **{**values, "mask":0})).insert(ignore_permissions=True)
         frappe.clear_cache(doctype=doctype)
     mark(MARKER)
+
+
+def install_intake_dictionary():
+    marker = "rehab.intake.appointment_type.v1"
+    if done(marker):
+        return
+    from frappe.permissions import get_rights, setup_custom_perms
+    doctype = "Appointment Type"
+    if not frappe.db.exists("DocType", doctype):
+        return
+    if not any(row.role == BOOKING for row in frappe.get_meta(doctype).permissions):
+        setup_custom_perms(doctype)
+        rights = {key: int(key in ("read", "select")) for key in get_rights(doctype)}
+        frappe.get_doc(dict(doctype="Custom DocPerm", parent=doctype, parenttype="DocType",
+                            parentfield="permissions", role=BOOKING, permlevel=0, if_owner=0,
+                            **{**rights, "mask": 0})).insert(ignore_permissions=True)
+        frappe.clear_cache(doctype=doctype)
+    mark(marker)

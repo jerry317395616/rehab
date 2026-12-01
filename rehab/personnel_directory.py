@@ -31,10 +31,12 @@ def _read_rights():
 def get_console_application():
     from ione_core.navigation import get_application
     from rehab.console_menu import personnel_navigation
+    from rehab.intake_navigation import add_forms
 
     app = get_application("rehab")
     for module in app["modules"]:
         if module["name"] == "Rehab":
+            add_forms(module)
             module.update(personnel_navigation(module, _read_rights()))
     return access.no_store(app)
 

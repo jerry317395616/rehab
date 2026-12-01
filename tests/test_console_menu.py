@@ -9,6 +9,22 @@ def link(name, kind='DocType', **fields):
 
 
 class ConsoleMenuTests(unittest.TestCase):
+    def test_intake_forms_use_the_configured_section_and_keep_other_entries_private(self):
+        from rehab.intake_navigation import add_nodes
+
+        def item(key):
+            return dict(type="item", id=key, key=key)
+
+        visit, patient, other = map(item, ["visit", "patient", "other"])
+        section = dict(type="section", key="clinical", title="患者与临床", children=[other])
+        module = dict(items=[other], navigation=[section])
+        arranged = [dict(section, children=[patient, item("hidden"), visit, other]),
+                    dict(type="section", key="private", children=[item("private_report")])]
+        additions = {i["id"]: i for i in [patient, visit]}
+        add_nodes(module, arranged, additions)
+        self.assertEqual(module["navigation"], [dict(section, children=[patient, visit, other])])
+        self.assertEqual({i["id"] for i in module["items"]}, {"patient", "visit", "other"})
+
     def test_unified_personnel_menu_and_authorized_bookmarks(self):
         targets = {"user": "User", "employee": "I-ONE Employee Directory", "practitioner": "Healthcare Practitioner"}
         items = [dict(id=key, target=dict(type="DocType", name=name)) for key, name in targets.items()]
