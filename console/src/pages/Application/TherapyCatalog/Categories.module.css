@@ -1,0 +1,43 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.toolbar:not(:empty) {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #e5ebe9);
+}
+.search {
+  width: min(320px, 100%);
+}
+.header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.header small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ant-color-text-secondary, #556660);
+}
+.name {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.table [class~="ant-pro-card-body"] {
+  padding-inline: 0;
+}
+.table [class~="ant-table-cell"] {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 575px) {
+  .search {
+    flex-basis: 100%;
+  }
+  .table [class~="ant-table-cell"] {
+    padding-inline: 6px;
+  }
+}

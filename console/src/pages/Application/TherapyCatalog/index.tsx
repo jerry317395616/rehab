@@ -1,14 +1,18 @@
-import { PlusOutlined } from '@ant-design/icons';
+import {
+  AppstoreOutlined,
+  ClockCircleOutlined,
+  ControlOutlined,
+  MedicineBoxOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
   DrawerForm,
-  type ProColumns,
   ProFormDigit,
   ProFormSelect,
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
 import {
   Alert,
@@ -19,10 +23,8 @@ import {
   Form,
   Popconfirm,
   Result,
-  Row,
-  Space,
+  Skeleton,
   Tabs,
-  Tag,
 } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import Categories from './Categories';
@@ -40,8 +42,48 @@ import {
   type RelationField,
   type Rights,
   relationFields,
-  type Treatment,
 } from './service';
+import TherapyDirectory from './TherapyDirectory';
+import styles from './TherapyEditor.module.css';
+import TherapyEditorSection from './TherapyEditorSection';
+
+const tabFields = {
+  basic: [
+    'rehab_treatment_code',
+    'rehab_display_label',
+    'rehab_short_name',
+    'rehab_search_code',
+    'rehab_category_ref',
+    'rehab_project_kind',
+    'rehab_assessment_template',
+    'default_duration',
+    'rehab_duration_min',
+    'rehab_duration_max',
+    'rehab_catalog_disabled',
+    'description',
+    ...careSettings.map(({ field }) => field),
+  ],
+  orders: ['rehab_order_items'],
+  definition: [
+    'rehab_execution_mode',
+    'rehab_booking_mode',
+    'rehab_booking_limit',
+    'rehab_booking_required',
+    'rehab_gap_minutes',
+    ...definitionFlags.map(([name]) => name),
+  ],
+  resources: [
+    'rehab_requires_therapist',
+    'rehab_requires_equipment',
+    'rehab_therapist_count',
+    'rehab_equipment_mode',
+    'rehab_equipment_count',
+    'rehab_room_buffer',
+    'rehab_equipment_buffer',
+    'rehab_departments',
+    'rehab_equipment_types',
+  ],
+} satisfies Record<string, string[]>;
 
 export default function TherapyCatalog() {
   const action = useRef<ActionType>(undefined);
@@ -191,219 +233,9 @@ export default function TherapyCatalog() {
         {element}
       </Col>,
     );
-  const columns: ProColumns<Treatment>[] = [
-    { title: '编码、名称或拼音', dataIndex: 'keyword', hideInTable: true },
-    {
-      title: '编码',
-      dataIndex: 'rehab_treatment_code',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_treatment_code'),
-      width: 160,
-    },
-    {
-      title: '名称',
-      dataIndex: 'rehab_display_label',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_display_label'),
-      width: 180,
-    },
-    {
-      title: '分类',
-      dataIndex: 'category',
-      valueType: 'select',
-      request: async ({ keyWords }) =>
-        rights?.can_select_categories
-          ? links('rehab_category_ref', keyWords || '')
-          : [],
-      fieldProps: { showSearch: true, filterOption: false },
-      hideInTable: true,
-      search:
-        rights?.can_select_categories &&
-        rights?.read_fields.includes('rehab_category_ref')
-          ? undefined
-          : false,
-    },
-    {
-      title: '分类',
-      dataIndex: 'rehab_category',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_category'),
-    },
-    {
-      title: '默认时长（分钟）',
-      dataIndex: 'default_duration',
-      search: false,
-      width: 150,
-      hideInTable: !rights?.read_fields.includes('default_duration'),
-    },
-    {
-      title: '执行科室',
-      dataIndex: 'department',
-      valueType: 'select',
-      search: rights?.can_select_departments ? undefined : false,
-      hideInTable: true,
-      request: () =>
-        rights?.can_select_departments
-          ? links('department')
-          : Promise.resolve([]),
-      fieldProps: { showSearch: true },
-    },
-    {
-      title: '执行科室',
-      key: 'departments',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_departments'),
-      render: (_, row) =>
-        row.rehab_departments?.map((entry) => entry.department).join('、') ||
-        '—',
-    },
-    {
-      title: '设备类型',
-      key: 'equipment',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_equipment_types'),
-      render: (_, row) =>
-        row.rehab_equipment_types
-          ?.map((entry) => entry.equipment_type)
-          .join('、') || '—',
-    },
-    {
-      title: '关联医嘱数',
-      key: 'orders',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_order_items'),
-      render: (_, row) => row.rehab_order_items?.length ?? '—',
-    },
-    {
-      title: '状态',
-      dataIndex: 'disabled',
-      valueType: 'select',
-      hideInTable: !rights?.can_read_state,
-      search: rights?.can_read_state ? undefined : false,
-      valueEnum: { '0': '启用', '1': '停用' },
-      render: (_, row) => (
-        <Tag color={row.enabled ? 'success' : 'default'}>
-          {row.enabled ? '启用' : '停用'}
-        </Tag>
-      ),
-    },
-    {
-      title: '执行要求',
-      key: 'resource_rules',
-      search: false,
-      width: 230,
-      hideInTable: !rights?.read_fields.some((name) =>
-        [
-          'rehab_therapist_count',
-          'rehab_requires_equipment',
-          'rehab_booking_required',
-        ].includes(name),
-      ),
-      render: (_, row) => (
-        <Space wrap>
-          {rights?.read_fields.includes('rehab_requires_therapist') &&
-            rights.read_fields.includes('rehab_therapist_count') && (
-              <Tag>
-                {row.rehab_requires_therapist
-                  ? `${row.rehab_therapist_count || 1} 人全程参与`
-                  : '无需全程治疗师'}
-              </Tag>
-            )}
-          {rights?.read_fields.includes('rehab_requires_equipment') &&
-            Boolean(row.rehab_requires_equipment) && <Tag>需设备</Tag>}
-          {rights?.read_fields.includes('rehab_booking_required') && (
-            <Tag>
-              {row.rehab_booking_required ? '须提前预约' : '可现场安排'}
-            </Tag>
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: '操作',
-      valueType: 'option',
-      fixed: 'right',
-      width: 130,
-      render: (_, row) => [
-        <Button
-          key="view"
-          type="link"
-          onClick={() => setEditor({ name: row.name, readOnly: true })}
-        >
-          查看
-        </Button>,
-        row.can_edit && (
-          <Button
-            key="edit"
-            type="link"
-            onClick={() => setEditor({ name: row.name })}
-          >
-            编辑
-          </Button>
-        ),
-      ],
-    },
-  ];
-  columns.splice(
-    3,
-    0,
-    {
-      title: '简称',
-      dataIndex: 'rehab_short_name',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_short_name'),
-    },
-    {
-      title: '拼音码',
-      dataIndex: 'rehab_search_code',
-      search: false,
-      hideInTable: !rights?.read_fields.includes('rehab_search_code'),
-    },
-    {
-      title: '项目性质',
-      dataIndex: 'project_kind',
-      hideInTable: true,
-      valueType: 'select',
-      valueEnum: { Treatment: '治疗', Assessment: '评估' },
-      search: rights?.read_fields.includes('rehab_project_kind')
-        ? undefined
-        : false,
-    },
-    {
-      title: '项目性质',
-      dataIndex: 'rehab_project_kind',
-      search: false,
-      valueEnum: { Treatment: '治疗', Assessment: '评估' },
-      hideInTable: !rights?.read_fields.includes('rehab_project_kind'),
-    },
-    {
-      title: '适用场景',
-      dataIndex: 'care_setting',
-      hideInTable: true,
-      valueType: 'select',
-      valueEnum: Object.fromEntries(
-        careSettings.map((setting) => [setting.value, setting.label]),
-      ),
-      search: careSettings.every((setting) =>
-        rights?.read_fields.includes(setting.field),
-      )
-        ? undefined
-        : false,
-    },
-  );
-  columns.splice(6, 0, {
-    title: '适用场景',
-    key: 'scope',
-    search: false,
-    render: (_, row) =>
-      careSettings
-        .filter(
-          (setting) =>
-            rights?.read_fields.includes(setting.field) && row[setting.field],
-        )
-        .map((setting) => setting.label)
-        .join('、') || '—',
-  });
+  const availableTabs = Object.entries(tabFields)
+    .filter(([, fields]) => fields.some((name) => visible.has(name)))
+    .map(([key]) => key);
   const relations = (name: RelationField) =>
     visible.has(name) ? (
       <Relations
@@ -439,72 +271,58 @@ export default function TherapyCatalog() {
   if (failed)
     return (
       <Result
-        status="403"
+        status="warning"
         title={error || '无法读取治疗项目管理'}
         extra={
-          <Button onClick={() => setAttempt((value) => value + 1)}>
+          <Button
+            onClick={() => {
+              setFailed(false);
+              setAttempt((value) => value + 1);
+            }}
+          >
             重新加载
           </Button>
         }
       />
     );
+  if (!rights) return <Skeleton active paragraph={{ rows: 5 }} />;
   return (
     <>
-      <ProTable<Treatment>
+      <TherapyDirectory
+        rights={rights}
         actionRef={action}
-        rowKey="name"
-        columns={columns}
-        scroll={{ x: 1550 }}
-        request={async ({
-          current,
-          pageSize,
-          keyword,
-          category,
-          department,
-          disabled,
-          project_kind,
-          care_setting,
-        }) =>
-          api<{ data: Treatment[]; total: number; success: boolean }>(
-            'get_treatments',
-            {
-              current,
-              page_size: pageSize,
-              keyword,
-              category,
-              department,
-              disabled,
-              project_kind,
-              care_setting,
-            },
-          )
-        }
-        onRequestError={(reason) => {
-          setError(errorMessage(reason));
-          setFailed(true);
-        }}
-        toolBarRender={() => [
-          rights?.can_read_categories && (
-            <Button key="categories" onClick={() => setCategoriesOpen(true)}>
-              分类管理
-            </Button>
-          ),
-          ...(rights?.can_create
-            ? [
-                <Button
-                  key="new"
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => setEditor({})}
-                >
-                  新增治疗项目
-                </Button>,
-              ]
-            : []),
-        ]}
+        onOpen={(name, readOnly) => setEditor({ name, readOnly })}
+        onCreate={() => setEditor({})}
+        onCategories={() => setCategoriesOpen(true)}
+        categoryVersion={categoryVersion}
       />
       <DrawerForm
-        title={creating ? '新增治疗项目' : '治疗项目详情'}
+        title={
+          <div className={styles.title}>
+            <span aria-hidden className={styles.titleMark}>
+              <MedicineBoxOutlined />
+            </span>
+            <div>
+              {creating
+                ? '新增治疗项目'
+                : canSave
+                  ? '编辑治疗项目'
+                  : '治疗项目详情'}
+              {context && (
+                <small>
+                  {[
+                    visible.has('rehab_display_label') &&
+                      context.item.rehab_display_label,
+                    visible.has('rehab_treatment_code') &&
+                      context.item.rehab_treatment_code,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
+              )}
+            </div>
+          </div>
+        }
         name="therapy-catalog"
         form={form}
         open={Boolean(editor)}
@@ -536,6 +354,17 @@ export default function TherapyCatalog() {
               }
             : { render: () => <Button onClick={close}>关闭</Button> }
         }
+        onFinishFailed={({ errorFields }) => {
+          const first = errorFields[0]?.name;
+          if (!first) return;
+          const target = Object.entries(tabFields).find(([, fields]) =>
+            fields.includes(String(first[0])),
+          );
+          if (target) setTab(target[0]);
+          requestAnimationFrame(() =>
+            form.scrollToField(first, { block: 'center', focus: true }),
+          );
+        }}
         onFinish={async (values: Record<string, unknown>) => {
           if (!canSave || working.current) return false;
           working.current = true;
@@ -559,8 +388,20 @@ export default function TherapyCatalog() {
             );
             for (const name of relationFields)
               if (allowed(name) && dirty.current.has(name)) {
-                const rows = await relationRefs.current[name]?.values();
-                selected[name] = (rows || []).map(({ _key, ...row }) => row);
+                const rows = await relationRefs.current[name]
+                  ?.values()
+                  .catch(() => undefined);
+                if (!rows) {
+                  setTab(name === 'rehab_order_items' ? 'orders' : 'resources');
+                  const section = {
+                    rehab_order_items: '医嘱项目',
+                    rehab_departments: '执行科室',
+                    rehab_equipment_types: '设备类型',
+                  }[name];
+                  setError(`请核对${section}明细，补齐必填项后再保存。`);
+                  return false;
+                }
+                selected[name] = rows.map(({ _key, ...row }) => row);
               }
             if (
               selected.rehab_project_kind === 'Treatment' &&
@@ -586,9 +427,24 @@ export default function TherapyCatalog() {
           }
         }}
       >
-        {error && <Alert type="error" title={error} showIcon />}
+        {error && (
+          <Alert
+            className={styles.notice}
+            type="error"
+            title={error}
+            showIcon
+            action={
+              !creating && !context && editor?.name ? (
+                <Button size="small" onClick={() => setEditor({ ...editor })}>
+                  重新加载
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
         {context?.native_disabled && (
           <Alert
+            className={styles.notice}
             type="warning"
             title="原生治疗项目已停用，恢复需通过原有管理流程核对。"
             showIcon
@@ -596,6 +452,7 @@ export default function TherapyCatalog() {
         )}
         {context?.hidden_links && (
           <Alert
+            className={styles.notice}
             type="info"
             title="部分关联资料超出当前账号的读取范围，关联清单仅供查看。"
             showIcon
@@ -603,6 +460,7 @@ export default function TherapyCatalog() {
         )}
         {context?.item.assessment_setup_required && (
           <Alert
+            className={styles.notice}
             type="warning"
             title="此历史评估项目尚未选择评估模板，请补齐配置。"
             showIcon
@@ -610,7 +468,8 @@ export default function TherapyCatalog() {
         )}
         {(creating || context) && (
           <Tabs
-            activeKey={tab}
+            className={styles.tabs}
+            activeKey={availableTabs.includes(tab) ? tab : availableTabs[0]}
             onChange={setTab}
             items={[
               {
@@ -618,215 +477,240 @@ export default function TherapyCatalog() {
                 label: '基本信息',
                 forceRender: true,
                 children: (
-                  <Row gutter={16}>
-                    {basicField(
-                      'rehab_treatment_code',
-                      <ProFormText
-                        name="rehab_treatment_code"
-                        label="治疗项目编码"
-                        disabled={!creating || !allowed('rehab_treatment_code')}
-                        rules={[
-                          { required: true },
-                          {
-                            pattern: /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/,
-                            message:
-                              '请输入 2 至 40 位字母、数字、下划线或连字符',
-                          },
-                        ]}
-                      />,
-                    )}
-                    {basicField(
-                      'rehab_display_label',
-                      <ProFormText
-                        name="rehab_display_label"
-                        label="治疗项目名称"
-                        disabled={!allowed('rehab_display_label')}
-                        rules={[{ required: true, whitespace: true }]}
-                        fieldProps={{ maxLength: 100 }}
-                      />,
-                    )}
-                    {basicField(
-                      'rehab_short_name',
-                      <ProFormText
-                        name="rehab_short_name"
-                        label="项目简称"
-                        disabled={!allowed('rehab_short_name')}
-                        fieldProps={{ maxLength: 60 }}
-                      />,
-                    )}
-                    {basicField(
-                      'rehab_search_code',
-                      <ProFormText
-                        name="rehab_search_code"
-                        label="拼音码"
-                        disabled={!allowed('rehab_search_code')}
-                        tooltip="留空时按项目名称自动生成，可手工校正多音字。"
-                        fieldProps={{ maxLength: 60 }}
-                      />,
-                    )}
-                    {basicField(
-                      'rehab_category_ref',
-                      <ProFormSelect
-                        key={`category-${categoryVersion}`}
-                        name="rehab_category_ref"
-                        label="治疗分类"
-                        disabled={
-                          !allowed('rehab_category_ref') ||
-                          !currentRights?.can_select_categories
-                        }
-                        request={async ({ keyWords }) => {
-                          const options = currentRights?.can_select_categories
-                            ? await links('rehab_category_ref', keyWords || '')
-                            : [];
-                          const selected = context?.item.rehab_category_ref;
-                          return selected &&
-                            !options.some((option) => option.value === selected)
-                            ? [
-                                {
-                                  value: selected,
-                                  label:
-                                    context?.item.category_label ||
-                                    context?.item.rehab_category ||
-                                    selected,
-                                  disabled: true,
-                                },
-                                ...options,
-                              ]
-                            : options;
-                        }}
-                        fieldProps={{ showSearch: true, filterOption: false }}
-                      />,
-                    )}
-                    {basicField(
-                      'rehab_project_kind',
-                      <ProFormSelect
-                        name="rehab_project_kind"
-                        label="项目性质"
-                        disabled={!allowed('rehab_project_kind')}
-                        options={[
-                          { value: 'Treatment', label: '治疗' },
-                          {
-                            value: 'Assessment',
-                            label: '评估',
-                            disabled:
-                              !currentRights?.can_select_assessment_templates,
-                          },
-                        ]}
-                        rules={[{ required: true }]}
-                        fieldProps={{
-                          onChange: (value) => {
-                            if (
-                              value === 'Treatment' &&
-                              allowed('rehab_assessment_template')
-                            ) {
-                              form.setFieldValue(
-                                'rehab_assessment_template',
-                                undefined,
-                              );
-                              dirty.current.add('rehab_assessment_template');
-                            }
-                          },
-                        }}
-                      />,
-                    )}
-                    {kind === 'Assessment' &&
-                      basicField(
-                        'rehab_assessment_template',
-                        <ProFormSelect
-                          name="rehab_assessment_template"
-                          label="评估模板"
+                  <div className={styles.stack}>
+                    <TherapyEditorSection
+                      title="项目资料"
+                      icon={<AppstoreOutlined />}
+                    >
+                      {basicField(
+                        'rehab_treatment_code',
+                        <ProFormText
+                          name="rehab_treatment_code"
+                          label="治疗项目编码"
+                          fieldProps={{
+                            'aria-label': '治疗项目编码',
+                            maxLength: 40,
+                          }}
                           disabled={
-                            !allowed('rehab_assessment_template') ||
-                            !currentRights?.can_select_assessment_templates
+                            !creating || !allowed('rehab_treatment_code')
                           }
-                          request={({ keyWords }) =>
-                            currentRights?.can_select_assessment_templates
-                              ? links(
-                                  'rehab_assessment_template',
+                          rules={[
+                            { required: true },
+                            {
+                              pattern: /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/,
+                              message:
+                                '请输入 2 至 40 位字母、数字、下划线或连字符',
+                            },
+                          ]}
+                        />,
+                      )}
+                      {basicField(
+                        'rehab_display_label',
+                        <ProFormText
+                          name="rehab_display_label"
+                          label="治疗项目名称"
+                          disabled={!allowed('rehab_display_label')}
+                          rules={[{ required: true, whitespace: true }]}
+                          fieldProps={{
+                            maxLength: 100,
+                            'aria-label': '治疗项目名称',
+                          }}
+                        />,
+                      )}
+                      {basicField(
+                        'rehab_short_name',
+                        <ProFormText
+                          name="rehab_short_name"
+                          label="项目简称"
+                          disabled={!allowed('rehab_short_name')}
+                          fieldProps={{ maxLength: 60 }}
+                        />,
+                      )}
+                      {basicField(
+                        'rehab_search_code',
+                        <ProFormText
+                          name="rehab_search_code"
+                          label="拼音码"
+                          disabled={!allowed('rehab_search_code')}
+                          tooltip="留空时按项目名称自动生成，可手工校正多音字。"
+                          fieldProps={{ maxLength: 60 }}
+                        />,
+                      )}
+                      {basicField(
+                        'rehab_category_ref',
+                        <ProFormSelect
+                          key={`category-${categoryVersion}`}
+                          name="rehab_category_ref"
+                          label="治疗分类"
+                          disabled={
+                            !allowed('rehab_category_ref') ||
+                            !currentRights?.can_select_categories
+                          }
+                          request={async ({ keyWords }) => {
+                            const options = currentRights?.can_select_categories
+                              ? await links(
+                                  'rehab_category_ref',
                                   keyWords || '',
                                 )
-                              : Promise.resolve([])
-                          }
+                              : [];
+                            const selected = context?.item.rehab_category_ref;
+                            return selected &&
+                              !options.some(
+                                (option) => option.value === selected,
+                              )
+                              ? [
+                                  {
+                                    value: selected,
+                                    label:
+                                      context?.item.category_label ||
+                                      context?.item.rehab_category ||
+                                      selected,
+                                    disabled: true,
+                                  },
+                                  ...options,
+                                ]
+                              : options;
+                          }}
                           fieldProps={{ showSearch: true, filterOption: false }}
-                          rules={
-                            allowed('rehab_assessment_template') &&
-                            currentRights?.can_select_assessment_templates
-                              ? [{ required: true, message: '请选择评估模板' }]
-                              : []
-                          }
+                        />,
+                      )}
+                      {basicField(
+                        'rehab_project_kind',
+                        <ProFormSelect
+                          name="rehab_project_kind"
+                          label="项目性质"
+                          disabled={!allowed('rehab_project_kind')}
+                          options={[
+                            { value: 'Treatment', label: '治疗' },
+                            {
+                              value: 'Assessment',
+                              label: '评估',
+                              disabled:
+                                !currentRights?.can_select_assessment_templates,
+                            },
+                          ]}
+                          rules={[{ required: true }]}
+                          fieldProps={{
+                            onChange: (value) => {
+                              if (
+                                value === 'Treatment' &&
+                                allowed('rehab_assessment_template')
+                              ) {
+                                form.setFieldValue(
+                                  'rehab_assessment_template',
+                                  undefined,
+                                );
+                                dirty.current.add('rehab_assessment_template');
+                              }
+                            },
+                          }}
+                        />,
+                      )}
+                      {kind === 'Assessment' &&
+                        basicField(
+                          'rehab_assessment_template',
+                          <ProFormSelect
+                            name="rehab_assessment_template"
+                            label="评估模板"
+                            disabled={
+                              !allowed('rehab_assessment_template') ||
+                              !currentRights?.can_select_assessment_templates
+                            }
+                            request={({ keyWords }) =>
+                              currentRights?.can_select_assessment_templates
+                                ? links(
+                                    'rehab_assessment_template',
+                                    keyWords || '',
+                                  )
+                                : Promise.resolve([])
+                            }
+                            fieldProps={{
+                              showSearch: true,
+                              filterOption: false,
+                            }}
+                            rules={
+                              allowed('rehab_assessment_template') &&
+                              currentRights?.can_select_assessment_templates
+                                ? [
+                                    {
+                                      required: true,
+                                      message: '请选择评估模板',
+                                    },
+                                  ]
+                                : []
+                            }
+                          />,
+                          true,
+                        )}
+                      {basicField(
+                        'description',
+                        <ProFormTextArea
+                          name="description"
+                          label="项目说明"
+                          disabled={!allowed('description')}
+                          fieldProps={{ maxLength: 2000 }}
                         />,
                         true,
                       )}
-                    {basicField(
-                      'default_duration',
-                      <ProFormDigit
-                        name="default_duration"
-                        label="默认预约时长（分钟）"
-                        disabled={!allowed('default_duration')}
-                        min={1}
-                        max={1440}
-                        fieldProps={{ precision: 0 }}
-                        rules={[{ required: true }]}
-                      />,
-                    )}
-                    {(
-                      [
-                        ['rehab_duration_min', '单次最短时长（分钟）'],
-                        ['rehab_duration_max', '单次最长时长（分钟）'],
-                      ] as const
-                    ).map(([name, label]) =>
-                      basicField(
-                        name,
+                    </TherapyEditorSection>
+                    <TherapyEditorSection
+                      title="时长与适用场景"
+                      icon={<ClockCircleOutlined />}
+                    >
+                      {basicField(
+                        'default_duration',
                         <ProFormDigit
-                          name={name}
-                          label={label}
-                          placeholder="两项留空时使用固定时长"
-                          disabled={!allowed(name)}
+                          name="default_duration"
+                          label="默认预约时长（分钟）"
+                          disabled={!allowed('default_duration')}
                           min={1}
-                          max={720}
+                          max={1440}
                           fieldProps={{ precision: 0 }}
+                          rules={[{ required: true }]}
                         />,
-                      ),
-                    )}
-                    {basicField(
-                      'rehab_catalog_disabled',
-                      <ProFormSwitch
-                        name="rehab_catalog_disabled"
-                        label="停用"
-                        disabled={!allowed('rehab_catalog_disabled')}
-                        tooltip="停用后不能用于新医嘱和新排程，已有记录保留。"
-                      />,
-                    )}
-                    {careSettings.some((setting) =>
-                      visible.has(setting.field),
-                    ) && (
-                      <Col span={24}>
-                        <Space size="large" wrap>
-                          {careSettings.map((setting) =>
-                            field(
-                              setting.field,
-                              <ProFormSwitch
-                                key={setting.field}
-                                name={setting.field}
-                                label={`适用${setting.label}`}
-                                disabled={!allowed(setting.field)}
-                              />,
-                            ),
-                          )}
-                        </Space>
-                      </Col>
-                    )}
-                    {basicField(
-                      'description',
-                      <ProFormTextArea
-                        name="description"
-                        label="项目说明"
-                        disabled={!allowed('description')}
-                        fieldProps={{ maxLength: 2000 }}
-                      />,
-                      true,
-                    )}
-                  </Row>
+                      )}
+                      {(
+                        [
+                          ['rehab_duration_min', '单次最短时长（分钟）'],
+                          ['rehab_duration_max', '单次最长时长（分钟）'],
+                        ] as const
+                      ).map(([name, label]) =>
+                        basicField(
+                          name,
+                          <ProFormDigit
+                            name={name}
+                            label={label}
+                            placeholder="两项留空时使用固定时长"
+                            disabled={!allowed(name)}
+                            min={1}
+                            max={720}
+                            fieldProps={{ precision: 0 }}
+                          />,
+                        ),
+                      )}
+                      {basicField(
+                        'rehab_catalog_disabled',
+                        <ProFormSwitch
+                          name="rehab_catalog_disabled"
+                          label="停用"
+                          disabled={!allowed('rehab_catalog_disabled')}
+                          tooltip="停用后不能用于新医嘱和新排程，已有记录保留。"
+                        />,
+                      )}
+                      {careSettings.map((setting) =>
+                        basicField(
+                          setting.field,
+                          <div className={styles.switchRow}>
+                            <ProFormSwitch
+                              name={setting.field}
+                              label={`适用${setting.label}`}
+                              disabled={!allowed(setting.field)}
+                            />
+                          </div>,
+                        ),
+                      )}
+                    </TherapyEditorSection>
+                  </div>
                 ),
               },
               {
@@ -834,11 +718,11 @@ export default function TherapyCatalog() {
                 label: '关联医嘱项目',
                 forceRender: true,
                 children: (
-                  <Space orientation="vertical" style={{ width: '100%' }}>
+                  <div className={styles.stack}>
                     <Alert
                       type="info"
                       showIcon
-                      title="关联表示本治疗项目可承接哪些医嘱。执行和计费以患者实际选择的医嘱为准。"
+                      title="选择此治疗项目可承接的医嘱，执行和计费以患者本次医嘱为准。"
                     />
                     {relations('rehab_order_items')}
                     {context &&
@@ -849,7 +733,7 @@ export default function TherapyCatalog() {
                           name={context.item.name}
                         />
                       )}
-                  </Space>
+                  </div>
                 ),
               },
               {
@@ -857,14 +741,7 @@ export default function TherapyCatalog() {
                 label: '执行与预约属性',
                 forceRender: true,
                 children: (
-                  <>
-                    <Alert
-                      type="info"
-                      showIcon
-                      title="这里维护项目基础属性。保存这些标记不会生成预约、任务、处方或收费记录。"
-                    />
-                    <DefinitionFields visible={visible} allowed={allowed} />
-                  </>
+                  <DefinitionFields visible={visible} allowed={allowed} />
                 ),
               },
               {
@@ -872,97 +749,107 @@ export default function TherapyCatalog() {
                 label: '资源配置',
                 forceRender: true,
                 children: (
-                  <>
-                    {field(
-                      'rehab_requires_therapist',
-                      <ProFormSwitch
-                        name="rehab_requires_therapist"
-                        label="需要治疗师"
-                        disabled={!allowed('rehab_requires_therapist')}
-                      />,
-                    )}
-                    {field(
-                      'rehab_requires_equipment',
-                      <ProFormSwitch
-                        name="rehab_requires_equipment"
-                        label="需要设备"
-                        disabled={!allowed('rehab_requires_equipment')}
-                      />,
-                    )}
-                    {needsTherapist &&
-                      field(
-                        'rehab_therapist_count',
-                        <ProFormDigit
-                          name="rehab_therapist_count"
-                          label="治疗师数量（含主治疗师）"
-                          min={1}
-                          max={50}
-                          fieldProps={{ precision: 0 }}
-                          disabled={!allowed('rehab_therapist_count')}
-                          rules={[{ required: true }]}
+                  <div className={styles.stack}>
+                    <TherapyEditorSection
+                      title="人员与设备要求"
+                      icon={<TeamOutlined />}
+                    >
+                      {basicField(
+                        'rehab_requires_therapist',
+                        <ProFormSwitch
+                          name="rehab_requires_therapist"
+                          label="需要治疗师"
+                          disabled={!allowed('rehab_requires_therapist')}
                         />,
                       )}
-                    {needsEquipment &&
-                      field(
-                        'rehab_equipment_mode',
-                        <ProFormSelect
-                          name="rehab_equipment_mode"
-                          label="设备组合"
-                          options={[
-                            {
-                              value: 'Any',
-                              label: '任选一种类型，满足该类型台数',
-                            },
-                            {
-                              value: 'All',
-                              label: '同时使用全部类型，分别满足台数',
-                            },
-                          ]}
-                          disabled={!allowed('rehab_equipment_mode')}
-                          rules={[{ required: true }]}
+                      {basicField(
+                        'rehab_requires_equipment',
+                        <ProFormSwitch
+                          name="rehab_requires_equipment"
+                          label="需要设备"
+                          disabled={!allowed('rehab_requires_equipment')}
                         />,
                       )}
-                    {needsEquipment &&
-                      field(
-                        'rehab_equipment_count',
+                      {needsTherapist &&
+                        basicField(
+                          'rehab_therapist_count',
+                          <ProFormDigit
+                            name="rehab_therapist_count"
+                            label="治疗师数量（含主治疗师）"
+                            min={1}
+                            max={50}
+                            fieldProps={{ precision: 0 }}
+                            disabled={!allowed('rehab_therapist_count')}
+                            rules={[{ required: true }]}
+                          />,
+                        )}
+                      {needsEquipment &&
+                        basicField(
+                          'rehab_equipment_mode',
+                          <ProFormSelect
+                            name="rehab_equipment_mode"
+                            label="设备组合"
+                            options={[
+                              {
+                                value: 'Any',
+                                label: '任选一种类型，满足该类型台数',
+                              },
+                              {
+                                value: 'All',
+                                label: '同时使用全部类型，分别满足台数',
+                              },
+                            ]}
+                            disabled={!allowed('rehab_equipment_mode')}
+                            rules={[{ required: true }]}
+                          />,
+                        )}
+                      {needsEquipment &&
+                        basicField(
+                          'rehab_equipment_count',
+                          <ProFormDigit
+                            name="rehab_equipment_count"
+                            label="未限定设备类型时所需台数"
+                            min={1}
+                            max={10}
+                            fieldProps={{ precision: 0 }}
+                            disabled={!allowed('rehab_equipment_count')}
+                          />,
+                        )}
+                    </TherapyEditorSection>
+                    <TherapyEditorSection
+                      title="资源准备时间"
+                      icon={<ControlOutlined />}
+                    >
+                      {basicField(
+                        'rehab_room_buffer',
                         <ProFormDigit
-                          name="rehab_equipment_count"
-                          label="未限定设备类型时所需台数"
-                          min={1}
-                          max={10}
-                          fieldProps={{ precision: 0 }}
-                          disabled={!allowed('rehab_equipment_count')}
-                        />,
-                      )}
-                    {field(
-                      'rehab_room_buffer',
-                      <ProFormDigit
-                        name="rehab_room_buffer"
-                        label="场地结束后准备时间（分钟）"
-                        min={0}
-                        max={240}
-                        fieldProps={{ precision: 0 }}
-                        disabled={!allowed('rehab_room_buffer')}
-                      />,
-                    )}
-                    {needsEquipment &&
-                      field(
-                        'rehab_equipment_buffer',
-                        <ProFormDigit
-                          name="rehab_equipment_buffer"
-                          label="设备结束后准备时间（分钟）"
+                          name="rehab_room_buffer"
+                          label="场地结束后准备时间（分钟）"
                           min={0}
                           max={240}
                           fieldProps={{ precision: 0 }}
-                          disabled={!allowed('rehab_equipment_buffer')}
+                          disabled={!allowed('rehab_room_buffer')}
                         />,
                       )}
+                      {needsEquipment &&
+                        basicField(
+                          'rehab_equipment_buffer',
+                          <ProFormDigit
+                            name="rehab_equipment_buffer"
+                            label="设备结束后准备时间（分钟）"
+                            min={0}
+                            max={240}
+                            fieldProps={{ precision: 0 }}
+                            disabled={!allowed('rehab_equipment_buffer')}
+                          />,
+                        )}
+                    </TherapyEditorSection>
                     {relations('rehab_departments')}
                     {relations('rehab_equipment_types')}
-                  </>
+                  </div>
                 ),
               },
-            ]}
+            ].filter((item) => availableTabs.includes(item.key))}
           />
         )}
         {!creating && context?.can_delete && !editor?.readOnly && (
@@ -990,7 +877,12 @@ export default function TherapyCatalog() {
               }
             }}
           >
-            <Button danger disabled={saving}>
+            <Button
+              type="text"
+              className={styles.deleteAction}
+              danger
+              disabled={saving}
+            >
               删除治疗项目
             </Button>
           </Popconfirm>
@@ -1000,7 +892,7 @@ export default function TherapyCatalog() {
         title="治疗分类管理"
         open={categoriesOpen}
         onClose={() => setCategoriesOpen(false)}
-        size={760}
+        size="min(760px, 100vw)"
         destroyOnHidden
       >
         <Categories

@@ -1,0 +1,404 @@
+import { App } from 'antd';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { render } from 'vitest-browser-react';
+import TherapyCatalog from './index';
+import type { Context, Rights, Treatment } from './service';
+
+const remote = vi.hoisted(() => ({
+  api: vi.fn(),
+  mutate: vi.fn(),
+  links: vi.fn(),
+  propertiesApi: vi.fn(),
+}));
+vi.mock('@umijs/max', () => ({ request: vi.fn() }));
+vi.mock('./service', async (original) => ({
+  ...(await original<typeof import('./service')>()),
+  ...remote,
+}));
+
+const fields = [
+  'rehab_display_label',
+  'rehab_treatment_code',
+  'rehab_category_ref',
+  'rehab_category',
+  'rehab_short_name',
+  'rehab_search_code',
+  'rehab_project_kind',
+  'rehab_assessment_template',
+  'default_duration',
+  'rehab_allow_outpatient',
+  'rehab_allow_inpatient',
+  'rehab_allow_bedside',
+  'rehab_duration_min',
+  'rehab_duration_max',
+  'rehab_catalog_disabled',
+  'description',
+  'rehab_execution_mode',
+  'rehab_booking_mode',
+  'rehab_booking_limit',
+  'rehab_booking_required',
+  'rehab_gap_minutes',
+  'rehab_requires_therapist',
+  'rehab_therapist_count',
+  'rehab_requires_equipment',
+  'rehab_equipment_count',
+  'rehab_equipment_mode',
+  'rehab_room_buffer',
+  'rehab_equipment_buffer',
+  'rehab_departments',
+  'rehab_order_items',
+  'rehab_equipment_types',
+  'rehab_is_package',
+  'rehab_online_booking',
+  'rehab_charge_on_execution',
+];
+const children = {
+  rehab_departments: ['company', 'department', 'is_default'],
+  rehab_order_items: ['order_item', 'item_name'],
+  rehab_equipment_types: ['equipment_type', 'quantity'],
+};
+const baseline: Rights = {
+  read_fields: fields,
+  write_fields: fields,
+  child_read_fields: children,
+  child_write_fields: children,
+  can_create: true,
+  can_read_state: true,
+  can_read_reference_prices: false,
+  can_read_booking_rules: false,
+  can_read_tasks: false,
+  can_select_orders: true,
+  can_read_categories: true,
+  can_create_categories: true,
+  can_select_categories: true,
+  can_select_companies: true,
+  can_select_departments: true,
+  can_select_equipment_types: true,
+  can_select_assessment_templates: true,
+};
+const balance: Treatment = {
+  name: 'TT-001',
+  modified: '2026-12-01 09:00:00',
+  rehab_treatment_code: 'PT-001',
+  rehab_display_label: '动态平衡训练',
+  rehab_short_name: '平衡训练',
+  rehab_search_code: 'DTPHXL',
+  rehab_project_kind: 'Treatment',
+  rehab_category: '运动治疗',
+  rehab_category_ref: 'C-PT',
+  category_label: '运动治疗',
+  default_duration: 30,
+  rehab_duration_min: 20,
+  rehab_duration_max: 40,
+  rehab_requires_therapist: 1,
+  rehab_therapist_count: 1,
+  rehab_requires_equipment: 0,
+  rehab_booking_required: 1,
+  rehab_booking_mode: 'Personnel',
+  rehab_execution_mode: 'Serial',
+  rehab_booking_limit: 1,
+  rehab_gap_minutes: 5,
+  rehab_allow_outpatient: 1,
+  rehab_allow_inpatient: 1,
+  rehab_allow_bedside: 0,
+  rehab_order_items: [
+    {
+      _key: 'ord',
+      name: 'ord',
+      order_item: 'RX-01',
+      item_name: '平衡功能训练',
+    },
+  ],
+  rehab_departments: [
+    {
+      _key: 'dep',
+      name: 'dep',
+      department: '运动治疗室',
+      company: '康复中心',
+      is_default: 1,
+    },
+  ],
+  rehab_equipment_types: [],
+  enabled: true,
+  can_edit: true,
+};
+const assessment: Treatment = {
+  ...balance,
+  name: 'TT-002',
+  rehab_treatment_code: 'AS-002',
+  rehab_display_label: '上肢功能评估',
+  rehab_short_name: '上肢评估',
+  rehab_search_code: 'SZGNPG',
+  rehab_project_kind: 'Assessment',
+  rehab_assessment_template: '上肢功能量表',
+  rehab_category: '功能评估',
+  category_label: '功能评估',
+  rehab_category_ref: 'C-AS',
+  default_duration: 20,
+  enabled: false,
+  rehab_catalog_disabled: 1,
+};
+const cases = [balance, assessment];
+let rights: Rights;
+let failListOnce = false;
+beforeEach(() => {
+  vi.resetAllMocks();
+  rights = { ...baseline };
+  failListOnce = false;
+  remote.api.mockImplementation(async (method, params = {}) => {
+    if (method === 'get_options') return rights;
+    if (method === 'get_treatment') {
+      const item = cases.find((row) => row.name === params.name);
+      if (!item) throw new Error('未知治疗项目');
+      return {
+        ...rights,
+        item,
+        can_edit: rights.can_create,
+        can_delete: false,
+        native_disabled: false,
+        hidden_links: false,
+        definition: { schema_version: 1, attributes: {} },
+      } satisfies Context;
+    }
+    if (method === 'get_treatments') {
+      if (failListOnce) {
+        failListOnce = false;
+        throw new Error('目录读取失败');
+      }
+      const data = cases
+        .filter(
+          (row) =>
+            (!params.keyword ||
+              [
+                row.rehab_display_label,
+                row.rehab_search_code,
+                row.rehab_treatment_code,
+              ].some((value) => value?.includes(params.keyword))) &&
+            (params.disabled == null ||
+              Number(params.disabled) === Number(!row.enabled)) &&
+            (!params.category || params.category === row.rehab_category_ref) &&
+            (!params.project_kind ||
+              params.project_kind === row.rehab_project_kind) &&
+            (!params.care_setting ||
+              (params.care_setting === 'Outpatient' &&
+                row.rehab_allow_outpatient)) &&
+            (!params.department ||
+              row.rehab_departments?.some(
+                (entry) => entry.department === params.department,
+              )),
+        )
+        .map((row) => ({ ...row, can_edit: rights.can_create }));
+      return { data, total: data.length, success: true };
+    }
+    throw new Error(`Unexpected method ${method}`);
+  });
+  remote.links.mockImplementation(async (field) => {
+    if (field === 'rehab_category_ref')
+      return [
+        { value: 'C-PT', label: '运动治疗' },
+        { value: 'C-AS', label: '功能评估' },
+      ];
+    if (field === 'department')
+      return [{ value: '运动治疗室', label: '运动治疗室' }];
+    if (field === 'rehab_assessment_template')
+      return [{ value: '评估表-A', label: '平衡评估表' }];
+    return [];
+  });
+  remote.mutate.mockResolvedValue({ name: balance.name });
+});
+const drawer = page.getByRole('dialog');
+const newButton = page.getByRole('button', { name: '新增治疗项目' });
+const getProject = () =>
+  page.getByRole('button', { name: '动态平衡训练', exact: true });
+const save = drawer.getByRole('button', { name: '保存治疗项目' });
+const tab = (name: string) => drawer.getByRole('tab', { name, exact: true });
+function lastQuery() {
+  return remote.api.mock.calls
+    .filter(([method]) => method === 'get_treatments')
+    .at(-1)?.[1];
+}
+async function mount(width = 1440) {
+  await page.viewport(width, 900);
+  await render(
+    <App>
+      <TherapyCatalog />
+    </App>,
+  );
+}
+it('looks up a project by pinyin, filters categories and status, and clears the directory filters', async () => {
+  await mount();
+  await expect.element(getProject()).toBeVisible();
+  await page.getByRole('textbox', { name: '搜索治疗项目' }).fill('SZGNPG');
+  await expect.poll(() => lastQuery()?.keyword).toBe('SZGNPG');
+  await expect
+    .element(page.getByRole('button', { name: '上肢功能评估' }))
+    .toBeVisible();
+  await page.getByRole('button', { name: '清除筛选' }).click();
+  await expect.element(getProject()).toBeVisible();
+  await page.getByRole('combobox', { name: '治疗分类' }).click();
+  await page.getByText('运动治疗', { exact: true }).last().click();
+  await expect.poll(() => lastQuery()?.category).toBe('C-PT');
+  for (const [name, label, key, value] of [
+    ['执行科室', '运动治疗室', 'department', '运动治疗室'],
+    ['项目性质', '治疗', 'project_kind', 'Treatment'],
+    ['适用场景', '门诊', 'care_setting', 'Outpatient'],
+  ]) {
+    await page.getByRole('combobox', { name }).click();
+    await page.getByText(label, { exact: true }).last().click();
+    await expect.poll(() => lastQuery()?.[key]).toBe(value);
+  }
+  await page.getByText('停用', { exact: true }).first().click();
+  await expect.poll(() => Number(lastQuery()?.disabled)).toBe(1);
+  await expect
+    .element(page.getByText('未找到符合条件的治疗项目'))
+    .toBeVisible();
+  await page.getByRole('button', { name: '清除筛选' }).click();
+  await expect.element(getProject()).toBeVisible();
+  expect(lastQuery()?.disabled).toBeUndefined();
+});
+it('returns to the invalid tab and saves a new treatment with catalog defaults', async () => {
+  await mount();
+  await newButton.click();
+  await tab('执行与预约属性').click();
+  await save.click();
+  await expect
+    .element(tab('基本信息'))
+    .toHaveAttribute('aria-selected', 'true');
+  expect(remote.mutate).not.toHaveBeenCalled();
+  await drawer.getByRole('textbox', { name: '治疗项目编码' }).fill('PT-030');
+  await drawer
+    .getByRole('textbox', { name: '治疗项目名称' })
+    .fill('步态协调训练');
+  await tab('资源配置').click();
+  await save.click();
+  await expect
+    .poll(() => remote.mutate.mock.lastCall?.[1])
+    .toMatchObject({
+      values: {
+        rehab_treatment_code: 'PT-030',
+        rehab_display_label: '步态协调训练',
+        default_duration: 30,
+        rehab_project_kind: 'Treatment',
+        rehab_requires_therapist: 1,
+        rehab_booking_required: 1,
+        rehab_execution_mode: 'Serial',
+        rehab_booking_mode: 'Personnel',
+      },
+    });
+  expect(remote.mutate.mock.lastCall?.[0]).toBe('save_treatment');
+  expect(remote.mutate.mock.lastCall?.[1].values).not.toHaveProperty(
+    'rehab_order_items',
+  );
+});
+it('updates only the edited field without replacing linked orders or resources', async () => {
+  await mount();
+  await expect.element(getProject()).toBeVisible();
+  await page
+    .getByRole('button', { name: /编\s*辑/ })
+    .first()
+    .click();
+  await expect
+    .element(drawer.getByRole('textbox', { name: '治疗项目编码' }))
+    .toBeDisabled();
+
+  await drawer
+    .getByRole('textbox', { name: '治疗项目名称' })
+    .fill('动态平衡进阶训练');
+  await tab('关联医嘱项目').click();
+  expect(remote.mutate).not.toHaveBeenCalled();
+  await save.click();
+  await expect
+    .poll(() => remote.mutate.mock.lastCall)
+    .toEqual([
+      'save_treatment',
+      {
+        name: balance.name,
+        modified: balance.modified,
+        values: { rehab_display_label: '动态平衡进阶训练' },
+      },
+    ]);
+});
+it('renders the mobile catalog and hides controls and fields outside the role’s scope', async () => {
+  rights = {
+    ...baseline,
+    read_fields: ['rehab_display_label', 'default_duration'],
+    write_fields: [],
+    can_create: false,
+    can_read_state: false,
+    can_read_categories: false,
+    can_select_categories: false,
+    can_select_departments: false,
+    child_read_fields: {},
+    child_write_fields: {},
+  };
+  await mount(390);
+  await expect.element(getProject()).toBeVisible();
+  expect(newButton.elements()).toHaveLength(0);
+  expect(
+    page.getByRole('button', { name: '分类管理' }).elements(),
+  ).toHaveLength(0);
+  expect(page.getByRole('button', { name: /编\s*辑/ }).elements()).toHaveLength(
+    0,
+  );
+  expect(
+    page.getByRole('combobox', { name: '治疗分类' }).elements(),
+  ).toHaveLength(0);
+  expect(page.getByText('DTPHXL', { exact: true }).elements()).toHaveLength(0);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+    window.innerWidth + 1,
+  );
+  await getProject().click();
+  await expect
+    .element(drawer.getByRole('textbox', { name: '治疗项目名称' }))
+    .toBeDisabled();
+  expect(save.elements()).toHaveLength(0);
+  expect(tab('关联医嘱项目').elements()).toHaveLength(0);
+  expect(tab('资源配置').elements()).toHaveLength(0);
+  expect(
+    drawer.getByRole('textbox', { name: '治疗项目编码' }).elements(),
+  ).toHaveLength(0);
+  await expect
+    .poll(() => drawer.element().getBoundingClientRect().right)
+    .toBeLessThanOrEqual(window.innerWidth + 1);
+});
+it('can retry a directory query without leaving the catalog', async () => {
+  failListOnce = true;
+  await mount();
+  await page.getByRole('button', { name: '重新查询' }).click();
+  await expect.element(getProject()).toBeVisible();
+  expect(
+    remote.api.mock.calls.filter(([method]) => method === 'get_options'),
+  ).toHaveLength(1);
+});
+
+it('keeps a changed draft when the user chooses to continue editing', async () => {
+  await mount();
+  await newButton.click();
+  await drawer
+    .getByRole('textbox', { name: '治疗项目名称' })
+    .fill('手功能训练');
+  await drawer.getByRole('button', { name: /取\s*消/ }).click();
+  await expect
+    .element(page.getByRole('button', { name: '继续编辑' }))
+    .toBeVisible();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect.poll(() => drawer.elements().length).toBe(1);
+  await expect
+    .element(drawer.getByRole('textbox', { name: '治疗项目名称' }))
+    .toHaveValue('手功能训练');
+  expect(remote.mutate).not.toHaveBeenCalled();
+});
+
+it('keeps linked orders and resource requirements accessible on a phone', async () => {
+  await mount(390);
+  await expect.element(getProject()).toBeVisible();
+  const row = page.getByRole('row').filter({ has: getProject() });
+  await row.getByText('执行与关联', { exact: true }).click();
+  await expect
+    .element(row.getByText('运动治疗室', { exact: false }))
+    .toBeVisible();
+  expect(row.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+    window.innerWidth + 1,
+  );
+});

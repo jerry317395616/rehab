@@ -1,4 +1,8 @@
-import { PlusOutlined } from '@ant-design/icons';
+import {
+  FolderOpenOutlined,
+  PlusOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -8,8 +12,9 @@ import {
   ProFormText,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form } from 'antd';
-import React, { useRef, useState } from 'react';
+import { Alert, App, Badge, Button, Empty, Form, Input, Segmented } from 'antd';
+import React, { useEffect, useRef, useState } from 'react';
+import styles from './Categories.module.css';
 import { errorMessage, propertiesApi, propertiesMutation } from './service';
 
 type Category = {
@@ -30,6 +35,9 @@ type Result = {
 };
 export default function Categories({ onChanged }: { onChanged: () => void }) {
   const [rights, setRights] = useState<Result>();
+  const [searchText, setSearchText] = useState('');
+  const [keyword, setKeyword] = useState('');
+  const [status, setStatus] = useState('all');
   const [editor, setEditor] = useState<{ row?: Category }>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -39,6 +47,10 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
   const dirty = useRef(false);
   const { message, modal } = App.useApp();
   const fields = rights?.write_fields || [];
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(searchText.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchText]);
   function open(row?: Category) {
     setError(undefined);
     dirty.current = false;
@@ -62,12 +74,14 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
     else setEditor(undefined);
   }
   const columns: ProColumns<Category>[] = [
-    { title: '分类名称', dataIndex: 'keyword', hideInTable: true },
     {
       title: '分类名称',
       dataIndex: 'category_name',
       search: false,
       hideInTable: !rights?.read_fields.includes('category_name'),
+      render: (_, row) => (
+        <strong className={styles.name}>{row.category_name || row.name}</strong>
+      ),
     },
     {
       title: '排序',
@@ -79,15 +93,19 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
     {
       title: '状态',
       dataIndex: 'disabled',
-      valueType: 'select',
-      valueEnum: { '0': '启用', '1': '停用' },
+      render: (_, row) => (
+        <Badge
+          status={row.disabled ? 'default' : 'success'}
+          text={row.disabled ? '停用' : '启用'}
+        />
+      ),
       hideInTable: !rights?.read_fields.includes('disabled'),
-      search: rights?.read_fields.includes('disabled') ? undefined : false,
+      width: 70,
     },
     {
       title: '操作',
       valueType: 'option',
-      width: 80,
+      width: 66,
       render: (_, row) =>
         row.can_edit ? (
           <Button type="link" onClick={() => open(row)}>
@@ -98,12 +116,78 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
   ];
   return (
     <>
-      {error && !editor && <Alert type="error" title={error} showIcon />}
+      <div className={styles.toolbar}>
+        {rights?.read_fields.includes('category_name') && (
+          <Input
+            className={styles.search}
+            prefix={<SearchOutlined />}
+            aria-label="搜索治疗分类"
+            placeholder="搜索分类名称"
+            value={searchText}
+            allowClear
+            maxLength={120}
+            onChange={(event) => setSearchText(event.target.value)}
+            onPressEnter={() => setKeyword(searchText.trim())}
+          />
+        )}
+        {rights?.read_fields.includes('disabled') && (
+          <Segmented
+            aria-label="分类状态"
+            value={status}
+            onChange={setStatus}
+            options={[
+              { label: '全部', value: 'all' },
+              { label: '启用', value: '0' },
+              { label: '停用', value: '1' },
+            ]}
+          />
+        )}
+      </div>
+      {error && !editor && (
+        <Alert
+          type="error"
+          title={error}
+          showIcon
+          action={
+            <Button size="small" onClick={() => action.current?.reload()}>
+              重试
+            </Button>
+          }
+        />
+      )}
       <ProTable<Category>
         actionRef={action}
         rowKey="name"
         columns={columns}
-        scroll={{ x: 580 }}
+        className={styles.table}
+        search={false}
+        size="middle"
+        options={false}
+        params={{
+          keyword,
+          disabled: status === 'all' ? undefined : Number(status),
+        }}
+        headerTitle={
+          <span className={styles.header}>
+            <FolderOpenOutlined />
+            分类列表{rights && <small>{rights.total} 项</small>}
+          </span>
+        }
+        pagination={{
+          defaultPageSize: 10,
+          showSizeChanger: true,
+          hideOnSinglePage: true,
+        }}
+        locale={{
+          emptyText: (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description={
+                keyword || status !== 'all' ? '没有匹配的分类' : '暂无治疗分类'
+              }
+            />
+          ),
+        }}
         request={async ({ current, pageSize, keyword, disabled }) => {
           const result = await propertiesApi<Result>('get_categories', {
             current,
@@ -111,6 +195,7 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
             keyword,
             disabled,
           });
+          setError(undefined);
           setRights(result);
           return result;
         }}
@@ -122,6 +207,7 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
                   key="add"
                   type="primary"
                   icon={<PlusOutlined />}
+                  aria-label="新增分类"
                   onClick={() => open()}
                 >
                   新增分类
@@ -131,6 +217,7 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
         }
       />
       <ModalForm
+        name="therapy-category"
         form={form}
         title={editor?.row ? '编辑治疗分类' : '新增治疗分类'}
         open={Boolean(editor)}
@@ -197,13 +284,19 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
             name="category_name"
             label="分类名称"
             rules={[{ required: true, whitespace: true }]}
-            fieldProps={{ maxLength: 60 }}
+            placeholder="输入治疗分类名称"
+            fieldProps={{
+              maxLength: 60,
+              autoFocus: true,
+              'aria-label': '分类名称',
+            }}
           />
         )}
         {fields.includes('sort_order') && (
           <ProFormDigit
             name="sort_order"
             label="排序"
+            tooltip="数值越小，排列越靠前。"
             min={0}
             max={100000}
             fieldProps={{ precision: 0 }}

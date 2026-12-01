@@ -1,0 +1,109 @@
+.directoryHeader {
+  flex-wrap: wrap;
+}
+.headerActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.therapyFilters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #dce8e4);
+  flex-wrap: wrap;
+}
+.search {
+  flex: 2 1 240px;
+  min-width: 0;
+}
+.search [class~="ant-input-prefix"] {
+  color: var(--ant-color-text-tertiary, #667973);
+}
+.therapyFilters > [class~="ant-select"] {
+  flex: 1 1 118px;
+  min-width: 0;
+}
+.cellText,
+.identityStack {
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: 4px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cellText small,
+.details {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, #536a60);
+}
+.kind {
+  font-size: 12px;
+  font-weight: 550;
+  background: #edf5f1;
+  color: #296c57;
+  border-radius: 5px;
+  padding: 1px 7px;
+}
+.kind[data-kind="Assessment"] {
+  background: #eff2fa;
+  color: #4b618f;
+}
+.duration {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.duration [role="img"] {
+  color: var(--ant-color-text-secondary, #556b64);
+}
+.actions {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+  align-items: center;
+}
+.details > summary {
+  cursor: pointer;
+  color: var(--ant-color-link, #1763b9);
+  padding-block: 3px;
+}
+.details > small {
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  .therapyFilters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-bottom: 12px;
+  }
+  .therapyFilters > [class~="ant-select"] {
+    width: 100%;
+  }
+  .therapyFilters > button {
+    justify-self: start;
+  }
+  .search {
+    grid-column: 1 / -1;
+  }
+  .identityStack {
+    gap: 6px;
+  }
+  .identityStack .cellText {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  .headerActions {
+    gap: 6px;
+  }
+  .headerActions button {
+    padding-inline: 9px;
+  }
+}
