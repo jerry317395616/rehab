@@ -15,6 +15,10 @@ from rehab.team_console import labels, options_for
 from rehab.team_dispatch import assert_no_pending, open_statuses
 
 
+class BookingSearchLimitError(frappe.ValidationError):
+    """The pending order query needs a narrower search before eligibility checks."""
+
+
 def can_book():
     return A.can(S.TASK, "create") and S._planner()
 
@@ -142,7 +146,7 @@ def _orders(company, department, keyword, therapist, include_blocked, current, p
                                             ["end_date", ">=", date or today]],
                                 order_by="start_date desc,name" if date else "start_date asc,name")
     if len(candidates) > 500:
-        A.fail("候选医嘱超过 500 条，请按机构、科室或患者缩小范围。")
+        A.fail("候选医嘱超过 500 条，请按机构、科室或患者缩小范围。", BookingSearchLimitError)
     pending = open_statuses([row.name for row in candidates])
     result = []
     therapists = set()

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import OrderQueue from './OrderQueue';
 import type { Order } from './service';
@@ -74,6 +74,34 @@ it('includes blocked orders on request, explains the block, and keeps selection 
     .element(page.getByRole('button', { name: /ORDER-001/ }))
     .toBeDisabled();
   expect(select).not.toHaveBeenCalled();
+});
+
+it('focuses the search and recovers an oversized queue with an order number', async () => {
+  request.mockClear();
+  request.mockRejectedValueOnce({
+    response: { status: 417, data: { exc_type: 'BookingSearchLimitError' } },
+  });
+  request.mockResolvedValue({
+    message: { data: [order], total: 1, therapists: [] },
+  });
+  await render(<OrderQueue onSelect={vi.fn()} revision={0} />);
+  await expect.element(page.getByText('请缩小待预约医嘱范围')).toBeVisible();
+  await page.getByRole('button', { name: '搜索医嘱' }).click();
+  const input = page.getByRole('searchbox', { name: '搜索待预约医嘱' });
+  await expect.element(input).toHaveFocus();
+  expect(request).toHaveBeenCalledTimes(1);
+  await input.fill(order.name);
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .element(page.getByRole('button', { name: /ORDER-001/ }))
+    .toBeVisible();
+  const [, { params }] = request.mock.lastCall || [];
+  expect(params).toMatchObject({
+    current: 1,
+    page_size: 5,
+    keyword: order.name,
+  });
+  expect(params).not.toHaveProperty('date');
 });
 
 it('discards the old scope response after changing departments and keeps read failures retryable', async () => {

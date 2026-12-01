@@ -11,6 +11,7 @@ import {
   Empty,
   Flex,
   Input,
+  type InputRef,
   Pagination,
   Space,
   Spin,
@@ -37,6 +38,7 @@ type Props = {
 
 type QueueOrder = Order & { duration?: number };
 type Result = { data: QueueOrder[]; total: number; therapists: Choice[] };
+type QueueError = { kind: 'scope' } | { kind: 'request'; message: string };
 const pageSize = 5;
 
 export default function OrderQueue({
@@ -52,6 +54,7 @@ export default function OrderQueue({
   disabled,
 }: Props) {
   const { token } = theme.useToken();
+  const search = useRef<InputRef>(null);
   const [input, setInput] = useState(initialOrder);
   const [keyword, setKeyword] = useState(initialOrder);
   const [includeBlocked, setIncludeBlocked] = useState(false);
@@ -66,7 +69,7 @@ export default function OrderQueue({
   const [paging, setPaging] = useState({ scope: '', page: 1 });
   const page = scope === paging.scope ? paging.page : 1;
   const [result, setResult] = useState<Result>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState<QueueError>();
   const [loading, setLoading] = useState(true);
   const publishTherapists = useRef(onTherapists);
   useEffect(() => {
@@ -82,7 +85,7 @@ export default function OrderQueue({
     let active = true;
     setLoading(true);
     setResult(undefined);
-    setError('');
+    setError(undefined);
     read<Result>('pending_orders', {
       company,
       department,
@@ -103,7 +106,12 @@ export default function OrderQueue({
         publishTherapists.current?.(next.therapists);
       })
       .catch((reason) => {
-        if (active) setError(errorMessage(reason));
+        if (!active) return;
+        setError(
+          reason?.response?.data?.exc_type === 'BookingSearchLimitError'
+            ? { kind: 'scope' }
+            : { kind: 'request', message: errorMessage(reason) },
+        );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -153,6 +161,7 @@ export default function OrderQueue({
     >
       <Flex vertical gap={12}>
         <Input.Search
+          ref={search}
           aria-label="搜索待预约医嘱"
           placeholder="患者、医嘱号或治疗项目"
           value={input}
@@ -173,12 +182,24 @@ export default function OrderQueue({
             onChange={setIncludeBlocked}
           />
         </Flex>
-        {error ? (
+        {error?.kind === 'scope' ? (
+          <Alert
+            type="warning"
+            showIcon
+            title="请缩小待预约医嘱范围"
+            description="候选医嘱超过 500 条。请输入患者、医嘱号或治疗项目，或在「筛选」中选择机构、科室。"
+            action={
+              <Button size="small" onClick={() => search.current?.focus()}>
+                搜索医嘱
+              </Button>
+            }
+          />
+        ) : error ? (
           <Alert
             type="error"
             showIcon
             title="待预约医嘱加载失败"
-            description={error}
+            description={error.message}
             action={
               <Button
                 size="small"
