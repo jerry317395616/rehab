@@ -113,8 +113,13 @@ export default function TypeList() {
         }
       />
       <ModalForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         form={form}
         title={editor?.row ? '编辑设备类型' : '新增设备类型'}
+        submitter={{
+          searchConfig: { submitText: '保存设备类型' },
+          submitButtonProps: { disabled: saving },
+        }}
         open={Boolean(editor)}
         width={520}
         modalProps={{

@@ -33,7 +33,11 @@ import {
 } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
-import { ClinicalTitle } from '../PatientIntake/ClinicalSection';
+import {
+  ClinicalFormGroup,
+  ClinicalPreview,
+  ClinicalTitle,
+} from '../PatientIntake/ClinicalSection';
 import styles from '../PatientIntake/clinical.module.css';
 import * as S from './service';
 import VisitIntake from './VisitIntake';
@@ -583,7 +587,7 @@ export default function PatientVisits({
       <DrawerForm
         name="patient-visit-edit"
         disabled={busy}
-        key={screens.md ? 'desktop' : 'mobile'}
+        scrollToFirstError={{ focus: true, block: 'center' }}
         title={
           <ClinicalTitle icon={<SolutionOutlined />}>
             {editing ? '修改门诊接诊' : '新建门诊接诊'}
@@ -643,85 +647,84 @@ export default function PatientVisits({
             'encounter_date',
             'encounter_time',
           ].some(enabled)) && (
-          <Col span={24}>
-            <h3 className={styles.formTitle}>接诊安排</h3>
-          </Col>
-        )}
-        {enabled('patient') && (
-          <ProFormSelect
-            name="patient"
-            label="患者"
-            options={intakePatient ? [intakePatient] : undefined}
-            rules={[{ required: true }]}
-            disabled
-          />
-        )}
-        {editing && (
-          <Col span={24}>
-            <Typography.Paragraph>
-              {editing.patient_name} · {editing.patient}
-            </Typography.Paragraph>
-          </Col>
-        )}
-        {enabled('company') && (
-          <ProFormSelect
-            name="company"
-            label="机构"
-            options={opts?.companies}
-            showSearch
-            rules={[{ required: true }]}
-            colProps={{ md: 12 }}
-          />
-        )}
-        {enabled('practitioner') && (
-          <>
-            <ProFormSelect
-              name="department"
-              label="科室（筛选医生）"
-              options={opts?.departments}
-              showSearch
-              colProps={{ md: 12 }}
-            />
-            <ProFormSelect
-              key={`${editing?.company || company}:${department}:${editing?.patient || patient}`}
-              name="practitioner"
-              label="接诊医生"
-              {...request('practitioner', {
-                company: editing?.company || company,
-                department,
-                patient: editing?.patient || patient,
-              })}
-              rules={[{ required: true }]}
-              colProps={{ md: 12 }}
-              tooltip="接诊科室取所选医生档案中的科室。"
-            />
-          </>
-        )}
-        {enabled('appointment_type') && (
-          <ProFormSelect
-            name="appointment_type"
-            label="接诊类型"
-            options={opts?.appointment_types}
-            showSearch
-            rules={[{ required: true }]}
-            colProps={{ md: 12 }}
-          />
-        )}
-        {enabled('encounter_date') && (
-          <ProFormDatePicker
-            name="encounter_date"
-            label="接诊日期"
-            rules={[{ required: true }]}
-            colProps={{ md: 12 }}
-          />
-        )}
-        {enabled('encounter_time') && (
-          <ProFormTimePicker
-            name="encounter_time"
-            label="接诊时间"
-            rules={[{ required: true }]}
-            colProps={{ md: 12 }}
-          />
+          <ClinicalFormGroup title="接诊安排">
+            {enabled('patient') && (
+              <ProFormSelect
+                name="patient"
+                label="患者"
+                options={intakePatient ? [intakePatient] : undefined}
+                rules={[{ required: true }]}
+                disabled
+              />
+            )}
+            {editing && (
+              <Col span={24}>
+                <Typography.Paragraph>
+                  {editing.patient_name} · {editing.patient}
+                </Typography.Paragraph>
+              </Col>
+            )}
+            {enabled('company') && (
+              <ProFormSelect
+                name="company"
+                label="机构"
+                options={opts?.companies}
+                showSearch
+                rules={[{ required: true }]}
+                colProps={{ xs: 24, md: 12 }}
+              />
+            )}
+            {enabled('practitioner') && (
+              <>
+                <ProFormSelect
+                  name="department"
+                  label="科室（筛选医生）"
+                  options={opts?.departments}
+                  showSearch
+                  colProps={{ xs: 24, md: 12 }}
+                />
+                <ProFormSelect
+                  key={`${editing?.company || company}:${department}:${editing?.patient || patient}`}
+                  name="practitioner"
+                  label="接诊医生"
+                  {...request('practitioner', {
+                    company: editing?.company || company,
+                    department,
+                    patient: editing?.patient || patient,
+                  })}
+                  rules={[{ required: true }]}
+                  colProps={{ xs: 24, md: 12 }}
+                  tooltip="接诊科室取所选医生档案中的科室。"
+                />
+              </>
+            )}
+            {enabled('appointment_type') && (
+              <ProFormSelect
+                name="appointment_type"
+                label="接诊类型"
+                options={opts?.appointment_types}
+                showSearch
+                rules={[{ required: true }]}
+                colProps={{ xs: 24, md: 12 }}
+              />
+            )}
+            {enabled('encounter_date') && (
+              <ProFormDatePicker
+                name="encounter_date"
+                label="接诊日期"
+                rules={[{ required: true }]}
+                colProps={{ xs: 24, md: 12 }}
+              />
+            )}
+            {enabled('encounter_time') && (
+              <ProFormTimePicker
+                name="encounter_time"
+                label="接诊时间"
+                rules={[{ required: true }]}
+                colProps={{ xs: 24, md: 12 }}
+              />
+            )}
+          </ClinicalFormGroup>
         )}
         {[
           'rehab_visit_type',
@@ -731,80 +734,79 @@ export default function PatientVisits({
           'diagnosis',
           'encounter_comment',
         ].some(enabled) && (
-          <Col span={24}>
-            <h3 className={styles.formTitle}>就诊资料</h3>
-          </Col>
-        )}
-        {enabled('rehab_visit_type') && (
-          <ProFormSelect
-            name="rehab_visit_type"
-            label="初诊／复诊"
-            options={['初诊', '复诊']}
-            rules={[{ required: true }]}
-          />
-        )}
-        {enabled('rehab_visit_reason') && (
-          <ProFormTextArea
-            name="rehab_visit_reason"
-            label="就诊原因"
-            rules={[{ required: true, whitespace: true }]}
-            fieldProps={{ maxLength: 2000, rows: 2 }}
-          />
-        )}
-        {enabled('appointment') && (
-          <>
-            <Col span={24}>
-              <Button
-                onClick={loadAppointments}
-                disabled={!patient || !company || !doctor}
-              >
-                查找匹配预约
-              </Button>
-            </Col>
-            <ProFormSelect
-              name="appointment"
-              label="关联预约（可选）"
-              options={appointments}
-              fieldProps={{
-                onChange: (v) => {
-                  const item = appointments.find((a) => a.value === v);
-                  if (item) {
-                    form.setFields([
-                      {
-                        name: 'appointment_type',
-                        value: item.appointment_type,
-                        touched: true,
-                      },
-                    ]);
-                    setPreview(undefined);
-                  }
-                },
-              }}
-            />
-          </>
-        )}
-        {enabled('symptoms') && (
-          <ProFormSelect
-            name="symptoms"
-            label="主诉"
-            mode="multiple"
-            {...request('complaint')}
-          />
-        )}
-        {enabled('diagnosis') && (
-          <ProFormSelect
-            name="diagnosis"
-            label="诊断"
-            mode="multiple"
-            {...request('diagnosis')}
-          />
-        )}
-        {enabled('encounter_comment') && (
-          <ProFormTextArea
-            name="encounter_comment"
-            label="接诊说明"
-            fieldProps={{ maxLength: 2000, rows: 3 }}
-          />
+          <ClinicalFormGroup title="就诊资料">
+            {enabled('rehab_visit_type') && (
+              <ProFormSelect
+                name="rehab_visit_type"
+                label="初诊／复诊"
+                options={['初诊', '复诊']}
+                rules={[{ required: true }]}
+              />
+            )}
+            {enabled('rehab_visit_reason') && (
+              <ProFormTextArea
+                name="rehab_visit_reason"
+                label="就诊原因"
+                rules={[{ required: true, whitespace: true }]}
+                fieldProps={{ maxLength: 2000, rows: 2 }}
+              />
+            )}
+            {enabled('appointment') && (
+              <>
+                <Col span={24}>
+                  <Button
+                    onClick={loadAppointments}
+                    disabled={!patient || !company || !doctor}
+                  >
+                    查找匹配预约
+                  </Button>
+                </Col>
+                <ProFormSelect
+                  name="appointment"
+                  label="关联预约（可选）"
+                  options={appointments}
+                  fieldProps={{
+                    onChange: (v) => {
+                      const item = appointments.find((a) => a.value === v);
+                      if (item) {
+                        form.setFields([
+                          {
+                            name: 'appointment_type',
+                            value: item.appointment_type,
+                            touched: true,
+                          },
+                        ]);
+                        setPreview(undefined);
+                      }
+                    },
+                  }}
+                />
+              </>
+            )}
+            {enabled('symptoms') && (
+              <ProFormSelect
+                name="symptoms"
+                label="主诉"
+                mode="multiple"
+                {...request('complaint')}
+              />
+            )}
+            {enabled('diagnosis') && (
+              <ProFormSelect
+                name="diagnosis"
+                label="诊断"
+                mode="multiple"
+                {...request('diagnosis')}
+              />
+            )}
+            {enabled('encounter_comment') && (
+              <ProFormTextArea
+                name="encounter_comment"
+                label="接诊说明"
+                fieldProps={{ maxLength: 2000, rows: 3 }}
+              />
+            )}
+          </ClinicalFormGroup>
         )}
         <ProFormTextArea
           name="reason"
@@ -814,57 +816,59 @@ export default function PatientVisits({
         />
         {preview && (
           <Col span={24}>
-            <Space orientation="vertical" style={{ width: '100%' }}>
-              <Alert
-                type={preview.has_possible_duplicates ? 'warning' : 'success'}
-                title={preview.notice}
-              />
-              {!!preview.candidates?.length && (
-                <Table<S.Row>
-                  rowKey="key"
+            <ClinicalPreview title="接诊资料核对">
+              <Space orientation="vertical" style={{ width: '100%' }}>
+                <Alert
+                  type={preview.has_possible_duplicates ? 'warning' : 'success'}
+                  title={preview.notice}
+                />
+                {!!preview.candidates?.length && (
+                  <Table<S.Row>
+                    rowKey="key"
+                    size="small"
+                    scroll={{ x: 500 }}
+                    dataSource={preview.candidates}
+                    columns={[
+                      { title: '已有就诊', dataIndex: 'name' },
+                      { title: '时间', dataIndex: 'date' },
+                      {
+                        title: '操作',
+                        render: (_, r) => (
+                          <Button type="link" onClick={() => openDetail(r.key)}>
+                            查看已有接诊
+                          </Button>
+                        ),
+                      },
+                    ]}
+                    pagination={false}
+                  />
+                )}
+                <Table
+                  rowKey="field"
                   size="small"
                   scroll={{ x: 500 }}
-                  dataSource={preview.candidates}
-                  columns={[
-                    { title: '已有就诊', dataIndex: 'name' },
-                    { title: '时间', dataIndex: 'date' },
-                    {
-                      title: '操作',
-                      render: (_, r) => (
-                        <Button type="link" onClick={() => openDetail(r.key)}>
-                          查看已有接诊
-                        </Button>
-                      ),
-                    },
-                  ]}
+                  dataSource={preview.changes}
+                  columns={changeColumns}
                   pagination={false}
                 />
-              )}
-              <Table
-                rowKey="field"
-                size="small"
-                scroll={{ x: 500 }}
-                dataSource={preview.changes}
-                columns={changeColumns}
-                pagination={false}
-              />
-              {preview.has_possible_duplicates && (
-                <Checkbox
-                  checked={ack}
-                  onChange={(e) => setAck(e.target.checked)}
+                {preview.has_possible_duplicates && (
+                  <Checkbox
+                    checked={ack}
+                    onChange={(e) => setAck(e.target.checked)}
+                  >
+                    已核实已有接诊，确认本次操作
+                  </Checkbox>
+                )}
+                <Button
+                  type="primary"
+                  loading={busy}
+                  disabled={!!preview.has_possible_duplicates && !ack}
+                  onClick={confirm}
                 >
-                  已核实已有接诊，确认本次操作
-                </Checkbox>
-              )}
-              <Button
-                type="primary"
-                loading={busy}
-                disabled={!!preview.has_possible_duplicates && !ack}
-                onClick={confirm}
-              >
-                确认保存接诊
-              </Button>
-            </Space>
+                  确认保存接诊
+                </Button>
+              </Space>
+            </ClinicalPreview>
           </Col>
         )}
       </DrawerForm>
@@ -1021,6 +1025,7 @@ export default function PatientVisits({
       </Drawer>
       <ModalForm
         name="patient-visit-action"
+        scrollToFirstError={{ focus: true }}
         disabled={busy}
         key={`${action?.row.key}:${action?.action}`}
         title={action?.action === 'cancel' ? '作废接诊' : '完成接诊'}
@@ -1061,6 +1066,12 @@ export default function PatientVisits({
         }}
         onValuesChange={() => setActionPreview(undefined)}
       >
+        {action && (
+          <div className={styles.formContext}>
+            <strong>{action.row.patient_name}</strong>
+            <span>{action.row.name}</span>
+          </div>
+        )}
         <ProFormTextArea
           name="reason"
           label="操作依据"

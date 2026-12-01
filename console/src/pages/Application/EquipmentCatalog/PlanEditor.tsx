@@ -46,6 +46,8 @@ export default function PlanEditor({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const checklist = useRef<HTMLDivElement>(null);
+  const [checklistError, setChecklistError] = useState<string>();
   const working = useRef(false);
   const dirty = useRef(false);
   const { message, modal } = App.useApp();
@@ -55,6 +57,7 @@ export default function PlanEditor({
     setSource(undefined);
     setError(undefined);
     dirty.current = false;
+    setChecklistError(undefined);
     setRows([]);
     setKeys([]);
     setLoading(Boolean(editor?.name));
@@ -122,6 +125,7 @@ export default function PlanEditor({
   ];
   return (
     <DrawerForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="inspection-plan"
       form={form}
       title={
@@ -170,11 +174,26 @@ export default function PlanEditor({
         setSaving(true);
         setError(undefined);
         try {
-          if (!rows.length || rows.some((row) => !row.label?.trim()))
-            throw new Error('请完整填写至少一项检查项目');
-          const labels = rows.map((row) => row.label.trim());
-          if (new Set(labels).size !== labels.length)
-            throw new Error('检查项目不能重复');
+          const labels = rows.map((row) => row.label?.trim() || '');
+          const invalid = labels.findIndex(
+            (label, i) => !label || labels.indexOf(label) < i,
+          );
+          if (!labels.length || invalid >= 0) {
+            const issue = !labels.length
+              ? '请至少添加一项检查项目'
+              : labels[invalid]
+                ? `第 ${invalid + 1} 项与已有检查项目重复`
+                : `请填写第 ${invalid + 1} 项检查项目`;
+            setChecklistError(issue);
+            checklist.current?.scrollIntoView({ block: 'center' });
+            const target =
+              invalid < 0
+                ? checklist.current?.querySelector('button')
+                : checklist.current?.querySelectorAll('tbody input')[invalid];
+            if (target instanceof HTMLElement)
+              target.focus({ preventScroll: true });
+            return false;
+          }
           await inspectionSave('create_plan', {
             device: values.device,
             plan_title: values.plan_title,
@@ -295,36 +314,45 @@ export default function PlanEditor({
           rules={[{ required: true }]}
           fieldProps={{ maxLength: 2000 }}
         />
-        <Form.Item label="检查项目" required>
-          <EditableProTable<Row>
-            rowKey="key"
-            columns={columns}
-            value={rows}
-            onChange={(value) => {
-              setRows([...value]);
-              dirty.current = true;
-            }}
-            search={false}
-            options={false}
-            pagination={false}
-            maxLength={50}
-            recordCreatorProps={{
-              position: 'bottom',
-              creatorButtonText: '添加检查项目',
-              record: () => ({ key: crypto.randomUUID(), label: '' }),
-            }}
-            editable={{
-              type: 'multiple',
-              editableKeys: keys,
-              onChange: setKeys,
-              onValuesChange: (_, values) => {
-                setRows(values);
+        <div ref={checklist}>
+          <Form.Item
+            label="检查项目"
+            required
+            validateStatus={checklistError ? 'error' : undefined}
+            help={checklistError}
+          >
+            <EditableProTable<Row>
+              rowKey="key"
+              columns={columns}
+              value={rows}
+              onChange={(value) => {
+                setChecklistError(undefined);
+                setRows([...value]);
                 dirty.current = true;
-              },
-              actionRender: (_, __, dom) => [dom.delete],
-            }}
-          />
-        </Form.Item>
+              }}
+              search={false}
+              options={false}
+              pagination={false}
+              maxLength={50}
+              recordCreatorProps={{
+                position: 'bottom',
+                creatorButtonText: '添加检查项目',
+                record: () => ({ key: crypto.randomUUID(), label: '' }),
+              }}
+              editable={{
+                type: 'multiple',
+                editableKeys: keys,
+                onChange: setKeys,
+                onValuesChange: (_, values) => {
+                  setChecklistError(undefined);
+                  setRows(values);
+                  dirty.current = true;
+                },
+                actionRender: (_, __, dom) => [dom.delete],
+              }}
+            />
+          </Form.Item>
+        </div>
       </OpsSection>
       {editor?.mode === 'replace' && (
         <ProFormTextArea

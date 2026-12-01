@@ -241,6 +241,7 @@ export default function TreatmentTasks({
         />
       )}
       <DrawerForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         title="新增单次治疗安排"
         form={form}
         open={creating}
@@ -607,6 +608,7 @@ export default function TreatmentTasks({
         )}
       </Drawer>
       <ModalForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         title={
           {
             accept: '接收治疗任务',

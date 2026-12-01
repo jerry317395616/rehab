@@ -5,7 +5,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App } from 'antd';
 import { useRef, useState } from 'react';
-import { OpsSection } from '../OpsWorkspace';
+import { OpsScope, OpsSection } from '../OpsWorkspace';
 import {
   type Choice,
   choices,
@@ -25,6 +25,7 @@ export function PersonPicker({
 }) {
   return (
     <ModalForm<{ person: string }>
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="staff-project-person-picker"
       title="选择人员"
       open
@@ -39,6 +40,7 @@ export function PersonPicker({
         return true;
       }}
     >
+      <OpsScope company={company} />
       <ProFormSelect
         name="person"
         label="人员"
@@ -67,6 +69,7 @@ export function BatchAdd({
   const { message } = App.useApp();
   return (
     <ModalForm<{ people: string[]; reason: string }>
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="staff-project-batch"
       title="批量建立人员项目对照"
       open
@@ -115,6 +118,7 @@ export function BatchAdd({
         title="新人员范围仅包含本次所选项目；已有范围和带教设置会保留。有任务受到影响时整批不保存。"
       />
       {error && <Alert type="error" showIcon title={error} />}
+      <OpsScope company={company} />
       <OpsSection title={`治疗项目 · ${project}`}>
         <ProFormSelect
           name="people"
@@ -156,6 +160,7 @@ export function PairChange({
   const { message } = App.useApp();
   return (
     <ModalForm<{ reason: string }>
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="staff-project-pair"
       title={removing ? '解除人员项目对照' : '恢复人员项目对照'}
       open

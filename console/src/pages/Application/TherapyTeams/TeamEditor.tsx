@@ -4,13 +4,12 @@ import {
   ProFormSwitch,
   ProFormText,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Modal, Space, Spin, Tabs, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
 import { medicalOptions } from '../DepartmentList/medicalService';
-import { OpsSection } from '../OpsWorkspace';
+import { OpsDetailTable, OpsSection, revealOpsField } from '../OpsWorkspace';
 import MemberEditor from './MemberEditor';
 import {
   api,
@@ -35,6 +34,7 @@ export default function TeamEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [tab, setTab] = useState('basic');
   const [form] = Form.useForm();
   const company = Form.useWatch('company', form);
   const department = Form.useWatch('department', form);
@@ -91,6 +91,12 @@ export default function TeamEditor({
     (!row.valid_to || row.valid_to >= dayjs().format('YYYY-MM-DD'));
   return (
     <DrawerForm
+      scrollToFirstError={{ block: 'center', focus: true }}
+      onFinishFailed={(failure) =>
+        revealOpsField(form, failure, (field) => {
+          if (field !== 'reason') setTab('basic');
+        })
+      }
       name="therapy-team-editor"
       title={name ? (readOnly ? '治疗组详情' : '编辑治疗组') : '新增治疗组'}
       open
@@ -134,6 +140,7 @@ export default function TeamEditor({
       onFinish={async (values) => {
         if (!canSave || working.current) return false;
         if (!members.length) {
+          setTab('members');
           setError('请在成员管理中至少添加一名成员。');
           return false;
         }
@@ -187,6 +194,8 @@ export default function TeamEditor({
         />
       )}
       <Tabs
+        activeKey={tab}
+        onChange={setTab}
         items={[
           {
             key: 'basic',
@@ -261,7 +270,7 @@ export default function TeamEditor({
                   showIcon
                   title="成员日期包含起止当天；退组请填写结束日期。项目授权沿用人员项目对照。"
                 />
-                <ProTable<Member>
+                <OpsDetailTable<Member>
                   rowKey={(r) => r.name || `${r.therapist}:${r.valid_from}`}
                   dataSource={members}
                   search={false}
@@ -392,7 +401,7 @@ export default function TeamEditor({
             key: 'history',
             label: '操作记录',
             children: name ? (
-              <ProTable<{
+              <OpsDetailTable<{
                 name: string;
                 creation: string;
                 actor: string;

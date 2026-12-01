@@ -132,7 +132,15 @@ it('opens an assigned task, saves zero as an answer and submits the refreshed ve
   });
   await render(<AssessmentWorkstation />);
   await page.getByRole('button', { name: '打开评估' }).click();
+  await page.getByRole('button', { name: '定位未答必填题' }).click();
+  await expect
+    .poll(
+      () =>
+        document.activeElement === page.getByLabelText('1. 活动评分').element(),
+    )
+    .toBe(true);
   await page.getByLabelText('1. 活动评分').fill('0');
+  await expect.element(page.getByText('已作答 1 / 1')).toBeVisible();
   await page.getByRole('button', { name: '保存草稿' }).click();
   await expect.element(page.getByText('评估草稿已保存')).toBeVisible();
   expect(mutations[0]).toMatchObject({

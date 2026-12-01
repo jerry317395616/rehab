@@ -126,8 +126,13 @@ export default function AssetPanel({
         />
       )}
       <ModalForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         form={form}
         title="关联已有资产"
+        submitter={{
+          searchConfig: { submitText: '确认关联资产' },
+          submitButtonProps: { disabled: saving },
+        }}
         open={open}
         width={540}
         modalProps={{

@@ -78,6 +78,10 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
   const request = useRef<{ key: string; id: string } | undefined>(undefined);
   const writing = useRef(false);
   const [form] = Form.useForm();
+  const editTitle = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (mode) editTitle.current?.focus();
+  }, [mode]);
   useEffect(() => {
     onActivityChange?.(busy ? 'saving' : dirty ? 'dirty' : 'idle');
   }, [onActivityChange, busy, dirty]);
@@ -339,7 +343,13 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
               }
               icon={<FormOutlined />}
             >
+              <div className={styles.formContext} ref={editTitle} tabIndex={-1}>
+                <strong>患者 {patient}</strong>
+                <span>本次就诊 {encounterKey}</span>
+                {mode !== 'create' && <span>{episode?.title || selected}</span>}
+              </div>
               <Form
+                scrollToFirstError={{ focus: true, block: 'center' }}
                 className={styles.formGrid}
                 key={mode}
                 layout="vertical"
@@ -398,6 +408,8 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
                       rules={required}
                     >
                       <Select
+                        showSearch={{ optionFilterProp: 'label' }}
+                        placeholder="按医嘱号或项目查找"
                         options={availableOrders.map((o) => ({
                           value: o.name,
                           label: `${o.therapy} · ${o.sessions} 次 · ${o.starts_on} 至 ${o.ends_on} · ${o.name}`,
@@ -420,7 +432,12 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
                       label="基线评估报告"
                       rules={required}
                     >
-                      <Select loading={!reports} options={reports || []} />
+                      <Select
+                        showSearch={{ optionFilterProp: 'label' }}
+                        placeholder="选择基线评估报告"
+                        loading={!reports}
+                        options={reports || []}
+                      />
                     </Form.Item>
                     <Form.Item name="title" label="目标名称" rules={required}>
                       <Input maxLength={160} />
@@ -470,7 +487,7 @@ function CourseView({ patient, encounterKey, onActivityChange }: Props) {
                     </Form.Item>
                   </>
                 )}
-                <Space>
+                <Space wrap className={styles.formActions}>
                   <Button disabled={busy} onClick={() => open(undefined)}>
                     取消编辑
                   </Button>

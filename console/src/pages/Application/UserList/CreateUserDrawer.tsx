@@ -3,6 +3,7 @@ import {
   DrawerForm,
   ProCard,
   ProFormDependency,
+  ProFormRadio,
   ProFormSelect,
   ProFormSwitch,
   ProFormText,
@@ -10,7 +11,9 @@ import {
 import { Alert, App, Button, Form, Grid } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
+import FormSectionNav from '../FormSectionNav';
 import styles from '../Personnel/DirectoryPane.module.css';
+import useConfirmFormClose from '../useConfirmFormClose';
 import { creationError } from './creationErrors';
 import {
   type CreateUserValues,
@@ -33,6 +36,8 @@ export default function CreateUserDrawer({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const dirty = useRef(false);
+  const confirmClose = useConfirmFormClose();
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -66,6 +71,7 @@ export default function CreateUserDrawer({
       }
       form.resetFields();
       setError(undefined);
+      dirty.current = false;
       setOpen(true);
     } catch (reason) {
       setLoadFailed(true);
@@ -78,6 +84,14 @@ export default function CreateUserDrawer({
   }
 
   if (!loading && !loadFailed && !options?.can_create) return null;
+  function close() {
+    if (savingRef.current) return;
+    confirmClose(dirty.current, '放弃尚未保存的账号资料？', () => {
+      setOpen(false);
+      form.resetFields();
+      setError(undefined);
+    });
+  }
   return (
     <>
       <Button
@@ -89,8 +103,8 @@ export default function CreateUserDrawer({
         {loadFailed ? '重试加载添加权限' : '添加用户'}
       </Button>
       <DrawerForm<CreateUserValues>
-        key={screens.md ? 'desktop' : 'mobile'}
         name="create-user"
+        scrollToFirstError={{ block: 'center', focus: true }}
         title="添加用户"
         width={screens.md ? 560 : '100%'}
         form={form}
@@ -103,12 +117,8 @@ export default function CreateUserDrawer({
           roles: [],
         }}
         onOpenChange={(value) => {
-          if (!value && savingRef.current) return;
-          setOpen(value);
-          if (!value) {
-            form.resetFields();
-            setError(undefined);
-          }
+          if (value) setOpen(true);
+          else if (!savingRef.current) close();
         }}
         drawerProps={{
           placement: 'right',
@@ -119,9 +129,15 @@ export default function CreateUserDrawer({
         }}
         submitter={{
           searchConfig: { submitText: '保存', resetText: '取消' },
-          resetButtonProps: { disabled: saving },
+          render: (_, buttons) => [
+            <Button key="cancel" disabled={saving} onClick={close}>
+              取消
+            </Button>,
+            buttons[1],
+          ],
         }}
         onValuesChange={(changed) => {
+          dirty.current = true;
           setError(undefined);
           if ('credential_mode' in changed)
             form.setFieldsValue({
@@ -143,6 +159,7 @@ export default function CreateUserDrawer({
                   ? '用户已创建，配置桌面角色后可登录工作台。'
                   : '用户已创建，当前处于停用状态。',
             );
+            dirty.current = false;
             onCreated();
             return true;
           } catch (reason) {
@@ -159,7 +176,13 @@ export default function CreateUserDrawer({
         }}
       >
         {error && <Alert type="error" title={error} showIcon />}
-        <ProCard className={styles.panel} title="账号资料">
+        <FormSectionNav sections={['账号资料', '账号与授权', '登录凭据']} />
+        <ProCard
+          className={styles.panel}
+          title="账号资料"
+          data-form-section="账号资料"
+          tabIndex={-1}
+        >
           <div className={styles.grid}>
             <ProFormText
               name="email"
@@ -191,7 +214,12 @@ export default function CreateUserDrawer({
             />
           </div>
         </ProCard>
-        <ProCard className={styles.panel} title="账号与授权">
+        <ProCard
+          className={styles.panel}
+          title="账号与授权"
+          data-form-section="账号与授权"
+          tabIndex={-1}
+        >
           <ProFormSwitch name="enabled" label="启用账号" />
           {options?.can_assign_roles ? (
             <ProFormSelect
@@ -235,11 +263,16 @@ export default function CreateUserDrawer({
             </ProFormDependency>
           )}
         </ProCard>
-        <ProCard className={styles.panel} title="登录凭据">
-          <ProFormSelect
+        <ProCard
+          className={styles.panel}
+          title="登录凭据"
+          data-form-section="登录凭据"
+          tabIndex={-1}
+        >
+          <ProFormRadio.Group
             name="credential_mode"
             label="登录方式"
-            allowClear={false}
+            radioType="button"
             options={[
               { value: 'password', label: '设置初始密码' },
               {

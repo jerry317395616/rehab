@@ -5,6 +5,7 @@ import {
   ModalForm,
   ProCard,
   ProFormDatePicker,
+  ProFormRadio,
   ProFormSelect,
   ProFormText,
   ProTable,
@@ -83,6 +84,7 @@ export default function EmployeeList({
   const [entry, setEntry] = useState<Detail>();
   const [impact, setImpact] = useState<Impact>();
   const [open, setOpen] = useState(false);
+  const [editorTab, setEditorTab] = useState('basic');
   const [error, setError] = useState<string>();
   const [statusError, setStatusError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -118,6 +120,7 @@ export default function EmployeeList({
       form.setFieldsValue(next?.doc || {});
       setError(undefined);
       dirty.current = false;
+      setEditorTab('basic');
       setOpen(true);
     } catch (reason) {
       message.error(errorMessage(reason));
@@ -154,7 +157,7 @@ export default function EmployeeList({
             <Button
               key="create"
               type="primary"
-              icon={<PlusOutlined />}
+              icon={<PlusOutlined aria-hidden />}
               disabled={busy}
               onClick={() => openEditor()}
             >
@@ -277,6 +280,24 @@ export default function EmployeeList({
       />
       <DrawerForm<Employee>
         name="employee-directory-editor"
+        onFinishFailed={({ errorFields }) => {
+          const name = errorFields[0]?.name;
+          if (!name) return;
+          setEditorTab(
+            [
+              'company',
+              'department',
+              'designation',
+              'reports_to',
+              'date_of_joining',
+            ].includes(String(name[0]))
+              ? 'appointment'
+              : 'basic',
+          );
+          requestAnimationFrame(() =>
+            form.scrollToField(name, { block: 'center', focus: true }),
+          );
+        }}
         form={form}
         open={open}
         dateFormatter="string"
@@ -349,6 +370,8 @@ export default function EmployeeList({
         {error && <Alert type="error" showIcon title={error} />}
         <Tabs
           key={entry?.doc.name || 'new'}
+          activeKey={editorTab}
+          onChange={setEditorTab}
           items={[
             {
               key: 'basic',
@@ -543,6 +566,7 @@ export default function EmployeeList({
       </DrawerForm>
       <ModalForm<StatusValues>
         name="employee-directory-status"
+        scrollToFirstError={{ block: 'center', focus: true }}
         form={statusForm}
         title="变更员工状态"
         open={Boolean(impact)}
@@ -640,7 +664,8 @@ export default function EmployeeList({
               />
             )}
             {impact.can_status && (
-              <ProFormSelect
+              <ProFormRadio.Group
+                radioType="button"
                 name="status"
                 label="新状态"
                 rules={required}

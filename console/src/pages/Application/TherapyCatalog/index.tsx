@@ -689,7 +689,54 @@ export default function TherapyCatalog() {
                           min={1}
                           max={1440}
                           fieldProps={{ precision: 0 }}
-                          rules={[{ required: true }]}
+                          dependencies={[
+                            'rehab_duration_min',
+                            'rehab_duration_max',
+                          ]}
+                          rules={[
+                            { required: true, message: '请填写默认预约时长' },
+                            () => ({
+                              validator: async (
+                                _: unknown,
+                                duration: number | null,
+                              ) => {
+                                if (
+                                  !visible.has('rehab_duration_min') ||
+                                  !visible.has('rehab_duration_max')
+                                )
+                                  return;
+                                if (
+                                  !creating &&
+                                  ![
+                                    'default_duration',
+                                    'rehab_duration_min',
+                                    'rehab_duration_max',
+                                  ].some((key) => dirty.current.has(key))
+                                )
+                                  return;
+                                const min =
+                                  form.getFieldValue('rehab_duration_min');
+                                const max =
+                                  form.getFieldValue('rehab_duration_max');
+                                if (!min && !max) return;
+                                if (!min || !max)
+                                  throw new Error(
+                                    '使用可变时长时，请同时填写单次最短和最长时长',
+                                  );
+                                if (min > max)
+                                  throw new Error(
+                                    '单次最长时长须大于或等于最短时长',
+                                  );
+                                if (
+                                  duration != null &&
+                                  (duration < min || duration > max)
+                                )
+                                  throw new Error(
+                                    '默认预约时长须在单次最短和最长时长之间',
+                                  );
+                              },
+                            }),
+                          ]}
                         />,
                       )}
                       {(

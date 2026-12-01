@@ -1,18 +1,10 @@
 import { SafetyCertificateOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
-import {
-  Alert,
-  App,
-  Button,
-  Checkbox,
-  Drawer,
-  Form,
-  Select,
-  Space,
-  Tag,
-} from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Space, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import formStyles from '../FormSectionNav.module.css';
+import useConfirmFormClose from '../useConfirmFormClose';
 import styles from './DirectoryPane.module.css';
 import {
   getPersonnelJobs,
@@ -37,6 +29,7 @@ export default function PersonnelJobsDrawer({
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
+  const confirmClose = useConfirmFormClose();
 
   useEffect(() => {
     let active = true;
@@ -68,6 +61,10 @@ export default function PersonnelJobsDrawer({
     (selected.length !== jobs.selected.length ||
       selected.some((key) => !jobs.selected.includes(key)));
 
+  function close() {
+    if (!busy.current)
+      confirmClose(Boolean(changed), '放弃尚未保存的岗位修改？', onClose);
+  }
   async function save() {
     if (
       !jobs?.can_edit ||
@@ -101,13 +98,11 @@ export default function PersonnelJobsDrawer({
       open
       title="配置康复岗位"
       size="min(480px, 100vw)"
-      onClose={() => {
-        if (!busy.current) onClose();
-      }}
+      onClose={close}
       loading={!jobs && !error}
       footer={
         <Space>
-          <Button disabled={saving} onClick={onClose}>
+          <Button disabled={saving} onClick={close}>
             关闭
           </Button>
           {jobs?.can_edit && (
@@ -152,21 +147,20 @@ export default function PersonnelJobsDrawer({
           </ProCard>
           <ProCard className={styles.panel} title="岗位分配">
             {jobs.can_edit && (
-              <Form.Item label="康复岗位" htmlFor="personnel-jobs">
-                <Select
-                  id="personnel-jobs"
-                  mode="multiple"
+              <Form.Item label="康复岗位">
+                <Checkbox.Group
+                  aria-label="康复岗位"
+                  className={formStyles.jobOptions}
                   value={selected}
                   disabled={saving}
-                  placeholder="选择康复岗位"
-                  options={jobs.options.map((row) => ({
-                    value: row.name,
-                    label: row.label,
-                  }))}
                   onChange={(values) => {
-                    setSelected(values);
+                    setSelected(values.map(String));
                     setConfirmed(false);
                   }}
+                  options={jobs.options.map((row) => ({
+                    label: row.label,
+                    value: row.name,
+                  }))}
                 />
               </Form.Item>
             )}

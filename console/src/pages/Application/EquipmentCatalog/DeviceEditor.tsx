@@ -139,7 +139,14 @@ export default function DeviceEditor({
         key={`${field}:${company}:${department}`}
         name={field}
         label={label}
-        disabled={!allowed(field)}
+        disabled={
+          !allowed(field) || (field === 'area' && (!company || !department))
+        }
+        placeholder={
+          field === 'area' && (!company || !department)
+            ? '先选择机构和科室'
+            : undefined
+        }
         showSearch
         debounceTime={300}
         rules={
@@ -261,6 +268,7 @@ export default function DeviceEditor({
   );
   return (
     <DrawerForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       form={form}
       name="equipment-device"
       grid

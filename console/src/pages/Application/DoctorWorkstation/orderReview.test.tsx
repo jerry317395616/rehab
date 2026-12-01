@@ -10,7 +10,14 @@ vi.mock('@umijs/max', () => ({ request }));
 
 const context = {
   context: { key: 'pe:TEST' },
-  visit: { row: { kind: 'outpatient', name: 'TEST', patient_name: '测试' } },
+  visit: {
+    row: {
+      kind: 'outpatient',
+      name: 'V-0106',
+      patient: 'P-0106',
+      patient_name: '林晓（示例）',
+    },
+  },
 } as S.Context;
 const assessment: S.OrderItem = {
   kind: 'Assessment',
@@ -183,3 +190,98 @@ it('describes the action for a mixed submit preview, excluding reused orders', (
   expect(S.submitLabel([reviewed, reuse])).toBe('提交复核');
   expect(S.submitLabel([reuse])).toBe('确认引用');
 });
+
+it.each([1440, 390])(
+  'opens the incomplete risk finding and preserves the physician’s risk record at %i pixels',
+  async (width) => {
+    await page.viewport(width, 900);
+    const add = vi.fn();
+    const order: S.OrderItem = {
+      kind: 'Treatment',
+      therapy_type: '步态与平衡训练',
+      order_item: '运动功能训练',
+      order_term: 'Temporary',
+      sessions: 1,
+      care_setting: 'Outpatient',
+      start_date: '2026-12-01',
+      end_date: '2026-12-01',
+      team: '运动治疗组',
+      execution_role: 'Rehab Therapist',
+      notes: '观察步态稳定性，训练中根据耐受程度调整。',
+      prescription: {
+        schema: 'rehab-prescription-v1',
+        duration_min: 30,
+        duration_max: 30,
+        planned_duration: 30,
+        period_kind: 'Calendar',
+        period_days: 1,
+        period_limit: 1,
+        gap_minutes: 0,
+        weekdays: [1, 2],
+        equipment: 'Optional',
+        risk: {
+          disposition: 'Precautions',
+          assessed_at: '2026-12-01 09:00:00',
+          precautions: '步行时陪同',
+          checks: [
+            {
+              key: 'fall',
+              label: '跌倒风险与辅助保护',
+              result: 'Precaution',
+              finding: '',
+            },
+          ],
+        },
+      },
+    };
+    request.mockImplementation(async (url: string, { params }) => {
+      if (url.endsWith('.get_review_requirement'))
+        return { message: { required: false, reason: '' } };
+      const refs: Record<string, string> = {
+        linked_order_item: '运动功能训练',
+        team: '运动治疗组',
+        treatment_project: '步态与平衡训练',
+      };
+      const item = refs[params.kind];
+      return { message: item ? [{ value: item, label: item }] : [] };
+    });
+    await render(
+      <App>
+        <OrderEditor
+          context={context}
+          kind="Treatment"
+          initial={order}
+          timezone="Asia/Shanghai"
+          disabled={false}
+          onAdd={add}
+          onClose={vi.fn()}
+          onDirty={vi.fn()}
+        />
+      </App>,
+    );
+    await expect
+      .element(page.getByText('由开立医生本人确认并下达'))
+      .toBeVisible();
+    await page.getByRole('button', { name: '更新待开项目' }).click();
+    const finding = page.getByLabelText('核对发现', { exact: true });
+    await expect.element(finding).toBeVisible();
+    await expect
+      .poll(() => document.activeElement === finding.element())
+      .toBe(true);
+    expect(add).not.toHaveBeenCalled();
+    expect(finding.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      width,
+    );
+    await finding.fill('使用扶手并由治疗师陪同。');
+    await page.getByRole('button', { name: '更新待开项目' }).click();
+    await expect.poll(() => add.mock.calls.length).toBe(1);
+    expect(add.mock.calls[0][0].prescription.risk.checks).toEqual([
+      {
+        key: 'fall',
+        label: '跌倒风险与辅助保护',
+        result: 'Precaution',
+        finding: '使用扶手并由治疗师陪同。',
+      },
+    ]);
+  },
+);

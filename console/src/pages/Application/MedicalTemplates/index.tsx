@@ -67,6 +67,7 @@ export default function MedicalTemplates() {
   const [writer, setWriter] = useState<S.WriterSession>();
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const row = draft?.row;
   const editable = !row || row.can_edit;
   const categories = options?.categories ?? [];
@@ -86,6 +87,7 @@ export default function MedicalTemplates() {
   }, []);
 
   function open(next?: { row?: S.Detail; copy?: S.Detail }) {
+    setSaveError('');
     setDraft(next);
     setPrevious(undefined);
     setDirty(false);
@@ -136,7 +138,43 @@ export default function MedicalTemplates() {
     });
   }
 
+  function closeEditor() {
+    if (busy) return;
+    if (!dirty || !editable) {
+      open();
+      return;
+    }
+    modal.confirm({
+      title: '放弃未保存的模板修改？',
+      okText: '放弃修改',
+      cancelText: '继续编辑',
+      onOk: () => open(),
+    });
+  }
+
+  function insertPlaceholder(key: string) {
+    const editor = document.getElementById('medical-template-editor_body');
+    if (!(editor instanceof HTMLTextAreaElement)) return;
+    const text: string = form.getFieldValue('body') ?? '';
+    const token = `{{${key}}}`;
+    const start = editor.selectionStart ?? text.length;
+    const end = editor.selectionEnd ?? start;
+    const next = text.slice(0, start) + token + text.slice(end);
+    if (next.length > 8000) {
+      message.warning('插入后正文将超过 8000 字，请先精简内容。');
+      return;
+    }
+    form.setFieldValue('body', next);
+    setDirty(true);
+    requestAnimationFrame(() => {
+      editor.focus();
+      editor.setSelectionRange(start + token.length, start + token.length);
+    });
+  }
   async function save(values: S.Values) {
+    if (busy) return false;
+    setBusy(true);
+    setSaveError('');
     try {
       const updated = await S.save({
         values,
@@ -149,7 +187,9 @@ export default function MedicalTemplates() {
       table.current?.reload();
       message.success('模板草稿已保存');
     } catch (reason) {
-      message.error(errorMessage(reason));
+      setSaveError(errorMessage(reason));
+    } finally {
+      setBusy(false);
     }
     return false;
   }
@@ -330,11 +370,19 @@ export default function MedicalTemplates() {
       />
       {draft && (
         <DrawerForm<S.Values>
+          name="medical-template-editor"
           key={row?.name ?? draft.copy?.name ?? 'new'}
           open
           width="min(880px, 100vw)"
           form={form}
-          drawerProps={{ destroyOnHidden: true, mask: { closable: false } }}
+          disabled={busy}
+          scrollToFirstError={{ block: 'center', focus: true }}
+          drawerProps={{
+            destroyOnHidden: true,
+            closable: !busy,
+            keyboard: !busy,
+            mask: { closable: false },
+          }}
           title={
             row
               ? `病历模板 V${row.revision}`
@@ -344,10 +392,11 @@ export default function MedicalTemplates() {
           }
           initialValues={initial}
           onOpenChange={(visible) => {
-            if (!visible) open();
+            if (!visible) closeEditor();
           }}
           onValuesChange={(changed) => {
             setDirty(true);
+            setSaveError('');
             if ('company' in changed) form.setFieldValue('category', undefined);
           }}
           onFinish={(values) =>
@@ -380,6 +429,7 @@ export default function MedicalTemplates() {
             ],
           }}
         >
+          {saveError && <Alert type="error" showIcon title={saveError} />}
           {row?.review_note && (
             <Alert
               showIcon
@@ -393,7 +443,10 @@ export default function MedicalTemplates() {
               name="template_title"
               label="模板名称"
               disabled={!editable}
-              rules={required}
+              rules={[
+                { required: true, whitespace: true, message: '请输入模板名称' },
+              ]}
+              placeholder="例如：门诊康复初诊记录"
               fieldProps={{ maxLength: 140 }}
             />
             <div className={dataStyles.fields}>
@@ -434,7 +487,11 @@ export default function MedicalTemplates() {
                       name="category"
                       label="文档分类"
                       rules={required}
-                      disabled={!editable}
+                      disabled={!editable || !company}
+                      placeholder={
+                        company ? '选择该机构的文档分类' : '请先选择所属机构'
+                      }
+                      fieldProps={{ showSearch: { optionFilterProp: 'label' } }}
                       extra={
                         editable &&
                         options && (
@@ -468,10 +525,33 @@ export default function MedicalTemplates() {
                 name="body"
                 label="模板正文"
                 rules={required}
-                fieldProps={{ rows: 7, maxLength: 8000 }}
-                extra={Object.entries(options?.placeholders ?? {})
-                  .map(([key, label]) => `${label} {{${key}}}`)
-                  .join('　')}
+                fieldProps={{
+                  'aria-label': '模板正文',
+                  rows: 7,
+                  maxLength: 8000,
+                  showCount: true,
+                }}
+                extra={
+                  Object.keys(options?.placeholders ?? {}).length > 0 && (
+                    <Space wrap size="small">
+                      <Typography.Text type="secondary">
+                        在光标处插入
+                      </Typography.Text>
+                      {Object.entries(options?.placeholders ?? {}).map(
+                        ([key, label]) => (
+                          <Button
+                            key={key}
+                            size="small"
+                            title={`{{${key}}}`}
+                            onClick={() => insertPlaceholder(key)}
+                          >
+                            {label}
+                          </Button>
+                        ),
+                      )}
+                    </Space>
+                  )
+                }
               />
             ) : (
               (row?.body || draft.copy?.body) && (
@@ -479,6 +559,11 @@ export default function MedicalTemplates() {
                   {row?.body ?? draft.copy?.body}
                 </Typography.Paragraph>
               )
+            )}
+            {editable && options?.writer_ready && (!row || dirty) && (
+              <Typography.Paragraph type="secondary">
+                保存本次模板资料后，即可打开 Writer 编辑正文。
+              </Typography.Paragraph>
             )}
             <Space wrap>
               {editable && options?.writer_ready && (
@@ -592,17 +677,31 @@ export default function MedicalTemplates() {
         <ModalForm<{ note: string }>
           open
           title={actions[review]}
+          width="min(560px, 100vw)"
+          submitter={{ searchConfig: { submitText: actions[review] } }}
           onOpenChange={(open) => {
             if (!open) setReview(undefined);
           }}
           onFinish={({ note }) => transition(review, note)}
         >
-          <ProFormTextArea
-            name="note"
-            label="审核意见"
-            rules={required}
-            fieldProps={{ maxLength: 2000 }}
-          />
+          <DataSection
+            title={row?.template_title || '待审核模板'}
+            icon={<FileTextOutlined />}
+          >
+            {row && (
+              <Typography.Paragraph type="secondary">
+                {row.company} · V{row.revision} · {S.kinds[row.document_kind]}
+              </Typography.Paragraph>
+            )}
+            <ProFormTextArea
+              name="note"
+              label="审核意见"
+              rules={[
+                { required: true, whitespace: true, message: '请填写审核意见' },
+              ]}
+              fieldProps={{ maxLength: 2000, showCount: true, rows: 3 }}
+            />
+          </DataSection>
         </ModalForm>
       )}
       {categoryDirectory && (

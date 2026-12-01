@@ -1,0 +1,41 @@
+/* Only style editable overlays. Directory searches and read-only record sheets use their own layouts. */
+:where(.ant-drawer, .ant-modal):has(.ant-form, [data-form-surface]) {
+  .ant-drawer-header, .ant-modal-header {
+    border-bottom: 1px solid var(--ant-color-border-secondary, #dce5e1);
+  }
+  .ant-drawer-header { padding-block: 16px; }
+  .ant-modal-header { padding-bottom: 12px; margin-block-end: 16px; }
+  .ant-drawer-body, .ant-modal-body {
+    min-width: 0;
+    scroll-padding-block: 14px;
+  }
+  .ant-drawer-footer, .ant-modal-footer {
+    background: var(--ant-color-bg-elevated, white);
+    border-top: 1px solid var(--ant-color-border-secondary, #dce5e1);
+  }
+  .ant-drawer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 11px max(11px, env(safe-area-inset-bottom));
+  }
+  .ant-modal-footer { padding-top: 13px; }
+  .ant-form-item-label > label { font-weight: 500; }
+  .ant-form-item-explain-error { line-height: 1.5; padding-block: 2px; }
+  .ant-form-item, [data-form-section] { scroll-margin-block: 14px; }
+  [data-form-section]:focus-visible { outline: 2px solid var(--ant-color-primary, #1677ff); outline-offset: 2px; }
+  .ant-form-item-control, .ant-form-item-control-input-content { min-width: 0; }
+  @media (max-width: 575px) {
+    .ant-drawer-body { padding: 14px; }
+    .ant-drawer-header, .ant-drawer-footer { padding-inline: 14px; }
+    .ant-drawer-footer .ant-space { flex-wrap: wrap; justify-content: flex-end; }
+    .ant-drawer-footer button, .ant-modal-footer button { min-height: 36px; }
+    .ant-form-item-label { white-space: normal; }
+    .ant-form-item-label > label { height: auto; }
+    .ant-modal-container { max-height: 92dvh; display: flex; flex-direction: column; }
+    .ant-modal-body { overflow-y: auto; overscroll-behavior: contain; }
+    .ant-modal-header, .ant-modal-footer { flex: none; }
+  }
+}

@@ -1,0 +1,22 @@
+.results {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+  gap: 20px 24px;
+}
+.results > section,
+.results [class~="ant-space-item"],
+.results [class~="ant-radio-wrapper"] > span:last-child,
+.footerSelection {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.results [class~="ant-tag"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 767px) {
+  .results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

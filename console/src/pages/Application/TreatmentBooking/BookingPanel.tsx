@@ -113,6 +113,7 @@ function OrderBooking({
   const [wholeDay, setWholeDay] = useState(false);
   const [acknowledged, setAcknowledged] = useState<string>();
   const [saving, setSaving] = useState(false);
+  const confirmation = useRef<HTMLElement>(null);
   const submitting = useRef(false);
   const receipt = useRef<{ body: string; id: string }>(undefined);
   const lookupId = useRef(0);
@@ -149,6 +150,14 @@ function OrderBooking({
   const riskChecked = Boolean(selectionKey && acknowledged === selectionKey);
   useEffect(() => {
     setAcknowledged(undefined);
+  }, [selectionKey]);
+  useEffect(() => {
+    if (!selectionKey || !window.matchMedia('(max-width: 680px)').matches)
+      return;
+    const frame = requestAnimationFrame(() =>
+      confirmation.current?.scrollIntoView({ block: 'nearest' }),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [selectionKey]);
   const roomChoices =
     planning?.resources.filter((r) => r.resource_type === 'Room') || [];
@@ -398,6 +407,12 @@ function OrderBooking({
             label="治疗场地"
             rules={[{ required: true }]}
             placeholder="选择治疗场地"
+            extra={
+              planning && !roomChoices.length
+                ? '当前医嘱没有可选治疗场地，请核对机构、科室和已启用的场地档案。'
+                : undefined
+            }
+            showSearch
             options={roomChoices.map((r) => ({
               value: r.name,
               label: r.resource_name,
@@ -405,6 +420,12 @@ function OrderBooking({
           />
           <ProFormSelect
             name="equipment"
+            showSearch
+            extra={
+              planning?.rules.requires_equipment && !equipmentChoices.length
+                ? '该项目需要设备，当前没有匹配的可选设备。'
+                : undefined
+            }
             label="治疗设备"
             mode="multiple"
             placeholder={
@@ -519,7 +540,11 @@ function OrderBooking({
       )}
       {children}
       {planning && (
-        <section className={styles.confirmation} aria-label="预约核对">
+        <section
+          ref={confirmation}
+          className={styles.confirmation}
+          aria-label="预约核对"
+        >
           <Flex align="center" justify="space-between" gap={8} wrap>
             <Flex align="center" gap={8} wrap>
               {selection ? (

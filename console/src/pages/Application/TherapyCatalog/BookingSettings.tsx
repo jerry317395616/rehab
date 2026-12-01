@@ -8,6 +8,7 @@ import {
 import { Alert, App, Button, Form, Result } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import {
   type FixedSlot,
   type BookingSettings as Settings,
@@ -63,6 +64,7 @@ export default function BookingSettings({
   }
   return (
     <DrawerForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       title={`${therapy.rehab_display_label || therapy.name} · 预约规则`}
       open
       width="min(1200px, 100vw)"
@@ -130,27 +132,29 @@ export default function BookingSettings({
             showIcon
             title="规则用于后续预约；已有任务保留原排程及资源快照。"
           />
-          <ProFormSwitch
-            name="rehab_fixed_slots_only"
-            label="仅按固定时段预约"
-          />
-          <ProFormSwitch name="rehab_group_enabled" label="允许团体治疗" />
-          <ProFormDigit
-            name="rehab_group_capacity"
-            label="团体人数上限"
-            min={1}
-            max={50}
-            rules={[{ required: true }]}
-          />
-          <ProFormSelect
-            name="rehab_group_equipment_mode"
-            label="团体设备使用方式"
-            rules={[{ required: true }]}
-            options={[
-              { value: 'PerPatient', label: '每位患者分别占用所选设备' },
-              { value: 'Shared', label: '整场共用所选设备' },
-            ]}
-          />
+          <OpsSection title="预约方式与团体资源" columns={2}>
+            <ProFormSwitch
+              name="rehab_fixed_slots_only"
+              label="仅按固定时段预约"
+            />
+            <ProFormSwitch name="rehab_group_enabled" label="允许团体治疗" />
+            <ProFormDigit
+              name="rehab_group_capacity"
+              label="团体人数上限"
+              min={1}
+              max={50}
+              rules={[{ required: true }]}
+            />
+            <ProFormSelect
+              name="rehab_group_equipment_mode"
+              label="团体设备使用方式"
+              rules={[{ required: true }]}
+              options={[
+                { value: 'PerPatient', label: '每位患者分别占用所选设备' },
+                { value: 'Shared', label: '整场共用所选设备' },
+              ]}
+            />
+          </OpsSection>
           <EditableProTable<FixedSlot>
             rowKey="_key"
             headerTitle="固定预约时段"

@@ -7,7 +7,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Tabs } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-import { OpsSection } from '../OpsWorkspace';
+import { OpsSection, revealOpsField } from '../OpsWorkspace';
 import {
   api,
   choices,
@@ -30,6 +30,7 @@ export default function ProfileEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [tab, setTab] = useState('scope');
   const [form] = Form.useForm();
   const mode = Form.useWatch('scope_mode', form);
   const [profile, setProfile] = useState<Profile>();
@@ -74,6 +75,10 @@ export default function ProfileEditor({
   }
   return (
     <DrawerForm
+      scrollToFirstError={{ block: 'center', focus: true }}
+      onFinishFailed={(failure) =>
+        revealOpsField(form, failure, () => setTab('scope'))
+      }
       name="staff-project-profile"
       title={readOnly ? '人员项目对照详情' : '配置人员项目'}
       open
@@ -159,6 +164,8 @@ export default function ProfileEditor({
             />
           )}
           <Tabs
+            activeKey={tab}
+            onChange={setTab}
             items={[
               {
                 key: 'scope',

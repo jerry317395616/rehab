@@ -4,7 +4,13 @@ import {
   ProTable,
   type ProTableProps,
 } from '@ant-design/pro-components';
-import { Empty, Segmented, Steps } from 'antd';
+import {
+  Empty,
+  type FormInstance,
+  type FormProps,
+  Segmented,
+  Steps,
+} from 'antd';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import styles from './OpsWorkspace.module.css';
 
@@ -59,6 +65,107 @@ export function OpsSection({
   );
 }
 
+export function revealOpsField(
+  form: FormInstance,
+  failure: Parameters<NonNullable<FormProps['onFinishFailed']>>[0],
+  reveal: (field: string) => void,
+) {
+  const field = failure.errorFields[0]?.name;
+  if (!field?.length) return;
+  reveal(String(field[0]));
+  requestAnimationFrame(() =>
+    form.scrollToField(field, { block: 'center', focus: true }),
+  );
+}
+
+export function OpsScope({
+  company,
+  department,
+}: {
+  company: string;
+  department?: string;
+}) {
+  return (
+    <dl className={styles.scope}>
+      <div>
+        <dt>机构</dt>
+        <dd>{company}</dd>
+      </div>
+      {department && (
+        <div>
+          <dt>医疗科室</dt>
+          <dd>{department}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+export function OpsReview({ children }: { children: ReactNode }) {
+  const region = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      region.current?.focus({ preventScroll: true });
+      region.current?.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return (
+    <section
+      aria-label="本次操作预览"
+      tabIndex={-1}
+      ref={region}
+      className={styles.review}
+    >
+      {children}
+    </section>
+  );
+}
+
+function useCompactWidth<ElementType extends HTMLElement>() {
+  const elementRef = useRef<ElementType>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setCompact(entry.borderBoxSize[0].inlineSize <= 680),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [elementRef, compact] as const;
+}
+
+function responsiveColumns<Row extends object>(
+  columns: ProTableProps<Row, ParamsType>['columns'],
+  compact: boolean,
+) {
+  return columns?.map((column) => ({
+    ...column,
+    fixed: compact ? undefined : column.fixed,
+    onCell: (...args: Parameters<NonNullable<typeof column.onCell>>) => ({
+      ...column.onCell?.(...args),
+      className: styles.cell,
+      'data-field': typeof column.title === 'string' ? column.title : undefined,
+    }),
+  }));
+}
+
+export function OpsDetailTable<Row extends object>(
+  props: ProTableProps<Row, ParamsType>,
+) {
+  const [container, compact] = useCompactWidth<HTMLDivElement>();
+  return (
+    <div ref={container} className={styles.detailTable}>
+      <ProTable<Row>
+        {...props}
+        columns={responsiveColumns(props.columns, compact)}
+        scroll={compact ? undefined : props.scroll}
+      />
+    </div>
+  );
+}
+
 type DirectoryProps<Row extends object> = ProTableProps<Row, ParamsType> & {
   heading: string;
   icon: ReactNode;
@@ -79,26 +186,7 @@ export function OpsDirectory<Row extends object>({
   search,
   ...rest
 }: DirectoryProps<Row>) {
-  const header = useRef<HTMLElement>(null);
-  const [compact, setCompact] = useState(false);
-  useEffect(() => {
-    const element = header.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setCompact(entry.borderBoxSize[0].inlineSize <= 680),
-    );
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const fields = columns?.map((column) => ({
-    ...column,
-    fixed: compact ? undefined : column.fixed,
-    onCell: (...args: Parameters<NonNullable<typeof column.onCell>>) => ({
-      ...column.onCell?.(...args),
-      className: styles.cell,
-      'data-field': typeof column.title === 'string' ? column.title : undefined,
-    }),
-  }));
+  const [header, compact] = useCompactWidth<HTMLElement>();
   return (
     <ProCard
       variant="outlined"
@@ -118,7 +206,7 @@ export function OpsDirectory<Row extends object>({
       <ProTable<Row>
         {...rest}
         scroll={compact ? undefined : rest.scroll}
-        columns={fields}
+        columns={responsiveColumns(columns, compact)}
         cardProps={false}
         size="middle"
         search={

@@ -1,3 +1,4 @@
+import { ProForm } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Input, Modal, Typography } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
@@ -104,7 +105,9 @@ export default function RoleActionModal({
           }
         />
       )}
-      <Form
+      <ProForm
+        submitter={false}
+        scrollToFirstError={{ block: 'center', focus: true }}
         form={form}
         name="role-action"
         layout="vertical"
@@ -179,7 +182,7 @@ export default function RoleActionModal({
             <Input autoComplete="off" maxLength={140} />
           </Form.Item>
         )}
-      </Form>
+      </ProForm>
     </Modal>
   );
 }

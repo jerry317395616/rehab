@@ -328,6 +328,7 @@ export default function InspectionPlans({
         )}
       </Drawer>
       <ModalForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         form={form}
         title="停用巡检计划"
         open={Boolean(retiring)}

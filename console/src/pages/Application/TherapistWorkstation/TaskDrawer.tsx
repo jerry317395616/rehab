@@ -30,6 +30,7 @@ import { useEffect, useRef, useState } from 'react';
 import { chargeProgressText } from '../ChargeCatalog/executionChargeService';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import {
+  ClinicalFormGroup,
   ClinicalSection,
   ClinicalTitle,
 } from '../PatientIntake/ClinicalSection';
@@ -535,7 +536,14 @@ function ModeForm({
   }));
   return (
     <ClinicalSection title={titles[mode]} icon={<FormOutlined />}>
+      <div className={styles.formContext}>
+        <strong>{content.identity.patient_name}</strong>
+        <span>{content.task.therapy_type}</span>
+        <small>任务 {content.task.name}</small>
+      </div>
       <ProForm<Record<string, unknown>>
+        name={`therapy-action-${mode}`}
+        scrollToFirstError={{ focus: true, block: 'center' }}
         grid
         rowProps={{ gutter: 16 }}
         disabled={busy}
@@ -547,14 +555,22 @@ function ModeForm({
         }}
         onFinish={submit}
         submitter={{
-          searchConfig: { submitText: '确认保存', resetText: '返回' },
+          searchConfig: {
+            submitText:
+              mode === 'finalize'
+                ? '确认提交治疗记录'
+                : mode === 'start'
+                  ? '确认开始治疗'
+                  : '确认保存',
+            resetText: '返回',
+          },
           onReset: close,
           submitButtonProps: { loading: busy },
           resetButtonProps: { disabled: busy },
         }}
       >
         {(mode === 'arrival' || mode === 'identity') && (
-          <>
+          <ClinicalFormGroup title="现场身份核对">
             <ProFormText
               colProps={{ xs: 24, md: 12 }}
               name="patient_id"
@@ -567,7 +583,7 @@ function ModeForm({
               label="现场核对的患者姓名"
               rules={required}
             />
-          </>
+          </ClinicalFormGroup>
         )}
         {mode === 'arrival' && (
           <>
@@ -657,7 +673,7 @@ function ModeForm({
           <ProFormTextArea name="content" label="过程观察" rules={required} />
         )}
         {(mode === 'finish' || mode === 'interrupt') && (
-          <>
+          <ClinicalFormGroup title="治疗执行记录">
             <ProFormDigit
               colProps={{ xs: 24, md: 12 }}
               name="amount"
@@ -682,7 +698,7 @@ function ModeForm({
               label="患者反应"
               rules={required}
             />
-          </>
+          </ClinicalFormGroup>
         )}
         {mode === 'interrupt' && (
           <>

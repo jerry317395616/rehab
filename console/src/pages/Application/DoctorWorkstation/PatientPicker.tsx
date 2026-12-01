@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Col,
   Divider,
   Empty,
   Flex,
@@ -9,7 +8,6 @@ import {
   Modal,
   Pagination,
   Radio,
-  Row,
   Segmented,
   Select,
   Space,
@@ -20,6 +18,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { states } from '../PatientVisits/service';
+import styles from './PatientPicker.module.css';
 import * as S from './service';
 
 const pageSize = 5;
@@ -192,7 +191,7 @@ export default function PatientPicker({
       styles={{ body: { maxHeight: '65dvh', overflowY: 'auto' } }}
       footer={(_, { CancelBtn, OkBtn }) => (
         <Flex justify="space-between" align="center" wrap gap={12}>
-          <Typography.Text type="secondary">
+          <Typography.Text type="secondary" className={styles.footerSelection}>
             {selected
               ? `已选 ${selected.patient_name} · ${selected.name}`
               : '请选择一次就诊'}
@@ -255,8 +254,8 @@ export default function PatientPicker({
         />
       </Flex>
       <Divider />
-      <Row gutter={[24, 20]}>
-        <Col xs={24} md={9}>
+      <div className={styles.results}>
+        <section aria-label="患者清单">
           <Flex vertical gap={12}>
             <Typography.Text strong>患者</Typography.Text>
             <Input.Search
@@ -319,8 +318,8 @@ export default function PatientPicker({
               )}
             </PickerResults>
           </Flex>
-        </Col>
-        <Col xs={24} md={15}>
+        </section>
+        <section aria-label="就诊清单">
           <Flex vertical gap={12} style={{ minHeight: 280 }}>
             <Space wrap>
               <Typography.Text strong>
@@ -399,8 +398,8 @@ export default function PatientPicker({
               />
             )}
           </Flex>
-        </Col>
-      </Row>
+        </section>
+      </div>
     </Modal>
   );
 }

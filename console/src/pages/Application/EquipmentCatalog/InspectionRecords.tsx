@@ -122,6 +122,7 @@ function Holds({
         }}
       />
       <ModalForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         form={form}
         title="复核解除巡检异常"
         open={Boolean(review)}

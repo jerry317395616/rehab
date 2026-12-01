@@ -270,6 +270,7 @@ export default function RosterPlans() {
       )}
       {toggle && (
         <ModalForm
+          scrollToFirstError={{ block: 'center', focus: true }}
           name="roster-plan-toggle"
           title={toggle.enabled ? '停用排班计划' : '启用排班计划'}
           open

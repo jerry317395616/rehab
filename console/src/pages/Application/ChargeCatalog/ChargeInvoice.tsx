@@ -343,6 +343,7 @@ function ChargeInvoiceEditor({
       <DataSection title="计价依据" icon={<AccountBookOutlined />}>
         <ProForm<Selection>
           form={form}
+          scrollToFirstError={{ block: 'center', focus: true }}
           onFinish={async (value) => {
             setError(undefined);
             setSource(undefined);
@@ -489,7 +490,7 @@ function ChargeInvoiceEditor({
       <Modal
         title="确认生成收费草稿"
         open={Boolean(preview)}
-        width={760}
+        width="min(800px, 100vw)"
         confirmLoading={busy}
         onCancel={() => {
           if (!busy) setPreview(undefined);
@@ -529,7 +530,22 @@ function ChargeInvoiceEditor({
           }
         }}
       >
+        {source && (
+          <DataSection title="草稿计价依据" icon={<AccountBookOutlined />}>
+            <ProDescriptions
+              size="small"
+              column={{ xs: 1, sm: 2 }}
+              dataSource={source}
+              columns={[
+                { title: '治疗记录', dataIndex: 'session' },
+                { title: '销售价目表', dataIndex: 'price_list' },
+              ]}
+            />
+          </DataSection>
+        )}
         <ProTable
+          scroll={{ x: 540 }}
+          headerTitle="确认收费明细"
           rowKey="rehab_charge_line"
           search={false}
           options={false}

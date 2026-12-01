@@ -31,6 +31,9 @@ export default function InspectionEditor({
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const pendingItem = context?.schema.find(
+    (item) => !values?.[item.key]?.result,
+  );
   const working = useRef(false);
   const dirty = useRef(false);
   const requestId = useRef('');
@@ -70,6 +73,7 @@ export default function InspectionEditor({
   }
   return (
     <DrawerForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="equipment-inspect"
       form={form}
       title="执行设备巡检"
@@ -211,6 +215,22 @@ export default function InspectionEditor({
             已填写{' '}
             {context.schema.filter((item) => values?.[item.key]?.result).length}{' '}
             / {context.schema.length} 项检查结果
+          </div>
+          <div>
+            {pendingItem && context.can_inspect && (
+              <Button
+                size="small"
+                type="link"
+                onClick={() =>
+                  form.scrollToField(['answers', pendingItem.key, 'result'], {
+                    block: 'center',
+                    focus: true,
+                  })
+                }
+              >
+                转到未填写项
+              </Button>
+            )}
           </div>
           {context.schema.map((item, index) => (
             <OpsSection key={item.key} title={`${index + 1}. ${item.label}`}>

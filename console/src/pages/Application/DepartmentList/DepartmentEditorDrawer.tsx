@@ -208,6 +208,14 @@ export default function DepartmentEditorDrawer({
         )
       }
       open={Boolean(editor)}
+      onFinishFailed={({ errorFields }) => {
+        const name = errorFields[0]?.name;
+        if (!name) return;
+        setTab('basic');
+        requestAnimationFrame(() =>
+          form.scrollToField(name, { block: 'center', focus: true }),
+        );
+      }}
       form={form}
       width="min(var(--department-drawer-width, 600px), 100vw)"
       disabled={saving}

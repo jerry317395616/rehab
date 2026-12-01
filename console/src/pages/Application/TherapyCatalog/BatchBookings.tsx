@@ -9,9 +9,15 @@ import {
   ProFormTimePicker,
   ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Button, Form, Space, Tag } from 'antd';
+import { Alert, App, Button, Form, Tag } from 'antd';
 import dayjs from 'dayjs';
 import React, { useRef, useState } from 'react';
+import {
+  OpsDetailTable,
+  OpsReview,
+  OpsReviewSteps,
+  OpsSection,
+} from '../OpsWorkspace';
 import BookingChange from './BookingChange';
 import {
   type BatchPreview,
@@ -151,6 +157,7 @@ export default function BatchBookings({
         }
       />
       <DrawerForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         title="单患者批量预约"
         form={form}
         open={creating}
@@ -226,42 +233,46 @@ export default function BatchBookings({
           showIcon
           title="默认全部通过后统一保存。确认时会再次检查每次预约，发生冲突时整批不保存。"
         />
+        <OpsReviewSteps preview={Boolean(preview)} />
         <OrderPlanFields
           therapy={therapy}
           form={form}
           onPlanning={setPlanning}
         />
-        <ProFormSelect
-          name="slot"
-          label="使用固定时段（可选）"
-          options={settings?.rehab_fixed_slots
-            .filter(
-              (r) =>
-                r.enabled &&
-                r.company === planning?.order.company &&
-                r.department === planning?.order.clinical_department,
-            )
-            .map((r) => ({
-              value: r.name,
-              label: `${weekdays[r.weekday as keyof typeof weekdays]} ${r.starts_at}—${r.ends_at}（${r.valid_from}至${r.valid_to}）`,
-            }))}
-          fieldProps={{
-            onChange: (value) => {
-              const row = settings?.rehab_fixed_slots.find(
-                (r) => r.name === value,
-              );
-              if (row)
-                form.setFieldsValue({
-                  weekdays: [row.weekday],
-                  starts_at: row.starts_at,
-                  ends_at: row.ends_at,
-                  ...(row.assigned_to ? { assigned_to: row.assigned_to } : {}),
-                  ...(row.room ? { room: row.room } : {}),
-                });
-            },
-          }}
-        />
-        <Space wrap align="start">
+        <OpsSection title="重复预约日期与时段" columns={2}>
+          <ProFormSelect
+            name="slot"
+            label="使用固定时段（可选）"
+            options={settings?.rehab_fixed_slots
+              .filter(
+                (r) =>
+                  r.enabled &&
+                  r.company === planning?.order.company &&
+                  r.department === planning?.order.clinical_department,
+              )
+              .map((r) => ({
+                value: r.name,
+                label: `${weekdays[r.weekday as keyof typeof weekdays]} ${r.starts_at}—${r.ends_at}（${r.valid_from}至${r.valid_to}）`,
+              }))}
+            fieldProps={{
+              onChange: (value) => {
+                const row = settings?.rehab_fixed_slots.find(
+                  (r) => r.name === value,
+                );
+                if (row)
+                  form.setFieldsValue({
+                    weekdays: [row.weekday],
+                    starts_at: row.starts_at,
+                    ends_at: row.ends_at,
+                    ...(row.assigned_to
+                      ? { assigned_to: row.assigned_to }
+                      : {}),
+                    ...(row.room ? { room: row.room } : {}),
+                  });
+              },
+            }}
+          />
+
           <ProFormDatePicker
             name="start_date"
             label="起始日期"
@@ -279,19 +290,19 @@ export default function BatchBookings({
             max={50}
             rules={[{ required: true }]}
           />
-        </Space>
-        <ProFormSelect
-          name="weekdays"
-          label="重复星期"
-          mode="multiple"
-          disabled={Boolean(slot)}
-          rules={[{ required: true }]}
-          options={Object.entries(weekdays).map(([value, label]) => ({
-            value: Number(value),
-            label,
-          }))}
-        />
-        <Space wrap>
+
+          <ProFormSelect
+            name="weekdays"
+            label="重复星期"
+            mode="multiple"
+            disabled={Boolean(slot)}
+            rules={[{ required: true }]}
+            options={Object.entries(weekdays).map(([value, label]) => ({
+              value: Number(value),
+              label,
+            }))}
+          />
+
           <ProFormTimePicker
             name="starts_at"
             label="开始时间（站点时间）"
@@ -306,19 +317,19 @@ export default function BatchBookings({
             fieldProps={{ format: 'HH:mm', showSecond: false }}
             rules={[{ required: true }]}
           />
-        </Space>
+        </OpsSection>
         <ProFormSwitch
           name="skip_conflicts"
           label="跳过冲突项，只创建预览中可用的预约"
         />
         {preview && (
-          <>
+          <OpsReview>
             <Alert
               type={preview.can_confirm ? 'success' : 'warning'}
               showIcon
               title={`医嘱剩余可安排 ${preview.remaining} 次；本次可用 ${preview.available} 项。${preview.can_confirm ? '请核对明细后确认。' : '请调整条件，或明确启用跳过冲突项后重新预览。'}`}
             />
-            <ProTable
+            <OpsDetailTable
               rowKey="index"
               search={false}
               options={false}
@@ -344,7 +355,7 @@ export default function BatchBookings({
                 { title: '说明', dataIndex: 'reason' },
               ]}
             />
-          </>
+          </OpsReview>
         )}
       </DrawerForm>
       {changing && (

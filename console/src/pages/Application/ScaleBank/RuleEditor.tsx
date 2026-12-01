@@ -74,7 +74,7 @@ function TextField({
 }) {
   return (
     <Form.Item name={path} label={label}>
-      <Input maxLength={limit} />
+      <Input aria-label={label} maxLength={limit} />
     </Form.Item>
   );
 }
@@ -96,6 +96,7 @@ function NumberField({
   return (
     <Form.Item name={path} label={label}>
       <InputNumber
+        aria-label={label}
         min={min}
         max={max}
         precision={integer ? 0 : 4}
@@ -121,6 +122,7 @@ function ChoiceField({
   return (
     <Form.Item name={path} label={label}>
       <Select
+        aria-label={label}
         mode={tags ? 'tags' : multiple ? 'multiple' : undefined}
         options={options}
         allowClear
@@ -260,11 +262,13 @@ function AnswerCondition({
 export default function RuleEditor({
   items,
   value,
+  previousRules,
   onChange,
   disabled,
 }: {
   items: Item[];
   value?: RuleDefinition;
+  previousRules?: RuleDefinition;
   onChange: (value?: RuleDefinition) => void;
   disabled: boolean;
 }) {
@@ -287,7 +291,9 @@ export default function RuleEditor({
           checked={!!value}
           disabled={disabled}
           aria-label="启用量表规则"
-          onChange={(enabled) => onChange(enabled ? defaultRules : undefined)}
+          onChange={(enabled) =>
+            onChange(enabled ? (previousRules ?? defaultRules) : undefined)
+          }
         />
         <Typography.Text strong>启用量表规则</Typography.Text>
       </Space>

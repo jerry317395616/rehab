@@ -1,0 +1,51 @@
+@media (max-width: 600px) {
+  .questions [class~="ant-table-content"] > table {
+    width: 100%;
+    min-width: 0;
+    display: block;
+  }
+  .questions colgroup,
+  .questions thead {
+    display: none;
+  }
+  .questions tbody,
+  .questions [class~="ant-table-expanded-row"],
+  .questions [class~="ant-table-expanded-row"] > td {
+    display: block;
+  }
+  .questions [class~="ant-table-row"] {
+    display: grid;
+    grid-template-columns: auto 24px minmax(0, 1fr) auto;
+    grid-template-areas: "expand index title title" ". . method score" ". . actions actions";
+    gap: 6px 2px;
+    padding: 10px 4px;
+    border-top: 1px solid var(--ant-color-border-secondary, #e7ebed);
+  }
+  .questions [class~="ant-table-row"] > td {
+    padding: 2px;
+    min-width: 0;
+    border: 0;
+    align-self: center;
+  }
+  .questions [class~="ant-table-row"] > td:nth-child(1) {
+    grid-area: expand;
+  }
+  .questions [class~="ant-table-row"] > td:nth-child(2) {
+    grid-area: index;
+  }
+  .questions [class~="ant-table-row"] > td:nth-child(3) {
+    grid-area: title;
+  }
+  .questions [class~="ant-table-row"] > td:nth-child(4) {
+    grid-area: method;
+  }
+  .questions [class~="ant-table-row"] > td:nth-child(5) {
+    grid-area: score;
+  }
+  .questions [class~="ant-table-row"] > td:nth-child(6) {
+    grid-area: actions;
+  }
+  .questions [class~="ant-table-expanded-row-fixed"] {
+    width: auto;
+  }
+}

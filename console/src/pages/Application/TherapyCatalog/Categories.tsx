@@ -14,6 +14,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Badge, Button, Empty, Form, Input, Segmented } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
+import { DataSection, dataStyles } from '../DataWorkspace';
 import styles from './Categories.module.css';
 import { errorMessage, propertiesApi, propertiesMutation } from './service';
 
@@ -279,36 +280,40 @@ export default function Categories({ onChanged }: { onChanged: () => void }) {
         }}
       >
         {error && <Alert type="error" title={error} showIcon />}
-        {fields.includes('category_name') && (
-          <ProFormText
-            name="category_name"
-            label="分类名称"
-            rules={[{ required: true, whitespace: true }]}
-            placeholder="输入治疗分类名称"
-            fieldProps={{
-              maxLength: 60,
-              autoFocus: true,
-              'aria-label': '分类名称',
-            }}
-          />
-        )}
-        {fields.includes('sort_order') && (
-          <ProFormDigit
-            name="sort_order"
-            label="排序"
-            tooltip="数值越小，排列越靠前。"
-            min={0}
-            max={100000}
-            fieldProps={{ precision: 0 }}
-          />
-        )}
-        {fields.includes('disabled') && (
-          <ProFormSwitch
-            name="disabled"
-            label="停用"
-            tooltip="停用后不能用于新的分类选择，已有治疗项目保留原关联。"
-          />
-        )}
+        <DataSection title="分类设置" icon={<FolderOpenOutlined />}>
+          {fields.includes('category_name') && (
+            <ProFormText
+              name="category_name"
+              label="分类名称"
+              rules={[{ required: true, whitespace: true }]}
+              placeholder="输入治疗分类名称"
+              fieldProps={{
+                maxLength: 60,
+                autoFocus: true,
+                'aria-label': '分类名称',
+              }}
+            />
+          )}
+          <div className={dataStyles.fields}>
+            {fields.includes('sort_order') && (
+              <ProFormDigit
+                name="sort_order"
+                label="排序"
+                tooltip="数值越小，排列越靠前。"
+                min={0}
+                max={100000}
+                fieldProps={{ precision: 0 }}
+              />
+            )}
+            {fields.includes('disabled') && (
+              <ProFormSwitch
+                name="disabled"
+                label="停用"
+                tooltip="停用后不能用于新的分类选择，已有治疗项目保留原关联。"
+              />
+            )}
+          </div>
+        </DataSection>
       </ModalForm>
     </>
   );

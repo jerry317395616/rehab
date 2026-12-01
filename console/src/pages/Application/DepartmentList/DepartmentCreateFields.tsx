@@ -10,6 +10,7 @@ import {
   ProFormText,
 } from '@ant-design/pro-components';
 import type { ReactNode } from 'react';
+import FormSectionNav from '../FormSectionNav';
 import styles from './DepartmentCreateForm.module.css';
 import type { DepartmentField } from './service';
 
@@ -48,8 +49,11 @@ export default function DepartmentCreateFields({
 }) {
   return (
     <div className={styles.cards}>
+      <FormSectionNav sections={['部门资料', '组织归属']} />
       <ProCard
         className={styles.card}
+        data-form-section="部门资料"
+        tabIndex={-1}
         title={
           <h3 className={styles.heading}>
             <TeamOutlined aria-hidden="true" />
@@ -81,6 +85,8 @@ export default function DepartmentCreateFields({
       </ProCard>
       <ProCard
         className={styles.card}
+        data-form-section="组织归属"
+        tabIndex={-1}
         title={
           <h3 className={styles.heading}>
             <ApartmentOutlined aria-hidden="true" />

@@ -321,6 +321,14 @@ export default function MedicalDepartments() {
       />
       <DrawerForm
         name="medical-department-editor"
+        onFinishFailed={({ errorFields }) => {
+          const name = errorFields[0]?.name;
+          if (!name) return;
+          setTab('basic');
+          requestAnimationFrame(() =>
+            form.scrollToField(name, { block: 'center', focus: true }),
+          );
+        }}
         form={form}
         title={entry ? `医疗科室 · ${entry.doc.name}` : '新增医疗科室'}
         open={open}
@@ -467,6 +475,7 @@ export default function MedicalDepartments() {
       </DrawerForm>
       <ModalForm
         name="medical-department-rename"
+        scrollToFirstError={{ block: 'center', focus: true }}
         form={renameForm}
         title="医疗科室改名"
         open={Boolean(renaming)}
@@ -513,7 +522,15 @@ export default function MedicalDepartments() {
         <ProFormText
           name="new_name"
           label="新名称"
+          placeholder="输入调整后的科室名称"
+          fieldProps={{ maxLength: 140 }}
           rules={[
+            {
+              validator: (_, value) =>
+                value?.trim() === renaming?.name
+                  ? Promise.reject(new Error('新名称与当前科室相同'))
+                  : Promise.resolve(),
+            },
             { required: true, whitespace: true, message: '请输入新名称' },
             { max: 140 },
           ]}

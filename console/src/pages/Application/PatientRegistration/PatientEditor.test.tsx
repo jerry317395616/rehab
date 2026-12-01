@@ -55,6 +55,13 @@ async function previewPatient(report: S.Preview) {
   await page.getByTitle('女', { exact: true }).click();
   await page.getByRole('button', { name: '查重并预览' }).click();
   await expect.element(page.getByText('查重完成')).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        document.activeElement ===
+        page.getByRole('region', { name: '查重结果与资料核对' }).element(),
+    )
+    .toBe(true);
   return onSaved;
 }
 

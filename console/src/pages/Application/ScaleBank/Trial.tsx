@@ -4,6 +4,7 @@ import {
   Button,
   Flex,
   Form,
+  Grid,
   Input,
   InputNumber,
   Select,
@@ -26,6 +27,7 @@ export default function Trial({
   source: { name: string } | { template: string; values: S.Values };
   rules?: S.RuleDefinition;
 }) {
+  const phone = Grid.useBreakpoint().sm === false;
   const [answers, setAnswers] = useState<Record<number, number | null>>({});
   const [result, setResult] = useState<S.TrialResult>();
   const [error, setError] = useState('');
@@ -132,7 +134,7 @@ export default function Trial({
         {items.length} 题
       </DataTitle>
       <Table
-        scroll={{ x: 540 }}
+        scroll={phone ? undefined : { x: 540 }}
         size="small"
         pagination={false}
         dataSource={items.map((item, index) => ({ ...item, index }))}
@@ -143,13 +145,14 @@ export default function Trial({
             title: '顺序',
             dataIndex: 'index',
             width: 64,
+            responsive: ['sm'],
             render: (index) => index + 1,
           },
           { title: '题目', dataIndex: 'parameter' },
           { title: '评分说明', dataIndex: 'description', responsive: ['md'] },
           {
             title: '试算分值',
-            width: 240,
+            width: phone ? '47%' : 240,
             render: (_, item) =>
               item.kind === 'Choices' ? (
                 <Select
@@ -199,6 +202,7 @@ export default function Trial({
           disabled={loading}
           onClick={() => {
             setAnswers({});
+            setCases(undefined);
             setResult(undefined);
             setError('');
           }}

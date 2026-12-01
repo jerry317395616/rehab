@@ -1,4 +1,4 @@
-import { DiffOutlined } from '@ant-design/icons';
+import { AuditOutlined, DiffOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
 import {
   Alert,
@@ -163,6 +163,7 @@ export default function ScaleReview({
     };
     modal.confirm({
       title: titles[decision],
+      content: `${profile.title} · V${profile.version} · ${reason.trim()}`,
       onOk: () => write(decision),
       okText: '确认',
       cancelText: '取消',
@@ -364,73 +365,80 @@ export default function ScaleReview({
           </>
         )}
         {(detail.can_review || detail.can_withdraw) && (
-          <Flex vertical gap={10}>
-            <Typography.Text strong>
-              {detail.can_review ? '审核意见' : '停用原因'}
-            </Typography.Text>
-            <Input.TextArea
-              aria-label={detail.can_review ? '审核意见' : '停用原因'}
-              placeholder={detail.can_review ? '填写审核意见' : '填写停用原因'}
-              rows={3}
-              maxLength={2000}
-              showCount
-              value={reason}
-              disabled={busy}
-              onChange={(event) => setReason(event.target.value)}
-            />
-            {detail.can_review && (
-              <Flex vertical gap={6}>
-                <Checkbox
-                  checked={clinical}
-                  disabled={busy}
-                  onChange={(event) => setClinical(event.target.checked)}
-                >
-                  已核对题目、逐项评分及适用范围
-                </Checkbox>
-                <Checkbox
-                  checked={rights}
-                  disabled={busy}
-                  onChange={(event) => setRights(event.target.checked)}
-                >
-                  已核对评分依据与内容权属
-                </Checkbox>
-              </Flex>
-            )}
-            <Flex justify="flex-end" gap={8} wrap>
-              {detail.can_review ? (
-                <>
-                  <Button
-                    disabled={busy || !reason.trim()}
-                    onClick={() => confirmAction('reject')}
+          <DataSection
+            title={detail.can_review ? '办理审核' : '办理停用'}
+            icon={<AuditOutlined />}
+          >
+            <Flex vertical gap={10}>
+              <Typography.Text strong>
+                {detail.can_review ? '审核意见' : '停用原因'}
+              </Typography.Text>
+              <Input.TextArea
+                aria-label={detail.can_review ? '审核意见' : '停用原因'}
+                placeholder={
+                  detail.can_review ? '填写审核意见' : '填写停用原因'
+                }
+                rows={3}
+                maxLength={2000}
+                showCount
+                value={reason}
+                disabled={busy}
+                onChange={(event) => setReason(event.target.value)}
+              />
+              {detail.can_review && (
+                <Flex vertical gap={6}>
+                  <Checkbox
+                    checked={clinical}
+                    disabled={busy}
+                    onChange={(event) => setClinical(event.target.checked)}
                   >
-                    退回修订
-                  </Button>
-                  <Button
-                    type="primary"
-                    loading={busy}
-                    disabled={
-                      !reason.trim() ||
-                      !clinical ||
-                      !rights ||
-                      !detail.source_current
-                    }
-                    onClick={() => confirmAction('approve')}
+                    已核对题目、逐项评分及适用范围
+                  </Checkbox>
+                  <Checkbox
+                    checked={rights}
+                    disabled={busy}
+                    onChange={(event) => setRights(event.target.checked)}
                   >
-                    审核通过
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  danger
-                  loading={busy}
-                  disabled={!reason.trim()}
-                  onClick={() => confirmAction('withdraw')}
-                >
-                  停用版本
-                </Button>
+                    已核对评分依据与内容权属
+                  </Checkbox>
+                </Flex>
               )}
+              <Flex justify="flex-end" gap={8} wrap>
+                {detail.can_review ? (
+                  <>
+                    <Button
+                      disabled={busy || !reason.trim()}
+                      onClick={() => confirmAction('reject')}
+                    >
+                      退回修订
+                    </Button>
+                    <Button
+                      type="primary"
+                      loading={busy}
+                      disabled={
+                        !reason.trim() ||
+                        !clinical ||
+                        !rights ||
+                        !detail.source_current
+                      }
+                      onClick={() => confirmAction('approve')}
+                    >
+                      审核通过
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    danger
+                    loading={busy}
+                    disabled={!reason.trim()}
+                    onClick={() => confirmAction('withdraw')}
+                  >
+                    停用版本
+                  </Button>
+                )}
+              </Flex>
             </Flex>
-          </Flex>
+          </DataSection>
         )}
         {detail.events.length > 0 && (
           <Table

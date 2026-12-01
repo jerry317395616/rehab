@@ -5,12 +5,16 @@ import {
   ProFormText,
   ProFormTextArea,
   ProFormTimePicker,
-  ProTable,
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form } from 'antd';
 import dayjs from 'dayjs';
 import { useRef, useState } from 'react';
-import { OpsReviewSteps, OpsSection } from '../OpsWorkspace';
+import {
+  OpsDetailTable,
+  OpsReview,
+  OpsReviewSteps,
+  OpsSection,
+} from '../OpsWorkspace';
 import {
   type Action,
   actions,
@@ -54,6 +58,7 @@ export default function ChangeModal({
   };
   return (
     <ModalForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="roster-detail-change"
       title={`${actions[action]} · 预览与确认`}
       open
@@ -277,7 +282,7 @@ export default function ChangeModal({
         />
       </OpsSection>
       {preview && (
-        <>
+        <OpsReview>
           <Alert
             type={preview.can_confirm ? 'success' : 'warning'}
             showIcon
@@ -288,7 +293,7 @@ export default function ChangeModal({
             }
             description={preview.issues.map((i) => i.message).join('；')}
           />
-          <ProTable
+          <OpsDetailTable
             rowKey="name"
             dataSource={preview.changes}
             search={false}
@@ -337,7 +342,7 @@ export default function ChangeModal({
               },
             ]}
           />
-        </>
+        </OpsReview>
       )}
     </ModalForm>
   );

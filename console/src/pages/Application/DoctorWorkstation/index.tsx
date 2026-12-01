@@ -29,6 +29,7 @@ import {
 } from 'antd';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import styles from '../PatientIntake/clinical.module.css';
 import type { ScoreDetails } from '../ScaleBank/service';
 import { ScoreBreakdown } from '../ScaleBank/Trial';
 import OrderEditor from './OrderEditor';
@@ -1124,6 +1125,7 @@ export default function DoctorWorkstation({
         ) : null}
       </Drawer>
       <ModalForm<Record<string, unknown>>
+        scrollToFirstError={{ focus: true, block: 'center' }}
         key={`${action?.row.name}:${action?.action}`}
         title={action ? actionNames[action.action] : ''}
         open={Boolean(action)}
@@ -1184,8 +1186,13 @@ export default function DoctorWorkstation({
           }
         }}
       >
+        <div className={styles.formContext}>
+          <strong>{context?.visit.row.patient_name}</strong>
+          <span>本次就诊 {context?.visit.row.name}</span>
+        </div>
         <ProDescriptions
-          column={1}
+          size="small"
+          column={{ xs: 1, sm: 2 }}
           dataSource={action?.row}
           columns={[
             { title: '医嘱', dataIndex: 'title' },
@@ -1270,7 +1277,8 @@ export default function DoctorWorkstation({
           <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
             <Alert type="info" showIcon title={preview.notice} />
             <ProDescriptions
-              column={1}
+              size="small"
+              column={{ xs: 1, sm: 2 }}
               dataSource={{
                 patient: context?.visit.row.patient_name,
                 key: context?.context.key,

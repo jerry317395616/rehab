@@ -27,9 +27,12 @@ import {
 import { useEffect, useId, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { choices } from '../EmployeeList/service';
+import FormSectionNav from '../FormSectionNav';
 import { options as clinicalOptions } from '../MedicalStaff/service';
 import { creationError } from '../UserList/creationErrors';
 import type { CreationOptions } from '../UserList/service';
+import styles from './PersonnelDrawer.module.css';
+import { ScenarioChoices, Section } from './PersonnelLayout';
 import {
   availablePlans,
   compatible,
@@ -42,8 +45,6 @@ import {
   type Values,
   type View,
 } from './personnelForm';
-import styles from './PersonnelDrawer.module.css';
-import { ScenarioChoices, Section } from './PersonnelLayout';
 import {
   getMappedDepartments,
   getPersonnelCreationOptions,
@@ -539,6 +540,19 @@ function Editor({ person, rights, initialView, onSaved, onClose }: Props) {
     >
       <div className={styles.body}>
         {error && <Alert showIcon title={error} type="error" />}
+        <FormSectionNav
+          sections={[
+            '办理类型',
+            isCreating && '基本资料',
+            (createEmployee || createPractitioner) && '机构与科室',
+            Boolean(
+              createAccount ||
+                existing.user ||
+                rights.can_create_user ||
+                identityError,
+            ) && '账号与权限',
+          ]}
+        />
         <Section
           title="办理类型"
           icon={<SolutionOutlined />}

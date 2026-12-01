@@ -5,7 +5,7 @@ import {
 } from '@ant-design/icons';
 import {
   ProFormDigit,
-  ProFormSelect,
+  ProFormRadio,
   ProFormSwitch,
 } from '@ant-design/pro-components';
 import { Col } from 'antd';
@@ -48,7 +48,9 @@ export default function DefinitionFields({
       <TherapyEditorSection title="执行与预约规则" icon={<CalendarOutlined />}>
         {cell(
           'rehab_execution_mode',
-          <ProFormSelect
+          <ProFormRadio.Group
+            radioType="button"
+            fieldProps={{ buttonStyle: 'solid', 'aria-label': '执行模式' }}
             name="rehab_execution_mode"
             label="执行模式"
             disabled={!allowed('rehab_execution_mode')}
@@ -61,7 +63,9 @@ export default function DefinitionFields({
         )}
         {cell(
           'rehab_booking_mode',
-          <ProFormSelect
+          <ProFormRadio.Group
+            radioType="button"
+            fieldProps={{ buttonStyle: 'solid', 'aria-label': '预约模式' }}
             name="rehab_booking_mode"
             label="预约模式"
             disabled={!allowed('rehab_booking_mode')}

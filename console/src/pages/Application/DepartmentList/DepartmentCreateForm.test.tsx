@@ -163,3 +163,16 @@ it('shows a permission change without offering an unusable submit action', async
   await expect.element(dialog.getByText('当前账号无法创建部门')).toBeVisible();
   await expect.element(submit()).not.toBeInTheDocument();
 });
+
+it('在手机上可以从表单分区导航直接定位组织归属，并保留部门名称', async () => {
+  await page.viewport(390, 844);
+  await open();
+  await name().fill('康复治疗部');
+  await dialog.getByRole('button', { name: '定位到组织归属' }).click();
+  await expect
+    .poll(() => document.activeElement?.getAttribute('data-form-section'))
+    .toBe('组织归属');
+  await dialog.getByRole('button', { name: '定位到部门资料' }).click();
+  await expect.element(name()).toHaveValue('康复治疗部');
+  expect(api.createDepartment).not.toHaveBeenCalled();
+});

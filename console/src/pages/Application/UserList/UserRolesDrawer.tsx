@@ -2,12 +2,14 @@ import {
   DrawerForm,
   ProCard,
   ProFormDependency,
+  ProFormRadio,
   ProFormSelect,
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Descriptions, Form, Grid, Tag } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
 import styles from '../Personnel/DirectoryPane.module.css';
+import useConfirmFormClose from '../useConfirmFormClose';
 import { creationError } from './creationErrors';
 import { losesDeskAccess, selectedRoles } from './roleSelection';
 import {
@@ -35,8 +37,11 @@ export default function UserRolesDrawer({
   const [reload, setReload] = useState(0);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const dirty = useRef(false);
+  const confirmClose = useConfirmFormClose();
   useEffect(() => {
     let active = true;
+    dirty.current = false;
     setData(undefined);
     setError(undefined);
     form.resetFields();
@@ -66,14 +71,15 @@ export default function UserRolesDrawer({
     };
   }, [user, reload, form]);
   function close() {
-    if (!savingRef.current) {
-      form.resetFields();
-      onClose();
-    }
+    if (!savingRef.current)
+      confirmClose(dirty.current, '放弃尚未保存的授权修改？', () => {
+        form.resetFields();
+        onClose();
+      });
   }
   return (
     <DrawerForm<RoleSelection>
-      key={screens.md ? 'desktop' : 'mobile'}
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="user-roles"
       title={data?.can_edit ? '角色与权限' : '查看角色'}
       form={form}
@@ -95,11 +101,17 @@ export default function UserRolesDrawer({
         data?.can_edit
           ? {
               searchConfig: { submitText: '保存', resetText: '取消' },
-              resetButtonProps: { disabled: saving },
+              render: (_, buttons) => [
+                <Button key="cancel" disabled={saving} onClick={close}>
+                  取消
+                </Button>,
+                buttons[1],
+              ],
             }
           : { render: () => <Button onClick={close}>关闭</Button> }
       }
       onValuesChange={(changed, values) => {
+        dirty.current = true;
         setError(undefined);
         if (changed.mode === 'direct' && data)
           form.setFieldsValue({
@@ -137,6 +149,7 @@ export default function UserRolesDrawer({
               ? '角色已更新，用户刷新页面后即可按新权限使用。'
               : '角色已更新，该用户当前无法登录工作台。',
           );
+          dirty.current = false;
           onSaved();
           onClose();
           return true;
@@ -216,10 +229,10 @@ export default function UserRolesDrawer({
             )}
             {data.can_edit ? (
               <>
-                <ProFormSelect
+                <ProFormRadio.Group
                   name="mode"
                   label="角色来源"
-                  allowClear={false}
+                  radioType="button"
                   options={[
                     { value: 'direct', label: '直接分配角色' },
                     {

@@ -411,6 +411,7 @@ export default function PatientRegistration({
         )}
       </Drawer>
       <ModalForm
+        scrollToFirstError={{ focus: true }}
         title="查看敏感资料"
         open={revealOpen}
         onOpenChange={setRevealOpen}
@@ -432,7 +433,8 @@ export default function PatientRegistration({
       >
         <Alert
           type="info"
-          title="本次查看将记录操作人、时间和理由。关闭患者详情后恢复脱敏。"
+          title={`查看患者敏感资料 · ${selected?.row.patient_name || selected?.row.name || ''}`}
+          description="本次查看将记录操作人、时间和理由。关闭患者详情后恢复脱敏。"
         />
         <ProFormTextArea
           name="reason"

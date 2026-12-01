@@ -5,11 +5,16 @@ import {
   ProFormDigit,
   ProFormSelect,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
-import { Alert, App, Form, Select, Space } from 'antd';
+import { Alert, App, Button, Form, Select } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  OpsDetailTable,
+  OpsReview,
+  OpsReviewSteps,
+  OpsSection,
+} from '../OpsWorkspace';
 import { changePost } from './bookingService';
 import { errorMessage } from './service';
 
@@ -95,6 +100,7 @@ export default function BookingChange({
   }
   return (
     <DrawerForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       title={`${kind === 'Group' ? '团体场次' : '批量预约'}${action === 'Cancel' ? '取消' : '改约'}`}
       open
       form={form}
@@ -188,7 +194,30 @@ export default function BookingChange({
       {context && !context.tasks.length && (
         <Alert type="warning" title="没有可统一处理的预约。" />
       )}
-      <ProTable<Task>
+      {kind === 'Series' && Boolean(context?.tasks.length) && (
+        <div>
+          <span aria-live="polite">
+            已选择 {selected.length} / {context?.tasks.length} 条预约{' '}
+          </span>
+          <Button
+            type="link"
+            size="small"
+            onClick={() => {
+              setSelected(
+                selected.length === context?.tasks.length
+                  ? []
+                  : (context?.tasks || []).map((task) => task.name),
+              );
+              invalidate();
+            }}
+          >
+            {selected.length === context?.tasks.length
+              ? '清除选择'
+              : '选择全部预约'}
+          </Button>
+        </div>
+      )}
+      <OpsDetailTable<Task>
         rowKey="name"
         search={false}
         options={false}
@@ -228,58 +257,61 @@ export default function BookingChange({
           },
         ]}
       />
-      {action === 'Reschedule' &&
-        (kind === 'Series' ? (
-          <ProFormDigit
-            name="shift_days"
-            label="整体平移天数（正数延后，负数提前）"
-            min={-366}
-            max={366}
+      <OpsReviewSteps preview={Boolean(preview)} />
+      <OpsSection title="预约变更与办理说明" columns={2}>
+        {action === 'Reschedule' &&
+          (kind === 'Series' ? (
+            <ProFormDigit
+              name="shift_days"
+              label="整体平移天数（正数延后，负数提前）"
+              min={-366}
+              max={366}
+              rules={[{ required: true }]}
+            />
+          ) : (
+            <>
+              <ProFormDateTimePicker
+                name="starts_at"
+                label={`新开始时间（${context?.timezone || '站点时间'}）`}
+                fieldProps={{
+                  format: 'YYYY-MM-DD HH:mm',
+                  showTime: { format: 'HH:mm' },
+                }}
+                rules={[{ required: true }]}
+              />
+              <ProFormDateTimePicker
+                name="ends_at"
+                label="新结束时间"
+                fieldProps={{
+                  format: 'YYYY-MM-DD HH:mm',
+                  showTime: { format: 'HH:mm' },
+                }}
+                rules={[{ required: true }]}
+              />
+            </>
+          ))}
+        {action === 'Cancel' && (
+          <ProFormSelect
+            name="next_step"
+            label="取消后的去向"
             rules={[{ required: true }]}
+            options={[
+              { value: 'Replan', label: '待重新排程' },
+              { value: 'MedicalReview', label: '交医师复核' },
+              { value: 'NoFurther', label: '本次无需继续安排' },
+            ]}
           />
-        ) : (
-          <Space wrap>
-            <ProFormDateTimePicker
-              name="starts_at"
-              label={`新开始时间（${context?.timezone || '站点时间'}）`}
-              fieldProps={{
-                format: 'YYYY-MM-DD HH:mm',
-                showTime: { format: 'HH:mm' },
-              }}
-              rules={[{ required: true }]}
-            />
-            <ProFormDateTimePicker
-              name="ends_at"
-              label="新结束时间"
-              fieldProps={{
-                format: 'YYYY-MM-DD HH:mm',
-                showTime: { format: 'HH:mm' },
-              }}
-              rules={[{ required: true }]}
-            />
-          </Space>
-        ))}
-      {action === 'Cancel' && (
-        <ProFormSelect
-          name="next_step"
-          label="取消后的去向"
+        )}
+        <ProFormTextArea
+          name="reason"
+          label="实际变更原因"
           rules={[{ required: true }]}
-          options={[
-            { value: 'Replan', label: '待重新排程' },
-            { value: 'MedicalReview', label: '交医师复核' },
-            { value: 'NoFurther', label: '本次无需继续安排' },
-          ]}
+          fieldProps={{ maxLength: 2000 }}
         />
-      )}
-      <ProFormTextArea
-        name="reason"
-        label="实际变更原因"
-        rules={[{ required: true }]}
-        fieldProps={{ maxLength: 2000 }}
-      />
+      </OpsSection>
       {preview && (
-        <>
-          <ProTable
+        <OpsReview>
+          <OpsDetailTable
             rowKey="name"
             search={false}
             options={false}
@@ -314,7 +346,7 @@ export default function BookingChange({
           <ProFormCheckbox name="targets_confirmed">
             已核对逐位患者的站内通知对象
           </ProFormCheckbox>
-        </>
+        </OpsReview>
       )}
     </DrawerForm>
   );

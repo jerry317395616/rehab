@@ -1,5 +1,7 @@
+import { AuditOutlined, FormOutlined } from '@ant-design/icons';
 import { ProCard } from '@ant-design/pro-components';
-import type { ReactNode } from 'react';
+import { Col, Row } from 'antd';
+import { type ReactNode, useEffect, useRef } from 'react';
 import styles from './clinical.module.css';
 
 export function ClinicalTitle({
@@ -40,5 +42,47 @@ export function ClinicalSection({
     >
       {children}
     </ProCard>
+  );
+}
+
+export function ClinicalFormGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <Col span={24} className={styles.formGroup}>
+      <ClinicalSection title={title} icon={<FormOutlined />}>
+        <Row gutter={[16, 0]}>{children}</Row>
+      </ClinicalSection>
+    </Col>
+  );
+}
+
+export function ClinicalPreview({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  const container = useRef<HTMLElement>(null);
+  useEffect(() => {
+    container.current?.focus({ preventScroll: true });
+    container.current?.scrollIntoView({ block: 'start' });
+  }, []);
+  return (
+    <section
+      ref={container}
+      aria-label={title}
+      tabIndex={-1}
+      className={styles.reviewPanel}
+    >
+      <ClinicalSection title={title} icon={<AuditOutlined />}>
+        {children}
+      </ClinicalSection>
+    </section>
   );
 }

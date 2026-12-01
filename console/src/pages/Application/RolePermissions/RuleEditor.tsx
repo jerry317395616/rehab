@@ -19,6 +19,15 @@ import {
   ruleKey,
 } from './service';
 
+const permissionGroups = [
+  { title: '资料维护', keys: ['select', 'read', 'create', 'write', 'delete'] },
+  { title: '单据流转', keys: ['submit', 'cancel', 'amend'] },
+  {
+    title: '共享与输出',
+    keys: ['print', 'email', 'report', 'import', 'export', 'share', 'mask'],
+  },
+];
+const groupedRights = new Set(permissionGroups.flatMap((group) => group.keys));
 export default function RuleEditor({
   context,
   initialRules,
@@ -70,7 +79,12 @@ export default function RuleEditor({
         ) : undefined
       }
     >
-      <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+      <Space
+        data-form-surface="permissions"
+        orientation="vertical"
+        size="middle"
+        style={{ width: '100%' }}
+      >
         <Typography.Paragraph type="secondary">
           级别 0
           控制业务对象操作，其他级别控制对应字段。仅本人创建指记录创建者，不代表负责医生或治疗师。这里的编辑需要返回页面预览并保存后才会生效。
@@ -85,6 +99,16 @@ export default function RuleEditor({
             (item) => item.level === rule.permlevel,
           );
           const supported = rule.if_owner ? level?.owner_rights : level?.rights;
+          const visibleRights = context.rights.filter(
+            (right) => supported?.includes(right) || rule.rights[right],
+          );
+          const choices = [
+            ...permissionGroups,
+            {
+              title: '其他权限',
+              keys: visibleRights.filter((right) => !groupedRights.has(right)),
+            },
+          ];
           return (
             <ProCard
               variant="outlined"
@@ -107,39 +131,46 @@ export default function RuleEditor({
                 ) : undefined
               }
             >
-              <div className={styles.optionGrid}>
-                {context.rights
-                  .filter(
-                    (right) => supported?.includes(right) || rule.rights[right],
-                  )
-                  .map((right) => (
-                    <Checkbox
-                      key={right}
-                      checked={Boolean(rule.rights[right])}
-                      disabled={
-                        !context.can_edit ||
-                        (!supported?.includes(right) && !rule.rights[right])
-                      }
-                      onChange={(event) =>
-                        setRules((items) =>
-                          items.map((item) =>
-                            ruleKey(item) === ruleKey(rule)
-                              ? {
-                                  ...item,
-                                  rights: {
-                                    ...item.rights,
-                                    [right]: event.target.checked ? 1 : 0,
-                                  },
-                                }
-                              : item,
-                          ),
-                        )
-                      }
-                    >
-                      {permissionLabels[right] || right}
-                    </Checkbox>
-                  ))}
-              </div>
+              {choices.map((group) => {
+                const rights = group.keys.filter((right) =>
+                  visibleRights.includes(right),
+                );
+                if (!rights.length) return null;
+                return (
+                  <fieldset key={group.title} className={styles.rightsGroup}>
+                    <legend>{group.title}</legend>
+                    <div className={styles.optionGrid}>
+                      {rights.map((right) => (
+                        <Checkbox
+                          key={right}
+                          checked={Boolean(rule.rights[right])}
+                          disabled={
+                            !context.can_edit ||
+                            (!supported?.includes(right) && !rule.rights[right])
+                          }
+                          onChange={(event) =>
+                            setRules((items) =>
+                              items.map((item) =>
+                                ruleKey(item) === ruleKey(rule)
+                                  ? {
+                                      ...item,
+                                      rights: {
+                                        ...item.rights,
+                                        [right]: event.target.checked ? 1 : 0,
+                                      },
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        >
+                          {permissionLabels[right] || right}
+                        </Checkbox>
+                      ))}
+                    </div>
+                  </fieldset>
+                );
+              })}
               {rule.permlevel > 0 && (
                 <Typography.Paragraph
                   type="secondary"

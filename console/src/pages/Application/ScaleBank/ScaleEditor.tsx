@@ -6,6 +6,7 @@ import {
   Drawer,
   Flex,
   Form,
+  Grid,
   Input,
   InputNumber,
   Select,
@@ -15,10 +16,11 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { DataSection, DataTitle, dataStyles } from '../DataWorkspace';
 import RuleEditor from './RuleEditor';
+import styles from './ScaleForm.module.css';
 import * as S from './service';
 import Trial from './Trial';
 
@@ -26,6 +28,72 @@ type EditItem = Omit<S.Item, 'options'> & {
   key: string;
   options: (S.Item['options'][number] & { key: string })[];
 };
+type FieldIssue = {
+  tab: 'details' | 'items';
+  field: string;
+  message: string;
+  item?: string;
+};
+
+function firstIssue(
+  values: S.Values,
+  items: EditItem[],
+  submit: boolean,
+): FieldIssue | undefined {
+  if (!values.title.trim())
+    return { tab: 'details', field: 'title', message: '请输入量表名称。' };
+  if (!submit) return;
+  if (!values.source_reference.trim())
+    return {
+      tab: 'details',
+      field: 'source',
+      message: '提交审核前请填写评分依据及权属。',
+    };
+  if (!values.reviewer)
+    return {
+      tab: 'details',
+      field: 'reviewer',
+      message: '请选择指定临床审核人。',
+    };
+  if (!items.length)
+    return {
+      tab: 'items',
+      field: 'add',
+      message: '请至少添加一道题，再提交审核。',
+    };
+  for (const [index, item] of items.entries()) {
+    const issue = (field: string, message: string): FieldIssue => ({
+      tab: 'items',
+      item: item.key,
+      field: `${field}-${item.key}`,
+      message: `第 ${index + 1} 题：${message}`,
+    });
+    if (!item.parameter.trim()) return issue('name', '请输入题目。');
+    if (item.kind === 'Range') {
+      if (item.minimum == null) return issue('min', '请填写最低分。');
+      if (item.maximum == null || item.maximum < item.minimum)
+        return issue('max', '最高分须填写且不小于最低分。');
+    } else {
+      if (!item.options.length)
+        return issue('option-add', '请添加至少一个分值选项。');
+      const scores = new Set<number>();
+      for (const [position, option] of item.options.entries()) {
+        if (option.score == null || scores.has(option.score))
+          return issue(
+            `score-${option.key}`,
+            `选项 ${position + 1} 的分值须填写且不可重复。`,
+          );
+        if (!option.label.trim())
+          return issue(
+            `label-${option.key}`,
+            `请填写选项 ${position + 1} 的分值说明。`,
+          );
+        scores.add(option.score);
+      }
+    }
+  }
+  return undefined;
+}
 const newItem = (): EditItem => ({
   key: crypto.randomUUID(),
   parameter: '',
@@ -52,6 +120,7 @@ export default function ScaleEditor({
   onSubmit: (name: string) => void;
 }) {
   const { modal, message } = App.useApp();
+  const phone = Grid.useBreakpoint().sm === false;
   const [values, setValues] = useState(data.values);
   const [items, setItems] = useState<EditItem[]>(() =>
     data.values.items.map((item) => ({
@@ -72,6 +141,19 @@ export default function ScaleEditor({
     data.template || data.profile ? 'items' : 'details',
   );
   const [expanded, setExpanded] = useState<React.Key[]>([]);
+  const lastRules = useRef(data.values.rules);
+  const [issue, setIssue] = useState<FieldIssue>();
+  useEffect(() => {
+    if (!issue) return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(`scale-editor-${issue.field}`)?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [issue]);
+  const clearIssue = () => {
+    setIssue(undefined);
+    setError('');
+  };
   const payload: S.Values = {
     ...values,
     items: items.map(({ key: _key, options, ...item }) => ({
@@ -81,10 +163,12 @@ export default function ScaleEditor({
   };
   const bounds = S.totalRange(items);
   const change = (patch: Partial<S.Values>) => {
+    clearIssue();
     setValues((old) => ({ ...old, ...patch }));
     setDirty(true);
   };
   const updateItems = (next: EditItem[]) => {
+    clearIssue();
     setItems(next);
     setDirty(true);
   };
@@ -106,12 +190,12 @@ export default function ScaleEditor({
   };
   const persist = async (submit: boolean) => {
     if (busy) return;
-    if (
-      !values.title.trim() ||
-      (submit && (!values.reviewer || !values.source_reference.trim()))
-    ) {
-      setTab('details');
-      setError('请填写量表名称。提交审核还须填写评分依据并指定审核人。');
+    const issue = firstIssue(values, items, submit);
+    if (issue) {
+      setTab(issue.tab);
+      setIssue(issue);
+      if (issue.item) setExpanded([issue.item]);
+      setError(issue.message);
       return;
     }
     setBusy(true);
@@ -198,12 +282,30 @@ export default function ScaleEditor({
               label: '题目与评分',
               children: (
                 <Flex vertical gap={12}>
+                  <Flex justify="space-between" align="center" gap={8} wrap>
+                    <Button
+                      id="scale-editor-add"
+                      disabled={busy || items.length >= 500}
+                      onClick={() => {
+                        const item = newItem();
+                        updateItems([...items, item]);
+                        setExpanded([item.key]);
+                      }}
+                    >
+                      新增题目
+                    </Button>
+                    <Typography.Text type="secondary">
+                      {items.length} 道题
+                      {bounds ? ` · 总分范围 ${bounds.join('–')} 分` : ''}
+                    </Typography.Text>
+                  </Flex>
                   <Table<EditItem>
+                    className={styles.questions}
                     size="small"
                     rowKey="key"
                     dataSource={items}
                     pagination={false}
-                    scroll={{ x: 625 }}
+                    scroll={phone ? undefined : { x: 625 }}
                     locale={{ emptyText: '点击新增题目开始编制' }}
                     expandable={{
                       expandedRowKeys: expanded,
@@ -225,6 +327,7 @@ export default function ScaleEditor({
                           {item.kind === 'Range' ? (
                             <Space wrap>
                               <InputNumber
+                                id={`scale-editor-min-${item.key}`}
                                 aria-label="最低分"
                                 placeholder="最低分"
                                 precision={0}
@@ -237,6 +340,7 @@ export default function ScaleEditor({
                                 }
                               />
                               <InputNumber
+                                id={`scale-editor-max-${item.key}`}
                                 aria-label="最高分"
                                 placeholder="最高分"
                                 precision={0}
@@ -254,6 +358,7 @@ export default function ScaleEditor({
                               {item.options.map((option, optionIndex) => (
                                 <Space key={option.key} wrap>
                                   <InputNumber
+                                    id={`scale-editor-score-${option.key}-${item.key}`}
                                     aria-label={`选项 ${optionIndex + 1} 分值`}
                                     placeholder="分值"
                                     precision={0}
@@ -273,6 +378,7 @@ export default function ScaleEditor({
                                     }
                                   />
                                   <Input
+                                    id={`scale-editor-label-${option.key}-${item.key}`}
                                     aria-label={`选项 ${optionIndex + 1} 说明`}
                                     placeholder="分值说明"
                                     maxLength={500}
@@ -310,6 +416,7 @@ export default function ScaleEditor({
                               ))}
                               <Button
                                 type="dashed"
+                                id={`scale-editor-option-add-${item.key}`}
                                 disabled={busy || item.options.length >= 30}
                                 onClick={() =>
                                   updateItem(item.key, {
@@ -341,6 +448,7 @@ export default function ScaleEditor({
                         title: '题目',
                         render: (_, item, index) => (
                           <Input
+                            id={`scale-editor-name-${item.key}`}
                             aria-label={`第 ${index + 1} 题题目`}
                             placeholder="输入题目"
                             maxLength={140}
@@ -359,6 +467,7 @@ export default function ScaleEditor({
                         width: 124,
                         render: (_, item) => (
                           <Select
+                            aria-label={`${item.parameter || '此题'}计分方式`}
                             value={item.kind}
                             options={methodOptions}
                             disabled={busy}
@@ -417,22 +526,6 @@ export default function ScaleEditor({
                       },
                     ]}
                   />
-                  <Flex justify="space-between" align="center" gap={8} wrap>
-                    <Button
-                      disabled={busy || items.length >= 500}
-                      onClick={() => {
-                        const item = newItem();
-                        updateItems([...items, item]);
-                        setExpanded([item.key]);
-                      }}
-                    >
-                      新增题目
-                    </Button>
-                    <Typography.Text type="secondary">
-                      {items.length} 道题
-                      {bounds ? ` · 总分范围 ${bounds.join('–')} 分` : ''}
-                    </Typography.Text>
-                  </Flex>
                 </Flex>
               ),
             },
@@ -444,6 +537,7 @@ export default function ScaleEditor({
                   <DataSection title="量表定义" icon={<ReadOutlined />}>
                     <Form.Item label="量表名称" required>
                       <Input
+                        id="scale-editor-title"
                         aria-label="量表名称"
                         maxLength={140}
                         value={values.title}
@@ -465,9 +559,13 @@ export default function ScaleEditor({
                     </Form.Item>
                   </DataSection>
                   <DataSection title="编制与审核" icon={<AuditOutlined />}>
+                    <Typography.Paragraph type="secondary">
+                      评分依据与审核人可在草稿阶段补充，提交审核时须填写。
+                    </Typography.Paragraph>
                     <div className={dataStyles.fields}>
                       <Form.Item label="评分依据及权属" required>
                         <Input.TextArea
+                          id="scale-editor-source"
                           aria-label="评分依据及权属"
                           rows={3}
                           maxLength={4000}
@@ -479,6 +577,7 @@ export default function ScaleEditor({
                       </Form.Item>
                       <Form.Item label="指定临床审核人" required>
                         <Select
+                          id="scale-editor-reviewer"
                           aria-label="指定临床审核人"
                           showSearch={{ optionFilterProp: 'label' }}
                           value={values.reviewer || undefined}
@@ -502,7 +601,11 @@ export default function ScaleEditor({
                   items={items}
                   value={values.rules}
                   disabled={busy}
-                  onChange={(rules) => change({ rules })}
+                  previousRules={lastRules.current}
+                  onChange={(rules) => {
+                    if (rules) lastRules.current = rules;
+                    change({ rules });
+                  }}
                 />
               ),
             },

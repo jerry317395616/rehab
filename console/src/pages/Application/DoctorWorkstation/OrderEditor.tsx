@@ -1,6 +1,5 @@
 import {
-  EditableProTable,
-  type ProColumns,
+  ProCard,
   ProForm,
   ProFormCheckbox,
   ProFormDatePicker,
@@ -18,13 +17,18 @@ import {
   Collapse,
   Drawer,
   Form,
+  Input,
   Row,
+  Select,
   Space,
+  Tag,
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
+import { ClinicalFormGroup } from '../PatientIntake/ClinicalSection';
+import styles from '../PatientIntake/clinical.module.css';
 import * as S from './service';
 
 type Risk = { key: string; label: string; result?: string; finding?: string };
@@ -54,21 +58,22 @@ const results = {
   Contraindicated: '存在禁忌',
   Unknown: '尚未核实',
 };
-const riskColumns: ProColumns<Risk>[] = [
-  {
-    title: '风险核对项',
-    dataIndex: 'label',
-    formItemProps: { rules: [{ required: true }] },
-  },
-  {
-    title: '核对结果',
-    dataIndex: 'result',
-    valueType: 'select',
-    valueEnum: results,
-    formItemProps: { rules: [{ required: true }] },
-  },
-  { title: '核对发现', dataIndex: 'finding', valueType: 'textarea' },
-];
+const riskResults = Object.entries(results).map(([value, label]) => ({
+  value,
+  label,
+}));
+const ruleFields = new Set([
+  'period_kind',
+  'period_days',
+  'period_limit',
+  'gap_minutes',
+  'weekdays',
+  'equipment',
+  'risk_disposition',
+  'risk_assessed_at',
+  'precautions',
+  'overlap_reason',
+]);
 
 export default function OrderEditor({
   context,
@@ -174,6 +179,12 @@ export default function OrderEditor({
   const loadingLinks = Boolean(selectedTherapy && !currentLinks);
   const validOrderItem = orderItems.some((row) => row.value === selectedItem);
   const formId = 'doctor-order-editor';
+  function updateRisk(key: string, updates: Partial<Risk>) {
+    setRisk((previous) =>
+      previous.map((row) => (row.key === key ? { ...row, ...updates } : row)),
+    );
+    onDirty(true);
+  }
   const lookup = async (
     type: string,
     keyword = '',
@@ -274,17 +285,13 @@ export default function OrderEditor({
         </Space>
       }
     >
-      <Space wrap size="middle" style={{ marginBottom: 20 }}>
-        <Typography.Text strong>{patient.patient_name}</Typography.Text>
-        <Typography.Text>{patient.patient}</Typography.Text>
-        <Typography.Text>
-          {patient.kind === 'inpatient' ? '住院' : '门诊'}
-        </Typography.Text>
-        <Typography.Text type="secondary">
-          本次就诊 {patient.name}
-        </Typography.Text>
-        <Typography.Text type="secondary">医院时间 {timezone}</Typography.Text>
-      </Space>
+      <section className={styles.formContext} aria-label="本次就诊">
+        <strong>{patient.patient_name}</strong>
+        <Tag>{patient.kind === 'inpatient' ? '住院' : '门诊'}</Tag>
+        <span>患者编号 {patient.patient}</span>
+        <span>本次就诊 {patient.name}</span>
+        <small>医院时间 {timezone}</small>
+      </section>
       <ProForm<Record<string, unknown>>
         form={form}
         name={formId}
@@ -305,7 +312,14 @@ export default function OrderEditor({
             form.setFieldValue('clinical_reviewer', undefined);
           }
         }}
-        onFinishFailed={() => setExpanded(['rules'])}
+        onFinishFailed={({ errorFields }) => {
+          const first = errorFields[0]?.name;
+          if (!first) return;
+          if (ruleFields.has(String(first[0]))) setExpanded(['rules']);
+          requestAnimationFrame(() =>
+            form.scrollToField(first, { focus: true, block: 'center' }),
+          );
+        }}
         submitter={false}
         onFinish={async (v) => {
           if (
@@ -336,6 +350,20 @@ export default function OrderEditor({
             )
           ) {
             setExpanded(['rules']);
+            const index = risk.findIndex(
+              (row) =>
+                !row.label?.trim() ||
+                !row.result ||
+                (row.result !== 'Clear' && !row.finding?.trim()),
+            );
+            const field = !risk[index].label?.trim()
+              ? 'label'
+              : !risk[index].result
+                ? 'result'
+                : 'finding';
+            requestAnimationFrame(() =>
+              document.getElementById(`doctor-risk-${index}-${field}`)?.focus(),
+            );
             message.error(
               '请完整核对风险条目，并填写需注意、禁忌或未核实项的发现。',
             );
@@ -424,202 +452,211 @@ export default function OrderEditor({
       >
         {treatment ? (
           <>
-            <ProFormSelect
-              name="therapy_type"
-              label="治疗项目"
-              colProps={{ span: 24 }}
-              rules={[{ required: true }]}
-              showSearch
-              params={{
-                care_setting: careSetting,
-                therapy_type: selectedTherapy,
-              }}
-              request={({ keyWords, ...filters }) =>
-                lookup('treatment_project', keyWords, filters)
-              }
-              fieldProps={{
-                placeholder: '搜索治疗项目名称或编码',
-                onChange: (_, option) => {
-                  const choice = Array.isArray(option)
-                    ? undefined
-                    : (option as S.Choice | undefined);
-                  setDurationDefaults(choice?.duration_defaults);
-                  setDurationError(choice?.duration_error);
-                  setAdjustDuration(false);
-                  setLinkedItems(undefined);
-                  form.setFieldsValue({
-                    order_item: undefined,
-                    ...itemDefaults(),
-                  });
-                },
-              }}
-            />
-            {selectedTherapy && (
-              <Col span={24}>
-                {durationDefaults ? (
-                  <Space
-                    orientation="vertical"
-                    style={{ width: '100%', marginBottom: 16 }}
-                  >
-                    <Typography.Text>
-                      单次预约时长 {durationDefaults.planned_duration} 分钟
-                      {durationDefaults.duration_min !==
-                        durationDefaults.duration_max &&
-                        ` · 允许 ${durationDefaults.duration_min}–${durationDefaults.duration_max} 分钟`}
-                    </Typography.Text>
-                    <Checkbox
-                      checked={adjustDuration}
-                      disabled={disabled}
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        setAdjustDuration(checked);
-                        if (checked) form.setFieldsValue(durationDefaults);
-                        onDirty(true);
-                      }}
+            <ClinicalFormGroup title="治疗项目与关联医嘱">
+              <ProFormSelect
+                name="therapy_type"
+                label="治疗项目"
+                colProps={{ span: 24 }}
+                rules={[{ required: true }]}
+                showSearch
+                params={{
+                  care_setting: careSetting,
+                  therapy_type: selectedTherapy,
+                }}
+                request={({ keyWords, ...filters }) =>
+                  lookup('treatment_project', keyWords, filters)
+                }
+                fieldProps={{
+                  placeholder: '搜索治疗项目名称或编码',
+                  onChange: (_, option) => {
+                    const choice = Array.isArray(option)
+                      ? undefined
+                      : (option as S.Choice | undefined);
+                    setDurationDefaults(choice?.duration_defaults);
+                    setDurationError(choice?.duration_error);
+                    setAdjustDuration(false);
+                    setLinkedItems(undefined);
+                    form.setFieldsValue({
+                      order_item: undefined,
+                      ...itemDefaults(),
+                    });
+                  },
+                }}
+              />
+              {selectedTherapy && (
+                <Col span={24}>
+                  {durationDefaults ? (
+                    <Space
+                      orientation="vertical"
+                      style={{ width: '100%', marginBottom: 16 }}
                     >
-                      调整本次医嘱时长
-                    </Checkbox>
-                    {adjustDuration && (
-                      <Row gutter={16}>
-                        {(
-                          [
-                            ['planned_duration', '单次预约时长（分钟）'],
-                            ['duration_min', '单次最短时长（分钟）'],
-                            ['duration_max', '单次最长时长（分钟）'],
-                          ] as const
-                        ).map(([field, label]) => (
-                          <ProFormDigit
-                            key={field}
-                            name={field}
-                            label={label}
-                            min={1}
-                            max={720}
-                            fieldProps={{ precision: 0 }}
-                            colProps={{ xs: 24, md: 8 }}
-                            rules={[{ required: true }]}
-                          />
-                        ))}
-                      </Row>
-                    )}
-                  </Space>
-                ) : (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    title={durationError || '请核对所选治疗项目的默认时长。'}
-                  />
-                )}
-              </Col>
-            )}
-            <ProFormSelect
-              name="order_item"
-              label="医嘱项目"
-              colProps={{ span: 24 }}
-              rules={[{ required: true }]}
-              options={orderItems}
-              showSearch
-              fieldProps={{
-                loading: loadingLinks,
-                disabled:
-                  disabled ||
-                  !orderItems.length ||
-                  (orderItems.length === 1 && validOrderItem),
-                placeholder: selectedTherapy
-                  ? '选择关联的医嘱项目'
-                  : '先选择治疗项目',
-                showSearch: { optionFilterProp: 'label' },
-                onChange: (value) =>
-                  form.setFieldsValue(
-                    itemDefaults(orderItems.find((row) => row.value === value)),
-                  ),
-              }}
-              extra={
-                currentLinks?.error ? (
-                  <Space wrap>
-                    <Typography.Text type="danger">
-                      {currentLinks.error}
-                    </Typography.Text>
-                    <Button
-                      type="link"
-                      size="small"
-                      disabled={disabled}
-                      onClick={() => {
-                        setLinkedItems(undefined);
-                        setLinkAttempt((value) => value + 1);
-                      }}
-                    >
-                      重试
-                    </Button>
-                  </Space>
-                ) : currentLinks && !orderItems.length ? (
-                  '没有可用的关联医嘱项目，请核对项目关联、启用状态和权限。'
-                ) : currentLinks && selectedItem && !validOrderItem ? (
-                  '原医嘱项目已不在可用关联中，请重新选择。'
-                ) : orderItems.length === 1 && validOrderItem ? (
-                  '已带出此治疗项目唯一可用的医嘱项目。'
-                ) : undefined
-              }
-            />
-            <ProFormSelect
-              name="order_term"
-              label="医嘱期限"
-              valueEnum={{ Temporary: '临时', 'Long Term': '长期' }}
-              rules={[{ required: true }]}
-            />
-            <ProFormDigit
-              name="sessions"
-              label="计划次数"
-              min={1}
-              max={10000}
-              fieldProps={{ precision: 0 }}
-              rules={[{ required: true }]}
-            />
-            <ProFormDatePicker
-              name="start_date"
-              label="开始日期"
-              rules={[{ required: true }]}
-            />
-            <ProFormDatePicker
-              name="end_date"
-              label="结束日期"
-              rules={[
-                { required: true },
-                {
-                  validator: (_: unknown, v: string) =>
-                    !v ||
-                    !dayjs(v).isBefore(form.getFieldValue('start_date'), 'day')
-                      ? Promise.resolve()
-                      : Promise.reject(new Error('结束日期不能早于开始日期')),
-                },
-              ]}
-            />
-            <ProFormSelect
-              name="care_setting"
-              label="执行场景"
-              options={
-                context.visit.row.kind === 'inpatient'
-                  ? [
-                      { value: 'Inpatient', label: '住院' },
-                      { value: 'Bedside', label: '床旁' },
-                    ]
-                  : [{ value: 'Outpatient', label: '门诊' }]
-              }
-              rules={[{ required: true }]}
-            />
-            <ProFormSelect
-              name="team"
-              label="接收治疗组"
-              showSearch
-              request={async ({ keyWords }) => lookup('team', keyWords)}
-              rules={[{ required: true }]}
-            />
-            <ProFormSelect
-              name="execution_role"
-              label="执行岗位"
-              valueEnum={roles}
-              rules={[{ required: true }]}
-            />
-            <Col span={24}>
+                      <Typography.Text>
+                        单次预约时长 {durationDefaults.planned_duration} 分钟
+                        {durationDefaults.duration_min !==
+                          durationDefaults.duration_max &&
+                          ` · 允许 ${durationDefaults.duration_min}–${durationDefaults.duration_max} 分钟`}
+                      </Typography.Text>
+                      <Checkbox
+                        checked={adjustDuration}
+                        disabled={disabled}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setAdjustDuration(checked);
+                          if (checked) form.setFieldsValue(durationDefaults);
+                          onDirty(true);
+                        }}
+                      >
+                        调整本次医嘱时长
+                      </Checkbox>
+                      {adjustDuration && (
+                        <Row gutter={16}>
+                          {(
+                            [
+                              ['planned_duration', '单次预约时长（分钟）'],
+                              ['duration_min', '单次最短时长（分钟）'],
+                              ['duration_max', '单次最长时长（分钟）'],
+                            ] as const
+                          ).map(([field, label]) => (
+                            <ProFormDigit
+                              key={field}
+                              name={field}
+                              label={label}
+                              min={1}
+                              max={720}
+                              fieldProps={{ precision: 0 }}
+                              colProps={{ xs: 24, md: 8 }}
+                              rules={[{ required: true }]}
+                            />
+                          ))}
+                        </Row>
+                      )}
+                    </Space>
+                  ) : (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      title={durationError || '请核对所选治疗项目的默认时长。'}
+                    />
+                  )}
+                </Col>
+              )}
+              <ProFormSelect
+                name="order_item"
+                label="医嘱项目"
+                colProps={{ span: 24 }}
+                rules={[{ required: true }]}
+                options={orderItems}
+                showSearch
+                fieldProps={{
+                  loading: loadingLinks,
+                  disabled:
+                    disabled ||
+                    !orderItems.length ||
+                    (orderItems.length === 1 && validOrderItem),
+                  placeholder: selectedTherapy
+                    ? '选择关联的医嘱项目'
+                    : '先选择治疗项目',
+                  showSearch: { optionFilterProp: 'label' },
+                  onChange: (value) =>
+                    form.setFieldsValue(
+                      itemDefaults(
+                        orderItems.find((row) => row.value === value),
+                      ),
+                    ),
+                }}
+                extra={
+                  currentLinks?.error ? (
+                    <Space wrap>
+                      <Typography.Text type="danger">
+                        {currentLinks.error}
+                      </Typography.Text>
+                      <Button
+                        type="link"
+                        size="small"
+                        disabled={disabled}
+                        onClick={() => {
+                          setLinkedItems(undefined);
+                          setLinkAttempt((value) => value + 1);
+                        }}
+                      >
+                        重试
+                      </Button>
+                    </Space>
+                  ) : currentLinks && !orderItems.length ? (
+                    '没有可用的关联医嘱项目，请核对项目关联、启用状态和权限。'
+                  ) : currentLinks && selectedItem && !validOrderItem ? (
+                    '原医嘱项目已不在可用关联中，请重新选择。'
+                  ) : orderItems.length === 1 && validOrderItem ? (
+                    '已带出此治疗项目唯一可用的医嘱项目。'
+                  ) : undefined
+                }
+              />
+            </ClinicalFormGroup>
+            <ClinicalFormGroup title="疗程与执行安排">
+              <ProFormSelect
+                name="order_term"
+                label="医嘱期限"
+                valueEnum={{ Temporary: '临时', 'Long Term': '长期' }}
+                rules={[{ required: true }]}
+              />
+              <ProFormDigit
+                name="sessions"
+                label="计划次数"
+                min={1}
+                max={10000}
+                fieldProps={{ precision: 0 }}
+                rules={[{ required: true }]}
+              />
+              <ProFormDatePicker
+                name="start_date"
+                label="开始日期"
+                rules={[{ required: true }]}
+              />
+              <ProFormDatePicker
+                name="end_date"
+                label="结束日期"
+                rules={[
+                  { required: true },
+                  {
+                    validator: (_: unknown, v: string) =>
+                      !v ||
+                      !dayjs(v).isBefore(
+                        form.getFieldValue('start_date'),
+                        'day',
+                      )
+                        ? Promise.resolve()
+                        : Promise.reject(new Error('结束日期不能早于开始日期')),
+                  },
+                ]}
+              />
+              <ProFormSelect
+                name="care_setting"
+                label="执行场景"
+                options={
+                  context.visit.row.kind === 'inpatient'
+                    ? [
+                        { value: 'Inpatient', label: '住院' },
+                        { value: 'Bedside', label: '床旁' },
+                      ]
+                    : [{ value: 'Outpatient', label: '门诊' }]
+                }
+                rules={[{ required: true }]}
+              />
+              <ProFormSelect
+                name="team"
+                label="接收治疗组"
+                showSearch
+                request={async ({ keyWords }) => lookup('team', keyWords)}
+                rules={[{ required: true }]}
+              />
+              <ProFormSelect
+                name="execution_role"
+                label="执行岗位"
+                valueEnum={roles}
+                rules={[{ required: true }]}
+              />
+            </ClinicalFormGroup>
+            <Col span={24} className={styles.formGroup}>
               <Collapse
                 activeKey={expanded}
                 onChange={(keys) =>
@@ -695,29 +732,74 @@ export default function OrderEditor({
                           </Typography.Title>
                         </Col>
                         <Col span={24}>
-                          <EditableProTable<Risk>
-                            cardProps={false}
-                            scroll={{ x: 520 }}
-                            rowKey="key"
-                            columns={riskColumns}
-                            value={risk}
-                            onChange={(rows) => {
-                              setRisk(rows);
-                              onDirty(true);
-                            }}
-                            recordCreatorProps={false}
-                            search={false}
-                            options={false}
-                            toolBarRender={false}
-                            editable={{
-                              type: 'multiple',
-                              editableKeys: risk.map((r) => r.key),
-                              onValuesChange: (_, rows) => {
-                                setRisk(rows);
-                                onDirty(true);
-                              },
-                            }}
-                          />
+                          {risk.map((item, index) => (
+                            <ProCard
+                              key={item.key}
+                              size="small"
+                              variant="outlined"
+                              className={styles.riskCard}
+                            >
+                              <Row gutter={12}>
+                                <Col xs={24} md={12}>
+                                  <Form.Item
+                                    label="风险核对项"
+                                    htmlFor={`doctor-risk-${index}-label`}
+                                    required
+                                  >
+                                    <Input
+                                      id={`doctor-risk-${index}-label`}
+                                      disabled={disabled}
+                                      value={item.label}
+                                      onChange={(event) =>
+                                        updateRisk(item.key, {
+                                          label: event.target.value,
+                                        })
+                                      }
+                                    />
+                                  </Form.Item>
+                                </Col>
+                                <Col xs={24} md={12}>
+                                  <Form.Item
+                                    label="核对结果"
+                                    htmlFor={`doctor-risk-${index}-result`}
+                                    required
+                                  >
+                                    <Select
+                                      id={`doctor-risk-${index}-result`}
+                                      placeholder="选择本项核对结果"
+                                      disabled={disabled}
+                                      options={riskResults}
+                                      value={item.result}
+                                      onChange={(result) =>
+                                        updateRisk(item.key, { result })
+                                      }
+                                    />
+                                  </Form.Item>
+                                </Col>
+                                <Col span={24}>
+                                  <Form.Item
+                                    label="核对发现"
+                                    htmlFor={`doctor-risk-${index}-finding`}
+                                    required={Boolean(
+                                      item.result && item.result !== 'Clear',
+                                    )}
+                                  >
+                                    <Input.TextArea
+                                      id={`doctor-risk-${index}-finding`}
+                                      disabled={disabled}
+                                      autoSize={{ minRows: 2, maxRows: 6 }}
+                                      value={item.finding}
+                                      onChange={(event) =>
+                                        updateRisk(item.key, {
+                                          finding: event.target.value,
+                                        })
+                                      }
+                                    />
+                                  </Form.Item>
+                                </Col>
+                              </Row>
+                            </ProCard>
+                          ))}
                         </Col>
                         <ProFormSelect
                           name="risk_disposition"
@@ -778,7 +860,7 @@ export default function OrderEditor({
             </Col>
           </>
         ) : (
-          <>
+          <ClinicalFormGroup title="量表与评估安排">
             <ProFormSelect
               name="template"
               label="评估量表"
@@ -842,66 +924,68 @@ export default function OrderEditor({
                 title="评估医嘱下达后形成评估待办，并锁定本次使用的量表和评分版本。"
               />
             </Col>
-          </>
+          </ClinicalFormGroup>
         )}
-        {ruleReady && (
-          <Col span={24} style={{ marginBottom: 16 }}>
-            <Alert
-              showIcon
-              type={
-                currentRule?.error
-                  ? 'error'
-                  : currentRule?.rule?.required
-                    ? 'warning'
-                    : 'info'
+        <ClinicalFormGroup title="开立依据与复核">
+          {ruleReady && (
+            <Col span={24} style={{ marginBottom: 16 }}>
+              <Alert
+                showIcon
+                type={
+                  currentRule?.error
+                    ? 'error'
+                    : currentRule?.rule?.required
+                      ? 'warning'
+                      : 'info'
+                }
+                title={
+                  currentRule?.error ||
+                  (currentRule?.rule
+                    ? currentRule.rule.required
+                      ? '本项医嘱需独立复核'
+                      : '由开立医生本人确认并下达'
+                    : '正在核对院内复核规则')
+                }
+                description={
+                  currentRule?.rule?.required
+                    ? currentRule.rule.reason
+                    : undefined
+                }
+                action={
+                  currentRule?.error && (
+                    <Button
+                      size="small"
+                      onClick={() => setRuleAttempt((value) => value + 1)}
+                    >
+                      重新核对
+                    </Button>
+                  )
+                }
+              />
+            </Col>
+          )}
+          {currentRule?.rule?.required && (
+            <ProFormSelect
+              name="clinical_reviewer"
+              label="指定复核医师"
+              colProps={{ span: 24 }}
+              showSearch
+              request={async ({ keyWords }) =>
+                lookup(treatment ? 'reviewer' : 'assessment_reviewer', keyWords)
               }
-              title={
-                currentRule?.error ||
-                (currentRule?.rule
-                  ? currentRule.rule.required
-                    ? '本项医嘱需独立复核'
-                    : '由开立医生本人确认并下达'
-                  : '正在核对院内复核规则')
-              }
-              description={
-                currentRule?.rule?.required
-                  ? currentRule.rule.reason
-                  : undefined
-              }
-              action={
-                currentRule?.error && (
-                  <Button
-                    size="small"
-                    onClick={() => setRuleAttempt((value) => value + 1)}
-                  >
-                    重新核对
-                  </Button>
-                )
-              }
+              fieldProps={{ notFoundContent: '暂无有权复核本次医嘱的其他医师' }}
+              rules={[
+                { required: true, message: '请选择另一位有权限的复核医师。' },
+              ]}
             />
-          </Col>
-        )}
-        {currentRule?.rule?.required && (
-          <ProFormSelect
-            name="clinical_reviewer"
-            label="指定复核医师"
+          )}
+          <ProFormTextArea
+            name="notes"
+            label={treatment ? '临床目的与注意事项' : '评估目的与要求'}
             colProps={{ span: 24 }}
-            showSearch
-            request={async ({ keyWords }) =>
-              lookup(treatment ? 'reviewer' : 'assessment_reviewer', keyWords)
-            }
-            fieldProps={{ notFoundContent: '暂无有权复核本次医嘱的其他医师' }}
-            rules={[
-              { required: true, message: '请选择另一位有权限的复核医师。' },
-            ]}
+            rules={[{ required: true, whitespace: true, max: 4000 }]}
           />
-        )}
-        <ProFormTextArea
-          name="notes"
-          label={treatment ? '临床目的与注意事项' : '评估目的与要求'}
-          colProps={{ span: 24 }}
-          rules={[{ required: true, whitespace: true, max: 4000 }]}
-        />
+        </ClinicalFormGroup>
       </ProForm>
     </Drawer>
   );

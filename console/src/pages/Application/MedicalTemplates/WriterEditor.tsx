@@ -1,5 +1,5 @@
 import { SnippetsOutlined } from '@ant-design/icons';
-import { Alert, Button, Drawer, Select, Space } from 'antd';
+import { Alert, Button, Drawer, Select, Space, Typography } from 'antd';
 import { useRef, useState } from 'react';
 import { errorMessage } from '../ChargeCatalog/feedback';
 import { DataTitle, dataStyles } from '../DataWorkspace';
@@ -84,6 +84,7 @@ export default function WriterEditor({
       size="min(100vw, 1320px)"
       onClose={onClose}
       closable={!busy}
+      keyboard={!busy}
       mask={{ closable: false }}
       extra={
         <Button type="primary" loading={busy} onClick={save}>
@@ -107,6 +108,12 @@ export default function WriterEditor({
               label,
             }))}
           />
+          {variable && (
+            <Typography.Text
+              code
+              aria-live="polite"
+            >{`{{${variable}}}`}</Typography.Text>
+          )}
           <Button onClick={insert} disabled={!variable || busy}>
             插入字段
           </Button>
@@ -115,7 +122,11 @@ export default function WriterEditor({
           ref={frame}
           title="Frappe Writer"
           src={session.url}
-          style={{ width: '100%', height: 'calc(100vh - 150px)', border: 0 }}
+          style={{
+            width: '100%',
+            height: 'max(240px, calc(100dvh - 190px))',
+            border: 0,
+          }}
         />
       </Space>
     </Drawer>

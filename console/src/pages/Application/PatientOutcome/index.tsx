@@ -579,40 +579,51 @@ function Work({
                       />
                     </Form.Item>
                   )}
-                  {(
-                    Object.entries(chartFields) as [keyof S.ChartText, string][]
-                  ).map(([k, label]) => (
-                    <Form.Item key={k} label={label}>
-                      {k === 'body' ? (
-                        <Input.TextArea
-                          aria-label={label}
-                          rows={7}
-                          readOnly={!docEdit}
-                          value={text[k]}
-                          onChange={(e) => editText(k, e.target.value)}
-                        />
-                      ) : (
-                        <Input
-                          aria-label={label}
-                          type={k === 'occurred_at' ? 'datetime-local' : 'text'}
-                          readOnly={!docEdit}
-                          value={
-                            k === 'occurred_at'
-                              ? text[k].replace(' ', 'T')
-                              : text[k]
-                          }
-                          onChange={(e) =>
-                            editText(
-                              k,
+                  <div className={styles.formColumns}>
+                    {(
+                      Object.entries(chartFields) as [
+                        keyof S.ChartText,
+                        string,
+                      ][]
+                    ).map(([k, label]) => (
+                      <Form.Item
+                        key={k}
+                        label={label}
+                        className={k === 'body' ? styles.fullWidth : undefined}
+                      >
+                        {k === 'body' ? (
+                          <Input.TextArea
+                            aria-label={label}
+                            rows={7}
+                            readOnly={!docEdit}
+                            value={text[k]}
+                            onChange={(e) => editText(k, e.target.value)}
+                          />
+                        ) : (
+                          <Input
+                            aria-label={label}
+                            type={
+                              k === 'occurred_at' ? 'datetime-local' : 'text'
+                            }
+                            readOnly={!docEdit}
+                            value={
                               k === 'occurred_at'
-                                ? e.target.value.replace('T', ' ')
-                                : e.target.value,
-                            )
-                          }
-                        />
-                      )}
-                    </Form.Item>
-                  ))}
+                                ? text[k].replace(' ', 'T')
+                                : text[k]
+                            }
+                            onChange={(e) =>
+                              editText(
+                                k,
+                                k === 'occurred_at'
+                                  ? e.target.value.replace('T', ' ')
+                                  : e.target.value,
+                              )
+                            }
+                          />
+                        )}
+                      </Form.Item>
+                    ))}
+                  </div>
                   {docEdit && (
                     <Space wrap>
                       <Button
@@ -770,25 +781,27 @@ function Work({
                       }}
                     />
                   </Form.Item>
-                  {(
-                    Object.entries(S.summaryLabels) as [
-                      keyof S.Summary,
-                      string,
-                    ][]
-                  ).map(([k, label]) => (
-                    <Form.Item key={k} label={label}>
-                      <Input.TextArea
-                        aria-label={label}
-                        rows={3}
-                        value={draft[k]}
-                        readOnly={!noteEdit}
-                        onChange={(e) => {
-                          setDraft({ ...draft, [k]: e.target.value });
-                          dirty();
-                        }}
-                      />
-                    </Form.Item>
-                  ))}
+                  <div className={styles.formColumns}>
+                    {(
+                      Object.entries(S.summaryLabels) as [
+                        keyof S.Summary,
+                        string,
+                      ][]
+                    ).map(([k, label]) => (
+                      <Form.Item key={k} label={label}>
+                        <Input.TextArea
+                          aria-label={label}
+                          rows={3}
+                          value={draft[k]}
+                          readOnly={!noteEdit}
+                          onChange={(e) => {
+                            setDraft({ ...draft, [k]: e.target.value });
+                            dirty();
+                          }}
+                        />
+                      </Form.Item>
+                    ))}
+                  </div>
                   {noteEdit && (
                     <Form.Item label="共同参与及交接人员">
                       <Select
@@ -925,59 +938,67 @@ function Work({
                   ))
                 ) : (
                   <>
-                    <Form.Item label="出院随访计划名称">
-                      <Input
-                        value={followForm.title}
-                        onChange={(e) => {
-                          setFollowForm({
-                            ...followForm,
-                            title: e.target.value,
-                          });
-                          dirty();
-                        }}
-                      />
-                    </Form.Item>
-                    <Form.Item label="随访模板">
-                      <Select
-                        value={followForm.template || undefined}
-                        options={follow.options.templates.map((t) => ({
-                          value: t.name,
-                          label: t.title,
-                        }))}
-                        onChange={(v) => {
-                          setFollowForm({ ...followForm, template: v });
-                          dirty();
-                        }}
-                      />
-                    </Form.Item>
-                    <Form.Item label="负责随访人员">
-                      <Select
-                        value={followForm.assignee || undefined}
-                        options={follow.options.assignees.map((t) => ({
-                          value: JSON.stringify([t.name, t.role]),
-                          label: `${t.full_name} · ${t.role}`,
-                        }))}
-                        onChange={(v) => {
-                          setFollowForm({ ...followForm, assignee: v });
-                          dirty();
-                        }}
-                      />
-                    </Form.Item>
-                    <Form.Item label="开始日期">
-                      <Input
-                        type="date"
-                        value={followForm.starts_on}
-                        onChange={(e) => {
-                          setFollowForm({
-                            ...followForm,
-                            starts_on: e.target.value,
-                          });
-                          dirty();
-                        }}
-                      />
-                    </Form.Item>
+                    <div className={styles.formColumns}>
+                      <Form.Item label="出院随访计划名称">
+                        <Input
+                          aria-label="出院随访计划名称"
+                          value={followForm.title}
+                          onChange={(e) => {
+                            setFollowForm({
+                              ...followForm,
+                              title: e.target.value,
+                            });
+                            dirty();
+                          }}
+                        />
+                      </Form.Item>
+                      <Form.Item label="随访模板">
+                        <Select
+                          aria-label="随访模板"
+                          value={followForm.template || undefined}
+                          options={follow.options.templates.map((t) => ({
+                            value: t.name,
+                            label: t.title,
+                          }))}
+                          onChange={(v) => {
+                            setFollowForm({ ...followForm, template: v });
+                            dirty();
+                          }}
+                        />
+                      </Form.Item>
+                      <Form.Item label="负责随访人员">
+                        <Select
+                          showSearch={{ optionFilterProp: 'label' }}
+                          aria-label="负责随访人员"
+                          value={followForm.assignee || undefined}
+                          options={follow.options.assignees.map((t) => ({
+                            value: JSON.stringify([t.name, t.role]),
+                            label: `${t.full_name} · ${t.role}`,
+                          }))}
+                          onChange={(v) => {
+                            setFollowForm({ ...followForm, assignee: v });
+                            dirty();
+                          }}
+                        />
+                      </Form.Item>
+                      <Form.Item label="开始日期">
+                        <Input
+                          aria-label="开始日期"
+                          type="date"
+                          value={followForm.starts_on}
+                          onChange={(e) => {
+                            setFollowForm({
+                              ...followForm,
+                              starts_on: e.target.value,
+                            });
+                            dirty();
+                          }}
+                        />
+                      </Form.Item>
+                    </div>
                     <Form.Item label="联系依据">
                       <Input.TextArea
+                        aria-label="联系依据"
                         value={followForm.contact_basis}
                         onChange={(e) => {
                           setFollowForm({

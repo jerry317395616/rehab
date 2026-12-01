@@ -17,6 +17,7 @@ import {
   dataStyles,
   RecordLabel,
 } from '../DataWorkspace';
+import EffectiveEndDate from './EffectiveEndDate';
 import { errorMessage } from './feedback';
 import {
   type Capability,
@@ -354,7 +355,7 @@ export default function PriceManager({
                   label="生效日期"
                   rules={[{ required: true, message: '请选择日期' }]}
                 />
-                <ProFormDatePicker name="valid_upto" label="截止日期" />
+                <EffectiveEndDate />
               </div>
               <ProFormTextArea
                 name="note"

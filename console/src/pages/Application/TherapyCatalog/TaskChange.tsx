@@ -9,7 +9,12 @@ import {
 import { Alert, App, Button, Descriptions, Form } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
-import { OpsDirectory, OpsReviewSteps, OpsSection } from '../OpsWorkspace';
+import {
+  OpsDirectory,
+  OpsReview,
+  OpsReviewSteps,
+  OpsSection,
+} from '../OpsWorkspace';
 import { errorMessage } from './service';
 import { type Planning, type Task, taskPost } from './taskService';
 
@@ -68,6 +73,7 @@ export default function TaskChange({
   }, [task.name, retry]);
   return (
     <ModalForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       open
       form={form}
       title={action === 'Cancel' ? '取消预约与影响确认' : '改约与影响确认'}
@@ -303,7 +309,7 @@ export default function TaskChange({
         />
       </OpsSection>
       {preview && (
-        <>
+        <OpsReview>
           <OpsDirectory<Preview['impacts'][number]>
             heading="变更影响"
             icon={<AuditOutlined />}
@@ -353,7 +359,7 @@ export default function TaskChange({
           >
             已核对通知对象
           </ProFormCheckbox>
-        </>
+        </OpsReview>
       )}
     </ModalForm>
   );

@@ -158,3 +158,97 @@
 .taskAction {
   justify-self: end;
 }
+
+.formGroup {
+  min-width: 0;
+  margin-block-end: 14px;
+}
+.formGroup [class~="ant-pro-card-header"] {
+  background: var(--ant-color-fill-quaternary, #fafafa);
+  border-bottom: 1px solid var(--ant-color-border-secondary, #eee);
+}
+.formGroup [class~="ant-pro-card-body"] {
+  padding-block: 16px 3px;
+}
+.formGroup [class~="ant-picker"],
+.formGroup [class~="ant-input-number"] {
+  max-width: 100%;
+  width: 100%;
+}
+.reviewPanel {
+  min-width: 0;
+  scroll-margin-block-start: 12px;
+}
+.reviewPanel:focus-visible {
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+.formContext {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 14px;
+  padding: 12px 16px;
+  margin-block-end: 14px;
+  background: var(--ant-color-fill-quaternary, #f8faf9);
+  border: 1px solid var(--ant-color-border-secondary, #e6e9e7);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.formContext small {
+  color: var(--ant-color-text-secondary, #596777);
+}
+.questionRow {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ant-color-border-secondary, #eee);
+}
+.questionRow:last-child {
+  border-bottom: 0;
+}
+.questionRow [class~="ant-form-item"] {
+  margin: 0;
+}
+.formColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+@media (max-width: 650px) {
+  .formColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .formGroup [class~="ant-pro-card-body"] {
+    padding-inline: 12px;
+  }
+}
+
+.riskCard {
+  min-width: 0;
+  margin-block-end: 14px;
+}
+.riskCard [class~="ant-form-item"] {
+  margin-block-end: 12px;
+}
+
+.scoreProgress {
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  background: var(--ant-color-fill-quaternary, #f5f8fa);
+  border-radius: 8px;
+}
+.scoreProgress > div:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.formActions {
+  inline-size: 100%;
+  justify-content: flex-end;
+  padding-block: 8px;
+}
+.fullWidth {
+  grid-column: 1 / -1;
+}

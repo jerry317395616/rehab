@@ -297,7 +297,14 @@ function OrderCatalog({
               }
             : { render: () => <Button onClick={close}>关闭</Button> }
         }
-        onFinishFailed={() => setTab('basic')}
+        onFinishFailed={({ errorFields }) => {
+          setTab('basic');
+          const target = errorFields[0]?.name;
+          if (target)
+            requestAnimationFrame(() =>
+              form.scrollToField(target, { block: 'center', focus: true }),
+            );
+        }}
         onFinish={async (values) => {
           if (!canSave || working.current) return false;
           working.current = true;

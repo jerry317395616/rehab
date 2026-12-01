@@ -10,6 +10,7 @@ import {
   ProFormSelect,
   ProFormText,
 } from '@ant-design/pro-components';
+import FormSectionNav from '../FormSectionNav';
 import styles from './Organization.module.css';
 import {
   type CompanyField,
@@ -164,12 +165,23 @@ export default function OrganizationFields({
   }
   return (
     <div className={styles.sections}>
+      {!view && (
+        <FormSectionNav
+          sections={groups
+            .filter((group) =>
+              group.fields.some((field) => visible.includes(field)),
+            )
+            .map((group) => group.title)}
+        />
+      )}
       {groups.map((group) => {
         const fields = group.fields.filter((field) => visible.includes(field));
         if (!fields.length) return null;
         return (
           <ProCard
             key={group.title}
+            data-form-section={group.title}
+            tabIndex={-1}
             className={styles.section}
             title={
               <h3 className={styles.sectionTitle}>

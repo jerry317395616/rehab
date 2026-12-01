@@ -147,3 +147,20 @@
     text-align: end;
   }
 }
+
+.rightsGroup {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 0 0 16px;
+}
+.rightsGroup:last-child {
+  margin-bottom: 0;
+}
+.rightsGroup legend {
+  padding: 0;
+  margin-bottom: 7px;
+  color: var(--ant-color-text-secondary, #52635c);
+  font-size: 13px;
+  font-weight: 600;
+}

@@ -55,6 +55,7 @@ export default function StateModal({
   );
   return (
     <ModalForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       form={form}
       title={activating ? '验收启用设备' : '停用设备'}
       open={Boolean(device)}
@@ -69,7 +70,12 @@ export default function StateModal({
       onOpenChange={(open) => {
         if (!open && !working.current) onClose();
       }}
-      submitter={{ submitButtonProps: { disabled: !canAct } }}
+      submitter={{
+        searchConfig: {
+          submitText: activating ? '确认验收并启用' : '确认停用设备',
+        },
+        submitButtonProps: { disabled: !canAct || saving, danger: !activating },
+      }}
       onFinish={async (values) => {
         if (!context || !canAct || working.current) return false;
         working.current = true;
@@ -121,6 +127,8 @@ export default function StateModal({
           <ProFormSelect
             name="inspection"
             label="合格巡检记录"
+            placeholder="选择本设备的合格巡检记录"
+            fieldProps={{ notFoundContent: '暂无可用于启用的合格巡检记录' }}
             rules={[{ required: true }]}
             request={() =>
               api('search_inspections', { name: context.device.name })

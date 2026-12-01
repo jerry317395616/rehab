@@ -182,29 +182,40 @@ it('filters therapist groups on the server, renders labeled mobile rows and open
     .toBeDisabled();
   expect(server.post).not.toHaveBeenCalled();
 });
-it('opens the editable roster form and preserves people and weekly rule tabs', async () => {
-  server.get.mockImplementation(async (_m, method) =>
-    method === 'get_options'
-      ? { ...options, can_create: true }
-      : method === 'get_plans'
-        ? empty
-        : [],
-  );
-  await render(
-    <App>
-      <RosterPlans />
-    </App>,
-  );
-  await page.getByRole('button', { name: /新增排班计划/ }).click();
-  const drawer = page.getByRole('dialog');
-  await expect.element(drawer.getByText('计划归属与有效期')).toBeVisible();
-  const title = drawer.getByRole('textbox', { name: '计划名称' });
-  await title.fill('周排班');
-  await drawer.getByRole('tab', { name: /每周班次/ }).click();
-  await drawer.getByRole('tab', { name: '基本信息' }).click();
-  await expect.element(title).toHaveValue('周排班');
-  expect(server.post).not.toHaveBeenCalled();
-});
+it.each([1440, 390])(
+  'reveals invalid roster identity fields from its weekly tab at %ipx',
+  async (width) => {
+    await page.viewport(width, 900);
+    server.get.mockImplementation(async (_m, method) =>
+      method === 'get_options'
+        ? { ...options, can_create: true }
+        : method === 'get_plans'
+          ? empty
+          : [],
+    );
+    await render(
+      <App>
+        <RosterPlans />
+      </App>,
+    );
+    await page.getByRole('button', { name: /新增排班计划/ }).click();
+    const drawer = page.getByRole('dialog');
+    await expect.element(drawer.getByText('计划归属与有效期')).toBeVisible();
+    const title = drawer.getByRole('textbox', { name: '计划名称' });
+    await title.fill('周排班');
+    await drawer.getByRole('tab', { name: /每周班次/ }).click();
+    await drawer.getByRole('button', { name: '保存计划' }).click();
+    await expect
+      .element(drawer.getByRole('tab', { name: '基本信息' }))
+      .toHaveAttribute('aria-selected', 'true');
+    await expect.element(title).toHaveValue('周排班');
+    expect(drawer.element().getBoundingClientRect().width).toBeLessThanOrEqual(
+      width + 1,
+    );
+    expect(drawer.element().scrollWidth).toBeLessThanOrEqual(width + 1);
+    expect(server.post).not.toHaveBeenCalled();
+  },
+);
 it('keeps inspection entries separate and counts only answered items', async () => {
   server.get.mockImplementation(async () => ({
     plan: { name: 'P1', plan_title: '设备日检' },
@@ -243,7 +254,7 @@ it('saves a device type using only writable fields', async () => {
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('textbox').fill('平衡训练类');
   expect(dialog.getByText('说明', { exact: true }).elements()).toHaveLength(0);
-  await dialog.getByRole('button', { name: /确\s*[认定]|提\s*交/ }).click();
+  await dialog.getByRole('button', { name: '保存设备类型' }).click();
   await expect
     .poll(() => server.post.mock.calls)
     .toEqual([

@@ -1,4 +1,8 @@
-import { ApartmentOutlined, PlusOutlined } from '@ant-design/icons';
+import {
+  ApartmentOutlined,
+  AppstoreOutlined,
+  PlusOutlined,
+} from '@ant-design/icons';
 import {
   type ActionType,
   ModalForm,
@@ -12,6 +16,7 @@ import {
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form } from 'antd';
 import React, { useRef, useState } from 'react';
+import { DataSection } from '../DataWorkspace';
 import shared from './ChargeCatalog.module.css';
 import { errorMessage } from './feedback';
 import styles from './OrderDirectory.module.css';
@@ -290,67 +295,69 @@ export default function OrderDictionaries({
         }}
       >
         {error && <Alert type="error" title={error} showIcon />}
-        <div className={styles.dictForm}>
-          {readable('code') && (
-            <ProFormText
-              name="code"
-              label="编码"
-              disabled={Boolean(editor?.row) || !writable('code')}
-              rules={[{ required: true, whitespace: true }]}
-              fieldProps={{ maxLength: 40 }}
-            />
-          )}
-          {readable(nameField) && (
-            <ProFormText
-              name={nameField}
-              label={`${label}名称`}
-              disabled={!writable(nameField)}
-              rules={[{ required: true, whitespace: true }]}
-              fieldProps={{ maxLength: 140 }}
-            />
-          )}
-          {kind === 'type' && readable('business_kind') && (
-            <ProFormSelect
-              name="business_kind"
-              label="业务性质"
-              tooltip="治疗用于治疗医嘱；评估仍从评估模板开立。被引用后不可更改。"
-              disabled={!writable('business_kind')}
-              options={[
-                { value: 'Treatment', label: '治疗' },
-                { value: 'Assessment', label: '评估' },
-              ]}
-              rules={[{ required: true }]}
-            />
-          )}
-          {kind === 'category' && readable('order_type') && (
-            <ProFormSelect
-              name="order_type"
-              label="所属医嘱类型"
-              disabled={!writable('order_type') || !canReadTypes}
-              params={{ current: editor?.row?.order_type }}
-              request={(params) => dictionaryOptions('type', params)}
-              fieldProps={{ showSearch: { filterOption: false } }}
-              rules={[{ required: true }]}
-            />
-          )}
-          {readable('sort_order') && (
-            <ProFormDigit
-              name="sort_order"
-              label="排序"
-              disabled={!writable('sort_order')}
-              min={0}
-              max={1000000}
-              fieldProps={{ precision: 0 }}
-            />
-          )}
-          {readable('disabled') && (
-            <ProFormSwitch
-              name="disabled"
-              label="停用"
-              disabled={!writable('disabled')}
-            />
-          )}
-        </div>
+        <DataSection title={`${label}资料`} icon={<AppstoreOutlined />}>
+          <div className={styles.dictForm}>
+            {readable('code') && (
+              <ProFormText
+                name="code"
+                label="编码"
+                disabled={Boolean(editor?.row) || !writable('code')}
+                rules={[{ required: true, whitespace: true }]}
+                fieldProps={{ maxLength: 40 }}
+              />
+            )}
+            {readable(nameField) && (
+              <ProFormText
+                name={nameField}
+                label={`${label}名称`}
+                disabled={!writable(nameField)}
+                rules={[{ required: true, whitespace: true }]}
+                fieldProps={{ maxLength: 140 }}
+              />
+            )}
+            {kind === 'type' && readable('business_kind') && (
+              <ProFormSelect
+                name="business_kind"
+                label="业务性质"
+                tooltip="治疗用于治疗医嘱；评估仍从评估模板开立。被引用后不可更改。"
+                disabled={!writable('business_kind')}
+                options={[
+                  { value: 'Treatment', label: '治疗' },
+                  { value: 'Assessment', label: '评估' },
+                ]}
+                rules={[{ required: true }]}
+              />
+            )}
+            {kind === 'category' && readable('order_type') && (
+              <ProFormSelect
+                name="order_type"
+                label="所属医嘱类型"
+                disabled={!writable('order_type') || !canReadTypes}
+                params={{ current: editor?.row?.order_type }}
+                request={(params) => dictionaryOptions('type', params)}
+                fieldProps={{ showSearch: { filterOption: false } }}
+                rules={[{ required: true }]}
+              />
+            )}
+            {readable('sort_order') && (
+              <ProFormDigit
+                name="sort_order"
+                label="排序"
+                disabled={!writable('sort_order')}
+                min={0}
+                max={1000000}
+                fieldProps={{ precision: 0 }}
+              />
+            )}
+            {readable('disabled') && (
+              <ProFormSwitch
+                name="disabled"
+                label="停用"
+                disabled={!writable('disabled')}
+              />
+            )}
+          </div>
+        </DataSection>
       </ModalForm>
     </>
   );

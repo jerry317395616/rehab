@@ -3,6 +3,7 @@ import {
   type ActionType,
   DrawerForm,
   ProCard,
+  ProFormRadio,
   ProFormSelect,
   ProFormText,
   ProTable,
@@ -80,6 +81,7 @@ export default function MedicalStaff({
   const [rights, setRights] = useState<Rights>();
   const [entry, setEntry] = useState<Entry>();
   const [open, setOpen] = useState(false);
+  const [editorTab, setEditorTab] = useState('base');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [counts, setCounts] = useState<Counts>();
@@ -115,6 +117,7 @@ export default function MedicalStaff({
       setCounts(undefined);
       setRelationsError(undefined);
       dirty.current = false;
+      setEditorTab('base');
       setOpen(true);
     } catch (reason) {
       message.error(errorMessage(reason));
@@ -320,6 +323,18 @@ export default function MedicalStaff({
       />
       <DrawerForm<Person>
         name="medical-staff-editor"
+        onFinishFailed={({ errorFields }) => {
+          const name = errorFields[0]?.name;
+          if (!name) return;
+          setEditorTab(
+            ['user_id', 'employee'].includes(String(name[0]))
+              ? 'identity'
+              : 'base',
+          );
+          requestAnimationFrame(() =>
+            form.scrollToField(name, { block: 'center', focus: true }),
+          );
+        }}
         form={form}
         title={
           entry
@@ -391,7 +406,9 @@ export default function MedicalStaff({
         {error && <Alert type="error" showIcon title={error} />}
         <Tabs
           key={entry?.doc.name || 'new'}
+          activeKey={editorTab}
           onChange={async (key) => {
+            setEditorTab(key);
             if (key !== 'relations' || !entry || counts) return;
             setRelationsError(undefined);
             try {
@@ -429,7 +446,8 @@ export default function MedicalStaff({
                       />
                     )}
                     {has(kindField) && (
-                      <ProFormSelect
+                      <ProFormRadio.Group
+                        radioType="button"
                         label="人员类别"
                         name={kindField}
                         valueEnum={kinds}

@@ -13,6 +13,7 @@ import { Alert, App, Button, Form } from 'antd';
 import dayjs from 'dayjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { DataSection, dataStyles } from '../DataWorkspace';
+import EffectiveEndDate from './EffectiveEndDate';
 import { errorMessage } from './feedback';
 import {
   type ChargeLine,
@@ -46,6 +47,7 @@ export default function SchemeEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const linesPanel = useRef<HTMLDivElement>(null);
   const tableForm = useRef<EditableFormInstance<ChargeLine>>(undefined);
   const unitByItem = useRef(new Map<string, string>());
   const dirty = useRef(false);
@@ -240,7 +242,29 @@ export default function SchemeEditor({
         setSaving(true);
         setError(undefined);
         try {
-          if (!published) await tableForm.current?.validateFields();
+          if (!published) {
+            const valid =
+              rows.length > 0 &&
+              (await tableForm.current
+                ?.validateFields()
+                .then(() => true)
+                .catch(() => false));
+            if (!valid) {
+              setError(
+                rows.length
+                  ? '请补全关联收费明细中标红的项目。'
+                  : '请至少添加一条关联收费明细。',
+              );
+              const target = linesPanel.current?.querySelector<HTMLElement>(
+                rows.length
+                  ? '[aria-invalid="true"], .ant-form-item-has-error input'
+                  : 'button:not([disabled])',
+              );
+              linesPanel.current?.scrollIntoView({ block: 'center' });
+              target?.focus();
+              return false;
+            }
+          }
           const data = {
             valid_upto: values.valid_upto || null,
             enabled: Number(Boolean(values.enabled)),
@@ -361,11 +385,7 @@ export default function SchemeEditor({
             disabled={!canEdit || published}
             rules={[{ required: true, message: '请选择日期' }]}
           />
-          <ProFormDatePicker
-            name="valid_upto"
-            label="截止日期"
-            disabled={!canEdit}
-          />
+          <EffectiveEndDate disabled={!canEdit} />
           <ProFormSwitch name="enabled" label="启用方案" disabled={!canEdit} />
         </div>
         <ProFormTextArea
@@ -378,69 +398,71 @@ export default function SchemeEditor({
           fieldProps={{ maxLength: 2000 }}
         />
       </DataSection>
-      <DataSection
-        title="关联收费项目"
-        icon={<AccountBookOutlined />}
-        extra={<span className={dataStyles.count}>{rows.length}/100 项</span>}
-      >
-        <EditableProTable<ChargeLine>
-          rowKey="_key"
-          value={rows}
-          onChange={updateRows}
-          onValuesChange={updateRows}
-          editableFormRef={tableForm}
-          columns={columns}
-          search={false}
-          options={false}
-          pagination={false}
-          scroll={{ x: 950 }}
-          maxLength={100}
-          toolBarRender={() =>
-            canEdit && !published
-              ? [
-                  <Button
-                    key="add"
-                    disabled={rows.length >= 100}
-                    onClick={() => {
-                      setRows((values) => [
-                        ...values,
-                        {
-                          _key: crypto.randomUUID(),
-                          default_qty: 1,
-                          quantity_mode: 'Fixed',
-                          requirement: 'Required',
-                          enabled: 1,
-                        },
-                      ]);
-                      dirty.current = true;
-                    }}
-                  >
-                    添加收费项目
-                  </Button>,
-                ]
-              : []
-          }
-          editable={
-            canEdit && !published
-              ? {
-                  type: 'multiple',
-                  editableKeys: rows.map((row) => row._key),
-                  actionRender: (row) => [
+      <div ref={linesPanel}>
+        <DataSection
+          title="关联收费项目"
+          icon={<AccountBookOutlined />}
+          extra={<span className={dataStyles.count}>{rows.length}/100 项</span>}
+        >
+          <EditableProTable<ChargeLine>
+            rowKey="_key"
+            value={rows}
+            onChange={updateRows}
+            onValuesChange={updateRows}
+            editableFormRef={tableForm}
+            columns={columns}
+            search={false}
+            options={false}
+            pagination={false}
+            scroll={{ x: 950 }}
+            maxLength={100}
+            toolBarRender={() =>
+              canEdit && !published
+                ? [
                     <Button
-                      key="remove"
-                      type="link"
-                      danger
-                      onClick={() => removeRow(row._key)}
+                      key="add"
+                      disabled={rows.length >= 100}
+                      onClick={() => {
+                        setRows((values) => [
+                          ...values,
+                          {
+                            _key: crypto.randomUUID(),
+                            default_qty: 1,
+                            quantity_mode: 'Fixed',
+                            requirement: 'Required',
+                            enabled: 1,
+                          },
+                        ]);
+                        dirty.current = true;
+                      }}
                     >
-                      移除
+                      添加收费项目
                     </Button>,
-                  ],
-                }
-              : { editableKeys: [] }
-          }
-          recordCreatorProps={false}
-        />
-      </DataSection>
+                  ]
+                : []
+            }
+            editable={
+              canEdit && !published
+                ? {
+                    type: 'multiple',
+                    editableKeys: rows.map((row) => row._key),
+                    actionRender: (row) => [
+                      <Button
+                        key="remove"
+                        type="link"
+                        danger
+                        onClick={() => removeRow(row._key)}
+                      >
+                        移除
+                      </Button>,
+                    ],
+                  }
+                : { editableKeys: [] }
+            }
+            recordCreatorProps={false}
+          />
+        </DataSection>
+      </div>
     </DrawerForm>
   );
 }

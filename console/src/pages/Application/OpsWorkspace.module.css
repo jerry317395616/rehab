@@ -105,26 +105,28 @@
   .directory [class~="ant-pro-table-search"] {
     padding: 12px 12px 0;
   }
-  .directory [class~="ant-table-container"] table {
+  :is(.directory, .detailTable) [class~="ant-table-container"] table {
     width: 100%;
     min-width: 0;
     table-layout: auto;
   }
-  .directory [class~="ant-table-container"] colgroup {
+  :is(.directory, .detailTable) [class~="ant-table-container"] colgroup {
     display: none;
   }
-  .directory [class~="ant-table-thead"] {
+  :is(.directory, .detailTable) [class~="ant-table-thead"] {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  .directory [class~="ant-table-tbody"] {
+  :is(.directory, .detailTable) [class~="ant-table-tbody"] {
     display: block;
     padding: 0 10px;
   }
-  .directory [class~="ant-table-tbody"] > tr[class~="ant-table-row"] {
+  :is(.directory, .detailTable)
+    [class~="ant-table-tbody"]
+    > tr[class~="ant-table-row"] {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-bottom: 10px;
@@ -132,10 +134,10 @@
     border: 1px solid var(--ant-color-border-secondary, #e6e9ea);
     border-radius: 10px;
   }
-  .directory [class~="ant-table-measure-row"] {
+  :is(.directory, .detailTable) [class~="ant-table-measure-row"] {
     display: none;
   }
-  .directory [class~="ant-table-tbody"] > tr > td.cell {
+  :is(.directory, .detailTable) [class~="ant-table-tbody"] > tr > td.cell {
     display: block;
     position: static;
     width: auto;
@@ -146,7 +148,10 @@
     border: 0;
     padding: 5px 6px;
   }
-  .directory [class~="ant-table-tbody"] > tr > td.cell::before {
+  :is(.directory, .detailTable)
+    [class~="ant-table-tbody"]
+    > tr
+    > td.cell::before {
     display: block;
     content: attr(data-field);
     position: static;
@@ -155,25 +160,31 @@
     color: var(--ant-color-text-secondary, #526269);
     line-height: 1.5;
   }
-  .directory [class~="ant-table-tbody"] > tr > td.cell::after {
+  :is(.directory, .detailTable)
+    [class~="ant-table-tbody"]
+    > tr
+    > td.cell::after {
     display: none;
   }
-  .directory [class~="ant-table-tbody"] > tr > td[data-field="操作"].cell {
+  :is(.directory, .detailTable)
+    [class~="ant-table-tbody"]
+    > tr
+    > td[data-field="操作"].cell {
     grid-column: 1 / -1;
     margin-top: 4px;
     border-top: 1px solid var(--ant-color-border-secondary, #edf0f2);
   }
-  .directory
+  :is(.directory, .detailTable)
     [class~="ant-table-tbody"]
     > tr
     > td[data-field="操作"].cell::before {
     display: none;
   }
-  .directory [class~="ant-table-cell"] [class~="ant-tag"] {
+  :is(.directory, .detailTable) [class~="ant-table-cell"] [class~="ant-tag"] {
     max-width: 100%;
     white-space: normal;
   }
-  .directory [class~="ant-pagination"] {
+  :is(.directory, .detailTable) [class~="ant-pagination"] {
     flex-wrap: wrap;
   }
 }
@@ -214,4 +225,60 @@
   .fields {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.detailTable {
+  container: operations / inline-size;
+  min-width: 0;
+  max-width: 100%;
+}
+.review {
+  margin-block: 16px;
+  min-width: 0;
+  scroll-margin-top: 8px;
+}
+.review:focus-visible {
+  outline: 2px solid var(--ant-color-primary-border, #91caff);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+@container operations (max-width: 680px) {
+  .detailTable [class~="ant-pro-table-list-toolbar-container"] {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .detailTable [class~="ant-pro-card-body"] {
+    padding-inline: 4px;
+  }
+
+  .detailTable [class~="ant-table-selection-column"].cell {
+    grid-column: 1 / -1;
+  }
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--ant-color-border-secondary, #d9e8e5);
+  background: var(--ant-color-fill-quaternary, #f5faf8);
+  border-radius: 8px;
+}
+.scope div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.scope dt {
+  font-size: 12px;
+  color: var(--ant-color-text-secondary, #536760);
+  flex-shrink: 0;
+}
+.scope dd {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }

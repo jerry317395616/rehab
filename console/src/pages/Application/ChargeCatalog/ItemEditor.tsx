@@ -39,6 +39,7 @@ export default function ItemEditor({
   onSaved: () => void;
 }) {
   const [form] = Form.useForm();
+  const draftName = Form.useWatch('item_name', form);
   const [context, setContext] = useState<ItemContext>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -116,6 +117,7 @@ export default function ItemEditor({
             : editor?.kind === 'edit'
               ? '编辑收费项目'
               : '收费项目详情'}
+          {creating && draftName && <small>{draftName}</small>}
           {itemCode && (
             <small>
               {context?.item.item_name && context.item.item_name !== itemCode
@@ -129,6 +131,7 @@ export default function ItemEditor({
       open={Boolean(editor)}
       width="min(900px, 100vw)"
       loading={loading}
+      scrollToFirstError={{ block: 'center', focus: true }}
       drawerProps={{
         destroyOnHidden: true,
         closable: !saving,
@@ -158,6 +161,7 @@ export default function ItemEditor({
             }
           : { render: () => <Button onClick={close}>关闭</Button> }
       }
+      onFinishFailed={() => setTab('basic')}
       onFinish={async (values) => {
         if (!editor || !canSave || working.current) return false;
         working.current = true;
@@ -377,6 +381,7 @@ export default function ItemEditor({
                       <ProFormSwitch
                         name="disabled"
                         label="停用"
+                        tooltip="停用后不再用于新的收费，已有记录保留。"
                         disabled={!allowed('disabled')}
                       />
                     )}

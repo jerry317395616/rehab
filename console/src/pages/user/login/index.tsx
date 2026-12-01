@@ -94,6 +94,7 @@ export default function Login() {
   const { styles } = useStyles();
   const { setInitialState } = useModel('@@initialState');
   const [error, setError] = useState('');
+  const [capsLock, setCapsLock] = useState(false);
   const [challenge, setChallenge] = useState<Challenge>();
   const [resetRequired, setResetRequired] = useState(false);
   const submit = async (values: LoginValues) => {
@@ -179,6 +180,7 @@ export default function Login() {
         </section>
         <Card className={styles.card} classNames={{ body: styles.cardBody }}>
           <LoginForm<LoginValues>
+            scrollToFirstError={{ block: 'center', focus: true }}
             key={
               challenge
                 ? challenge.id + (secret ? '-setup' : '-verify')
@@ -254,6 +256,7 @@ export default function Login() {
                   label="验证码"
                   fieldProps={{
                     size: 'large',
+                    autoFocus: true,
                     autoComplete: 'one-time-code',
                     inputMode: 'numeric',
                   }}
@@ -278,6 +281,8 @@ export default function Login() {
                   fieldProps={{
                     size: 'large',
                     prefix: <UserOutlined />,
+                    autoCapitalize: 'none',
+                    spellCheck: false,
                     autoComplete: 'username',
                   }}
                   rules={[
@@ -287,10 +292,16 @@ export default function Login() {
                 <ProFormText.Password
                   name="password"
                   label="密码"
+                  extra={capsLock ? '大写锁定已开启' : undefined}
                   placeholder="请输入密码"
                   fieldProps={{
                     size: 'large',
                     prefix: <LockOutlined />,
+                    onKeyUp: (event) =>
+                      setCapsLock(event.getModifierState('CapsLock')),
+                    onKeyDown: (event) =>
+                      setCapsLock(event.getModifierState('CapsLock')),
+                    onBlur: () => setCapsLock(false),
                     autoComplete: 'current-password',
                   }}
                   rules={[{ required: true, message: '请输入密码' }]}

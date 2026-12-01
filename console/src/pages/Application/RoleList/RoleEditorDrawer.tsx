@@ -1,5 +1,7 @@
 import {
   DrawerForm,
+  ProCard,
+  ProFormRadio,
   ProFormSelect,
   ProFormSwitch,
   ProFormText,
@@ -7,7 +9,9 @@ import {
 import { Alert, App, Button, Collapse, Form, Grid } from 'antd';
 import React, { useEffect, useRef, useState } from 'react';
 import { statusOf } from '@/services/rehab/auth';
+import formStyles from '../FormSectionNav.module.css';
 import { creationError } from '../UserList/creationErrors';
+import useConfirmFormClose from '../useConfirmFormClose';
 import {
   createRole,
   getRoleContext,
@@ -40,11 +44,14 @@ export default function RoleEditorDrawer({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const changed = useRef(false);
+  const confirmClose = useConfirmFormClose();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     setOptions(undefined);
+    changed.current = false;
     setContext(undefined);
     setError(undefined);
     if (!editor) return;
@@ -100,12 +107,13 @@ export default function RoleEditorDrawer({
     ]),
   ];
   function close() {
-    if (!savingRef.current) onClose();
+    if (!savingRef.current)
+      confirmClose(changed.current, '放弃尚未保存的角色修改？', onClose);
   }
   return (
     <DrawerForm<RoleValues>
-      key={screens.md ? 'desktop' : 'mobile'}
       name="role-editor"
+      scrollToFirstError={{ block: 'center', focus: true }}
       title={
         editor?.kind === 'create'
           ? '新增角色'
@@ -130,11 +138,19 @@ export default function RoleEditorDrawer({
         canSave
           ? {
               searchConfig: { submitText: '保存', resetText: '取消' },
-              resetButtonProps: { disabled: saving },
+              render: (_, buttons) => [
+                <Button key="cancel" disabled={saving} onClick={close}>
+                  取消
+                </Button>,
+                buttons[1],
+              ],
             }
           : { render: () => <Button onClick={close}>关闭</Button> }
       }
-      onValuesChange={() => setError(undefined)}
+      onValuesChange={() => {
+        changed.current = true;
+        setError(undefined);
+      }}
       onFinish={async (values) => {
         if (!editor || !canSave || savingRef.current) return false;
         savingRef.current = true;
@@ -181,6 +197,7 @@ export default function RoleEditorDrawer({
               ? '角色已创建，可另行配置业务权限。'
               : '角色已更新。',
           );
+          changed.current = false;
           onSaved();
           onClose();
           return true;
@@ -225,45 +242,57 @@ export default function RoleEditorDrawer({
               title="当前账号正在使用此角色，停用、取消桌面访问、改变限制领域和重命名受保护。"
             />
           )}
-          <ProFormText
-            name="role_name"
-            label={editor?.kind === 'edit' ? '角色标识' : '角色名称'}
-            disabled={editor?.kind !== 'create' || !allowed('role_name')}
-            rules={[
-              { required: true, whitespace: true, message: '请输入角色名称' },
-              { max: 140, message: '角色名称不能超过 140 个字符' },
-            ]}
-            fieldProps={{ maxLength: 140, autoComplete: 'off' }}
-            extra={
-              editor?.kind === 'create'
-                ? '新角色初始为空权限，业务授权另行设置。'
-                : context?.can_rename
-                  ? '可在角色卡片的更多操作中重命名。'
-                  : undefined
-            }
-          />
-          <ProFormSelect
-            name="disabled"
-            label="角色状态"
-            allowClear={false}
-            disabled={
-              !allowed('disabled') ||
-              Boolean(context?.self_protected && !context.role.disabled)
-            }
-            options={[
-              { value: 0, label: '启用' },
-              { value: 1, label: '停用' },
-            ]}
-          />
-          <ProFormSwitch
-            name="desk_access"
-            label="允许桌面访问"
-            disabled={
-              !allowed('desk_access') ||
-              Boolean(context?.self_protected && context.role.desk_access)
-            }
-            extra="具体应用和菜单仍按业务权限显示。"
-          />
+          <ProCard
+            title="角色资料"
+            variant="outlined"
+            className={formStyles.section}
+          >
+            <div className={formStyles.grid}>
+              <ProFormText
+                name="role_name"
+                label={editor?.kind === 'edit' ? '角色标识' : '角色名称'}
+                disabled={editor?.kind !== 'create' || !allowed('role_name')}
+                rules={[
+                  {
+                    required: true,
+                    whitespace: true,
+                    message: '请输入角色名称',
+                  },
+                  { max: 140, message: '角色名称不能超过 140 个字符' },
+                ]}
+                fieldProps={{ maxLength: 140, autoComplete: 'off' }}
+                extra={
+                  editor?.kind === 'create'
+                    ? '新角色初始为空权限，业务授权另行设置。'
+                    : context?.can_rename
+                      ? '可在角色卡片的更多操作中重命名。'
+                      : undefined
+                }
+              />
+              <ProFormRadio.Group
+                name="disabled"
+                label="角色状态"
+                radioType="button"
+                disabled={
+                  !allowed('disabled') ||
+                  Boolean(context?.self_protected && !context.role.disabled)
+                }
+                options={[
+                  { value: 0, label: '启用' },
+                  { value: 1, label: '停用' },
+                ]}
+              />
+            </div>
+            <ProFormSwitch
+              name="desk_access"
+              label="允许桌面访问"
+              disabled={
+                !allowed('desk_access') ||
+                Boolean(context?.self_protected && context.role.desk_access)
+              }
+              extra="具体应用和菜单仍按业务权限显示。"
+            />
+          </ProCard>
           <Collapse
             items={[
               {

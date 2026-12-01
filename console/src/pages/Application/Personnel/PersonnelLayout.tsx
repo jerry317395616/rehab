@@ -82,7 +82,12 @@ export function Section({
 }) {
   const heading = useId();
   return (
-    <section className={styles.section} aria-labelledby={heading}>
+    <section
+      className={styles.section}
+      aria-labelledby={heading}
+      data-form-section={title}
+      tabIndex={-1}
+    >
       <div className={styles.sectionHeading}>
         <h3 id={heading}>
           <span className={styles.sectionIcon} aria-hidden="true">

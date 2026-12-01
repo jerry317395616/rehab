@@ -14,6 +14,7 @@ import {
 import { Alert, App, Button, Drawer, Form, Space, Tag } from 'antd';
 import dayjs from 'dayjs';
 import React, { useRef, useState } from 'react';
+import { OpsSection } from '../OpsWorkspace';
 import BookingChange from './BookingChange';
 import {
   type BookingSettings,
@@ -180,6 +181,7 @@ export default function GroupSessions({
         }
       />
       <DrawerForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         title="新增团体场次"
         open={creating}
         form={form}
@@ -248,69 +250,73 @@ export default function GroupSessions({
           form={form}
           onPlanning={setPlanning}
         />
-        <ProFormDigit
-          name="capacity"
-          label="本场人数上限"
-          min={1}
-          max={settings?.rehab_group_capacity || 1}
-          rules={[{ required: true }]}
-        />
-        <ProFormSelect
-          name="slot"
-          label="固定预约时段"
-          rules={[{ required: Boolean(settings?.rehab_fixed_slots_only) }]}
-          options={settings?.rehab_fixed_slots
-            .filter(
-              (r) =>
-                r.enabled &&
-                r.company === planning?.order.company &&
-                r.department === planning?.order.clinical_department,
-            )
-            .map((r) => ({
-              value: r.name,
-              label: `${weekdays[r.weekday as keyof typeof weekdays]} ${r.starts_at}—${r.ends_at}`,
-            }))}
-          fieldProps={{
-            onChange: (value) => {
-              const row = settings?.rehab_fixed_slots.find(
-                (r) => r.name === value,
-              );
-              if (row)
-                form.setFieldsValue({
-                  ...(row.assigned_to ? { assigned_to: row.assigned_to } : {}),
-                  ...(row.room ? { room: row.room } : {}),
-                });
-            },
-          }}
-        />
-        {selectedSlot ? (
-          <ProFormDatePicker
-            name="slot_date"
-            label="预约日期（须符合所选星期和生效范围）"
+        <OpsSection title="团体场次与预约时段" columns={2}>
+          <ProFormDigit
+            name="capacity"
+            label="本场人数上限"
+            min={1}
+            max={settings?.rehab_group_capacity || 1}
             rules={[{ required: true }]}
           />
-        ) : (
-          <Space wrap>
-            <ProFormDateTimePicker
-              name="starts_at"
-              label={`开始时间（${planning?.timezone || '站点时间'}）`}
-              fieldProps={{
-                format: 'YYYY-MM-DD HH:mm',
-                showTime: { format: 'HH:mm' },
-              }}
+          <ProFormSelect
+            name="slot"
+            label="固定预约时段"
+            rules={[{ required: Boolean(settings?.rehab_fixed_slots_only) }]}
+            options={settings?.rehab_fixed_slots
+              .filter(
+                (r) =>
+                  r.enabled &&
+                  r.company === planning?.order.company &&
+                  r.department === planning?.order.clinical_department,
+              )
+              .map((r) => ({
+                value: r.name,
+                label: `${weekdays[r.weekday as keyof typeof weekdays]} ${r.starts_at}—${r.ends_at}`,
+              }))}
+            fieldProps={{
+              onChange: (value) => {
+                const row = settings?.rehab_fixed_slots.find(
+                  (r) => r.name === value,
+                );
+                if (row)
+                  form.setFieldsValue({
+                    ...(row.assigned_to
+                      ? { assigned_to: row.assigned_to }
+                      : {}),
+                    ...(row.room ? { room: row.room } : {}),
+                  });
+              },
+            }}
+          />
+          {selectedSlot ? (
+            <ProFormDatePicker
+              name="slot_date"
+              label="预约日期（须符合所选星期和生效范围）"
               rules={[{ required: true }]}
             />
-            <ProFormDateTimePicker
-              name="ends_at"
-              label="结束时间"
-              fieldProps={{
-                format: 'YYYY-MM-DD HH:mm',
-                showTime: { format: 'HH:mm' },
-              }}
-              rules={[{ required: true }]}
-            />
-          </Space>
-        )}
+          ) : (
+            <>
+              <ProFormDateTimePicker
+                name="starts_at"
+                label={`开始时间（${planning?.timezone || '站点时间'}）`}
+                fieldProps={{
+                  format: 'YYYY-MM-DD HH:mm',
+                  showTime: { format: 'HH:mm' },
+                }}
+                rules={[{ required: true }]}
+              />
+              <ProFormDateTimePicker
+                name="ends_at"
+                label="结束时间"
+                fieldProps={{
+                  format: 'YYYY-MM-DD HH:mm',
+                  showTime: { format: 'HH:mm' },
+                }}
+                rules={[{ required: true }]}
+              />
+            </>
+          )}
+        </OpsSection>
       </DrawerForm>
       <Drawer
         title="团体场次与患者"
@@ -421,6 +427,7 @@ export default function GroupSessions({
         )}
       </Drawer>
       <DrawerForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         title="加入团体患者"
         form={addForm}
         open={adding}
@@ -479,6 +486,7 @@ export default function GroupSessions({
         />
       </DrawerForm>
       <ModalForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         title="团体患者到场登记"
         open={Boolean(arriving)}
         modalProps={{ destroyOnHidden: true }}

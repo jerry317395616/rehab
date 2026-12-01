@@ -6,7 +6,7 @@ import {
 import { Alert, Form, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { OpsSection } from '../OpsWorkspace';
+import { OpsScope, OpsSection } from '../OpsWorkspace';
 import { api, type Choice, type Member, roles } from './service';
 
 export default function MemberEditor({
@@ -27,16 +27,16 @@ export default function MemberEditor({
   const [form] = Form.useForm();
   const [people, setPeople] = useState<Choice[]>([]);
   const [person, setPerson] = useState<Choice>();
+  const therapist = Form.useWatch('therapist', form) || member?.therapist;
   const mentors = members
     .filter(
       (r) =>
-        r.member_role === 'Mentor' &&
-        !r.ended &&
-        r.therapist !== member?.therapist,
+        r.member_role === 'Mentor' && !r.ended && r.therapist !== therapist,
     )
     .map((r) => ({ value: r.therapist, label: r.person || r.therapist }));
   return (
     <ModalForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="therapy-team-member"
       title={member ? '调整成员' : '添加成员'}
       open
@@ -64,6 +64,7 @@ export default function MemberEditor({
         return true;
       }}
     >
+      <OpsScope company={company} department={department} />
       <Alert
         type="info"
         showIcon

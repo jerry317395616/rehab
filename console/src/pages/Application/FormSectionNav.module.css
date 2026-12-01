@@ -1,0 +1,59 @@
+.nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+  margin-block: 0 14px;
+  padding: 7px 10px;
+  color: var(--ant-color-text-secondary, #476758);
+  background: var(--ant-color-fill-quaternary, #f5f8f7);
+  border: 1px solid var(--ant-color-border-secondary, #dde8e2);
+  border-radius: 8px;
+}
+.caption {
+  font-size: 12px;
+  margin-inline-end: 3px;
+}
+.nav button {
+  color: var(--ant-color-link, #17695b);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 18px;
+}
+.grid > * {
+  min-width: 0;
+}
+.section {
+  margin-block-end: 14px;
+}
+.section [class~="ant-pro-card-header"] {
+  padding-block: 10px;
+}
+.jobOptions {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+}
+.jobOptions label {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--ant-color-border-secondary, #d8e4df);
+  border-radius: 8px;
+  min-height: 40px;
+  font-weight: 500;
+}
+.jobOptions label:has(input:checked) {
+  background: var(--ant-color-primary-bg, #eaf4f0);
+  border-color: var(--ant-color-primary-border, #95c5b8);
+}
+@media (max-width: 575px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nav button {
+    min-height: 32px;
+  }
+}

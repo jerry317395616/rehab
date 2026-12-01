@@ -229,6 +229,7 @@ export default function MedicalMappings({
         }
       />
       <ModalForm
+        scrollToFirstError={{ block: 'center', focus: true }}
         name="department-medical-mapping"
         form={form}
         title={medicalDepartment ? '关联组织部门' : '关联医疗科室'}

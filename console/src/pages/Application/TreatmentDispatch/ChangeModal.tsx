@@ -8,7 +8,7 @@ import {
 import { Alert, App, Button, Form } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
-import { OpsReviewSteps, OpsSection } from '../OpsWorkspace';
+import { OpsReview, OpsReviewSteps, OpsSection } from '../OpsWorkspace';
 import {
   type Action,
   actions,
@@ -77,6 +77,7 @@ export default function ChangeModal({
   }, [choose, clockAttempt, form, row.starts_on]);
   return (
     <ModalForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="treatment-dispatch-change"
       title={`${actions[action]} · 预览与确认`}
       open
@@ -301,7 +302,7 @@ export default function ChangeModal({
         />
       </OpsSection>
       {preview && (
-        <>
+        <OpsReview>
           <Alert
             type="success"
             showIcon
@@ -332,7 +333,7 @@ export default function ChangeModal({
               },
             ]}
           />
-        </>
+        </OpsReview>
       )}
     </ModalForm>
   );

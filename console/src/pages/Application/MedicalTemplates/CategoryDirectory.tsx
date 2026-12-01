@@ -274,6 +274,8 @@ export default function CategoryDirectory({
             company: row?.company ?? parent?.company ?? filters.company,
             category_title: row?.category_title,
           }}
+          width="min(620px, 100vw)"
+          scrollToFirstError={{ block: 'center', focus: true }}
           submitter={{ searchConfig: { submitText: '保存' } }}
           onOpenChange={(visible) => {
             if (!visible) setEditor(undefined);
@@ -311,7 +313,12 @@ export default function CategoryDirectory({
             <ProFormText
               name="category_title"
               label="分类名称"
-              rules={required}
+              placeholder={
+                parentName ? '输入该子分类的名称' : '输入一级分类名称'
+              }
+              rules={[
+                { required: true, whitespace: true, message: '请输入分类名称' },
+              ]}
               fieldProps={{ maxLength: 140 }}
             />
           </DataSection>

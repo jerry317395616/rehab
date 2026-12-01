@@ -3,12 +3,16 @@ import {
   ProFormDateRangePicker,
   ProFormSelect,
   ProFormTextArea,
-  ProTable,
 } from '@ant-design/pro-components';
 import { Alert, App, Button, Form, Tag } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useRef, useState } from 'react';
-import { OpsReviewSteps, OpsSection } from '../OpsWorkspace';
+import {
+  OpsDetailTable,
+  OpsReview,
+  OpsReviewSteps,
+  OpsSection,
+} from '../OpsWorkspace';
 import {
   api,
   errorMessage,
@@ -72,6 +76,7 @@ export default function Generation({
   };
   return (
     <ModalForm
+      scrollToFirstError={{ block: 'center', focus: true }}
       name="roster-generation"
       title="生成排班 · 预览与确认"
       open
@@ -195,7 +200,7 @@ export default function Generation({
         />
       </OpsSection>
       {preview && (
-        <>
+        <OpsReview>
           <Alert
             type={preview.counts.Blocked ? 'warning' : 'success'}
             showIcon
@@ -206,7 +211,7 @@ export default function Generation({
                 : '请核对下表后确认；提交时会再次检查权限、人员范围及时间冲突。'
             }
           />
-          <ProTable<PreviewRow>
+          <OpsDetailTable<PreviewRow>
             rowKey="key"
             dataSource={preview.rows}
             search={false}
@@ -259,7 +264,7 @@ export default function Generation({
               },
             ]}
           />
-        </>
+        </OpsReview>
       )}
     </ModalForm>
   );

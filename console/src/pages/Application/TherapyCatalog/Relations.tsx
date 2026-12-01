@@ -8,7 +8,7 @@ import {
   EditableProTable,
   type ProColumns,
 } from '@ant-design/pro-components';
-import { Button, Empty, Typography } from 'antd';
+import { Button, Empty, Space, Typography } from 'antd';
 import React, {
   forwardRef,
   useImperativeHandle,
@@ -156,7 +156,29 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
       title={department ? '执行机构和医疗科室' : '设备类型与每次所需台数'}
       icon={department ? <ApartmentOutlined /> : <ToolOutlined />}
       extra={
-        <Typography.Text type="secondary">{rows.length} 项</Typography.Text>
+        <Space wrap size="small">
+          <Typography.Text type="secondary">{rows.length} 项</Typography.Text>{' '}
+          {editable && (
+            <Button
+              icon={<PlusOutlined aria-hidden="true" />}
+              size="small"
+              type="dashed"
+              disabled={rows.length >= 100}
+              onClick={() => {
+                setRows((current) => [
+                  ...current,
+                  {
+                    _key: crypto.randomUUID(),
+                    ...(department ? { is_default: 0 } : { quantity: 1 }),
+                  },
+                ]);
+                onDirty();
+              }}
+            >
+              添加{label}
+            </Button>
+          )}
+        </Space>
       }
     >
       <EditableProTable<Relation>
@@ -202,24 +224,6 @@ export default forwardRef<RelationsHandle, Props>(function Relations(
         }}
         toolBarRender={false}
       />
-      {editable && (
-        <Button
-          icon={<PlusOutlined aria-hidden="true" />}
-          style={{ marginTop: 12 }}
-          type="dashed"
-          block
-          disabled={rows.length >= 100}
-          onClick={() => {
-            setRows((current) => [
-              ...current,
-              { _key: crypto.randomUUID(), is_default: 0 },
-            ]);
-            onDirty();
-          }}
-        >
-          添加{label}
-        </Button>
-      )}
     </DataSection>
   );
 });

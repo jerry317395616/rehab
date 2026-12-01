@@ -172,7 +172,7 @@ export default function VisitIntake({
                     size="small"
                     dataSource={results.data}
                     loading={loading}
-                    scroll={{ x: 520 }}
+                    scroll={screens.md ? { x: 520 } : undefined}
                     locale={{ emptyText: '未找到匹配的启用患者档案' }}
                     pagination={{
                       current: results.current,
@@ -182,10 +182,29 @@ export default function VisitIntake({
                       onChange: search,
                     }}
                     columns={[
-                      { title: '患者姓名', dataIndex: 'patient_name' },
-                      { title: '患者编号', dataIndex: 'name' },
-                      { title: '性别', dataIndex: 'sex' },
-                      { title: '出生日期', dataIndex: 'dob' },
+                      ...(screens.md
+                        ? [
+                            { title: '患者姓名', dataIndex: 'patient_name' },
+                            { title: '患者编号', dataIndex: 'name' },
+                            { title: '性别', dataIndex: 'sex' },
+                            { title: '出生日期', dataIndex: 'dob' },
+                          ]
+                        : [
+                            {
+                              title: '患者档案',
+                              render: (_: unknown, row: P.Patient) => (
+                                <div className={styles.rowIdentity}>
+                                  <strong>{row.patient_name}</strong>
+                                  <small>{row.name}</small>
+                                  <small>
+                                    {[row.sex, row.dob]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </small>
+                                </div>
+                              ),
+                            },
+                          ]),
                       {
                         title: '操作',
                         render: (_, r) => (
@@ -224,7 +243,7 @@ export default function VisitIntake({
             </ClinicalSection>
           ) : (
             <>
-              <Space wrap>
+              <div className={styles.formContext}>
                 <Typography.Text strong>{selected.label}</Typography.Text>
                 {selected.label !== selected.value && (
                   <Typography.Text>{selected.value}</Typography.Text>
@@ -243,7 +262,7 @@ export default function VisitIntake({
                     更换患者
                   </Button>
                 )}
-              </Space>
+              </div>
               {loading && (
                 <Typography.Text>
                   正在查询该患者当日的进行中门诊…
