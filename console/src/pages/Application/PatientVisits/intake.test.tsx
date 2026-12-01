@@ -97,6 +97,37 @@ async function selectExistingPatient() {
   await page.getByRole('button', { name: '选择患者' }).click();
 }
 
+it('shows the date query scope and clears it when the full visit list is available', async () => {
+  backend(false);
+  const fallback = api.getMockImplementation();
+  if (!fallback) throw new Error('缺少就诊测试接口');
+  const notice = '按日期仅显示门诊记录。';
+  api.mockImplementation(async (url, config) => {
+    if (String(url).endsWith('.get_visits')) {
+      return {
+        message: {
+          data: [existing],
+          total: 1,
+          success: true,
+          scope_notice: config.params.view === 'today' ? notice : undefined,
+        },
+      };
+    }
+    return fallback(url, config);
+  });
+  await render(
+    <App>
+      <PatientVisits />
+    </App>,
+  );
+  await expect.element(page.getByText(notice)).toBeVisible();
+  await page.getByText('全部就诊', { exact: true }).click();
+  await expect.element(page.getByText(notice)).not.toBeInTheDocument();
+  await expect
+    .element(page.getByText(existing.patient_name, { exact: true }))
+    .toBeVisible();
+});
+
 it('hands the patient returned by first-time registration to the visit form, even if the visit preview needs a retry', async () => {
   const visitPreview = backend(false);
   const visitApi = api.getMockImplementation();

@@ -181,9 +181,20 @@ def references(kind, keyword="", patient="", company="", department="", practiti
 
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def get_visits(keyword="",patient="",company="",department="",practitioner="",kind="all",view="all",status="",date_from="",date_to="",current=1,page_size=20):
+    notice = ""
+    if kind == "all" and (view == "today" or date_from or date_to) and readable(PE) and readable(IP):
+        outpatient_date = "encounter_date" in A.fields(PE, ("encounter_date",))
+        inpatient_date = "admitted_datetime" in A.fields(IP, ("admitted_datetime",))
+        if outpatient_date != inpatient_date:
+            kind = "outpatient" if outpatient_date else "inpatient"
+            included, excluded = ("门诊", "住院") if outpatient_date else ("住院", "门诊")
+            notice = f"按日期仅显示{included}记录。当前账号无权按{excluded}日期查询，可在「全部就诊」清除日期条件后查看已授权记录。"
     rows = visit_rows(keyword, patient, company, department, (practitioner,) if practitioner else (),
                       kind, view, status, date_from, date_to)
-    return visit_page(rows, current, page_size)
+    result = visit_page(rows, current, page_size)
+    if notice:
+        result["scope_notice"] = notice
+    return result
 
 
 def visit_rows(keyword="", patient="", company="", department="", practitioners=(), kind="all",

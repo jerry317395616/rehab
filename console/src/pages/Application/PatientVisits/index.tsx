@@ -86,6 +86,8 @@ export default function PatientVisits({
     requestId = useRef(''),
     detailId = useRef(0);
   const [form] = Form.useForm();
+  const listRequest = useRef(0);
+  const [scopeNotice, setScopeNotice] = useState('');
   const [opts, setOpts] = useState<S.Options>(),
     [error, setError] = useState(''),
     [attempt, setAttempt] = useState(0);
@@ -510,6 +512,7 @@ export default function PatientVisits({
           }
         />
       )}
+      {scopeNotice && <Alert showIcon type="info" title={scopeNotice} />}
       <ProTable<S.Row>
         form={{ name: `visit-search-${fixedPatient || 'all'}` }}
         actionRef={table}
@@ -555,8 +558,9 @@ export default function PatientVisits({
             : []
         }
         request={async (p) => {
+          const current = ++listRequest.current;
           try {
-            return await S.visits({
+            const list = await S.visits({
               ...p,
               dates: undefined,
               pageSize: undefined,
@@ -564,8 +568,14 @@ export default function PatientVisits({
               date_from: p.dates?.[0],
               date_to: p.dates?.[1],
             });
+            if (current === listRequest.current)
+              setScopeNotice(list.scope_notice || '');
+            return list;
           } catch (e) {
-            fail(e);
+            if (current === listRequest.current) {
+              setScopeNotice('');
+              fail(e);
+            }
             return { data: [], total: 0, success: false };
           }
         }}

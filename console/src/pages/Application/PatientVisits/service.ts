@@ -106,7 +106,7 @@ export const actions: Record<string, string> = {
 };
 export const options = () => get<Options>(api, 'get_options');
 export const visits = (params: Record<string, unknown>) =>
-  get<{ data: Row[]; total: number; success: boolean }>(
+  get<{ data: Row[]; total: number; success: boolean; scope_notice?: string }>(
     api,
     'get_visits',
     params,
