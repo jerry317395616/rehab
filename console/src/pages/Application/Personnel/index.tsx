@@ -104,8 +104,7 @@ const columns: ProColumns<PersonnelRow>[] = [
 ];
 
 type Props = {
-  initialView: Source;
-  routes: Partial<Record<Source, string>>;
+  initialView: PersonnelView;
   projectRoute?: string;
   teamRoute?: string;
   renderDirectory: (
@@ -117,7 +116,6 @@ type Props = {
 
 export default function Personnel({
   initialView,
-  routes,
   projectRoute,
   teamRoute,
   renderDirectory,
@@ -133,9 +131,7 @@ export default function Personnel({
   const [failure, setFailure] = useState('');
   const [lastSaved, setLastSaved] = useState<PersonnelResult>();
   const [roleUser, setRoleUser] = useState<string>();
-  const visible = sources.filter(
-    (source) => routes[source] && rights?.[`can_read_${source}`] !== false,
-  );
+  const visible = sources.filter((source) => rights?.[`can_read_${source}`]);
   const canCreate = sources.some((source) => rights?.[`can_create_${source}`]);
 
   if (directory) {

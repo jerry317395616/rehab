@@ -41,6 +41,47 @@ def filter_sidebars(sidebars):
     return result if changed else sidebars
 
 
+def personnel_navigation(module, rights):
+    """Show one console entry and keep readable native item IDs for bookmarks."""
+    sources = {"User": "user", "I-ONE Employee Directory": "employee", "Healthcare Practitioner": "practitioner"}
+    aliases = {}
+    for item in module["items"]:
+        target = item.get("target", {})
+        if target.get("type") == "DocType" and target.get("name") in sources:
+            aliases[item["id"]] = sources[target["name"]]
+
+    readable = {source for source in sources.values() if rights["can_read_" + source]}
+    items = [item for item in module["items"] if item["id"] not in aliases or aliases[item["id"]] in readable]
+    entry = dict(id="personnel", title="人员管理", target={"type": "Console", "name": "Personnel"})
+    link = dict(entry, type="item", key="rehab-personnel", icon="users")
+    navigation = []
+    placed = False
+    for node in module["navigation"]:
+        if node["type"] != "section":
+            if node.get("id") not in aliases:
+                navigation.append(node)
+            continue
+        children = []
+        home = node["title"] == "基础数据" and readable and not placed
+        for child in node["children"]:
+            if child.get("id") not in aliases:
+                children.append(child)
+            elif home and not placed:
+                children.append(link)
+                placed = True
+        if home and not placed:
+            children.append(link)
+            placed = True
+        if any(child["type"] == "item" for child in children):
+            navigation.append({**node, "children": children})
+    if readable:
+        items.append(entry)
+        if not placed:
+            navigation.append(dict(type="section", key="rehab-personnel-section", title="基础数据", icon="database",
+                                   indent=True, collapsible=True, show_arrow=True, keep_closed=False, children=[link]))
+    return dict(items=items, navigation=navigation)
+
+
 def install():
     import frappe
 

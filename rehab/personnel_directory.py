@@ -18,20 +18,37 @@ EMPLOYEE_REQUIRED = {"first_name", "gender", "date_of_birth", "company", "date_o
 PRACTITIONER_REQUIRED = {"first_name", clinical.KIND, clinical.COMPANY, "department"}
 
 
-def _rights():
+def _read_rights():
     policy = NavigationPolicy()
-    read_user = policy.administrator or policy.allows("DocType", "User")
-    read_employee = hr.can(hr.ACCESS) and (hr.can(hr.TYPE) or hr.can(hr.TYPE, "select")) and hr.can("Company")
-    read_practitioner = access.can(clinical.TYPE, "read")
-    create_employee = read_employee and hr.can(hr.ACCESS, "create")
-    create_practitioner = read_practitioner and access.can(clinical.TYPE, "create")
+    return dict(
+        can_read_user=bool(policy.administrator or policy.allows("DocType", "User")),
+        can_read_employee=bool(hr.can(hr.ACCESS) and (hr.can(hr.TYPE) or hr.can(hr.TYPE, "select")) and hr.can("Company")),
+        can_read_practitioner=bool(access.can(clinical.TYPE, "read")),
+    )
+
+
+@frappe.whitelist(methods=["GET"])
+def get_console_application():
+    from ione_core.navigation import get_application
+    from rehab.console_menu import personnel_navigation
+
+    app = get_application("rehab")
+    for module in app["modules"]:
+        if module["name"] == "Rehab":
+            module.update(personnel_navigation(module, _read_rights()))
+    return access.no_store(app)
+
+
+def _rights():
+    reads = _read_rights()
+    create_employee = reads["can_read_employee"] and hr.can(hr.ACCESS, "create")
+    create_practitioner = reads["can_read_practitioner"] and access.can(clinical.TYPE, "create")
     employee_fields = sorted(set(hr.fields(hr.EDIT)) & set(hr.fields(hr.EDIT, write=True))) if create_employee else []
     practitioner_fields = sorted(set(access.fields(clinical.TYPE, clinical.EDIT)) &
                                  set(access.fields(clinical.TYPE, clinical.EDIT, "write"))) if create_practitioner else []
     operator_roles = set(frappe.get_roles())
     return dict(
-        can_read_user=read_user, can_read_employee=read_employee, can_read_practitioner=read_practitioner,
-        can_edit_user_roles=bool(read_user and role_access()["can_edit"]),
+        **reads, can_edit_user_roles=bool(reads["can_read_user"] and role_access()["can_edit"]),
         can_create_user=creation_access()[0], can_create_employee=EMPLOYEE_REQUIRED.issubset(employee_fields),
         can_create_practitioner=PRACTITIONER_REQUIRED.issubset(practitioner_fields),
         employee_account_roles=None if "System Manager" in operator_roles else sorted(operator_roles | {"Employee"}),

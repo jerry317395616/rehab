@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from rehab.console_menu import definition, filter_sidebars
+from rehab.console_menu import definition, filter_sidebars, personnel_navigation
 
 
 def link(name, kind='DocType', **fields):
@@ -9,6 +9,33 @@ def link(name, kind='DocType', **fields):
 
 
 class ConsoleMenuTests(unittest.TestCase):
+    def test_unified_personnel_menu_and_authorized_bookmarks(self):
+        targets = {"user": "User", "employee": "I-ONE Employee Directory", "practitioner": "Healthcare Practitioner"}
+        items = [dict(id=key, target=dict(type="DocType", name=name)) for key, name in targets.items()]
+        def node(key):
+            return dict(type="item", id=key, key=key)
+        module = dict(items=items + [node("before"), node("after")], navigation=[
+            dict(type="section", title="基础数据", children=[node("before"), node("practitioner"), node("after")]),
+            dict(type="section", title="系统管理", children=[node("employee"), node("user")]), node("user")])
+        original = copy.deepcopy(module)
+        for readable in (set(), {"user"}, {"employee"}, {"practitioner"}, set(targets)):
+            with self.subTest(readable=readable):
+                projected = personnel_navigation(module, {"can_read_" + key: key in readable for key in targets})
+                self.assertEqual([i["id"] for i in projected["items"] if i["id"] in targets],
+                                 [key for key in targets if key in readable])
+                group, = projected["navigation"]
+                self.assertEqual(group["title"], "基础数据")
+                expected = ["before", "personnel", "after"] if readable else ["before", "after"]
+                self.assertEqual([i["id"] for i in group["children"]], expected)
+                self.assertEqual(len([i for i in projected["items"] if i["id"] == "personnel"]), int(bool(readable)))
+        self.assertEqual(module, original)
+
+    def test_personnel_home_when_native_section_and_old_links_are_absent(self):
+        module = dict(items=[], navigation=[])
+        result = personnel_navigation(module, dict(can_read_user=False, can_read_employee=True, can_read_practitioner=False))
+        group, = result["navigation"]
+        self.assertEqual((group["title"], group["children"][0]["id"]), ("基础数据", "personnel"))
+
     def test_non_rehab_apps_are_unchanged(self):
         source = {'Users': dict(app='frappe', items=[link('User')])}
         self.assertIs(filter_sidebars(source), source)

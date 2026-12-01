@@ -122,13 +122,17 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
   const selectedItem = selected?.items?.find((item) => item.id === itemId);
   const intake = appName === 'rehab' ? intakeTab(selectedItem) : undefined;
   const personnelView =
-    appName === 'rehab' && selectedItem?.target?.type === 'DocType'
-      ? viewForTarget(selectedItem.target.name)
-      : undefined;
+    appName === 'rehab' &&
+    selectedItem?.target?.type === 'Console' &&
+    selectedItem.id === 'personnel'
+      ? 'all'
+      : appName === 'rehab' && selectedItem?.target?.type === 'DocType'
+        ? viewForTarget(selectedItem.target.name)
+        : undefined;
   const selectedNavigation =
     intake && selected
       ? navigationEntries(selected).find(({ item }) => intakeTab(item))
-      : selectedEntry(selected, itemId, nodeKey);
+      : selectedEntry(selected, personnelView ? 'personnel' : itemId, nodeKey);
   const handoff = location.state as { encounterKey?: unknown } | null;
   const encounterKey =
     typeof handoff?.encounterKey === 'string'
@@ -287,11 +291,6 @@ function Application({ appName, user }: { appName: string; user: RehabUser }) {
               <Personnel
                 key={selectedItem?.id}
                 initialView={personnelView}
-                routes={{
-                  user: routeFor('User'),
-                  employee: routeFor('I-ONE Employee Directory'),
-                  practitioner: routeFor('Healthcare Practitioner'),
-                }}
                 projectRoute={routeFor('Rehab Staff Project Scope')}
                 teamRoute={routeFor('Rehab Therapy Team')}
                 renderDirectory={(source, keyword, actions) => {

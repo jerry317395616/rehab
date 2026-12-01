@@ -25,8 +25,10 @@ export type ApplicationContext = {
 
 export async function getApplication(appName: string): Promise<ApplicationContext> {
   const response = await request<{ message: ApplicationContext }>(
-    '/api/method/rehab.frontend_auth.get_application',
-    { method: 'GET', params: { app_name: appName }, skipErrorHandler: true },
+    appName === 'rehab'
+      ? '/api/method/rehab.personnel_directory.get_console_application'
+      : '/api/method/rehab.frontend_auth.get_application',
+    { method: 'GET', params: appName === 'rehab' ? undefined : { app_name: appName }, skipErrorHandler: true },
   );
   return response.message;
 }
